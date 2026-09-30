@@ -1,0 +1,6 @@
+# Runtime dependencies
+mcp==2.2.0
+openai==3.19.2
+
+# Test dependency
+pytest==9.1.1
