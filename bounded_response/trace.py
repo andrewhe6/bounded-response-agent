@@ -10,6 +10,7 @@ from uuid import uuid4
 
 
 _SENSITIVE_KEY_PARTS = ("api_key", "authorization", "password", "secret", "token")
+_USAGE_COUNTER_KEYS = {"input_tokens", "output_tokens", "total_tokens"}
 
 
 def sanitize_trace_value(value: Any) -> Any:
@@ -20,7 +21,9 @@ def sanitize_trace_value(value: Any) -> Any:
         for key, item in value.items():
             key_text = str(key)
             normalized_key = key_text.lower().replace("-", "_")
-            if any(part in normalized_key for part in _SENSITIVE_KEY_PARTS):
+            if normalized_key in _USAGE_COUNTER_KEYS and isinstance(item, int) and not isinstance(item, bool) and item >= 0:
+                sanitized[key_text] = item
+            elif any(part in normalized_key for part in _SENSITIVE_KEY_PARTS):
                 sanitized[key_text] = "[REDACTED]"
             else:
                 sanitized[key_text] = sanitize_trace_value(item)

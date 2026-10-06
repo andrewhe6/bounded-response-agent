@@ -1,8 +1,9 @@
-# Copy this file outside the repository and pass it with --config.
+# Copy this file to ~/.bounded-response-conf/overrides.toml outside the repository.
 # Never put the API key itself in this file.
 model = "gpt-4.1-nano"
 base_url = "https://your-gateway.example/v1"
-api_key_file = "C:/Users/your-name/.bounded-response-conf/llm_gateway_key.txt"
+# Relative paths resolve beside this private configuration file.
+api_key_file = "llm_gateway_key.txt"
 
 mcp_server_url = "http://127.0.0.1:8000/mcp"
 trace_directory = "runtime/traces"

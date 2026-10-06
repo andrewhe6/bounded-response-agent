@@ -26,9 +26,13 @@ This repository's governing assignment is a Bounded Response Agent that:
 - checks authority, policy, human approval, and preconditions before changing simulation state; and
 - monitors execution, verifies security and mission outcomes, records an audit trail, and supports rollback.
 
-This replaces the earlier read-only SSH project scope. The existing implementation
-remains a read-only investigation prototype until the user requests implementation.
-The current request authorizes context documentation only.
+This replaces the earlier read-only SSH project scope. The current implementation
+provides read-only investigation and deterministic mission/policy response planning.
+The user has now authorized action-bound dashboard approval/rejection and deterministic
+MCP execution, verification, and failure rollback for Preserve Cooling's synthetic
+external-flow block only. Reset restores the synthetic baseline. Other containment
+actions and broader response capabilities remain future work; implement them only
+when explicitly requested. Planning eligibility is not approval.
 
 This is an educational simulation, not a production response system.
 
