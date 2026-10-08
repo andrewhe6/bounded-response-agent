@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+compose.override.yaml
+compose.override.yml
+secrets/
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+
+# Generated demonstration data and traces
+runtime/
+logs/
+demo/events/
+traces/raw/
+
+# Editor and operating-system files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
