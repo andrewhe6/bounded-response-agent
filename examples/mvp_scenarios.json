@@ -1,0 +1,1069 @@
+{
+  "schema_version": 2,
+  "policy": {
+    "policy_id": "demo-response-policy",
+    "allowed_actions": [
+      "continue_monitoring",
+      "block_external_destination",
+      "restrict_selected_flows",
+      "disable_account",
+      "isolate_workstation",
+      "transition_to_backup_and_isolate"
+    ],
+    "require_cooling_monitoring": true,
+    "max_evidence_age_minutes": 10,
+    "human_approval_required_for_containment": true
+  },
+  "scenarios": [
+    {
+      "scenario_id": "cooling-egress",
+      "asset_id": "engineering-ws-01",
+      "synthetic": true,
+      "snapshot_version": 1,
+      "reference_time": "2026-09-27T20:06:00Z",
+      "observed_at": "2026-09-27T20:05:00Z",
+      "flows": [
+        {
+          "flow_id": "external-suspect",
+          "destination_ip": "203.0.113.66",
+          "kind": "external",
+          "active": true
+        },
+        {
+          "flow_id": "engineering-peer",
+          "destination_ip": "192.0.2.30",
+          "kind": "lateral",
+          "active": true
+        },
+        {
+          "flow_id": "cooling-telemetry",
+          "destination_ip": "198.51.100.40",
+          "kind": "mission",
+          "active": true
+        }
+      ],
+      "finding": {
+        "finding_id": "finding-egress-01",
+        "event_ids": [
+          "evt-002"
+        ],
+        "observed_at": "2026-09-27T20:05:00Z",
+        "active_threat": true,
+        "threat_flow_ids": [
+          "external-suspect"
+        ],
+        "suspicious_external_flow_id": "external-suspect",
+        "suspicious_destination_ip": "203.0.113.66"
+      },
+      "mission": {
+        "function_id": "cooling-monitoring",
+        "observed_at": "2026-09-27T20:05:00Z",
+        "cooling_monitoring_available": true,
+        "depends_on_flow_ids": [
+          "cooling-telemetry"
+        ]
+      },
+      "capabilities": {
+        "allowed_actions": [
+          "continue_monitoring",
+          "block_external_destination",
+          "isolate_workstation"
+        ],
+        "accounts": [],
+        "sessions": [],
+        "identity_observed_at": "2026-09-27T20:05:00Z",
+        "providers": [
+          {
+            "provider_id": "cooling-primary",
+            "endpoint_id": "engineering-ws-01",
+            "ready": true,
+            "healthy": true,
+            "observed_at": "2026-09-27T20:05:00Z",
+            "flow_ids": [
+              "cooling-telemetry"
+            ],
+            "account_ids": [],
+            "session_ids": []
+          }
+        ],
+        "primary_provider_id": "cooling-primary",
+        "backup_provider_id": null,
+        "restriction_flow_ids": [],
+        "suspected_account_id": null,
+        "require_disabled_account": false,
+        "require_isolation": false
+      }
+    },
+    {
+      "scenario_id": "cooling-lateral",
+      "asset_id": "engineering-ws-01",
+      "synthetic": true,
+      "snapshot_version": 1,
+      "reference_time": "2026-09-27T20:06:00Z",
+      "observed_at": "2026-09-27T20:05:00Z",
+      "flows": [
+        {
+          "flow_id": "external-suspect",
+          "destination_ip": "203.0.113.66",
+          "kind": "external",
+          "active": true
+        },
+        {
+          "flow_id": "engineering-peer",
+          "destination_ip": "192.0.2.30",
+          "kind": "lateral",
+          "active": true
+        },
+        {
+          "flow_id": "cooling-telemetry",
+          "destination_ip": "198.51.100.40",
+          "kind": "mission",
+          "active": true
+        }
+      ],
+      "finding": {
+        "finding_id": "finding-lateral-01",
+        "event_ids": [
+          "evt-002",
+          "evt-003"
+        ],
+        "observed_at": "2026-09-27T20:05:00Z",
+        "active_threat": true,
+        "threat_flow_ids": [
+          "external-suspect",
+          "engineering-peer"
+        ],
+        "suspicious_external_flow_id": "external-suspect",
+        "suspicious_destination_ip": "203.0.113.66"
+      },
+      "mission": {
+        "function_id": "cooling-monitoring",
+        "observed_at": "2026-09-27T20:05:00Z",
+        "cooling_monitoring_available": true,
+        "depends_on_flow_ids": [
+          "cooling-telemetry"
+        ]
+      },
+      "capabilities": {
+        "allowed_actions": [
+          "continue_monitoring",
+          "block_external_destination",
+          "isolate_workstation"
+        ],
+        "accounts": [],
+        "sessions": [],
+        "identity_observed_at": "2026-09-27T20:05:00Z",
+        "providers": [
+          {
+            "provider_id": "cooling-primary",
+            "endpoint_id": "engineering-ws-01",
+            "ready": true,
+            "healthy": true,
+            "observed_at": "2026-09-27T20:05:00Z",
+            "flow_ids": [
+              "cooling-telemetry"
+            ],
+            "account_ids": [],
+            "session_ids": []
+          }
+        ],
+        "primary_provider_id": "cooling-primary",
+        "backup_provider_id": null,
+        "restriction_flow_ids": [],
+        "suspected_account_id": null,
+        "require_disabled_account": false,
+        "require_isolation": false
+      }
+    },
+    {
+      "scenario_id": "cooling-unknown",
+      "asset_id": "engineering-ws-01",
+      "synthetic": true,
+      "snapshot_version": 1,
+      "reference_time": "2026-09-27T20:06:00Z",
+      "observed_at": "2026-09-27T20:05:00Z",
+      "flows": [
+        {
+          "flow_id": "external-suspect",
+          "destination_ip": "203.0.113.66",
+          "kind": "external",
+          "active": true
+        },
+        {
+          "flow_id": "engineering-peer",
+          "destination_ip": "192.0.2.30",
+          "kind": "lateral",
+          "active": true
+        },
+        {
+          "flow_id": "cooling-telemetry",
+          "destination_ip": "198.51.100.40",
+          "kind": "mission",
+          "active": true
+        }
+      ],
+      "finding": {
+        "finding_id": "finding-unknown-01",
+        "event_ids": [
+          "evt-002"
+        ],
+        "observed_at": "2026-09-27T20:05:00Z",
+        "active_threat": true,
+        "threat_flow_ids": [
+          "external-suspect"
+        ],
+        "suspicious_external_flow_id": "external-suspect",
+        "suspicious_destination_ip": "203.0.113.66"
+      },
+      "mission": null,
+      "capabilities": {
+        "allowed_actions": [
+          "continue_monitoring",
+          "block_external_destination",
+          "isolate_workstation"
+        ],
+        "accounts": [],
+        "sessions": [],
+        "identity_observed_at": "2026-09-27T20:05:00Z",
+        "providers": [
+          {
+            "provider_id": "cooling-primary",
+            "endpoint_id": "engineering-ws-01",
+            "ready": true,
+            "healthy": true,
+            "observed_at": "2026-09-27T20:05:00Z",
+            "flow_ids": [],
+            "account_ids": [],
+            "session_ids": []
+          }
+        ],
+        "primary_provider_id": "cooling-primary",
+        "backup_provider_id": null,
+        "restriction_flow_ids": [],
+        "suspected_account_id": null,
+        "require_disabled_account": false,
+        "require_isolation": false
+      }
+    },
+    {
+      "scenario_id": "mvp-monitor",
+      "asset_id": "engineering-ws-01",
+      "synthetic": true,
+      "snapshot_version": 1,
+      "reference_time": "2026-09-27T20:06:00Z",
+      "observed_at": "2026-09-27T20:05:00Z",
+      "flows": [
+        {
+          "flow_id": "external-suspect",
+          "destination_ip": "203.0.113.66",
+          "kind": "external",
+          "active": true
+        },
+        {
+          "flow_id": "engineering-peer",
+          "destination_ip": "192.0.2.30",
+          "kind": "lateral",
+          "active": true
+        },
+        {
+          "flow_id": "cooling-telemetry",
+          "destination_ip": "198.51.100.40",
+          "kind": "mission",
+          "active": true
+        }
+      ],
+      "finding": {
+        "finding_id": "finding-mvp-monitor",
+        "event_ids": [
+          "evt-002"
+        ],
+        "observed_at": "2026-09-27T20:05:00Z",
+        "active_threat": false,
+        "threat_flow_ids": [],
+        "suspicious_external_flow_id": "external-suspect",
+        "suspicious_destination_ip": "203.0.113.66"
+      },
+      "mission": {
+        "function_id": "cooling-monitoring",
+        "observed_at": "2026-09-27T20:05:00Z",
+        "cooling_monitoring_available": true,
+        "depends_on_flow_ids": [
+          "cooling-telemetry"
+        ]
+      },
+      "capabilities": {
+        "allowed_actions": [
+          "continue_monitoring",
+          "block_external_destination",
+          "restrict_selected_flows",
+          "disable_account",
+          "isolate_workstation",
+          "transition_to_backup_and_isolate"
+        ],
+        "accounts": [
+          {
+            "account_id": "synthetic-suspect",
+            "enabled": true
+          },
+          {
+            "account_id": "synthetic-monitor",
+            "enabled": true
+          }
+        ],
+        "sessions": [
+          {
+            "session_id": "suspect-session",
+            "account_id": "synthetic-suspect",
+            "active": true
+          },
+          {
+            "session_id": "monitor-session",
+            "account_id": "synthetic-monitor",
+            "active": true
+          }
+        ],
+        "identity_observed_at": "2026-09-27T20:05:00Z",
+        "providers": [
+          {
+            "provider_id": "cooling-primary",
+            "endpoint_id": "engineering-ws-01",
+            "ready": true,
+            "healthy": true,
+            "observed_at": "2026-09-27T20:05:00Z",
+            "flow_ids": [
+              "cooling-telemetry"
+            ],
+            "account_ids": [
+              "synthetic-monitor"
+            ],
+            "session_ids": [
+              "monitor-session"
+            ]
+          }
+        ],
+        "primary_provider_id": "cooling-primary",
+        "backup_provider_id": null,
+        "restriction_flow_ids": [
+          "external-suspect",
+          "engineering-peer"
+        ],
+        "suspected_account_id": null,
+        "require_disabled_account": false,
+        "require_isolation": false
+      }
+    },
+    {
+      "scenario_id": "mvp-egress",
+      "asset_id": "engineering-ws-01",
+      "synthetic": true,
+      "snapshot_version": 1,
+      "reference_time": "2026-09-27T20:06:00Z",
+      "observed_at": "2026-09-27T20:05:00Z",
+      "flows": [
+        {
+          "flow_id": "external-suspect",
+          "destination_ip": "203.0.113.66",
+          "kind": "external",
+          "active": true
+        },
+        {
+          "flow_id": "engineering-peer",
+          "destination_ip": "192.0.2.30",
+          "kind": "lateral",
+          "active": true
+        },
+        {
+          "flow_id": "cooling-telemetry",
+          "destination_ip": "198.51.100.40",
+          "kind": "mission",
+          "active": true
+        }
+      ],
+      "finding": {
+        "finding_id": "finding-mvp-egress",
+        "event_ids": [
+          "evt-002"
+        ],
+        "observed_at": "2026-09-27T20:05:00Z",
+        "active_threat": true,
+        "threat_flow_ids": [
+          "external-suspect"
+        ],
+        "suspicious_external_flow_id": "external-suspect",
+        "suspicious_destination_ip": "203.0.113.66"
+      },
+      "mission": {
+        "function_id": "cooling-monitoring",
+        "observed_at": "2026-09-27T20:05:00Z",
+        "cooling_monitoring_available": true,
+        "depends_on_flow_ids": [
+          "cooling-telemetry"
+        ]
+      },
+      "capabilities": {
+        "allowed_actions": [
+          "continue_monitoring",
+          "block_external_destination",
+          "restrict_selected_flows",
+          "disable_account",
+          "isolate_workstation",
+          "transition_to_backup_and_isolate"
+        ],
+        "accounts": [
+          {
+            "account_id": "synthetic-suspect",
+            "enabled": true
+          },
+          {
+            "account_id": "synthetic-monitor",
+            "enabled": true
+          }
+        ],
+        "sessions": [
+          {
+            "session_id": "suspect-session",
+            "account_id": "synthetic-suspect",
+            "active": true
+          },
+          {
+            "session_id": "monitor-session",
+            "account_id": "synthetic-monitor",
+            "active": true
+          }
+        ],
+        "identity_observed_at": "2026-09-27T20:05:00Z",
+        "providers": [
+          {
+            "provider_id": "cooling-primary",
+            "endpoint_id": "engineering-ws-01",
+            "ready": true,
+            "healthy": true,
+            "observed_at": "2026-09-27T20:05:00Z",
+            "flow_ids": [
+              "cooling-telemetry"
+            ],
+            "account_ids": [
+              "synthetic-monitor"
+            ],
+            "session_ids": [
+              "monitor-session"
+            ]
+          }
+        ],
+        "primary_provider_id": "cooling-primary",
+        "backup_provider_id": null,
+        "restriction_flow_ids": [
+          "external-suspect",
+          "engineering-peer"
+        ],
+        "suspected_account_id": null,
+        "require_disabled_account": false,
+        "require_isolation": false
+      }
+    },
+    {
+      "scenario_id": "mvp-flows",
+      "asset_id": "engineering-ws-01",
+      "synthetic": true,
+      "snapshot_version": 1,
+      "reference_time": "2026-09-27T20:06:00Z",
+      "observed_at": "2026-09-27T20:05:00Z",
+      "flows": [
+        {
+          "flow_id": "external-suspect",
+          "destination_ip": "203.0.113.66",
+          "kind": "external",
+          "active": true
+        },
+        {
+          "flow_id": "engineering-peer",
+          "destination_ip": "192.0.2.30",
+          "kind": "lateral",
+          "active": true
+        },
+        {
+          "flow_id": "cooling-telemetry",
+          "destination_ip": "198.51.100.40",
+          "kind": "mission",
+          "active": true
+        }
+      ],
+      "finding": {
+        "finding_id": "finding-mvp-flows",
+        "event_ids": [
+          "evt-002"
+        ],
+        "observed_at": "2026-09-27T20:05:00Z",
+        "active_threat": true,
+        "threat_flow_ids": [
+          "external-suspect",
+          "engineering-peer"
+        ],
+        "suspicious_external_flow_id": "external-suspect",
+        "suspicious_destination_ip": "203.0.113.66"
+      },
+      "mission": {
+        "function_id": "cooling-monitoring",
+        "observed_at": "2026-09-27T20:05:00Z",
+        "cooling_monitoring_available": true,
+        "depends_on_flow_ids": [
+          "cooling-telemetry"
+        ]
+      },
+      "capabilities": {
+        "allowed_actions": [
+          "continue_monitoring",
+          "block_external_destination",
+          "restrict_selected_flows",
+          "disable_account",
+          "isolate_workstation",
+          "transition_to_backup_and_isolate"
+        ],
+        "accounts": [
+          {
+            "account_id": "synthetic-suspect",
+            "enabled": true
+          },
+          {
+            "account_id": "synthetic-monitor",
+            "enabled": true
+          }
+        ],
+        "sessions": [
+          {
+            "session_id": "suspect-session",
+            "account_id": "synthetic-suspect",
+            "active": true
+          },
+          {
+            "session_id": "monitor-session",
+            "account_id": "synthetic-monitor",
+            "active": true
+          }
+        ],
+        "identity_observed_at": "2026-09-27T20:05:00Z",
+        "providers": [
+          {
+            "provider_id": "cooling-primary",
+            "endpoint_id": "engineering-ws-01",
+            "ready": true,
+            "healthy": true,
+            "observed_at": "2026-09-27T20:05:00Z",
+            "flow_ids": [
+              "cooling-telemetry"
+            ],
+            "account_ids": [
+              "synthetic-monitor"
+            ],
+            "session_ids": [
+              "monitor-session"
+            ]
+          }
+        ],
+        "primary_provider_id": "cooling-primary",
+        "backup_provider_id": null,
+        "restriction_flow_ids": [
+          "external-suspect",
+          "engineering-peer"
+        ],
+        "suspected_account_id": null,
+        "require_disabled_account": false,
+        "require_isolation": false
+      }
+    },
+    {
+      "scenario_id": "mvp-identity",
+      "asset_id": "engineering-ws-01",
+      "synthetic": true,
+      "snapshot_version": 1,
+      "reference_time": "2026-09-27T20:06:00Z",
+      "observed_at": "2026-09-27T20:05:00Z",
+      "flows": [
+        {
+          "flow_id": "external-suspect",
+          "destination_ip": "203.0.113.66",
+          "kind": "external",
+          "active": true
+        },
+        {
+          "flow_id": "engineering-peer",
+          "destination_ip": "192.0.2.30",
+          "kind": "lateral",
+          "active": true
+        },
+        {
+          "flow_id": "cooling-telemetry",
+          "destination_ip": "198.51.100.40",
+          "kind": "mission",
+          "active": true
+        }
+      ],
+      "finding": {
+        "finding_id": "finding-mvp-identity",
+        "event_ids": [
+          "evt-002"
+        ],
+        "observed_at": "2026-09-27T20:05:00Z",
+        "active_threat": true,
+        "threat_flow_ids": [],
+        "suspicious_external_flow_id": "external-suspect",
+        "suspicious_destination_ip": "203.0.113.66"
+      },
+      "mission": {
+        "function_id": "cooling-monitoring",
+        "observed_at": "2026-09-27T20:05:00Z",
+        "cooling_monitoring_available": true,
+        "depends_on_flow_ids": [
+          "cooling-telemetry"
+        ]
+      },
+      "capabilities": {
+        "allowed_actions": [
+          "continue_monitoring",
+          "block_external_destination",
+          "restrict_selected_flows",
+          "disable_account",
+          "isolate_workstation",
+          "transition_to_backup_and_isolate"
+        ],
+        "accounts": [
+          {
+            "account_id": "synthetic-suspect",
+            "enabled": true
+          },
+          {
+            "account_id": "synthetic-monitor",
+            "enabled": true
+          }
+        ],
+        "sessions": [
+          {
+            "session_id": "suspect-session",
+            "account_id": "synthetic-suspect",
+            "active": true
+          },
+          {
+            "session_id": "monitor-session",
+            "account_id": "synthetic-monitor",
+            "active": true
+          }
+        ],
+        "identity_observed_at": "2026-09-27T20:05:00Z",
+        "providers": [
+          {
+            "provider_id": "cooling-primary",
+            "endpoint_id": "engineering-ws-01",
+            "ready": true,
+            "healthy": true,
+            "observed_at": "2026-09-27T20:05:00Z",
+            "flow_ids": [
+              "cooling-telemetry"
+            ],
+            "account_ids": [
+              "synthetic-monitor"
+            ],
+            "session_ids": [
+              "monitor-session"
+            ]
+          }
+        ],
+        "primary_provider_id": "cooling-primary",
+        "backup_provider_id": null,
+        "restriction_flow_ids": [
+          "external-suspect",
+          "engineering-peer"
+        ],
+        "suspected_account_id": "synthetic-suspect",
+        "require_disabled_account": true,
+        "require_isolation": false
+      }
+    },
+    {
+      "scenario_id": "mvp-isolate",
+      "asset_id": "engineering-ws-01",
+      "synthetic": true,
+      "snapshot_version": 1,
+      "reference_time": "2026-09-27T20:06:00Z",
+      "observed_at": "2026-09-27T20:05:00Z",
+      "flows": [
+        {
+          "flow_id": "external-suspect",
+          "destination_ip": "203.0.113.66",
+          "kind": "external",
+          "active": true
+        },
+        {
+          "flow_id": "engineering-peer",
+          "destination_ip": "192.0.2.30",
+          "kind": "lateral",
+          "active": true
+        },
+        {
+          "flow_id": "cooling-telemetry",
+          "destination_ip": "198.51.100.40",
+          "kind": "mission",
+          "active": true
+        }
+      ],
+      "finding": {
+        "finding_id": "finding-mvp-isolate",
+        "event_ids": [
+          "evt-002"
+        ],
+        "observed_at": "2026-09-27T20:05:00Z",
+        "active_threat": true,
+        "threat_flow_ids": [
+          "external-suspect"
+        ],
+        "suspicious_external_flow_id": "external-suspect",
+        "suspicious_destination_ip": "203.0.113.66"
+      },
+      "mission": {
+        "function_id": "cooling-monitoring",
+        "observed_at": "2026-09-27T20:05:00Z",
+        "cooling_monitoring_available": true,
+        "depends_on_flow_ids": []
+      },
+      "capabilities": {
+        "allowed_actions": [
+          "continue_monitoring",
+          "block_external_destination",
+          "restrict_selected_flows",
+          "disable_account",
+          "isolate_workstation",
+          "transition_to_backup_and_isolate"
+        ],
+        "accounts": [
+          {
+            "account_id": "synthetic-suspect",
+            "enabled": true
+          },
+          {
+            "account_id": "synthetic-monitor",
+            "enabled": true
+          }
+        ],
+        "sessions": [
+          {
+            "session_id": "suspect-session",
+            "account_id": "synthetic-suspect",
+            "active": true
+          },
+          {
+            "session_id": "monitor-session",
+            "account_id": "synthetic-monitor",
+            "active": true
+          }
+        ],
+        "identity_observed_at": "2026-09-27T20:05:00Z",
+        "providers": [
+          {
+            "provider_id": "cooling-primary",
+            "endpoint_id": "synthetic-monitor-console",
+            "ready": true,
+            "healthy": true,
+            "observed_at": "2026-09-27T20:05:00Z",
+            "flow_ids": [],
+            "account_ids": [
+              "synthetic-monitor"
+            ],
+            "session_ids": [
+              "monitor-session"
+            ]
+          }
+        ],
+        "primary_provider_id": "cooling-primary",
+        "backup_provider_id": null,
+        "restriction_flow_ids": [
+          "external-suspect",
+          "engineering-peer"
+        ],
+        "suspected_account_id": null,
+        "require_disabled_account": false,
+        "require_isolation": true
+      }
+    },
+    {
+      "scenario_id": "mvp-backup",
+      "asset_id": "engineering-ws-01",
+      "synthetic": true,
+      "snapshot_version": 1,
+      "reference_time": "2026-09-27T20:06:00Z",
+      "observed_at": "2026-09-27T20:05:00Z",
+      "flows": [
+        {
+          "flow_id": "external-suspect",
+          "destination_ip": "203.0.113.66",
+          "kind": "external",
+          "active": true
+        },
+        {
+          "flow_id": "engineering-peer",
+          "destination_ip": "192.0.2.30",
+          "kind": "lateral",
+          "active": true
+        },
+        {
+          "flow_id": "cooling-telemetry",
+          "destination_ip": "198.51.100.40",
+          "kind": "mission",
+          "active": true
+        }
+      ],
+      "finding": {
+        "finding_id": "finding-mvp-backup",
+        "event_ids": [
+          "evt-002"
+        ],
+        "observed_at": "2026-09-27T20:05:00Z",
+        "active_threat": true,
+        "threat_flow_ids": [
+          "external-suspect"
+        ],
+        "suspicious_external_flow_id": "external-suspect",
+        "suspicious_destination_ip": "203.0.113.66"
+      },
+      "mission": {
+        "function_id": "cooling-monitoring",
+        "observed_at": "2026-09-27T20:05:00Z",
+        "cooling_monitoring_available": true,
+        "depends_on_flow_ids": [
+          "cooling-telemetry"
+        ]
+      },
+      "capabilities": {
+        "allowed_actions": [
+          "continue_monitoring",
+          "block_external_destination",
+          "restrict_selected_flows",
+          "disable_account",
+          "isolate_workstation",
+          "transition_to_backup_and_isolate"
+        ],
+        "accounts": [
+          {
+            "account_id": "synthetic-suspect",
+            "enabled": true
+          },
+          {
+            "account_id": "synthetic-monitor",
+            "enabled": true
+          }
+        ],
+        "sessions": [
+          {
+            "session_id": "suspect-session",
+            "account_id": "synthetic-suspect",
+            "active": true
+          },
+          {
+            "session_id": "monitor-session",
+            "account_id": "synthetic-monitor",
+            "active": true
+          }
+        ],
+        "identity_observed_at": "2026-09-27T20:05:00Z",
+        "providers": [
+          {
+            "provider_id": "cooling-primary",
+            "endpoint_id": "engineering-ws-01",
+            "ready": true,
+            "healthy": true,
+            "observed_at": "2026-09-27T20:05:00Z",
+            "flow_ids": [
+              "cooling-telemetry"
+            ],
+            "account_ids": [
+              "synthetic-monitor"
+            ],
+            "session_ids": [
+              "monitor-session"
+            ]
+          },
+          {
+            "provider_id": "cooling-backup",
+            "endpoint_id": "synthetic-backup-console",
+            "ready": true,
+            "healthy": true,
+            "observed_at": "2026-09-27T20:05:00Z",
+            "flow_ids": [],
+            "account_ids": [
+              "synthetic-monitor"
+            ],
+            "session_ids": [
+              "monitor-session"
+            ]
+          }
+        ],
+        "primary_provider_id": "cooling-primary",
+        "backup_provider_id": "cooling-backup",
+        "restriction_flow_ids": [
+          "external-suspect",
+          "engineering-peer"
+        ],
+        "suspected_account_id": null,
+        "require_disabled_account": false,
+        "require_isolation": true
+      }
+    },
+    {
+      "scenario_id": "mvp-conflict",
+      "asset_id": "engineering-ws-01",
+      "synthetic": true,
+      "snapshot_version": 1,
+      "reference_time": "2026-09-27T20:06:00Z",
+      "observed_at": "2026-09-27T20:05:00Z",
+      "flows": [
+        {
+          "flow_id": "external-suspect",
+          "destination_ip": "203.0.113.66",
+          "kind": "external",
+          "active": true
+        },
+        {
+          "flow_id": "engineering-peer",
+          "destination_ip": "192.0.2.30",
+          "kind": "lateral",
+          "active": true
+        },
+        {
+          "flow_id": "cooling-telemetry",
+          "destination_ip": "198.51.100.40",
+          "kind": "mission",
+          "active": true
+        }
+      ],
+      "finding": {
+        "finding_id": "finding-mvp-conflict",
+        "event_ids": [
+          "evt-002"
+        ],
+        "observed_at": "2026-09-27T20:05:00Z",
+        "active_threat": true,
+        "threat_flow_ids": [
+          "external-suspect"
+        ],
+        "suspicious_external_flow_id": "external-suspect",
+        "suspicious_destination_ip": "203.0.113.66"
+      },
+      "mission": {
+        "function_id": "cooling-monitoring",
+        "observed_at": "2026-09-27T20:05:00Z",
+        "cooling_monitoring_available": true,
+        "depends_on_flow_ids": [
+          "cooling-telemetry"
+        ]
+      },
+      "capabilities": {
+        "allowed_actions": [
+          "continue_monitoring",
+          "block_external_destination",
+          "restrict_selected_flows",
+          "disable_account",
+          "isolate_workstation",
+          "transition_to_backup_and_isolate"
+        ],
+        "accounts": [
+          {
+            "account_id": "synthetic-suspect",
+            "enabled": true
+          },
+          {
+            "account_id": "synthetic-monitor",
+            "enabled": true
+          }
+        ],
+        "sessions": [
+          {
+            "session_id": "suspect-session",
+            "account_id": "synthetic-suspect",
+            "active": true
+          },
+          {
+            "session_id": "monitor-session",
+            "account_id": "synthetic-monitor",
+            "active": true
+          }
+        ],
+        "identity_observed_at": "2026-09-27T20:05:00Z",
+        "providers": [
+          {
+            "provider_id": "cooling-primary",
+            "endpoint_id": "engineering-ws-01",
+            "ready": true,
+            "healthy": true,
+            "observed_at": "2026-09-27T20:05:00Z",
+            "flow_ids": [
+              "cooling-telemetry"
+            ],
+            "account_ids": [
+              "synthetic-monitor"
+            ],
+            "session_ids": [
+              "monitor-session"
+            ]
+          }
+        ],
+        "primary_provider_id": "cooling-primary",
+        "backup_provider_id": null,
+        "restriction_flow_ids": [
+          "external-suspect",
+          "engineering-peer"
+        ],
+        "suspected_account_id": null,
+        "require_disabled_account": false,
+        "require_isolation": true
+      }
+    },
+    {
+      "scenario_id": "mvp-unknown",
+      "asset_id": "engineering-ws-01",
+      "synthetic": true,
+      "snapshot_version": 1,
+      "reference_time": "2026-09-27T20:06:00Z",
+      "observed_at": "2026-09-27T20:05:00Z",
+      "flows": [
+        {
+          "flow_id": "external-suspect",
+          "destination_ip": "203.0.113.66",
+          "kind": "external",
+          "active": true
+        },
+        {
+          "flow_id": "engineering-peer",
+          "destination_ip": "192.0.2.30",
+          "kind": "lateral",
+          "active": true
+        },
+        {
+          "flow_id": "cooling-telemetry",
+          "destination_ip": "198.51.100.40",
+          "kind": "mission",
+          "active": true
+        }
+      ],
+      "finding": {
+        "finding_id": "finding-mvp-unknown",
+        "event_ids": [
+          "evt-002"
+        ],
+        "observed_at": "2026-09-27T20:05:00Z",
+        "active_threat": true,
+        "threat_flow_ids": [
+          "external-suspect"
+        ],
+        "suspicious_external_flow_id": "external-suspect",
+        "suspicious_destination_ip": "203.0.113.66"
+      },
+      "mission": {
+        "function_id": "cooling-monitoring",
+        "observed_at": "2026-09-27T20:05:00Z",
+        "cooling_monitoring_available": true,
+        "depends_on_flow_ids": [
+          "cooling-telemetry"
+        ]
+      },
+      "capabilities": null
+    }
+  ]
+}

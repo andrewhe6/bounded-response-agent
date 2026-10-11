@@ -65,7 +65,7 @@ def test_isolation_is_selected_when_critical_dependency_is_removed(tmp_path: Pat
 
     assert result["recommendation"] == "isolate_workstation"
     assert result["human_approval_required"] is True
-    isolation = result["candidates"][2]
+    isolation = next(row for row in result["candidates"] if row["action"] == "isolate_workstation")
     assert isolation["predicted_remaining_flow_ids"] == []
     assert isolation["predicted_cooling_monitoring_available"] is True
 
@@ -159,7 +159,7 @@ def test_replay_is_repeatable_and_source_and_records_remain_unchanged() -> None:
     first["candidates"][1]["predicted_remaining_flow_ids"].clear()
     second = planner.simulate_response("cooling-egress")
 
-    assert second["candidates"][1]["predicted_remaining_flow_ids"] == ["engineering-peer", "cooling-telemetry"]
+    assert second["candidates"][1]["predicted_remaining_flow_ids"] == ["cooling-telemetry", "engineering-peer"]
     assert second == planner.simulate_response("cooling-egress")
     assert EXAMPLE_PATH.read_bytes() == before
     _, scenarios, _ = load_scenarios(EXAMPLE_PATH)
@@ -179,7 +179,7 @@ def test_unknown_id_unavailable_source_and_invalid_action_are_honest(tmp_path: P
     planner = ResponsePlanner(EXAMPLE_PATH)
     assert planner.simulate_response("unknown-scenario")["status"] == "not_found"
     assert ResponsePlanner(tmp_path / "missing.json").simulate_response("cooling-egress")["status"] == "unavailable"
-    result = planner.analyze_mission_impact("cooling-egress", "disable_account")
+    result = planner.analyze_mission_impact("cooling-egress", "unsupported_action")
     assert result["status"] == "invalid_argument"
     assert result["candidate"] is None
 

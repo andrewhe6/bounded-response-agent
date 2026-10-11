@@ -30,7 +30,7 @@ def main() -> None:
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--fault", choices=("scope",))
     args = parser.parse_args()
-    source = ROOT / "examples" / "response_scenarios.json"
+    source = ROOT / "examples" / "mvp_scenarios.json"
     os.environ[server.SCENARIO_PATH_ENV] = str(source)
     os.environ[server.EVENT_PATH_ENV] = str(ROOT / "tests" / "fixtures" / "security_events.jsonl")
     class Controls(ResponseControls):
@@ -41,13 +41,12 @@ def main() -> None:
     dashboard.live_configuration = lambda: {"configured": True, "model": "synthetic-mocked-model",
         "max_output_tokens": 800, "message": "TEST FIXTURE: mocked provider, no paid API requests."}
     dashboard._live_args = lambda: SimpleNamespace(model="synthetic-mocked-model", api_key_file=None, base_url=None,
-        trace_directory=str(ROOT / "runtime" / "traces"), max_tool_calls=8, max_output_tokens=800)
+        trace_directory=str(ROOT / "runtime" / "traces"), max_tool_calls=12, max_output_tokens=800)
     agent.load_api_key = lambda *a: "synthetic-test-key"
     async def create(**kwargs: Any) -> Any:
         # The real workflow supplies the same source-bound candidate evidence.
-        text = json.dumps(kwargs["input"])
-        scenario = "cooling-lateral" if "cooling-lateral" in text else "cooling-egress"
-        simulation = ResponsePlanner(source).simulate_response(scenario)
+        scenario = json.loads(kwargs["input"])["comparison"]["scenario_id"]
+        simulation = server.response_controls.planner().simulate_response(scenario)
         return SimpleNamespace(id="mocked-http-response", status="completed", output=[],
             output_text=json.dumps({**planning_decision_fields(simulation), "explanation": "MOCKED API proposal: use the checked decision; human approval is required."}),
             usage=SimpleNamespace(input_tokens=12, output_tokens=6, total_tokens=18))

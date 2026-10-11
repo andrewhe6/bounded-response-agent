@@ -25,7 +25,11 @@ def test_stdio_discovery_planning_and_unapproved_control_are_read_only() -> None
         async with Client(target, raise_exceptions=False) as client:
             catalog = await client.list_tools()
             assert {tool.name for tool in catalog.tools} == ALLOWED_TOOLS | {
-                "block_network_flow", "verify_system_state", "rollback_action"}
+                "block_network_flow", "verify_system_state", "rollback_action", "request_operator_approval",
+                "isolate_endpoint", "disable_account", "transition_to_backup", "get_response_audit"}
+            assert all(tool.input_schema["additionalProperties"] is False for tool in catalog.tools)
+            extra = await client.call_tool("get_response_context", {"scenario_id": "cooling-egress", "source_path": "untrusted"})
+            assert extra.is_error
             event = (await client.call_tool("get_event", {"event_id": "evt-002"})).structured_content
             assert event["status"] == "ok" and event["event"]["event_id"] == "evt-002"
             assert event["diagnostics"]["total"] == 0

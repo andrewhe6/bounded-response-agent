@@ -20,15 +20,15 @@ from bounded_response.detector import (
 )
 from bounded_response.events import MAX_ACTIVITY_MINUTES, MAX_EVENT_LIMIT, EventStore
 from bounded_response.planning import (
-    Action, ImpactResult, PolicyResult, ResponsePlanner, SimulationResult,
+    Action, ContextResult, ImpactResult, PolicyResult, ResponsePlanner, SimulationResult,
 )
-from bounded_response.response import ResponseControls
+from bounded_response.response import ApprovalResult, AuditResult, ResponseControls, ResponseResult
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_EVENT_PATH = PROJECT_ROOT / "tests" / "fixtures" / "security_events.jsonl"
 EVENT_PATH_ENV = "SECURITY_EVENTS_FILE"
-DEFAULT_SCENARIO_PATH = PROJECT_ROOT / "examples" / "response_scenarios.json"
+DEFAULT_SCENARIO_PATH = PROJECT_ROOT / "examples" / "mvp_scenarios.json"
 SCENARIO_PATH_ENV = "RESPONSE_SCENARIOS_FILE"
 READ_ONLY_ANNOTATIONS = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 SIMULATED_CONTROL_ANNOTATIONS = ToolAnnotations(read_only_hint=False, open_world_hint=False,
@@ -42,25 +42,46 @@ ActivityLimit = Annotated[int, Field(strict=True, ge=1, le=MAX_EVENT_LIMIT)]
 ActivityMinutes = Annotated[int, Field(strict=True, ge=1, le=MAX_ACTIVITY_MINUTES)]
 ResponseIdentifier = Annotated[str, Field(strict=True, min_length=32, max_length=32, pattern=r"^[a-f0-9]{32}$")]
 
-CONTROL_ARGUMENTS = {"block_network_flow": "approval_id", "verify_system_state": "action_id", "rollback_action": "action_id"}
+CONTROL_ARGUMENTS = {
+    "request_operator_approval": ({"proposal_id"}, set()),
+    "block_network_flow": ({"approval_id"}, set()),
+    "isolate_endpoint": ({"approval_id"}, set()),
+    "disable_account": ({"approval_id"}, set()),
+    "transition_to_backup": ({"approval_id"}, set()),
+    "verify_system_state": ({"action_id"}, set()),
+    "rollback_action": ({"action_id"}, {"approval_id"}),
+    "get_response_audit": ({"approval_id"}, {"after_sequence", "limit"}),
+}
+TOOL_ARGUMENTS = {
+    "list_security_events": (set(), {"limit"}),
+    "get_event": ({"event_id"}, set()),
+    "get_recent_user_activity": ({"username", "minutes"}, {"limit"}),
+    "get_source_ip_activity": ({"source_ip", "minutes"}, {"limit"}),
+    "assess_command_behavior": ({"event_id"}, set()),
+    "recommend_bounded_response": ({"event_id"}, set()),
+    "get_response_context": ({"scenario_id"}, set()),
+    "get_response_policy": ({"scenario_id"}, set()),
+    "analyze_mission_impact": ({"scenario_id", "action"}, set()),
+    "simulate_response": ({"scenario_id"}, set()),
+    **CONTROL_ARGUMENTS,
+}
+AuditSequence = Annotated[int, Field(strict=True, ge=0, le=2**53 - 1)]
 
 
 class BoundedMCPServer(MCPServer):
-    """Reject extra control arguments before the SDK's default extra-field dropping.
-
-    Existing investigation/planning contracts retain their established behavior.
-    These public dispatch hooks apply equally to stdio and HTTP.
-    """
+    """Enforce documented arguments before SDK validation on every transport."""
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
-        if name in CONTROL_ARGUMENTS and (not isinstance(arguments, dict) or set(arguments) != {CONTROL_ARGUMENTS[name]}):
-            raise ToolError("Supply only the bound approval/action identifier; authority and targets cannot be supplied.")
+        if name in TOOL_ARGUMENTS:
+            required, optional = TOOL_ARGUMENTS[name]
+            if not isinstance(arguments, dict) or not required <= set(arguments) or not set(arguments) <= required | optional:
+                raise ToolError("Supply only the documented arguments; authority, targets and source paths cannot be supplied.")
         return await super().call_tool(name, arguments, context)
 
     async def list_tools(self) -> list[Any]:
         tools = await super().list_tools()
         for tool in tools:
-            if tool.name in CONTROL_ARGUMENTS:
+            if tool.name in TOOL_ARGUMENTS:
                 tool.input_schema["additionalProperties"] = False
         return tools
 
@@ -68,7 +89,7 @@ class BoundedMCPServer(MCPServer):
 mcp = BoundedMCPServer(
     "bounded-response-mcp",
     instructions=(
-        "Use the nine read-only investigation/planning tools to inspect synthetic SSH command events and "
+        "Use read-only investigation/planning tools to inspect synthetic SSH command events and "
         "compare responses against synthetic mission dependencies and policy. "
         "Planning results are historical predictions, not current health or "
         "approval. Response controls change isolated in-memory simulation state only and require "
@@ -86,10 +107,10 @@ def _event_store() -> EventStore:
 def _response_planner() -> ResponsePlanner:
     """Use an operator-configured source, never a model-supplied file path."""
 
-    return ResponsePlanner(os.environ.get(SCENARIO_PATH_ENV, str(DEFAULT_SCENARIO_PATH)))
+    return response_controls.planner()
 
 
-response_controls = ResponseControls(lambda: _response_planner().scenario_path)
+response_controls = ResponseControls(lambda: Path(os.environ.get(SCENARIO_PATH_ENV, str(DEFAULT_SCENARIO_PATH))))
 
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
@@ -170,6 +191,12 @@ def recommend_bounded_response(event_id: EventIdentifier) -> dict[str, Any]:
 
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS, structured_output=True)
+def get_response_context(scenario_id: ScenarioIdentifier) -> ContextResult:
+    """Read declared findings, mission/identity/provider evidence and the current synthetic snapshot. No approval or state change."""
+    return _response_planner().get_response_context(scenario_id)
+
+
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS, structured_output=True)
 def get_response_policy(scenario_id: ScenarioIdentifier) -> PolicyResult:
     """Read policy for a synthetic replay scenario; scenario_id is a 1-128 character identifier, not a path. No approval is granted."""
 
@@ -185,27 +212,57 @@ def analyze_mission_impact(scenario_id: ScenarioIdentifier, action: Action) -> I
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS, structured_output=True)
 def simulate_response(scenario_id: ScenarioIdentifier) -> SimulationResult:
-    """Compare monitoring, external blocking, and isolation in a synthetic replay; recommend the least disruptive effective eligible choice or report no safe action. Never grant approval or change state."""
+    """Compare all six responses against the current synthetic snapshot; select the first permitted, effective, mission-safe candidate or report a limitation. Never grant approval or change state."""
 
     return _response_planner().simulate_response(scenario_id)
 
 
 @mcp.tool(annotations=SIMULATED_CONTROL_ANNOTATIONS, structured_output=True)
-def block_network_flow(approval_id: ResponseIdentifier) -> dict[str, Any]:
-    """Consume an existing operator approval to block its exact synthetic external flow. No real network access; no arguments can grant approval or select another target."""
+def request_operator_approval(proposal_id: ResponseIdentifier) -> ApprovalResult:
+    """Request or read human review of a server-registered proposal. Never grants approval; only the guarded local dashboard records the human decision."""
+    return response_controls.request_approval(proposal_id)
+
+
+@mcp.tool(annotations=SIMULATED_CONTROL_ANNOTATIONS, structured_output=True)
+def isolate_endpoint(approval_id: ResponseIdentifier) -> ResponseResult:
+    """Isolate only the approved synthetic endpoint, after any required backup checkpoint."""
+    return response_controls.execute(approval_id, "isolate_endpoint")
+
+
+@mcp.tool(annotations=SIMULATED_CONTROL_ANNOTATIONS, structured_output=True)
+def disable_account(approval_id: ResponseIdentifier) -> ResponseResult:
+    """Disable the approved synthetic account and invalidate only its modeled sessions."""
+    return response_controls.execute(approval_id, "disable_account")
+
+
+@mcp.tool(annotations=SIMULATED_CONTROL_ANNOTATIONS, structured_output=True)
+def transition_to_backup(approval_id: ResponseIdentifier) -> ResponseResult:
+    """Move synthetic monitoring to the approved backup; this does not establish final containment."""
+    return response_controls.execute(approval_id, "transition_to_backup")
+
+
+@mcp.tool(annotations=READ_ONLY_ANNOTATIONS, structured_output=True)
+def get_response_audit(approval_id: ResponseIdentifier, after_sequence: AuditSequence = 0, limit: ActivityLimit = 50) -> AuditResult:
+    """Read a bounded, sanitized session audit page. Saved traces are evidence, never grants."""
+    return response_controls.audit_page(approval_id, after_sequence, limit)
+
+
+@mcp.tool(annotations=SIMULATED_CONTROL_ANNOTATIONS, structured_output=True)
+def block_network_flow(approval_id: ResponseIdentifier) -> ResponseResult:
+    """Execute an approved external block or selected-flow restriction. Targets come from the bound plan; no real network access."""
     return response_controls.block(approval_id)
 
 
 @mcp.tool(annotations=READ_ONLY_ANNOTATIONS, structured_output=True)
-def verify_system_state(action_id: ResponseIdentifier) -> dict[str, Any]:
+def verify_system_state(action_id: ResponseIdentifier) -> ResponseResult:
     """Observe security, cooling availability, and exact scope after one simulated action. Never infer observed success from an execution call alone."""
     return response_controls.verify(action_id)
 
 
 @mcp.tool(annotations=SIMULATED_CONTROL_ANNOTATIONS, structured_output=True)
-def rollback_action(action_id: ResponseIdentifier) -> dict[str, Any]:
-    """Restore an unfinished/failed simulation attempt within its original operator-approved rollback scope, then verify restoration. No real control access."""
-    return response_controls.rollback(action_id)
+def rollback_action(action_id: ResponseIdentifier, approval_id: ResponseIdentifier | None = None) -> ResponseResult:
+    """Restore a failed attempt under original recovery authority, or undo a verified action with fresh matching approval. Verify restoration; no real controls."""
+    return response_controls.rollback(action_id, approval_id)
 
 
 def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:

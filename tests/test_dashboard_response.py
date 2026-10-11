@@ -33,7 +33,7 @@ def operator(monkeypatch: Any, tmp_path: Path) -> Any:
     monkeypatch.setattr(agent, "_mcp_target", lambda *a: server.mcp)
     monkeypatch.setattr(agent, "load_api_key", lambda *a: "synthetic-key")
     monkeypatch.setattr(dashboard, "_live_args", lambda: SimpleNamespace(model="synthetic-mocked-model", api_key_file=None,
-        base_url=None, trace_directory=str(tmp_path / "planning"), max_tool_calls=8, max_output_tokens=800))
+        base_url=None, trace_directory=str(tmp_path / "planning"), max_tool_calls=12, max_output_tokens=800))
     monkeypatch.setattr(dashboard, "write_trace", lambda trace, directory: write_trace(trace, tmp_path / "audit"))
     requests, closed = [], []
     scenario = ["cooling-egress"]
@@ -90,7 +90,7 @@ def test_approve_executes_verifies_saves_bound_audit_with_no_extra_model_request
     snapshot = client.get("/api/state").json()
     assert snapshot["job"]["status"] == "completed"
     assert snapshot["job"]["api_requests"] == len(requests) == 1 and snapshot["job"]["total_tokens"] == 18
-    assert snapshot["job"]["completed_tools"] == snapshot["job"]["expected_tools"] == 7
+    assert snapshot["job"]["completed_tools"] == snapshot["job"]["expected_tools"] == 14
     assert snapshot["response"]["outcome"]["status"] == "verified"
     assert snapshot["response"]["state"]["cooling_monitoring_available"] is True
     saved = json.loads(Path(snapshot["response"]["trace_path"]).read_text())
@@ -101,8 +101,8 @@ def test_approve_executes_verifies_saves_bound_audit_with_no_extra_model_request
     assert saved["planning_status"] == "completed"
     assert saved["planning_final_answer"] == controller.planning_trace["final_answer"]
     assert "verified" in saved["final_answer"].lower()
-    assert len(saved["tool_calls"]) == 5  # Original alternatives/policy/evidence retained.
-    assert [call["name"] for call in saved["response_outcome"]["tool_calls"]] == ["block_network_flow", "verify_system_state"]
+    assert len(saved["tool_calls"]) == 9  # Original alternatives/policy/evidence retained.
+    assert [call["name"] for call in saved["response_outcome"]["tool_calls"]] == ["block_network_flow"] + ["verify_system_state"] * 3
     assert "synthetic-key" not in json.dumps(saved)
     assert source.read_bytes() == original
     assert client.post("/api/run", json=decision(approval)).status_code == 409
@@ -117,7 +117,7 @@ def test_reject_records_operator_and_makes_no_control_calls(operator: Any) -> No
     approval = run_live(operator)
     before = controls.state()["active_flow_ids"]
     assert client.post("/api/run", json=decision(approval, "reject")).status_code == 200
-    assert controller.job["completed_tools"] == 5 and len(requests) == 1 and not controls.actions
+    assert controller.job["completed_tools"] == 10 and len(requests) == 1 and not controls.actions
     assert controls.state()["active_flow_ids"] == before
     saved = json.loads(Path(controller.response_trace_path).read_text())
     assert saved["operator_response"]["approval"]["status"] == "rejected"
@@ -223,7 +223,7 @@ def test_dashboard_failure_restores_scope_and_reports_failed_containment(operato
     finish(client, controller)
     snapshot = client.get("/api/state").json()
     assert snapshot["job"]["status"] == "failed"
-    assert snapshot["job"]["completed_tools"] == snapshot["job"]["expected_tools"] == 8
+    assert snapshot["job"]["completed_tools"] == snapshot["job"]["expected_tools"] == 13
     assert snapshot["response"]["outcome"]["status"] == "rolled_back"
     assert snapshot["response"]["state"]["cooling_monitoring_available"] is True
     assert snapshot["response"]["state"]["threat_contained"] is False and len(requests) == 1
@@ -286,14 +286,14 @@ def test_dashboard_reconciles_lost_verification_reply_and_saves_observed_success
     finish(client, controller)
     snapshot = client.get("/api/state").json()
     assert snapshot["job"]["status"] == "completed"
-    assert snapshot["job"]["expected_tools"] == snapshot["job"]["completed_tools"] == 8
+    assert snapshot["job"]["expected_tools"] == snapshot["job"]["completed_tools"] == 15
     assert len(requests) == 1 and snapshot["job"]["api_requests"] == 1
     assert snapshot["response"]["outcome"]["reconciliation_attempted"] is True
     assert any("Rechecking the same action once" in entry["message"] for entry in snapshot["logs"])
     assert controls.state()["threat_contained"] is True and controls.state()["cooling_monitoring_available"] is True
     saved = json.loads(Path(snapshot["response"]["trace_path"]).read_text())
     assert saved["status"] == "completed" and saved["response_status"] == "verified"
-    assert calls == ["block_network_flow", "verify_system_state", "verify_system_state"]
+    assert calls == ["block_network_flow"] + ["verify_system_state"] * 4
     assert saved["response_outcome"]["tool_calls"][1]["reply_unavailable"] is True
     assert saved["response_outcome"]["tool_calls"][2]["reply_unavailable"] is False
 

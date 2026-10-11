@@ -26,7 +26,10 @@ from mcp_server.server import (
 
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "security_events.jsonl"
+from bounded_response.planning import ACTIONS
+
 EXPECTED_TOOLS = {
+    "get_response_context", "request_operator_approval", "isolate_endpoint", "disable_account", "transition_to_backup", "get_response_audit",
     "list_security_events",
     "get_event",
     "get_recent_user_activity",
@@ -106,7 +109,7 @@ def test_mcp_catalog_distinguishes_read_only_tools_from_synthetic_controls() -> 
 
         assert {tool.name for tool in tools.tools} == EXPECTED_TOOLS
         for tool in tools.tools:
-            assert tool.annotations.read_only_hint is (tool.name not in {"block_network_flow", "rollback_action"})
+            assert tool.annotations.read_only_hint is (tool.name not in {"block_network_flow", "rollback_action", "request_operator_approval", "isolate_endpoint", "disable_account", "transition_to_backup"})
         assert all(tool.annotations.open_world_hint is False for tool in tools.tools)
 
     asyncio.run(inspect_catalog())
@@ -163,7 +166,7 @@ def test_planning_tools_publish_typed_schemas_and_return_dependent_results() -> 
                 assert schema is not None
                 assert {"status", "evidence", "recommendation", "limitations", "reference_time"} <= set(schema["required"])
             action_schema = catalog["analyze_mission_impact"].input_schema["properties"]["action"]
-            assert set(action_schema["enum"]) == {"continue_monitoring", "block_external_destination", "isolate_workstation"}
+            assert set(action_schema["enum"]) == set(ACTIONS)
             assert catalog["get_recent_user_activity"].input_schema["properties"]["limit"]["default"] == 50
             assert catalog["get_recent_user_activity"].input_schema["properties"]["limit"]["maximum"] == 100
             assert catalog["simulate_response"].input_schema["properties"]["scenario_id"]["maxLength"] == 128
@@ -183,7 +186,7 @@ def test_planning_tools_publish_typed_schemas_and_return_dependent_results() -> 
 
 
 @pytest.mark.parametrize("arguments", [
-    {"scenario_id": "cooling-egress", "action": "disable_account"},
+    {"scenario_id": "cooling-egress", "action": "unsupported_action"},
     {"scenario_id": True, "action": "isolate_workstation"},
 ])
 def test_mcp_schema_rejects_invalid_planning_arguments(arguments: dict[str, Any]) -> None:
@@ -198,7 +201,7 @@ def test_mcp_schema_rejects_invalid_planning_arguments(arguments: dict[str, Any]
 def test_planning_unknown_ids_paths_and_unavailable_source_are_honest(monkeypatch: Any, tmp_path: Path) -> None:
     assert simulate_response("unknown-scenario")["status"] == "not_found"
     assert simulate_response("../response_scenarios.json")["status"] == "invalid_argument"
-    assert analyze_mission_impact("cooling-egress", "disable_account")["status"] == "invalid_argument"
+    assert analyze_mission_impact("cooling-egress", "unsupported_action")["status"] == "invalid_argument"
     monkeypatch.setenv(SCENARIO_PATH_ENV, str(tmp_path / "missing.json"))
     result = simulate_response("cooling-egress")
     assert result["status"] == "unavailable"

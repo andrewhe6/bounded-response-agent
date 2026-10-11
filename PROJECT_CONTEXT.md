@@ -2,6 +2,249 @@
 
 ## Status and authority
 
+The governing assignment is the user's “(3) Bounded Response Agent”: extend investigation
+into approved response in a synthetic enterprise/OT environment while preserving
+mission and safety constraints. Read this with [AGENTS.md](AGENTS.md).
+
+The latest verified baseline is the foundation review: **781 Python tests**, **29
+controller tests**, 15 scripted cases, and **10 accepted native proposals totaling
+26,842 tokens**. Its real API allowance is exhausted. See
+[foundation review verification](GUIDE.md#foundation-review-verification). The dated
+milestones below preserve earlier authorization and verification history.
+
+The user explicitly requested implementation of the complete simulated MVP plan,
+superseding the earlier external-block-only milestone. Authorized development covers
+all six alternatives, 18 MCP tools, staged observations, failure rollback, separately
+approved manual undo, the dashboard, fixtures/tests, and current documentation.
+Implementation authorization is not runtime operator approval.
+
+For the earlier MVP implementation, the user granted **up to five real API attempts** for
+verification, only after code review and robust offline checks. Failures count and
+automatic retries remain disabled. Historical allowances are separate and cannot
+be borrowed. Current verification usage/results are in [GUIDE.md](GUIDE.md#current-mvp-verification).
+The implementation used all five attempts: five accepted `gpt-4.1-nano` proposals and
+13,421 reported tokens, with no control execution during that verification. Its historical
+baseline was 701 Python tests and 15 controller tests.
+
+The user then requested a review, concrete fixes and small modularity improvements,
+with **up to five additional real API attempts**, emphasizing consistent rollback and a
+detailed, readable console. This separate review used five accepted proposals and
+13,319 reported tokens. An isolated review server exercised external blocking,
+modified-state monitoring, endpoint containment/undo, backup-failure rollback, and
+recovery failure/Reset with simulated operator decisions on the guarded dashboard
+route. All controls remained synthetic. Both allowances are exhausted.
+
+The follow-up review baseline passed **737 Python tests**, **17 controller tests**, all
+15 demos on both in-process and actual HTTP MCP, and actual stdio regressions. Saved
+evidence was validated offline and temporary servers were stopped. At that review the private evidence
+budget was 8; verification used a disclosed temporary 12-call override. Normal live
+use requires at least 9 (recommended 12), without silently changing private limits.
+
+The configuration-loading follow-up fixed misleading budget warnings and settings
+reload on Reset. It passed 159 relevant Python tests and 17 controller tests without
+real API calls. The final read-only check found a sufficient private budget of 10;
+the private files were not rewritten. See GUIDE for restart/reload instructions.
+
+The dashboard UI follow-up preserves the two-column layout and restrained light theme,
+emphasizing current state, the next operator action, and distinct containment/recovery
+outcomes. It changes presentation and focused controller coverage only; MCP handlers,
+approval rules, dependencies, and private settings remain unchanged. That milestone's
+baseline passed **740 Python tests** and **23 controller tests**. Browser verification
+covered the full scripted catalog and wide/narrow approval, checkpoint, undo, and
+recovery screens. The fresh five-attempt UI allowance used **three accepted proposals**
+and **8,057 reported tokens**, exercising external containment/undo, backup/isolation/undo,
+and identity failure rollback with simulated operator decisions and synthetic controls.
+Two attempts remained unused for this task; they are not future API permission.
+See [dashboard UI verification](GUIDE.md#dashboard-ui-verification) for evidence.
+
+The earlier polish request authorized broader refactoring where it improves
+maintainability, with functionality, modularity, flow and user experience prioritized.
+The primary path is external blocking, then backup/isolation and recovery. Preserve
+the light theme, expandable scripted menu, simulation warning and human approval.
+That polish task's **three-attempt real API allowance is exhausted**: three accepted
+proposals and **8,015 reported tokens**. Verification covered external containment/undo,
+backup/isolation/undo and delayed-failure rollback, using synthetic operator decisions
+and controls. That baseline passed **759 Python tests**, **28 controller tests**,
+all 15 demos in-process and over actual HTTP, and actual stdio regressions. See
+[project polish verification](GUIDE.md#project-polish-verification). Failures count,
+retries remain disabled, and earlier unused allowances cannot be borrowed.
+Configuration parsing/readiness is shared across CLI and dashboard. Cost confirmation
+must match the loaded settings before credential loading; this grants no response authority.
+
+The current foundation review authorizes improvements throughout the existing project,
+including targeted module splits, explicit evidence/control interfaces with synthetic
+implementations only, and local guarded operator-decision rehearsal. All present
+working-tree changes are the baseline; leave everything uncommitted. Preserve the
+light UI and 5–10 minute demo flow, prioritizing external blocking, backup/isolation,
+recovery and undo while reviewing every alternative. Existing dependencies, gateway
+and model settings remain unchanged.
+
+The user removed the monetary ceiling and retained a **hard limit of 10 real API
+attempts**, failures included and automatic retries disabled. This allowance is now
+**exhausted**: ten accepted `gpt-4.1-nano` proposals and **26,842 reported tokens**.
+Native gateway verification covered all six alternatives, no-safe-action refusal,
+delayed mission failure, backup failure and rollback failure. All five containment
+alternatives also passed separately approved undo; a missing-evidence case made zero
+model requests. Guarded local dashboard routes handled simulated operator decisions.
+Source fixtures were unchanged, every case reset successfully, and the temporary
+server was stopped. No additional permission for future API calls is implied.
+Offline checks passed **781 Python tests**, **29 controller tests**, and all 15 demos
+in-process and over local HTTP MCP. Browser rehearsal used an explicitly mocked
+provider; the subsequent native verification used real proposals and synthetic
+controls. Saved live evidence also passed offline validation. See
+[foundation review verification](GUIDE.md#foundation-review-verification) for actual
+usage, coverage and limitations. Earlier permissions cannot be borrowed.
+
+Keep existing dependencies and the current branch. Do not commit, push, deploy,
+introduce Docker/SSH requirements, durable storage, or multiple-operator authentication.
+Only isolated synthetic state may change. No tool connects to real network, identity,
+endpoint, host, or OT controls. Saved traces are sanitized and ignored.
+
+## Confirmed MVP decisions
+
+- Live proposals are the normal demo path, after deterministic MCP evidence and local
+  validation. Failed/rejected proposals preserve comparison and cannot enable execution.
+- One local dashboard operator, one active simulation/job across tabs, session-only
+  authority/state, saved sanitized evidence, and a functional workflow suitable for a
+  5–10 minute demonstration.
+- Five-minute pending review, then a fresh five-minute execution/recovery window.
+- Three synthetic observations at approximately 0, 2, and 4 seconds per checkpoint;
+  repeated reads do not advance state or create observations. Tests inject a clock.
+- Mission safety is cooling-monitoring availability and telemetry freshness at the
+  declared replay time. Physical cooling temperatures/dynamics are outside scope.
+- Explicit identity/session associations; disablement invalidates only the named
+  account's modeled sessions. Unrelated identities and dependencies remain intact.
+- One approval covers backup transition, its mission checkpoint, then isolation and
+  final containment verification. Backup transition alone is never containment.
+- Fixed visible fault presets: delayed mission-health failure, backup failure, and
+  rollback failure. Select them before a run; the proposal binds them.
+- Automatic failure rollback restores owned changes in reverse order and verifies
+  restoration. Changed source/state or expired authority stops unsafe recovery.
+- Manual undo needs a fresh exact restoration proposal and human decision, shows
+  reopened threat access, verifies restoration, and never recursively attempts recovery.
+- Reset waits for active cleanup, invalidates authority, restores every synthetic state
+  domain, and preserves traces. Explicit Reset is required before switching a modified
+  scenario; scenario selection cannot silently replace state.
+
+## Six alternatives and selection
+
+| Order | Alternative | Synthetic behavior |
+| --- | --- | --- |
+| 1 | Continue monitoring | No mutation; observe declared mission/security conditions. |
+| 2 | Block external destination | Block only the declared external threat flow. |
+| 3 | Restrict selected flows | Block an explicitly bounded set while preserving dependencies. |
+| 4 | Disable account | Disable the named identity and invalidate associated sessions. |
+| 5 | Isolate workstation | Remove the named endpoint's modeled connectivity. |
+| 6 | Transition to backup, then isolate | Establish and verify backup monitoring before isolation. |
+
+Choose the first candidate that is permitted, effective, and mission-safe. Every
+candidate publishes scope, ordered steps, predictions, eligibility, evidence limitations,
+and rejection reasons. Unknown evidence cannot make a candidate eligible. Known
+unavailable capabilities differ from missing evidence. Eligibility never grants approval.
+
+The original seven scripted demonstrations retain their purposes. The original
+cooling conflict remains a refusal. Separate explicit MVP cases supply identity,
+independent monitoring, and backup evidence. Version-1 inputs retain original
+capabilities/restrictions; version 2 adds strict bounded identity/provider evidence.
+
+## Planning and proposal workflow
+
+**Context → policy → six individual impacts → simulation → one LLM proposal → local
+validation** requires nine evidence calls. Defaults/examples set a 12-call budget;
+the fixed planning chain still makes nine calls. Insufficient
+private limits fail clearly without being changed. Every stage binds scenario, source
+hash, snapshot version, state revision, replay time, and evidence references.
+Replanning uses observed synthetic state. Validation independently checks flow,
+identity/session, provider, intermediate mission, and final containment effects.
+
+The model proposes only an enumerated alternative. The server supplies exact targets
+and ordered steps. Retain the 800-output-token dashboard ceiling, 30-second request
+deadlines, zero automatic retries, visible attempt/token accounting, and separate
+unverified explanation text. Missing evidence skips the model; bad replies cannot
+create executable authority. The original investigation tools remain bounded/read-only.
+
+## MCP catalog and runtime authority
+
+| Tools | Contract |
+| --- | --- |
+| Six investigation tools | Existing bounded event/query/advisory contracts. |
+| `get_response_context(scenario_id)` | Declared findings/dependencies/identity/provider evidence and current synthetic snapshot/observation. |
+| `get_response_policy`, `analyze_mission_impact`, `simulate_response` | Six-candidate planning with consistent bindings. |
+| `request_operator_approval(proposal_id)` | Resolve a server-registered validated proposal; create/return review or recorded decisions, never grant approval. |
+| `block_network_flow(approval_id)` | Bound external block or selected-flow restriction. |
+| `disable_account(approval_id)` | Bound synthetic identity/session disablement. |
+| `isolate_endpoint(approval_id)` | Approved next isolation step. |
+| `transition_to_backup(approval_id)` | Approved provider transition before isolation. |
+| `verify_system_state(action_id)` | Applicable intermediate or final observed checkpoint. |
+| `rollback_action(action_id, approval_id=None)` | Original failure authority or fresh matching manual undo approval. |
+| `get_response_audit(approval_id, after_sequence=0, limit=50)` | Bounded sanitized lifecycle evidence and pagination/truncation metadata. |
+
+There are 18 tools. One server implements in-process, HTTP, and stdio transports.
+Typed strict inputs reject extra fields. Control inputs cannot supply targets, policy,
+operator identities, approval assertions, arbitrary commands, or faults. Headless
+clients receive an honest denial without an applicable dashboard approval.
+
+Trusted orchestration registers proposals; MCP requests review; human decisions stay
+on the guarded dashboard route. Approval binds run/scenario/source/policy/snapshot/
+state, scope, steps, effects, monitoring, before-state, recovery and fault preset.
+Persist the decision before execution. Each mutation revalidates policy, evidence,
+authority, current state, and next step. Duplicate calls return recorded outcomes.
+New runs revoke unused authority; Reset/evidence/state changes invalidate it.
+
+Final success requires actual observed containment, healthy/fresh monitoring, and exact
+authorized scope across the window. Intermediate backup success remains distinct.
+One lost verification reply permits one read-only reconciliation of the same action,
+with no mutation replay. Delayed replies use their actual validated observation count
+and cannot rewrite already completed checkpoint evidence. Persistent uncertainty and
+malformed evidence cannot be success. Read-only access to completed verification after
+expiry does not renew authority; fresh approval is still required for manual undo.
+Rollback/undo verify restoration and report failure/recovery review honestly. Undo
+restores primary connectivity/dependencies before switching monitoring back.
+
+## Repository architecture and dashboard
+
+Parsing, pure predictions, workflow/model validation, authority, controls, observation,
+orchestration, traces, and display remain separate testable modules using existing
+dependencies. `simulation.py` adds state helpers; no generic workflow framework is
+introduced. `examples/mvp_scenarios.json` is the strict version-2 default; the unchanged
+version-1 source remains supported.
+`configuration.py` shares strict settings parsing/readiness across CLI and dashboard,
+without loading keys. `catalog.py` holds the presentation catalog. Cost confirmation
+checks settings revisions; approval remains separately bound to the validated response.
+`scenario_source.py` owns strict source validation and bounded file/memory adapters;
+`control_backend.py` separates synthetic effects from predictions while `response.py`
+retains authority, locking and observation. `mcp_transport.py` shares result decoding
+without pulling model orchestration into the deterministic response dispatcher.
+[ARCHITECTURE.md](ARCHITECTURE.md) documents their contracts and future integration gaps.
+
+The dashboard retains HST logging, expandable evidence, token visibility, request
+deadlines, and duplicate-click protection. It adds the complete catalog/fault menu,
+six-row predictions/reasons, action-specific review and sequence, observed state,
+checkpoint/restoration timeline, and Request Undo followed by Approve Undo.
+Live LLM defaults to external blocking, with an expandable scripted menu, a four-stage
+strip, explicit observed scenario, comparison review link and exact flow-state IDs.
+Console summaries show eligibility, action scope, passing observations, restoration
+order, and omitted-entry counts; full returned evidence stays expandable. Final tool
+counts come from returned traces even if a progress observer misses events.
+Normal execution requires an accepted live proposal; the labeled test fixture alone
+uses a mocked provider for rehearsal. Provider failure never selects an executable mock.
+
+README covers setup/running; GUIDE covers contracts, configuration, tests, the live response
+walkthrough, limitations and verification; COMMANDS provides the command reference.
+ARCHITECTURE explains module ownership, adapter contracts and extension prerequisites.
+CI runs Python/Node tests and all offline cases without credentials. Local HTTP/stdio
+tests use owned temporary processes and mocked providers. Hosted CI is verified only
+after an actual GitHub run. Earlier Docker/SSH designs are historical context;
+this checkout includes no container or SSH target setup.
+
+## Historical verification and development
+
+The following earlier records retain their original dates/counts and smaller scopes.
+Statements about “current” behavior or API permission inside these records refer to
+their earlier revision. The MVP scope and task-specific authorization above govern now.
+
+### Earlier authority and stabilization records
+
 - Source: the user's project description, "(3) Bounded Response Agent," and scope confirmation on 2026-10-05.
 - This is a compact assignment reference for future prompts in this repository. Read it alongside [AGENTS.md](AGENTS.md).
 - The user confirmed that this assignment replaces the older SSH/read-only project scope. Future response actions may change synthetic simulation state only, after required checks and human authorization.
@@ -14,7 +257,7 @@
 - For the earlier dashboard review, the user authorized up to five real API requests after review/offline checks. **Four were used**, with four accepted decision records and **4,867 reported tokens**. One remained unused within that review; this is not standing permission for later tasks. Failed requests count. Historical unused allowances must not be borrowed. The earlier assignment-alignment task separately consumed all five of its requests.
 - The demonstration is for a classroom and should take about 5–10 minutes. Preserve the checked MCP decision when the API fails/rejects output, show API counts/tokens/proposal/validation prominently, and group both consoles by phase using `- [section] -` headers.
 
-## Confirmed dashboard behavior
+### Earlier dashboard verification
 
 `py project.py serve` opens the local browser dashboard automatically at
 `http://127.0.0.1:8000`; MCP stays at `/mcp`. Controls are on the left, console output
@@ -105,146 +348,8 @@ Workflow output validation rejects unknown fields and contradictory predictions.
 Strict JSON rejects overflow, non-finite values, and excessive nesting. Dashboard
 token/body validation and final counters do not depend on progress callbacks.
 
-## Assignment objective and required controls
 
-Extend an investigation capability into an agent that proposes and executes approved
-containment actions in a simulated enterprise or operational technology (OT)
-environment. The engineering focus is the transition from producing information to
-changing the environment while preserving mission and safety requirements.
-
-Required controls: explicit authority boundaries, policy checks, human approval,
-precondition validation, execution monitoring, post-action verification, and rollback.
-
-The agent must recommend the **least disruptive effective action** and obtain the
-required authorization before execution. Containing a threat is insufficient if the
-response creates unacceptable mission or safety consequences. Effectiveness and
-acceptable impact thresholds must be defined for each milestone. The initial planning
-demo requires cooling monitoring to remain available, accepts evidence within ten
-minutes of its explicit replay time, and prefers monitoring, external blocking, then
-isolation among permitted effective candidates. These are educational defaults, not
-production safety thresholds supplied by the assignment.
-
-## Representative scenario and alternatives
-
-An SOC Investigation Agent determines that an engineering workstation may be
-compromised. Isolating it could stop lateral movement but interrupt monitoring of a
-shipboard cooling system. The response agent must use investigation findings,
-mission dependencies, policy, and health evidence to compare alternatives:
-
-1. Continue monitoring.
-2. Block the external destination.
-3. Restrict selected network flows.
-4. Revoke the suspected credentials.
-5. Isolate the workstation.
-6. Transition the affected function to a backup system.
-
-Do not assume a predetermined winner. Account for the security benefit, impact on
-cooling-system monitoring, availability of alternatives, uncertainty, required
-authority, and ability to recover. The workstation, cooling function, credentials,
-network destinations, telemetry, and backup system must all be synthetic.
-
-## MCP capabilities described by the assignment
-
-MCP servers expose investigation findings, mission-dependency models, response
-policies, firewall and identity controls, endpoint-isolation functions, system-health
-telemetry, simulation/impact analysis, approval/audit services, and rollback.
-
-Representative tool names and their intended roles:
-
-| Tool | Role in the simulated response workflow |
-| --- | --- |
-| `get_response_policy` | Retrieve permitted actions, authority requirements, and constraints. |
-| `analyze_mission_impact` | Assess dependencies and potential mission/safety consequences. |
-| `simulate_response` | Predict a candidate action's effectiveness and disruption before execution. |
-| `request_operator_approval` | Request and record a real human decision about a specific simulated action; requesting approval does not grant it. |
-| `block_network_flow` | Apply an approved, scoped change to synthetic network-control state. |
-| `isolate_endpoint` | Apply approved isolation to a synthetic endpoint. |
-| `disable_account` | Apply an approved change to synthetic identity state. |
-| `verify_system_state` | Check post-action security effects and mission/system health. |
-| `rollback_action` | Restore simulated state within the rollback authority and verify the outcome. |
-
-These are representative capabilities, not a finalized tool catalog, schemas, server
-topology, or a requirement to implement every name. Audit and investigation access
-are required capabilities even where no new tool name is specified. Tool names must
-never imply access to actual enterprise, Docker-host, or OT controls.
-
-## Workflow and planning safeguards
-
-The required controls imply a workflow to design and test:
-
-1. Gather investigation findings, policy, mission dependencies, and current health evidence.
-2. Compare alternatives using impact analysis and simulation; recommend an effective action within mission/safety limits and explain uncertainty.
-3. Obtain the required human authorization for the proposed action, target, and scope. Model output or an approval request is never evidence of approval.
-4. Revalidate authority, policy, approval, and preconditions immediately before a simulated state change.
-5. Execute only the authorized simulated action, monitor progress and mission health, and record outcomes.
-6. Verify both the intended containment result and mission/safety conditions. Report failures or uncertainty honestly.
-7. When required and authorized, roll back and verify restoration; record rollback failure and the need for human intervention.
-
-For the current external-block workflow, approval binds the run, action, asset, flow,
-destination, source hash, policy, and state revision. Pending review and approved
-execution each have a five-minute window. Changed evidence/policy/state, a new run,
-or Reset invalidates unused authority. Approval is single-use and includes restoring
-the owned pre-action flow map on execution/verification failure, subject to unchanged
-source/version and unexpired authority. Policies
-and approval checks must be enforced deterministically outside LLM judgment. Missing,
-stale, malformed, unknown, or unavailable evidence must be visible as a limitation;
-invalid policy, approval, or preconditions must prevent containment state changes.
-Simulation predictions and observed verification results must remain distinguishable.
-
-No arbitrary command execution, real enforcement, invented evidence, model-generated
-authorization, or unsupported claims of successful containment/restoration are allowed.
-Repository secrets, untrusted-input, trace-sanitization, and change-control rules in
-AGENTS.md continue to apply.
-
-## Existing repository baseline
-
-The initial read-only planning milestone extends the original investigation baseline:
-
-- `bounded_response/events.py`: read-only synthetic JSONL event queries and validation.
-- `bounded_response/detector.py`: deterministic command assessment and advisory recommendations.
-- `bounded_response/agent.py`: bounded LLM-client orchestration and scripted offline scenarios.
-- `bounded_response/trace.py`: sanitized trace output.
-- `bounded_response/planning.py`: immutable synthetic snapshots, validated source loading, pure impact prediction, and deterministic response selection.
-- `bounded_response/workflow.py`: mandatory policy → three individual impacts → simulation stages, strict output checks, snapshot binding, and recommendation/approval consistency.
-- `bounded_response/model_output.py`: eligible-only proposal schemas, shared response checks, deterministic proposal validation, and safe failure diagnostics.
-- `mcp_server/server.py`: nine investigation/planning tools plus three approved simulation tools; a shared Python server for `stdio` and Streamable HTTP. Control inputs accept only strict 32-character identifiers and reject extra fields.
-- `bounded_response/response.py`: process-local operator records, atomic synthetic flow state, execution preconditions, post-action verification, scoped rollback, and session audit.
-- `bounded_response/response_agent.py`: fixed MCP containment → verification → failure rollback dispatch, without any LLM calls.
-- `examples/response_scenarios.json`: hand-authored egress, lateral-threat, and unavailable-mission scenarios at an explicit historical reference time.
-- `tests/`: synthetic tests for event queries, assessment, response planning, MCP schemas, and agent behavior.
-- `README.md`: short setup and running instructions; `COMMANDS.md`: command reference; `GUIDE.md`: case explanations, tool contracts, configuration, tests, review, and remaining requirements.
-- `bounded_response/json_input.py`: shared rejection of ambiguous/non-finite JSON and excessive nesting for sources and model arguments.
-- `project.py`: standard-library launcher for setup, case listing, demos, focused/full tests, HTTP/stdio serving, and the configured live LLM path. Default demo/live commands use the same MCP server in-process; HTTP remains explicit.
-- `.github/workflows/ci.yml`: credential-free Python/Node tests and seven offline demos on Windows/Linux with Python 3.12/3.14; action revisions are pinned. Actual HTTP and stdio regression tests own and clean up temporary servers. Hosted CI is separate from local verification and only runs after a GitHub push or dispatch.
-
-The agent dispatches only its explicit nine-tool allowlist. Activity results default
-to 50 and cap at 100 with match/truncation metadata. Traces preserve numeric usage
-counters while redacting secret-bearing fields. New offline demos explain returned
-MCP predictions and identify their scripted controller; they do not claim LLM selection.
-The launcher reuses `.venv`, handles test temporary directories, and runs all seven
-scripted cases with `py project.py`. The activity case completes demonstration coverage
-of all nine tools. MCP inputs use strict bounded schemas. Event reads are capped at
-8 MiB, individual records at 64K characters, and JSON nesting at 32 levels. The agent
-rejects extra arguments and handles MCP failures/timeouts without inventing evidence.
-Source diagnostics retain at most 50 samples plus an omission summary; every
-source-reading investigation tool carries total/count/truncation metadata while
-continuing to validate later records. The response controller rechecks an unavailable
-verification reply once using the same action ID and full validation; mutation is
-never retried. Saved response traces describe response status and final outcome,
-preserving prior planning status and explanation in explicitly named fields.
-Live mode discovers the existing private override file
-or accepts `--config`; it retains interactive cost confirmation. The user requires
-code review and explicit permission before any real LLM verification by Codex.
-Model requests have a 30-second timeout and no automatic retries; clients close on
-success and failure. Invalid live limits are rejected before credential loading.
-The newer explicit request permits only the external-block approval workflow above.
-The remaining alternatives, richer mission telemetry, persistent approvals, and
-multi-operator roles remain deferred. Decision traces are saved before dispatch and
-after the outcome under ignored runtime/traces; source fixtures stay read-only.
-If the decision trace cannot be saved, execution is blocked. Success requires actual
-synthetic threat containment, cooling availability, and exact flow scope verification.
-
-### Historical development records
+### Earlier planning development records
 
 These records describe earlier revisions; current behavior, scope, verification,
 and the exhausted API allowance are summarized above.
@@ -300,17 +405,4 @@ containment. Preserve the original investigation logic and demonstration scenari
 The earlier SSH/Docker demonstration is optional for this assignment. If retained,
 follow AGENTS.md's container and SSH constraints. Existing dependent-call,
 alternate-tool, and unavailable-evidence demonstrations remain repository expectations;
-their status under the new grading rubric is unconfirmed.
-
-## Questions to resolve before the relevant implementation
-
-- What are the grading rubric, deliverables, required demonstration cases, and deadline? None were provided with this description.
-- What persistence and state representation are needed for future execution? Planning currently uses validated JSON and immutable records; do not assume real infrastructure or additional services.
-- How should the initial flow-dependency/availability model expand to selected flow restrictions, credential effects, richer mission metrics, and backup readiness?
-- How should the current single local operator and five-minute external-block approval expand to additional actions or operator roles?
-- What preconditions, longer-running monitoring, and outcome criteria are needed beyond the current immediate external-block simulation?
-- How should the current authorized failure rollback and restoration checks expand to other kinds of simulation state or process-crash recovery?
-- What model/provider and additional transport or submission constraints apply beyond the existing repository preferences and scripted planning demonstration?
-
-These are deferred design questions, not permission to build. Resolve only those
-needed for the next explicitly requested change and keep implementation minimal.
+ their status under the new grading rubric is unconfirmed.
