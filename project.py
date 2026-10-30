@@ -9,10 +9,10 @@ import sys
 from pathlib import Path
 from typing import Sequence
 from uuid import uuid4
+from bounded_response.configuration import DEFAULT_CONFIG_PATH
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
-DEFAULT_CONFIG_PATH = Path.home() / ".bounded-response-conf" / "overrides.toml"
 
 
 def _venv_python() -> Path:
@@ -60,6 +60,8 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("setup", help="Create/reuse .venv and install the pinned requirements")
     commands.add_parser("cases", help="List available scripted cases and their prompts")
+    check = commands.add_parser("check", help="Check live settings without loading a key or making an API call")
+    check.add_argument("--config", type=Path, help="Existing private override file; otherwise use the home-folder default")
     demo = commands.add_parser("demo", help="Run a scripted case, or all cases, without an API key")
     demo.add_argument("case", nargs="?", default="mission-aware", help="Case name from 'cases', or all")
     demo.add_argument("--http", action="store_true", help="Use the separately running HTTP MCP server")
@@ -92,6 +94,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         python = _venv_python()
         if not python.is_file():
             raise ValueError("Run 'py project.py setup' first (or 'python3 project.py setup' on macOS/Linux).")
+        if args.command == "check":
+            config = args.config or (DEFAULT_CONFIG_PATH if DEFAULT_CONFIG_PATH.is_file() else None)
+            command = [str(python), "-m", "bounded_response.configuration"]
+            if config is not None:
+                command.extend(["--config", str(config.expanduser().resolve())])
+            return _run(command)
         if args.command == "test":
             extra = args.pytest_args
             if extra[:1] == ["--"]:

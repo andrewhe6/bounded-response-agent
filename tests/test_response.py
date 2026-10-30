@@ -66,6 +66,10 @@ def test_exact_scope_block_verify_and_reset_leave_evidence_unchanged(control: An
     assert blocked["state"]["active_flow_ids"] == ["cooling-telemetry", "engineering-peer"]
     assert blocked["state"]["cooling_monitoring_available"] is True
     assert controls.block(approval["approval_id"])["status"] == "already_executed"
+    controls.verify(approval["approval_id"])
+    control[2][0] += timedelta(seconds=2)
+    controls.verify(approval["approval_id"])
+    control[2][0] += timedelta(seconds=2)
     verified = controls.verify(approval["approval_id"])
     assert verified["status"] == "verified"
     assert verified["execution"]["verification"]["scope_preserved"] is True
@@ -165,7 +169,7 @@ class FaultControls(ResponseControls):
 
     def _apply(self, flow_id: str) -> None:
         super()._apply(flow_id)
-        if self.fault == "scope": self.flows["cooling-telemetry"] = False
+        if self.fault in {"scope", "rollback"}: self.flows["cooling-telemetry"] = False
         if self.fault == "partial": raise RuntimeError("synthetic-private-error")
 
     def _verify(self, record: Any) -> Any:
@@ -186,7 +190,6 @@ def test_execution_verification_and_rollback_failures_are_honest(fault: str) -> 
     executed = controls.block(action_id)
     if fault == "partial": assert executed["status"] == "execution_failed" and executed["action_taken"] is True
     else:
-        if fault == "rollback": controls.flows["cooling-telemetry"] = False
         assert controls.verify(action_id)["status"] == "verification_failed"
     outcome = controls.rollback(action_id)
     if fault == "rollback":
@@ -253,7 +256,7 @@ def test_deterministic_dispatch_over_real_in_process_mcp(fault: Any, status: str
     assert outcome["status"] == status
     names = [item["name"] for item in outcome["tool_calls"]]
     assert names == (["block_network_flow", "rollback_action"] if fault == "partial" else
-        ["block_network_flow", "verify_system_state"] + ([] if fault is None else ["rollback_action"]))
+        ["block_network_flow"] + ["verify_system_state"] * (3 if fault is None else 1) + ([] if fault is None else ["rollback_action"]))
     assert all(item["selected_by"] == "approved_workflow" for item in outcome["tool_calls"])
     assert all(event["actor"] for event in progress)
     assert outcome["verification_passed"] is (status == "verified")
@@ -261,9 +264,9 @@ def test_deterministic_dispatch_over_real_in_process_mcp(fault: Any, status: str
 
 @pytest.mark.parametrize("failure,expected", [
     ("lost-reply", "verified"), ("not-delivered", "verified"),
-    ("scope", "rolled_back"), ("lost-again", "recovery_failed"),
+    ("scope", "rolled_back"), ("lost-again", "rolled_back"),
     ("changed-revision", "recovery_failed"), ("expired", "recovery_failed"),
-    ("malformed-recheck", "recovery_failed"),
+    ("malformed-recheck", "rolled_back"),
 ])
 def test_lost_verification_reply_has_one_bound_read_only_recheck(
     monkeypatch: Any, failure: str, expected: str,
@@ -306,9 +309,9 @@ def test_lost_verification_reply_has_one_bound_read_only_recheck(
     outcome = asyncio.run(response_agent.execute_approved_response(server.mcp, approval))
     assert outcome["status"] == expected
     assert outcome["verification_passed"] is (expected == "verified")
-    assert verification_calls == [{"action_id": approval["approval_id"]}] * 2
+    assert verification_calls == [{"action_id": approval["approval_id"]}] * (4 if expected == "verified" else 2)
     assert [call["name"] for call in outcome["tool_calls"]] == [
-        "block_network_flow", "verify_system_state", "verify_system_state",
+        "block_network_flow", *(["verify_system_state"] * (4 if expected == "verified" else 2)),
         *([] if expected == "verified" else ["rollback_action"]),
     ]
     assert len(controls.actions) == 1
@@ -330,14 +333,14 @@ def test_control_mcp_schemas_reject_unbounded_or_authority_arguments(name: str, 
             catalog = {tool.name: tool for tool in (await client.list_tools()).tools}
             schema = catalog[name].input_schema
             assert schema["properties"][key]["maxLength"] == schema["properties"][key]["minLength"] == 32
-            assert set(schema["properties"]) == {key}
+            assert set(schema["properties"]) == ({key, "approval_id"} if name == "rollback_action" else {key})
             result = await client.call_tool(name, payload)
             assert result.is_error is True
     asyncio.run(call())
 
 
 def test_model_allowlist_never_includes_execution_or_approval_tools() -> None:
-    assert len(agent.ALLOWED_TOOLS) == 9
+    assert len(agent.ALLOWED_TOOLS) == 10
     assert not agent.ALLOWED_TOOLS & {"block_network_flow", "verify_system_state", "rollback_action", "request_operator_approval"}
 
 

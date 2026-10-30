@@ -86,6 +86,21 @@ def test_case_listing_uses_agent_catalog(launcher: Any) -> None:
     assert calls[-1][-1] == "--list-scenarios"
 
 
+def test_check_command_uses_shared_readiness_without_confirming_or_running_a_model(launcher: Any) -> None:
+    root, calls = launcher
+    assert project.main(["check"]) == 0
+    assert calls[-1][1:] == ["-m", "bounded_response.configuration"]
+    config = project.DEFAULT_CONFIG_PATH
+    config.parent.mkdir()
+    config.write_text('model = "synthetic-model"\n', encoding="utf-8")
+    assert project.main(["check"]) == 0
+    assert calls[-1][-2:] == ["--config", str(config)]
+    alternate = root / "private config.toml"
+    assert project.main(["check", "--config", str(alternate)]) == 0
+    assert calls[-1][-2:] == ["--config", str(alternate)]
+    assert all("bounded_response.agent" not in command and "--yes" not in command for command in calls)
+
+
 def test_http_demos_forward_endpoint_without_starting_a_server(launcher: Any) -> None:
     _, calls = launcher
     assert project.main(["demo", "mission-conflict", "--http", "--mcp-url", "http://127.0.0.1:8000/mcp"]) == 0

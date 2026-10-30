@@ -30,7 +30,7 @@ def test_strict_decoder_rejects_numeric_overflow(value: str) -> None:
 
 def decision() -> dict[str, Any]:
     return {
-        "scenario_id": "cooling-egress", "source_revision": "a" * 64,
+        "scenario_id": "cooling-egress", "source_revision": "a" * 64, "state_revision": 0,
         "status": "ok", "recommendation": "block_external_destination",
         "human_approval_required": True, "automatic_action_taken": False,
     }
@@ -226,7 +226,7 @@ def test_installed_sdk_serializes_schema_and_parses_mocked_http_reply_without_ne
         comparison = json.loads(data["input"])["comparison"]
         assert "recommendation" not in comparison and "status" not in comparison
         from bounded_response.planning import ResponsePlanner
-        source = Path(__file__).resolve().parents[1] / "examples" / "response_scenarios.json"
+        source = Path(__file__).resolve().parents[1] / "examples" / "mvp_scenarios.json"
         supplied = planning_decision_fields(ResponsePlanner(source).simulate_response(comparison["scenario_id"]))
         for key in ("scenario_id", "source_revision", "automatic_action_taken", "status", "recommendation", "human_approval_required"):
             value = supplied[key]
@@ -264,12 +264,12 @@ def test_installed_sdk_serializes_schema_and_parses_mocked_http_reply_without_ne
     config = agent_module.AgentConfig(
         model="gpt-4.1-nano", api_key="synthetic-test-key",
         base_url="https://synthetic-gateway.invalid/v1", trace_directory=tmp_path,
-        scenario_id=scenario_id, max_api_rounds=1, max_tool_calls=5,
+        scenario_id=scenario_id, max_api_rounds=1, max_tool_calls=12,
     )
     result = asyncio.run(agent_module.run_agent(config, "Compare synthetic responses.", in_process=True))
     assert result["status"] == expected_status
     assert result["workflow"]["complete"] is True
-    assert len(result["tool_calls"]) == 5
+    assert len(result["tool_calls"]) == 9
     assert len(requests) == 1  # No automatic retry or format fallback.
     assert result["api_usage"]["requests_attempted"] == 1
     assert requests[0]["model"] == "gpt-4.1-nano"

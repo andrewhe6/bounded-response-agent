@@ -10,7 +10,7 @@ from bounded_response.planning import ACTIONS
 
 
 DECISION_FIELDS = (
-    "scenario_id", "source_revision", "status", "recommendation",
+    "scenario_id", "source_revision", "state_revision", "status", "recommendation",
     "human_approval_required", "automatic_action_taken",
 )
 MAX_RESPONSE_CHARACTERS = 8192
@@ -21,11 +21,12 @@ _PROVIDER_CODES = {"unsupported_parameter", "unsupported_value", "invalid_json_s
 _FORMAT_PARAMETERS = {"text", "text.format", "text.format.type", "text.format.schema", "response_format", "temperature", "parallel_tool_calls"}
 
 PLANNING_EXPLANATION_INSTRUCTIONS = """Propose a response from the supplied synthetic planning comparison.
-The read-only policy, three impact checks, and simulation have already completed.
+The read-only context, policy, six impact checks, and simulation have already completed.
 Return one JSON object matching the supplied schema; no Markdown or surrounding prose.
-Copy the supplied scenario_id and source_revision exactly; automatic_action_taken must be false.
+Copy the supplied scenario_id, source_revision and state_revision exactly; automatic_action_taken must be false.
 Choose the least disruptive effective, policy-permitted, mission-safe candidate.
-The documented preference order is continue_monitoring, block_external_destination, isolate_workstation.
+The documented preference order is continue_monitoring, block_external_destination, restrict_selected_flows,
+disable_account, isolate_workstation, transition_to_backup_and_isolate.
 Choose the first eligible candidate in that order. Set status to ok, recommendation to its action,
 and human_approval_required to that candidate's requirement. If none is eligible, set status to
 no_safe_action, recommendation to null, and human_approval_required to true.
@@ -62,6 +63,8 @@ def planning_response_format(expected: Mapping[str, Any], candidates: Sequence[M
         value = expected[key]
         if type(value) is bool:
             kind: Any = "boolean"
+        elif type(value) is int and key == "state_revision":
+            kind = "integer"
         elif isinstance(value, str):
             kind = "string"
         elif value is None and key == "recommendation":

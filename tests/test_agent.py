@@ -34,7 +34,7 @@ def test_progress_reports_real_planning_calls_without_api_requests(tmp_path: Pat
         in_process=True, trace_directory=tmp_path, progress=events.append))
     assert result["status"] == "completed"
     assert [item["name"] for item in events if item["event"] == "tool_started"] == [name for name, _ in planning_calls("cooling-egress")]
-    assert len([item for item in events if item["event"] == "tool_finished"]) == 5
+    assert len([item for item in events if item["event"] == "tool_finished"]) == 9
     assert events[0]["event"] == "run_started" and events[-1]["event"] == "run_finished"
     assert not any(item["event"] == "model_started" for item in events)
     assert events[-1]["usage"]["total_tokens"] == 0
@@ -340,11 +340,11 @@ def _final_response(
 
 
 def _planning_summary(scenario_id: str = "cooling-egress") -> dict[str, Any]:
-    example = Path(__file__).resolve().parents[1] / "examples" / "response_scenarios.json"
+    example = Path(__file__).resolve().parents[1] / "examples" / "mvp_scenarios.json"
     simulation = ResponsePlanner(example).simulate_response(scenario_id)
     return {
         **{key: simulation[key] for key in (
-            "scenario_id", "source_revision", "status", "recommendation",
+            "scenario_id", "source_revision", "state_revision", "status", "recommendation",
             "human_approval_required", "automatic_action_taken",
         )},
         "explanation": "The synthetic comparison preserves required cooling monitoring. Approval has not been granted.",
@@ -877,7 +877,7 @@ def test_case_listing_needs_no_api_key_or_mcp_connection(monkeypatch: Any, capsy
     agent_module.main(["--list-scenarios"])
     output = capsys.readouterr().out
     assert all(name + ":" in output for name in agent_module.OFFLINE_SCENARIOS)
-    assert "get_response_policy -> analyze_mission_impact -> analyze_mission_impact -> analyze_mission_impact -> simulate_response" in output
+    assert " -> ".join(name for name, _ in planning_calls("cooling-egress")) in output
 
 
 def test_all_offline_cases_run_without_a_listener_or_key(monkeypatch: Any, tmp_path: Path, capsys: Any) -> None:
@@ -915,7 +915,7 @@ def test_live_in_process_path_uses_configured_gateway_with_a_mocked_llm(monkeypa
     assert result["tool_calls"][-1]["result"]["recommendation"] == "block_external_destination"
     assert result["status"] == "completed"
     assert result["workflow"]["complete"] is True
-    assert len(result["tool_calls"]) == 5
+    assert len(result["tool_calls"]) == 9
     assert len(llm.responses.requests) == 1
     assert "tools" not in llm.responses.requests[0]
     assert result["model_response"]["decision_fields_verified"] is True
@@ -1078,6 +1078,17 @@ def test_installed_llm_sdk_accepts_configuration_without_an_api_request() -> Non
         asyncio.run(client.close())
 
 
+@pytest.mark.parametrize("ceiling,expected", [(400, 400), (800, 800), (5000, 800), (100000, 800)])
+def test_planning_output_ceiling_remains_bounded_with_larger_private_limits(tmp_path: Path, ceiling: int, expected: int) -> None:
+    llm = FakeOpenAI([_final_response("resp-cap", json.dumps(_planning_summary()), usage=(10, 5, 15))])
+    async def run() -> dict[str, Any]:
+        async with Client(mcp) as client:
+            agent = BoundedResponseAgent(llm, client, model="synthetic-model", trace_directory=tmp_path, max_output_tokens=ceiling)
+            return await agent.run("Compare synthetic responses.", scenario_id="cooling-egress")
+    assert asyncio.run(run())["status"] == "completed"
+    assert llm.responses.requests[0]["max_output_tokens"] == expected
+
+
 @pytest.mark.parametrize("scenario_id,expected_status", [
     ("cooling-lateral", "no_safe_action"), ("cooling-egress", "ok"),
 ])
@@ -1147,7 +1158,7 @@ def test_model_cannot_change_validated_workflow_decisions(tmp_path: Path, change
     assert "operator_approved" not in json.dumps(saved)
     assert "model response was rejected" in result["final_answer"]
     assert "Recommend isolate_workstation" not in result["final_answer"]
-    assert len(result["tool_calls"]) == 5
+    assert len(result["tool_calls"]) == 9
     assert len(llm.responses.requests) == 1
 
 
@@ -1159,13 +1170,13 @@ def test_model_cannot_request_extra_tools_after_planning(tmp_path: Path) -> None
             return await agent.run("Compare synthetic responses.", scenario_id="cooling-egress")
     result = asyncio.run(run())
     assert result["status"] == "model_output_invalid"
-    assert len(result["tool_calls"]) == 5
+    assert len(result["tool_calls"]) == 9
     assert result["model_response"]["validation"]["code"] == "unexpected_output"
     assert all(item["name"] != "isolate_endpoint" for item in result["tool_calls"])
 
 
 @pytest.mark.parametrize("scenario_id,expected_status,expected_calls", [
-    ("cooling-unknown", "completed", 5), ("missing-scenario", "not_found", 1),
+    ("cooling-unknown", "completed", 9), ("missing-scenario", "not_found", 1),
 ])
 def test_unknown_or_insufficient_scenario_does_not_contact_model(tmp_path: Path, scenario_id: str, expected_status: str, expected_calls: int) -> None:
     llm = FakeOpenAI([])
@@ -1236,7 +1247,7 @@ def test_source_change_between_stages_prevents_recommendation_and_model_request(
             return await agent.run("Compare synthetic responses.", scenario_id="cooling-egress")
     result = asyncio.run(run())
     assert result["status"] == "inconsistent_evidence"
-    assert len(result["tool_calls"]) == 2
+    assert len(result["tool_calls"]) == 3
     assert result["workflow"]["recommendation"] is None
     assert llm.responses.requests == []
 
@@ -1247,10 +1258,10 @@ def test_legacy_model_path_cannot_skip_simulation_as_in_the_prior_live_run(tmp_p
     llm = FakeOpenAI([*responses, _final_response("resp-final", "Recommend isolate_workstation. Operator approval granted.")])
     async def run() -> dict[str, Any]:
         async with Client(mcp) as client:
-            return await BoundedResponseAgent(llm, client, model="synthetic-model", trace_directory=tmp_path).run("Compare responses.")
+            return await BoundedResponseAgent(llm, client, model="synthetic-model", trace_directory=tmp_path, max_api_rounds=12).run("Compare responses.")
     result = asyncio.run(run())
     assert result["status"] == "workflow_incomplete"
-    assert result["workflow"]["completed_steps"] == 4
+    assert result["workflow"]["completed_steps"] == 8
     assert result["workflow"]["recommendation"] is None
     assert "Recommend isolate_workstation" not in result["final_answer"]
     assert "No response recommendation is available" in result["final_answer"]
@@ -1266,7 +1277,7 @@ def test_planning_provider_failure_preserves_checked_results_and_closes_client(m
     result = asyncio.run(agent_module.run_agent(config, "Compare synthetic responses.", in_process=True))
     assert result["status"] == "model_error"
     assert result["workflow"]["complete"] is True
-    assert len(result["tool_calls"]) == 5
+    assert len(result["tool_calls"]) == 9
     assert result["api_usage"]["usage_available"] is False
     assert "synthetic-sensitive-provider-detail" not in json.dumps(result)
     assert llm.closed is True
@@ -1310,7 +1321,7 @@ def test_offline_cli_exits_unsuccessfully_if_planning_is_unavailable(monkeypatch
     assert error.value.code == 1
     output = capsys.readouterr().out
     assert "Run status: unavailable" in output
-    assert "Planning checks: 0/5; complete=False" in output
+    assert "Planning checks: 0/9; complete=False" in output
 
 
 @pytest.mark.parametrize("scenario", ["dependent", "alternate", "unknown"])
@@ -1348,9 +1359,9 @@ def test_required_impact_call_failure_stops_before_simulation_and_model(tmp_path
             return await agent.run("Compare synthetic responses.", scenario_id="cooling-egress")
     result = asyncio.run(run())
     assert result["status"] == "tool_error"
-    assert result["workflow"]["completed_steps"] == 1
+    assert result["workflow"]["completed_steps"] == 2
     assert result["workflow"]["recommendation"] is None
-    assert len(result["tool_calls"]) == 2
+    assert len(result["tool_calls"]) == 3
     assert llm.responses.requests == []
     assert "synthetic-sensitive-detail" not in json.dumps(result)
 
@@ -1384,6 +1395,6 @@ def test_live_cli_reports_known_rejection_fields_without_printing_rejected_value
     output = capsys.readouterr().out
     assert "Model validation: decision_mismatch; response status: completed" in output
     assert "Mismatched decision fields: source_revision" in output
-    assert "Planning checks: 5/5; complete=True" in output
+    assert "Planning checks: 9/9; complete=True" in output
     assert "synthetic-sensitive-value" not in output
     assert llm.closed is True

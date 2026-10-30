@@ -67,7 +67,7 @@ def test_startup_and_status_do_not_contact_llm_or_load_credentials(client: Any) 
 def test_display_catalog_has_descriptive_names_and_expected_flows() -> None:
     catalog = dashboard._catalog()
     assert {case["id"] for case in catalog["cases"]} == set(agent.OFFLINE_SCENARIOS)
-    assert len({case["title"] for case in catalog["cases"]}) == 7
+    assert len({case["title"] for case in catalog["cases"]}) == len(agent.OFFLINE_SCENARIOS)
     assert all(20 <= len(case["flow"]) <= 220 for case in catalog["cases"])
     assert {case["id"] for case in catalog["live_scenarios"]} == set(dashboard.LIVE_SCENARIOS)
     assert "skips the LLM" in next(case["flow"] for case in catalog["live_scenarios"] if case["id"] == "cooling-unknown")
@@ -152,10 +152,11 @@ def test_body_limits_and_strict_json(client: Any, body: str, status: int) -> Non
 def test_demo_progress_results_and_terminal_logs(client: Any, monkeypatch: Any, caplog: Any) -> None:
     browser, controller = client
     async def demo(case: str) -> Any:
-        controller.progress({"event": "tool_started", "name": "get_event", "arguments": {"event_id": "evt-002"}})
-        controller.progress({"event": "tool_finished", "name": "get_event", "arguments": {"event_id": "evt-002"},
-                             "result": {"status": "ok", "api_key": SENSITIVE, "command": "<script>untrusted</script>"}})
-        return result()
+        call = {"name": "get_event", "arguments": {"event_id": "evt-002"},
+            "result": {"status": "ok", "api_key": SENSITIVE, "command": "<script>untrusted</script>"}}
+        controller.progress({"event": "tool_started", "name": call["name"], "arguments": call["arguments"]})
+        controller.progress({"event": "tool_finished", **call})
+        return {**result(), "tool_calls": [call]}
     monkeypatch.setattr(controller, "run_demo", demo)
     with caplog.at_level("INFO", logger="bounded_response.dashboard"):
         assert browser.post("/api/run", json={"action": "demo", "case": "dependent"}).status_code == 202
@@ -201,7 +202,7 @@ def test_run_all_stops_at_first_failure_and_runs_all_on_success(client: Any, mon
     finish(browser, controller)
     assert calls == (list(agent.OFFLINE_SCENARIOS) if failure is None else ["dependent", "alternate"])
     assert controller.job["status"] == ("completed" if failure is None else "failed")
-    assert controller.job["expected_tools"] == 23
+    assert controller.job["expected_tools"] == sum(len(case["calls"]) for case in agent.OFFLINE_SCENARIOS.values())
     assert SENSITIVE not in json.dumps(controller.snapshot())
 
 
@@ -327,10 +328,10 @@ def test_reset_live_run_closes_model_client_without_another_request(client: Any,
     monkeypatch.setattr(agent, "_mcp_target", lambda *a: mcp)
     monkeypatch.setattr(agent, "load_api_key", lambda *a: "synthetic-test-key")
     monkeypatch.setattr(dashboard, "_live_args", lambda: SimpleNamespace(model="synthetic-model", api_key_file=None,
-        base_url=None, trace_directory=str(tmp_path), max_tool_calls=8, max_output_tokens=800))
+        base_url=None, trace_directory=str(tmp_path), max_tool_calls=12, max_output_tokens=800))
     browser.post("/api/run", json={"action": "live", "case": "cooling-egress", "confirmed": True})
     browser.portal.call(started.wait)
-    assert controller.job["api_requests"] == 1 and controller.job["completed_tools"] == 5
+    assert controller.job["api_requests"] == 1 and controller.job["completed_tools"] == 9
     assert browser.post("/api/run", json={"action": "reset"}).status_code == 200
     assert closed == [True] and controller.job["api_requests"] == 0 and controller.ready is True
     assert any("Previous run started 1 API request" in entry["message"] for entry in controller.logs)
@@ -515,12 +516,12 @@ def test_live_failures_keep_real_mcp_decision_and_do_not_expose_rejected_text(
     monkeypatch.setattr(agent, "_mcp_target", lambda *args: mcp)
     monkeypatch.setattr(agent, "load_api_key", lambda *args: "synthetic-key")
     monkeypatch.setattr(dashboard, "_live_args", lambda: SimpleNamespace(model="synthetic-model", api_key_file=None,
-        base_url=None, trace_directory=str(tmp_path), max_tool_calls=8, max_output_tokens=800))
+        base_url=None, trace_directory=str(tmp_path), max_tool_calls=12, max_output_tokens=800))
     browser.post("/api/run", json={"action": "live", "case": "cooling-egress", "confirmed": True})
     finish(browser, controller)
     job = browser.get("/api/state").json()["job"]
     displayed = job["results"][0]
-    assert len(calls) == 1 and closed == [True] and job["completed_tools"] == 5
+    assert len(calls) == 1 and closed == [True] and job["completed_tools"] == 9
     assert job["status"] == "failed" and job["api_requests"] == displayed["api_usage"]["api_requests"] == 1
     assert displayed["workflow"]["complete"] is True
     assert displayed["workflow"]["recommendation"] == "block_external_destination"
@@ -550,10 +551,111 @@ def test_live_settings_are_private_one_request_and_no_startup_secret_read(monkey
     assert SENSITIVE not in json.dumps(dashboard.live_configuration())
 
 
+def test_loaded_overrides_report_the_exact_insufficient_budget_without_reading_key(monkeypatch: Any, tmp_path: Path) -> None:
+    config = tmp_path / "overrides.toml"
+    original = 'model = "synthetic-configured-model"\napi_key_file = "synthetic.key"\nmax_tool_calls = 8\nmax_output_tokens = 400\n'
+    config.write_text(original, encoding="utf-8")
+    (tmp_path / "synthetic.key").write_text(SENSITIVE, encoding="utf-8")
+    monkeypatch.setattr(dashboard, "PRIVATE_CONFIG", config)
+    monkeypatch.setattr(agent, "load_api_key", lambda *a: pytest.fail("Configuration status must not read key contents"))
+    monkeypatch.setattr(agent, "_create_openai_client", lambda *a: pytest.fail("Configuration status must not create a provider"))
+    settings = dashboard.live_configuration()
+    assert settings["configured"] is False
+    assert settings["model"] == "synthetic-configured-model" and settings["max_output_tokens"] == 400
+    assert settings["code"] == "insufficient_tool_budget"
+    assert settings["max_tool_calls"] == 8 and settings["required_tool_calls"] == 9
+    assert "Overrides loaded" in settings["message"] and "max_tool_calls is 8" in settings["message"]
+    assert "Reset System" in settings["message"] and SENSITIVE not in json.dumps(settings)
+    with pytest.raises(ValueError, match="at least 9"):
+        dashboard._live_args()
+    assert config.read_text(encoding="utf-8") == original
+
+
+def test_reset_rereads_private_overrides_and_credential_file_presence_without_loading_it(monkeypatch: Any, tmp_path: Path) -> None:
+    config = tmp_path / "overrides.toml"
+    key = tmp_path / "synthetic.key"
+    key.write_text(SENSITIVE, encoding="utf-8")
+    config.write_text('model = "synthetic-model"\napi_key_file = "synthetic.key"\nmax_tool_calls = 8\n', encoding="utf-8")
+    monkeypatch.setattr(dashboard, "PRIVATE_CONFIG", config)
+    monkeypatch.setattr(agent, "load_api_key", lambda *a: pytest.fail("Startup and Reset must not read a credential"))
+    monkeypatch.setattr(agent, "_create_openai_client", lambda *a: pytest.fail("Startup and Reset must not construct a provider"))
+    app = dashboard.add_dashboard(Starlette(), host="127.0.0.1", port=8000, mcp_path="/mcp", open_browser=False)
+    with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
+        browser.headers["X-Dashboard-Token"] = app.state.dashboard.token
+        assert browser.get("/api/state").json()["configuration"]["configured"] is False
+        config.write_text('model = "synthetic-updated-model"\napi_key_file = "synthetic.key"\nmax_tool_calls = 12\n', encoding="utf-8")
+        assert browser.post("/api/run", json={"action": "reset"}).status_code == 200
+        settings = browser.get("/api/state").json()["configuration"]
+        assert settings["configured"] is True and settings["model"] == "synthetic-updated-model"
+        assert SENSITIVE not in json.dumps(settings)
+        config.write_text('model = "synthetic-updated-model"\napi_key_file = "unavailable-synthetic.key"\nmax_tool_calls = 12\n', encoding="utf-8")
+        assert browser.post("/api/run", json={"action": "reset"}).status_code == 200
+        assert browser.get("/api/state").json()["configuration"]["configured"] is False
+        assert app.state.dashboard.job["api_requests"] == 0
+
+
+def test_live_route_returns_the_safe_configuration_reason_without_dispatch(client: Any, monkeypatch: Any) -> None:
+    browser, controller = client
+    message = "Overrides loaded, but max_tool_calls is 8. Planning requires at least 9."
+    monkeypatch.setattr(dashboard, "live_configuration", lambda: {**CONFIG, "configured": False, "message": message})
+    response = browser.post("/api/run", json={"action": "live", "case": "cooling-egress", "confirmed": True})
+    assert response.status_code == 409 and response.json()["error"] == message
+    assert controller.task is None and controller.job["api_requests"] == 0
+
+
+@pytest.mark.parametrize("revision", [None, "a" * 64])
+def test_live_confirmation_requires_the_displayed_settings_revision(client: Any, monkeypatch: Any, revision: Any) -> None:
+    browser, controller = client
+    monkeypatch.setattr(dashboard, "live_configuration", lambda: {**CONFIG, "configuration_revision":"b" * 64})
+    body = {"action":"live", "case":"mvp-egress", "confirmed":True}
+    if revision is not None:
+        body["configuration_revision"] = revision
+    response = browser.post("/api/run", json=body)
+    assert response.status_code == 409 and "No API request" in response.json()["error"]
+    assert controller.task is None and controller.job["api_requests"] == 0
+
+
+def test_live_confirmation_accepts_fresh_revision_and_binds_it_to_the_job(client: Any, monkeypatch: Any) -> None:
+    browser, controller = client
+    revision = "b" * 64
+    monkeypatch.setattr(dashboard, "live_configuration", lambda: {**CONFIG, "configuration_revision":revision})
+    async def live(case: str) -> Any:
+        assert controller.job["configuration_revision"] == revision
+        return result()
+    monkeypatch.setattr(controller, "run_live", live)
+    assert browser.post("/api/run", json={"action":"live", "case":"mvp-egress", "confirmed":True,
+        "configuration_revision":revision}).status_code == 202
+    finish(browser, controller)
+    assert controller.job["status"] == "completed"
+
+
+@pytest.mark.parametrize("body", [{"action":"demo", "case":"dependent", "configuration_revision":"a" * 64},
+    {"action":"live", "case":"mvp-egress", "confirmed":True, "configuration_revision":True},
+    {"action":"live", "case":"mvp-egress", "confirmed":True, "configuration_revision":"invalid"}])
+def test_configuration_revision_is_strict_and_live_only(client: Any, body: Any) -> None:
+    browser, controller = client
+    assert browser.post("/api/run", json=body).status_code == 400
+    assert controller.task is None
+
+
+def test_settings_change_after_admission_is_rejected_before_loading_a_credential(client: Any, monkeypatch: Any) -> None:
+    browser, controller = client
+    monkeypatch.setattr(dashboard, "live_configuration", lambda: {**CONFIG, "configuration_revision":"a" * 64})
+    monkeypatch.setattr(dashboard, "_live_args", lambda: SimpleNamespace())
+    monkeypatch.setattr(dashboard, "describe_live_settings", lambda args: {**CONFIG, "configuration_revision":"b" * 64})
+    assert browser.post("/api/run", json={"action":"live", "case":"mvp-egress", "confirmed":True,
+        "configuration_revision":"a" * 64}).status_code == 202
+    finish(browser, controller)
+    snapshot = browser.get("/api/state").json()
+    assert snapshot["job"]["status"] == "failed" and snapshot["job"]["api_requests"] == 0
+    assert snapshot["response"]["approval"] is None
+    assert "No API request or control change" in snapshot["job"]["results"][0]["final_answer"]
+
+
 def test_confirmed_live_runner_passes_fixed_scenario_http_endpoint_and_limits(client: Any, monkeypatch: Any, tmp_path: Path) -> None:
     browser, controller = client
     settings = SimpleNamespace(model="synthetic-model", api_key_file=None, base_url=None,
-        trace_directory=str(tmp_path), max_tool_calls=8, max_output_tokens=400)
+        trace_directory=str(tmp_path), max_tool_calls=12, max_output_tokens=400)
     monkeypatch.setattr(dashboard, "_live_args", lambda: settings)
     monkeypatch.setattr(agent, "load_api_key", lambda *a: "synthetic-test-key")
     captured = []

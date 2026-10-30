@@ -47,7 +47,7 @@ jobs:
         run: python project.py test
       - name: Run browser-controller regressions
         run: node --test tests/dashboard_ui.test.cjs
-      - name: Run all seven scripted MCP demos
+      - name: Run all fifteen scripted MCP demos
         run: python project.py demo all
       - name: Check source fixtures remain unchanged
-        run: git diff --exit-code -- tests/fixtures/security_events.jsonl examples/response_scenarios.json
+        run: git diff --exit-code -- tests/fixtures/security_events.jsonl examples/response_scenarios.json examples/mvp_scenarios.json

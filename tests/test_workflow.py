@@ -19,6 +19,7 @@ EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "response_scenarios
 def records(scenario_id: str = "cooling-egress", source: Path = EXAMPLE) -> list[dict[str, Any]]:
     planner = ResponsePlanner(source)
     return [
+        planner.get_response_context(scenario_id),
         planner.get_response_policy(scenario_id),
         *(planner.analyze_mission_impact(scenario_id, action) for action in ACTIONS),
         planner.simulate_response(scenario_id),
@@ -44,7 +45,7 @@ def test_all_stages_accept_coherent_planner_outputs_without_changing_source(scen
     assert workflow.complete is True
     assert workflow.simulation["status"] == status
     assert workflow.trace_summary()["recommendation"] == recommendation
-    assert workflow.trace_summary()["completed_steps"] == workflow.trace_summary()["required_steps"] == 5
+    assert workflow.trace_summary()["completed_steps"] == workflow.trace_summary()["required_steps"] == 9
     assert workflow.trace_summary()["automatic_action_taken"] is False
     assert EXAMPLE.read_bytes() == source
 
@@ -89,7 +90,7 @@ def test_invalid_policy_output_cannot_start_workflow(field: str, value: Any) -> 
 @pytest.mark.parametrize("change", ["approval", "duplicate-actions", "policy-reference", "age", "event-references"])
 def test_policy_semantic_validation(change: str) -> None:
     data = records()
-    policy = data[0]["policy"]
+    policy = data[1]["policy"]
     if change == "approval":
         policy["approval_required_actions"] = []
     elif change == "duplicate-actions":
@@ -106,7 +107,7 @@ def test_policy_semantic_validation(change: str) -> None:
 @pytest.mark.parametrize("change", ["approval", "action", "eligible", "mission", "policy", "duplicate-flow", "flow-count", "connectivity", "destination", "missing-mission"])
 def test_conflicting_impact_cannot_reach_simulation(change: str) -> None:
     data = records()
-    impact = data[2]  # External blocking.
+    impact = data[3]  # External blocking.
     candidate = impact["candidate"]
     if change == "approval":
         impact["human_approval_required"] = candidate["human_approval_required"] = False
@@ -123,7 +124,7 @@ def test_conflicting_impact_cannot_reach_simulation(change: str) -> None:
     elif change == "flow-count":
         candidate["predicted_remaining_flow_ids"] = [f"flow-{index}" for index in range(101)]
     elif change == "connectivity":
-        data[1]["candidate"]["predicted_removed_flow_ids"] = ["invented-flow"]
+        data[2]["candidate"]["predicted_removed_flow_ids"] = ["invented-flow"]
     elif change == "destination":
         candidate["target_destination_ip"] = None
     else:
@@ -147,8 +148,8 @@ def test_simulation_must_match_impact_results_and_least_disruptive_choice(change
     elif change == "status":
         simulation["status"] = "no_safe_action"
     else:
-        data[2]["candidate"]["predicted_remaining_flow_ids"].append("invented-flow")
-        simulation["candidates"][1] = deepcopy(data[2]["candidate"])
+        data[3]["candidate"]["predicted_remaining_flow_ids"].append("invented-flow")
+        simulation["candidates"][1] = deepcopy(data[3]["candidate"])
     workflow = accept_records(data)
     assert workflow.failure_status == "invalid_evidence"
     assert workflow.trace_summary()["recommendation"] is None
@@ -174,7 +175,7 @@ def test_unknown_scenario_or_unavailable_source_stops_before_impact(tmp_path: Pa
         (ResponsePlanner(tmp_path / "missing.json"), "cooling-egress", "unavailable"),
     ):
         workflow = PlanningWorkflow(scenario_id)
-        assert workflow.accept(*workflow.calls[0], planner.get_response_policy(scenario_id)) is False
+        assert workflow.accept(*workflow.calls[0], planner.get_response_context(scenario_id)) is False
         assert workflow.failure_status == status
         assert workflow.trace_summary()["recommendation"] is None
 
@@ -214,7 +215,7 @@ def test_monitoring_is_selected_when_no_active_threat_is_declared(tmp_path: Path
 @pytest.mark.parametrize("location", ["root", "policy", "evidence", "candidate"])
 def test_unknown_output_fields_cannot_be_silently_discarded(location: str) -> None:
     data = records()
-    record = data[1] if location == "candidate" else data[0]
+    record = data[2] if location == "candidate" else data[1]
     target = record if location == "root" else record[location]
     target["operator_approved"] = True
     workflow = accept_records(data)
@@ -233,15 +234,15 @@ def test_unbounded_output_limitations_are_rejected(limitations: list[str]) -> No
 def test_coherent_but_impossible_predictions_are_rejected(change: str) -> None:
     data = records()
     if change == "isolation-ineffective":
-        data[3]["candidate"]["effective"] = False
+        data[6]["candidate"]["effective"] = False
     elif change == "removed-flows-restore-cooling":
-        data[1]["candidate"].update(predicted_cooling_monitoring_available=False, mission_safe=False, eligible=False)
+        data[2]["candidate"].update(predicted_cooling_monitoring_available=False, mission_safe=False, eligible=False)
     else:
-        block = data[2]["candidate"]
+        block = data[3]["candidate"]
         block["predicted_remaining_flow_ids"] += block["predicted_removed_flow_ids"]
         block["predicted_removed_flow_ids"] = []
-    for index in range(3):
-        data[-1]["candidates"][index] = deepcopy(data[index + 1]["candidate"])
+    for index in range(6):
+        data[-1]["candidates"][index] = deepcopy(data[index + 2]["candidate"])
     workflow = accept_records(data)
     assert workflow.complete is False and workflow.failure_status == "invalid_evidence"
     assert workflow.trace_summary()["recommendation"] is None

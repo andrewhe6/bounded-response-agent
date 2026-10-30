@@ -7,7 +7,6 @@ import asyncio
 import json
 import logging
 import os
-import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,29 +19,33 @@ from openai import AsyncOpenAI, OpenAIError
 from pydantic import ValidationError
 
 from bounded_response.json_input import decode_json
+from bounded_response.catalog import MVP_CASES
+from bounded_response.configuration import (
+    DEFAULT_MCP_SERVER_URL, DEFAULT_TRACE_DIRECTORY, DEFAULT_MAX_TOOL_CALLS,
+    DEFAULT_MAX_API_ROUNDS, DEFAULT_MAX_OUTPUT_TOKENS, OVERRIDE_KEYS,
+    load_override_config, resolve_defaults, validate_limits as _validate_limits,
+    validate_base_url as _validate_base_url,
+)
 from bounded_response.model_output import (
     PLANNING_EXPLANATION_INSTRUCTIONS, planning_decision_fields,
     planning_response_format, provider_failure_details, validate_planning_response,
     validate_response_envelope,
 )
+from bounded_response.mcp_transport import tool_result_data as _tool_result_data
 from bounded_response.trace import sanitize_trace_value, write_trace
 from bounded_response.workflow import PlanningWorkflow, check_planning_trace, planning_calls, validate_scenario_id
 
 
-DEFAULT_MCP_SERVER_URL = "http://127.0.0.1:8000/mcp"
-DEFAULT_TRACE_DIRECTORY = Path("runtime") / "traces"
-DEFAULT_MAX_TOOL_CALLS = 8
-DEFAULT_MAX_API_ROUNDS = 6
-DEFAULT_MAX_OUTPUT_TOKENS = 800
 MAX_TOOL_ARGUMENT_LENGTH = 8192
 MCP_TOOL_TIMEOUT_SECONDS = 30.0
 LLM_TIMEOUT_SECONDS = 30.0
 ALLOWED_TOOLS = frozenset({
     "list_security_events", "get_event", "get_recent_user_activity",
     "get_source_ip_activity", "assess_command_behavior", "recommend_bounded_response",
-    "get_response_policy", "analyze_mission_impact", "simulate_response",
+    "get_response_context", "get_response_policy", "analyze_mission_impact", "simulate_response",
 })
 PLANNING_ARGUMENTS = {
+    "get_response_context": frozenset({"scenario_id"}),
     "get_response_policy": frozenset({"scenario_id"}),
     "analyze_mission_impact": frozenset({"scenario_id", "action"}),
     "simulate_response": frozenset({"scenario_id"}),
@@ -55,17 +58,6 @@ ALLOWED_TOOL_ARGUMENTS = {
     "assess_command_behavior": frozenset({"event_id"}),
     "recommend_bounded_response": frozenset({"event_id"}),
     **PLANNING_ARGUMENTS,
-}
-
-OVERRIDE_KEYS = {
-    "model",
-    "base_url",
-    "api_key_file",
-    "mcp_server_url",
-    "trace_directory",
-    "max_tool_calls",
-    "max_api_rounds",
-    "max_output_tokens",
 }
 
 OFFLINE_SCENARIOS = {
@@ -116,6 +108,10 @@ OFFLINE_SCENARIOS = {
     },
 }
 
+for _case_id, _case in MVP_CASES.items():
+    OFFLINE_SCENARIOS[_case_id] = {"prompt": _case["flow"], "calls": planning_calls(_case_id),
+                                   "scenario_id": _case_id, "planning": True}
+
 SYSTEM_INSTRUCTIONS = """You are reviewing controlled, synthetic SSH evidence and response-planning snapshots.
 Use the provided read-only evidence tools before making factual claims.
 Base conclusions only on returned evidence and cite relevant event, finding, and scenario IDs.
@@ -146,83 +142,6 @@ class AgentConfig:
     scenario_id: str | None = None
 
 
-def _validate_limits(max_tool_calls: int, max_api_rounds: int, max_output_tokens: int) -> None:
-    for name, value, minimum, maximum in (
-        ("max_tool_calls", max_tool_calls, 1, 32),
-        ("max_api_rounds", max_api_rounds, 1, 16),
-        ("max_output_tokens", max_output_tokens, 16, 100_000),
-    ):
-        if type(value) is not int or not minimum <= value <= maximum:
-            raise ValueError(f"{name} must be an integer between {minimum} and {maximum}")
-
-
-def _validate_base_url(base_url: str | None) -> str | None:
-    if base_url is None:
-        return None
-    if not isinstance(base_url, str) or not base_url.strip():
-        raise ValueError("base_url must be a non-empty string")
-
-    value = base_url.strip()
-    try:
-        parsed = urlparse(value)
-        port = parsed.port
-    except ValueError:
-        raise ValueError("base_url must be an absolute HTTP or HTTPS URL with a valid port") from None
-    if len(value) > 2048 or parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        raise ValueError("base_url must be an absolute HTTP or HTTPS URL")
-    if parsed.username is not None or parsed.password is not None or parsed.query or parsed.fragment:
-        raise ValueError("base_url must not contain credentials, query parameters, or fragments")
-    if port == 0:
-        raise ValueError("base_url must have a valid port")
-    return value
-
-
-def load_override_config(config_file: str | Path) -> dict[str, Any]:
-    """Load and validate a local TOML override without reading its key file."""
-
-    config_path = Path(config_file).expanduser()
-    try:
-        with config_path.open("rb") as stream:
-            overrides = tomllib.load(stream)
-    except tomllib.TOMLDecodeError as error:
-        raise ValueError("The override file is not valid TOML.") from error
-    except OSError as error:
-        raise ValueError(
-            f"Could not read the override file: {type(error).__name__}."
-        ) from error
-
-    unknown_keys = sorted(set(overrides) - OVERRIDE_KEYS)
-    if unknown_keys:
-        raise ValueError(
-            "Unknown override setting(s): " + ", ".join(unknown_keys)
-        )
-
-    string_keys = {
-        "model",
-        "base_url",
-        "api_key_file",
-        "mcp_server_url",
-        "trace_directory",
-    }
-    integer_keys = {"max_tool_calls", "max_api_rounds", "max_output_tokens"}
-    for key in string_keys & overrides.keys():
-        if not isinstance(overrides[key], str) or not overrides[key].strip():
-            raise ValueError(f"{key} must be a non-empty string")
-    for key in integer_keys & overrides.keys():
-        if isinstance(overrides[key], bool) or not isinstance(overrides[key], int):
-            raise ValueError(f"{key} must be an integer")
-
-    if "base_url" in overrides:
-        overrides["base_url"] = _validate_base_url(overrides["base_url"])
-    if "api_key_file" in overrides:
-        key_path = Path(overrides["api_key_file"]).expanduser()
-        if not key_path.is_absolute():
-            key_path = config_path.parent / key_path
-        overrides["api_key_file"] = str(key_path.resolve())
-
-    return overrides
-
-
 def _validate_mcp_url(server_url: str) -> str:
     """HTTP settings cannot carry credentials or be interpreted as source paths."""
 
@@ -244,10 +163,10 @@ def load_api_key(api_key_file: str | Path | None = None) -> str:
         key_path = Path(configured_file).expanduser()
         try:
             key = key_path.read_text(encoding="utf-8").strip()
-        except OSError as error:
+        except (OSError, UnicodeError) as error:
             raise ValueError(
                 f"Could not read OPENAI_API_KEY_FILE: {type(error).__name__}."
-            ) from error
+            ) from None
         if not key:
             raise ValueError("OPENAI_API_KEY_FILE is empty.")
         return key
@@ -268,27 +187,6 @@ def _mcp_tools_to_function_tools(tools: Sequence[Any]) -> list[dict[str, Any]]:
         }
         for tool in tools
     ]
-
-
-def _tool_result_data(result: Any) -> dict[str, Any]:
-    if result.is_error:
-        return {
-            "status": "tool_error",
-            "limitations": ["The MCP tool rejected the call; no valid evidence was returned."],
-        }
-    if result.structured_content is not None:
-        if isinstance(result.structured_content, Mapping):
-            return dict(result.structured_content)
-        return {"status": "tool_error", "limitations": ["MCP returned invalid structured evidence."]}
-
-    content = [
-        item.model_dump(mode="json") if hasattr(item, "model_dump") else str(item)
-        for item in result.content
-    ]
-    return {
-        "status": "tool_error" if result.is_error else "ok",
-        "content": content,
-    }
 
 
 def _response_usage(response: Any) -> dict[str, Any]:
@@ -702,7 +600,7 @@ class BoundedResponseAgent:
         if missing:
             workflow.stop("unavailable", "Required planning tools were not advertised by MCP.")
         elif self.max_tool_calls < len(workflow.calls):
-            workflow.stop("tool_limit_reached", "The tool budget is too small for the five required planning checks.")
+            workflow.stop("tool_limit_reached", "The tool budget is too small for the nine required planning checks.")
         else:
             for name, arguments in workflow.calls:
                 checked_arguments, data = await self._execute_call(name, json.dumps(arguments), available_tools)
@@ -725,14 +623,14 @@ class BoundedResponseAgent:
                 model=self.model,
                 instructions=PLANNING_EXPLANATION_INSTRUCTIONS,
                 input=json.dumps({
-                    "operator_request": prompt, "policy": workflow.results[0]["policy"],
+                    "operator_request": prompt, "policy": workflow.results[1]["policy"],
                     "comparison": {key: simulation[key] for key in (
                         "scenario_id", "asset_id", "snapshot_version", "source_revision",
-                        "reference_time", "evidence", "limitations", "candidates",
+                        "reference_time", "state_revision", "evidence", "limitations", "candidates",
                     )},
                 }, sort_keys=True),
                 text=planning_response_format(expected, simulation["candidates"]),
-                max_output_tokens=self.max_output_tokens,
+                max_output_tokens=min(self.max_output_tokens, 800),
             )
         except (OpenAIError, TimeoutError) as error:
             return self._model_failure(prompt, tool_trace, [], error, workflow=workflow)
@@ -850,9 +748,16 @@ class BoundedResponseAgent:
             trace["model_response"] = model_response
             if model_response.get("usage_available") is False:
                 trace["api_usage"]["usage_available"] = False
-        trace_path = write_trace(trace, self.trace_directory)
-        self._notify("run_finished", status=status, trace_path=str(trace_path), usage=trace["api_usage"])
-        return {**trace, "trace_path": str(trace_path)}
+        try:
+            trace_path = str(write_trace(trace, self.trace_directory))
+        except OSError:
+            # A paid proposal and checked evidence remain reviewable even if the
+            # chosen trace directory is unavailable. Operator decisions still
+            # have their own mandatory write-before-execution audit gate.
+            trace_path = None
+            trace["trace_warning"] = "Trace could not be saved; returned evidence is available in this session only."
+        self._notify("run_finished", status=status, trace_path=trace_path, usage=trace["api_usage"])
+        return {**trace, "trace_path": trace_path}
 
 
 def _mcp_target(server_url: str, in_process: bool) -> Any:
@@ -948,14 +853,7 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     config_parser = argparse.ArgumentParser(add_help=False)
     config_parser.add_argument("--config")
     config_args, _ = config_parser.parse_known_args(argv)
-    overrides = (
-        load_override_config(config_args.config) if config_args.config else {}
-    )
-
-    def setting(name: str, environment: str, fallback: Any = None) -> Any:
-        if name in overrides:
-            return overrides[name]
-        return os.environ.get(environment, fallback)
+    defaults = resolve_defaults(config_args.config)
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("prompt", nargs="?", help="Security-review request for the model")
@@ -971,56 +869,48 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--list-scenarios", action="store_true", help="List scripted case names, prompts, and tool chains")
     parser.add_argument("--in-process", action="store_true", help="Call the same local MCP tools without starting an HTTP server")
-    parser.add_argument("--scenario", help="Run the mandatory five-step planning workflow for this scenario")
+    parser.add_argument("--scenario", help="Run the mandatory nine-step planning workflow for this scenario")
     parser.add_argument(
         "--model",
-        default=setting("model", "OPENAI_MODEL"),
+        default=defaults["model"],
         help="Model name (or set it in the override file)",
     )
     parser.add_argument(
         "--base-url",
-        default=setting("base_url", "OPENAI_BASE_URL"),
+        default=defaults["base_url"],
         help="OpenAI-compatible gateway base URL",
     )
     parser.add_argument(
         "--api-key-file",
-        default=setting("api_key_file", "OPENAI_API_KEY_FILE"),
+        default=defaults["api_key_file"],
         help="File containing the gateway API key",
     )
     parser.add_argument(
         "--mcp-url",
-        default=setting(
-            "mcp_server_url", "MCP_SERVER_URL", DEFAULT_MCP_SERVER_URL
-        ),
+        default=defaults["mcp_server_url"],
         help=f"MCP endpoint (default: {DEFAULT_MCP_SERVER_URL})",
     )
     parser.add_argument(
         "--trace-directory",
-        default=setting(
-            "trace_directory", "TRACE_DIRECTORY", str(DEFAULT_TRACE_DIRECTORY)
-        ),
+        default=defaults["trace_directory"],
         help="Ignored directory for sanitized traces",
     )
     parser.add_argument(
         "--max-tool-calls",
         type=int,
-        default=int(setting("max_tool_calls", "MAX_TOOL_CALLS", DEFAULT_MAX_TOOL_CALLS)),
+        default=defaults["max_tool_calls"],
         help=f"Maximum evidence tool calls (default: {DEFAULT_MAX_TOOL_CALLS})",
     )
     parser.add_argument(
         "--max-api-rounds",
         type=int,
-        default=int(setting("max_api_rounds", "MAX_API_ROUNDS", DEFAULT_MAX_API_ROUNDS)),
+        default=defaults["max_api_rounds"],
         help=f"Maximum Responses API calls (default: {DEFAULT_MAX_API_ROUNDS})",
     )
     parser.add_argument(
         "--max-output-tokens",
         type=int,
-        default=int(setting(
-            "max_output_tokens",
-            "OPENAI_MAX_OUTPUT_TOKENS",
-            DEFAULT_MAX_OUTPUT_TOKENS,
-        )),
+        default=defaults["max_output_tokens"],
         help=f"Output-token ceiling per API response (default: {DEFAULT_MAX_OUTPUT_TOKENS})",
     )
     parser.add_argument(
@@ -1032,7 +922,10 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    args = _parse_args(argv)
+    try:
+        args = _parse_args(argv)
+    except (ValueError, OSError):
+        raise SystemExit("Live settings could not be read. Check the private TOML file and environment limits; no API request was made.") from None
     if args.list_scenarios:
         for name, scenario in OFFLINE_SCENARIOS.items():
             print(f"{name}: {scenario['prompt']}")
@@ -1062,6 +955,8 @@ def main(argv: Sequence[str] | None = None) -> None:
                 print(f"Planning checks: {workflow['completed_steps']}/{workflow['required_steps']}; complete={workflow['complete']}")
             print("API tokens used: 0 (offline scripted mode)")
             print(f"Trace: {result['trace_path']}")
+            if result.get("trace_warning"):
+                print(result["trace_warning"])
             failed = failed or result["status"] != "completed"
         if failed:
             raise SystemExit(1)
@@ -1080,7 +975,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         if args.scenario is not None:
             validate_scenario_id(args.scenario)
             if args.max_tool_calls < len(planning_calls(args.scenario)):
-                raise ValueError("The planning workflow requires a budget of at least five tool calls.")
+                raise ValueError("The planning workflow requires a budget of at least nine tool calls.")
     except ValueError as error:
         raise SystemExit(str(error)) from None
 
@@ -1097,9 +992,13 @@ def main(argv: Sequence[str] | None = None) -> None:
         if confirmation != "YES":
             raise SystemExit("Cancelled before any API request.")
 
+    try:
+        api_key = load_api_key(args.api_key_file)
+    except (ValueError, OSError):
+        raise SystemExit("The configured credential could not be loaded. Check the private key file or environment; no API request was made.") from None
     config = AgentConfig(
         model=args.model,
-        api_key=load_api_key(args.api_key_file),
+        api_key=api_key,
         base_url=args.base_url,
         mcp_server_url=args.mcp_url,
         trace_directory=Path(args.trace_directory),
@@ -1143,6 +1042,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     else:
         print(f"API usage counters unavailable or incomplete; known tokens: {usage['total_tokens']}")
     print(f"Trace: {result['trace_path']}")
+    if result.get("trace_warning"):
+        print(result["trace_warning"])
     if result["status"] not in {"completed"}:
         raise SystemExit(1)
 
