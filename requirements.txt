@@ -1,6 +1,8 @@
-# Runtime dependencies
+# MCP provides the tool server; Starlette and Uvicorn serve the local dashboard.
 mcp==2.2.0
 openai==3.19.2
+starlette==1.7.0
+uvicorn==0.54.0
 
-# Test dependency
+# Local verification only.
 pytest==9.1.1

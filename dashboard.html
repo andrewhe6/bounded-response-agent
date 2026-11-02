@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Synthetic IT Environment</title>
+  <style nonce="__NONCE__">
+    :root { color-scheme: light; --ink:#182738; --muted:#52677c; --line:#d7e1eb; --blue:#245d99; --bg:#f3f6fa; }
+    * { box-sizing:border-box; }
+    body { margin:0; color:var(--ink); background:var(--bg); font:15px/1.5 system-ui,sans-serif; }
+    main { max-width:1500px; margin:0 auto; padding:28px 24px 48px; }
+    h1 { margin:0; font-size:27px; } h2 { margin:0 0 10px; font-size:19px; }
+    h3 { margin:16px 0 8px; font-size:15px; }
+    p { margin:6px 0 15px; } .muted { color:var(--muted); } .small { font-size:13px; }
+    .top { display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; }
+    .badge { padding:6px 11px; border-radius:20px; background:#fff4d8; color:#775400; font-weight:700; }
+    .layout { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:22px; align-items:start; }
+    .panel { background:#fff; border:1px solid var(--line); border-radius:10px; padding:20px; min-width:0; }
+    .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:12px 0; }
+    input, select, button { font:inherit; border-radius:6px; padding:10px 12px; min-height:42px; }
+    input, select { flex:1 1 220px; min-width:0; border:1px solid #aabdd0; background:#fff; }
+    button { border:1px solid #b3c5d8; color:#174a7b; background:#fff; cursor:pointer; font-weight:600; }
+    button:hover:enabled { background:#eaf3fd; border-color:var(--blue); }
+    button:disabled { opacity:.55; cursor:default; }
+    .primary { background:var(--blue); border-color:var(--blue); color:#fff; }
+    .primary:hover:enabled { background:#184b80; }
+    pre { margin:0; padding:14px; white-space:pre-wrap; overflow-wrap:anywhere; border-radius:6px;
+      background:#142235; color:#e2edf8; min-height:280px; max-height:550px; overflow:auto; font:13px/1.65 ui-monospace,monospace; }
+    .event { border-top:1px solid var(--line); padding:11px 0; }
+    .event:first-child { border-top:0; } .event strong { display:block; }
+    .event code { color:#194e85; } .event small { display:block; color:var(--muted); }
+    .event pre { min-height:0; max-height:140px; background:#f0f4f8; color:var(--ink); margin-top:6px; font-size:12px; }
+    #events { max-height:570px; overflow:auto; }
+    #error { padding:10px 12px; background:#fdebed; color:#9a202b; border-radius:6px; margin:12px 0; }
+    #state { padding:10px 12px; background:#edf4fc; border-radius:6px; }
+    #monitor-panel, #decision-panel, #executor-panel { margin-top:16px; }
+    #monitor-trace, #decision-trace { display:grid; gap:8px; margin-top:12px; }
+    #monitor-trace details, #decision-trace details { border:1px solid var(--line); border-radius:6px; padding:9px 12px; }
+    #monitor-trace summary, #decision-trace summary { cursor:pointer; font-weight:600; }
+    #monitor-trace pre, #decision-trace pre { min-height:0; max-height:240px; margin-top:8px; background:#f0f4f8; color:var(--ink); }
+    #monitor-report, #decision-proposal { border:1px solid var(--line); border-radius:6px; padding:14px; margin-top:12px; }
+    #monitor-report h3, #decision-proposal h3 { margin:0 0 8px; }
+    #monitor-report ul, #decision-proposal ul { margin:4px 0 12px; padding-left:22px; }
+    :focus-visible { outline:3px solid var(--blue); outline-offset:3px; }
+    [hidden] { display:none !important; }
+    @media (max-width:850px) { .layout { grid-template-columns:1fr; } main { padding:18px 12px 36px; } }
+  </style>
+</head>
+<body>
+<main>
+  <div class="top"><h1>Reporting workstation</h1><span class="badge">Synthetic simulation only</span></div>
+  <p class="muted">Run a scenario or enter one of the listed commands. Output appears on the left; the events available to an MCP agent appear on the right.</p>
+  <div id="error" role="alert" hidden></div>
+  <div class="layout">
+    <section class="panel" aria-labelledby="terminal-title">
+      <h2 id="terminal-title">Workstation console</h2>
+      <p class="small muted">These are simulated commands. Nothing is passed to an operating-system shell or a real network.</p>
+      <form id="command-form" class="row">
+        <input id="command" aria-label="Synthetic command" value="help" maxlength="64" list="commands" autocomplete="off">
+        <datalist id="commands"></datalist>
+        <button class="primary" id="run" type="submit">Run</button>
+      </form>
+      <div class="row" aria-label="Scenario controls">
+        <button class="scenario" type="button" data-command="scenario normal">Normal activity</button>
+        <button class="scenario" type="button" data-command="scenario unusual">Unusual activity</button>
+        <button class="scenario" type="button" data-command="scenario incomplete">Incomplete evidence</button>
+        <button class="scenario" type="button" data-command="scenario benign_lookalike">Benign lookalike</button>
+        <button class="scenario" type="button" data-command="scenario denied_attempt">Denied attempt</button>
+        <button class="scenario" type="button" data-command="reset">Reset</button>
+      </div>
+      <div class="row" aria-label="Stepwise scenario controls">
+        <label for="step-scenario">Stepwise replay</label>
+        <select id="step-scenario">
+          <option value="normal">Normal activity</option>
+          <option value="unusual">Unusual activity</option>
+          <option value="incomplete">Incomplete evidence</option>
+          <option value="benign_lookalike">Benign lookalike</option>
+          <option value="denied_attempt">Denied attempt</option>
+        </select>
+        <button id="start-step" type="button">Start stepwise</button>
+        <button id="next-step" type="button" disabled>Next step</button>
+      </div>
+      <p id="scenario-progress" class="small muted">No stepwise scenario active.</p>
+      <h3>Command output</h3>
+      <pre id="output" role="log" aria-live="polite"></pre>
+    </section>
+    <section class="panel" aria-labelledby="evidence-title">
+      <h2 id="evidence-title">Observed evidence</h2>
+      <p id="clock" class="small muted">Replay clock: loading</p>
+      <p id="state" class="small">State: loading</p>
+      <h3>Recent events</h3>
+      <div id="events" aria-live="polite"></div>
+      <p class="small muted">MCP evidence tools expose events and reviewed references. Scenario names and expected outcomes stay on the operator side. The Executor below can change only approved synthetic controls.</p>
+    </section>
+  </div>
+  <section id="monitor-panel" class="panel" aria-labelledby="monitor-title">
+    <h2 id="monitor-title">Monitor assessment</h2>
+    <p class="small muted">The LLM can read only Monitor evidence tools. Its accepted report cites events and reviewed references; no response action runs here.</p>
+    <div class="row">
+      <label for="monitor-window">Review window</label>
+      <select id="monitor-window">
+        <option value="5">5 replay minutes</option>
+        <option value="10">10 replay minutes</option>
+        <option value="30">30 replay minutes</option>
+      </select>
+      <button class="primary" id="run-monitor" type="button" disabled>Run Monitor</button>
+    </div>
+    <p id="monitor-status" role="status">Run a scenario or command to create evidence.</p>
+    <div id="monitor-report" hidden></div>
+    <h3>Evidence and tool trace</h3>
+    <div id="monitor-trace"><p class="small muted">No Monitor run yet.</p></div>
+  </section>
+  <section id="decision-panel" class="panel" aria-labelledby="decision-title">
+    <h2 id="decision-title">Decision proposal and operator review</h2>
+    <p class="small muted">Decision independently checks the Monitor report against events, references, and policy. Approval applies only to the displayed action and target; the Executor runs separately.</p>
+    <div class="row"><button class="primary" id="run-decision" type="button" disabled>Run Decision</button></div>
+    <p id="decision-status" role="status">Run Monitor to create an accepted report.</p>
+    <div id="decision-proposal" hidden></div>
+    <div class="row">
+      <button id="decision-approve" type="button" disabled>Approve proposal</button>
+      <button id="decision-reject" type="button" disabled>Reject proposal</button>
+    </div>
+    <h3>Decision evidence and tool trace</h3>
+    <div id="decision-trace"><p class="small muted">No Decision run yet.</p></div>
+  </section>
+  <section id="executor-panel" class="panel" aria-labelledby="executor-title">
+    <h2 id="executor-title">Executor and synthetic outcome</h2>
+    <p class="small muted">After approval, run the exact proposal. The Executor checks current policy, scope, replay evidence, and one-use approval before changing in-memory controls and verifying the result.</p>
+    <div class="row"><button class="primary" id="run-executor" type="button" disabled>Run Executor</button></div>
+    <p id="executor-status" role="status">Approve a Decision proposal first.</p>
+    <div id="executor-result" hidden></div>
+  </section>
+</main>
+<script nonce="__NONCE__">
+  'use strict';
+  const bootstrap = __BOOTSTRAP__;
+  const byId = id => document.getElementById(id);
+  let pending = false, monitorRunning = false, decisionRunning = false, executorRunning = false, monitorReady = false;
+  let lastSignature = '', lastMonitorSignature = '', lastDecisionSignature = '', lastExecutorSignature = '', lastState = null, currentProposal = null;
+  const formatTime = value => new Intl.DateTimeFormat('en-US', {timeZone:'Pacific/Honolulu',
+    dateStyle:'medium', timeStyle:'medium'}).format(new Date(value)) + ' HST';
+  function setBusy(value) {
+    pending = value;
+    const busy = value || monitorRunning || decisionRunning || executorRunning;
+    byId('run').disabled = busy;
+    byId('command').disabled = busy;
+    byId('step-scenario').disabled = busy;
+    byId('start-step').disabled = busy;
+    byId('next-step').disabled = busy || !lastState?.scenario_progress?.active;
+    byId('monitor-window').disabled = busy;
+    byId('run-monitor').disabled = busy || !lastState?.event_count;
+    byId('run-decision').disabled = busy || !monitorReady;
+    byId('run-executor').disabled = busy || !currentProposal || byId('executor-status').dataset.ready !== 'true';
+    document.querySelectorAll('.scenario').forEach(button => { button.disabled = busy; });
+  }
+  function showError(message) { byId('error').textContent = message; byId('error').hidden = !message; }
+  async function request(url, options = {}) {
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(), 10000);
+    try {
+      const response = await fetch(url, {cache:'no-store', ...options, signal:timeout.signal,
+        headers:{'X-Dashboard-Token':bootstrap.token, ...(options.headers || {})}});
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || 'Request failed.');
+      return body;
+    } finally { clearTimeout(timer); }
+  }
+  function render(data) {
+    const signature = JSON.stringify(data);
+    if (signature === lastSignature) return;
+    lastSignature = signature;
+    lastState = data;
+    byId('output').textContent = data.output.join('\n');
+    byId('clock').textContent = 'Replay clock: ' + formatTime(data.replay_time);
+    byId('state').textContent = `Workstation: ${data.state.workstation_connected ? 'connected' : 'isolated'} · Reporting app: ${data.state.reporting_app_available ? 'available' : 'unavailable'} · Blocked: ${data.state.blocked_destinations.join(', ') || 'none'} · Prepared reports: ${data.state.prepared_reports} · Last transfer: ${data.state.last_transfer || 'none'}`;
+    const progress = data.scenario_progress;
+    byId('scenario-progress').textContent = progress
+      ? `${progress.name.replaceAll('_', ' ')}: ${progress.completed_steps}/${progress.total_steps} steps${progress.active ? ' · ready for next step' : ' · complete'}`
+      : 'No stepwise scenario active.';
+    byId('next-step').disabled = pending || monitorRunning || decisionRunning || executorRunning || !progress?.active;
+    byId('run-monitor').disabled = pending || monitorRunning || decisionRunning || executorRunning || !data.event_count;
+    byId('commands').replaceChildren(...data.commands.map(command => {
+      const option = document.createElement('option'); option.value = command; return option;
+    }));
+    const rows = data.recent_events.map(event => {
+      const row = document.createElement('div'); row.className = 'event';
+      const heading = document.createElement('strong');
+      heading.textContent = `${event.event_id} · ${event.event_type} · ${event.outcome}`;
+      const detail = document.createElement('small');
+      detail.textContent = `${formatTime(event.timestamp)} · ${event.user_id} @ ${event.workstation_id} · ${event.command} · ${event.run_id}`;
+      const content = document.createElement('pre'); content.textContent = JSON.stringify(event.detail, null, 2);
+      row.append(heading, detail, content); return row;
+    });
+    byId('events').replaceChildren(...rows);
+    if (!rows.length) byId('events').textContent = 'No events yet. Run a command or scenario.';
+  }
+  async function refresh() {
+    if (pending) return;
+    try { render(await request('/api/state')); showError(''); }
+    catch (error) { showError('Status unavailable. Check that the local server is running.'); }
+  }
+  async function runCommand(command) {
+    if (pending || monitorRunning || decisionRunning || executorRunning) return;
+    setBusy(true); showError('');
+    try {
+      const result = await request('/api/command', {method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({command})});
+      render(result.environment);
+    } catch (error) {
+      showError(error.name === 'AbortError' ? 'Command timed out. Check the current state before retrying.' : error.message);
+    } finally { setBusy(false); }
+  }
+  function renderMonitor(data) {
+    const signature = JSON.stringify(data);
+    if (signature === lastMonitorSignature) return;
+    lastMonitorSignature = signature;
+    monitorRunning = data.status === 'running';
+    monitorReady = data.status === 'completed' && !!data.report;
+    setBusy(pending);
+    byId('monitor-status').textContent = `${data.status}: ${data.message}` +
+      (data.api_rounds ? ` · ${data.api_rounds} model round(s), ${data.model_tool_calls} model-selected tool call(s)` : '');
+    const reportBox = byId('monitor-report');
+    reportBox.hidden = !data.report;
+    reportBox.replaceChildren();
+    if (data.report) {
+      const title = document.createElement('h3'); title.textContent = data.report.assessment;
+      const meta = document.createElement('p');
+      meta.textContent = `${data.report.risk_level} · ${data.report.confidence} confidence · Decision review: ${data.report.decision_review ? 'yes' : 'no'} · ${data.report.report_id}`;
+      reportBox.append(title, meta);
+      for (const [heading, values] of [
+        ['Observations', data.report.observations], ['Possible explanations', data.report.hypotheses],
+        ['Missing evidence and limits', data.report.limitations],
+        ['Event citations', data.report.event_ids], ['Reference citations', data.report.reference_ids]]) {
+        const label = document.createElement('strong'); label.textContent = heading;
+        const list = document.createElement('ul');
+        for (const value of values) { const item = document.createElement('li'); item.textContent = value; list.append(item); }
+        reportBox.append(label, list);
+      }
+    }
+    const trace = byId('monitor-trace'); trace.replaceChildren();
+    if (!data.trace.length) { trace.textContent = 'No tool calls yet.'; return; }
+    for (const entry of data.trace) {
+      const row = document.createElement('details');
+      const heading = document.createElement('summary');
+      heading.textContent = entry.stage === 'tool_result'
+        ? `${entry.selected_by}: ${entry.tool}`
+        : entry.stage === 'model_request' ? `Model request ${entry.round}` : entry.stage.replaceAll('_', ' ');
+      const content = document.createElement('pre'); content.textContent = JSON.stringify(entry, null, 2);
+      row.append(heading, content); trace.append(row);
+    }
+  }
+  async function refreshMonitor() {
+    try { renderMonitor(await request('/api/monitor')); }
+    catch (_error) { byId('monitor-status').textContent = 'Monitor status unavailable. Check the local server.'; }
+  }
+  async function startMonitor() {
+    if (pending || monitorRunning || decisionRunning || !lastState?.event_count) return;
+    monitorRunning = true; setBusy(pending);
+    try {
+      const result = await request('/api/monitor/start', {method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({minutes:Number(byId('monitor-window').value)})});
+      renderMonitor(result);
+    } catch (error) {
+      monitorRunning = false; setBusy(pending);
+      byId('monitor-status').textContent = error.message;
+    }
+  }
+  function renderDecision(data) {
+    const signature = JSON.stringify(data);
+    if (signature === lastDecisionSignature) return;
+    lastDecisionSignature = signature;
+    decisionRunning = data.status === 'running';
+    currentProposal = data.proposal;
+    setBusy(pending);
+    byId('decision-status').textContent = `${data.status}: ${data.message}` +
+      (data.api_rounds ? ` · ${data.api_rounds} model round(s), ${data.model_tool_calls} model-selected tool call(s)` : '');
+    const box = byId('decision-proposal'); box.replaceChildren(); box.hidden = !data.proposal;
+    const reviewable = data.status === 'completed' && !!data.proposal && !data.operator_choice;
+    byId('decision-approve').disabled = !reviewable;
+    byId('decision-reject').disabled = !reviewable;
+    if (data.proposal) {
+      const p = data.proposal;
+      const title = document.createElement('h3'); title.textContent = `${p.action.replaceAll('_', ' ')}${p.target ? ` · ${p.target}` : ''}`;
+      const meta = document.createElement('p'); meta.textContent = `${p.proposal_id} · Monitor ${p.report_id} · policy ${p.policy_version} · expires ${formatTime(p.expires_at)}`;
+      const reason = document.createElement('p'); reason.textContent = `Reason: ${p.reason}`;
+      const impact = document.createElement('p'); impact.textContent = `Reporting impact: ${p.mission_impact}`;
+      box.append(title, meta, reason, impact);
+      if (p.observed_comparison) {
+        const c = p.observed_comparison;
+        const facts = [
+          `Routine baseline: ${c.usual_report_count} report to ${c.known_destination}.`,
+          ...c.exports_above_usual.map(x => `${x.event_id}: ${x.report_count} reports exported, above the routine count.`),
+          ...c.completed_other_destinations.map(x => `${x.event_id}: transfer to ${x.destination} completed outside the known destination.`),
+          ...c.processes_with_unknown_approval.map(x => `${x.event_id}: approval status of ${x.process} is unknown.`),
+          ...c.approved_change_records.map(x => `${x.event_id}: approved change ${x.change_id} names ${x.destination}.`)
+        ];
+        const label = document.createElement('strong'); label.textContent = 'Observed evidence checked by the application';
+        const list = document.createElement('ul');
+        for (const fact of facts) { const item = document.createElement('li'); item.textContent = fact; list.append(item); }
+        box.append(label, list);
+      }
+      for (const [heading, values] of [
+        ['Other actions considered', p.alternatives.map(a => `${a.action.replaceAll('_', ' ')}: ${a.tradeoff}`)],
+        ['Uncertainties', p.uncertainties], ['Preconditions to check later', p.preconditions],
+        ['Event citations', p.event_ids], ['Model reference citations', p.reference_ids],
+        ['Application-checked sources', p.checked_reference_ids || []]]) {
+        const label = document.createElement('strong'); label.textContent = heading;
+        const list = document.createElement('ul');
+        for (const value of values) { const item = document.createElement('li'); item.textContent = value; list.append(item); }
+        box.append(label, list);
+      }
+      byId('decision-approve').textContent = p.approval_required
+        ? 'Approve proposal' : 'Accept recommendation';
+    }
+    const trace = byId('decision-trace'); trace.replaceChildren();
+    if (!data.trace.length) { trace.textContent = 'No Decision tool calls yet.'; return; }
+    for (const entry of data.trace) {
+      const row = document.createElement('details');
+      const heading = document.createElement('summary');
+      heading.textContent = entry.stage === 'tool_result'
+        ? `${entry.selected_by}: ${entry.tool}`
+        : entry.stage === 'model_request' ? `Model request ${entry.round}` : entry.stage.replaceAll('_', ' ');
+      const content = document.createElement('pre'); content.textContent = JSON.stringify(entry, null, 2);
+      row.append(heading, content); trace.append(row);
+    }
+  }
+  async function refreshDecision() {
+    try { renderDecision(await request('/api/decision')); }
+    catch (_error) { byId('decision-status').textContent = 'Decision status unavailable. Check the local server.'; }
+  }
+  async function startDecision() {
+    if (pending || monitorRunning || decisionRunning || !monitorReady) return;
+    decisionRunning = true; setBusy(pending);
+    try {
+      renderDecision(await request('/api/decision/start', {method:'POST'}));
+    } catch (error) {
+      decisionRunning = false; setBusy(pending);
+      byId('decision-status').textContent = error.message;
+    }
+  }
+  async function reviewDecision(choice) {
+    if (!currentProposal || pending || monitorRunning || decisionRunning) return;
+    const p = currentProposal;
+    byId('decision-approve').disabled = true; byId('decision-reject').disabled = true;
+    try {
+      renderDecision(await request('/api/decision/review', {method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({proposal_id:p.proposal_id, action:p.action, target:p.target, choice})}));
+      await refreshExecutor();
+    } catch (error) {
+      byId('decision-status').textContent = error.message;
+      await refreshDecision();
+    }
+  }
+  function renderExecutor(data) {
+    const signature = JSON.stringify(data);
+    if (signature === lastExecutorSignature) return;
+    lastExecutorSignature = signature;
+    executorRunning = data.status === 'running';
+    const status = byId('executor-status');
+    status.dataset.ready = data.status === 'ready' ? 'true' : 'false';
+    status.textContent = `${data.status}: ${data.message}`;
+    setBusy(pending);
+    const box = byId('executor-result'); box.replaceChildren(); box.hidden = !data.result;
+    if (data.result) {
+      const result = data.result;
+      const heading = document.createElement('h3');
+      heading.textContent = `${result.action?.replaceAll('_', ' ') || 'Action'} · ${result.status}`;
+      const detail = document.createElement('pre');
+      detail.textContent = JSON.stringify({target:result.target, before:result.before,
+        after:result.after, limitations:result.limitations || []}, null, 2);
+      box.append(heading, detail);
+      if (result.checks?.length) {
+        const label = document.createElement('strong'); label.textContent = 'Executor checks';
+        const checks = document.createElement('ul');
+        for (const check of result.checks) {
+          const item = document.createElement('li'); item.textContent = check; checks.append(item);
+        }
+        box.append(label, checks);
+      }
+    }
+  }
+  async function refreshExecutor() {
+    try { renderExecutor(await request('/api/executor')); }
+    catch (_error) { byId('executor-status').textContent = 'Executor status unavailable. Check the local server.'; }
+  }
+  async function startExecutor() {
+    if (!currentProposal || pending || executorRunning || byId('executor-status').dataset.ready !== 'true') return;
+    executorRunning = true; setBusy(pending);
+    const p = currentProposal;
+    try {
+      renderExecutor(await request('/api/executor/start', {method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({proposal_id:p.proposal_id, action:p.action, target:p.target})}));
+      await refresh();
+    } catch (error) {
+      executorRunning = false; setBusy(pending);
+      byId('executor-status').textContent = error.message;
+      await refreshExecutor();
+    }
+  }
+  byId('command-form').addEventListener('submit', event => {
+    event.preventDefault(); runCommand(byId('command').value.trim());
+  });
+  document.querySelectorAll('.scenario').forEach(button => button.addEventListener('click', () => runCommand(button.dataset.command)));
+  byId('start-step').addEventListener('click', () => runCommand(`scenario start ${byId('step-scenario').value}`));
+  byId('next-step').addEventListener('click', () => runCommand('scenario next'));
+  byId('run-monitor').addEventListener('click', startMonitor);
+  byId('run-decision').addEventListener('click', startDecision);
+  byId('decision-approve').addEventListener('click', () => reviewDecision('approve'));
+  byId('decision-reject').addEventListener('click', () => reviewDecision('reject'));
+  byId('run-executor').addEventListener('click', startExecutor);
+  refresh(); refreshMonitor(); refreshDecision(); refreshExecutor();
+  setInterval(refresh, 500); setInterval(refreshMonitor, 1000); setInterval(refreshDecision, 1000); setInterval(refreshExecutor, 1000);
+</script>
+</body>
+</html>

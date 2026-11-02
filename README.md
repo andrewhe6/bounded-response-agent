@@ -1,55 +1,205 @@
-# Bounded Response Agent
+# Synthetic IT Environment
 
-Synthetic security investigation, response planning, and approved simulated containment.
+Interactive, local-only reporting workstation simulation for a bounded response
+agent demonstration. A Monitor LLM inspects synthetic evidence through a
+read-only MCP tool allowlist and writes an evidence-cited report. A separate
+Decision LLM checks that report against raw events, the reporting baseline,
+mission dependencies, and response policy. After operator approval, a
+deterministic Executor uses an approval-bound MCP tool to apply and verify one
+synthetic control action. No real system control is connected.
 
-## Setup
+## Run it
 
-Install **Python 3.12 or newer**. Open a terminal in this repository and run:
-
-```powershell
-py project.py setup
-```
-
-On macOS/Linux, use `python3` instead of `py` in every command below.
-Setup manages the Python environment for you.
-
-## Start the dashboard
+From `bounded-response-agent(tryagain)` in PowerShell:
 
 ```powershell
-py project.py serve
+py -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe server.py
 ```
 
-Your browser opens at **http://127.0.0.1:8000**.
+Open <http://127.0.0.1:8000> in a browser. The MCP endpoint is
+<http://127.0.0.1:8000/mcp>. Stop the server with Ctrl+C. For a different
+loopback port, add `--port 8001` to the final command.
 
-- Each demo on the **left** has a descriptive name and its expected flow. Run one, all seven, or the test suite.
-- **Reset System** cancels the active run, restores synthetic flows, and clears the dashboard.
-- Follow the **HST** console on the **right**. Expand progress, individual results, or tool evidence for details.
-- For a real LLM run, select a scenario and click **Run Live API**, then confirm the token cost. Your private LLM configuration is loaded automatically.
-- For **External Threat: Preserve Cooling**, a validated live proposal enables **Approve Simulated Block** and **Reject Recommendation**. Approve blocks the synthetic threat flow, verifies cooling, and rolls back on failure. Reject changes no flows. These steps make no additional API requests.
+Monitor and Decision read `C:\Users\raine\.bounded-response-conf\overrides.toml`
+at run time for the model, gateway, private key-file path, and call limits. The API key
+is read only when you start an agent run; it is never copied into the project
+or returned by the dashboard. Keep this private directory outside source
+control. The configured MCP URL must be local; dashboard Monitor runs connect
+to this process's MCP server in-process, including when you choose another
+loopback port. The private `trace_directory` setting is not used in this stage:
+the visible traces and Decision proposals are session-only, while accepted
+Monitor reports and operator-decision audit entries go to ignored `runtime/` JSONL files.
 
-Demos and automated tests need no API key and make no real LLM calls.
-Run All stops at the first failed demo. Only one run can be active at a time.
-Reset cannot refund tokens for a live request already sent.
-Approval expires after five minutes; a new run invalidates unused approval.
+## Demonstrate it
 
-Keep the terminal open. Stop the server with **Ctrl+C**; closing the browser tab leaves it running.
-If the browser does not open, visit the address above yourself.
+Use **Normal activity**, **Unusual activity**, **Incomplete evidence**, **Benign
+lookalike**, or **Denied attempt**. Each button resets the synthetic workstation,
+runs its commands, and leaves the resulting events visible. The benign lookalike
+has a scoped change record for a one-time bulk transfer; the denied attempt
+contains a failed archive sync followed by a completed partner sync. Neither
+scenario label nor expected conclusion is included in MCP evidence.
 
-## Terminal shortcuts
+For a classroom walkthrough, choose a scenario under **Stepwise replay**, click
+**Start stepwise**, then click **Next step** after each observation or Monitor
+read. Starting a scenario resets the workstation and creates a new `run_id`.
+Full and stepwise playback generate the same events and timestamps. Entering an
+individual command cancels any remaining stepwise playback. `help` displays
+every supported command; `reset` clears the current run. Inputs are exact
+synthetic command names. Nothing is passed to an operating-system shell or a
+real network.
+
+After events appear, choose a **Review window** and click **Run Monitor**. The
+dashboard shows required MCP evidence reads, model-selected reference lookups,
+the model's assessment, and any rejected output. The selected window is in
+simulated replay time: **Incomplete evidence** leaves earlier events outside a
+five-minute window; choose ten minutes to include its full stream. Run Monitor
+uses the configured gateway and may consume API usage. It disables command
+changes while a run is active. It may make one bounded citation-correction
+request, but the provider client makes no automatic network retry.
+
+When Monitor has an accepted report, click **Run Decision**. Decision rereads
+the synthetic events, environment, policy, and baseline through read-only MCP.
+It may disagree with Monitor, compares all three allowed actions, and displays
+one exact proposal, target, mission impact, alternatives, uncertainties,
+preconditions, citations, and tool trace. **Approve proposal** or **Reject
+proposal** records your operator choice. A continued-monitoring recommendation
+uses **Accept recommendation**. Approval alone changes no control. Click **Run
+Executor** to apply the exact approved action. It checks policy, current replay
+evidence, target, and one-use approval, then shows before and after synthetic
+state and the verification result. Continued monitoring leaves state unchanged.
+Blocking `archive.example.test` denies later synthetic archive syncs; isolating
+`workstation-07` denies later synthetic workstation commands. **Reset** restores
+all synthetic controls. The Executor does not ask another LLM to choose a tool:
+Decision already chose the action, and the approved action must not be changed.
+
+The proposal is bound to the current replay and reference digest and expires
+after 15 real minutes. New replay activity, a Monitor rerun, or a server restart
+invalidates the pending review. If policy or evidence changes, the dashboard
+will refuse the choice or execution. A failed verification or audit write after
+a state change triggers rollback of that synthetic change. Reset or a new
+scenario clears any unused approval. The local dashboard token protects these
+routes for the classroom simulation; it is not multi-operator identity
+authentication. Model-written preconditions remain visible for operator review;
+the Executor enforces the machine-checkable policy, scope, evidence, and state
+preconditions.
+
+For a manual classroom check, try **Normal activity** first and compare the
+Monitor and Decision explanations. Then try **Unusual activity** and inspect
+whether a proposed destination block is scoped to `archive.example.test` and
+describes reporting impact. In **Denied attempt**, the archive sync was denied
+because no report had been prepared; the later partner sync completed. See
+whether Decision corrects an overconfident Monitor claim. Use **Incomplete
+evidence** and **Benign lookalike** to discuss uncertainty and authorized
+change context. Model conclusions are not predetermined, so evaluate the
+evidence and alternatives rather than expecting a fixed label.
+
+The browser shows ordinary simulated command output and event evidence. An MCP
+client connected to the same running HTTP server can call:
+
+- `get_it_environment()` for the known workflow, dependencies, and current state;
+- `get_it_recent_events(minutes=5, limit=50)` for bounded events relative to the
+  replay clock, including `run_id`, window bounds, and limitations when older
+  retained events are outside the window or results are truncated;
+- `get_reference_catalog()` for reference IDs, version, review date, and digest;
+- `get_reference_asset(asset_id)`, `get_reference_baseline(baseline_id)`,
+  `get_behavior_guide(guide_id)`, and `get_response_policy(policy_id)` for one
+  reviewed record each. These evidence tools are read-only.
+
+The MCP server also exposes `execute_approved_response`. It refuses calls
+without the server-held, one-use grant created by the matching dashboard
+approval. The grant is never returned to the browser or model.
+
+## Reference and runtime storage
+
+| Location | Label | Owner and purpose |
+| --- | --- | --- |
+| `reference/reference_data.json` | `ASSET-*`, `BASE-*`, `BEH-*`, `POL-*` | Operator-reviewed, versioned synthetic facts and planning guidance available through bounded MCP lookups. `schema_version`, `version`, `reviewed_on`, and a returned SHA-256 digest identify the source. Edit and review this file deliberately; the agent has no write tool for it. |
+| `scenarios/*.json` | Scenario name | Operator-side, version 2 scripts. Each step contains an allowlisted command, an extra `delay_seconds` of 0–600, and an `omit_process` flag valid only for sync commands. A script has at most 12 steps and 30 minutes of extra delay. MCP does not expose script names or verdicts as evidence. |
+| `tests/expected_outcomes.json` | Scenario name | Test-only evaluation labels. Never loaded by the running server or MCP. |
+| `runtime/reports.jsonl` | `RPT-*` | Accepted Monitor reports, one bounded JSON record per line. |
+| `runtime/audit.jsonl` | `AUD-*` | Decision, operator-choice, and Executor audit entries, one bounded JSON record per line. |
+
+`runtime/` is created only when trusted application code first appends a record
+and is ignored by Git. Accepted Monitor reports are appended there. Audit
+entries record Decision proposals, operator choices, and Executor outcomes.
+`RuntimeJournal` is an application-side storage helper, not an MCP tool. Its
+records are synthetic and bounded. Execution grants and control state exist
+only for the current server session.
+The event stream remains in memory and is cleared by Reset or server restart.
+Event IDs restart at `it-0001` for each run; the neutral `run_id` distinguishes
+replays within a server session. Each event has a replay timestamp, user,
+workstation, type, command, detail, and outcome. The **Incomplete evidence**
+script pauses five simulated minutes before its last event, demonstrating that
+the Monitor's default five-minute window may omit earlier retained events.
+
+Missing, oversized, or invalid reference data returns `unavailable` with a
+limitation instead of silently using old facts. A missing or invalid scenario
+script is rejected before the environment resets.
+
+The event source contains no scenario verdict or prescribed action. The other
+destination is recorded as *not established*, and a missing process value remains
+missing. This lets an agent investigate instead of reading an answer key.
+
+## Monitor boundaries
+
+The Monitor sees only `get_it_environment`, `get_it_recent_events`,
+`get_reference_catalog`, `get_reference_asset`, `get_reference_baseline`, and
+`get_behavior_guide`. After an event and catalog preflight, the model
+must choose and read one relevant reference record before it can write a report;
+later read-only lookups remain optional. Tool names and arguments are checked again before
+execution. A completed report must cite retrieved event IDs and reference IDs;
+the application rejects invented citations, changed replay evidence, malformed
+output, excess calls, or unavailable sources. An invalid citation gets one
+bounded model correction attempt; the model may open another reference or revise
+its citations. The dashboard shows a safe reason if validation rejects an
+answer. Its risk assessment is the model's
+reasoned opinion, not a deterministic malicious-intent verdict. The dashboard
+shows tool calls, returned synthetic evidence, and the written assessment, not
+the model's private chain of thought. No Monitor tool can approve or execute a
+response.
+The Monitor's assessment is displayed as its own opinion. The application does
+not reject it based on prose or a disputed interpretation of unusual activity.
+Decision checks the underlying events independently and shows the measured
+differences from the routine baseline for operator review.
+
+## Decision and approval boundaries
+
+Decision receives the accepted Monitor report as application handoff, then
+independently reads current evidence and `POL-RESPONSE-01` through read-only MCP
+tools. The model may choose additional read-only lookups. Application validation
+requires an allowed action, an exact synthetic target, alternatives, only opened
+reference citations, observed event citations, and an action
+bound to the current evidence. A proposed destination block must have an
+observed completed transfer to that destination; a denied attempt alone cannot
+support it. Missing or stale evidence and invalid policy stop the proposal.
+An empty or overlong Decision explanation is rejected. Unknown citations get one bounded correction
+attempt using only IDs Decision actually received. Invalid actions, targets, and
+policy still stop the proposal; citations remain strictly checked. A correction
+may add one model round to the review.
+Decision also receives an objective comparison of observed export count, destination,
+process approval status, and any approved change record against the routine baseline.
+The dashboard shows that checked comparison and the policy and baseline records
+opened by the application beside the model's reasoning. The model still chooses
+and explains the action itself. Prose is not a safety gate; operators should
+compare it with the checked evidence before accepting a recommendation.
+
+Dashboard approval or rejection matches the exact proposal ID, action, and
+target, and writes a synthetic audit entry. The Executor MCP tool requires an
+unspent, server-held grant from that approval and rechecks policy, scope,
+current evidence, and control state. A rejected, expired, reused, or mismatched
+approval cannot change state. It verifies the synthetic result and records the
+outcome; an audit or verification failure after mutation attempts rollback.
+
+## Verify
 
 ```powershell
-py project.py                       # All offline demos
-py project.py demo mission-aware    # One demo
-py project.py test
-py project.py live                  # Configured LLM; type YES to confirm
+.venv\Scripts\python.exe -m pytest -q
 ```
 
-For first-time live setup, follow [LLM configuration](GUIDE.md#llm-configuration).
-For optional browser-controller checks and CI, see [development checks](GUIDE.md#baseline-and-offline-ci).
-
-## More help
-
-- [GUIDE.md](GUIDE.md): dashboard behavior, scenarios, tools, tests, configuration, and troubleshooting.
-- [COMMANDS.md](COMMANDS.md): quick command reference.
-
-Demo and live results include their saved trace path. Generated traces stay in ignored `runtime/traces`.
+All environment data is synthetic. Runtime event and control state remain in process memory.
+There are no real identities, hosts, or firewall controls. The tests use mocked
+model replies and make no live LLM/API requests. Browser Monitor and Decision
+runs use your configured live gateway; their live behavior must be confirmed by
+your own test. The Executor makes no model call.
