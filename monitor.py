@@ -52,14 +52,20 @@ MONITOR_TOOLS = {
 
 REPORT_SCHEMA = {"type": "object", "additionalProperties": False,
     "properties": {
-        "assessment": {"type": "string"},
+        "assessment": {"type": "string", "minLength": 1, "maxLength": 500},
         "risk_level": {"type": "string", "enum": ["routine", "needs_review", "insufficient_evidence"]},
         "confidence": {"type": "string", "enum": ["low", "medium", "high"]},
-        "observations": {"type": "array", "items": {"type": "string"}},
-        "hypotheses": {"type": "array", "items": {"type": "string"}},
-        "missing_evidence": {"type": "array", "items": {"type": "string"}},
-        "event_ids": {"type": "array", "items": {"type": "string"}},
-        "reference_ids": {"type": "array", "items": {"type": "string"}},
+        "observations": {"type": "array", "maxItems": 12,
+                         "items": {"type": "string", "minLength": 1, "maxLength": 300}},
+        "hypotheses": {"type": "array", "maxItems": 12,
+                       "items": {"type": "string", "minLength": 1, "maxLength": 300}},
+        "missing_evidence": {"type": "array", "maxItems": 12,
+                             "items": {"type": "string", "minLength": 1, "maxLength": 300}},
+        "event_ids": {"type": "array", "maxItems": 12,
+                      "items": {"type": "string", "pattern": "^(evt-[0-9]{6,}|it-[0-9]{4,})$"}},
+        "reference_ids": {"type": "array", "maxItems": 12,
+                          "items": {"type": "string",
+                                    "pattern": "^(ASSET|BASE|BEH)-[A-Z0-9-]{1,40}$"}},
         "decision_review": {"type": "boolean"},
     },
     "required": ["assessment", "risk_level", "confidence", "observations", "hypotheses",
@@ -74,7 +80,8 @@ INSTRUCTIONS = (
     "A deviation alone does not prove intent. Distinguish denied attempts from completed transfers. "
     "Report missing or window-limited evidence honestly. Do not claim approval or take response actions. "
     "Return one concise JSON report matching the specified schema. Cite only observed event IDs and "
-    "reference IDs you actually retrieved. Use decision_review for a case warranting Decision Agent review."
+    "reference IDs you actually retrieved. Cite no more than 12 unique, representative event IDs; do not "
+    "cite every repetitive event. Use decision_review for a case warranting Decision Agent review."
 )
 
 
@@ -301,7 +308,13 @@ class MonitorRunner:
             seen_call_ids: set[str] = set()
             citation_retries = 0
             while api_rounds < self.settings.max_api_rounds:
-                request: dict[str, Any] = {"model": self.settings.model, "instructions": INSTRUCTIONS,
+                instructions = INSTRUCTIONS
+                if getattr(self.mcp_client, "mode", None) == "warehouse":
+                    instructions = INSTRUCTIONS.replace("reporting-workstation", "warehouse") + (
+                        " This is investigation only. Decision is proposal only; approval and Executor are unavailable. "
+                        "The captured review window cannot be widened; use its fixed end. "
+                        "Check warehouse mission health and rules using get_it_environment when relevant.")
+                request: dict[str, Any] = {"model": self.settings.model, "instructions": instructions,
                     "input": next_input, "tools": first_tools if api_rounds == 0 else list(MONITOR_TOOLS.values()),
                     "tool_choice": "required" if api_rounds == 0 else "auto",
                     "parallel_tool_calls": False, "max_output_tokens": self.settings.max_output_tokens,
@@ -397,7 +410,7 @@ class MonitorRunner:
                 current = await self._call("get_it_recent_events", window_args,
                                            "monitor_verification")
                 latest_catalog = await self._call("get_reference_catalog", {}, "monitor_verification")
-                if (current.get("run_id") != run_id or current.get("events") != window.get("events")
+                if (current.get("status") != "ok" or current.get("run_id") != run_id or current.get("events") != window.get("events")
                         or latest_catalog.get("sha256") != source_sha):
                     return self._result("stale_evidence", "Evidence changed during monitoring.",
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
@@ -408,6 +421,9 @@ class MonitorRunner:
                             "reference_version": catalog["version"], "reference_sha256": source_sha,
                             "model": self.settings.model, **report,
                             "limitations": list(dict.fromkeys([*window["limitations"], *report["missing_evidence"]]))}
+                if getattr(self.mcp_client, "mode", None) == "warehouse":
+                    accepted.update({"mode": "warehouse", "event_sequence": str(window["latest_sequence"]),
+                                     "warehouse_evidence_digest": self.mcp_client.digest()})
                 self._record({"stage": "report_accepted", "report_id": accepted["report_id"],
                               "risk_level": accepted["risk_level"],
                               "decision_review": accepted["decision_review"]})

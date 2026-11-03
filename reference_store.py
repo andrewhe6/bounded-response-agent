@@ -17,7 +17,7 @@ TOP_KEYS = {"schema_version", "dataset_id", "version", "synthetic", "reviewed_on
             "organization", *COLLECTIONS}
 RECORD_KEYS = {
     "assets": ({"id", "kind", "name"}, {"role", "purpose", "requires"}),
-    "baselines": ({"id", "scope", "workflow", "usual_report_count", "known_destination", "limitations"}, set()),
+    "baselines": ({"id", "scope", "workflow", "known_destination", "limitations"}, {"usual_report_count", "expected_orders_per_step"}),
     "behavior_guides": ({"id", "title", "signals", "benign_explanations", "additional_evidence", "conclusion_limit"}, set()),
     "response_policies": ({"id", "title", "allowed_actions", "approval_required_for", "constraints", "limitations"}, set()),
 }
@@ -45,6 +45,8 @@ def _validate(data: Any) -> None:
         for record in records:
             if type(record) is not dict or not required <= set(record) or set(record) - required - optional:
                 raise ValueError(f"Invalid reference record in {collection}.")
+            if collection == "baselines" and len(set(record) & {"usual_report_count", "expected_orders_per_step"}) != 1:
+                raise ValueError("Baseline needs exactly one workflow count.")
             identifier = record["id"]
             if type(identifier) is not str or not re.fullmatch(prefix + r"-[A-Z0-9-]{1,40}", identifier) or identifier in seen:
                 raise ValueError("Invalid or duplicate reference ID.")
@@ -57,7 +59,7 @@ def _validate(data: Any) -> None:
                            "constraints", "requires"}:
                     if not _strings(value):
                         raise ValueError(f"Invalid reference field: {key}.")
-                elif key == "usual_report_count":
+                elif key in {"usual_report_count", "expected_orders_per_step"}:
                     if type(value) is not int or not 1 <= value <= 1000:
                         raise ValueError("Invalid usual report count.")
                 elif key == "known_destination":

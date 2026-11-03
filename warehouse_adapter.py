@@ -1,0 +1,204 @@
+"""Read-only, per-run warehouse evidence. No control client or credentials."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import re
+from copy import deepcopy
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from urllib.request import ProxyHandler, HTTPRedirectHandler, build_opener
+
+from monitor import MONITOR_TOOL_NAMES
+from reference_store import ReferenceStore
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def read_docker(path: str) -> dict:
+    """Only fixed GET routes, with no proxies, redirects, or unbounded bodies."""
+    if path not in {"/events?limit=100&after=0", "/health", "/rules"}:
+        raise ValueError("Unsupported warehouse read.")
+    try:
+        with build_opener(ProxyHandler({}), NoRedirect()).open(
+                "http://127.0.0.1:8765" + path, timeout=2) as response:
+            raw = response.read(64 * 1024 + 1)
+        if len(raw) > 64 * 1024:
+            raise ValueError
+        result = json.loads(raw)
+        if type(result) is not dict:
+            raise ValueError
+        return result
+    except (OSError, ValueError, RecursionError) as error:
+        raise ValueError("Warehouse read unavailable or malformed on 127.0.0.1:8765.") from error
+
+
+def timestamp(value):
+    if type(value) is not str:
+        raise ValueError("Invalid warehouse timestamp.")
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        raise ValueError("Warehouse timestamp needs a timezone.")
+    return parsed
+
+
+def reject_private_metadata(value, depth=0):
+    """Fail closed if a future read API accidentally adds operator-only metadata."""
+    if depth > 12:
+        raise ValueError("Warehouse evidence nesting exceeds its limit.")
+    if type(value) is dict:
+        for key, child in value.items():
+            if (type(key) is not str or "scenario" in key.lower()
+                    or key.lower() in {"expected_conclusion", "expected_outcome", "answer_key",
+                                       "fault_active", "fault_armed", "fault_after_action", "armed"}):
+                raise ValueError("Operator-only metadata is not warehouse evidence.")
+            reject_private_metadata(child, depth + 1)
+    elif type(value) is list:
+        for child in value:
+            reject_private_metadata(child, depth + 1)
+
+
+def validate_events(data):
+    reject_private_metadata(data)
+    if (set(data) != {"run_id", "events", "latest_sequence", "dropped_events", "truncated", "retention_limit"}
+            or type(data["run_id"]) is not str or not re.fullmatch(r"[a-f0-9]{24}", data["run_id"])
+            or type(data["events"]) is not list or len(data["events"]) > 100
+            or type(data["truncated"]) is not bool):
+        raise ValueError("Invalid warehouse event envelope; reset may be needed by the operator.")
+    for key in ("latest_sequence", "dropped_events", "retention_limit"):
+        if type(data[key]) is not int or data[key] < 0:
+            raise ValueError("Invalid warehouse retention metadata.")
+    if data["retention_limit"] != 256 or data["dropped_events"] > data["latest_sequence"]:
+        raise ValueError("Invalid warehouse retention counts.")
+    previous = 0
+    for event in data["events"]:
+        fields = {"event_id", "run_id", "timestamp", "source_asset", "workstation_id", "user_id",
+                  "command", "event_type", "detail", "outcome"}
+        if (type(event) is not dict or set(event) != fields
+                or any(type(event[k]) is not str or not 0 < len(event[k]) <= 200
+                       for k in fields - {"detail"})
+                or not re.fullmatch(r"evt-[0-9]{6,}", event["event_id"])
+                or event["run_id"] != data["run_id"] or type(event["detail"]) is not dict
+                or event["outcome"] not in {"observed", "denied", "failed"}):
+            raise ValueError("Invalid warehouse event.")
+        sequence = int(event["event_id"][4:])
+        if not previous < sequence <= data["latest_sequence"]:
+            raise ValueError("Invalid warehouse event sequence.")
+        previous = sequence
+        timestamp(event["timestamp"])
+    return data
+
+
+def validate_state(health, rules, run_id):
+    if (set(health) != {"run_id", "healthy", "order_service", "workstation", "telemetry"}
+            or set(rules) != {"run_id", "destination", "blocked"}
+            or health["run_id"] != run_id or rules["run_id"] != run_id
+            or type(health["healthy"]) is not bool or type(rules["blocked"]) is not bool
+            or rules["destination"] != "archive.example.test"):
+        raise ValueError("Warehouse run changed or state is malformed.")
+    shapes = [(health["order_service"], {"available": bool, "processed_orders": int}),
+              (health["telemetry"], {"healthy": bool, "retained_events": int, "dropped_events": int})]
+    worker = health["workstation"]
+    if (type(worker) is not dict or set(worker) != {"run_id", "source_asset", "healthy", "connected", "completed_steps"}
+            or worker.get("run_id") != run_id
+            or worker.get("source_asset") != "workstation-07"):
+        raise ValueError("Warehouse workstation state unavailable or mismatched.")
+    shapes.append((worker, {"healthy": bool, "connected": bool, "completed_steps": int}))
+    for record, fields in shapes:
+        expected = set(fields) | ({"run_id", "source_asset"} if record is worker else set())
+        if type(record) is not dict or set(record) != expected or any(type(record.get(k)) is not t or
+                (t is int and record[k] < 0) for k, t in fields.items()):
+            raise ValueError("Malformed warehouse health.")
+
+
+class WarehouseEvidence:
+    mode = "warehouse"
+
+    def __init__(self, reader=read_docker, references=None):
+        self.reader = reader
+        self.references = references or ReferenceStore(
+            Path(__file__).with_name("reference") / "warehouse_reference.json")
+
+    async def capture(self, minutes, *, end=None):
+        if type(minutes) is not int or not 1 <= minutes <= 60:
+            raise ValueError("Monitor window must be 1-60 minutes.")
+        # Sequence before and after the multi-endpoint read closes the capture race.
+        self.data = validate_events(await asyncio.to_thread(self.reader, "/events?limit=100&after=0"))
+        self.end = timestamp(end) if end is not None else datetime.now(timezone.utc)
+        if self.end > datetime.now(timezone.utc):
+            raise ValueError("Warehouse window cannot end in the future.")
+        self.minutes = minutes
+        self.run_id = self.data["run_id"]
+        self.health = await asyncio.to_thread(self.reader, "/health")
+        self.rules = await asyncio.to_thread(self.reader, "/rules")
+        validate_state(self.health, self.rules, self.run_id)
+        self.catalog = self.references.catalog()
+        if self.catalog.get("status") != "ok":
+            raise ValueError("Warehouse references unavailable.")
+        if not await self.is_current():
+            raise ValueError("Warehouse evidence changed while capturing; rerun Monitor.")
+        return self
+
+    async def is_current(self):
+        current = validate_events(await asyncio.to_thread(self.reader, "/events?limit=100&after=0"))
+        health = await asyncio.to_thread(self.reader, "/health")
+        rules = await asyncio.to_thread(self.reader, "/rules")
+        validate_state(health, rules, self.run_id)
+        return (current == self.data
+                and health == self.health and rules == self.rules
+                and self.references.catalog().get("sha256") == self.catalog["sha256"])
+
+    def digest(self):
+        """Bind events, fixed window, state and warehouse references together."""
+        return hashlib.sha256(json.dumps({"mode": self.mode, "events": self.data,
+            "health": self.health, "rules": self.rules, "window_end": self.end.isoformat(),
+            "minutes": self.minutes, "references": self.catalog["sha256"]},
+            sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+    async def list_tools(self):
+        return SimpleNamespace(tools=[SimpleNamespace(name=name, annotations=SimpleNamespace(
+            read_only_hint=True)) for name in MONITOR_TOOL_NAMES])
+
+    async def call_tool(self, name, args):
+        if name not in MONITOR_TOOL_NAMES:
+            raise ValueError("Warehouse investigation tools only.")
+        if name == "get_it_recent_events":
+            minutes, limit = args["minutes"], args["limit"]
+            if (type(minutes) is not int or not 1 <= minutes <= 60
+                    or type(limit) is not int or not 1 <= limit <= 100):
+                raise ValueError("Invalid warehouse window.")
+            if not await self.is_current():
+                result = {"status": "stale_evidence", "run_id": self.run_id}
+            elif minutes > self.minutes:
+                raise ValueError("Warehouse reads cannot widen the captured review window.")
+            else:
+                start = self.end - timedelta(minutes=minutes)
+                matching = [e for e in self.data["events"] if start <= timestamp(e["timestamp"]) <= self.end]
+                limitations = ["Modeled process telemetry; no kernel tracing or proof of intent.",
+                               "Warehouse baseline is a configuration proposal for teammate review."]
+                if self.data["dropped_events"] or self.data["truncated"] or len(matching) > limit:
+                    limitations.append("Incomplete event history: dropped or truncated events may hide relevant activity.")
+                result = {"status": "ok", "mode": self.mode, "run_id": self.run_id,
+                          "window_minutes": minutes, "window_start": start.isoformat(),
+                          "window_end": self.end.isoformat(), "events": matching[-limit:],
+                          "returned": min(limit, len(matching)), "total_matching": len(matching),
+                          **{k: self.data[k] for k in ("latest_sequence", "dropped_events", "retention_limit")},
+                          "truncated": self.data["truncated"] or len(matching) > limit,
+                          "limitations": limitations}
+        elif name == "get_it_environment":
+            result = {"status": "ok", "mode": self.mode, "run_id": self.run_id,
+                      "captured_at": self.end.isoformat(), "health": self.health, "rules": self.rules,
+                      "limitations": ["Read-only evidence; warehouse Decision is proposal only; approval and Executor are unavailable."]}
+        elif name == "get_reference_catalog":
+            result = self.references.catalog()
+        else:
+            collection = {"get_reference_asset": "assets", "get_reference_baseline": "baselines",
+                          "get_behavior_guide": "behavior_guides"}[name]
+            result = self.references.lookup(collection, next(iter(args.values())))
+        return SimpleNamespace(is_error=False, structured_content=deepcopy(result))

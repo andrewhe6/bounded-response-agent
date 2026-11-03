@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "dataset_id": "warehouse-configuration-proposal",
+  "version": "0.2.0-provisional",
+  "synthetic": true,
+  "reviewed_on": "provisional; operator/team review pending",
+  "organization": "Warehouse lab: configuration proposal for operator and teammate review",
+  "assets": [
+    {
+      "id": "ASSET-WH-USER",
+      "kind": "user",
+      "name": "warehouse-operator",
+      "role": "fulfillment operator"
+    },
+    {
+      "id": "ASSET-WH-WS",
+      "kind": "workstation",
+      "name": "workstation-07",
+      "purpose": "submit order updates using fulfillment-client"
+    },
+    {
+      "id": "ASSET-WH-SERVICE",
+      "kind": "business_service",
+      "name": "order-service",
+      "purpose": "accept and count warehouse orders; mission requires available service and connected workstation",
+      "requires": [
+        "ASSET-WH-WS",
+        "ASSET-WH-USER"
+      ]
+    }
+  ],
+  "baselines": [
+    {
+      "id": "BASE-WH-ORDERS",
+      "scope": "ASSET-WH-WS",
+      "workflow": [
+        "Each bounded fulfillment step attempts two order updates",
+        "fulfillment-client connects to order-service",
+        "Correlate order_update accepted fields with mission health and processed_orders",
+        "Normal order-only activity needs no warehouse-helper or archive request"
+      ],
+      "expected_orders_per_step": 2,
+      "known_destination": {
+        "name": "order-service",
+        "address": "internal Docker orders service"
+      },
+      "limitations": [
+        "Configuration proposal derived from Docker demo normal workflow and environments/docker_demo/README.md; refine with operators.",
+        "Counts describe attempts per step, not a fixed count per review window.",
+        "Modeled process events are application evidence, not kernel tracing; unfamiliar activity alone does not prove malicious intent."
+      ]
+    }
+  ],
+  "behavior_guides": [
+    {
+      "id": "BEH-WH-HELPER",
+      "title": "Investigate helper requests beyond normal order workflow",
+      "signals": [
+        "warehouse-helper approval status is unknown",
+        "archive.example.test is outside the normal order destination",
+        "Correlate completed requests with independent destination_received evidence; denied or failed requests are not completed transfers"
+      ],
+      "benign_explanations": [
+        "Authorized inventory reconciliation",
+        "Approved bounded bulk work",
+        "Missing or truncated change evidence"
+      ],
+      "additional_evidence": [
+        "Check change_record scope, run_id, process, destination, purpose, and max_requests against observed activity",
+        "Check mission health and order acceptance independently of gateway rule state",
+        "Unknown helper approval status may coexist with a separate authorization record"
+      ],
+      "conclusion_limit": "Assess observed evidence only. No intent verdict from names or deviations. Incomplete windows may prevent confirming authorization or counts."
+    }
+  ],
+  "response_policies": [
+    {
+      "id": "POL-WH-RESPONSE",
+      "title": "Provisional warehouse proposal guidance; operator/team review pending",
+      "allowed_actions": [
+        "continue_monitoring",
+        "block_one_destination",
+        "isolate_workstation"
+      ],
+      "approval_required_for": [
+        "block_one_destination",
+        "isolate_workstation"
+      ],
+      "constraints": [
+        "Proposal only: warehouse approval, grant issuance and Executor are disabled.",
+        "continue_monitoring has no target; block_one_destination targets only archive.example.test; isolate_workstation targets only workstation-07.",
+        "An exact block requires an observed completed network request to archive.example.test; denied or failed attempts are not completed transfers.",
+        "Compare all three actions, mission health, exact observations, uncertainty and preconditions. Policy does not prescribe the model choice.",
+        "Destination blocking interrupts archive requests, including authorized reconciliation, but leaves order-service connectivity available in this lab.",
+        "Isolation stops workstation steps and order submissions; order-service availability alone does not preserve fulfillment.",
+        "Check approved changes against run, asset scope, process, destination, purpose and request bound; unknown process approval does not erase a separate record.",
+        "Only one-time inventory reconciliation is a recognized provisional change purpose; it is recorded evidence, not independently authenticated approval."
+      ],
+      "limitations": [
+        "Provisional configuration derived from the demo; no approved operational policy or execution authority.",
+        "Modeled process telemetry and change records do not prove intent or payload safety. A blocked destination does not prove a clean host."
+      ]
+    }
+  ]
+}

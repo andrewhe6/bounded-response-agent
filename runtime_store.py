@@ -29,7 +29,8 @@ class RuntimeJournal:
         if kind not in SCHEMAS:
             raise ValueError("Unknown journal kind.")
         fields, prefix = SCHEMAS[kind]
-        if type(record) is not dict or set(record) != fields:
+        optional = {"mode", "event_sequence", "warehouse_evidence_digest"} if kind == "reports" else set()
+        if type(record) is not dict or not fields <= set(record) or set(record) - fields - optional:
             raise ValueError("Invalid journal record fields.")
         identifier = record["report_id" if kind == "reports" else "audit_id"]
         if type(identifier) is not str or not re.fullmatch(prefix + r"-[A-Z0-9-]{1,40}", identifier):

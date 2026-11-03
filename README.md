@@ -1,5 +1,110 @@
 # Synthetic IT Environment
 
+## Warehouse Monitor and proposal-only Decision
+
+Choose **Docker warehouse: proposal only** in the dashboard. After any accepted
+warehouse Monitor report, **Run Decision** independently captures current Docker
+read evidence and compares all three candidates. The model chooses and explains
+one proposal; the application checks its scope and evidence. Warehouse operator
+approval, grant issuance and Executor remain disabled in both dashboard and
+server. The reporting demo retains its approval and execution workflow.
+The console above Monitor always belongs to the separate reporting demo.
+
+`warehouse_adapter.py` uses fixed GET routes on `127.0.0.1:8765` for events,
+health and gateway rules. Reads have a two-second timeout, 64 KiB body limit,
+no proxy and no redirects. The adapter never reads the Docker control credential,
+calls port 8766, uses a Docker socket or starts/advances scenarios.
+`warehouse_decision.py` adds a policy lookup and deterministic warehouse
+comparison to that read-only client; it exposes no control tools.
+
+The separate `reference/warehouse_reference.json` contains warehouse assets,
+`BASE-WH-ORDERS`, `BEH-WH-HELPER` and `POL-WH-RESPONSE`. The baseline and response
+policy are **provisional, pending operator/team review**, derived from the lab's
+service code and Docker demo README. They are not approved operational policy.
+The proposal set is limited to:
+
+- `continue_monitoring`, with no target;
+- `block_one_destination`, only `archive.example.test`;
+- `isolate_workstation`, only `workstation-07`.
+
+The checked comparison shows completed versus denied/failed requests, receiver
+citations, current order/workstation health, expected orders per completed step,
+and all three actions' effects and future preconditions. Blocking archive would
+interrupt archive reconciliation while preserving the lab order-service path.
+Isolation stops workstation order submissions even if order-service remains
+available. An exact block requires a cited, observed, completed network request;
+a denied/failed request alone cannot support it. Scoped change records are checked
+against run ID, asset, process, destination, recognized provisional purpose and
+request bound. The helper's unknown approval field does not negate a matching
+separate change record. Recorded purpose and approval authenticity remain
+unverified; no host-cleanliness, payload-safety or malicious-intent verdict is
+inferred from names, gateway rules or completed requests.
+
+Proposals bind warehouse mode, Docker run ID, latest sequence, fixed Monitor
+window, captured events, health/rules and warehouse reference/policy digest.
+Decision rechecks these during review and before returning/displaying proposals.
+Reset, new events, changed health/rules or reference edits invalidate proposals.
+Truncated, dropped, gapped, unavailable or empty evidence prevents a proposal.
+A window omitting earlier run events cannot confirm a run-wide change bound;
+that uncertainty is shown explicitly. Model prose is not a semantic truth gate:
+compare its reasoning with the checked facts. Reports saved before the state
+binding was introduced must be rerun through Monitor before warehouse Decision.
+
+PowerShell walkthrough from the repository root (existing Python/model setup
+and running Docker lab required):
+
+```powershell
+Set-Location 'C:\Users\raine\Projects\bounded-response-agent'
+Invoke-RestMethod 'http://127.0.0.1:8765/health' -TimeoutSec 3 | ConvertTo-Json -Depth 6
+.venv\Scripts\python.exe server.py
+```
+
+Open `http://127.0.0.1:8000`, select warehouse mode and a window containing the
+current run, then click **Run Monitor**, followed by **Run Decision**. Inspect
+**PROPOSAL ONLY**, alternatives, checked mission-impact comparison, change checks,
+uncertainties and original event/reference citations. Approval and Executor
+buttons remain disabled. Pause operator activity during review; after any state
+change rerun Monitor and Decision. To prepare new comparable runs yourself,
+follow `environments/docker_demo/README.md` for trusted `normal`, `suspicious`
+and `benign_bulk` scenario commands. Scenario preparation is separate from the
+read-only agents. Do not reset a run whose evidence you still need.
+
+Verification: **131 tests passed**, including 50 warehouse Decision tests with
+mocked model/Docker responses and all existing reporting Decision/Executor tests.
+Windows sandbox socket restrictions stalled asyncio startup; outside-sandbox
+checks used a fresh ignored runtime temp directory to avoid an inaccessible
+existing pytest temp directory:
+
+```powershell
+.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --basetemp "runtime/pytest-$([guid]::NewGuid())"
+```
+
+Live results: the current warehouse read port was reachable and showed healthy
+order processing (six processed orders, connected workstation, three completed
+steps). Existing saved normal, suspicious and benign Monitor reports were read
+and their interpretations reviewed, but their original evidence was not replayed.
+**No live model call or live Decision recommendation was verified.** Automatic
+approval review rejected the fresh Monitor/Decision call because it would send
+warehouse evidence to the configured model endpoint. Scenario state was not
+changed. Separate normal/suspicious/benign live Decision checks remain pending.
+
+Limitations: the read API returns a 100-event tail from 256 retained events and
+is not paginated. Process telemetry is modeled; fixed windows can omit change
+records. Reads are bounded snapshots, not continuous monitoring or atomic
+cross-service transactions. The dashboard revalidates on polling; an already
+rendered view can age until the next successful poll. Audit entries record
+proposed action/report identifiers; proposals and traces remain in dashboard
+session memory. Warehouse evidence is exposed through the per-run dashboard
+client, not a standalone warehouse MCP endpoint.
+
+Later approval-bound execution needs reviewed warehouse baseline/policy and
+mission-disruption rules; a trusted adapter holding control credentials outside
+the model; exact proposal/action/target approval with one-use expiring grants;
+fresh mode/run/sequence/window/state/reference validation before mutation;
+independent order, workstation, rule and receiver verification; audit persistence,
+rollback/recovery handling and failure/race tests. None of that warehouse control
+authority is connected in this slice.
+
 Interactive, local-only reporting workstation simulation for a bounded response
 agent demonstration. A Monitor LLM inspects synthetic evidence through a
 read-only MCP tool allowlist and writes an evidence-cited report. A separate

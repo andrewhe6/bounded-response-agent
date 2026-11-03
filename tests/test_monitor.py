@@ -8,11 +8,13 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from mcp import Client
 
 import server
 from environment import ITEnvironment
-from monitor import MONITOR_TOOL_NAMES, MonitorRunner, MonitorSettings, load_settings
+from monitor import (INSTRUCTIONS, MONITOR_TOOL_NAMES, REPORT_SCHEMA, MonitorRunner,
+                     MonitorSettings, _validate_report, load_settings)
 from reference_store import ReferenceStore
 
 
@@ -35,6 +37,37 @@ def final_report(**changes) -> SimpleNamespace:
     report.update(changes)
     return SimpleNamespace(id="response-2", status="completed", output=[],
                            output_text=json.dumps(report))
+
+
+def report_dict(**changes) -> dict:
+    return json.loads(final_report(**changes).output_text)
+
+
+def test_report_schema_matches_application_limits() -> None:
+    properties = REPORT_SCHEMA["properties"]
+    assert properties["assessment"] == {"type": "string", "minLength": 1, "maxLength": 500}
+    for key in ("observations", "hypotheses", "missing_evidence"):
+        assert properties[key]["maxItems"] == 12
+        assert properties[key]["items"] == {
+            "type": "string", "minLength": 1, "maxLength": 300}
+    assert properties["event_ids"]["maxItems"] == 12
+    assert properties["reference_ids"]["maxItems"] == 12
+    assert "representative event IDs" in INSTRUCTIONS
+
+
+def test_report_validator_accepts_boundaries_and_rejects_excess() -> None:
+    event_ids = [f"it-{index:04d}" for index in range(1, 13)]
+    references = {"BASE-REPORT-01"}
+    accepted = report_dict(assessment="a" * 500, event_ids=event_ids)
+    assert _validate_report(json.dumps(accepted), set(event_ids), references)["assessment"] == "a" * 500
+
+    too_long = report_dict(assessment="a" * 501, event_ids=event_ids)
+    with pytest.raises(ValueError, match="Invalid assessment"):
+        _validate_report(json.dumps(too_long), set(event_ids), references)
+
+    too_many = report_dict(event_ids=[*event_ids, "it-0013"])
+    with pytest.raises(ValueError, match="Invalid report field: event_ids"):
+        _validate_report(json.dumps(too_many), set(too_many["event_ids"]), references)
 
 
 class FakeModel:

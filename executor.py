@@ -25,6 +25,8 @@ class ExecutorAuthority:
 
     def issue(self, proposal: dict[str, Any]) -> str:
         """Called only after the dashboard records a matching human approval."""
+        if proposal.get("mode", "reporting") != "reporting" or proposal.get("proposal_only"):
+            raise ValueError("Warehouse proposals cannot receive execution grants.")
         with self._lock:
             grant_id = secrets.token_urlsafe(32)
             self._grants.clear()
@@ -37,6 +39,8 @@ class ExecutorAuthority:
             if proposal is None or any((proposal["proposal_id"] != proposal_id,
                                         proposal["action"] != action, proposal["target"] != target)):
                 return {"status": "denied", "message": "No matching unspent operator approval exists."}
+            if proposal.get("mode", "reporting") != "reporting" or proposal.get("proposal_only"):
+                return {"status": "denied", "message": "Warehouse execution is unavailable."}
             if action not in ACTIONS or datetime.now(timezone.utc) >= datetime.fromisoformat(proposal["expires_at"]):
                 return {"status": "denied", "message": "The approved proposal is invalid or expired."}
             snapshot = self.environment.snapshot()

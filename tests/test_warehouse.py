@@ -1,0 +1,209 @@
+"""Warehouse read contract and real Monitor validation, without Docker or model calls."""
+
+import asyncio
+import json
+from copy import deepcopy
+from datetime import datetime, timedelta, timezone
+from io import BytesIO
+from types import SimpleNamespace
+
+import pytest
+from starlette.testclient import TestClient
+
+import server
+import warehouse_adapter as warehouse
+from monitor import MonitorRunner
+from reference_store import ReferenceStore
+from runtime_store import RuntimeJournal
+from test_monitor import FakeModel, final_report, settings, tool_call
+
+
+RUN = "a" * 24
+
+
+class DockerReads:
+    def __init__(self, kind="normal"):
+        self.paths = []
+        details = [("order_update", {"order_id": "order-01-0", "accepted": True})]
+        if kind != "normal":
+            details += [("process_start", {"process": "warehouse-helper", "approved_status": "unknown", "modeled": True}),
+                        ("network_connection", {"process": "warehouse-helper", "destination": "archive.example.test", "connection": "completed"}),
+                        ("destination_received", {"request_number": 1})]
+        if kind == "benign":
+            details += [("change_record", {"change_id": "CHG-WH-001", "status": "approved", "scope": "workstation-07",
+                         "process": "warehouse-helper", "destination": "archive.example.test", "run_id": RUN,
+                         "purpose": "one-time inventory reconciliation", "max_requests": 9})]
+        self.events = {"run_id": RUN, "latest_sequence": len(details), "dropped_events": 0,
+                       "truncated": False, "retention_limit": 256, "events": [
+            {"event_id": f"evt-{i:06d}", "run_id": RUN, "timestamp": datetime.now(timezone.utc).isoformat(),
+             "source_asset": "order-service" if i == 1 else "workstation-07", "workstation_id": "workstation-07",
+             "user_id": "warehouse-operator", "command": event_type, "event_type": event_type,
+             "detail": detail, "outcome": "observed"} for i, (event_type, detail) in enumerate(details, 1)]}
+        self.health = {"run_id": RUN, "healthy": True, "order_service": {"available": True, "processed_orders": 1},
+                       "workstation": {"run_id": RUN, "source_asset": "workstation-07", "healthy": True,
+                                       "connected": True, "completed_steps": 1},
+                       "telemetry": {"healthy": True, "retained_events": len(details), "dropped_events": 0}}
+        self.rules = {"run_id": RUN, "destination": "archive.example.test", "blocked": False}
+
+    def __call__(self, path):
+        self.paths.append(path)
+        return deepcopy(self.events if path.startswith("/events") else self.health if path == "/health" else self.rules)
+
+
+def model_for(**changes):
+    return FakeModel(tool_call("get_reference_baseline", {"baseline_id": "BASE-WH-ORDERS"}),
+                     final_report(event_ids=["evt-000001"], reference_ids=["BASE-WH-ORDERS"], **changes))
+
+
+@pytest.mark.parametrize("kind", ["normal", "suspicious", "benign"])
+def test_mapping_and_citations(kind, tmp_path):
+    reads = DockerReads(kind)
+    async def check():
+        client = await warehouse.WarehouseEvidence(reads).capture(5)
+        result = (await client.call_tool("get_it_recent_events", {"minutes": 5, "limit": 100})).structured_content
+        assert result["events"] == reads.events["events"]
+        assert result["latest_sequence"] == len(reads.events["events"])
+        assert (await client.call_tool("get_it_environment", {})).structured_content["health"] == reads.health
+        model = model_for()
+        report = await MonitorRunner(model, client, settings()).run(run_id=client.run_id)
+        assert report["status"] == "completed"
+        assert report["report"]["mode"] == "warehouse" and report["report"]["run_id"] == RUN
+        RuntimeJournal(tmp_path).append("reports", report["report"])
+        assert "reporting-workstation" not in model.requests[0]["instructions"]
+        assert "BASE-REPORT-01" not in str(report) + str(model.requests)
+        assert set(reads.paths) == {"/events?limit=100&after=0", "/health", "/rules"}
+        assert "scenario" not in str(result) and "fault" not in str(result)
+    asyncio.run(check())
+
+
+def test_warehouse_model_request_exposes_report_limits():
+    async def check():
+        client = await warehouse.WarehouseEvidence(DockerReads("suspicious")).capture(5)
+        model = model_for()
+        result = await MonitorRunner(model, client, settings()).run(run_id=RUN)
+        assert result["status"] == "completed"
+        schema = model.requests[0]["text"]["format"]["schema"]
+        assert schema["properties"]["assessment"]["maxLength"] == 500
+        assert schema["properties"]["event_ids"]["maxItems"] == 12
+        assert "representative event IDs" in model.requests[0]["instructions"]
+    asyncio.run(check())
+
+
+def test_empty_truncated_and_fixed_windows(monkeypatch):
+    async def check():
+        reads = DockerReads()
+        reads.events.update(truncated=True, dropped_events=3)
+        reads.events["latest_sequence"] = 4
+        reads.events["events"][0]["event_id"] = "evt-000004"
+        client = await warehouse.WarehouseEvidence(reads).capture(5)
+        args = {"minutes": 5, "limit": 100}
+        first = (await client.call_tool("get_it_recent_events", args)).structured_content
+        assert "Incomplete event history" in str(first["limitations"])
+        assert first == (await client.call_tool("get_it_recent_events", args)).structured_content
+        class Later(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime.now(tz) + timedelta(hours=1)
+        monkeypatch.setattr(warehouse, "datetime", Later)
+        assert first == (await client.call_tool("get_it_recent_events", args)).structured_content
+        monkeypatch.setattr(warehouse, "datetime", datetime)
+        with pytest.raises(ValueError, match="widen"):
+            await client.call_tool("get_it_recent_events", {"minutes": 10, "limit": 100})
+        reads.events.update(events=[], latest_sequence=0, dropped_events=0, truncated=False)
+        client = await warehouse.WarehouseEvidence(reads).capture(5)
+        result = await MonitorRunner(FakeModel(), client, settings()).run(run_id=RUN)
+        assert result["status"] == "insufficient_evidence" and result["api_rounds"] == 0
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("failure", ["offline", "shape", "health", "rules", "timestamp", "run", "event", "private"])
+def test_invalid_or_unavailable(failure):
+    reads = DockerReads()
+    if failure == "shape": reads.events["events"] = "bad"
+    if failure == "health": reads.health["order_service"]["available"] = "yes"
+    if failure == "rules": reads.rules["blocked"] = 1
+    if failure == "timestamp": reads.events["events"][0]["timestamp"] = "bad"
+    if failure == "run": reads.rules["run_id"] = "b" * 24
+    if failure == "event": reads.events["events"][0]["event_id"] = "it-0001"
+    if failure == "private": reads.events["events"][0]["detail"]["scenario_name"] = "operator-only"
+    def reader(path):
+        if failure == "offline": raise OSError("offline")
+        return reads(path)
+    with pytest.raises((ValueError, OSError)):
+        asyncio.run(warehouse.WarehouseEvidence(reader).capture(5))
+
+
+def test_http_boundary_and_response_limits(monkeypatch):
+    requests = []
+    payload = b'{}'
+    def open_read(url, timeout):
+        requests.append((url, timeout))
+        return BytesIO(payload)
+    handlers = []
+    def opener(*items):
+        handlers.extend(items)
+        return SimpleNamespace(open=open_read)
+    monkeypatch.setattr(warehouse, "build_opener", opener)
+    assert warehouse.read_docker("/health") == {}
+    assert requests == [("http://127.0.0.1:8765/health", 2)]
+    assert handlers[0].proxies == {} and isinstance(handlers[1], warehouse.NoRedirect)
+    assert handlers[1].redirect_request(None) is None
+    for path in ("/control", "http://127.0.0.1:8766/health", "/operator/reset"):
+        with pytest.raises(ValueError): warehouse.read_docker(path)
+    for payload in (b'[]', b'invalid', b' ' * (64 * 1024 + 1)):
+        with pytest.raises(ValueError): warehouse.read_docker("/health")
+
+
+@pytest.mark.parametrize("change", ["reset", "new_event", "references"])
+def test_changes_during_model_reject_report(change, tmp_path):
+    ref = tmp_path / "reference.json"
+    ref.write_bytes((warehouse.Path(warehouse.__file__).with_name("reference") / "warehouse_reference.json").read_bytes())
+    reads = DockerReads()
+    async def check():
+        client = await warehouse.WarehouseEvidence(reads, ReferenceStore(ref)).capture(5)
+        class ChangingModel(FakeModel):
+            async def create(self, **request):
+                response = await super().create(**request)
+                if len(self.requests) == 2:
+                    if change == "reset": reads.events.update(run_id="b" * 24, events=[], latest_sequence=0)
+                    elif change == "new_event": reads.events["latest_sequence"] += 1
+                    else: ref.write_text(ref.read_text() + " ")
+                return response
+        model = model_for()
+        result = await MonitorRunner(ChangingModel(*model.queue), client, settings()).run(run_id=RUN)
+        assert result["status"] == "stale_evidence" and result["report"] is None
+    asyncio.run(check())
+
+
+def test_reporting_citations_cannot_enter_warehouse():
+    async def check():
+        client = await warehouse.WarehouseEvidence(DockerReads()).capture(5)
+        assert (await client.call_tool("get_reference_baseline", {"baseline_id": "BASE-REPORT-01"})).structured_content["status"] == "not_found"
+        with pytest.raises(ValueError): await client.call_tool("execute_approved_response", {})
+        bad = final_report(event_ids=["it-0003"], reference_ids=["BASE-WH-ORDERS"])
+        result = await MonitorRunner(FakeModel(tool_call("get_reference_baseline", {"baseline_id": "BASE-WH-ORDERS"}), bad, bad), client, settings()).run(run_id=RUN)
+        assert result["status"] == "model_output_invalid"
+    asyncio.run(check())
+
+
+def test_dashboard_warehouse_run_and_response_boundary(monkeypatch):
+    reads = DockerReads()
+    monkeypatch.setattr(server, "WarehouseEvidence", lambda: warehouse.WarehouseEvidence(reads))
+    monkeypatch.setattr(server, "load_settings", settings)
+    async def run(client, run_id, minutes, progress):
+        assert run_id == RUN
+        return await MonitorRunner(model_for(), client, settings(), progress).run(run_id=run_id, minutes=minutes)
+    monkeypatch.setattr(server, "run_live_monitor", run)
+    monkeypatch.setattr(server.RuntimeJournal, "append", lambda *args: None)
+    app = server.create_app()
+    with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
+        browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
+        assert "Docker warehouse: proposal only" in browser.get("/").text
+        assert browser.post("/api/monitor/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 202
+        # Waiting on the task avoids sleeps and proves the actual dashboard worker path.
+        browser.portal.call(lambda: app.state.monitor_task)
+        report = browser.get("/api/monitor").json()
+        assert report["status"] == "completed" and report["report"]["run_id"] == RUN
+        for path in ("decision/review", "executor/start"):
+            response = browser.post("/api/" + path, json={})
+            assert response.status_code == 409 and "proposal only" in response.text
