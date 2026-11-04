@@ -34,8 +34,8 @@ kept out of `warehouse/`, which is the evidence the agent can see.
 ## Key findings
 
 - **Routine baseline:** the 5 `normal` runs match apart from run ID and timestamps. Each step has 2
-  accepted orders, the only process is `fulfillment-client`, the only destination is
-  `order-service`, and the system stays healthy.
+  accepted orders, the only process observed in this modeled telemetry is `fulfillment-client`, the
+  only destination is `order-service`, and the system stays healthy.
 - **`suspicious` and `verification_failure` look the same before a response.** They differ only
   after the block is applied.
 - **The short event view hides the change record,** so authorized work looks unauthorized.
