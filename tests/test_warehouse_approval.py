@@ -65,7 +65,7 @@ def audit(journal):
     return [json.loads(line) for line in (journal.directory / "audit.jsonl").read_text().splitlines()]
 
 
-@pytest.mark.parametrize("action", ["block_one_destination", "isolate_workstation", "continue_monitoring"])
+@pytest.mark.parametrize("action", ["block_one_destination", "continue_monitoring"])
 @pytest.mark.parametrize("choice", ["approve", "reject"])
 def test_choice_audited_once_without_execution(review, action, choice):
     browser, app, reads, ref, journal = review
@@ -93,7 +93,7 @@ def test_choice_audited_once_without_execution(review, action, choice):
         "report": proposal["report_id"], "action": action, "target": request["target"],
         "evidence": proposal["evidence_digest"], "sequence": proposal["event_sequence"],
         "policy": "POL-WH-RESPONSE", "version": proposal["policy_version"],
-        "sha256": proposal["policy_sha256"], "policy_reviewed": False, "executable": False}
+        "sha256": proposal["policy_sha256"], "policy_reviewed": True, "executable": False}
     assert ref.read_bytes() == before_ref
     assert set(reads.paths) == {"/events?limit=100&after=0", "/health", "/rules"}
     html = browser.get("/").text
@@ -125,7 +125,7 @@ def test_stale_incomplete_unavailable_and_cross_mode_reviews_denied(review, monk
     elif fault == "captured_event": reads.events["events"][0]["detail"]["accepted"] = False
     elif fault == "health": reads.health["order_service"]["available"] = False
     elif fault == "rules": reads.rules["blocked"] = True
-    elif fault == "policy": ref.write_text(ref.read_text().replace("0.2.0-provisional", "0.3.0-provisional"))
+    elif fault == "policy": ref.write_text(ref.read_text().replace("0.3.0-reviewed", "0.4.0-test"))
     elif fault == "unavailable_policy": ref.write_text("{}")
     elif fault == "unavailable_reads":
         def unavailable(*_): raise OSError("Unavailable")

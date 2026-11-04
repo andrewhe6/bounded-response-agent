@@ -136,7 +136,8 @@ def _strings(value: Any, *, minimum: int = 0, maximum: int = 12) -> bool:
 
 
 def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: set[str],
-                       context: dict[str, Any], policy: dict[str, Any]) -> dict[str, Any]:
+                       context: dict[str, Any], policy: dict[str, Any],
+                       comparison: dict[str, Any]) -> dict[str, Any]:
     proposal = _json_object(raw, MAX_MODEL_JSON_BYTES)
     if set(proposal) != set(DECISION_SCHEMA["properties"]):
         raise ValueError("The Decision proposal has missing or unknown fields.")
@@ -145,6 +146,10 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
         raise ValueError("The recommended action is not policy-allowed.")
     if (action != "continue_monitoring" and action not in policy["approval_required_for"]):
         raise ValueError("Containment lacks an approval requirement in policy.")
+    if context.get("mode") == "warehouse" and action == "block_one_destination":
+        if (not comparison["full_run_in_window"] or not comparison["mission"]["mission_supported"]
+                or any(change["scope_supported"] for change in comparison["change_records"])):
+            raise ValueError("The warehouse block lacks complete, healthy, unapproved request evidence.")
     target = proposal["target"]
     expected_target = ("" if action == "continue_monitoring" else
                        context["other_destination"]["name"] if action == "block_one_destination" else
@@ -294,8 +299,10 @@ class DecisionRunner:
                 context["latest_sequence"] = events_result["latest_sequence"]
             comparison = (warehouse.comparison(events, baseline_result["record"], context) if is_warehouse
                           else _evidence_comparison(events, baseline_result["record"]))
-            if (policy["id"] != policy_id or set(ACTIONS) != set(policy["allowed_actions"])
-                    or not set(ACTIONS[1:]) <= set(policy["approval_required_for"])
+            expected_actions = set(ACTIONS[:2]) if is_warehouse else set(ACTIONS)
+            expected_approval = {"block_one_destination"} if is_warehouse else set(ACTIONS[1:])
+            if (policy["id"] != policy_id or expected_actions != set(policy["allowed_actions"])
+                    or expected_approval != set(policy["approval_required_for"])
                     or baseline_result["record"]["id"] != baseline_id):
                 return self._result("insufficient_evidence", "The response policy does not cover this demonstration.")
             prompt = json.dumps({"task": "Independently review the Monitor and propose one bounded action.",
@@ -366,7 +373,8 @@ class DecisionRunner:
                     continue
                 try:
                     selection = _validate_proposal(response.output_text, events=events,
-                                                   references=references, context=context, policy=policy)
+                                                   references=references, context=context, policy=policy,
+                                                   comparison=comparison)
                 except DecisionCitationError as error:
                     reason = str(error)
                     can_retry = (not citation_correction_used and api_rounds < self.settings.max_api_rounds

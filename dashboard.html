@@ -457,7 +457,7 @@
   byId('next-step').addEventListener('click', () => runCommand('scenario next'));
   byId('monitor-mode').addEventListener('change', () => {
     byId('mode-note').textContent = warehouseMode()
-      ? 'Warehouse supports simulated demo approval or rejection after Decision. Policy and mission-impact review remain pending; no execution grant is issued. Docker execution is unavailable. The console above is always the separate reporting demo.'
+      ? 'Warehouse supports simulated demo approval or rejection after Decision under the reviewed demo policy. No execution grant is issued. Docker execution is unavailable. The console above is always the separate reporting demo.'
       : 'Reporting demo supports Monitor, Decision, and approved synthetic execution.';
     setBusy(pending);
     lastDecisionSignature = '';

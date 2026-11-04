@@ -111,8 +111,7 @@ async def capture(reads, references=None):
 
 
 @pytest.mark.parametrize("kind,action", [("normal", "continue_monitoring"),
-    ("suspicious", "block_one_destination"), ("benign", "continue_monitoring"),
-    ("suspicious", "isolate_workstation")])
+    ("suspicious", "block_one_destination"), ("benign", "continue_monitoring")])
 def test_independent_proposal_and_mission_comparison(kind, action):
     async def check():
         reads = DockerReads(kind)
@@ -137,6 +136,42 @@ def test_independent_proposal_and_mission_comparison(kind, action):
         assert set(reads.paths) == {"/events?limit=100&after=0", "/health", "/rules"}
         with pytest.raises(ValueError):
             await client.call_tool("execute_approved_response", {})
+    asyncio.run(check())
+
+
+def test_warehouse_isolation_is_compared_but_denied():
+    async def check():
+        report, client = await capture(DockerReads("suspicious"))
+        result = await DecisionRunner(FakeModel(final(selection("isolate_workstation"))),
+            client, settings()).run(report=report, evidence_digest=client.digest())
+        assert result["status"] == "model_output_invalid" and result["proposal"] is None
+        assert "not policy-allowed" in result["message"]
+    asyncio.run(check())
+
+
+def test_matching_change_record_prevents_warehouse_block():
+    async def check():
+        report, client = await capture(DockerReads("benign"))
+        result = await DecisionRunner(FakeModel(final(selection("block_one_destination"))),
+            client, settings()).run(report=report, evidence_digest=client.digest())
+        assert result["status"] == "model_output_invalid" and result["proposal"] is None
+        assert "unapproved request evidence" in result["message"]
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("fault", ["partial_run", "unhealthy_workstation"])
+def test_warehouse_block_requires_complete_run_and_healthy_mission(fault):
+    async def check():
+        reads = DockerReads("suspicious")
+        if fault == "partial_run":
+            reads.events["events"][-1]["timestamp"] = "2000-01-01T00:00:00+00:00"
+        else:
+            reads.health["workstation"]["healthy"] = False
+        report, client = await capture(reads)
+        result = await DecisionRunner(FakeModel(final(selection("block_one_destination"))),
+            client, settings()).run(report=report, evidence_digest=client.digest())
+        assert result["status"] == "model_output_invalid" and result["proposal"] is None
+        assert "complete, healthy" in result["message"]
     asyncio.run(check())
 
 
@@ -182,7 +217,7 @@ def test_changes_during_decision_invalidate_proposal(change, tmp_path):
                 elif change == "events": reads.events["latest_sequence"] += 1
                 elif change == "health": reads.health["order_service"]["available"] = False
                 elif change == "rules": reads.rules["blocked"] = True
-                else: ref.write_text(ref.read_text().replace('0.2.0-provisional', '0.3.0-provisional'))
+                else: ref.write_text(ref.read_text().replace('0.3.0-reviewed', '0.4.0-test'))
                 return await super().create(**request)
         result = await DecisionRunner(ChangingModel(final(selection())), client, settings()).run(
             report=report, evidence_digest=client.digest())
@@ -210,16 +245,16 @@ def test_missing_or_stale_evidence_prevents_model(fault, tmp_path):
     asyncio.run(check())
 
 
-def test_warehouse_policy_must_cover_all_actions_and_require_future_approval(tmp_path):
+def test_warehouse_policy_requires_only_monitoring_and_approved_block(tmp_path):
     async def check():
         ref = tmp_path / "warehouse.json"
         original = json.loads(server.Path("reference/warehouse_reference.json").read_text())
-        for field in ("allowed_actions", "approval_required_for"):
+        for field, action in (("allowed_actions", "block_one_destination"),
+                              ("approval_required_for", "block_one_destination")):
             data = json.loads(json.dumps(original))
-            data["response_policies"][0][field].remove("isolate_workstation")
-            # Keep reference schema valid while demonstrating incomplete coverage.
+            data["response_policies"][0][field].remove(action)
             if field == "allowed_actions":
-                data["response_policies"][0]["approval_required_for"].remove("isolate_workstation")
+                data["response_policies"][0]["approval_required_for"].remove(action)
             ref.write_text(json.dumps(data))
             report, client = await capture(DockerReads(), ReferenceStore(ref))
             model = FakeModel()

@@ -18,14 +18,16 @@ calls port 8766, uses a Docker socket or starts/advances scenarios.
 comparison to that read-only client; it exposes no control tools.
 
 The separate `reference/warehouse_reference.json` contains warehouse assets,
-`BASE-WH-ORDERS`, `BEH-WH-HELPER` and `POL-WH-RESPONSE`. The baseline and response
-policy are **provisional, pending operator/team review**, derived from the lab's
-service code and Docker demo README. They are not approved operational policy.
+`BASE-WH-ORDERS`, `BEH-WH-HELPER` and `POL-WH-RESPONSE`. The baseline remains
+provisional. The response policy was reviewed for this synthetic demo on
+2026-11-04; it is not a production operational policy.
 The proposal set is limited to:
 
 - `continue_monitoring`, with no target;
 - `block_one_destination`, only `archive.example.test`;
-- `isolate_workstation`, only `workstation-07`.
+
+`isolate_workstation` is compared for mission impact but denied as an agent response.
+An exact block requires human approval when execution authority is implemented.
 
 The checked comparison shows completed versus denied/failed requests, receiver
 citations, current order/workstation health, expected orders per completed step,
@@ -33,8 +35,10 @@ and all three actions' effects and future preconditions. Blocking archive would
 interrupt archive reconciliation while preserving the lab order-service path.
 Isolation stops workstation order submissions even if order-service remains
 available. An exact block requires a cited, observed, completed network request;
-a denied/failed request alone cannot support it. Scoped change records are checked
-against run ID, asset, process, destination, recognized provisional purpose and
+a denied/failed request alone cannot support it. A block also requires a complete
+current run view, healthy order-service and workstation state, and no matching
+approved change covering the observed requests. Scoped change records are checked
+against run ID, asset, process, destination, recognized purpose and
 request bound. The helper's unknown approval field does not negate a matching
 separate change record. Recorded purpose and approval authenticity remain
 unverified; no host-cleanliness, payload-safety or malicious-intent verdict is
@@ -97,7 +101,7 @@ proposed action/report identifiers; proposals and traces remain in dashboard
 session memory. Warehouse evidence is exposed through the per-run dashboard
 client, not a standalone warehouse MCP endpoint.
 
-Later approval-bound execution needs reviewed warehouse baseline/policy and
+Later approval-bound execution needs a reviewed warehouse baseline and
 mission-disruption rules; a trusted adapter holding control credentials outside
 the model; exact proposal/action/target approval with one-use expiring grants;
 fresh mode/run/sequence/window/state/reference validation before mutation;

@@ -475,7 +475,7 @@ def create_app(*, port: int = 8000) -> Any:
                 "action": proposal["action"], "target": proposal["target"],
                 "evidence": proposal["evidence_digest"], "sequence": proposal["event_sequence"],
                 "policy": "POL-WH-RESPONSE", "version": proposal["policy_version"],
-                "sha256": proposal["policy_sha256"], "policy_reviewed": False,
+                "sha256": proposal["policy_sha256"], "policy_reviewed": True,
                 "executable": False}, separators=(",", ":"))
         try:
             RuntimeJournal().append("audit", {
@@ -495,7 +495,7 @@ def create_app(*, port: int = 8000) -> Any:
             authority.clear()
             decision_state["message"] = (
                 f"Simulated demo review recorded: {event_type.removeprefix('warehouse_demo_decision_')}. "
-                "Provisional policy and mission-impact rules remain unreviewed. No execution authority issued.")
+                "Reviewed demo policy recorded. No execution authority issued.")
             executor_state.update({"status": "blocked", "message": "Warehouse execution is unavailable.",
                                    "trace": [], "result": None})
         elif choice == "approve":
