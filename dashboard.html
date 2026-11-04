@@ -160,7 +160,7 @@
     byId('run-monitor').disabled = busy || (!warehouseMode() && !lastState?.event_count);
     byId('run-decision').disabled = busy || reportMode !== (warehouseMode() ? 'warehouse' : 'reporting') || !monitorReady;
     byId('run-executor').disabled = busy || warehouseMode() || reportMode !== 'reporting' || !currentProposal || byId('executor-status').dataset.ready !== 'true';
-    if (warehouseMode() || reportMode !== 'reporting') { byId('decision-approve').disabled = true; byId('decision-reject').disabled = true; }
+    if (busy || reportMode !== (warehouseMode() ? 'warehouse' : 'reporting')) { byId('decision-approve').disabled = true; byId('decision-reject').disabled = true; }
     document.querySelectorAll('.scenario').forEach(button => { button.disabled = busy; });
   }
   function showError(message) { byId('error').textContent = message; byId('error').hidden = !message; }
@@ -287,7 +287,7 @@
     byId('decision-status').textContent = `${data.status}: ${data.message}` +
       (data.api_rounds ? ` · ${data.api_rounds} model round(s), ${data.model_tool_calls} model-selected tool call(s)` : '');
     const box = byId('decision-proposal'); box.replaceChildren(); box.hidden = !data.proposal;
-    const reviewable = !warehouseMode() && reportMode === 'reporting' && data.status === 'completed' && !!data.proposal && !data.operator_choice;
+    const reviewable = !pending && !monitorRunning && !decisionRunning && !executorRunning && reportMode === (warehouseMode() ? 'warehouse' : 'reporting') && data.status === 'completed' && !!data.proposal && !data.operator_choice;
     byId('decision-approve').disabled = !reviewable;
     byId('decision-reject').disabled = !reviewable;
     if (data.proposal) {
@@ -297,6 +297,11 @@
       const reason = document.createElement('p'); reason.textContent = `Reason: ${p.reason}`;
       const impact = document.createElement('p'); impact.textContent = `Mission impact: ${p.mission_impact}`;
       box.append(title, meta, reason, impact);
+      if (p.mode === 'warehouse') {
+        const warning = document.createElement('p');
+        warning.textContent = 'Simulated demo review only. Policy and mission-impact rules are provisional and remain unreviewed. Approval issues no execution grant; Docker execution is unavailable.';
+        box.append(warning);
+      }
       if (p.observed_comparison && p.mode !== 'warehouse') {
         const c = p.observed_comparison;
         const facts = [
@@ -352,8 +357,10 @@
         for (const value of values) { const item = document.createElement('li'); item.textContent = value; list.append(item); }
         box.append(label, list);
       }
-      byId('decision-approve').textContent = p.approval_required
-        ? 'Approve proposal' : 'Accept recommendation';
+      byId('decision-approve').textContent = p.mode === 'warehouse'
+        ? (p.approval_required ? 'Approve simulated proposal' : 'Acknowledge monitoring')
+        : (p.approval_required ? 'Approve proposal' : 'Accept recommendation');
+      byId('decision-reject').textContent = p.mode === 'warehouse' ? 'Reject simulated proposal' : 'Reject proposal';
     }
     const trace = byId('decision-trace'); trace.replaceChildren();
     if (!data.trace.length) { trace.textContent = 'No Decision tool calls yet.'; return; }
@@ -450,9 +457,11 @@
   byId('next-step').addEventListener('click', () => runCommand('scenario next'));
   byId('monitor-mode').addEventListener('change', () => {
     byId('mode-note').textContent = warehouseMode()
-      ? 'Warehouse Decision is proposal only. Start scenarios with trusted Docker demo commands. Operator approval and Executor are unavailable. The console above is always the separate reporting demo.'
+      ? 'Warehouse supports simulated demo approval or rejection after Decision. Policy and mission-impact review remain pending; no execution grant is issued. Docker execution is unavailable. The console above is always the separate reporting demo.'
       : 'Reporting demo supports Monitor, Decision, and approved synthetic execution.';
     setBusy(pending);
+    lastDecisionSignature = '';
+    refreshDecision();
   });
   byId('run-monitor').addEventListener('click', startMonitor);
   byId('run-decision').addEventListener('click', startDecision);

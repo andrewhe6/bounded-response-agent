@@ -204,6 +204,6 @@ def test_dashboard_warehouse_run_and_response_boundary(monkeypatch):
         browser.portal.call(lambda: app.state.monitor_task)
         report = browser.get("/api/monitor").json()
         assert report["status"] == "completed" and report["report"]["run_id"] == RUN
-        for path in ("decision/review", "executor/start"):
-            response = browser.post("/api/" + path, json={})
-            assert response.status_code == 409 and "proposal only" in response.text
+        assert browser.post("/api/decision/review", json={}).status_code == 400
+        response = browser.post("/api/executor/start", json={})
+        assert response.status_code == 409 and "execution is unavailable" in response.text

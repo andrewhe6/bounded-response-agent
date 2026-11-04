@@ -291,8 +291,8 @@ def test_dashboard_warehouse_handoff_display_freshness_and_disabled_authority(ch
         assert state["status"] == "completed", state
         p = state["proposal"]
         assert p["proposal_only"] is True
-        for path in ("decision/review", "executor/start"):
-            assert browser.post("/api/" + path, json={}).status_code == 409
+        assert browser.post("/api/decision/review", json={}).status_code == 400
+        assert browser.post("/api/executor/start", json={}).status_code == 409
         assert server._executor_authority._grants == {}
         if change == "reset": reads.events.update(run_id="b" * 24, events=[], latest_sequence=0)
         elif change == "events": reads.events["latest_sequence"] += 1

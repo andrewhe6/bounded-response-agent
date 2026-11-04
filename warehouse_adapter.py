@@ -150,7 +150,9 @@ class WarehouseEvidence:
         health = await asyncio.to_thread(self.reader, "/health")
         rules = await asyncio.to_thread(self.reader, "/rules")
         validate_state(health, rules, self.run_id)
+        after = validate_events(await asyncio.to_thread(self.reader, "/events?limit=100&after=0"))
         return (current == self.data
+                and after == current
                 and health == self.health and rules == self.rules
                 and self.references.catalog().get("sha256") == self.catalog["sha256"])
 
