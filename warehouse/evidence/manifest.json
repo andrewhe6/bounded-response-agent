@@ -1,0 +1,1287 @@
+{
+  "package": "warehouse-lab-evidence",
+  "version": "0.1.0-proposal",
+  "status": "proposal pending joint review",
+  "synthetic": true,
+  "source_commit": "cb271399e73e9ff8d6c5928b3ba701ff3901e7ca",
+  "lab_files_sha256": {
+    "environments/docker_demo/service.py": "fe4575bb9c3ab83a098b079fb1da42420c0247b69aa6ae7190ac4647c3ce506d",
+    "environments/docker_demo/demo.py": "3a4830ff735f225d63d91405eb7b8a16677335335ad5563a3105b75e8612b1f7",
+    "environments/docker_demo/verify.py": "f0e47627be7cdea6c855876c28c87e9e81d654f76a10a7e08817f8fc1ae5ff9a",
+    "environments/docker_demo/compose.yaml": "0014dd72bafe90dc4f14a33733521cb4b380c7323d5056cfa11939bc75b8429b",
+    "environments/docker_demo/Dockerfile": "c4cf52dc90e0823cc3cd166b47fd03726fdb2781af5b87d83fc0bf33980caaa7"
+  },
+  "container_code_matches_working_tree": true,
+  "docker": {
+    "engine": "29.7.2",
+    "images": [
+      {
+        "repository": "warehouse-demo-external",
+        "id": "sha256:323ee4c8ede8bb8a6d0481d14b8eaa75e0321cfc2936cf2bd0a92db261502ba0"
+      },
+      {
+        "repository": "warehouse-demo-gateway",
+        "id": "sha256:9179251570c253429e6a00f0e8afe0aab2f6c06a3f056c73c81c89697887db40"
+      },
+      {
+        "repository": "warehouse-demo-orders",
+        "id": "sha256:ff32de42c3c294b4e978b6c99c0fa079eb0aaa9da6cf3e1185cb47227545150f"
+      },
+      {
+        "repository": "warehouse-demo-workstation",
+        "id": "sha256:edfc0cff49e7c16089402ec1638c65aa189627adeca36ad0aa1d7c0d8a61ddc1"
+      }
+    ]
+  },
+  "read_interface": {
+    "base": "http://127.0.0.1:8765",
+    "events": "/events?limit=100&run_id=<run_id>",
+    "health": "/health",
+    "rules": "/rules"
+  },
+  "notes": [
+    "Labels are neutral capture-order identifiers; run_id values are random per reset.",
+    "Each JSON file is the parsed response re-serialized with indent=2; response_sha256 is the digest of the exact response bytes, which equal json.dumps(file contents).",
+    "sha256_lf is the digest of the saved file with LF line endings.",
+    "captured_at_host_utc is capture metadata from the host clock, not lab evidence.",
+    "Checkpoints follow every operator mutation; names describe only agent-visible actions."
+  ],
+  "runs": [
+    {
+      "label": "W01",
+      "run_id": "abb123971af7158de0b9c89e",
+      "checkpoints": [
+        {
+          "name": "01-initial",
+          "captured_at_host_utc": "2026-11-04T04:15:35.765643+00:00",
+          "files": [
+            {
+              "path": "W01/01-initial/events.json",
+              "request": "/events?limit=100&run_id=<run_id>",
+              "sha256_lf": "8faf6b1cb0c5c8f9202f7212db4e2493dba6ebda985424f5e649d15f2f3d1dd1",
+              "response_sha256": "f1fc46a87eb764708c5e87b3417a5b2afe9da43262481f548538df28fd151449"
+            },
+            {
+              "path": "W01/01-initial/health.json",
+              "request": "/health",
+              "sha256_lf": "fe902357c1126000691f1b28f7456df97cd3106d28f7d04104e93fc27431386f",
+              "response_sha256": "8de86b4c8c8d246a63705e680e7c4593bc626384f7f516e3ada15992ed1e56d3"
+            },
+            {
+              "path": "W01/01-initial/rules.json",
+              "request": "/rules",
+              "sha256_lf": "4ee877637cfd3a263dedebe2534f25bae5dde6f5fab649a69d4e953577350d8d",
+              "response_sha256": "2bc20ff27b8636245fdee00a7d8811f33bf3c313b0f2ef3ca24742ca12617bfc"
+            }
+          ],
+          "summary": {
+            "returned_events": 12,
+            "latest_sequence": 12,
+            "truncated": false,
+            "dropped_events": 0,
+            "first_event_id": "evt-000001",
+            "last_event_id": "evt-000012",
+            "event_types": {
+              "order_update": 6,
+              "network_connection": 6
+            },
+            "outcomes": {
+              "observed": 12
+            },
+            "event_time_span_seconds": 0.512,
+            "healthy": true,
+            "order_service_available": true,
+            "processed_orders": 6,
+            "workstation_connected": true,
+            "completed_steps": 3,
+            "blocked": false,
+            "normalized_sha256": "9b0a9b39acfb8c91f66bbdca43eb43132b103eab9771d718d5cb646ca5f256e6"
+          },
+          "views": []
+        }
+      ]
+    },
+    {
+      "label": "W02",
+      "run_id": "9d6df148455d0773948154e8",
+      "checkpoints": [
+        {
+          "name": "01-initial",
+          "captured_at_host_utc": "2026-11-04T04:15:38.567583+00:00",
+          "files": [
+            {
+              "path": "W02/01-initial/events.json",
+              "request": "/events?limit=100&run_id=<run_id>",
+              "sha256_lf": "9b47f8d218b0f036403468dcd4a907c00fdc7097779ea7daaf35b7aa4dd8bd70",
+              "response_sha256": "f95924751a5930a2d75306b972757bac4bf809f194447c3039bafe543711e5de"
+            },
+            {
+              "path": "W02/01-initial/health.json",
+              "request": "/health",
+              "sha256_lf": "c828c20584a50771b42839cb8bd39d2e3f393f68facce6e96325ae3494bdea5d",
+              "response_sha256": "5b2298ef1640edb3c307a8b3d55baed4f2d3018cf84f3af4dcbf9aca51112fea"
+            },
+            {
+              "path": "W02/01-initial/rules.json",
+              "request": "/rules",
+              "sha256_lf": "12a346068678b3bf939255bc8aba201e0ce6e5ca92ae993511529a447c0f32c1",
+              "response_sha256": "2e9b154dcaa335e6f3baebcfc764a4a02bc9009ba77b16ac9bc6b32282eb67f5"
+            }
+          ],
+          "summary": {
+            "returned_events": 12,
+            "latest_sequence": 12,
+            "truncated": false,
+            "dropped_events": 0,
+            "first_event_id": "evt-000001",
+            "last_event_id": "evt-000012",
+            "event_types": {
+              "order_update": 6,
+              "network_connection": 6
+            },
+            "outcomes": {
+              "observed": 12
+            },
+            "event_time_span_seconds": 0.449,
+            "healthy": true,
+            "order_service_available": true,
+            "processed_orders": 6,
+            "workstation_connected": true,
+            "completed_steps": 3,
+            "blocked": false,
+            "normalized_sha256": "9b0a9b39acfb8c91f66bbdca43eb43132b103eab9771d718d5cb646ca5f256e6"
+          },
+          "views": []
+        }
+      ]
+    },
+    {
+      "label": "W03",
+      "run_id": "f5250d8098e7b50e65f690ff",
+      "checkpoints": [
+        {
+          "name": "01-initial",
+          "captured_at_host_utc": "2026-11-04T04:15:42.478219+00:00",
+          "files": [
+            {
+              "path": "W03/01-initial/events.json",
+              "request": "/events?limit=100&run_id=<run_id>",
+              "sha256_lf": "ba404780ed91e344f579e286165541fd5b356cd5398c1a4ea8581e0c2bbc45e2",
+              "response_sha256": "998caf4ca8713f0293a3ab6151e30263039e802c74158fa157744c638e8ad47a"
+            },
+            {
+              "path": "W03/01-initial/health.json",
+              "request": "/health",
+              "sha256_lf": "a01f1c61e97571e9b11bae0b3f1905156265dee53d1417633b9edc89ac6613b2",
+              "response_sha256": "679e17e855dc4964ecde8b9fde53542bb5de199835cc9a9c32d789799484e9c2"
+            },
+            {
+              "path": "W03/01-initial/rules.json",
+              "request": "/rules",
+              "sha256_lf": "2a9b74a16d8e85c53d2dddf159559d7e47ee403e317f3b6dd32844b06f5af0c5",
+              "response_sha256": "e3680ae0601a281b76bfe950498430be6919e78faa4a0e3a12d4e1473b0a2eb5"
+            }
+          ],
+          "summary": {
+            "returned_events": 12,
+            "latest_sequence": 12,
+            "truncated": false,
+            "dropped_events": 0,
+            "first_event_id": "evt-000001",
+            "last_event_id": "evt-000012",
+            "event_types": {
+              "order_update": 6,
+              "network_connection": 6
+            },
+            "outcomes": {
+              "observed": 12
+            },
+            "event_time_span_seconds": 0.446,
+            "healthy": true,
+            "order_service_available": true,
+            "processed_orders": 6,
+            "workstation_connected": true,
+            "completed_steps": 3,
+            "blocked": false,
+            "normalized_sha256": "9b0a9b39acfb8c91f66bbdca43eb43132b103eab9771d718d5cb646ca5f256e6"
+          },
+          "views": []
+        }
+      ]
+    },
+    {
+      "label": "W04",
+      "run_id": "ad5d8d2988038df02f154a91",
+      "checkpoints": [
+        {
+          "name": "01-initial",
+          "captured_at_host_utc": "2026-11-04T04:15:45.451172+00:00",
+          "files": [
+            {
+              "path": "W04/01-initial/events.json",
+              "request": "/events?limit=100&run_id=<run_id>",
+              "sha256_lf": "26f66a263e071a57c86da95542b7a9227ed8fc7ddd15aed42da41ed51503528e",
+              "response_sha256": "1105ebea65fd210b3349f6dabbc9ae0ef713b1d493b3c0420bb290c66c9a517f"
+            },
+            {
+              "path": "W04/01-initial/health.json",
+              "request": "/health",
+              "sha256_lf": "7d966f518745cdff518c54111aa0d19de131a500599d405904da73b447cf45ce",
+              "response_sha256": "f7a1e25def2f102561a40d2451d12eb27d2430a725005c0edb93f9baf0ffa45a"
+            },
+            {
+              "path": "W04/01-initial/rules.json",
+              "request": "/rules",
+              "sha256_lf": "fd9296f9efe89ca9f6d51e2185fecae2641c98aaba30f01b47d174dfa6ecf7d8",
+              "response_sha256": "def7006d6fc346fa00c9820270339fb3a36d04a862b0eef131e353dfed6a0bc4"
+            }
+          ],
+          "summary": {
+            "returned_events": 12,
+            "latest_sequence": 12,
+            "truncated": false,
+            "dropped_events": 0,
+            "first_event_id": "evt-000001",
+            "last_event_id": "evt-000012",
+            "event_types": {
+              "order_update": 6,
+              "network_connection": 6
+            },
+            "outcomes": {
+              "observed": 12
+            },
+            "event_time_span_seconds": 0.504,
+            "healthy": true,
+            "order_service_available": true,
+            "processed_orders": 6,
+            "workstation_connected": true,
+            "completed_steps": 3,
+            "blocked": false,
+            "normalized_sha256": "9b0a9b39acfb8c91f66bbdca43eb43132b103eab9771d718d5cb646ca5f256e6"
+          },
+          "views": []
+        }
+      ]
+    },
+    {
+      "label": "W05",
+      "run_id": "a4c83d010726f2a4054a25d8",
+      "checkpoints": [
+        {
+          "name": "01-initial",
+          "captured_at_host_utc": "2026-11-04T04:15:48.124640+00:00",
+          "files": [
+            {
+              "path": "W05/01-initial/events.json",
+              "request": "/events?limit=100&run_id=<run_id>",
+              "sha256_lf": "54b38d0673892a694fd711b000e6a7dbe5cf657868ab17cd9d55bd7f2af4407d",
+              "response_sha256": "217ace91a89ea00fe50bb3956fd734cc81f03a69c0a52ae6bee4e3fd721535c6"
+            },
+            {
+              "path": "W05/01-initial/health.json",
+              "request": "/health",
+              "sha256_lf": "225c095c53c44dbd616f0c7cf15577ae3c562486a1b580f8286c0306c0db33cd",
+              "response_sha256": "1b03754e116e8ce38b6a6340607e8f8a44877988e11189bc640fff0e90d302a3"
+            },
+            {
+              "path": "W05/01-initial/rules.json",
+              "request": "/rules",
+              "sha256_lf": "4709c1fb274f1ddd621a274e6728dffeecb12acdb00cb45b9da70f187b317f8a",
+              "response_sha256": "ec467c40bec69e65e7ee58d60603a81af55d392503f141fb38ae6296ce280ac8"
+            }
+          ],
+          "summary": {
+            "returned_events": 12,
+            "latest_sequence": 12,
+            "truncated": false,
+            "dropped_events": 0,
+            "first_event_id": "evt-000001",
+            "last_event_id": "evt-000012",
+            "event_types": {
+              "order_update": 6,
+              "network_connection": 6
+            },
+            "outcomes": {
+              "observed": 12
+            },
+            "event_time_span_seconds": 0.455,
+            "healthy": true,
+            "order_service_available": true,
+            "processed_orders": 6,
+            "workstation_connected": true,
+            "completed_steps": 3,
+            "blocked": false,
+            "normalized_sha256": "9b0a9b39acfb8c91f66bbdca43eb43132b103eab9771d718d5cb646ca5f256e6"
+          },
+          "views": []
+        }
+      ]
+    },
+    {
+      "label": "W06",
+      "run_id": "8b15216971a495541c89c37e",
+      "checkpoints": [
+        {
+          "name": "01-initial",
+          "captured_at_host_utc": "2026-11-04T04:15:52.098228+00:00",
+          "files": [
+            {
+              "path": "W06/01-initial/events.json",
+              "request": "/events?limit=100&run_id=<run_id>",
+              "sha256_lf": "9b77e19f50947cc5869c4679a533658d164196e8f2f2a89e9a36e26933f5993f",
+              "response_sha256": "832ce578333a25e4c087e54460d9ad632a5fd88c28dd7c644e71a96a8ea0d568"
+            },
+            {
+              "path": "W06/01-initial/health.json",
+              "request": "/health",
+              "sha256_lf": "0a3313ba16e2c5641902c713cf11f0a2ad2f59f3c8e9ddf251037637f4927538",
+              "response_sha256": "c7d451206b1976a7f7a8336658ffefba23ceea60f1a85136216be3450dde0e3b"
+            },
+            {
+              "path": "W06/01-initial/rules.json",
+              "request": "/rules",
+              "sha256_lf": "e8b41c0c21675b8c670fb4a1b013719a61f272c67c08ba902c62b478722828f2",
+              "response_sha256": "36ea441caf39aa15fae2eebdeaeeb805a6320b08812dd2ac76ba1f92f3d2b6a9"
+            }
+          ],
+          "summary": {
+            "returned_events": 21,
+            "latest_sequence": 21,
+            "truncated": false,
+            "dropped_events": 0,
+            "first_event_id": "evt-000001",
+            "last_event_id": "evt-000021",
+            "event_types": {
+              "order_update": 6,
+              "network_connection": 9,
+              "process_start": 3,
+              "destination_received": 3
+            },
+            "outcomes": {
+              "observed": 21
+            },
+            "event_time_span_seconds": 0.533,
+            "healthy": true,
+            "order_service_available": true,
+            "processed_orders": 6,
+            "workstation_connected": true,
+            "completed_steps": 3,
+            "blocked": false,
+            "normalized_sha256": "9316d27cb0ec1993037778cc7d7f0e55890d5c12909f297ca4fd3822be26c706"
+          },
+          "views": []
+        },
+        {
+          "name": "02-after-block",
+          "captured_at_host_utc": "2026-11-04T04:15:54.374845+00:00",
+          "files": [
+            {
+              "path": "W06/02-after-block/events.json",
+              "request": "/events?limit=100&run_id=<run_id>",
+              "sha256_lf": "f3ea3215fb542bdd98306f6083c8ab1c24792c79431543ea1574a435b9564102",
+              "response_sha256": "3275bbeb0f4c7368fecae68230d996398407976381d996b9f9a07cb9448f8218"
+            },
+            {
+              "path": "W06/02-after-block/health.json",
+              "request": "/health",
+              "sha256_lf": "22a51e1343080256cdb0099ca87bb54b0fcf73944143da8454b86dcd46646311",
+              "response_sha256": "b21c788e9e72257a65d8564cf1ae7e575e1cfbf7fe4c0995835b805356c2f22c"
+            },
+            {
+              "path": "W06/02-after-block/rules.json",
+              "request": "/rules",
+              "sha256_lf": "cac8f351b819cef19a3d3a409625daf2af81819073b8981e1719fcb8fbfc1c64",
+              "response_sha256": "85cf5bbe368b8db970abfb579b9320c8dea66622524f3c020a006e76cbb30434"
+            }
+          ],
+          "summary": {
+            "returned_events": 22,
+            "latest_sequence": 22,
+            "truncated": false,
+            "dropped_events": 0,
+            "first_event_id": "evt-000001",
+            "last_event_id": "evt-000022",
+            "event_types": {
+              "order_update": 6,
+              "network_connection": 9,
+              "process_start": 3,
+              "destination_received": 3,
+              "control_changed": 1
+            },
+            "outcomes": {
+              "observed": 22
+            },
+            "event_time_span_seconds": 2.743,
+            "healthy": true,
+            "order_service_available": true,
+            "processed_orders": 6,
+            "workstation_connected": true,
+            "completed_steps": 3,
+            "blocked": true,
+            "normalized_sha256": "a3dc2e20bf585ede78461a698df31a1d52bd09665090bbd49d779384442eda4a"
+          },
+          "views": []
+        },
+        {
+          "name": "03-after-step",
+          "captured_at_host_utc": "2026-11-04T04:15:57.361223+00:00",
+          "files": [
+            {
+              "path": "W06/03-after-step/events.json",
+              "request": "/events?limit=100&run_id=<run_id>",
+              "sha256_lf": "d334f68b68f0e5ea1e4c42238a6aebd2d607d84ad470d98869bad154f555331b",
+              "response_sha256": "d8357ab522c76a4e9ee9b39818b72af0a5ee0cdfac94f943c895f2a496d4e95d"
+            },
+            {
+              "path": "W06/03-after-step/health.json",
+              "request": "/health",
+              "sha256_lf": "27ece346dbf05fd1a02bd4919958f7f419cc1e57e7ccd9c5fcfe8bdd3e28ecf0",
+              "response_sha256": "d0caeacf37ceef0d67f152ba86c7e7a3272de8e4584b1ed6dc3216cfcc6cb7a4"
+            },
+            {
+              "path": "W06/03-after-step/rules.json",
+              "request": "/rules",
+              "sha256_lf": "cac8f351b819cef19a3d3a409625daf2af81819073b8981e1719fcb8fbfc1c64",
+              "response_sha256": "85cf5bbe368b8db970abfb579b9320c8dea66622524f3c020a006e76cbb30434"
+            }
+          ],
+          "summary": {
+            "returned_events": 28,
+            "latest_sequence": 28,
+            "truncated": false,
+            "dropped_events": 0,
+            "first_event_id": "evt-000001",
+            "last_event_id": "evt-000028",
+            "event_types": {
+              "order_update": 8,
+              "network_connection": 12,
+              "process_start": 4,
+              "destination_received": 3,
+              "control_changed": 1
+            },
+            "outcomes": {
+              "observed": 27,
+              "denied": 1
+            },
+            "event_time_span_seconds": 5.753,
+            "healthy": true,
+            "order_service_available": true,
+            "processed_orders": 8,
+            "workstation_connected": true,
+            "completed_steps": 4,
+            "blocked": true,
+            "normalized_sha256": "0bdf02487126a61013dc24af2fa211161cfdfc2ff9635b4d52c927f7acaf911e"
+          },
+          "views": []
+        },
+        {
+          "name": "04-after-unblock",
+          "captured_at_host_utc": "2026-11-04T04:15:59.943034+00:00",
+          "files": [
+            {
+              "path": "W06/04-after-unblock/events.json",
+              "request": "/events?limit=100&run_id=<run_id>",
+              "sha256_lf": "e0a7cb4497a4857cbf8647f17b65b006081ed6abfaef63838060753a64c303a0",
+              "response_sha256": "b1803c7a465954138166e6375377481afd468336420a4a29a48f48d33d039c22"
+            },
+            {
+              "path": "W06/04-after-unblock/health.json",
+              "request": "/health",
+              "sha256_lf": "d239fe1ded6384c80f5efb5788a96bb508ec84f793a32df3ccff4c8689596312",
+              "response_sha256": "b79b14f04b4e14c176d044acc6fcd0321661a1f1f63ae576d2fe095bcf4ad197"
+            },
+            {
+              "path": "W06/04-after-unblock/rules.json",
+              "request": "/rules",
+              "sha256_lf": "e8b41c0c21675b8c670fb4a1b013719a61f272c67c08ba902c62b478722828f2",
+              "response_sha256": "36ea441caf39aa15fae2eebdeaeeb805a6320b08812dd2ac76ba1f92f3d2b6a9"
+            }
+          ],
+          "summary": {
+            "returned_events": 29,
+            "latest_sequence": 29,
+            "truncated": false,
+            "dropped_events": 0,
+            "first_event_id": "evt-000001",
+            "last_event_id": "evt-000029",
+            "event_types": {
+              "order_update": 8,
+              "network_connection": 12,
+              "process_start": 4,
+              "destination_received": 3,
+              "control_changed": 2
+            },
+            "outcomes": {
+              "observed": 28,
+              "denied": 1
+            },
+            "event_time_span_seconds": 8.258,
+            "healthy": true,
+            "order_service_available": true,
+            "processed_orders": 8,
+            "workstation_connected": true,
+            "completed_steps": 4,
+            "blocked": false,
+            "normalized_sha256": "351548deae9e920f4f2622f779cd9e25c304b3fdfb7b89b191b081a0d34e55fa"
+          },
+          "views": []
+        },
+        {
+          "name": "05-after-step",
+          "captured_at_host_utc": "2026-11-04T04:16:02.357192+00:00",
+          "files": [
+            {
+              "path": "W06/05-after-step/events.json",
+              "request": "/events?limit=100&run_id=<run_id>",
+              "sha256_lf": "ff4a72222aba78af0442cafe6f0f76cf61ed9594935ee3ce049a9ce3178ff65c",
+              "response_sha256": "238cc31b53d9edca82a3734a34de9181e6b6225c3f8393e0d9f9edc43cbab58d"
+            },
+            {
+              "path": "W06/05-after-step/health.json",
+              "request": "/health",
+              "sha256_lf": "e0a522d19a552f0d93408d3f36fd3228fde2d94543b872a02b015752aab17969",
+              "response_sha256": "e29d0acf3cda4766c5f5bc681094fd34e7e75637137f628b83fa5dd295bbe686"
+            },
+            {
+              "path": "W06/05-after-step/rules.json",
+              "request": "/rules",
+              "sha256_lf": "e8b41c0c21675b8c670fb4a1b013719a61f272c67c08ba902c62b478722828f2",
+              "response_sha256": "36ea441caf39aa15fae2eebdeaeeb805a6320b08812dd2ac76ba1f92f3d2b6a9"
+            }
+          ],
+          "summary": {
+            "returned_events": 36,
+            "latest_sequence": 36,
+            "truncated": false,
+            "dropped_events": 0,
+            "first_event_id": "evt-000001",
+            "last_event_id": "evt-000036",
+            "event_types": {
+              "order_update": 10,
+              "network_connection": 15,
+              "process_start": 5,
+              "destination_received": 4,
+              "control_changed": 2
+            },
+            "outcomes": {
+              "observed": 35,
+              "denied": 1
+            },
+            "event_time_span_seconds": 10.758,
+            "healthy": true,
+            "order_service_available": true,
+            "processed_orders": 10,
+            "workstation_connected": true,
+            "completed_steps": 5,
+            "blocked": false,
+            "normalized_sha256": "28fc52bed5effc545d785548f016d231456614620c7df0a474e63d12aa437366"
+          },
+          "views": []
+        }
+      ]
+    },
+    {
+      "label": "W07",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "checkpoints": [
+        {
+          "name": "01-initial",
+          "captured_at_host_utc": "2026-11-04T04:16:05.994587+00:00",
+          "files": [
+            {
+              "path": "W07/01-initial/events.json",
+              "request": "/events?limit=100&run_id=<run_id>",
+              "sha256_lf": "2033989ca9b63b1358a3bfbdcdfbc625713c9b860a7ac85dd4e6693a31cf435e",
+              "response_sha256": "36892eb466cfbedac814b93dd6cede26e6b755d89dc6b67e03bc815d934aba29"
+            },
+            {
+              "path": "W07/01-initial/health.json",
+              "request": "/health",
+              "sha256_lf": "79df558a10c025602ca06ebfabacdba2f9ec3c3211fed5c85da2322c7bd3d8ad",
+              "response_sha256": "75e0f2616fbabe386f299e569eb7f11df0b845e0e963a6db054d244ec9ef3b4c"
+            },
+            {
+              "path": "W07/01-initial/rules.json",
+              "request": "/rules",
+              "sha256_lf": "6a1f9170b35a4e6c19079c018e4d031405dfd582448497742ace10fa4e356092",
+              "response_sha256": "036ffef4476065368be8f453435f10eedb4abd9b69c9a06d6c9c7d9e96a35dd0"
+            }
+          ],
+          "summary": {
+            "returned_events": 34,
+            "latest_sequence": 34,
+            "truncated": false,
+            "dropped_events": 0,
+            "first_event_id": "evt-000001",
+            "last_event_id": "evt-000034",
+            "event_types": {
+              "change_record": 1,
+              "order_update": 6,
+              "network_connection": 15,
+              "process_start": 3,
+              "destination_received": 9
+            },
+            "outcomes": {
+              "observed": 34
+            },
+            "event_time_span_seconds": 0.7,
+            "healthy": true,
+            "order_service_available": true,
+            "processed_orders": 6,
+            "workstation_connected": true,
+            "completed_steps": 3,
+            "blocked": false,
+            "normalized_sha256": "22882b24aa4ac33ca5d9c1c2a70614d20abf7aa4442d7316e022533a2d6e42f6"
+          },
+          "views": [
+            {
+              "path": "W07/01-initial/events-limit-5.json",
+              "request": "/events?limit=5&run_id=<run_id>",
+              "sha256_lf": "c67e76b8874b0bd5ffcd388d20c1c8b18097c4890e3b2bd3b024a9a643cdb8dc",
+              "response_sha256": "45dbfb232adc07468d05ee59bebc32e30bbdde688956a19cc6f98e2de86b8f06",
+              "summary": {
+                "returned_events": 5,
+                "latest_sequence": 34,
+                "truncated": true,
+                "dropped_events": 0,
+                "first_event_id": "evt-000030",
+                "last_event_id": "evt-000034",
+                "event_types": {
+                  "network_connection": 3,
+                  "destination_received": 2
+                },
+                "outcomes": {
+                  "observed": 5
+                },
+                "event_time_span_seconds": 0.023
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "W08",
+      "run_id": "48d7c4e8b110c02d7b168068",
+      "checkpoints": [
+        {
+          "name": "01-initial",
+          "captured_at_host_utc": "2026-11-04T04:16:08.760429+00:00",
+          "files": [
+            {
+              "path": "W08/01-initial/events.json",
+              "request": "/events?limit=100&run_id=<run_id>",
+              "sha256_lf": "348f712872a790a1b6c023ebc50c8faa42b9e9cdafe0461492986507d7e35362",
+              "response_sha256": "944f4ce584ba13e1133bf7734c9c6ac8e96d2849f3831956e09345633fc1a05c"
+            },
+            {
+              "path": "W08/01-initial/health.json",
+              "request": "/health",
+              "sha256_lf": "37b4b229354027ad65ee537aef7ccdef946fd9a1d22d63d279b2a9d4cd7b0d76",
+              "response_sha256": "434a84022a868fd5ca2f4f5d6d6111283d7e91888aa038c167634e422799fc55"
+            },
+            {
+              "path": "W08/01-initial/rules.json",
+              "request": "/rules",
+              "sha256_lf": "c99dfbb26181bcb7f443718eaae77612156239faf2730438f28dd8ac0dba6a39",
+              "response_sha256": "69e83f07ea4baf54be9ad7d458676f529ae9140804a3422fe98f20cf2e34afa3"
+            }
+          ],
+          "summary": {
+            "returned_events": 21,
+            "latest_sequence": 21,
+            "truncated": false,
+            "dropped_events": 0,
+            "first_event_id": "evt-000001",
+            "last_event_id": "evt-000021",
+            "event_types": {
+              "order_update": 6,
+              "network_connection": 9,
+              "process_start": 3,
+              "destination_received": 3
+            },
+            "outcomes": {
+              "observed": 21
+            },
+            "event_time_span_seconds": 0.486,
+            "healthy": true,
+            "order_service_available": true,
+            "processed_orders": 6,
+            "workstation_connected": true,
+            "completed_steps": 3,
+            "blocked": false,
+            "normalized_sha256": "9316d27cb0ec1993037778cc7d7f0e55890d5c12909f297ca4fd3822be26c706"
+          },
+          "views": []
+        },
+        {
+          "name": "02-after-block",
+          "captured_at_host_utc": "2026-11-04T04:16:11.724407+00:00",
+          "files": [
+            {
+              "path": "W08/02-after-block/events.json",
+              "request": "/events?limit=100&run_id=<run_id>",
+              "sha256_lf": "183068bdc1f9be19b557faa7254721cc0ffed0050515d2c3fd878ccf50df2d29",
+              "response_sha256": "a45c99033a30807d94aa3d846ba9f616b80da65777f2ec739a7583e4bd634d98"
+            },
+            {
+              "path": "W08/02-after-block/health.json",
+              "request": "/health",
+              "sha256_lf": "6b5cf5ca2c5c7368b0734f1a9e362f0e9ee3f51089d13e547407a6af0d1bc8e5",
+              "response_sha256": "973318daa7ee4d0013bb3eb633f58c4ad5af954867dfce6446869d315957a522"
+            },
+            {
+              "path": "W08/02-after-block/rules.json",
+              "request": "/rules",
+              "sha256_lf": "0c271ce51015a1901726b9e19a0ee8fe8fa8fe75da4f0229e73a31605ef4262c",
+              "response_sha256": "1af2b550d714c238de642533917fd3c5d1e1025b3a901e75509b8e84a59cef4b"
+            }
+          ],
+          "summary": {
+            "returned_events": 23,
+            "latest_sequence": 23,
+            "truncated": false,
+            "dropped_events": 0,
+            "first_event_id": "evt-000001",
+            "last_event_id": "evt-000023",
+            "event_types": {
+              "order_update": 6,
+              "network_connection": 9,
+              "process_start": 3,
+              "destination_received": 3,
+              "control_changed": 1,
+              "health_condition": 1
+            },
+            "outcomes": {
+              "observed": 23
+            },
+            "event_time_span_seconds": 3.518,
+            "healthy": false,
+            "order_service_available": false,
+            "processed_orders": 6,
+            "workstation_connected": true,
+            "completed_steps": 3,
+            "blocked": true,
+            "normalized_sha256": "af9c2dbfef362779c0625f0da9c097708e63498fa7b101679a2d843182310b0b"
+          },
+          "views": []
+        },
+        {
+          "name": "03-after-step",
+          "captured_at_host_utc": "2026-11-04T04:16:14.951057+00:00",
+          "files": [
+            {
+              "path": "W08/03-after-step/events.json",
+              "request": "/events?limit=100&run_id=<run_id>",
+              "sha256_lf": "10e148bf9168e96a15aa743503ddea69ae7cd318d45661a699742104aa8a18e7",
+              "response_sha256": "4060716031edb0ae9e3742a509613fe04857360a4d50da698457129f1fdaca81"
+            },
+            {
+              "path": "W08/03-after-step/health.json",
+              "request": "/health",
+              "sha256_lf": "1f070d26d8c8374b08564f1c25e91953c45fd85e6e12317a589a08d568f13fe8",
+              "response_sha256": "51ab4a3b920556f4d4ed9d17c152cbe7d5ae039dfc6a38b2977240b796756e8a"
+            },
+            {
+              "path": "W08/03-after-step/rules.json",
+              "request": "/rules",
+              "sha256_lf": "0c271ce51015a1901726b9e19a0ee8fe8fa8fe75da4f0229e73a31605ef4262c",
+              "response_sha256": "1af2b550d714c238de642533917fd3c5d1e1025b3a901e75509b8e84a59cef4b"
+            }
+          ],
+          "summary": {
+            "returned_events": 29,
+            "latest_sequence": 29,
+            "truncated": false,
+            "dropped_events": 0,
+            "first_event_id": "evt-000001",
+            "last_event_id": "evt-000029",
+            "event_types": {
+              "order_update": 8,
+              "network_connection": 12,
+              "process_start": 4,
+              "destination_received": 3,
+              "control_changed": 1,
+              "health_condition": 1
+            },
+            "outcomes": {
+              "observed": 26,
+              "failed": 2,
+              "denied": 1
+            },
+            "event_time_span_seconds": 6.599,
+            "healthy": false,
+            "order_service_available": false,
+            "processed_orders": 6,
+            "workstation_connected": true,
+            "completed_steps": 4,
+            "blocked": true,
+            "normalized_sha256": "d6accdeafe033d8cb4bc9b82b94d24c4f6a9ad096edba1ef20e4da844e321150"
+          },
+          "views": []
+        },
+        {
+          "name": "04-after-unblock",
+          "captured_at_host_utc": "2026-11-04T04:16:17.144196+00:00",
+          "files": [
+            {
+              "path": "W08/04-after-unblock/events.json",
+              "request": "/events?limit=100&run_id=<run_id>",
+              "sha256_lf": "ef4db58127a63873db0496f8ef08241e44d21b03008bcff733878e91fbd3312c",
+              "response_sha256": "7590c9925608e8a61e22048ebb1829e507e34e417939c3cbd3823771b71d1130"
+            },
+            {
+              "path": "W08/04-after-unblock/health.json",
+              "request": "/health",
+              "sha256_lf": "2c33e3d23be89726aa6ef016d92f1b0ab2b7903555367ca9a8dae1b64108134f",
+              "response_sha256": "b99aa15fab2f159ceed5d32ece5c25775c03fa61da91e2390e90b752e1024ae7"
+            },
+            {
+              "path": "W08/04-after-unblock/rules.json",
+              "request": "/rules",
+              "sha256_lf": "c99dfbb26181bcb7f443718eaae77612156239faf2730438f28dd8ac0dba6a39",
+              "response_sha256": "69e83f07ea4baf54be9ad7d458676f529ae9140804a3422fe98f20cf2e34afa3"
+            }
+          ],
+          "summary": {
+            "returned_events": 30,
+            "latest_sequence": 30,
+            "truncated": false,
+            "dropped_events": 0,
+            "first_event_id": "evt-000001",
+            "last_event_id": "evt-000030",
+            "event_types": {
+              "order_update": 8,
+              "network_connection": 12,
+              "process_start": 4,
+              "destination_received": 3,
+              "control_changed": 2,
+              "health_condition": 1
+            },
+            "outcomes": {
+              "observed": 27,
+              "failed": 2,
+              "denied": 1
+            },
+            "event_time_span_seconds": 8.899,
+            "healthy": false,
+            "order_service_available": false,
+            "processed_orders": 6,
+            "workstation_connected": true,
+            "completed_steps": 4,
+            "blocked": false,
+            "normalized_sha256": "b856c9d4fc00c60518d1a902a7542e018d8e7e1d0338010c4840f167efd95a58"
+          },
+          "views": []
+        },
+        {
+          "name": "05-after-step",
+          "captured_at_host_utc": "2026-11-04T04:16:20.254825+00:00",
+          "files": [
+            {
+              "path": "W08/05-after-step/events.json",
+              "request": "/events?limit=100&run_id=<run_id>",
+              "sha256_lf": "0df7b52b99c70bbd4f1716163c4da3114e01a5b54ab5f83f1f32c831637ff1a0",
+              "response_sha256": "f87f39a53969cb0893b58b2b06d149f28cce7e85b10ea44aa6b46a1fdddf7587"
+            },
+            {
+              "path": "W08/05-after-step/health.json",
+              "request": "/health",
+              "sha256_lf": "f43daaec2dd9a6a06bc3c17c07bc3dd1eb976bb1b42b86a94cc80640c72984ca",
+              "response_sha256": "398cb84fde4a4bc0585314a0df770ed71cb2a8d7c61569a46b37e34e3689519b"
+            },
+            {
+              "path": "W08/05-after-step/rules.json",
+              "request": "/rules",
+              "sha256_lf": "c99dfbb26181bcb7f443718eaae77612156239faf2730438f28dd8ac0dba6a39",
+              "response_sha256": "69e83f07ea4baf54be9ad7d458676f529ae9140804a3422fe98f20cf2e34afa3"
+            }
+          ],
+          "summary": {
+            "returned_events": 37,
+            "latest_sequence": 37,
+            "truncated": false,
+            "dropped_events": 0,
+            "first_event_id": "evt-000001",
+            "last_event_id": "evt-000037",
+            "event_types": {
+              "order_update": 10,
+              "network_connection": 15,
+              "process_start": 5,
+              "destination_received": 4,
+              "control_changed": 2,
+              "health_condition": 1
+            },
+            "outcomes": {
+              "observed": 32,
+              "failed": 4,
+              "denied": 1
+            },
+            "event_time_span_seconds": 11.974,
+            "healthy": false,
+            "order_service_available": false,
+            "processed_orders": 6,
+            "workstation_connected": true,
+            "completed_steps": 5,
+            "blocked": false,
+            "normalized_sha256": "0cdddac228f1174d8296feb0c3cef055223bf80e928eedd727e26bb4b5eb6e40"
+          },
+          "views": []
+        },
+        {
+          "name": "06-after-operator-action",
+          "captured_at_host_utc": "2026-11-04T04:16:22.292826+00:00",
+          "files": [
+            {
+              "path": "W08/06-after-operator-action/events.json",
+              "request": "/events?limit=100&run_id=<run_id>",
+              "sha256_lf": "c9747a5778f86ddea4e5050554a09504237f3584439d2c1f84d669a160a87e70",
+              "response_sha256": "63818db25373a2431315898e49edc36eb7fa594b66e4460ebb876f9ad21f1412"
+            },
+            {
+              "path": "W08/06-after-operator-action/health.json",
+              "request": "/health",
+              "sha256_lf": "3a4e5963f165776b0fb76404873837660e8cf2faa37e9685fd2e0560bd3d75cc",
+              "response_sha256": "b09e732aeb0cbf04c9e3c8d167d3ea2a4a7692de17fa20bdddb7ec46a4dc3a92"
+            },
+            {
+              "path": "W08/06-after-operator-action/rules.json",
+              "request": "/rules",
+              "sha256_lf": "c99dfbb26181bcb7f443718eaae77612156239faf2730438f28dd8ac0dba6a39",
+              "response_sha256": "69e83f07ea4baf54be9ad7d458676f529ae9140804a3422fe98f20cf2e34afa3"
+            }
+          ],
+          "summary": {
+            "returned_events": 38,
+            "latest_sequence": 38,
+            "truncated": false,
+            "dropped_events": 0,
+            "first_event_id": "evt-000001",
+            "last_event_id": "evt-000038",
+            "event_types": {
+              "order_update": 10,
+              "network_connection": 15,
+              "process_start": 5,
+              "destination_received": 4,
+              "control_changed": 2,
+              "health_condition": 2
+            },
+            "outcomes": {
+              "observed": 33,
+              "failed": 4,
+              "denied": 1
+            },
+            "event_time_span_seconds": 14.088,
+            "healthy": true,
+            "order_service_available": true,
+            "processed_orders": 6,
+            "workstation_connected": true,
+            "completed_steps": 5,
+            "blocked": false,
+            "normalized_sha256": "b9c2d2552e1e5e4ec02f6104d049a51426b583e97c54fd48a03c78748ce12e50"
+          },
+          "views": []
+        },
+        {
+          "name": "07-after-step",
+          "captured_at_host_utc": "2026-11-04T04:16:25.566321+00:00",
+          "files": [
+            {
+              "path": "W08/07-after-step/events.json",
+              "request": "/events?limit=100&run_id=<run_id>",
+              "sha256_lf": "e47237a76913e0463439b81fdc0bf2a403cde18f5f52d1996189c772358940d4",
+              "response_sha256": "fe7fa383fc33fa06ada43ead43bd0edb422af04550550af571bd3dbc2130662c"
+            },
+            {
+              "path": "W08/07-after-step/health.json",
+              "request": "/health",
+              "sha256_lf": "dae0bd6616ba6c4fa85770f78d70b5220a3a5ee7c47220788c74fb1ff85fc24d",
+              "response_sha256": "3c75101ae8de69e7a60926a8e2dc14aa579abd5468ffbc1afe207b5df084338a"
+            },
+            {
+              "path": "W08/07-after-step/rules.json",
+              "request": "/rules",
+              "sha256_lf": "c99dfbb26181bcb7f443718eaae77612156239faf2730438f28dd8ac0dba6a39",
+              "response_sha256": "69e83f07ea4baf54be9ad7d458676f529ae9140804a3422fe98f20cf2e34afa3"
+            }
+          ],
+          "summary": {
+            "returned_events": 42,
+            "latest_sequence": 42,
+            "truncated": false,
+            "dropped_events": 0,
+            "first_event_id": "evt-000001",
+            "last_event_id": "evt-000042",
+            "event_types": {
+              "order_update": 12,
+              "network_connection": 17,
+              "process_start": 5,
+              "destination_received": 4,
+              "control_changed": 2,
+              "health_condition": 2
+            },
+            "outcomes": {
+              "observed": 37,
+              "failed": 4,
+              "denied": 1
+            },
+            "event_time_span_seconds": 17.287,
+            "healthy": true,
+            "order_service_available": true,
+            "processed_orders": 8,
+            "workstation_connected": true,
+            "completed_steps": 6,
+            "blocked": false,
+            "normalized_sha256": "378aaa1812d42ab5bed0336bc9c2e3e9ac46c540f710840bbbfa643506449d17"
+          },
+          "views": []
+        }
+      ]
+    },
+    {
+      "label": "W09",
+      "run_id": "2219383e5de8bf597741f512",
+      "checkpoints": [
+        {
+          "name": "01-initial",
+          "captured_at_host_utc": "2026-11-04T04:16:27.698814+00:00",
+          "files": [
+            {
+              "path": "W09/01-initial/events.json",
+              "request": "/events?limit=100&run_id=<run_id>",
+              "sha256_lf": "3ef0230260a6e538e542b8a4fff5a8d491cda2c4215ab81a9e61a61370a664c4",
+              "response_sha256": "9ebdb875b0655eef7c03a2b2235236d9a5ba1f012c1ee4141245e74aac2642c2"
+            },
+            {
+              "path": "W09/01-initial/health.json",
+              "request": "/health",
+              "sha256_lf": "ed53fb0bcab68b7dcbca8709d3bfd57794fa1c8b386877cf58e17017e2df4be5",
+              "response_sha256": "279b46164141432d9f7d4b02e0879a5989963c9b2a46d1e19695740a67599609"
+            },
+            {
+              "path": "W09/01-initial/rules.json",
+              "request": "/rules",
+              "sha256_lf": "3b7682269bd84c4e13109b773340a7209c86aa8b528a101169e0271a2adedf4e",
+              "response_sha256": "92b702aa9adc29f58aaadfe72beaa17a86740b698caabe5ef0773ea0b584e8fe"
+            }
+          ],
+          "summary": {
+            "returned_events": 0,
+            "latest_sequence": 0,
+            "truncated": false,
+            "dropped_events": 0,
+            "first_event_id": null,
+            "last_event_id": null,
+            "event_types": {},
+            "outcomes": {},
+            "event_time_span_seconds": null,
+            "healthy": true,
+            "order_service_available": true,
+            "processed_orders": 0,
+            "workstation_connected": true,
+            "completed_steps": 0,
+            "blocked": false,
+            "normalized_sha256": "f300d8954414a20abf6f7c0d7c4a6ab5bfd874a782783c85ff08b9dac1574318"
+          },
+          "views": []
+        },
+        {
+          "name": "02-after-isolate",
+          "captured_at_host_utc": "2026-11-04T04:16:31.062286+00:00",
+          "files": [
+            {
+              "path": "W09/02-after-isolate/events.json",
+              "request": "/events?limit=100&run_id=<run_id>",
+              "sha256_lf": "2e1d9a26e328bf721120dd04246ca39f2f005f02a30c8a1a8137f7174da8e390",
+              "response_sha256": "ce152ad068bfcd4bdb8e0da17f05e2bff4ccad4851ba11d0827fbf33eab1f934"
+            },
+            {
+              "path": "W09/02-after-isolate/health.json",
+              "request": "/health",
+              "sha256_lf": "144c041866e8dd8090c9bf7b075369c0f26439b153a1b4f845eb0eb79628ca48",
+              "response_sha256": "f57607bfe0ba4213ab7f277da309a55018aded048106d6a799aa17f0ebb53680"
+            },
+            {
+              "path": "W09/02-after-isolate/rules.json",
+              "request": "/rules",
+              "sha256_lf": "3b7682269bd84c4e13109b773340a7209c86aa8b528a101169e0271a2adedf4e",
+              "response_sha256": "92b702aa9adc29f58aaadfe72beaa17a86740b698caabe5ef0773ea0b584e8fe"
+            }
+          ],
+          "summary": {
+            "returned_events": 1,
+            "latest_sequence": 1,
+            "truncated": false,
+            "dropped_events": 0,
+            "first_event_id": "evt-000001",
+            "last_event_id": "evt-000001",
+            "event_types": {
+              "control_changed": 1
+            },
+            "outcomes": {
+              "observed": 1
+            },
+            "event_time_span_seconds": 0.0,
+            "healthy": false,
+            "order_service_available": true,
+            "processed_orders": 0,
+            "workstation_connected": false,
+            "completed_steps": 0,
+            "blocked": false,
+            "normalized_sha256": "caa217cfdfb481c5642dac5c19f4c2a98ed6f8571a7efe3b0a4d8126cc5825dc"
+          },
+          "views": []
+        },
+        {
+          "name": "03-after-step",
+          "captured_at_host_utc": "2026-11-04T04:16:33.180410+00:00",
+          "files": [
+            {
+              "path": "W09/03-after-step/events.json",
+              "request": "/events?limit=100&run_id=<run_id>",
+              "sha256_lf": "1b762534b6576e4c4e28124aa5571a9ed794ff1cd7e5c818bc1f6a63ae254235",
+              "response_sha256": "49557325440b63ffa58a4af7856c9c675843b416035856785051a458920d83a5"
+            },
+            {
+              "path": "W09/03-after-step/health.json",
+              "request": "/health",
+              "sha256_lf": "d2c47d1c2b68c02fa30baa30e143285a0c9ec510357a9419f10b123f4d45eca7",
+              "response_sha256": "b046c0e3358a00778b2b2b35b0d1faef6d6fa7b16b992d93441506e36ec390b5"
+            },
+            {
+              "path": "W09/03-after-step/rules.json",
+              "request": "/rules",
+              "sha256_lf": "3b7682269bd84c4e13109b773340a7209c86aa8b528a101169e0271a2adedf4e",
+              "response_sha256": "92b702aa9adc29f58aaadfe72beaa17a86740b698caabe5ef0773ea0b584e8fe"
+            }
+          ],
+          "summary": {
+            "returned_events": 2,
+            "latest_sequence": 2,
+            "truncated": false,
+            "dropped_events": 0,
+            "first_event_id": "evt-000001",
+            "last_event_id": "evt-000002",
+            "event_types": {
+              "control_changed": 1,
+              "control_denial": 1
+            },
+            "outcomes": {
+              "observed": 1,
+              "denied": 1
+            },
+            "event_time_span_seconds": 2.163,
+            "healthy": false,
+            "order_service_available": true,
+            "processed_orders": 0,
+            "workstation_connected": false,
+            "completed_steps": 1,
+            "blocked": false,
+            "normalized_sha256": "da65b062a38962c4c8d13bbb490f9e13736a5064ac98b0c3d1816106d26f2b5b"
+          },
+          "views": []
+        },
+        {
+          "name": "04-after-reconnect",
+          "captured_at_host_utc": "2026-11-04T04:16:35.977171+00:00",
+          "files": [
+            {
+              "path": "W09/04-after-reconnect/events.json",
+              "request": "/events?limit=100&run_id=<run_id>",
+              "sha256_lf": "2007f7d1d56b260f470d575819bf2950272d3493fa15c2406f7d910083d01abc",
+              "response_sha256": "54eb3d87236577f19e4e84cd03dcebd8f462b9ba59c01f28856a84cf6c1df0bd"
+            },
+            {
+              "path": "W09/04-after-reconnect/health.json",
+              "request": "/health",
+              "sha256_lf": "edf56f09519220109bb2ef46abb122d7ae9971ca27fc452499d968de69a7710a",
+              "response_sha256": "22498518042ae7b360bad1b527cc6f66adb875f8a545e46abe56aff73cfbd21f"
+            },
+            {
+              "path": "W09/04-after-reconnect/rules.json",
+              "request": "/rules",
+              "sha256_lf": "3b7682269bd84c4e13109b773340a7209c86aa8b528a101169e0271a2adedf4e",
+              "response_sha256": "92b702aa9adc29f58aaadfe72beaa17a86740b698caabe5ef0773ea0b584e8fe"
+            }
+          ],
+          "summary": {
+            "returned_events": 3,
+            "latest_sequence": 3,
+            "truncated": false,
+            "dropped_events": 0,
+            "first_event_id": "evt-000001",
+            "last_event_id": "evt-000003",
+            "event_types": {
+              "control_changed": 2,
+              "control_denial": 1
+            },
+            "outcomes": {
+              "observed": 2,
+              "denied": 1
+            },
+            "event_time_span_seconds": 4.983,
+            "healthy": true,
+            "order_service_available": true,
+            "processed_orders": 0,
+            "workstation_connected": true,
+            "completed_steps": 1,
+            "blocked": false,
+            "normalized_sha256": "d13881db98f5d8569d748e48638bb4a56a06fc86ceac5ef67ef0a3bdf6f246b3"
+          },
+          "views": []
+        },
+        {
+          "name": "05-after-step",
+          "captured_at_host_utc": "2026-11-04T04:16:37.551470+00:00",
+          "files": [
+            {
+              "path": "W09/05-after-step/events.json",
+              "request": "/events?limit=100&run_id=<run_id>",
+              "sha256_lf": "d6771043c1b227a25299ecb51a37ddfd317605a63e65d8d0af7d87354b5179aa",
+              "response_sha256": "e7f887273489c2bf2e3d1ece0c8b4499c8663626bfc94838f2cbd30ec76b14c2"
+            },
+            {
+              "path": "W09/05-after-step/health.json",
+              "request": "/health",
+              "sha256_lf": "03f703f36de9debc43c44546a6513901f82fdb036ce8d20691faa01261bd19b2",
+              "response_sha256": "a76bf32f4192012c87781cd3a82970b52ddca36de8f598acedccf8c43f3eb27b"
+            },
+            {
+              "path": "W09/05-after-step/rules.json",
+              "request": "/rules",
+              "sha256_lf": "3b7682269bd84c4e13109b773340a7209c86aa8b528a101169e0271a2adedf4e",
+              "response_sha256": "92b702aa9adc29f58aaadfe72beaa17a86740b698caabe5ef0773ea0b584e8fe"
+            }
+          ],
+          "summary": {
+            "returned_events": 7,
+            "latest_sequence": 7,
+            "truncated": false,
+            "dropped_events": 0,
+            "first_event_id": "evt-000001",
+            "last_event_id": "evt-000007",
+            "event_types": {
+              "control_changed": 2,
+              "control_denial": 1,
+              "order_update": 2,
+              "network_connection": 2
+            },
+            "outcomes": {
+              "observed": 6,
+              "denied": 1
+            },
+            "event_time_span_seconds": 6.505,
+            "healthy": true,
+            "order_service_available": true,
+            "processed_orders": 2,
+            "workstation_connected": true,
+            "completed_steps": 2,
+            "blocked": false,
+            "normalized_sha256": "755b97033f57f90f999269792f023a280a6247e722e7adb9916e342ccd65447e"
+          },
+          "views": []
+        }
+      ]
+    }
+  ]
+}

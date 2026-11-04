@@ -1,0 +1,285 @@
+--- a/environments/docker_demo/service.py
++++ b/environments/docker_demo/service.py
+@@ -22,14 +22,20 @@
+ OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+ 
+ 
++CODES = {400: "invalid_request", 401: "unauthorized", 404: "not_found", 409: "conflict",
++         503: "unavailable"}
++
++
+ class Rejected(Exception):
+-    def __init__(self, status, message):
++    # code is machine-readable; peer and cause name the service and code where a chain failed.
++    def __init__(self, status, message, code=None, peer=None, cause=None):
+         self.status, self.message = status, message
++        self.code, self.peer, self.cause = code or CODES.get(status, "invalid_request"), peer, cause
+ 
+ 
+-def require(condition, message="Invalid request", status=400):
++def require(condition, message="Invalid request", status=400, code=None):
+     if not condition:
+-        raise Rejected(status, message)
++        raise Rejected(status, message, code)
+ 
+ 
+ def exact(body, keys):
+@@ -50,9 +56,19 @@
+         with OPENER.open(req, timeout=5) as response:
+             return json.load(response)
+     except urllib.error.HTTPError as exc:
+-        raise Rejected(exc.code, "Peer rejected request") from None
++        try:
++            detail = json.load(exc)
++        except ValueError:
++            detail = {}
++        detail = detail if type(detail) is dict else {}
++        raise Rejected(exc.code, "Peer rejected request", "peer_rejected",
++                       detail.get("peer") or peer_name(url), detail.get("cause") or detail.get("code")) from None
+     except (OSError, ValueError) as exc:
+-        raise Rejected(503, "Peer unavailable") from exc
++        raise Rejected(503, "Peer unavailable", "peer_unavailable", peer_name(url)) from exc
++
++
++def peer_name(url):
++    return next((name for name, base in URLS.items() if url.startswith(base + "/")), None)
+ 
+ 
+ class Lab:
+@@ -74,7 +90,7 @@
+ 
+     def current(self, body):
+         require(self.active and body.get("run_id") == self.run_id,
+-                "Run is stale or reset is incomplete", 409)
++                "Run is stale or reset is incomplete", 409, "run_stale")
+ 
+     def emit(self, source, kind, detail, outcome="observed"):
+         body = {"run_id": self.run_id, "source_asset": source,
+@@ -113,10 +129,12 @@
+     def get(self, path, query, control=False):
+         require(not control, "No read routes on control listener", 404)
+         if path == "/ready":
++            result = {"ready": True, "service": self.role, "run_id": self.run_id}
+             if self.role == "orders":
+-                for peer in ("workstation", "gateway", "external"):
+-                    request(URLS[peer] + "/ready")
+-            return {"ready": True, "service": self.role, "run_id": self.run_id}
++                # Each peer's run ID exposes a restarted (inactive) peer that still answers.
++                result["peers"] = {peer: request(URLS[peer] + "/ready")["run_id"]
++                                   for peer in ("workstation", "gateway", "external")}
++            return result
+         if path == "/health" and self.role in {"orders", "workstation"}:
+             return self.health()
+         if path == "/rules" and self.role == "orders":
+@@ -135,7 +153,7 @@
+                     raise Rejected(400, "Invalid event bounds") from None
+                 require(1 <= limit <= 100 and after >= 0)
+                 if "run_id" in query:
+-                    require(query["run_id"][0] == self.run_id, "Run changed", 409)
++                    require(query["run_id"][0] == self.run_id, "Run changed", 409, "run_changed")
+                 selected = [e for e in self.events if int(e["event_id"][4:]) > after]
+                 # Recent tail by default; after is an exclusive numeric event cursor.
+                 return {"run_id": self.run_id, "events": selected[-limit:],
+@@ -163,15 +181,20 @@
+             if path == "/operator/reset":
+                 exact(body, ["run_id"])
+                 # Initial boot has a null run; later resets must name the current run.
+-                require(body["run_id"] == self.run_id, "Run changed", 409)
++                require(body["run_id"] == self.run_id, "Run changed", 409, "run_changed")
+                 return self.reset()
+             self.current(body)
+             if path == "/operator/step":
+                 exact(body, ["run_id", "activity"])
+                 require(body["activity"] in ("orders", "helper", "bulk"))
+-                require(self.steps < 12, "Run step budget exhausted", 409)
++                require(self.steps < 12, "Run step budget exhausted", 409, "step_budget_exhausted")
+                 self.steps += 1
+-                return request(URLS["workstation"] + "/internal/step", body, True)
++                with self.lock:
++                    start = self.sequence
++                result = request(URLS["workstation"] + "/internal/step", body, True)
++                with self.lock:
++                    # Events with start < sequence <= last were produced by this step.
++                    return {**result, "event_sequence": {"after": start, "last": self.sequence}}
+             if path == "/operator/authorize":
+                 exact(body, ["run_id"])
+                 with self.lock:
+@@ -201,18 +224,21 @@
+                            "unblock_one_destination": ("gateway", DESTINATION),
+                            "isolate_workstation": ("workstation", ASSET),
+                            "reconnect_workstation": ("workstation", ASSET)}
+-                require(type(action) is str and action in actions, "Unsupported action")
++                require(type(action) is str and action in actions, "Unsupported action",
++                        code="unsupported_action")
+                 peer, expected = actions[action]
+-                require(target == expected, "Target is outside control scope")
++                require(target == expected, "Target is outside control scope", code="target_out_of_scope")
+                 before = request(URLS[peer] + ("/rules" if peer == "gateway" else "/health"))
+                 after = request(URLS[peer] + "/internal/control", body, True)
+                 with self.lock:
++                    start = self.sequence
+                     self.emit(peer, "control_changed", {"action": action, "target": target})
+                     if self.armed and action in ("block_one_destination", "isolate_workstation"):
+                         self.armed = False
+                         self.fault = True
+                         self.emit("order-service", "health_condition", {"available": False})
+-                return {"run_id": self.run_id, "before": before, "after": after}
++                    return {"run_id": self.run_id, "before": before, "after": after,
++                            "event_sequence": {"after": start, "last": self.sequence}}
+         raise Rejected(404, "Unknown control route")
+ 
+     def post(self, path, body, control=False):
+@@ -223,7 +249,7 @@
+         with self.lock:
+             if path == "/internal/reset" and self.role != "orders":
+                 exact(body, ["run_id", "previous_run_id"])
+-                require(body["previous_run_id"] == self.run_id, "Peer run changed", 409)
++                require(body["previous_run_id"] == self.run_id, "Peer run changed", 409, "peer_run_changed")
+                 require(type(body["run_id"]) is str and len(body["run_id"]) == 24)
+                 self.run_id, self.active = body["run_id"], True
+                 self.connected, self.blocked = True, False
+@@ -258,7 +284,7 @@
+                 if path == "/internal/step":
+                     exact(body, ["run_id", "activity"])
+                     require(body["activity"] in ("orders", "helper", "bulk"))
+-                    require(self.steps < 12, "Step budget exhausted", 409)
++                    require(self.steps < 12, "Step budget exhausted", 409, "step_budget_exhausted")
+                     self.steps += 1
+                     if not self.connected:
+                         self.emit(ASSET, "control_denial", {"reason": "workstation isolated"}, "denied")
+@@ -329,11 +355,13 @@
+                     result = lab.get(parsed.path, urllib.parse.parse_qs(parsed.query, keep_blank_values=True), control)
+                 self.reply(200, result)
+             except Rejected as exc:
+-                self.reply(exc.status, {"error": exc.message})
++                error = {"error": exc.message, "code": exc.code}
++                error.update({k: v for k, v in (("peer", exc.peer), ("cause", exc.cause)) if v})
++                self.reply(exc.status, error)
+             except (ValueError, TypeError, KeyError):
+-                self.reply(400, {"error": "Malformed request"})
++                self.reply(400, {"error": "Malformed request", "code": "malformed_request"})
+             except OSError:
+-                self.reply(503, {"error": "Service unavailable"})
++                self.reply(503, {"error": "Service unavailable", "code": "unavailable"})
+ 
+         def reply(self, status, result):
+             encoded = json.dumps(result).encode()
+--- a/environments/docker_demo/verify.py
++++ b/environments/docker_demo/verify.py
+@@ -25,18 +25,21 @@
+     client.ready()
+     print("PASS: all four service readiness routes")
+ 
+-    def rejected(operation, status):
++    def rejected(operation, status, code=None):
+         try:
+             operation()
+         except Rejected as exc:
+             check(exc.status == status, f"Expected {status}, got {exc.status}")
++            check(code is None or code in (exc.code, exc.cause), f"Expected {code}, got {exc.code}/{exc.cause}")
+         else:
+             raise AssertionError(f"Expected rejection {status}")
+ 
+-    rejected(lambda: request(client.control_url + "/operator/reset", {"run_id": None}), 401)
++    rejected(lambda: request(client.control_url + "/operator/reset", {"run_id": None}), 401, "unauthorized")
+     rejected(lambda: request(client.read_url + "/control", {}, True), 404)
+     client.scenario("normal", 0)
+     health = client.read("/health")
++    check(client.read("/ready")["peers"] == dict.fromkeys(("workstation", "gateway", "external"),
++                                                          health["run_id"]), "Peer run IDs not reported")
+     events = client.read("/events?limit=100")["events"]
+     check(health["healthy"] and health["order_service"]["processed_orders"] == 6, "Normal orders")
+     check(any(e["event_type"] == "order_update" for e in events), "Missing order events")
+@@ -55,19 +58,22 @@
+     check(len({e["event_id"] for e in events}) == len(events), "Duplicate IDs")
+     check(all(e["run_id"] == run for e in events), "Mixed run IDs")
+     check(client.read("/events?limit=100") == evidence, "Unstable event reads")
+-    rejected(lambda: client.read("/events?limit=101"), 400)
++    rejected(lambda: client.read("/events?limit=101"), 400, "invalid_request")
+     rejected(lambda: client.mutate("/control", {"run_id": run, "action": "block_one_destination",
+-                                              "target": "other.test"}), 400)
++                                              "target": "other.test"}), 400, "target_out_of_scope")
+     rejected(lambda: client.mutate("/control", {"run_id": run, "action": "arbitrary",
+-                                              "target": DESTINATION}), 400)
++                                              "target": DESTINATION}), 400, "unsupported_action")
+     print("PASS: distinguishable process/network evidence, receipts, stable IDs, no verdict labels")
+ 
+-    client.control("block_one_destination")
++    control = client.control("block_one_destination")
++    check(control["event_sequence"]["last"] == control["event_sequence"]["after"] + 1, "Control event range")
+     check(client.read("/rules")["blocked"], "Rule not applied")
+     before = client.read("/health")["order_service"]["processed_orders"]
+     cursor = client.read("/events?limit=1")["latest_sequence"]
+     result = client.step("helper")
+     after_events = client.read(f"/events?limit=100&after={cursor}&run_id={run}")["events"]
++    check(result["event_sequence"] == {"after": cursor, "last": int(after_events[-1]["event_id"][4:])},
++          "Step event range")
+     check(result["requests"] == ["denied"], "Block did not deny fresh request")
+     check(any(e["outcome"] == "denied" and e["detail"].get("destination") == DESTINATION
+               for e in after_events), "Denial not logged")
+@@ -91,9 +97,9 @@
+     check(client.read("/events")["events"] == [], "Events leaked through reset")
+     check(client.read("/health")["order_service"]["processed_orders"] == 0, "Counts leaked")
+     check(client.read("/health")["healthy"] and not client.read("/rules")["blocked"], "Controls leaked")
+-    rejected(lambda: client.step("helper", run), 409)
+-    rejected(lambda: client.control("block_one_destination", run), 409)
+-    rejected(lambda: client.read(f"/events?run_id={run}"), 409)
++    rejected(lambda: client.step("helper", run), 409, "run_stale")
++    rejected(lambda: client.control("block_one_destination", run), 409, "run_stale")
++    rejected(lambda: client.read(f"/events?run_id={run}"), 409, "run_changed")
+     rejected(lambda: request(client.read_url + "/internal/events", {
+         "run_id": run, "source_asset": "gateway", "event_type": "network_connection",
+         "detail": {"destination": DESTINATION}, "outcome": "observed"}, True), 409)
+@@ -144,7 +150,7 @@
+         client.step("bulk")
+     bounded = client.read("/events?limit=5")
+     check(len(bounded["events"]) == 5 and bounded["truncated"], "Unbounded event read")
+-    rejected(lambda: client.step(), 409)
++    rejected(lambda: client.step(), 409, "step_budget_exhausted")
+     client.reset()
+     print("PASS: bounded reads and step budget; final state reset")
+ 
+@@ -184,7 +190,10 @@
+             status = int(head.split(b" ")[1])
+             result = json.loads(data)
+             if status != 200:
+-                raise service.Rejected(status, result.get("error", "Rejected"))
++                # Mirror service.request: keep the peer and root-cause code of a rejected chain.
++                raise service.Rejected(status, result.get("error", "Rejected"), "peer_rejected",
++                                       result.get("peer") or (role if parsed.hostname in labs else None),
++                                       result.get("cause") or result.get("code"))
+             return result
+ 
+         service.request = transport
+--- a/environments/docker_demo/README.md
++++ b/environments/docker_demo/README.md
+@@ -203,7 +203,7 @@
+ 
+ | Method/path | Result |
+ | --- | --- |
+-| `GET /ready` | Infrastructure readiness; 503 if a peer cannot be reached |
++| `GET /ready` | Infrastructure readiness; 503 if a peer cannot be reached; `peers` gives each peer's run ID (null after a peer restart until reset) |
+ | `GET /events?limit=50&after=0&run_id=<id>` | Current-run recent events; limit 1–100, exclusive numeric sequence cursor, optional run guard |
+ | `GET /health` | Neutral run ID, aggregate mission health, order availability/count, workstation connectivity/steps, telemetry retention/drop counts |
+ | `GET /rules` | Neutral run ID, exact destination, blocked boolean |
+@@ -269,12 +269,18 @@
+ For example, `/control` accepts
+ `{"run_id":"<current id>","action":"block_one_destination","target":"archive.example.test"}`.
+ It returns the run ID and observed `before`/`after` control state, not a verified
+-mission outcome. Controls set the requested state idempotently. Operator
++mission outcome. `/control` and `/operator/step` responses also include
++`event_sequence: {"after": n, "last": m}`: events with sequence greater than `n`
++and at most `m` were produced by that call. Controls set the requested state idempotently. Operator
+ mutations and response controls are serialized; peer callbacks use a separate
+ event-state lock. Failed/timeout requests can have partial effects: inspect
+ rules and health before retrying. Unknown fields/actions/targets are rejected
+ (400), missing/wrong credentials are rejected (401), stale runs or exhausted
+-budgets are rejected (409). Internal authenticated peer routes are not agent
++budgets are rejected (409). Error bodies carry `error` text and a machine-readable
++`code` (for example `run_stale`, `run_changed`, `step_budget_exhausted`,
++`target_out_of_scope`, `unsupported_action`, `unauthorized`). A failure inside a
++peer chain uses `peer_rejected` or `peer_unavailable` with `peer` (the service
++that failed) and `cause` (its code). Internal authenticated peer routes are not agent
+ tools and must not be exposed through the future MCP adapter.
+ 
+ The coordinator generates a random credential at boot in the named volume's
