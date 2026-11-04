@@ -1,0 +1,24 @@
+{
+  "run_id": "2219383e5de8bf597741f512",
+  "events": [
+    {
+      "event_id": "evt-000001",
+      "run_id": "2219383e5de8bf597741f512",
+      "source_asset": "workstation",
+      "event_type": "control_changed",
+      "detail": {
+        "action": "isolate_workstation",
+        "target": "workstation-07"
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:30.940349+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "control_changed"
+    }
+  ],
+  "latest_sequence": 1,
+  "dropped_events": 0,
+  "truncated": false,
+  "retention_limit": 256
+}

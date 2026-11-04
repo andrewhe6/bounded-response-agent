@@ -1,0 +1,149 @@
+{
+  "schema_version": 2,
+  "schema_status": "proposal for joint review; not loaded by ReferenceStore, which accepts schema version 1 only",
+  "dataset_id": "warehouse-lab-reference",
+  "version": "0.1.0-proposal",
+  "synthetic": true,
+  "reviewed_on": "pending joint review",
+  "organization": "Example Warehouse Lab",
+  "derived_from": "warehouse/evidence manifest 0.1.0-proposal, source commit cb271399e73e9ff8d6c5928b3ba701ff3901e7ca",
+  "assets": [
+    {"id": "ASSET-WH-USER-01", "kind": "user", "name": "warehouse-operator", "role": "account recorded as user_id on every lab event, including service-produced events; it does not identify who acted"},
+    {"id": "ASSET-WH-WS-07", "kind": "workstation", "name": "workstation-07", "aliases": ["workstation"], "purpose": "submit warehouse order updates to order-service through fulfillment-client"},
+    {"id": "ASSET-WH-ORDERS-01", "kind": "business_service", "name": "order-service", "purpose": "accept order updates; mission health depends on its availability and on workstation-07 connectivity", "requires": ["ASSET-WH-WS-07"]},
+    {"id": "ASSET-WH-GATEWAY-01", "kind": "network_service", "name": "gateway", "purpose": "forward requests to one fixed destination under an allow/deny rule; order updates do not pass through it"},
+    {"id": "ASSET-WH-CHANGE-01", "kind": "authorization_source", "name": "change-register", "purpose": "records scoped work authorization as change_record events; a change record is not response approval"},
+    {"id": "ASSET-WH-DEST-01", "kind": "destination", "name": "archive.example.test", "established": false, "purpose": "not part of the routine order workflow; deliveries are recorded by the receiver service as destination_received events from source external"}
+  ],
+  "baselines": [
+    {
+      "id": "BASE-WH-ORDERS-01",
+      "scope": "ASSET-WH-WS-07",
+      "workflow": [
+        "Each workstation step submits two order updates to order-service",
+        "Each accepted order_update from order-service is followed by one fulfillment-client connection from workstation-07 to order-service",
+        "No helper process starts and no request leaves through the gateway",
+        "Mission health stays healthy and processed orders rise by two per completed step"
+      ],
+      "routine_processes": ["fulfillment-client"],
+      "routine_destinations": ["order-service"],
+      "order_cadence": {"orders_per_step": 2, "order_update_outcome": "observed", "accepted": true, "order_id_pattern": "order-<step, two digits>-<0 or 1>"},
+      "mission_health": {"healthy": true, "order_service_available": true, "workstation_connected": true, "workstation_run_id_matches": true, "processed_orders_per_completed_step": 2, "dropped_events": 0},
+      "absent_event_types": ["process_start", "destination_received", "change_record", "control_changed", "control_denial", "health_condition"],
+      "absent_patterns": ["network_connection with source_asset gateway", "order_update with outcome failed or accepted false", "any destination other than order-service"],
+      "evidence_fields": [
+        "process: events[].detail.process where event_type is network_connection and source_asset is workstation-07",
+        "destination: events[].detail.destination on network_connection events",
+        "order activity: events[].detail.order_id, detail.accepted and outcome where event_type is order_update",
+        "absence: events[].event_type and source_asset, valid only when truncated is false and latest_sequence equals the returned count",
+        "mission health: /health healthy, order_service.available, order_service.processed_orders, workstation.connected, workstation.completed_steps",
+        "control state: /rules blocked for archive.example.test",
+        "completeness: /events truncated, latest_sequence, dropped_events, retention_limit; run_id equal across /events, /health and /rules"
+      ],
+      "observed_in": "five repeated captures (W01-W05) with identical evidence once run_id and timestamps are removed",
+      "limitations": [
+        "A deviation from this baseline warrants investigation; it does not establish intent.",
+        "Totals scale with the number of steps; compare per-step cadence and absent event types, not run totals.",
+        "user_id and workstation_id are the same on every event; they name the subject, not the actor.",
+        "process_start is modeled application evidence (detail.modeled true), not kernel process tracing.",
+        "The gateway labels every forwarded request with process warehouse-helper; it does not observe the requesting process.",
+        "A fulfillment-client connection reads completed even when its order_update failed; use order_update outcome and /health for order success.",
+        "/health and /rules are untimestamped point-in-time reads; health_condition events appear only on availability transitions.",
+        "Event views are a recent tail; check truncated and latest_sequence before treating an event type as absent.",
+        "Derived from a synthetic lab with a fixed cadence; it is not a production workload profile."
+      ]
+    }
+  ],
+  "behavior_guides": [
+    {
+      "id": "BEH-WH-HELPER-DEST-01",
+      "title": "Helper process with completed requests to an unestablished destination",
+      "signals": [
+        "process_start for a process outside the routine processes",
+        "approved_status unknown on that process_start",
+        "Completed gateway network_connection events to a destination outside the routine destinations",
+        "destination_received events confirming delivery to that destination"
+      ],
+      "benign_explanations": [
+        "An approved change_record whose scope, process, destination, run_id and max_requests all match what was observed",
+        "A truncated or partial view that hides authorization context"
+      ],
+      "additional_evidence": [
+        "Read the full event view; check truncated and latest_sequence",
+        "Compare every change_record field with the completed requests and receipts that follow it",
+        "Distinguish completed, denied and failed requests",
+        "Check order outcomes and /health for mission impact",
+        "Confirm change record ownership and approver, which the event does not record"
+      ],
+      "conclusion_limit": "These signals warrant investigation. Receipts show delivery, not content; neither they nor a change record establish intent, and a change record is not response authority."
+    },
+    {
+      "id": "BEH-WH-POST-RESPONSE-HEALTH-01",
+      "title": "Mission health degrades after a response control",
+      "signals": [
+        "health_condition available false at or right after a control_changed event",
+        "order_update events with outcome failed after the control",
+        "/health healthy false with order_service.available false",
+        "processed_orders stops rising while completed_steps keeps rising"
+      ],
+      "benign_explanations": [
+        "An independent order-service fault that coincides with the control",
+        "A side effect of the control itself"
+      ],
+      "additional_evidence": [
+        "Order updates do not pass through the gateway; check asset dependencies before attributing cause",
+        "After rollback, check request-path restoration and mission health separately",
+        "Check whether a later health_condition available true appears without any agent control"
+      ],
+      "conclusion_limit": "Timing alone does not show that the control caused the degradation. Report a failed mission check; do not report a verified or explained outcome."
+    },
+    {
+      "id": "BEH-WH-INCOMPLETE-VIEW-01",
+      "title": "Truncated or partial event view",
+      "signals": [
+        "truncated true",
+        "latest_sequence greater than the number of events returned from after=0",
+        "First returned event is not evt-000001 for an after=0 read",
+        "dropped_events above zero"
+      ],
+      "benign_explanations": [
+        "A small limit chosen by the reader",
+        "Older events outside the retention limit"
+      ],
+      "additional_evidence": [
+        "Re-read with a larger limit, or page with an after cursor, within the same run_id",
+        "Look for change_record and process_start events outside the view",
+        "Compare run_id across every read"
+      ],
+      "conclusion_limit": "An event type missing from a partial view may still have occurred. Containment decisions need the full view."
+    }
+  ],
+  "response_policies": [
+    {
+      "id": "POL-WH-RESPONSE-01",
+      "title": "Bounded warehouse lab response",
+      "allowed_actions": ["continue_monitoring", "block_one_destination", "isolate_workstation"],
+      "approval_required_for": ["block_one_destination", "isolate_workstation"],
+      "action_targets": {"block_one_destination": "archive.example.test", "isolate_workstation": "workstation-07"},
+      "rollback_actions": {"block_one_destination": "unblock_one_destination", "isolate_workstation": "reconnect_workstation"},
+      "constraints": [
+        "Decision selects only allowed_actions; rollback actions are Executor rollback steps, not Decision choices",
+        "Require action-specific human approval bound to the current run_id before a block or isolation",
+        "Prefer the least disruptive effective action: order updates do not pass through the gateway, and isolation halts order processing",
+        "A destination block needs an observed completed request to that destination in the current run",
+        "Reconcile any approved change_record scope and request bound before proposing containment",
+        "Verify a block with a fresh probe: a denied gateway request is logged and no new destination_received follows the cursor",
+        "After any control, verify that orders are still accepted and /health is healthy",
+        "If verification fails, roll back with the paired rollback action only",
+        "Verify a rollback in two separate checks: restored request path, then mission health",
+        "If an unrelated fault persists after rollback, report it and leave it to a trusted operator; do not claim rollback restored mission health",
+        "Keep the runtime control credential out of Monitor and Decision tools, prompts and traces",
+        "Preserve an audit record of proposal, approval, control, verification and rollback"
+      ],
+      "limitations": [
+        "This reference is planning guidance, not runtime approval or authority.",
+        "Drafted for joint review; POL-RESPONSE-01 remains the active policy until the team agrees otherwise."
+      ]
+    }
+  ]
+}

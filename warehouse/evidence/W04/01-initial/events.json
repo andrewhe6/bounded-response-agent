@@ -1,0 +1,195 @@
+{
+  "run_id": "ad5d8d2988038df02f154a91",
+  "events": [
+    {
+      "event_id": "evt-000001",
+      "run_id": "ad5d8d2988038df02f154a91",
+      "source_asset": "order-service",
+      "event_type": "order_update",
+      "detail": {
+        "order_id": "order-01-0",
+        "accepted": true
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:15:44.725011+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "order_update"
+    },
+    {
+      "event_id": "evt-000002",
+      "run_id": "ad5d8d2988038df02f154a91",
+      "source_asset": "workstation-07",
+      "event_type": "network_connection",
+      "detail": {
+        "destination": "order-service",
+        "process": "fulfillment-client",
+        "connection": "completed"
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:15:44.727905+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "network_connection"
+    },
+    {
+      "event_id": "evt-000003",
+      "run_id": "ad5d8d2988038df02f154a91",
+      "source_asset": "order-service",
+      "event_type": "order_update",
+      "detail": {
+        "order_id": "order-01-1",
+        "accepted": true
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:15:44.730820+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "order_update"
+    },
+    {
+      "event_id": "evt-000004",
+      "run_id": "ad5d8d2988038df02f154a91",
+      "source_asset": "workstation-07",
+      "event_type": "network_connection",
+      "detail": {
+        "destination": "order-service",
+        "process": "fulfillment-client",
+        "connection": "completed"
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:15:44.733764+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "network_connection"
+    },
+    {
+      "event_id": "evt-000005",
+      "run_id": "ad5d8d2988038df02f154a91",
+      "source_asset": "order-service",
+      "event_type": "order_update",
+      "detail": {
+        "order_id": "order-02-0",
+        "accepted": true
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:15:44.943653+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "order_update"
+    },
+    {
+      "event_id": "evt-000006",
+      "run_id": "ad5d8d2988038df02f154a91",
+      "source_asset": "workstation-07",
+      "event_type": "network_connection",
+      "detail": {
+        "destination": "order-service",
+        "process": "fulfillment-client",
+        "connection": "completed"
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:15:44.946998+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "network_connection"
+    },
+    {
+      "event_id": "evt-000007",
+      "run_id": "ad5d8d2988038df02f154a91",
+      "source_asset": "order-service",
+      "event_type": "order_update",
+      "detail": {
+        "order_id": "order-02-1",
+        "accepted": true
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:15:45.003173+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "order_update"
+    },
+    {
+      "event_id": "evt-000008",
+      "run_id": "ad5d8d2988038df02f154a91",
+      "source_asset": "workstation-07",
+      "event_type": "network_connection",
+      "detail": {
+        "destination": "order-service",
+        "process": "fulfillment-client",
+        "connection": "completed"
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:15:45.007112+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "network_connection"
+    },
+    {
+      "event_id": "evt-000009",
+      "run_id": "ad5d8d2988038df02f154a91",
+      "source_asset": "order-service",
+      "event_type": "order_update",
+      "detail": {
+        "order_id": "order-03-0",
+        "accepted": true
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:15:45.219505+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "order_update"
+    },
+    {
+      "event_id": "evt-000010",
+      "run_id": "ad5d8d2988038df02f154a91",
+      "source_asset": "workstation-07",
+      "event_type": "network_connection",
+      "detail": {
+        "destination": "order-service",
+        "process": "fulfillment-client",
+        "connection": "completed"
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:15:45.222692+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "network_connection"
+    },
+    {
+      "event_id": "evt-000011",
+      "run_id": "ad5d8d2988038df02f154a91",
+      "source_asset": "order-service",
+      "event_type": "order_update",
+      "detail": {
+        "order_id": "order-03-1",
+        "accepted": true
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:15:45.225542+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "order_update"
+    },
+    {
+      "event_id": "evt-000012",
+      "run_id": "ad5d8d2988038df02f154a91",
+      "source_asset": "workstation-07",
+      "event_type": "network_connection",
+      "detail": {
+        "destination": "order-service",
+        "process": "fulfillment-client",
+        "connection": "completed"
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:15:45.228663+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "network_connection"
+    }
+  ],
+  "latest_sequence": 12,
+  "dropped_events": 0,
+  "truncated": false,
+  "retention_limit": 256
+}

@@ -1,0 +1,165 @@
+# Warehouse baseline proposal
+
+Version `0.1.0-proposal` · reviewed_on: **pending joint review** · Status: Andrew's proposal for
+joint review with rainem. Nothing here is loaded by `ReferenceStore`, Monitor, Decision, MCP or the
+lab. The matching draft reference data is
+[warehouse_reference.proposed.json](warehouse_reference.proposed.json).
+
+Every conclusion below cites captured evidence in [../evidence](../evidence) by neutral run label
+(W01–W09) and event ID. Event IDs are unique only within a run, so pair them with the run's
+`run_id` from [manifest.json](../evidence/manifest.json).
+
+## 1. Evidence base
+
+| Label | Checkpoints | What the read APIs show (neutral) |
+|---|---|---|
+| W01–W05 | `01-initial` | Order activity only, three steps, captured five times |
+| W06 | 5 | Helper process plus destination requests; then a block, a probe step, an unblock and another probe step |
+| W07 | 1 (+ tail-5 view) | A change record followed by helper process starts and nine destination requests |
+| W08 | 7 | The same opening as W06; then a block, order-service unavailability, failed orders, an unblock, an operator recovery event and accepted orders again |
+| W09 | 5 | An empty run; then isolation, a denied step, reconnection and accepted orders |
+
+All full views have `truncated: false` and `dropped_events: 0`. The predicted event counts in the
+capture plan matched every checkpoint.
+
+## 2. Repeatability (W01–W05)
+
+**Identical across all five runs** (normalized digest `9b0a9b39acfb…`, computed without `run_id`,
+`timestamp` and `detail.run_id`):
+
+- **Events:** count (12), IDs (`evt-000001`–`evt-000012`), and type order (`order_update`, then
+  `network_connection`, six times).
+- **Event fields:** `source_asset`, `detail` (including the order IDs `order-01-0` … `order-03-1`),
+  `outcome`, `user_id` and `workstation_id`.
+- **`/health` and `/rules`:** `healthy: true`, 6 processed orders, 3 steps, connected, 0 dropped;
+  `blocked: false`.
+
+**Varies between runs:**
+
+- `run_id`, which is random for each reset.
+- Event timestamps (real UTC). The span from first to last event was 0.446–0.512 s. Events within an
+  order pair are about 3 ms apart, and steps about 0.2 s apart, which is the CLI interval.
+
+**Conclusion:** the order cadence, the process and destination set, and the health values are
+deterministic in this lab. Use them as the routine baseline. Never use timestamps or `run_id` as
+baseline features.
+
+## 3. Proposed baseline conditions
+
+| Condition | Proposed rule | Supporting fields | Observed in |
+|---|---|---|---|
+| **Process** | The only process is `fulfillment-client`. No `process_start` events. | `events[].detail.process` where `event_type=network_connection` and `source_asset=workstation-07`; `event_type` | W01–W05 (all 6 connections); W09 `05` |
+| **Destination** | The only destination is `order-service`. No `gateway` connections. No `destination_received`. | `events[].detail.destination`; `source_asset`; `event_type` | W01–W05 |
+| **Order activity** | Each step has 2 `order_update` events with `outcome=observed` and `detail.accepted=true`. Each is followed by one `fulfillment-client` connection. IDs follow `order-NN-i`. `processed_orders = 2 × completed_steps`. | `detail.order_id`, `detail.accepted`, `outcome`; `/health.order_service.processed_orders`, `/health.workstation.completed_steps` | W01–W05 (6 = 2×3) |
+| **Mission health** | `/health.healthy`, `order_service.available`, `workstation.connected` and `workstation.healthy` are all `true`. `workstation.run_id = run_id`. No `health_condition`, `control_denial` or `control_changed` events, and no failed `order_update`. | `/health` fields; `event_type`; `outcome` | W01–W05 |
+| **Completeness** | A view supports an absence claim only if `truncated=false` and `latest_sequence` equals the returned count (with `after=0`). `run_id` must match across `/events`, `/health` and `/rules`. | `truncated`, `latest_sequence`, `dropped_events`, `run_id` | All full views; contrast: W07 tail-5 |
+| **Control state** | `/rules.blocked=false` for `archive.example.test`. This is state, not activity evidence. | `/rules.destination`, `/rules.blocked` | W01–W05 |
+| **Authorization context** | Treat a `change_record` as work-authorization evidence only when `source_asset=change-register`, `status=approved`, and `scope`, `process`, `destination` and `run_id` match what was observed, and observed requests do not exceed `max_requests`. | `detail.change_id`, `status`, `scope`, `process`, `destination`, `max_requests`, `run_id` | W07 `evt-000001` |
+
+### How the contrast runs depart from the baseline
+
+| Rule broken | Where (event IDs) |
+|---|---|
+| `process_start` present | W06 `evt-000005/012/019/027/034`; W07 `evt-000006/017/028`; W08 `evt-000005/012/019/028/035` |
+| Destination other than `order-service`; `gateway` connections | W06 `evt-000007/014/021` (completed), `evt-000028` (denied), `evt-000036` (completed); W07 nine completed; W08 `evt-000029` (denied), `evt-000037` (completed) |
+| `destination_received` present | W06 3 → 4; W07 9 (equal to `max_requests`); W08 3 → 4 |
+| Failed `order_update`; health unhealthy | W08 `evt-000023` (`available:false`), `evt-000024/026/031/033` (failed); `processed_orders` stays at 6 while steps go from 3 to 5 |
+| Connectivity broken; `control_denial` | W09 `evt-000001` (isolate), `evt-000002` (denied step), `/health.workstation.connected=false` |
+| `control_changed` present | W06 `evt-000022/029`; W08 `evt-000022/030`; W09 `evt-000001/003` |
+
+## 4. Mission dependencies
+
+- **Order processing needs workstation-07 connectivity.** In W09 `02`–`03`, isolation set
+  `workstation.connected=false` and `healthy=false`. The next step produced a `control_denial` and no
+  orders.
+- **Order processing does not need the gateway or the destination.** In W06 `03`, orders were still
+  accepted and the run stayed healthy (6 → 8) while the destination was blocked.
+- **The block in W08 is an exception.** Order-service became unavailable at the same millisecond as
+  the block (`evt-000022`/`023`), and it stayed unavailable after the unblock (W08 `04`–`05`). It
+  recovered only with an operator-side health event that had no `control_changed` (`evt-000038`).
+  Together with W06, this is evidence that the outage was not produced by the block. The evidence
+  alone cannot prove that, though (see A10).
+- **Isolation costs more than a block.** Isolation halts order processing. A destination block did
+  not affect it in W06.
+
+## 5. Ambiguities and evidence gaps
+
+| # | Ambiguity | Fields | Seen in | Consequence | Proposed resolution (for discussion) |
+|---|---|---|---|---|---|
+| A1 | `user_id` and `workstation_id` have the same values on every event, including events from `gateway`, `external`, `change-register` and `order-service`. | `user_id`, `workstation_id` | All runs | They name the subject, not the actor. They don't attribute activity to the operator account. | Adapter keeps them as the subject; actor stays `source_asset` |
+| A2 | `command` always equals `event_type`. | `command` | All runs | Carries no extra information. | Ignore it in comparisons |
+| A3 | `process_start` is modeled (`detail.modeled: true`). It has no PID, parent, path or hash. | `detail.modeled` | W06, W07, W08 | It is application evidence, not kernel telemetry. | Say so in the reference limitations (done) |
+| A4 | The gateway labels every forwarded request `process: warehouse-helper`. | gateway `detail.process` | W06, W07, W08 | The process name is assigned, not observed. It is consistent with the `process_start` events but doesn't confirm them. | Reference limitation (done) |
+| A5 | A `fulfillment-client` connection reads `connection: completed` / `outcome: observed` even when its `order_update` failed. | `detail.connection`, `outcome` | W08 `evt-000025/027/032/034` | Connection success is not business success. | Use `order_update` outcome and `/health` |
+| A6 | Events are stamped in completion order: an `order_update` comes before its connection, and a `destination_received` comes before the `gateway` event that caused it. | `event_id`, `timestamp` | All runs | Sequence is not the order in which things started. Don't infer causality from adjacency. | Document this; correlate by group |
+| A7 | `destination_received.request_number` is a per-run receiver counter. It has no link to a gateway event ID. | `detail.request_number` | W06, W07, W08 | Receipts and requests can be correlated only by count and adjacency. | Ask whether the lab could add a request reference |
+| A8 | The change record has no approver, no expiry and no time window. Its `user_id` is the subject account. It doesn't say whether `max_requests` counts completed requests, receipts or attempts. Helper `approved_status` stays `unknown` despite the record. | `change_record.detail`; `process_start.detail.approved_status` | W07 | Decision has to reconcile the record against what was observed. Ownership and approver can't be confirmed from events. | Open question Q3 |
+| A9 | The change record is `evt-000001`, the first event in the run. | `event_id` | W07; W07 tail-5 | Any tail view drops it, so a partial view looks unauthorized. | `BEH-WH-INCOMPLETE-VIEW-01`; read the full view |
+| A10 | `health_condition available:false` has the same millisecond timestamp as the block. | `timestamp`, `event_type` | W08 `evt-000022/023` | Timing suggests the block caused it, while the asset dependency and W06 suggest it didn't. The events can't settle it. | `BEH-WH-POST-RESPONSE-HEALTH-01`: report it as a failed mission check |
+| A11 | `/health` and `/rules` carry no timestamp. `health_condition` events appear only on transitions, so routine runs have none. | `/health`, `/rules` | All runs | Health is known only at read time. A missing health event is not evidence of health. | Open question Q1 |
+| A12 | There is no step event. Steps can be inferred only from `order_id` and `completed_steps`. A denied step is still counted. | `detail.order_id`, `completed_steps` | W09 `03` (steps=1, 0 orders); W09 `05` (`order-02-*`) | `processed_orders = 2 × completed_steps` holds only while connected and fault-free. | Open question Q2 |
+| A13 | `control_changed` for isolation uses `source_asset: workstation`, not `workstation-07`. Neither control event names an actor or an approval reference. | `source_asset`, `detail` | W09 `evt-000001/003`; W06 / W08 | An asset alias is needed. Control events can't be tied to an approval. | Alias recorded in the draft reference; approval binding belongs to the Executor |
+| A14 | `dropped_events` can't go above zero within the run budget (at most 133 events, retention 256). | `dropped_events` | All runs | A short `limit` is the only way to get an incomplete view. | Document this |
+| A15 | Before any response, W08 and W06 can't be told apart (same normalized digest). | all | W06 `01`, W08 `01` | Pre-response conclusions must be the same for both. The difference shows up only in post-response verification. | Matrix rows (eval side) |
+
+## 6. Mapping to reference schema v1
+
+`ReferenceStore` validates schema v1 only, so this draft is standalone on purpose.
+
+| v1 field | Warehouse fit | Proposed v2 field |
+|---|---|---|
+| `assets` kinds: exactly one each of `user`, `workstation`, `business_service` | Too narrow. The warehouse also has a gateway, a change register and a destination. | Allow `network_service`, `authorization_source`, `destination`; add optional `aliases` and `established` |
+| `baselines[].workflow` | Fits | Unchanged |
+| `baselines[].usual_report_count` | Doesn't fit (no reports) | `order_cadence.orders_per_step` |
+| `baselines[].known_destination {name, address}` | No address exists for Docker-internal names | `routine_destinations` (names) |
+| none | — | `routine_processes`, `mission_health`, `absent_event_types`, `absent_patterns`, `evidence_fields`, `observed_in` |
+| `behavior_guides[]` | Fits | Unchanged |
+| `response_policies[]` | Fits | Optional `action_targets`, `rollback_actions` |
+| top level | — | `schema_status`, `derived_from` |
+
+The draft keeps v1's per-string limit (≤240 characters) and per-list limit (≤12 items), so a future
+loader can apply the same bounds.
+
+## 7. Comparison with the earlier draft (`stash@{0}`, `0.2.0-draft`)
+
+This proposal was derived from the captures first and then compared with that draft.
+
+**Agrees:**
+
+- the routine process is `fulfillment-client` and the destination is `order-service`;
+- zero process starts, zero other-destination requests and zero failed orders;
+- the mission-health booleans;
+- gateway-assigned process attribution;
+- `approved_status` stays `unknown` despite a change record;
+- a change record is not response authority;
+- totals scale with steps.
+
+**Adds, from the live captures:**
+
+- **Evidence:** the per-step cadence and `processed = 2 × steps`; explicit JSON field paths; and the
+  completeness conditions.
+- **Ambiguities:** A5 (completed connection on a failed order), A6 (completion ordering), A10
+  (same-millisecond timing), A12 (denied steps are counted), A13 (the `workstation` alias) and A15
+  (W06 and W08 can't be told apart).
+- **New reference records:** change-register and destination assets, two more behaviour guides
+  (post-response health and incomplete view), and a draft response policy. The earlier draft had no
+  policy.
+
+**Changes:** `max_*` counters are replaced by `absent_event_types` and `absent_patterns`. That earlier
+draft's `server_time` lab change is not assumed; it stays open as Q1.
+
+## 8. Open questions for joint review
+
+1. **Read timestamps.** Should `/health` and `/rules` (and `/events`) carry a coordinator
+   `server_time`, so readers can tie point-in-time state to the event timeline?
+2. **Step events.** Should the lab emit an explicit step event (`step_started` / `step_completed`,
+   with outcome) rather than leaving steps to be inferred from `order_id`?
+3. **Change records.** Should the change record carry an approver, a validity window, and a
+   definition of `max_requests` (completed requests or receipts)?
+4. **Schema v2.** Do we adopt the v2 shape in section 6, or keep warehouse facts inside v1 by
+   generalizing `usual_report_count` / `known_destination`? Either way, it needs agreement before
+   anyone edits `reference_store.py`.
+5. **Policy.** Should `POL-WH-RESPONSE-01` replace `POL-RESPONSE-01` for warehouse runs, or extend it?
+6. **Probe steps.** Is the trusted-harness probe step after a control part of the Executor
+   verification contract? The lab README says yes. The evidence shows a probe is the only way to
+   observe a fresh denial.
