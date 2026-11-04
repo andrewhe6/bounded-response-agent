@@ -102,7 +102,7 @@
     <p id="mode-note">Reporting demo supports Monitor, Decision, and approved synthetic execution.</p>
     <div class="row">
       <label for="monitor-mode">Monitor mode</label>
-      <select id="monitor-mode"><option value="reporting">Reporting demo</option><option value="warehouse">Docker warehouse: proposal only</option></select>
+      <select id="monitor-mode"><option value="reporting">Reporting demo</option><option value="warehouse">Docker warehouse: grant only</option></select>
       <label for="monitor-window">Review window</label>
       <select id="monitor-window">
         <option value="5">5 minutes</option>
@@ -292,14 +292,14 @@
     byId('decision-reject').disabled = !reviewable;
     if (data.proposal) {
       const p = data.proposal;
-      const title = document.createElement('h3'); title.textContent = `${p.proposal_only ? 'PROPOSAL ONLY · ' : ''}${p.action.replaceAll('_', ' ')}${p.target ? ` · ${p.target}` : ''}`;
+      const title = document.createElement('h3'); title.textContent = `${p.mode === 'warehouse' ? 'WAREHOUSE · ' : p.proposal_only ? 'PROPOSAL ONLY · ' : ''}${p.action.replaceAll('_', ' ')}${p.target ? ` · ${p.target}` : ''}`;
       const meta = document.createElement('p'); meta.textContent = `${p.proposal_id} · Monitor ${p.report_id} · policy ${p.policy_version} · expires ${formatTime(p.expires_at)}`;
       const reason = document.createElement('p'); reason.textContent = `Reason: ${p.reason}`;
       const impact = document.createElement('p'); impact.textContent = `Mission impact: ${p.mission_impact}`;
       box.append(title, meta, reason, impact);
       if (p.mode === 'warehouse') {
         const warning = document.createElement('p');
-        warning.textContent = 'Simulated demo review only. Policy and mission-impact rules are provisional and remain unreviewed. Approval issues no execution grant; Docker execution is unavailable.';
+        warning.textContent = 'The reviewed demo policy allows approval of an exact archive block. Approval creates a short-lived server-held grant. Docker execution is unavailable until the trusted adapter is connected.';
         box.append(warning);
       }
       if (p.observed_comparison && p.mode !== 'warehouse') {
@@ -358,9 +358,9 @@
         box.append(label, list);
       }
       byId('decision-approve').textContent = p.mode === 'warehouse'
-        ? (p.approval_required ? 'Approve simulated proposal' : 'Acknowledge monitoring')
+        ? (p.approval_required ? 'Approve block grant' : 'Acknowledge monitoring')
         : (p.approval_required ? 'Approve proposal' : 'Accept recommendation');
-      byId('decision-reject').textContent = p.mode === 'warehouse' ? 'Reject simulated proposal' : 'Reject proposal';
+      byId('decision-reject').textContent = 'Reject proposal';
     }
     const trace = byId('decision-trace'); trace.replaceChildren();
     if (!data.trace.length) { trace.textContent = 'No Decision tool calls yet.'; return; }
@@ -457,7 +457,7 @@
   byId('next-step').addEventListener('click', () => runCommand('scenario next'));
   byId('monitor-mode').addEventListener('change', () => {
     byId('mode-note').textContent = warehouseMode()
-      ? 'Warehouse supports simulated demo approval or rejection after Decision under the reviewed demo policy. No execution grant is issued. Docker execution is unavailable. The console above is always the separate reporting demo.'
+      ? 'Warehouse approval can issue a one-use server-held grant for an exact archive block. Docker execution is unavailable until the trusted adapter is connected. The console above is always the separate reporting demo.'
       : 'Reporting demo supports Monitor, Decision, and approved synthetic execution.';
     setBusy(pending);
     lastDecisionSignature = '';

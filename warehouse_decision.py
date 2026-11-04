@@ -46,7 +46,7 @@ class WarehouseDecisionEvidence(WarehouseEvidence):
             data.update({"reference_sha256": self.catalog["sha256"],
                          "other_destination": {"name": "archive.example.test"},
                          "workstation": {"id": "workstation-07"},
-                         "limitations": ["Proposal only; provisional baseline; no approval or Executor."]})
+                         "limitations": ["Decision is proposal only; provisional baseline; Docker Executor unavailable."]})
         return result
 
 

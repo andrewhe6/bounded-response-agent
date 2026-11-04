@@ -27,6 +27,7 @@ from reference_store import ReferenceStore
 from runtime_store import RuntimeJournal
 from warehouse_adapter import WarehouseEvidence
 from warehouse_decision import WarehouseDecisionEvidence
+from warehouse_grant import WarehouseGrantAuthority
 
 
 environment = ITEnvironment()
@@ -112,8 +113,10 @@ def create_app(*, port: int = 8000) -> Any:
     session = environment
     global _executor_authority
     authority = ExecutorAuthority(session, references, RuntimeJournal())
+    warehouse_grants = WarehouseGrantAuthority()
     _executor_authority = authority
     executor_grant: str | None = None
+    warehouse_grant: str | None = None
     warehouse_proposal_evidence = None
     review_lock = asyncio.Lock()
     token = secrets.token_urlsafe(32)
@@ -122,6 +125,7 @@ def create_app(*, port: int = 8000) -> Any:
     app = mcp.streamable_http_app(streamable_http_path="/mcp", stateless_http=True,
                                   json_response=True, host="127.0.0.1")
     app.state.it_environment = session
+    app.state.warehouse_grants = warehouse_grants
     app.state.dashboard_token = token
     monitor_state: dict[str, Any] = {"status": "idle", "message": "Run a scenario, then start the Monitor.",
                                      "trace": [], "report": None, "api_rounds": 0,
@@ -136,9 +140,11 @@ def create_app(*, port: int = 8000) -> Any:
     app.state.executor_state = executor_state
 
     def clear_decision(message: str) -> None:
-        nonlocal executor_grant
+        nonlocal executor_grant, warehouse_grant
         executor_grant = None
+        warehouse_grant = None
         authority.clear()
+        warehouse_grants.clear()
         executor_state.update({"status": "idle", "message": "Approve a Decision proposal first.",
                                "trace": [], "result": None})
         decision_state.update({"status": "idle", "message": message, "trace": [],
@@ -437,7 +443,7 @@ def create_app(*, port: int = 8000) -> Any:
             return await record_decision_review(request)
 
     async def record_decision_review(request: Request) -> Any:
-        nonlocal executor_grant
+        nonlocal executor_grant, warehouse_grant
         if not authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
         body = bytearray()
@@ -465,18 +471,28 @@ def create_app(*, port: int = 8000) -> Any:
             return JSONResponse({"error": "Proposal expired or evidence changed."}, status_code=409)
         choice = data["choice"]
         warehouse_review = proposal.get("mode") == "warehouse"
+        warehouse_approval = warehouse_review and choice == "approve" and proposal["action"] == "block_one_destination"
+        if warehouse_approval:
+            warehouse_grant = await warehouse_grants.issue(proposal, monitor_state["report"],
+                                                            warehouse_proposal_evidence)
+            if warehouse_grant is None or not await proposal_is_current():
+                warehouse_grant = None
+                warehouse_grants.clear()
+                return JSONResponse({"error": "Reviewed policy, proposal, or evidence changed."}, status_code=409)
         event_type = ("decision_rejected" if choice == "reject" else
                       "decision_approved" if proposal["approval_required"] else "decision_acknowledged")
         details = f"{proposal['action']} target={proposal['target'] or 'none'}; execution pending"
         if warehouse_review:
-            event_type = "warehouse_demo_" + event_type
-            details = json.dumps({"review": "simulated_demo", "choice": choice,
+            event_type = "warehouse_" + event_type
+            details = json.dumps({"choice": choice,
                 "run": proposal["run_id"], "report": proposal["report_id"],
                 "action": proposal["action"], "target": proposal["target"],
                 "evidence": proposal["evidence_digest"], "sequence": proposal["event_sequence"],
                 "policy": "POL-WH-RESPONSE", "version": proposal["policy_version"],
                 "sha256": proposal["policy_sha256"], "policy_reviewed": True,
-                "executable": False}, separators=(",", ":"))
+                "grant_issued": warehouse_approval,
+                "grant_expires_at": warehouse_grants.expiry(warehouse_grant) if warehouse_approval else None},
+                separators=(",", ":"))
         try:
             RuntimeJournal().append("audit", {
                 "audit_id": "AUD-" + secrets.token_hex(6).upper(),
@@ -484,6 +500,9 @@ def create_app(*, port: int = 8000) -> Any:
                 "event_type": event_type, "subject_id": proposal["proposal_id"],
                 "details": details})
         except (OSError, ValueError):
+            if warehouse_approval:
+                warehouse_grant = None
+                warehouse_grants.clear()
             return JSONResponse({"error": "Operator decision could not be recorded."}, status_code=503)
         decision_state.update({"status": "reviewed", "operator_choice": choice,
                                "message": ("Operator approved the exact proposal. Run Executor to apply it "
@@ -494,8 +513,9 @@ def create_app(*, port: int = 8000) -> Any:
             executor_grant = None
             authority.clear()
             decision_state["message"] = (
-                f"Simulated demo review recorded: {event_type.removeprefix('warehouse_demo_decision_')}. "
-                "Reviewed demo policy recorded. No execution authority issued.")
+                "Exact warehouse block approved; a one-use grant is held by the server. "
+                "Docker execution is not connected yet." if warehouse_approval else
+                "Warehouse review recorded. No control grant issued.")
             executor_state.update({"status": "blocked", "message": "Warehouse execution is unavailable.",
                                    "trace": [], "result": None})
         elif choice == "approve":
@@ -515,7 +535,7 @@ def create_app(*, port: int = 8000) -> Any:
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
         if (monitor_state.get("mode") == "warehouse"
                 or (decision_state.get("proposal") or {}).get("mode") == "warehouse"):
-            return JSONResponse({"error": "Warehouse execution is unavailable; simulated review grants no execution authority."}, status_code=409)
+            return JSONResponse({"error": "Warehouse execution is unavailable until the trusted adapter is connected."}, status_code=409)
         body = bytearray()
         async for chunk in request.stream():
             if len(body) + len(chunk) > 512:

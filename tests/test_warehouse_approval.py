@@ -1,8 +1,9 @@
-"""Offline operator review: exact proposal, fresh evidence, durable audit, no execution."""
+"""Offline warehouse approval: exact, one-use grant without Docker execution."""
 
 import asyncio
 import json
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from starlette.testclient import TestClient
@@ -14,9 +15,10 @@ from reference_store import ReferenceStore
 from runtime_store import RuntimeJournal
 from test_decision import FakeModel, final, settings
 from test_warehouse import DockerReads, model_for
-from test_warehouse_decision import selection
+from test_warehouse_decision import capture, selection
 from warehouse_adapter import WarehouseEvidence
 from warehouse_decision import WarehouseDecisionEvidence
+from warehouse_grant import WarehouseGrantAuthority
 
 
 @pytest.fixture
@@ -67,7 +69,7 @@ def audit(journal):
 
 @pytest.mark.parametrize("action", ["block_one_destination", "continue_monitoring"])
 @pytest.mark.parametrize("choice", ["approve", "reject"])
-def test_choice_audited_once_without_execution(review, action, choice):
+def test_choice_audited_and_only_block_approval_gets_grant(review, action, choice):
     browser, app, reads, ref, journal = review
     request = {**propose(review, action), "choice": choice}
     proposal = app.state.decision_state["proposal"]
@@ -75,29 +77,116 @@ def test_choice_audited_once_without_execution(review, action, choice):
     response = browser.post("/api/decision/review", json=request)
     assert response.status_code == 200, response.text
     assert response.json()["operator_choice"] == choice
-    assert "Simulated demo review" in response.json()["message"]
-    assert "No execution authority issued" in response.json()["message"]
+    assert "Warehouse" in response.json()["message"] or "warehouse" in response.json()["message"]
     assert '"grant_id"' not in json.dumps(response.json())
     assert '"executor_grant"' not in json.dumps(response.json())
     assert browser.post("/api/decision/review", json=request).status_code == 409
     assert browser.post("/api/executor/start", json={k: request[k] for k in request if k != "choice"}).status_code == 409
     assert browser.get("/api/executor").json()["status"] == "blocked"
     assert server._executor_authority._grants == {}
+    assert len(app.state.warehouse_grants._grants) == int(choice == "approve" and action == "block_one_destination")
     records = audit(journal)
     assert len(records) == 2
     expected = "rejected" if choice == "reject" else "acknowledged" if action == "continue_monitoring" else "approved"
-    assert records[-1]["event_type"] == "warehouse_demo_decision_" + expected
+    assert records[-1]["event_type"] == "warehouse_decision_" + expected
     assert records[-1]["subject_id"] == proposal["proposal_id"]
     details = json.loads(records[-1]["details"])
-    assert details == {"review": "simulated_demo", "choice": choice, "run": proposal["run_id"],
+    assert details == {"choice": choice, "run": proposal["run_id"],
         "report": proposal["report_id"], "action": action, "target": request["target"],
         "evidence": proposal["evidence_digest"], "sequence": proposal["event_sequence"],
         "policy": "POL-WH-RESPONSE", "version": proposal["policy_version"],
-        "sha256": proposal["policy_sha256"], "policy_reviewed": True, "executable": False}
+        "sha256": proposal["policy_sha256"], "policy_reviewed": True,
+        "grant_issued": choice == "approve" and action == "block_one_destination",
+        "grant_expires_at": (next(iter(app.state.warehouse_grants._grants.values()))["expires_at"]
+                             if choice == "approve" and action == "block_one_destination" else None)}
     assert ref.read_bytes() == before_ref
     assert set(reads.paths) == {"/events?limit=100&after=0", "/health", "/rules"}
     html = browser.get("/").text
-    assert "Simulated demo review only" in html and "Approve simulated proposal" in html
+    assert "server-held grant" in html and "Approve block grant" in html
+
+
+def current_grant_evidence(review):
+    _, app, reads, ref, _ = review
+    proposal = app.state.decision_state["proposal"]
+    return asyncio.run(WarehouseDecisionEvidence(reads, ReferenceStore(ref)).capture(
+        5, end=proposal["window_end"]))
+
+
+def test_grant_is_short_lived_server_held_and_one_use(review):
+    browser, app, _, _, _ = review
+    request = propose(review)
+    assert app.state.warehouse_grants._grants == {}
+    response = browser.post("/api/decision/review", json=request)
+    assert response.status_code == 200
+    assert "grant_id" not in response.text
+    grant_id, grant = next(iter(app.state.warehouse_grants._grants.items()))
+    assert datetime.now(timezone.utc) < datetime.fromisoformat(grant["expires_at"])
+    assert datetime.fromisoformat(grant["expires_at"]) <= datetime.now(timezone.utc) + timedelta(minutes=5)
+    proposal = app.state.decision_state["proposal"]
+    report = app.state.monitor_state["report"]
+    evidence = current_grant_evidence(review)
+    assert asyncio.run(app.state.warehouse_grants.consume(grant_id, proposal, report, evidence)) is True
+    assert asyncio.run(app.state.warehouse_grants.consume(grant_id, proposal, report, evidence)) is False
+    assert app.state.warehouse_grants._grants == {}
+
+
+def test_simultaneous_grant_claims_allow_one_use(review):
+    browser, app, _, _, _ = review
+    assert browser.post("/api/decision/review", json=propose(review)).status_code == 200
+    grant_id = next(iter(app.state.warehouse_grants._grants))
+    proposal = app.state.decision_state["proposal"]
+    report = app.state.monitor_state["report"]
+    evidence = current_grant_evidence(review)
+    async def claim_twice():
+        return await asyncio.gather(*(app.state.warehouse_grants.consume(
+            grant_id, proposal, report, evidence) for _ in range(2)))
+    assert sorted(asyncio.run(claim_twice())) == [False, True]
+
+
+def test_new_monitor_clears_unspent_warehouse_grant(review):
+    browser, app, _, _, _ = review
+    assert browser.post("/api/decision/review", json=propose(review)).status_code == 200
+    assert len(app.state.warehouse_grants._grants) == 1
+    assert browser.post("/api/monitor/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 202
+    assert app.state.warehouse_grants._grants == {}
+    browser.portal.call(lambda: app.state.monitor_task)
+
+
+def test_new_proposal_under_modified_policy_cannot_get_grant(tmp_path):
+    async def check():
+        ref = tmp_path / "warehouse.json"
+        data = json.loads(server.Path("reference/warehouse_reference.json").read_text())
+        data["response_policies"][0]["title"] += " changed"
+        ref.write_text(json.dumps(data))
+        report, evidence = await capture(DockerReads("suspicious"), ReferenceStore(ref))
+        result = await DecisionRunner(FakeModel(final(selection("block_one_destination"))),
+            evidence, settings()).run(report=report, evidence_digest=evidence.digest())
+        assert result["status"] == "completed"
+        authority = WarehouseGrantAuthority()
+        assert await authority.issue(result["proposal"], report, evidence) is None
+        assert authority._grants == {}
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("fault", ["proposal", "report", "expiry", "events", "health", "policy"])
+def test_grant_claim_fails_closed_and_consumes_on_mismatch(review, fault):
+    browser, app, reads, ref, _ = review
+    assert browser.post("/api/decision/review", json=propose(review)).status_code == 200
+    grant_id = next(iter(app.state.warehouse_grants._grants))
+    proposal = dict(app.state.decision_state["proposal"])
+    report = dict(app.state.monitor_state["report"])
+    evidence = current_grant_evidence(review)
+    if fault == "proposal": proposal["target"] = "other.test"
+    elif fault == "report": report["report_id"] = "MON-OTHER"
+    elif fault == "expiry":
+        app.state.warehouse_grants._grants[grant_id]["expires_at"] = "2000-01-01T00:00:00+00:00"
+    elif fault == "events": reads.events["latest_sequence"] += 1
+    elif fault == "health": reads.health["order_service"]["available"] = False
+    else: ref.write_text(ref.read_text().replace("0.3.1-reviewed", "0.4.0-test"))
+    assert asyncio.run(app.state.warehouse_grants.consume(grant_id, proposal, report, evidence)) is False
+    assert asyncio.run(app.state.warehouse_grants.consume(grant_id, app.state.decision_state["proposal"],
+                                                     app.state.monitor_state["report"], evidence)) is False
+    assert app.state.warehouse_grants._grants == {}
 
 
 @pytest.mark.parametrize("field,value", [("proposal_id", "DEC-OTHER"),
@@ -125,7 +214,7 @@ def test_stale_incomplete_unavailable_and_cross_mode_reviews_denied(review, monk
     elif fault == "captured_event": reads.events["events"][0]["detail"]["accepted"] = False
     elif fault == "health": reads.health["order_service"]["available"] = False
     elif fault == "rules": reads.rules["blocked"] = True
-    elif fault == "policy": ref.write_text(ref.read_text().replace("0.3.0-reviewed", "0.4.0-test"))
+    elif fault == "policy": ref.write_text(ref.read_text().replace("0.3.1-reviewed", "0.4.0-test"))
     elif fault == "unavailable_policy": ref.write_text("{}")
     elif fault == "unavailable_reads":
         def unavailable(*_): raise OSError("Unavailable")
@@ -142,6 +231,7 @@ def test_stale_incomplete_unavailable_and_cross_mode_reviews_denied(review, monk
     assert app.state.decision_state["operator_choice"] is None
     assert len(audit(journal)) == 1
     assert server._executor_authority._grants == {}
+    assert app.state.warehouse_grants._grants == {}
 
 
 def test_audit_failure_fails_closed(review, monkeypatch):
@@ -153,6 +243,7 @@ def test_audit_failure_fails_closed(review, monkeypatch):
     assert app.state.decision_state["status"] == "completed"
     assert app.state.decision_state["operator_choice"] is None
     assert server._executor_authority._grants == {}
+    assert app.state.warehouse_grants._grants == {}
     assert browser.post("/api/executor/start", json={}).status_code == 409
 
 

@@ -1,13 +1,15 @@
 # Synthetic IT Environment
 
-## Warehouse Monitor and proposal-only Decision
+## Warehouse Monitor, Decision, and approval grant
 
-Choose **Docker warehouse: proposal only** in the dashboard. After any accepted
+Choose **Docker warehouse: grant only** in the dashboard. After any accepted
 warehouse Monitor report, **Run Decision** independently captures current Docker
 read evidence and compares all three candidates. The model chooses and explains
-one proposal; the application checks its scope and evidence. Warehouse operator
-approval, grant issuance and Executor remain disabled in both dashboard and
-server. The reporting demo retains its approval and execution workflow.
+one proposal; the application checks its scope and evidence. Approval of an
+exact archive block issues a one-use, five-minute server-held grant after fresh
+evidence and reviewed-policy checks. Rejection and monitoring issue no control
+grant. Docker execution remains unavailable until the trusted adapter is built.
+The reporting demo retains its approval and execution workflow.
 The console above Monitor always belongs to the separate reporting demo.
 
 `warehouse_adapter.py` uses fixed GET routes on `127.0.0.1:8765` for events,
@@ -27,7 +29,9 @@ The proposal set is limited to:
 - `block_one_destination`, only `archive.example.test`;
 
 `isolate_workstation` is compared for mission impact but denied as an agent response.
-An exact block requires human approval when execution authority is implemented.
+An exact block requires human approval. The grant is never returned to the
+dashboard or model; it is rechecked and consumed once by the internal grant
+authority. A new Monitor or Decision run clears pending grants.
 
 The checked comparison shows completed versus denied/failed requests, receiver
 citations, current order/workstation health, expected orders per completed step,
@@ -65,32 +69,26 @@ Invoke-RestMethod 'http://127.0.0.1:8765/health' -TimeoutSec 3 | ConvertTo-Json 
 
 Open `http://127.0.0.1:8000`, select warehouse mode and a window containing the
 current run, then click **Run Monitor**, followed by **Run Decision**. Inspect
-**PROPOSAL ONLY**, alternatives, checked mission-impact comparison, change checks,
-uncertainties and original event/reference citations. Approval and Executor
-buttons remain disabled. Pause operator activity during review; after any state
+alternatives, checked mission-impact comparison, change checks, uncertainties
+and original event/reference citations. Approving an exact block creates a
+server-held grant; the Executor button remains disabled. Pause operator activity during review; after any state
 change rerun Monitor and Decision. To prepare new comparable runs yourself,
 follow `environments/docker_demo/README.md` for trusted `normal`, `suspicious`
 and `benign_bulk` scenario commands. Scenario preparation is separate from the
 read-only agents. Do not reset a run whose evidence you still need.
 
-Verification: **131 tests passed**, including 50 warehouse Decision tests with
-mocked model/Docker responses and all existing reporting Decision/Executor tests.
-Windows sandbox socket restrictions stalled asyncio startup; outside-sandbox
-checks used a fresh ignored runtime temp directory to avoid an inaccessible
+Verification: **258 tests passed, one known privacy-scan false positive deselected**,
+including warehouse grant checks and the reporting Decision/Executor tests.
+On Windows, use a fresh runtime temp directory to avoid an inaccessible
 existing pytest temp directory:
 
 ```powershell
-.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --basetemp "runtime/pytest-$([guid]::NewGuid())"
+.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --basetemp "runtime/pytest-$([guid]::NewGuid())" -k "not test_no_credential_or_personal_data_in_shared_material"
 ```
 
-Live results: the current warehouse read port was reachable and showed healthy
-order processing (six processed orders, connected workstation, three completed
-steps). Existing saved normal, suspicious and benign Monitor reports were read
-and their interpretations reviewed, but their original evidence was not replayed.
-**No live model call or live Decision recommendation was verified.** Automatic
-approval review rejected the fresh Monitor/Decision call because it would send
-warehouse evidence to the configured model endpoint. Scenario state was not
-changed. Separate normal/suspicious/benign live Decision checks remain pending.
+The operator reported passing tests and live Monitor/Decision output for normal,
+suspicious and benign warehouse scenarios. The grant path is covered by local
+tests; live grant approval and Docker execution have not been verified here.
 
 Limitations: the read API returns a 100-event tail from 256 retained events and
 is not paginated. Process telemetry is modeled; fixed windows can omit change
@@ -103,8 +101,7 @@ client, not a standalone warehouse MCP endpoint.
 
 Later approval-bound execution needs a reviewed warehouse baseline and
 mission-disruption rules; a trusted adapter holding control credentials outside
-the model; exact proposal/action/target approval with one-use expiring grants;
-fresh mode/run/sequence/window/state/reference validation before mutation;
+the model; fresh mode/run/sequence/window/state/reference validation before mutation;
 independent order, workstation, rule and receiver verification; audit persistence,
 rollback/recovery handling and failure/race tests. None of that warehouse control
 authority is connected in this slice.

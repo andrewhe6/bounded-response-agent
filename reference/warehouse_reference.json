@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "dataset_id": "warehouse-configuration-proposal",
-  "version": "0.3.0-reviewed",
+  "version": "0.3.1-reviewed",
   "synthetic": true,
   "reviewed_on": "2026-11-04; operator-reviewed warehouse response rules",
   "organization": "Warehouse lab: configuration proposal for operator and teammate review",
@@ -85,7 +85,7 @@
         "block_one_destination"
       ],
       "constraints": [
-        "Warehouse approval, grant issuance and Executor remain disabled until separately implemented.",
+        "An approved exact block receives a one-use server-held grant; Docker execution remains unavailable until a trusted adapter is connected.",
         "continue_monitoring has no target; block_one_destination targets only archive.example.test; isolate_workstation is denied as an agent response.",
         "An exact block requires a completed network request to archive.example.test in the current run; denied or failed attempts do not qualify.",
         "Before a block, require a complete current run view, healthy order-service and workstation state, and no matching approved change covering the observed requests.",
