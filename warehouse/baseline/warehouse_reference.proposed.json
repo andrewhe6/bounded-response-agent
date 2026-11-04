@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "schema_status": "proposal for joint review; not loaded by ReferenceStore, which accepts schema version 1 only",
+  "schema_status": "optional draft; not loaded. The active warehouse reference is reference/warehouse_reference.json (schema v1); ReferenceStore accepts schema version 1 only",
   "dataset_id": "warehouse-lab-reference",
   "version": "0.1.0-proposal",
   "synthetic": true,
@@ -142,7 +142,8 @@
       ],
       "limitations": [
         "This reference is planning guidance, not runtime approval or authority.",
-        "Drafted for joint review; POL-RESPONSE-01 remains the active policy until the team agrees otherwise."
+        "Optional draft, not loaded. The active reviewed warehouse policy is POL-WH-RESPONSE in reference/warehouse_reference.json.",
+        "Differs from the active policy: this draft lists isolate_workstation, which POL-WH-RESPONSE denies as an agent response."
       ]
     }
   ]

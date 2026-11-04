@@ -1,7 +1,8 @@
 """Offline checks of the warehouse response verification contract's reference implementation.
 
 These pin the rules an Executor port must reproduce: the route allowlist, the isolation gate (C12),
-fail-closed evidence completeness (C3), verdict precedence, reversal verdicts, the two separate
+the covering-change precondition for a block, fail-closed evidence completeness (C3), verdict
+precedence, reversal verdicts, the two separate
 questions of control effect and mission requirements, and the mapping onto the existing Executor
 statuses. They never contact Docker: lab reads are replayed from committed evidence, and the lab's
 own service.py runs in-process.
@@ -15,6 +16,9 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+
+from reference_store import ReferenceStore
+from warehouse_decision import comparison
 
 REPO = Path(__file__).resolve().parents[1]
 EVAL = REPO / "tests" / "warehouse_evaluation"
@@ -125,8 +129,12 @@ def test_isolation_is_denied_while_orders_depend_on_the_workstation() -> None:
 
 
 def test_mission_impact_text_is_not_authorization() -> None:
-    # The approval's mission_impact is a disclosure. Only a reviewed policy can authorize the disruption,
-    # and none can yet, so the gate has no authorized action.
+    # The approval's mission_impact is a disclosure. Only the active reviewed policy could authorize the
+    # disruption, and POL-WH-RESPONSE doesn't allow isolation, so the gate has no authorized action.
+    policy = ReferenceStore(REPO / "reference" / "warehouse_reference.json").lookup(
+        "response_policies", "POL-WH-RESPONSE")
+    assert policy["status"] == "ok" and policy["version"] == "0.3.0-reviewed"
+    assert "isolate_workstation" not in policy["record"]["allowed_actions"]
     assert contract.AUTHORIZED_DISRUPTIONS == frozenset()
     assert contract.MISSION_DEPENDENCIES == {"isolate_workstation": "order-service"}
 
@@ -136,6 +144,49 @@ def test_only_an_explicit_reviewed_authorization_opens_the_gate(monkeypatch) -> 
     lab = Replay("W06/01-initial")
     isolate, _, _ = contract.preconditions(lab, "isolate_workstation", lab.run_id)
     assert isolate.ok, isolate.failed()
+
+
+# ------------------------------------------------------------------ covering change (POL-WH-RESPONSE)
+
+def test_covering_change_denies_a_block_before_sending() -> None:
+    # W07: CHG-WH-001 (evt-000001) covers all 9 archive requests and receipts. Every other block
+    # precondition passes, so this check alone keeps the Executor from blocking authorized work.
+    lab = Replay("W07/01-initial")
+    block, _, _ = contract.preconditions(lab, "block_one_destination", lab.run_id)
+    assert block.failed() == ["no_covering_change"]
+    assert contract.forward_verdict(block, None, None, None) == "denied_precondition"
+    assert lab.sent == []
+    unrecorded = evidence("W06/01-initial", "events")  # no change record at all
+    assert contract.covering_changes(unrecorded["events"], unrecorded["run_id"]) == []
+
+
+def decision_covers(events: list, checkpoint: str) -> bool:
+    health, rules = evidence(checkpoint, "health"), evidence(checkpoint, "rules")
+    baseline = ReferenceStore(REPO / "reference" / "warehouse_reference.json").lookup(
+        "baselines", "BASE-WH-ORDERS")["record"]
+    context = {"latest_sequence": len(events), "run_id": health["run_id"], "health": health, "rules": rules}
+    return any(change["scope_supported"] for change in comparison(events, baseline, context)["change_records"])
+
+
+@pytest.mark.parametrize("field, value, covered", [
+    (None, None, True), ("max_requests", 8, False), ("max_requests", 37, False),
+    ("purpose", "quarterly archive", False), ("run_id", "c" * 24, False), ("status", "pending", False),
+    ("destination", "other.example.test", False), ("process", "fulfillment-client", False),
+    ("scope", "workstation-08", False), ("outcome", "denied", False)])
+def test_covering_change_agrees_with_decision(field, value, covered) -> None:
+    # The Executor re-checks with the same rule Decision applied, so the two must never disagree.
+    events = evidence("W07/01-initial", "events")
+    record = events["events"][0]
+    assert record["event_type"] == "change_record"
+    if field == "outcome":
+        record["outcome"] = value
+    elif field:
+        record["detail"][field] = value
+    assert bool(contract.covering_changes(events["events"], events["run_id"])) is covered
+    assert decision_covers(events["events"], "W07/01-initial") is covered
+    lab = Replay("W07/01-initial", events=events)
+    block, _, _ = contract.preconditions(lab, "block_one_destination", lab.run_id)
+    assert block.ok is not covered, block.failed()
 
 
 def test_isolation_takes_effect_but_does_not_meet_mission_requirements() -> None:

@@ -2,8 +2,15 @@
 
 Version `0.1.0-proposal` · reviewed_on: **pending joint review** · Status: Andrew's proposal for
 joint review with rainem. Nothing here is loaded by `ReferenceStore`, Monitor, Decision, MCP or the
-lab. The matching draft reference data is
-[warehouse_reference.proposed.json](warehouse_reference.proposed.json).
+lab.
+
+**Active reference.** Warehouse runs load rainem's
+[reference/warehouse_reference.json](../../reference/warehouse_reference.json) (schema v1, version
+`0.3.0-reviewed`). Its response policy, `POL-WH-RESPONSE`, was reviewed for this synthetic demo on
+2026-11-04. Its baseline, `BASE-WH-ORDERS`, is still provisional, and this proposal is input to
+refining it. The matching reference data here,
+[warehouse_reference.proposed.json](warehouse_reference.proposed.json), is an optional schema v2
+draft. Its draft policy, `POL-WH-RESPONSE-01`, is superseded by `POL-WH-RESPONSE`.
 
 Every conclusion below cites captured evidence in [../evidence](../evidence) by neutral run label
 (W01–W09) and event ID. Event IDs are unique only within a run, so pair them with the run's
@@ -104,14 +111,17 @@ baseline features.
 
 ## 6. Mapping to reference schema v1
 
-`ReferenceStore` validates schema v1 only, so this draft is standalone on purpose.
+`ReferenceStore` validates schema v1 only, so this draft is standalone on purpose. The active
+warehouse reference stayed on v1. `reference_store.py` now also accepts `expected_orders_per_step`
+in place of `usual_report_count`, and `BASE-WH-ORDERS` gives `known_destination` a descriptive
+address. The v2 column below is an optional draft.
 
 | v1 field | Warehouse fit | Proposed v2 field |
 |---|---|---|
 | `assets` kinds: exactly one each of `user`, `workstation`, `business_service` | Too narrow. The warehouse also has a gateway, a change register and a destination. | Allow `network_service`, `authorization_source`, `destination`; add optional `aliases` and `established` |
 | `baselines[].workflow` | Fits | Unchanged |
-| `baselines[].usual_report_count` | Doesn't fit (no reports) | `order_cadence.orders_per_step` |
-| `baselines[].known_destination {name, address}` | No address exists for Docker-internal names | `routine_destinations` (names) |
+| `baselines[].usual_report_count` | Doesn't fit (no reports). v1 now also accepts `expected_orders_per_step`. | `order_cadence.orders_per_step` |
+| `baselines[].known_destination {name, address}` | No address exists for Docker-internal names. `BASE-WH-ORDERS` uses a descriptive address. | `routine_destinations` (names) |
 | none | — | `routine_processes`, `mission_health`, `absent_event_types`, `absent_patterns`, `evidence_fields`, `observed_in` |
 | `behavior_guides[]` | Fits | Unchanged |
 | `response_policies[]` | Fits | Optional `action_targets`, `rollback_actions` |
@@ -156,16 +166,19 @@ draft's `server_time` lab change is not assumed; it stays open as Q1.
    with outcome) rather than leaving steps to be inferred from `order_id`?
 3. **Change records.** Should the change record carry an approver, a validity window, and a
    definition of `max_requests` (completed requests or receipts)?
-4. **Schema v2.** Do we adopt the v2 shape in section 6, or keep warehouse facts inside v1 by
-   generalizing `usual_report_count` / `known_destination`? Either way, it needs agreement before
-   anyone edits `reference_store.py`.
-5. **Policy.** Should `POL-WH-RESPONSE-01` replace `POL-RESPONSE-01` for warehouse runs, or extend it?
+4. **Schema v2.** *Answered for now (2026-11-04).* The active reference keeps warehouse facts inside
+   v1 by generalizing the baseline count (`expected_orders_per_step`, section 6). Adopting the v2
+   shape later stays optional.
+5. **Policy.** *Answered (2026-11-04).* Neither replace nor extend: warehouse runs use their own
+   reviewed policy, `POL-WH-RESPONSE`, in a separate reference file. `POL-RESPONSE-01` stays the
+   reporting demo's policy. The draft `POL-WH-RESPONSE-01` is optional and not loaded.
 6. **Probe steps.** Is the trusted-harness probe step after a control part of the Executor
    verification contract? The lab README says yes. The evidence shows a probe is the only way to
-   observe a fresh denial.
+   observe a fresh denial. The response verification contract adopts this as a default (its §7
+   item 1); joint review can still override it.
 7. **Isolation authorization.** Order processing depends on workstation-07 (section 4), so isolation
-   halts it. For the MVP, isolation is denied while that dependency holds, unless a reviewed policy
-   explicitly authorizes the disruption. A non-empty `mission_impact` in an approval describes the
-   cost; it does not authorize it. Should any reviewed policy grant that authorization? If so, which
-   explicit field records it, and what mission requirement applies while the workstation is isolated?
-   No current or proposed policy has such a field.
+   halts it. `POL-WH-RESPONSE` settles the MVP: it doesn't allow isolation and denies it as an agent
+   response. A non-empty `mission_impact` in an approval describes the cost; it does not authorize
+   it. Still open: should a future version of `POL-WH-RESPONSE` authorize that disruption? If so,
+   which explicit field records it, and what mission requirement applies while the workstation is
+   isolated?
