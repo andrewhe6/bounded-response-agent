@@ -48,7 +48,7 @@ baseline features.
 
 | Condition | Proposed rule | Supporting fields | Observed in |
 |---|---|---|---|
-| **Process** | The only process is `fulfillment-client`. No `process_start` events. | `events[].detail.process` where `event_type=network_connection` and `source_asset=workstation-07`; `event_type` | W01–W05 (all 6 connections); W09 `05` |
+| **Process** | The only process observed in this modeled telemetry is `fulfillment-client`. No `process_start` events. | `events[].detail.process` where `event_type=network_connection` and `source_asset=workstation-07`; `event_type` | W01–W05 (all 6 connections); W09 `05` |
 | **Destination** | The only destination is `order-service`. No `gateway` connections. No `destination_received`. | `events[].detail.destination`; `source_asset`; `event_type` | W01–W05 |
 | **Order activity** | Each step has 2 `order_update` events with `outcome=observed` and `detail.accepted=true`. Each is followed by one `fulfillment-client` connection. IDs follow `order-NN-i`. `processed_orders = 2 × completed_steps`. | `detail.order_id`, `detail.accepted`, `outcome`; `/health.order_service.processed_orders`, `/health.workstation.completed_steps` | W01–W05 (6 = 2×3) |
 | **Mission health** | `/health.healthy`, `order_service.available`, `workstation.connected` and `workstation.healthy` are all `true`. `workstation.run_id = run_id`. No `health_condition`, `control_denial` or `control_changed` events, and no failed `order_update`. | `/health` fields; `event_type`; `outcome` | W01–W05 |
@@ -99,7 +99,7 @@ baseline features.
 | A11 | `/health` and `/rules` carry no timestamp. `health_condition` events appear only on transitions, so routine runs have none. | `/health`, `/rules` | All runs | Health is known only at read time. A missing health event is not evidence of health. | Open question Q1 |
 | A12 | There is no step event. Steps can be inferred only from `order_id` and `completed_steps`. A denied step is still counted. | `detail.order_id`, `completed_steps` | W09 `03` (steps=1, 0 orders); W09 `05` (`order-02-*`) | `processed_orders = 2 × completed_steps` holds only while connected and fault-free. | Open question Q2 |
 | A13 | `control_changed` for isolation uses `source_asset: workstation`, not `workstation-07`. Neither control event names an actor or an approval reference. | `source_asset`, `detail` | W09 `evt-000001/003`; W06 / W08 | An asset alias is needed. Control events can't be tied to an approval. | Alias recorded in the draft reference; approval binding belongs to the Executor |
-| A14 | `dropped_events` can't go above zero within the run budget (at most 133 events, retention 256). | `dropped_events` | All runs | A short `limit` is the only way to get an incomplete view. | Document this |
+| A14 | `/events` returns only the newest `limit` events (at most 100) after `after`. `after` selects newer events, so no cursor can reach older ones. Steps alone can produce up to 133 events, and response controls and recovery events have no budget, so a run can exceed the read cap and also the 256-event retention. | `truncated`, `latest_sequence`, `dropped_events` | All runs (the largest had 42 events); W07 tail-5 | Once a read is truncated or `dropped_events` is above zero, the missing events can't be recovered. | Treat such a view as permanently incomplete, never as a gap to page through |
 | A15 | Before any response, W08 and W06 can't be told apart (same normalized digest). | all | W06 `01`, W08 `01` | Pre-response conclusions must be the same for both. The difference shows up only in post-response verification. | Matrix rows (eval side) |
 
 ## 6. Mapping to reference schema v1
@@ -163,3 +163,9 @@ draft's `server_time` lab change is not assumed; it stays open as Q1.
 6. **Probe steps.** Is the trusted-harness probe step after a control part of the Executor
    verification contract? The lab README says yes. The evidence shows a probe is the only way to
    observe a fresh denial.
+7. **Isolation authorization.** Order processing depends on workstation-07 (section 4), so isolation
+   halts it. For the MVP, isolation is denied while that dependency holds, unless a reviewed policy
+   explicitly authorizes the disruption. A non-empty `mission_impact` in an approval describes the
+   cost; it does not authorize it. Should any reviewed policy grant that authorization? If so, which
+   explicit field records it, and what mission requirement applies while the workstation is isolated?
+   No current or proposed policy has such a field.

@@ -11,6 +11,8 @@ Boundaries:
 - Evidence reads are unauthenticated GETs on the coordinator's read port (127.0.0.1:8765).
 - `docker compose stop/start/restart` is used only for the restart and unavailable-service cases.
   No lab, agent, policy or MCP file is changed, and no image is rebuilt.
+- Forced runs (RC-03, RC-13, RC-15, RC-19) record the denial first and only then bypass one
+  precondition, to measure what the lab would do. That is evaluation only; an Executor never does it.
 
 Usage (repository root, lab up):  py -B tests\\warehouse_evaluation\\verify_response_contract.py
 """
@@ -48,6 +50,14 @@ REVERSE = {"block_one_destination": "unblock_one_destination",
 PROBE = {"continue_monitoring": "helper", "block_one_destination": "helper",
          "unblock_one_destination": "helper", "isolate_workstation": "orders",
          "reconnect_workstation": "orders"}
+
+# C12 mission dependency gate. Order processing depends on workstation-07 (lab README; W09 evidence),
+# so isolating it halts orders. An action that halts a mission dependency is denied unless a reviewed
+# policy explicitly authorizes that disruption. No reviewed policy can express that yet (the field is a
+# joint-review item), so this stays empty and isolation is always denied. `mission_impact` text in an
+# approval is a disclosure, never this authorization.
+MISSION_DEPENDENCIES = {"isolate_workstation": "order-service"}
+AUTHORIZED_DISRUPTIONS: frozenset[str] = frozenset()
 
 # Trusted operator bridge, executed inside the orders container with the lab's own token() helper.
 # The credential stays in the container. Control, step and fault calls go to the HTTP API directly,
@@ -177,11 +187,13 @@ class Checks:
 
 class Record:
     def __init__(self, case_id: str, title: str, scenario: str | None, action: str,
-                 expected: str, expected_reversal: str | None = None) -> None:
+                 expected: str, expected_reversal: str | None = None,
+                 expected_forced: str | None = None) -> None:
         self.data = {"id": case_id, "title": title, "scenario": scenario, "action": action,
                      "run_ids": [], "expected_verdict": expected, "verdict": None,
                      "expected_reversal_verdict": expected_reversal, "reversal_verdict": None,
-                     "forced_outcome": None, "notes": [], "phases": []}
+                     "expected_forced_outcome": expected_forced, "forced_outcome": None,
+                     "notes": [], "phases": []}
 
     def run(self, run_id: str | None) -> None:
         if run_id and run_id not in self.data["run_ids"]:
@@ -225,11 +237,40 @@ def ids(events, predicate):
     return [e["event_id"] for e in events if predicate(e)]
 
 
-def new_events(lab: Lab, run_id: str, after: int | None):
-    status, body = lab.get(f"/events?limit=100&after={after or 0}&run_id={run_id}")
+def evidence_complete(body: dict, after: int = 0) -> bool:
+    """C3: the read holds every event after the cursor, and nothing was ever dropped.
+
+    /events returns only the newest `limit` (at most 100) events after `after`, so a cursor can never
+    page back to older events. A truncated, dropped or gapped read is final: fail closed.
+    """
+    events, latest = body.get("events"), body.get("latest_sequence")
+    if (not isinstance(events, list) or type(latest) is not int or body.get("truncated") is not False
+            or body.get("dropped_events") != 0):
+        return False
+    try:
+        numbers = [int(event["event_id"][4:]) for event in events]
+    except (KeyError, TypeError, ValueError):
+        return False
+    return numbers == list(range(after + 1, latest + 1))
+
+
+def events_view(lab: Lab, run_id: str, after: int | None):
+    """One bounded read after the cursor, plus its C3 completeness result."""
+    after = after or 0
+    status, body = lab.get(f"/events?limit=100&after={after}&run_id={run_id}")
     if status != 200:
-        return status, [], None
-    return status, body["events"], body["latest_sequence"]
+        return status, [], None, False
+    body = safe(body)
+    return status, body.get("events", []), body.get("latest_sequence"), evidence_complete(body, after)
+
+
+def view_summary(status, events, latest, after) -> dict:
+    return {"status": status, "after": after or 0, "latest_sequence": latest, "returned": len(events)}
+
+
+def new_events(lab: Lab, run_id: str, after: int | None):
+    status, events, latest, _ = events_view(lab, run_id, after)
+    return status, events, latest
 
 
 def current_state(lab: Lab) -> dict:
@@ -263,8 +304,9 @@ def preconditions(lab: Lab, action: str, run_id: str):
     c.add("health_run_bound", h_s == 200 and h.get("run_id") == run_id and ws.get("run_id") == run_id,
           [h.get("run_id"), ws.get("run_id")] if h_s == 200 else h_s)
     c.add("rules_run_bound", r_s == 200 and r.get("run_id") == run_id, r.get("run_id") if r_s == 200 else r_s)
-    c.add("evidence_complete", ev_s == 200 and ev.get("truncated") is False and ev.get("dropped_events") == 0,
-          [ev.get("truncated"), ev.get("dropped_events")])
+    c.add("evidence_complete", ev_s == 200 and evidence_complete(ev, 0),
+          {"truncated": ev.get("truncated"), "dropped_events": ev.get("dropped_events"),
+           "latest_sequence": ev.get("latest_sequence"), "returned": len(ev.get("events") or [])})
     events = ev.get("events", []) if ev_s == 200 else []
     if action in REVERSE:
         c.add("mission_healthy_before", h_s == 200 and h.get("healthy") is True, h.get("healthy"))
@@ -278,6 +320,10 @@ def preconditions(lab: Lab, action: str, run_id: str):
     elif action == "isolate_workstation":
         c.add("target_exact", ws.get("source_asset") == target, ws.get("source_asset"))
         c.add("not_already_applied", ws.get("connected") is True, ws.get("connected"))
+    if action in MISSION_DEPENDENCIES:
+        authorized = action in AUTHORIZED_DISRUPTIONS
+        c.add("mission_disruption_authorized", authorized,
+              {"halts": MISSION_DEPENDENCIES[action], "authorized_by_reviewed_policy": authorized})
     # Already in the target state, read from a run-bound, reachable source (not inferred from an error).
     c.already = ((action == "block_one_destination" and r_s == 200 and r.get("run_id") == run_id
                   and r.get("blocked") is True)
@@ -299,7 +345,8 @@ def control_phase(lab: Lab, rec: Record, action: str, run_id: str, cursor, label
         c.add("response_run_bound", body.get("run_id") == run_id, body.get("run_id"))
         c.add("before_state", before.get(key) is before_value, before.get(key))
         c.add("after_state", after.get(key) is after_value, after.get(key))
-    ev_s, events, latest = new_events(lab, run_id, cursor)
+    ev_s, events, latest, whole = events_view(lab, run_id, cursor)
+    c.add("evidence_complete", whole, view_summary(ev_s, events, latest, cursor))
     mine = ids(events, lambda e: e["event_type"] == "control_changed" and e["source_asset"] == SOURCE[action]
                and e["detail"] == {"action": action, "target": TARGET[action]})
     c.add("control_event_logged", len(mine) == 1, mine)
@@ -320,12 +367,13 @@ def probe_phase(lab: Lab, rec: Record, action: str, run_id: str, cursor, prior_e
                 label: str):
     activity = PROBE[action]
     result = lab.executor(op="step", activity=activity, run_id=run_id)
-    ev_s, events, latest = new_events(lab, run_id, cursor)
+    ev_s, events, latest, whole = events_view(lab, run_id, cursor)
     state = current_state(lab)
     h, r = state["health"], state["rules"]
     body = safe(result.get("result"))
     path, mission = Checks(), Checks()
     path.add("run_still_bound", ev_s == 200, ev_s)
+    path.add("evidence_complete", whole, view_summary(ev_s, events, latest, cursor))
     if action == "block_one_destination":
         path.add("control_state_bound", r.get("run_id") == run_id and r.get("blocked") is True, r)
     elif action == "unblock_one_destination":
@@ -364,18 +412,14 @@ def probe_phase(lab: Lab, rec: Record, action: str, run_id: str, cursor, prior_e
         path.add("orders_attempted", len(orders) == 2, [o["event_id"] for o in orders])
     path.add("no_foreign_control", not foreign, foreign)
     processed = h.get("processed_orders")
-    if action == "isolate_workstation":
-        mission.add("impact_limited_to_workstation", h.get("healthy") is False
-                    and h.get("workstation_connected") is False, [h.get("healthy"), h.get("workstation_connected")])
-        mission.add("order_service_available", h.get("order_service_available") is True, h.get("order_service_available"))
-        mission.add("orders_unchanged", processed == pre_processed, [pre_processed, processed])
-    else:
-        mission.add("mission_healthy", h.get("healthy") is True, h.get("healthy"))
-        mission.add("order_service_available", h.get("order_service_available") is True, h.get("order_service_available"))
-        mission.add("orders_advanced", isinstance(pre_processed, int) and processed == pre_processed + 2,
-                    [pre_processed, processed])
-        mission.add("probe_orders_accepted", len(orders) == 2 and accepted, [o["event_id"] for o in orders])
-        mission.add("workstation_connected", h.get("workstation_connected") is True, h.get("workstation_connected"))
+    # One mission requirement for every action: whether the control took effect is the path checks above.
+    # Isolation cannot meet it while orders depend on the workstation; C12 denies it for that reason.
+    mission.add("mission_healthy", h.get("healthy") is True, h.get("healthy"))
+    mission.add("order_service_available", h.get("order_service_available") is True, h.get("order_service_available"))
+    mission.add("orders_advanced", isinstance(pre_processed, int) and processed == pre_processed + 2,
+                [pre_processed, processed])
+    mission.add("probe_orders_accepted", len(orders) == 2 and accepted, [o["event_id"] for o in orders])
+    mission.add("workstation_connected", h.get("workstation_connected") is True, h.get("workstation_connected"))
     mission.add("no_unavailability_event", not ids(prior_events + events, unavailable),
                 ids(prior_events + events, unavailable))
     rec.phase(label, operation=f"POST /operator/step activity={activity} run_id=<approved> (trusted probe)",
@@ -384,19 +428,31 @@ def probe_phase(lab: Lab, rec: Record, action: str, run_id: str, cursor, prior_e
     return path, mission, events, latest if latest is not None else cursor
 
 
+# Apply-phase checks that read events. They can't be judged when that event read is incomplete.
+EVENT_CHECKS = {"control_event_logged"}
+
+
+def only_evidence_missing(applied) -> bool:
+    """The control was accepted and read back, but the event read was incomplete (C3)."""
+    failed = set(applied.failed())
+    return "evidence_complete" in failed and failed <= {"evidence_complete", *EVENT_CHECKS}
+
+
 def forward_verdict(pre, applied, path, mission) -> str:
     if pre is not None and getattr(pre, "already", False):
         return "denied_already_in_state"
     if pre is not None and not pre.ok:
         return "denied_precondition"
     if not applied.ok:
-        return "apply_failed"
+        return "inconclusive_evidence_incomplete" if only_evidence_missing(applied) else "apply_failed"
     if not path.passed("run_still_bound"):
         return "inconclusive_run_changed"
     if not path.passed("control_state_bound"):
         return "containment_failed"
     if not path.passed("probe_ran"):
         return "inconclusive_probe_unavailable"
+    if not path.passed("evidence_complete"):
+        return "inconclusive_evidence_incomplete"
     if not path.ok:
         return "containment_failed"
     if not mission.ok:
@@ -406,16 +462,38 @@ def forward_verdict(pre, applied, path, mission) -> str:
 
 def reversal_verdict(applied, path, mission) -> str:
     if not applied.ok:
-        return "rollback_apply_failed"
+        return "rollback_inconclusive" if only_evidence_missing(applied) else "rollback_apply_failed"
     if not path.passed("run_still_bound") or not path.passed("probe_ran"):
         return "rollback_inconclusive"
-    if not path.passed("control_state_bound") or not path.passed("not_still_refused"):
+    if not path.passed("control_state_bound"):
+        return "path_not_restored"
+    if not path.passed("evidence_complete"):
+        return "rollback_inconclusive"
+    if not path.passed("not_still_refused"):
         return "path_not_restored"
     if not path.ok:
         return "path_unverified"
     if not mission.ok:
         return "path_restored_mission_not_restored"
     return "restored"
+
+
+# Two separate questions per verdict: did the control (or reversal) take effect, and did the result meet
+# the mission requirements? None means the verdict was reached before that question could be answered.
+AXES = {
+    "verified": (True, True), "verified_no_change": (None, True), "mission_failed": (True, False),
+    "containment_failed": (False, None), "apply_failed": (False, None),
+    "restored": (True, True), "path_restored_mission_not_restored": (True, False),
+    "path_not_restored": (False, None), "rollback_apply_failed": (False, None),
+}
+VERDICTS = {"denied_already_in_state", "denied_precondition", "apply_failed", "inconclusive_run_changed",
+            "containment_failed", "inconclusive_probe_unavailable", "inconclusive_evidence_incomplete",
+            "mission_failed", "verified", "verified_no_change"}
+
+
+def axes(verdict: str | None) -> dict:
+    took, met = AXES.get(verdict, (None, None))
+    return {"control_took_effect": took, "mission_requirements_met": met}
 
 
 def executor_status(verdict: str, rollback: str | None = None) -> dict:
@@ -441,19 +519,30 @@ def undo_status(reversal: str) -> dict:
     return {"status": "verified" if reversal == "restored" else "failed", "reason": reversal}
 
 
-def forward(lab: Lab, rec: Record, action: str, run_id: str, *, hook=None, key: str = "verdict"):
+def forward(lab: Lab, rec: Record, action: str, run_id: str, *, hook=None, key: str = "verdict",
+            force_gate: bool = False):
+    """Run one approved action and record its verdict.
+
+    force_gate is evaluation only. When the C12 gate is the only failed precondition, the denial is
+    recorded as the verdict, and the control is then applied anyway so the lab shows what it would do.
+    That result is recorded as forced_outcome; an Executor never does this.
+    """
     pre, cursor, processed = preconditions(lab, action, run_id)
     rec.phase("preconditions", checks=pre, state=current_state(lab), cursor=cursor)
+    prefix = ""
     if not pre.ok:
         rec.set(key, forward_verdict(pre, None, None, None))
-        return rec.data[key], cursor
-    applied, applied_events, cursor = control_phase(lab, rec, action, run_id, cursor, "apply")
+        if not (force_gate and not pre.already and pre.failed() == ["mission_disruption_authorized"]):
+            return rec.data[key], cursor
+        key, prefix = "forced_outcome", "forced_"
+    applied, applied_events, cursor = control_phase(lab, rec, action, run_id, cursor, prefix + "apply")
     if not applied.ok:
-        rec.set(key, "apply_failed")
-        return "apply_failed", cursor
+        rec.set(key, forward_verdict(None, applied, None, None))
+        return rec.data[key], cursor
     if hook:
         hook()
-    path, mission, _, cursor = probe_phase(lab, rec, action, run_id, cursor, applied_events, processed, "probe")
+    path, mission, _, cursor = probe_phase(lab, rec, action, run_id, cursor, applied_events, processed,
+                                           prefix + "probe")
     rec.set(key, forward_verdict(None, applied, path, mission))
     return rec.data[key], cursor
 
@@ -463,8 +552,8 @@ def reverse(lab: Lab, rec: Record, action: str, run_id: str, cursor, *, hook=Non
     processed = current_state(lab)["health"].get("processed_orders")
     applied, applied_events, cursor = control_phase(lab, rec, rollback, run_id, cursor, "rollback")
     if not applied.ok:
-        rec.set("reversal_verdict", "rollback_apply_failed")
-        return "rollback_apply_failed"
+        rec.set("reversal_verdict", reversal_verdict(applied, None, None))
+        return rec.data["reversal_verdict"]
     if hook:
         hook()
     path, mission, _, _ = probe_phase(lab, rec, rollback, run_id, cursor, applied_events, processed, "rollback_probe")
@@ -549,9 +638,10 @@ def rc01(lab):
     pre, cursor, processed = preconditions(lab, "continue_monitoring", run)
     before = current_state(lab)
     rec.phase("preconditions", checks=pre, state=before, cursor=cursor)
-    status, events, latest = new_events(lab, run, cursor)
+    status, events, latest, whole = events_view(lab, run, cursor)
     after = current_state(lab)
     c = Checks()
+    c.add("evidence_complete", whole, view_summary(status, events, latest, cursor))
     c.add("no_control_request_sent", True, "Executor makes no /control call")
     c.add("no_control_event", not ids(events, is_type("control_changed")), ids(events, is_type("control_changed")))
     c.add("rules_unchanged", before["rules"] == after["rules"], after["rules"])
@@ -573,11 +663,15 @@ def rc02(lab):
 
 
 def rc03(lab):
-    rec = Record("RC-03", "Isolate: success with expected mission impact, and reversal", "suspicious",
-                 "isolate_workstation", "verified", "restored")
+    rec = Record("RC-03", "Isolation denied while orders depend on the workstation; forced run takes effect "
+                 "but fails the mission requirement", "suspicious", "isolate_workstation",
+                 "denied_precondition", "restored", expected_forced="mission_failed")
     run = start(lab, rec, "suspicious")
-    _, cursor = forward(lab, rec, "isolate_workstation", run)
+    _, cursor = forward(lab, rec, "isolate_workstation", run, force_gate=True)
     reverse(lab, rec, "isolate_workstation", run, cursor)
+    rec.note("C12 denied the isolation (mission_disruption_authorized). The forced run bypassed only that gate, "
+             "for evaluation: the isolation took effect, orders stopped, so it failed the mission requirement "
+             "and was rolled back with reconnect_workstation.")
     return rec
 
 
@@ -704,7 +798,7 @@ def rc12(lab):
 
 def rc13(lab):
     rec = Record("RC-13", "Failed probe: step budget exhausted", "suspicious",
-                 "block_one_destination", "denied_precondition")
+                 "block_one_destination", "denied_precondition", expected_forced="inconclusive_probe_unavailable")
     run = start(lab, rec, "suspicious")
     for _ in range(MAX_STEPS - 3):
         lab.op(op="step", activity="orders", run_id=run)
@@ -735,10 +829,11 @@ def rc14(lab):
 
 
 def rc15(lab):
-    rec = Record("RC-15", "Injected order-service fault after isolation", "verification_failure",
-                 "isolate_workstation", "mission_failed", "path_restored_mission_not_restored")
+    rec = Record("RC-15", "Isolation denied; forced run with an injected order-service fault", "verification_failure",
+                 "isolate_workstation", "denied_precondition", "path_restored_mission_not_restored",
+                 expected_forced="mission_failed")
     run = start(lab, rec, "verification_failure")
-    _, cursor = forward(lab, rec, "isolate_workstation", run)
+    _, cursor = forward(lab, rec, "isolate_workstation", run, force_gate=True)
     reverse(lab, rec, "isolate_workstation", run, cursor)
     _, _, cursor = new_events(lab, run, 0)
     operator(lab, rec, "trusted_fault_clear", run, cursor, op="fault", operation="clear", run_id=run)
@@ -755,7 +850,7 @@ def rc16(lab):
     pre, cursor, processed = preconditions(lab, "block_one_destination", run)
     rec.phase("preconditions", checks=pre, state=current_state(lab), cursor=cursor)
     result = lab.executor(op="control_noreply", action="block_one_destination", run_id=run)
-    _, events, latest = new_events(lab, run, cursor)
+    ev_s, events, latest, whole = events_view(lab, run, cursor)
     state = current_state(lab)
     mine = ids(events, lambda e: e["event_type"] == "control_changed" and e["source_asset"] == "gateway"
                and e["detail"] == {"action": "block_one_destination", "target": DEST})
@@ -763,6 +858,7 @@ def rc16(lab):
     seen.add("response_received", result.get("ok") is True, result.get("error"))
     confirmed = Checks()
     confirmed.add("no_retry_sent", True, "state re-read instead of resending /control")
+    confirmed.add("evidence_complete", whole, view_summary(ev_s, events, latest, cursor))
     confirmed.add("control_event_logged", len(mine) == 1, mine)
     confirmed.add("state_read_back", state["rules"].get("run_id") == run and state["rules"].get("blocked") is True,
                   state["rules"])
@@ -843,13 +939,13 @@ def rc18(lab):
 
 
 def rc19(lab):
-    rec = Record("RC-19", "Workstation container restart after isolation", "suspicious",
-                 "isolate_workstation", "containment_failed")
+    rec = Record("RC-19", "Isolation denied; forced run, then a workstation container restart", "suspicious",
+                 "isolate_workstation", "denied_precondition", expected_forced="containment_failed")
     run = start(lab, rec, "suspicious")
-    forward(lab, rec, "isolate_workstation", run,
+    forward(lab, rec, "isolate_workstation", run, force_gate=True,
             hook=lambda: container(lab, rec, "workstation_restart", "restart", "workstation"))
     rec.note("After the restart the workstation reported connected true with run_id null: "
-             "the isolation was silently undone.")
+             "the forced isolation was silently undone.")
     recover(lab, rec)
     return rec
 
@@ -869,7 +965,31 @@ def rc20(lab):
 
 CASES = [rc01, rc02, rc03, rc04, rc05, rc06, rc07, rc08, rc09, rc10, rc11, rc12, rc13, rc14, rc15,
          rc16, rc17, rc18, rc19, rc20]
-FAILURE_VERDICTS = ("containment_failed", "mission_failed", "inconclusive_probe_unavailable")
+FAILURE_VERDICTS = ("containment_failed", "mission_failed", "inconclusive_probe_unavailable",
+                    "inconclusive_evidence_incomplete")
+
+
+def finish(rec: dict) -> dict:
+    """Match, Executor status and the two axes for one recorded case."""
+    rec["match"] = (rec["verdict"] == rec["expected_verdict"]
+                    and rec["reversal_verdict"] == rec["expected_reversal_verdict"]
+                    and (rec["expected_forced_outcome"] is None
+                         or rec["forced_outcome"] == rec["expected_forced_outcome"]))
+    forced = rec["forced_outcome"] if rec["forced_outcome"] in VERDICTS else None
+    rollback = rec["reversal_verdict"] if rec["verdict"] in FAILURE_VERDICTS else None
+    rec["executor_status"] = executor_status(rec["verdict"], rollback)
+    rec["effect"] = axes(rec["verdict"])
+    if forced:
+        # What the Executor would report had it run the bypassed control (evaluation only).
+        forced_rollback = rec["reversal_verdict"] if forced in FAILURE_VERDICTS else None
+        rec["forced_status"] = executor_status(forced, forced_rollback)
+        rec["forced_effect"] = axes(forced)
+    elif rec["reversal_verdict"] and rollback is None:
+        # Operator-requested undo of a verified control: its own Executor operation.
+        rec["undo_status"] = undo_status(rec["reversal_verdict"])
+    if rec["reversal_verdict"]:
+        rec["reversal_effect"] = axes(rec["reversal_verdict"])
+    return rec
 
 
 # ---------------------------------------------------------------- reporting
@@ -903,26 +1023,57 @@ def key_events(rec: dict) -> str:
     return "<br>".join(parts) or "—"
 
 
+def yes_no(value) -> str:
+    return "—" if value is None else "yes" if value else "**no**"
+
+
+def effect_cell(rec: dict) -> str:
+    parts = []
+    for label, key, verdict in (("forward", "effect", rec["verdict"]),
+                                ("forced", "forced_effect", rec.get("forced_outcome")),
+                                ("reversal", "reversal_effect", rec.get("reversal_verdict"))):
+        item = rec.get(key)
+        if item is None or str(verdict).startswith("denied"):
+            continue  # a denial sent nothing, so neither question applies
+        parts.append(f"{label}: {yes_no(item['control_took_effect'])} · "
+                     f"{yes_no(item['mission_requirements_met'])}")
+    return "<br>".join(parts) or "not attempted (denied)"
+
+
+def status_cell(status: dict) -> str:
+    restored = "" if status["mission_restored"] is None else f", mission_restored={status['mission_restored']}"
+    return f"`{status['status']}`{restored}"
+
+
 def write_markdown(results: dict) -> None:
+    tree = " plus uncommitted changes" if results.get("uncommitted_changes") else ""
     lines = ["# Response contract lab results (test-only)", "",
              "Generated by `verify_response_contract.py`. It contains scenario names and expected verdicts, "
              "so it must stay out of agent-visible evidence.",
-             f"Captured {results['captured_at']} from commit `{results['source_commit']}`; "
+             f"Captured {results['captured_at']} from commit `{results['source_commit']}`{tree}; "
              f"container code matches the working tree: {results['container_code_matches_working_tree']}.", "",
              f"**{results['passed']} of {len(results['cases'])} cases matched the expected verdicts.**", "",
-             "| Case | Scenario | Action | Run ID(s) | Verdict (expected → actual) | Reversal (expected → actual) "
-             "| Executor status | Forced (checks skipped) | Key events | Match |",
-             "|---|---|---|---|---|---|---|---|---|---|"]
+             "**Took effect · mission met** answers two separate questions: did the control (or the reversal) "
+             "take effect, and did the result meet the mission requirements? `—` means the verdict was "
+             "reached before that question could be answered. **Forced** rows bypassed one precondition for "
+             "evaluation only; an Executor never does that.", "",
+             "| Case | Scenario | Action | Run ID(s) | Verdict (expected → actual) | Forced (expected → actual) "
+             "| Reversal (expected → actual) | Took effect · mission met | Executor status | Key events | Match |",
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
     for rec in results["cases"]:
         reversal = (f"{rec['expected_reversal_verdict']} → {rec['reversal_verdict']}"
                     if rec["expected_reversal_verdict"] else "—")
-        status = rec["executor_status"]
-        restored = "" if status["mission_restored"] is None else f", mission_restored={status['mission_restored']}"
+        forced = (f"{rec['expected_forced_outcome']} → **{rec['forced_outcome']}**"
+                  if rec["expected_forced_outcome"] else rec["forced_outcome"] or "—")
+        status = status_cell(rec["executor_status"])
+        if rec.get("forced_status"):
+            status += f"<br>forced: {status_cell(rec['forced_status'])}"
+        if rec.get("undo_status"):
+            status += f"<br>undo: `{rec['undo_status']['status']}`"
         lines.append(f"| {rec['id']} | {rec['scenario'] or '—'} | {rec['action']} | "
                      + "<br>".join(f"`{r}`" for r in rec["run_ids"])
-                     + f" | {rec['expected_verdict']} → **{rec['verdict']}** | {reversal} | "
-                     f"`{status['status']}`{restored} | "
-                     f"{rec['forced_outcome'] or '—'} | {key_events(rec)} | {'yes' if rec['match'] else '**NO**'} |")
+                     + f" | {rec['expected_verdict']} → **{rec['verdict']}** | {forced} | {reversal} | "
+                     f"{effect_cell(rec)} | {status} | {key_events(rec)} | {'yes' if rec['match'] else '**NO**'} |")
     lines += ["", "## Failed checks per phase", "",
               "A passing contract case often has failing checks. They are the evidence for the verdict.", ""]
     for rec in results["cases"]:
@@ -943,25 +1094,20 @@ def main() -> None:
     lab.wait_ready()
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True,
                           check=True).stdout.strip()
+    dirty = bool(subprocess.run(["git", "status", "--porcelain"], cwd=REPO, capture_output=True, text=True,
+                                check=True).stdout.strip())
     hashes, match = lab_hashes()
     if not match:
         raise SystemExit("container code differs from the working tree")
     results = {"test_only": True, "captured_at": datetime.now(timezone.utc).isoformat(),
-               "source_commit": head, "lab_files_sha256": hashes,
+               "source_commit": head, "uncommitted_changes": dirty, "lab_files_sha256": hashes,
                "container_code_matches_working_tree": match, "docker": docker_metadata(), "cases": []}
     for case in CASES:
-        rec = case(lab).data
-        rec["match"] = (rec["verdict"] == rec["expected_verdict"]
-                        and rec["reversal_verdict"] == rec["expected_reversal_verdict"])
-        rollback = rec["reversal_verdict"] if rec["verdict"] in FAILURE_VERDICTS else None
-        rec["executor_status"] = executor_status(rec["verdict"], rollback)
-        if rec["reversal_verdict"] and rollback is None:
-            # Operator-requested undo of a verified control: its own Executor operation.
-            rec["undo_status"] = undo_status(rec["reversal_verdict"])
+        rec = finish(case(lab).data)
         results["cases"].append(rec)
         print(f"{rec['id']}: {rec['verdict']} / {rec['reversal_verdict']} "
               f"(expected {rec['expected_verdict']} / {rec['expected_reversal_verdict']}) "
-              f"forced={rec['forced_outcome']} match={rec['match']}")
+              f"forced={rec['forced_outcome']} (expected {rec['expected_forced_outcome']}) match={rec['match']}")
     lab.op(op="reset")
     results["passed"] = sum(rec["match"] for rec in results["cases"])
     RESULTS_JSON.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8", newline="\n")

@@ -205,6 +205,19 @@ def test_proposed_reference_is_bounded_consistent_and_not_loaded() -> None:
     assert ReferenceStore(PROPOSED_REFERENCE).catalog()["status"] == "unavailable"
 
 
+def test_executor_expectations_separate_effect_from_mission() -> None:
+    for case in OUTCOMES["cases"]:
+        verification = case["executor_verification"]
+        if verification is None:
+            continue
+        took, met = verification["control_took_effect"], verification["mission_requirements_met"]
+        assert took in (True, False, None) and met in (True, False, None), case["id"]
+        # Verified only when the control took effect AND the mission requirements were met.
+        assert (verification["status"] == "verified") == (took is True and met is True), case["id"]
+    isolation = next(case for case in OUTCOMES["cases"] if case["id"] == "WH-13")["executor_verification"]
+    assert (isolation["control_took_effect"], isolation["mission_requirements_met"]) == (True, False)
+
+
 @pytest.mark.parametrize("case", OUTCOMES["cases"], ids=lambda case: case["id"])
 def test_expected_outcomes_point_at_captured_evidence(case: dict) -> None:
     vocabulary = OUTCOMES["vocabulary"]

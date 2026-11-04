@@ -111,11 +111,11 @@
         "Older events outside the retention limit"
       ],
       "additional_evidence": [
-        "Re-read with a larger limit, or page with an after cursor, within the same run_id",
+        "Re-read with limit 100 in the same run_id; if still truncated, the older events are unrecoverable, because after selects only newer events",
         "Look for change_record and process_start events outside the view",
         "Compare run_id across every read"
       ],
-      "conclusion_limit": "An event type missing from a partial view may still have occurred. Containment decisions need the full view."
+      "conclusion_limit": "An event type missing from a partial view may still have occurred. Containment decisions need the full view; if it can't be read, do not contain."
     }
   ],
   "response_policies": [
