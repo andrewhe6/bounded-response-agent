@@ -26,7 +26,8 @@ RUNS = {run["label"]: run for run in MANIFEST["runs"]}
 
 LABEL_WORDS = re.compile(r"suspicious|benign[_ ]bulk|verification[_ ]failure|scenario|verdict"
                          r"|\barmed\b|arm_after_action|\bnormal\b", re.IGNORECASE)
-CREDENTIAL_MARKERS = re.compile(r"Bearer|Authorization\s*:", re.IGNORECASE)
+# A bearer scheme followed by an actual value; placeholders such as "<runtime credential>" are allowed.
+CREDENTIAL_MARKERS = re.compile(r"Bearer\s+[A-Za-z0-9_\-.~+/]{16,}", re.IGNORECASE)
 TOKEN_SHAPE = re.compile(r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])")
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 HOST_PATH = re.compile(r"[A-Za-z]:[\\/]+Users[\\/]|/home/[a-z]", re.IGNORECASE)
