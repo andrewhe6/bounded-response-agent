@@ -5,7 +5,7 @@
 > `warehouse/`. The machine-readable version is [expected_outcomes.json](expected_outcomes.json). The
 > exact commands are in [capture_transcript.md](capture_transcript.md).
 
-Package `0.1.0-proposal` · Andrew's proposal for joint review with rainem · Evidence:
+Package `0.1.0-proposal` · Evidence proposal for joint review · Evidence:
 [warehouse/evidence](../../warehouse/evidence) · Baseline:
 [warehouse_baseline_proposal.md](../../warehouse/baseline/warehouse_baseline_proposal.md)
 

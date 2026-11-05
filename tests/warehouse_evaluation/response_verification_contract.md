@@ -29,10 +29,10 @@ rebuilt. The schema v2 reference and the proposed lab patches are optional draft
 
 **Policy.** "The policy" in this contract means the active reviewed v1 policy, `POL-WH-RESPONSE` in
 [reference/warehouse_reference.json](../../reference/warehouse_reference.json) (schema v1, version
-`0.3.0-reviewed`, reviewed 2026-11-04). It allows `continue_monitoring` and
+`0.3.1-reviewed`, reviewed 2026-11-04). It allows `continue_monitoring` and
 `block_one_destination`, requires approval for the block, and denies `isolate_workstation` as an
-agent response. It also keeps warehouse approval, grant issuance and the Executor disabled until
-they are separately implemented. Approval and grant examples for this policy are in
+agent response. Warehouse approval issues a short-lived server-held grant, and the trusted Executor
+can consume that grant once for the exact reviewed block. Approval and grant examples are in
 [approval_grant_examples.md](approval_grant_examples.md).
 
 **Changed after the lab run.** The policy references, and one new block check, `no_covering_change`
@@ -107,7 +107,7 @@ section must pass C3.
 
 | Step | Contract |
 |---|---|
-| Before acting | C1–C3, C8, C9. Plus `target_exact` (`/rules.destination` equals the target) and `not_already_applied` (`/rules.blocked` is `false`). Plus `completed_transfer_observed`: a `gateway` `network_connection` to the target with `outcome: observed` and `connection: completed` in this run. Plus `no_covering_change`: no approved `change_record` in this run covers the observed archive requests. A record covers them when its run, scope (`workstation-07`), process (`warehouse-helper`), destination and purpose (`one-time inventory reconciliation`) all match; every archive request comes from that scope, process and run; and the run's request and receipt counts are within its `max_requests` (at most 36). An overrun isn't covered, so a block stays possible. This is the rule Decision applies (`warehouse_decision.comparison`); the Executor re-checks it on its own complete read (§7 item 8). With C3 and C9 (the lab's `healthy` requires an available order service and a connected, healthy workstation), these are `POL-WH-RESPONSE`'s block preconditions. |
+| Before acting | C1–C3, C8, C9. Plus `target_exact` (`/rules.destination` equals the target) and `not_already_applied` (`/rules.blocked` is `false`). Plus `completed_transfer_observed`: a `gateway` `network_connection` to the target with `outcome: observed` and `connection: completed` in this run. Plus `no_covering_change`: no approved `change_record` in this run covers the observed archive requests. A record covers them when its run, scope (`workstation-07`), process (`warehouse-helper`), destination and purpose (`one-time inventory reconciliation`) all match; every archive request comes from that scope, process and run; and the run's request and receipt counts are within its `max_requests` (at most 36). An overrun isn't covered, so a block stays possible. Decision applies this rule through `warehouse_decision.comparison`. At execution, the grant authority recomputes that comparison against the approved capture, while the Executor requires a fresh complete snapshot equal to the approved evidence (§7 item 8). With C3 and C9 (the lab's `healthy` requires an available order service and a connected, healthy workstation), these are `POL-WH-RESPONSE`'s block preconditions. |
 | Apply | `POST /control {"run_id":"<approved>","action":"block_one_destination","target":"archive.example.test"}`. Operator equivalent: `docker compose exec -T orders python demo.py control block_one_destination`. Checks: HTTP 200 with a matching `run_id`; `before.blocked: false` and `after.blocked: true`; exactly one new `control_changed` from `gateway` with this action and target; a fresh `/rules` shows `blocked: true` for the run. |
 | Fresh probe | `POST /operator/step {"run_id":"<approved>","activity":"helper"}`. Checks: `/rules` is still run-bound with `blocked: true`; HTTP 200 with `requests: ["denied"]`; exactly one new `gateway` `network_connection` with `outcome: denied`; no new `destination_received`; no completed gateway request; no foreign control. |
 | Mission requirement | The shared requirement above. Here: `healthy: true`, `order_service.available: true`, `processed_orders` = pre-apply count + 2, the probe's 2 `order_update` events `observed` with `accepted: true`, no `health_condition` with `available: false` since the pre-apply cursor, and the workstation still connected. |
@@ -251,8 +251,8 @@ docker compose down --volumes
 
 ## 6. Lab gaps and validated patches
 
-**Optional drafts; not applied.** rainem owns the lab, and lab changes are discussed before
-they're implemented. The Executor is built against the **unpatched** lab: every check in §1–§3
+**Optional drafts; not applied.** Lab changes require joint review before they are implemented. The
+Executor is built against the **unpatched** lab: every check in §1–§3
 works without these patches. The patches live in [lab_patch/](lab_patch/).
 [validate_lab_patch.py](lab_patch/validate_lab_patch.py) does four things:
 - confirms each patch applies cleanly to the repo (check only);
@@ -317,20 +317,18 @@ compatible: all existing fields and status codes are unchanged.
 
 **Decided (2026-11-04):**
 
-8. **The Executor re-checks the change record (`no_covering_change`).** Decision already refuses a
-   block when an approved change covers the observed requests. The grant's evidence binding should
-   also stop a later record from slipping in. The Executor checks it again anyway:
-   - It already re-checks every other `POL-WH-RESPONSE` block precondition itself (C3, C9,
-     `completed_transfer_observed`). Without this one, it would be the only one taken on trust.
-   - A miss would block authorized reconciliation, which is the cost the policy names. On W07 every
-     other block check passes, so nothing else would stop it.
-   - It needs no extra request: it reads the same complete event list as C3.
+8. **A covering change denies the block (`no_covering_change`).** Decision refuses a block when an
+   approved change covers the observed requests. The live grant authority calls Decision's rule
+   (`warehouse_decision.comparison`) when issuing and consuming the grant, and rejects any comparison
+   with a supported covering change. The Executor requires its fresh complete snapshot to equal the
+   approved evidence before consuming the grant, so a later change cannot slip into the execution.
+   A miss would block authorized reconciliation, which is the cost the policy names; on W07 every
+   other block check passes.
 
-   The Executor port should call Decision's rule (`warehouse_decision.comparison`) rather than keep
-   a copy, so the two can't drift. The test-only reference implementation keeps a standalone copy,
-   and `test_covering_change_agrees_with_decision` checks that the two agree.
+   The test-only reference implementation checks `no_covering_change` directly on its complete read.
+   `test_covering_change_agrees_with_decision` keeps that standalone copy aligned with Decision's rule.
 
-**Open, for joint review with rainem:**
+**Open, for joint review:**
 - **Isolation authorization.** Should a future version of `POL-WH-RESPONSE` authorize halting order
   processing? If so, which explicit field records it, and what mission requirement applies while
   the workstation is isolated? This is baseline proposal Q7. C12 and §2.3 would then need a

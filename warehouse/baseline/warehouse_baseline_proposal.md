@@ -1,12 +1,12 @@
 # Warehouse baseline proposal
 
-Version `0.1.0-proposal` · reviewed_on: **pending joint review** · Status: Andrew's proposal for
-joint review with rainem. Nothing here is loaded by `ReferenceStore`, Monitor, Decision, MCP or the
+Version `0.1.0-proposal` · reviewed_on: **pending joint review** · Status: baseline proposal for
+joint review. Nothing here is loaded by `ReferenceStore`, Monitor, Decision, MCP or the
 lab.
 
-**Active reference.** Warehouse runs load rainem's
+**Active reference.** Warehouse runs load
 [reference/warehouse_reference.json](../../reference/warehouse_reference.json) (schema v1, version
-`0.3.0-reviewed`). Its response policy, `POL-WH-RESPONSE`, was reviewed for this synthetic demo on
+`0.3.1-reviewed`). Its response policy, `POL-WH-RESPONSE`, was reviewed for this synthetic demo on
 2026-11-04. Its baseline, `BASE-WH-ORDERS`, is still provisional, and this proposal is input to
 refining it. The matching reference data here,
 [warehouse_reference.proposed.json](warehouse_reference.proposed.json), is an optional schema v2

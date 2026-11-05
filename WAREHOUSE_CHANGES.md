@@ -1,11 +1,10 @@
 # Warehouse evidence package: what changed
 
-**Status:** Andrew's proposal for joint review with rainem. Merged into `rainem-bigChanges` (PR #4,
-then `6aa3cbb`); later changes are on `andrew-proposal`. Every change is in files this package
-added. No agent, policy, MCP or lab file was changed.
+**Status:** Evidence proposal merged for joint review. Every change in the original package was in
+files that package added; it did not change agent, policy, MCP or lab files.
 
-**Active reference.** Warehouse runs load rainem's `reference/warehouse_reference.json` (schema v1,
-`0.3.0-reviewed`). Its policy, `POL-WH-RESPONSE`, was reviewed for this demo on 2026-11-04. Its
+**Active reference.** Warehouse runs load `reference/warehouse_reference.json` (schema v1,
+`0.3.1-reviewed`). Its policy, `POL-WH-RESPONSE`, was reviewed for this demo on 2026-11-04. Its
 baseline, `BASE-WH-ORDERS`, is still provisional. This package's schema v2 reference and lab patches
 are optional drafts.
 
@@ -63,12 +62,12 @@ kept out of `warehouse/`, which is the evidence the agent can see.
 
 ## Not changed
 
-Agent, policy and MCP files, the Docker lab, `reference/reference_data.json`, and rainem's
+Agent, policy and MCP files, the Docker lab, `reference/reference_data.json`, and the active
 `reference/warehouse_reference.json`.
 
 ## Next step
 
-Review the provisional `BASE-WH-ORDERS` against this proposal with rainem. Still open: questions 1–3,
+Review the provisional `BASE-WH-ORDERS` against this proposal. Still open: questions 1–3,
 6 and 7 in section 8 of the baseline proposal (4 and 5 are answered), and whether to adopt the
-optional lab patches. Warehouse grant issuance and the Executor stay disabled until they are built
-against the approval and grant examples.
+optional lab patches. Warehouse grant issuance and the Executor are implemented against the approval,
+grant and response-verification examples.

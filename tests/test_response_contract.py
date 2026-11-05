@@ -133,7 +133,7 @@ def test_mission_impact_text_is_not_authorization() -> None:
     # disruption, and POL-WH-RESPONSE doesn't allow isolation, so the gate has no authorized action.
     policy = ReferenceStore(REPO / "reference" / "warehouse_reference.json").lookup(
         "response_policies", "POL-WH-RESPONSE")
-    assert policy["status"] == "ok" and policy["version"] == "0.3.0-reviewed"
+    assert policy["status"] == "ok" and policy["version"] == "0.3.1-reviewed"
     assert "isolate_workstation" not in policy["record"]["allowed_actions"]
     assert contract.AUTHORIZED_DISRUPTIONS == frozenset()
     assert contract.MISSION_DEPENDENCIES == {"isolate_workstation": "order-service"}
@@ -174,7 +174,7 @@ def decision_covers(events: list, checkpoint: str) -> bool:
     ("destination", "other.example.test", False), ("process", "fulfillment-client", False),
     ("scope", "workstation-08", False), ("outcome", "denied", False)])
 def test_covering_change_agrees_with_decision(field, value, covered) -> None:
-    # The Executor re-checks with the same rule Decision applied, so the two must never disagree.
+    # The test-only Executor reference uses the same rule Decision applies, so they must not drift.
     events = evidence("W07/01-initial", "events")
     record = events["events"][0]
     assert record["event_type"] == "change_record"

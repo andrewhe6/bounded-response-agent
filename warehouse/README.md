@@ -1,8 +1,8 @@
 # Warehouse lab evidence and baseline package
 
-Version `0.1.0-proposal`. Andrew's proposal for **joint review with rainem**. Nothing in this folder
+Version `0.1.0-proposal`. Evidence package for **joint review**. Nothing in this folder
 is loaded by the server, MCP, Monitor, Decision, Executor or `ReferenceStore`, and no agent, policy,
-MCP or lab file was changed to produce it. Warehouse runs load rainem's
+MCP or lab file was changed to produce it. Warehouse runs load
 [reference/warehouse_reference.json](../reference/warehouse_reference.json) instead: schema v1,
 reviewed policy `POL-WH-RESPONSE`, provisional baseline `BASE-WH-ORDERS`.
 
