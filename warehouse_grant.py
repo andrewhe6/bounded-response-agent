@@ -72,7 +72,8 @@ class WarehouseGrantAuthority:
                     or proposal["window_end"] != evidence.end.isoformat()
                     or report["window_minutes"] != evidence.minutes
                     or evidence.data["truncated"] or evidence.data["dropped_events"]
-                    or len(evidence.data["events"]) != evidence.data["latest_sequence"]):
+                    or len(evidence.data["events"]) != evidence.data["latest_sequence"]
+                    or any(e["event_id"] != f"evt-{i:06d}" for i, e in enumerate(evidence.data["events"], 1))):
                 return False
             events = [item for item in evidence.data["events"]
                       if timestamp(proposal["window_start"]) <= timestamp(item["timestamp"]) <= evidence.end]
@@ -85,7 +86,8 @@ class WarehouseGrantAuthority:
                     or any(item["scope_supported"] for item in checked["change_records"])
                     or not set(checked["completed_request_ids"]) & set(proposal["event_ids"])):
                 return False
-            return await evidence.is_current()
+            return (await evidence.is_current()
+                    and datetime.now(timezone.utc) < timestamp(proposal["expires_at"]))
         except (KeyError, TypeError, ValueError, OSError, AttributeError):
             return False
 
@@ -110,6 +112,22 @@ class WarehouseGrantAuthority:
         try:
             return (datetime.now(timezone.utc) < timestamp(grant["expires_at"])
                     and grant["proposal"] == proposal and grant["report"] == report
-                    and await self._current(proposal, report, evidence))
+                    and await self._current(proposal, report, evidence)
+                    and datetime.now(timezone.utc) < timestamp(grant["expires_at"]))
+        except (KeyError, TypeError, ValueError):
+            return False
+
+    async def available(self, grant_id: str, proposal: dict, report: dict, evidence) -> bool:
+        """Revalidate a held grant without exposing its ID or spending it."""
+        with self._lock:
+            grant = self._grants.get(grant_id)
+        if grant is None:
+            return False
+        try:
+            valid = (grant["proposal"] == proposal and grant["report"] == report
+                     and await self._current(proposal, report, evidence))
+            with self._lock:
+                return (valid and self._grants.get(grant_id) is grant
+                        and datetime.now(timezone.utc) < timestamp(grant["expires_at"]))
         except (KeyError, TypeError, ValueError):
             return False

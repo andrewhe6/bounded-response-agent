@@ -1,4 +1,4 @@
-"""Offline warehouse approval: exact, one-use grant without Docker execution."""
+"""Offline warehouse approval: exact, one-use server-held grants."""
 
 import asyncio
 import json
@@ -81,8 +81,10 @@ def test_choice_audited_and_only_block_approval_gets_grant(review, action, choic
     assert '"grant_id"' not in json.dumps(response.json())
     assert '"executor_grant"' not in json.dumps(response.json())
     assert browser.post("/api/decision/review", json=request).status_code == 409
-    assert browser.post("/api/executor/start", json={k: request[k] for k in request if k != "choice"}).status_code == 409
-    assert browser.get("/api/executor").json()["status"] == "blocked"
+    executable = choice == "approve" and action == "block_one_destination"
+    if not executable:
+        assert browser.post("/api/executor/start", json={k: request[k] for k in request if k != "choice"}).status_code == 409
+    assert browser.get("/api/executor").json()["status"] == ("ready" if executable else "blocked")
     assert server._executor_authority._grants == {}
     assert len(app.state.warehouse_grants._grants) == int(choice == "approve" and action == "block_one_destination")
     records = audit(journal)

@@ -1,14 +1,16 @@
 # Synthetic IT Environment
 
-## Warehouse Monitor, Decision, and approval grant
+## Warehouse Monitor, Decision, and approved execution
 
-Choose **Docker warehouse: grant only** in the dashboard. After any accepted
+Choose **Docker warehouse: approved block** in the dashboard. After any accepted
 warehouse Monitor report, **Run Decision** independently captures current Docker
 read evidence and compares all three candidates. The model chooses and explains
 one proposal; the application checks its scope and evidence. Approval of an
 exact archive block issues a one-use, five-minute server-held grant after fresh
 evidence and reviewed-policy checks. Rejection and monitoring issue no control
-grant. Docker execution remains unavailable until the trusted adapter is built.
+grant. **Run Executor** applies only the approved exact block and verifies both
+containment and order processing. Failed verification triggers at most one
+unblock attempt when fresh evidence still identifies the Executor's block.
 The reporting demo retains its approval and execution workflow.
 The console above Monitor always belongs to the separate reporting demo.
 
@@ -18,6 +20,15 @@ no proxy and no redirects. The adapter never reads the Docker control credential
 calls port 8766, uses a Docker socket or starts/advances scenarios.
 `warehouse_decision.py` adds a policy lookup and deterministic warehouse
 comparison to that read-only client; it exposes no control tools.
+
+`warehouse_control.py` is the separate trusted adapter. Its fixed Docker Compose
+argument list runs a constant helper inside `orders`, passing the approval-bound
+run ID explicitly. The credential is read only inside that container and never
+returned to the host. The helper can call only the exact archive block, exact
+archive unblock, and one fixed helper probe on the container's control listener
+(the same listener published as port 8766). No isolation, reset, fault, authorization,
+arbitrary URL or arbitrary command is accepted. Responses and rejection categories
+are sanitized; raw subprocess output and diagnostics never enter dashboard traces.
 
 The separate `reference/warehouse_reference.json` contains warehouse assets,
 `BASE-WH-ORDERS`, `BEH-WH-HELPER` and `POL-WH-RESPONSE`. The baseline remains
@@ -32,6 +43,25 @@ The proposal set is limited to:
 An exact block requires human approval. The grant is never returned to the
 dashboard or model; it is rechecked and consumed once by the internal grant
 authority. A new Monitor or Decision run clears pending grants.
+
+`warehouse_executor.py` checks readiness, matching run IDs, complete gapless
+history, healthy order service/workstation, an unblocked exact rule and a completed
+exact-target request before consuming the grant. It reserves two remaining steps
+for the probe and possible rollback probe. It rechecks the grant's proposal,
+report, run, window, evidence and pinned reviewed policy, then checks freshness
+and the approval deadline again before writing. No rejected or missing control
+response is blindly retried. A lost response requires exactly one matching fresh
+control event plus run-bound rule read-back before proceeding.
+
+Success requires a fresh gateway denial with no receipt or completed archive
+request, two accepted order updates, exactly two more processed orders, and healthy
+mission state. Control effect and mission health are reported separately. Recovery
+unblocks once, then verifies a fresh completed archive request and receiver receipt.
+It checks order health separately: **path restored, mission not restored** means
+archive delivery resumed but trusted operator recovery is still required.
+Run changes, foreign controls, unavailable probes, incomplete history and failed
+rollback never count as successful containment. Execution phases and outcomes
+are audited using bounded records of at most 500 characters of details.
 
 The checked comparison shows completed versus denied/failed requests, receiver
 citations, current order/workstation health, expected orders per completed step,
@@ -59,10 +89,13 @@ compare its reasoning with the checked facts. Reports saved before the state
 binding was introduced must be rerun through Monitor before warehouse Decision.
 
 PowerShell walkthrough from the repository root (existing Python/model setup
-and running Docker lab required):
+and Docker Desktop required; see `environments/docker_demo/README.md` for first-time
+build/start instructions). The scenario command starts a new run, so preserve
+any evidence you need before preparing it:
 
 ```powershell
 Set-Location 'C:\Users\raine\Projects\bounded-response-agent'
+docker compose -f environments/docker_demo/compose.yaml exec -T orders python demo.py scenario suspicious
 Invoke-RestMethod 'http://127.0.0.1:8765/health' -TimeoutSec 3 | ConvertTo-Json -Depth 6
 .venv\Scripts\python.exe server.py
 ```
@@ -70,15 +103,28 @@ Invoke-RestMethod 'http://127.0.0.1:8765/health' -TimeoutSec 3 | ConvertTo-Json 
 Open `http://127.0.0.1:8000`, select warehouse mode and a window containing the
 current run, then click **Run Monitor**, followed by **Run Decision**. Inspect
 alternatives, checked mission-impact comparison, change checks, uncertainties
-and original event/reference citations. Approving an exact block creates a
-server-held grant; the Executor button remains disabled. Pause operator activity during review; after any state
+and original event/reference citations. If Decision proposes the exact archive
+block, click **Approve block grant**, then **Run Executor**. The button is enabled
+only while the server holds a current unspent block grant. Execution runs in the
+background; poll the dashboard for the outcome instead of resending a timed-out
+request. Pause operator activity during review and execution; after any state
 change rerun Monitor and Decision. To prepare new comparable runs yourself,
 follow `environments/docker_demo/README.md` for trusted `normal`, `suspicious`
 and `benign_bulk` scenario commands. Scenario preparation is separate from the
-read-only agents. Do not reset a run whose evidence you still need.
+read-only agents. To exercise recovery, prepare `scenario verification_failure`
+instead of `scenario suspicious` before running the same dashboard flow. Its
+independent order fault persists after unblock; Executor cannot clear it. Scenario
+names and expected answers stay in operator/test material, outside model evidence.
+Do not reset a run whose evidence you still need. A verified block remains active;
+an intentional undo is a trusted operator operation in this slice.
 
-Verification: **258 tests passed, one known privacy-scan false positive deselected**,
-including warehouse grant checks and the reporting Decision/Executor tests.
+Verification includes focused warehouse execution/grant checks, the reporting
+Decision/Executor tests, and the full suite with one known privacy-scan false
+positive deselected. The execution tests use the lab's real service state machine
+in process, including successful containment and a rollback that restores delivery
+without repairing the independent order fault. Transport tests check the fixed
+arguments, routes and credential boundary. They do not exercise live Docker or a
+live model.
 On Windows, use a fresh runtime temp directory to avoid an inaccessible
 existing pytest temp directory:
 
@@ -86,25 +132,17 @@ existing pytest temp directory:
 .venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --basetemp "runtime/pytest-$([guid]::NewGuid())" -k "not test_no_credential_or_personal_data_in_shared_material"
 ```
 
-The operator reported passing tests and live Monitor/Decision output for normal,
-suspicious and benign warehouse scenarios. The grant path is covered by local
-tests; live grant approval and Docker execution have not been verified here.
-
 Limitations: the read API returns a 100-event tail from 256 retained events and
 is not paginated. Process telemetry is modeled; fixed windows can omit change
 records. Reads are bounded snapshots, not continuous monitoring or atomic
-cross-service transactions. The dashboard revalidates on polling; an already
+cross-service transactions. `/ready` checks listeners but cannot prove every peer
+retained its run after a restart. The dashboard revalidates on polling; an already
 rendered view can age until the next successful poll. Audit entries record
-proposed action/report identifiers; proposals and traces remain in dashboard
-session memory. Warehouse evidence is exposed through the per-run dashboard
+proposed action/report identifiers and execution outcomes; proposals, grants and
+traces remain in dashboard session memory. A server/process crash can interrupt
+verification or recovery: there is no durable execution queue or automatic restart
+recovery. Inspect the lab before acting again. Warehouse evidence is exposed through the per-run dashboard
 client, not a standalone warehouse MCP endpoint.
-
-Later approval-bound execution needs a reviewed warehouse baseline and
-mission-disruption rules; a trusted adapter holding control credentials outside
-the model; fresh mode/run/sequence/window/state/reference validation before mutation;
-independent order, workstation, rule and receiver verification; audit persistence,
-rollback/recovery handling and failure/race tests. None of that warehouse control
-authority is connected in this slice.
 
 Interactive, local-only reporting workstation simulation for a bounded response
 agent demonstration. A Monitor LLM inspects synthetic evidence through a

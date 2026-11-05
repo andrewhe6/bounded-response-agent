@@ -198,7 +198,7 @@ def test_dashboard_warehouse_run_and_response_boundary(monkeypatch):
     app = server.create_app()
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
-        assert "Docker warehouse: grant only" in browser.get("/").text
+        assert "Docker warehouse: approved block" in browser.get("/").text
         assert browser.post("/api/monitor/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 202
         # Waiting on the task avoids sleeps and proves the actual dashboard worker path.
         browser.portal.call(lambda: app.state.monitor_task)
@@ -206,4 +206,4 @@ def test_dashboard_warehouse_run_and_response_boundary(monkeypatch):
         assert report["status"] == "completed" and report["report"]["run_id"] == RUN
         assert browser.post("/api/decision/review", json={}).status_code == 400
         response = browser.post("/api/executor/start", json={})
-        assert response.status_code == 409 and "execution is unavailable" in response.text
+        assert response.status_code == 409 and "No matching unspent warehouse approval" in response.text

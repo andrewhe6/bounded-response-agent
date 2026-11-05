@@ -102,7 +102,7 @@
     <p id="mode-note">Reporting demo supports Monitor, Decision, and approved synthetic execution.</p>
     <div class="row">
       <label for="monitor-mode">Monitor mode</label>
-      <select id="monitor-mode"><option value="reporting">Reporting demo</option><option value="warehouse">Docker warehouse: grant only</option></select>
+      <select id="monitor-mode"><option value="reporting">Reporting demo</option><option value="warehouse">Docker warehouse: approved block</option></select>
       <label for="monitor-window">Review window</label>
       <select id="monitor-window">
         <option value="5">5 minutes</option>
@@ -131,7 +131,7 @@
   </section>
   <section id="executor-panel" class="panel" aria-labelledby="executor-title">
     <h2 id="executor-title">Executor and synthetic outcome</h2>
-    <p class="small muted">After approval, run the exact proposal. The Executor checks current policy, scope, replay evidence, and one-use approval before changing in-memory controls and verifying the result.</p>
+    <p class="small muted">After approval, run the exact proposal. Executor rechecks policy, evidence and one-use approval. Warehouse mode verifies archive containment and order processing separately, with a verified unblock attempt if checks fail.</p>
     <div class="row"><button class="primary" id="run-executor" type="button" disabled>Run Executor</button></div>
     <p id="executor-status" role="status">Approve a Decision proposal first.</p>
     <div id="executor-result" hidden></div>
@@ -159,7 +159,7 @@
     byId('monitor-mode').disabled = busy;
     byId('run-monitor').disabled = busy || (!warehouseMode() && !lastState?.event_count);
     byId('run-decision').disabled = busy || reportMode !== (warehouseMode() ? 'warehouse' : 'reporting') || !monitorReady;
-    byId('run-executor').disabled = busy || warehouseMode() || reportMode !== 'reporting' || !currentProposal || byId('executor-status').dataset.ready !== 'true';
+    byId('run-executor').disabled = busy || reportMode !== (warehouseMode() ? 'warehouse' : 'reporting') || !currentProposal || byId('executor-status').dataset.ready !== 'true';
     if (busy || reportMode !== (warehouseMode() ? 'warehouse' : 'reporting')) { byId('decision-approve').disabled = true; byId('decision-reject').disabled = true; }
     document.querySelectorAll('.scenario').forEach(button => { button.disabled = busy; });
   }
@@ -299,7 +299,7 @@
       box.append(title, meta, reason, impact);
       if (p.mode === 'warehouse') {
         const warning = document.createElement('p');
-        warning.textContent = 'The reviewed demo policy allows approval of an exact archive block. Approval creates a short-lived server-held grant. Docker execution is unavailable until the trusted adapter is connected.';
+        warning.textContent = 'The reviewed demo policy allows approval of an exact archive block. Approval creates a short-lived server-held grant. Executor checks containment and order processing, and attempts an unblock if verification fails.';
         box.append(warning);
       }
       if (p.observed_comparison && p.mode !== 'warehouse') {
@@ -418,7 +418,9 @@
       heading.textContent = `${result.action?.replaceAll('_', ' ') || 'Action'} · ${result.status}`;
       const detail = document.createElement('pre');
       detail.textContent = JSON.stringify({target:result.target, before:result.before,
-        after:result.after, limitations:result.limitations || []}, null, 2);
+        after:result.after, reason:result.reason, control_took_effect:result.control_took_effect,
+        mission_requirements_met:result.mission_requirements_met, rollback:result.rollback,
+        mission_restored:result.mission_restored, limitations:result.limitations || []}, null, 2);
       box.append(heading, detail);
       if (result.checks?.length) {
         const label = document.createElement('strong'); label.textContent = 'Executor checks';
@@ -432,7 +434,11 @@
   }
   async function refreshExecutor() {
     try { renderExecutor(await request('/api/executor')); }
-    catch (_error) { byId('executor-status').textContent = 'Executor status unavailable. Check the local server.'; }
+    catch (_error) {
+      byId('executor-status').textContent = 'Executor status unavailable. Check the local server.';
+      lastExecutorSignature = '';
+      byId('executor-status').dataset.ready = 'false'; setBusy(pending);
+    }
   }
   async function startExecutor() {
     if (!currentProposal || pending || executorRunning || byId('executor-status').dataset.ready !== 'true') return;
@@ -457,7 +463,7 @@
   byId('next-step').addEventListener('click', () => runCommand('scenario next'));
   byId('monitor-mode').addEventListener('change', () => {
     byId('mode-note').textContent = warehouseMode()
-      ? 'Warehouse approval can issue a one-use server-held grant for an exact archive block. Docker execution is unavailable until the trusted adapter is connected. The console above is always the separate reporting demo.'
+      ? 'Warehouse approval creates a one-use server-held grant for an exact archive block. Run Executor to verify containment and order processing. The console above is always the separate reporting demo.'
       : 'Reporting demo supports Monitor, Decision, and approved synthetic execution.';
     setBusy(pending);
     lastDecisionSignature = '';

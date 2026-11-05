@@ -28,6 +28,7 @@ from runtime_store import RuntimeJournal
 from warehouse_adapter import WarehouseEvidence
 from warehouse_decision import WarehouseDecisionEvidence
 from warehouse_grant import WarehouseGrantAuthority
+from warehouse_executor import WarehouseExecutor
 
 
 environment = ITEnvironment()
@@ -334,7 +335,7 @@ def create_app(*, port: int = 8000) -> Any:
             "run_id": warehouse.run_id, "event_count": len(warehouse.data["events"])}
         if warehouse is None and snapshot["event_count"] == 0:
             return JSONResponse({"error": "Run a synthetic command or scenario first."}, status_code=400)
-        clear_decision("Warehouse simulated demo review is available after Decision; execution is unavailable."
+        clear_decision("Warehouse review is available after Decision; exact blocks require approval."
                        if warehouse is not None else
                        "Monitor rerun started. Run Decision after the new report is accepted.")
         monitor_state.update({"status": "running", "mode": mode, "message": "Monitor is reading evidence.",
@@ -446,6 +447,8 @@ def create_app(*, port: int = 8000) -> Any:
         nonlocal executor_grant, warehouse_grant
         if not authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        if executor_state["status"] == "running":
+            return JSONResponse({"error": "Wait for Executor to finish."}, status_code=409)
         body = bytearray()
         async for chunk in request.stream():
             if len(body) + len(chunk) > 512:
@@ -514,9 +517,11 @@ def create_app(*, port: int = 8000) -> Any:
             authority.clear()
             decision_state["message"] = (
                 "Exact warehouse block approved; a one-use grant is held by the server. "
-                "Docker execution is not connected yet." if warehouse_approval else
+                "Run Executor to apply and verify it." if warehouse_approval else
                 "Warehouse review recorded. No control grant issued.")
-            executor_state.update({"status": "blocked", "message": "Warehouse execution is unavailable.",
+            executor_state.update({"status": "ready" if warehouse_approval else "blocked",
+                                   "message": "Approved exact block is ready for Executor." if warehouse_approval
+                                   else "No warehouse control grant issued.",
                                    "trace": [], "result": None})
         elif choice == "approve":
             executor_grant = authority.issue(proposal)
@@ -525,9 +530,64 @@ def create_app(*, port: int = 8000) -> Any:
         return JSONResponse(deepcopy(decision_state), headers={"Cache-Control": "no-store"})
 
     async def executor_status(request: Request) -> Any:
+        nonlocal warehouse_grant
         if not authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        if executor_state["status"] == "ready" and warehouse_grant is not None:
+            held = warehouse_grant
+            available = await warehouse_grants.available(held, decision_state["proposal"],
+                monitor_state["report"], warehouse_proposal_evidence)
+            if not available and warehouse_grant == held and executor_state["status"] == "ready":
+                warehouse_grant = None
+                warehouse_grants.clear()
+                executor_state.update({"status": "denied", "message": "Warehouse approval expired or evidence changed."})
         return JSONResponse(deepcopy(executor_state), headers={"Cache-Control": "no-store"})
+
+    async def run_warehouse_executor(grant, proposal, report, evidence):
+        try:
+            result = await WarehouseExecutor(warehouse_grants, journal=RuntimeJournal()).execute(
+                grant, proposal, report, evidence)
+            executor_state.update({"status": result["status"], "message": result["message"],
+                "result": result, "trace": [{"stage": "warehouse_execution_result", "result": result}]})
+        except Exception:
+            # No exception text, credentials or control responses enter dashboard traces.
+            executor_state.update({"status": "failed", "message": "Warehouse outcome unknown; inspect the lab.",
+                                   "result": None})
+        finally:
+            warehouse_grants.clear()
+            monitor_state.update({"status": "stale_evidence", "message": "Warehouse execution ended. Rerun Monitor."})
+
+    async def warehouse_executor_start(request: Request) -> Any:
+        nonlocal warehouse_grant
+        async with review_lock:
+            if (executor_state["status"] != "ready" or warehouse_grant is None
+                    or monitor_state.get("mode") != "warehouse"
+                    or decision_state["status"] != "reviewed" or decision_state["operator_choice"] != "approve"):
+                return JSONResponse({"error": "No matching unspent warehouse approval exists."}, status_code=409)
+            body = bytearray()
+            async for chunk in request.stream():
+                if len(body) + len(chunk) > 512:
+                    return JSONResponse({"error": "Request too large."}, status_code=413)
+                body.extend(chunk)
+            proposal = decision_state["proposal"]
+            try:
+                data = json.loads(body)
+                if (type(data) is not dict or set(data) != {"proposal_id", "action", "target"}
+                        or any(type(v) is not str for v in data.values())):
+                    raise ValueError
+            except (ValueError, TypeError, UnicodeError):
+                return JSONResponse({"error": "Invalid Executor request."}, status_code=400)
+            if (proposal is None or proposal.get("mode") != "warehouse"
+                    or proposal.get("action") != "block_one_destination"
+                    or proposal.get("target") != "archive.example.test"
+                    or any(data[k] != proposal[k] for k in data)):
+                return JSONResponse({"error": "Executor request does not match the approved block."}, status_code=409)
+            grant, warehouse_grant = warehouse_grant, None
+            executor_state.update({"status": "running", "message": "Checking warehouse approval and readiness.",
+                                   "trace": [], "result": None})
+            app.state.executor_task = asyncio.create_task(run_warehouse_executor(
+                grant, deepcopy(proposal), deepcopy(monitor_state["report"]), warehouse_proposal_evidence))
+            return JSONResponse(deepcopy(executor_state), status_code=202, headers={"Cache-Control": "no-store"})
 
     async def executor_start(request: Request) -> Any:
         nonlocal executor_grant
@@ -535,7 +595,7 @@ def create_app(*, port: int = 8000) -> Any:
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
         if (monitor_state.get("mode") == "warehouse"
                 or (decision_state.get("proposal") or {}).get("mode") == "warehouse"):
-            return JSONResponse({"error": "Warehouse execution is unavailable until the trusted adapter is connected."}, status_code=409)
+            return await warehouse_executor_start(request)
         body = bytearray()
         async for chunk in request.stream():
             if len(body) + len(chunk) > 512:
