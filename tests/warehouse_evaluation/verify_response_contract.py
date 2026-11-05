@@ -52,9 +52,10 @@ PROBE = {"continue_monitoring": "helper", "block_one_destination": "helper",
          "reconnect_workstation": "orders"}
 
 # C12 mission dependency gate. Order processing depends on workstation-07 (lab README; W09 evidence),
-# so isolating it halts orders. An action that halts a mission dependency is denied unless a reviewed
-# policy explicitly authorizes that disruption. No reviewed policy can express that yet (the field is a
-# joint-review item), so this stays empty and isolation is always denied. `mission_impact` text in an
+# so isolating it halts orders. An action that halts a mission dependency is denied unless the active
+# reviewed policy explicitly authorizes that disruption. That policy, POL-WH-RESPONSE in
+# reference/warehouse_reference.json (schema v1, 0.3.0-reviewed), doesn't allow isolation and denies it
+# as an agent response, so this stays empty and isolation is always denied. `mission_impact` text in an
 # approval is a disclosure, never this authorization.
 MISSION_DEPENDENCIES = {"isolate_workstation": "order-service"}
 AUTHORIZED_DISRUPTIONS: frozenset[str] = frozenset()
@@ -237,6 +238,35 @@ def ids(events, predicate):
     return [e["event_id"] for e in events if predicate(e)]
 
 
+# POL-WH-RESPONSE: no block while an approved change covers the observed archive requests. This mirrors
+# warehouse_decision.comparison()'s `scope_supported`, and test_response_contract.py checks that the two
+# agree. An Executor port should call that rule itself rather than keep a copy.
+CHANGE_SCOPE = {"scope": ASSET, "process": "warehouse-helper", "destination": DEST,
+                "purpose": "one-time inventory reconciliation"}
+MAX_CHANGE_REQUESTS = 36
+
+
+def covering_changes(events: list, run_id: str) -> list:
+    """IDs of approved change records covering every archive request and receipt in a complete run read."""
+    requests = [e for e in events if e["event_type"] == "network_connection"
+                and e["detail"].get("destination") == DEST]
+    receipts = [e for e in events if e["event_type"] == "destination_received"
+                and e["source_asset"] == "external" and e["outcome"] == "observed"]
+    covering = []
+    for event in events:
+        record = event["detail"]
+        bound = record.get("max_requests")
+        if (event["event_type"] == "change_record" and event["outcome"] == "observed"
+                and record.get("status") == "approved" and record.get("run_id") == run_id
+                and all(record.get(key) == value for key, value in CHANGE_SCOPE.items())
+                and bool(requests) and all(r["workstation_id"] == record["scope"] and r["run_id"] == run_id
+                                           and r["detail"].get("process") == record["process"] for r in requests)
+                and type(bound) is int and 0 < bound <= MAX_CHANGE_REQUESTS
+                and max(len(requests), len(receipts)) <= bound):
+            covering.append(event["event_id"])
+    return covering
+
+
 def evidence_complete(body: dict, after: int = 0) -> bool:
     """C3: the read holds every event after the cursor, and nothing was ever dropped.
 
@@ -317,6 +347,8 @@ def preconditions(lab: Lab, action: str, run_id: str):
         c.add("not_already_applied", r_s == 200 and r.get("blocked") is False, r.get("blocked"))
         support = ids(events, completed_request)
         c.add("completed_transfer_observed", bool(support), support)
+        covering = covering_changes(events, run_id)
+        c.add("no_covering_change", not covering, covering)
     elif action == "isolate_workstation":
         c.add("target_exact", ws.get("source_asset") == target, ws.get("source_asset"))
         c.add("not_already_applied", ws.get("connected") is True, ws.get("connected"))

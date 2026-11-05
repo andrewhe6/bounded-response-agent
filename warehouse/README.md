@@ -2,7 +2,9 @@
 
 Version `0.1.0-proposal`. Andrew's proposal for **joint review with rainem**. Nothing in this folder
 is loaded by the server, MCP, Monitor, Decision, Executor or `ReferenceStore`, and no agent, policy,
-MCP or lab file was changed to produce it.
+MCP or lab file was changed to produce it. Warehouse runs load rainem's
+[reference/warehouse_reference.json](../reference/warehouse_reference.json) instead: schema v1,
+reviewed policy `POL-WH-RESPONSE`, provisional baseline `BASE-WH-ORDERS`.
 
 ## Contents
 
@@ -13,7 +15,7 @@ MCP or lab file was changed to produce it.
 | `evidence/W*/NOTES.md` | Short neutral notes on what the read APIs showed, citing event IDs |
 | [evidence/W07/01-initial/events-limit-5.json](evidence/W07/01-initial/events-limit-5.json) | The short, truncated event view used as the incomplete-evidence case |
 | [baseline/warehouse_baseline_proposal.md](baseline/warehouse_baseline_proposal.md) | The proposed baseline. It covers repeatability, conditions with their supporting fields, mission dependencies, an ambiguity table, a v1 schema mapping, a comparison with the earlier draft, and open questions. |
-| [baseline/warehouse_reference.proposed.json](baseline/warehouse_reference.proposed.json) | Proposed warehouse reference data: assets, baseline, behaviour guides and a draft policy. It uses a schema v2 draft and is not loaded. |
+| [baseline/warehouse_reference.proposed.json](baseline/warehouse_reference.proposed.json) | Proposed warehouse reference data: assets, baseline, behaviour guides and a draft policy. It is an optional schema v2 draft and is not loaded. Its draft policy is superseded by the reviewed `POL-WH-RESPONSE`. |
 
 The map from labels to lab commands, the operator-side truth, and the expected Monitor, Decision
 and Executor conclusions are kept apart in `tests/warehouse_evaluation/`, on purpose.

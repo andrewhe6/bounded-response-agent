@@ -153,6 +153,19 @@ def test_agent_visible_files_carry_no_scenario_labels() -> None:
         assert match is None, f"{path.relative_to(REPO)} contains {match.group(0)!r}"
 
 
+def test_approval_example_labels_stay_in_evaluation() -> None:
+    examples = text(EVALUATION / "approval_grant_examples.md")
+    assert set(re.findall(r"\bAG-\d{2}\b", examples)) == {f"AG-{n:02d}" for n in range(1, 7)}
+    leak = re.compile(r"\bAG-\d{2}\b|approval_grant_examples")
+    for top in REPO.iterdir():
+        if top.name.startswith(".") or top.name in {"tests", "runtime", "__pycache__"}:
+            continue
+        for path in [top] if top.is_file() else files(top):
+            if path.suffix in {".py", ".md", ".json", ".html", ".txt", ".yaml", ".yml"}:
+                match = leak.search(text(path))
+                assert match is None, f"{path.relative_to(REPO)} contains {match.group(0)!r}"
+
+
 def test_no_credential_or_personal_data_in_shared_material() -> None:
     local_names = [os.environ.get(name, "") for name in ("USERNAME", "USER", "COMPUTERNAME")]
     local = [re.compile(rf"\b{re.escape(name)}\b", re.IGNORECASE) for name in local_names if len(name) >= 4]
