@@ -504,9 +504,12 @@ def create_app(*, port: int = 8000) -> Any:
             body.extend(chunk)
         try:
             data = json.loads(body)
-            if (type(data) is not dict or set(data) != {"proposal_id", "action", "target", "choice"}
+            if (type(data) is not dict or set(data) not in (
+                    {"proposal_id", "action", "target", "choice"},
+                    {"proposal_id", "action", "target", "choice", "execute"})
                     or data["choice"] not in {"approve", "reject"}
-                    or any(type(data[key]) is not str for key in data)):
+                    or type(data.get("execute", False)) is not bool
+                    or any(type(data[key]) is not str for key in ("proposal_id", "action", "target", "choice"))):
                 raise ValueError("Supply the displayed proposal, action, target, and choice.")
         except (ValueError, TypeError, UnicodeError):
             return JSONResponse({"error": "Invalid operator decision."}, status_code=400)
@@ -571,6 +574,10 @@ def create_app(*, port: int = 8000) -> Any:
                                    "message": "Approved exact block is ready for Executor." if warehouse_approval
                                    else "No warehouse control grant issued.",
                                    "trace": [], "result": None})
+            if warehouse_approval and data.get("execute", False):
+                start_warehouse_execution(proposal)
+                decision_state["message"] = (
+                    "Exact warehouse block approved and Executor started. See Executor for checks and outcome.")
         elif choice == "approve":
             executor_grant = authority.issue(proposal)
             executor_state.update({"status": "ready", "message": "Approved proposal is ready for Executor.",
@@ -605,8 +612,16 @@ def create_app(*, port: int = 8000) -> Any:
             warehouse_grants.clear()
             monitor_state.update({"status": "stale_evidence", "message": "Warehouse execution ended. Rerun Monitor."})
 
-    async def warehouse_executor_start(request: Request) -> Any:
+    def start_warehouse_execution(proposal: dict[str, Any]) -> None:
+        """Called under review_lock after an exact warehouse approval is established."""
         nonlocal warehouse_grant
+        grant, warehouse_grant = warehouse_grant, None
+        executor_state.update({"status": "running", "message": "Checking warehouse approval and readiness.",
+                               "trace": [], "result": None})
+        app.state.executor_task = asyncio.create_task(run_warehouse_executor(
+            grant, deepcopy(proposal), deepcopy(monitor_state["report"]), warehouse_proposal_evidence))
+
+    async def warehouse_executor_start(request: Request) -> Any:
         async with review_lock:
             if (executor_state["status"] != "ready" or warehouse_grant is None
                     or monitor_state.get("mode") != "warehouse"
@@ -630,11 +645,7 @@ def create_app(*, port: int = 8000) -> Any:
                     or proposal.get("target") != "archive.example.test"
                     or any(data[k] != proposal[k] for k in data)):
                 return JSONResponse({"error": "Executor request does not match the approved block."}, status_code=409)
-            grant, warehouse_grant = warehouse_grant, None
-            executor_state.update({"status": "running", "message": "Checking warehouse approval and readiness.",
-                                   "trace": [], "result": None})
-            app.state.executor_task = asyncio.create_task(run_warehouse_executor(
-                grant, deepcopy(proposal), deepcopy(monitor_state["report"]), warehouse_proposal_evidence))
+            start_warehouse_execution(proposal)
             return JSONResponse(deepcopy(executor_state), status_code=202, headers={"Cache-Control": "no-store"})
 
     async def executor_start(request: Request) -> Any:

@@ -51,10 +51,10 @@
 </head>
 <body>
 <main>
-  <div class="top"><h1>Reporting workstation</h1><span class="badge">Synthetic simulation only</span></div>
-  <p class="muted">Run a scenario or enter one of the listed commands. Output appears on the left; the events available to an MCP agent appear on the right.</p>
+  <div class="top"><h1 id="dashboard-title">Reporting workstation</h1><span class="badge">Synthetic simulation only</span></div>
+  <p id="reporting-instructions" class="muted">Run a scenario or enter one of the listed commands. Output appears on the left; the events available to an MCP agent appear on the right.</p>
   <div id="error" role="alert" hidden></div>
-  <div class="layout">
+  <div id="reporting-workstation" class="layout">
     <section class="panel" aria-labelledby="terminal-title">
       <h2 id="terminal-title">Workstation console</h2>
       <p class="small muted">These are simulated commands. Nothing is passed to an operating-system shell or a real network.</p>
@@ -120,7 +120,7 @@
   </section>
   <section id="decision-panel" class="panel" aria-labelledby="decision-title">
     <h2 id="decision-title">Decision proposal and operator review</h2>
-    <p class="small muted">Decision independently checks the Monitor report against events, references, and policy. Approval applies only to the displayed action and target; the Executor runs separately.</p>
+    <p class="small muted">Decision independently checks the Monitor report against events, references, and policy. Warehouse block approval starts Executor for the displayed action and target. Reporting demo execution uses Run Executor.</p>
     <div class="row"><button class="primary" id="run-decision" type="button" disabled>Run Decision</button></div>
     <p id="decision-status" role="status">Run Monitor to create an accepted report.</p>
     <div id="decision-proposal" hidden></div>
@@ -134,7 +134,7 @@
   </section>
   <section id="executor-panel" class="panel" aria-labelledby="executor-title">
     <h2 id="executor-title">Executor and synthetic outcome</h2>
-    <p class="small muted">After approval, run the exact proposal. Executor rechecks policy, evidence and one-use approval. Warehouse mode verifies archive containment and order processing separately, with a verified unblock attempt if checks fail.</p>
+    <p class="small muted">Warehouse block approval starts Executor automatically. Executor rechecks policy, evidence and one-use approval, then verifies archive containment and order processing separately, with a verified unblock attempt if checks fail. Reporting demo uses Run Executor after approval.</p>
     <div class="row"><button class="primary" id="run-executor" type="button" disabled>Run Executor</button></div>
     <p id="executor-status" role="status">Approve a Decision proposal first.</p>
     <div id="executor-result" hidden></div>
@@ -156,6 +156,7 @@
     const busy = value || analysisRunning || monitorRunning || decisionRunning || executorRunning;
     byId('run-monitor').textContent = warehouseMode() ? 'Analyze current run' : 'Run Monitor';
     byId('run-decision').hidden = warehouseMode();
+    byId('run-executor').hidden = warehouseMode();
     byId('run').disabled = busy;
     byId('command').disabled = busy;
     byId('step-scenario').disabled = busy;
@@ -318,7 +319,7 @@
         const warning = document.createElement('p');
         warning.textContent = monitoringOnly
           ? 'continue_monitoring: no approval or execution is needed.'
-          : 'The reviewed demo policy allows approval of an exact archive block. Approval creates a short-lived server-held grant. Executor checks containment and order processing, and attempts an unblock if verification fails.';
+          : 'Approve and execute block records approval of this exact target, issues a one-use server-held grant, and starts Executor immediately. Executor rechecks evidence and policy, verifies containment and order processing, and attempts an unblock if verification fails.';
         box.append(warning);
       }
       if (p.observed_comparison && p.mode !== 'warehouse') {
@@ -377,7 +378,7 @@
         box.append(label, list);
       }
       byId('decision-approve').textContent = p.mode === 'warehouse'
-        ? (p.approval_required ? 'Approve block grant' : 'Acknowledge monitoring')
+        ? (p.approval_required ? 'Approve and execute block' : 'Acknowledge monitoring')
         : (p.approval_required ? 'Approve proposal' : 'Accept recommendation');
       byId('decision-reject').textContent = 'Reject proposal';
     }
@@ -408,18 +409,21 @@
     }
   }
   async function reviewDecision(choice) {
-    if (!currentProposal || pending || analysisRunning || monitorRunning || decisionRunning) return;
+    if (!currentProposal || pending || analysisRunning || monitorRunning || decisionRunning || executorRunning) return;
     const p = currentProposal;
+    setBusy(true);
     byId('decision-approve').disabled = true; byId('decision-reject').disabled = true;
     try {
       renderDecision(await request('/api/decision/review', {method:'POST',
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({proposal_id:p.proposal_id, action:p.action, target:p.target, choice})}));
+        body:JSON.stringify({proposal_id:p.proposal_id, action:p.action, target:p.target, choice,
+          ...(p.mode === 'warehouse' && p.action === 'block_one_destination' && choice === 'approve'
+            ? {execute:true} : {})})}));
       await refreshExecutor();
     } catch (error) {
       byId('decision-status').textContent = error.message;
       await refreshDecision();
-    }
+    } finally { lastDecisionSignature = ''; setBusy(false); }
   }
   function renderExecutor(data) {
     const signature = JSON.stringify(data);
@@ -480,11 +484,23 @@
   document.querySelectorAll('.scenario').forEach(button => button.addEventListener('click', () => runCommand(button.dataset.command)));
   byId('start-step').addEventListener('click', () => runCommand(`scenario start ${byId('step-scenario').value}`));
   byId('next-step').addEventListener('click', () => runCommand('scenario next'));
-  byId('monitor-mode').addEventListener('change', () => {
+  function updateMode() {
+    byId('reporting-workstation').hidden = warehouseMode();
+    byId('reporting-instructions').hidden = warehouseMode();
+    byId('dashboard-title').textContent = warehouseMode() ? 'Docker warehouse' : 'Reporting workstation';
     byId('mode-note').textContent = warehouseMode()
-      ? 'Analyze current run performs Monitor then Decision with fresh evidence checks. Only an exact block needs approval and a separate Run Executor action. The console above is always the separate reporting demo.'
+      ? 'Analyze current run performs Monitor then Decision with fresh evidence checks. Approve and execute block starts Executor for the exact proposal.'
       : 'Reporting demo supports Monitor, Decision, and approved synthetic execution.';
     setBusy(pending);
+  }
+  try {
+    if (localStorage.getItem('monitor-mode') === 'warehouse') byId('monitor-mode').value = 'warehouse';
+  } catch (_error) { /* Use the default mode if browser storage is unavailable. */ }
+  updateMode();
+  byId('monitor-mode').addEventListener('change', () => {
+    updateMode();
+    try { localStorage.setItem('monitor-mode', byId('monitor-mode').value); }
+    catch (_error) { /* Mode switching still works without browser storage. */ }
     lastDecisionSignature = '';
     refreshDecision();
   });

@@ -2,13 +2,14 @@
 
 ## Warehouse Monitor, Decision, and approved execution
 
-Choose **Docker warehouse: approved block** in the dashboard. After any accepted
-warehouse Monitor report, **Run Decision** independently captures current Docker
+Choose **Docker warehouse: approved block** in the dashboard. **Analyze current run**
+runs Monitor, then Decision independently captures current Docker
 read evidence and compares all three candidates. The model chooses and explains
 one proposal; the application checks its scope and evidence. Approval of an
-exact archive block issues a one-use, five-minute server-held grant after fresh
+exact archive block with **Approve and execute block** issues a one-use,
+five-minute server-held grant after fresh
 evidence and reviewed-policy checks. Rejection and monitoring issue no control
-grant. **Run Executor** applies only the approved exact block and verifies both
+grant. Executor starts immediately, applies only the approved exact block, and verifies both
 containment and order processing. Failed verification triggers at most one
 unblock attempt when fresh evidence still identifies the Executor's block.
 The reporting demo retains its approval and execution workflow.
@@ -101,14 +102,17 @@ Invoke-RestMethod 'http://127.0.0.1:8765/health' -TimeoutSec 3 | ConvertTo-Json 
 ```
 
 Open `http://127.0.0.1:8000`, select warehouse mode and a window containing the
-current run, then click **Run Monitor**, followed by **Run Decision**. Inspect
+current run, then click **Analyze current run** to run Monitor followed by Decision. Inspect
 alternatives, checked mission-impact comparison, change checks, uncertainties
 and original event/reference citations. If Decision proposes the exact archive
-block, click **Approve block grant**, then **Run Executor**. The button is enabled
-only while the server holds a current unspent block grant. Execution runs in the
+block, click **Approve and execute block**. This records approval, issues a one-use
+server-held grant, and starts Executor immediately. Executor rechecks policy and
+evidence before applying the exact block. Execution runs in the
 background; poll the dashboard for the outcome instead of resending a timed-out
 request. Pause operator activity during review and execution; after any state
-change rerun Monitor and Decision. To prepare new comparable runs yourself,
+change click **Analyze current run** again. Monitoring recommendations need no
+approval or execution. Reporting demo still uses a separate **Run Executor** action.
+To prepare new comparable runs yourself,
 follow `environments/docker_demo/README.md` for trusted `normal`, `suspicious`
 and `benign_bulk` scenario commands. Scenario preparation is separate from the
 read-only agents. To exercise recovery, prepare `scenario verification_failure`

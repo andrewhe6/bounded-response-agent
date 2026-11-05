@@ -104,7 +104,7 @@ def test_choice_audited_and_only_block_approval_gets_grant(review, action, choic
     assert ref.read_bytes() == before_ref
     assert set(reads.paths) == {"/events?limit=100&after=0", "/health", "/rules"}
     html = browser.get("/").text
-    assert "server-held grant" in html and "Approve block grant" in html
+    assert "server-held grant" in html and "Approve and execute block" in html
 
 
 def current_grant_evidence(review):
@@ -236,9 +236,10 @@ def test_stale_incomplete_unavailable_and_cross_mode_reviews_denied(review, monk
     assert app.state.warehouse_grants._grants == {}
 
 
-def test_audit_failure_fails_closed(review, monkeypatch):
+@pytest.mark.parametrize("execute", [False, True])
+def test_audit_failure_fails_closed(review, monkeypatch, execute):
     browser, app, _, _, journal = review
-    request = propose(review)
+    request = {**propose(review), "execute": execute}
     def fail(*_): raise OSError("Disk unavailable")
     monkeypatch.setattr(journal, "append", fail)
     assert browser.post("/api/decision/review", json=request).status_code == 503
@@ -247,6 +248,39 @@ def test_audit_failure_fails_closed(review, monkeypatch):
     assert server._executor_authority._grants == {}
     assert app.state.warehouse_grants._grants == {}
     assert browser.post("/api/executor/start", json={}).status_code == 409
+    assert not hasattr(app.state, "executor_task")
+
+
+@pytest.mark.parametrize("action,choice", [("continue_monitoring", "approve"),
+    ("continue_monitoring", "reject"), ("block_one_destination", "reject")])
+def test_approve_execute_never_executes_monitoring_or_rejection(review, action, choice):
+    browser, app, _, _, _ = review
+    request = {**propose(review, action), "choice": choice, "execute": True}
+    assert browser.post("/api/decision/review", json=request).status_code == 200
+    assert app.state.warehouse_grants._grants == {}
+    assert app.state.executor_state["status"] == "blocked"
+    assert not hasattr(app.state, "executor_task")
+
+
+@pytest.mark.parametrize("fault", ["target", "stale", "policy", "execute_type", "origin", "token"])
+def test_approve_execute_rejects_invalid_or_unauthorized_requests(review, fault):
+    browser, app, reads, ref, journal = review
+    request = {**propose(review), "execute": True}
+    status = 409
+    headers = {}
+    if fault == "target": request["target"] = "other.test"
+    elif fault == "stale": reads.events["latest_sequence"] += 1
+    elif fault == "policy": ref.write_text(ref.read_text() + " ")
+    elif fault == "execute_type":
+        request["execute"], status = "true", 400
+    elif fault == "origin":
+        headers, status = {"Origin": "https://foreign.example"}, 403
+    else:
+        headers, status = {"X-Dashboard-Token": "wrong"}, 403
+    assert browser.post("/api/decision/review", json=request, headers=headers).status_code == status
+    assert app.state.warehouse_grants._grants == {}
+    assert not hasattr(app.state, "executor_task")
+    assert len(audit(journal)) == 1
 
 
 @pytest.mark.parametrize("fault", ["expiry_during_read", "handoff_replaced"])

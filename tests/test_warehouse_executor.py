@@ -408,8 +408,22 @@ def test_dashboard_disables_stale_or_spent_grant(review, fault):
     assert browser.post("/api/executor/start", json={k: request[k] for k in request if k != "choice"}).status_code == 409
 
 
-def test_dashboard_executes_server_held_grant_once(lab, monkeypatch):
+@pytest.mark.parametrize("automatic,fault", [(False, None), (True, None),
+    (True, "events"), (True, "exception"), (True, "mission")])
+def test_dashboard_executes_server_held_grant_once(lab, monkeypatch, automatic, fault):
+    if fault == "mission":
+        lab.orders.operator("/operator/fault", {"run_id": lab.run, "operation": "arm_after_action"})
     executor, grant, proposal, report, evidence = asyncio.run(approved(lab))
+    original_execute = executor.execute
+    calls = []
+    async def execute(*args):
+        calls.append(args)
+        if fault == "exception":
+            raise OSError("private diagnostic")
+        if fault == "events":
+            lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "orders"})
+        return await original_execute(*args)
+    monkeypatch.setattr(executor, "execute", execute)
     monkeypatch.setattr(server, "WarehouseGrantAuthority", lambda: executor.grants)
     monkeypatch.setattr(server, "WarehouseExecutor", lambda *a, **k: executor)
     monkeypatch.setattr(server, "RuntimeJournal", lambda: lab.journal)
@@ -428,15 +442,38 @@ def test_dashboard_executes_server_held_grant_once(lab, monkeypatch):
         assert browser.post("/api/decision/start").status_code == 202
         browser.portal.call(lambda: app.state.decision_task)
         request = {k: proposal[k] for k in ("proposal_id", "action", "target")}
-        assert browser.post("/api/decision/review", json={**request, "choice": "approve"}).status_code == 200
-        assert browser.get("/api/executor").json()["status"] == "ready"
-        assert browser.post("/api/executor/start", json={**request, "target": "other.test"}).status_code == 409
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            replies = list(pool.map(lambda _: browser.post("/api/executor/start", json=request), range(2)))
-        assert sorted(r.status_code for r in replies) == [202, 409]
+        if automatic:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                replies = list(pool.map(lambda _: browser.post("/api/decision/review",
+                    json={**request, "choice": "approve", "execute": True}), range(2)))
+            assert sorted(r.status_code for r in replies) == [200, 409]
+            accepted = next(r.json() for r in replies if r.status_code == 200)
+            assert accepted["operator_choice"] == "approve" and "Executor started" in accepted["message"]
+        else:
+            assert browser.post("/api/decision/review", json={**request, "choice": "approve"}).status_code == 200
+            assert browser.get("/api/executor").json()["status"] == "ready"
+            assert browser.post("/api/executor/start", json={**request, "target": "other.test"}).status_code == 409
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                replies = list(pool.map(lambda _: browser.post("/api/executor/start", json=request), range(2)))
+            assert sorted(r.status_code for r in replies) == [202, 409]
         browser.portal.call(lambda: app.state.executor_task)
         result = browser.get("/api/executor").json()
-        assert result["status"] == "verified", result
+        assert result["status"] == {None: "verified", "events": "denied",
+                                    "exception": "failed", "mission": "rolled_back"}[fault], result
+        assert len(calls) == 1
+        assert browser.post("/api/executor/start", json=request).status_code == 409
+        assert browser.post("/api/decision/review", json={**request, "choice": "approve", "execute": True}).status_code == 409
+        if fault in {"events", "exception"}:
+            assert lab.transport.sent == []
+        elif fault == "mission":
+            assert lab.transport.sent == [(control.BLOCK, lab.run), ("probe", lab.run),
+                                         (control.UNBLOCK, lab.run), ("probe", lab.run)]
+        else:
+            assert lab.transport.sent == [(control.BLOCK, lab.run), ("probe", lab.run)]
         assert "grant_id" not in json.dumps(result) and lab.service.token() not in json.dumps(result)
+        assert "private diagnostic" not in json.dumps(result)
         assert server._executor_authority._grants == {}
         assert app.state.monitor_state["status"] == "stale_evidence"
+        records = [json.loads(line) for line in (lab.journal.directory / "audit.jsonl").read_text().splitlines()]
+        assert [r["event_type"] for r in records[:2]] == ["decision_proposed", "warehouse_decision_approved"]
+        assert sum(r["event_type"] == "warehouse_decision_approved" for r in records) == 1
