@@ -112,9 +112,11 @@
       <button class="primary" id="run-monitor" type="button" disabled>Run Monitor</button>
     </div>
     <p id="monitor-status" role="status">Run a scenario or command to create evidence.</p>
+    <details><summary>Monitor report and evidence</summary>
     <div id="monitor-report" hidden></div>
     <h3>Evidence and tool trace</h3>
     <div id="monitor-trace"><p class="small muted">No Monitor run yet.</p></div>
+    </details>
   </section>
   <section id="decision-panel" class="panel" aria-labelledby="decision-title">
     <h2 id="decision-title">Decision proposal and operator review</h2>
@@ -122,12 +124,13 @@
     <div class="row"><button class="primary" id="run-decision" type="button" disabled>Run Decision</button></div>
     <p id="decision-status" role="status">Run Monitor to create an accepted report.</p>
     <div id="decision-proposal" hidden></div>
-    <div class="row">
+    <div class="row" id="decision-review" hidden>
       <button id="decision-approve" type="button" disabled>Approve proposal</button>
       <button id="decision-reject" type="button" disabled>Reject proposal</button>
     </div>
-    <h3>Decision evidence and tool trace</h3>
+    <details><summary>Decision evidence and tool trace</summary>
     <div id="decision-trace"><p class="small muted">No Decision run yet.</p></div>
+    </details>
   </section>
   <section id="executor-panel" class="panel" aria-labelledby="executor-title">
     <h2 id="executor-title">Executor and synthetic outcome</h2>
@@ -142,6 +145,7 @@
   const bootstrap = __BOOTSTRAP__;
   const byId = id => document.getElementById(id);
   let pending = false, monitorRunning = false, decisionRunning = false, executorRunning = false, monitorReady = false;
+  let analysisRunning = false;
   let lastSignature = '', lastMonitorSignature = '', lastDecisionSignature = '', lastExecutorSignature = '', lastState = null, currentProposal = null;
   const formatTime = value => new Intl.DateTimeFormat('en-US', {timeZone:'Pacific/Honolulu',
     dateStyle:'medium', timeStyle:'medium'}).format(new Date(value)) + ' HST';
@@ -149,7 +153,9 @@
   let reportMode = "reporting";
   function setBusy(value) {
     pending = value;
-    const busy = value || monitorRunning || decisionRunning || executorRunning;
+    const busy = value || analysisRunning || monitorRunning || decisionRunning || executorRunning;
+    byId('run-monitor').textContent = warehouseMode() ? 'Analyze current run' : 'Run Monitor';
+    byId('run-decision').hidden = warehouseMode();
     byId('run').disabled = busy;
     byId('command').disabled = busy;
     byId('step-scenario').disabled = busy;
@@ -187,8 +193,8 @@
     byId('scenario-progress').textContent = progress
       ? `${progress.name.replaceAll('_', ' ')}: ${progress.completed_steps}/${progress.total_steps} steps${progress.active ? ' · ready for next step' : ' · complete'}`
       : 'No stepwise scenario active.';
-    byId('next-step').disabled = pending || monitorRunning || decisionRunning || executorRunning || !progress?.active;
-    byId('run-monitor').disabled = pending || monitorRunning || decisionRunning || executorRunning || (!warehouseMode() && !data.event_count);
+    byId('next-step').disabled = pending || analysisRunning || monitorRunning || decisionRunning || executorRunning || !progress?.active;
+    byId('run-monitor').disabled = pending || analysisRunning || monitorRunning || decisionRunning || executorRunning || (!warehouseMode() && !data.event_count);
     byId('commands').replaceChildren(...data.commands.map(command => {
       const option = document.createElement('option'); option.value = command; return option;
     }));
@@ -210,7 +216,7 @@
     catch (error) { showError('Status unavailable. Check that the local server is running.'); }
   }
   async function runCommand(command) {
-    if (pending || monitorRunning || decisionRunning || executorRunning) return;
+    if (pending || analysisRunning || monitorRunning || decisionRunning || executorRunning) return;
     setBusy(true); showError('');
     try {
       const result = await request('/api/command', {method:'POST', headers:{'Content-Type':'application/json'},
@@ -224,6 +230,8 @@
     const signature = JSON.stringify(data);
     if (signature === lastMonitorSignature) return;
     lastMonitorSignature = signature;
+    if (analysisRunning !== !!data.analysis_running) lastDecisionSignature = '';
+    analysisRunning = !!data.analysis_running;
     monitorRunning = data.status === 'running';
     reportMode = data.mode || 'reporting';
     monitorReady = data.status === 'completed' && !!data.report;
@@ -265,13 +273,20 @@
     catch (_error) { byId('monitor-status').textContent = 'Monitor status unavailable. Check the local server.'; }
   }
   async function startMonitor() {
-    if (pending || monitorRunning || decisionRunning || (!warehouseMode() && !lastState?.event_count)) return;
+    if (pending || analysisRunning || monitorRunning || decisionRunning || executorRunning || (!warehouseMode() && !lastState?.event_count)) return;
     monitorRunning = true; setBusy(pending);
+    currentProposal = null;
+    byId('decision-proposal').hidden = true;
+    byId('decision-review').hidden = true;
+    byId('executor-result').hidden = true;
+    byId('executor-status').dataset.ready = 'false';
     try {
-      const result = await request('/api/monitor/start', {method:'POST',
+      const result = await request(warehouseMode() ? '/api/analysis/start' : '/api/monitor/start', {method:'POST',
         headers:{'Content-Type':'application/json'},
         body:JSON.stringify({minutes:Number(byId('monitor-window').value), mode:byId('monitor-mode').value})});
       renderMonitor(result);
+      await refreshDecision();
+      await refreshExecutor();
     } catch (error) {
       monitorRunning = false; setBusy(pending);
       byId('monitor-status').textContent = error.message;
@@ -287,19 +302,23 @@
     byId('decision-status').textContent = `${data.status}: ${data.message}` +
       (data.api_rounds ? ` · ${data.api_rounds} model round(s), ${data.model_tool_calls} model-selected tool call(s)` : '');
     const box = byId('decision-proposal'); box.replaceChildren(); box.hidden = !data.proposal;
-    const reviewable = !pending && !monitorRunning && !decisionRunning && !executorRunning && reportMode === (warehouseMode() ? 'warehouse' : 'reporting') && data.status === 'completed' && !!data.proposal && !data.operator_choice;
+    const monitoringOnly = data.proposal?.mode === 'warehouse' && data.proposal.action === 'continue_monitoring';
+    byId('decision-review').hidden = !data.proposal || monitoringOnly;
+    const reviewable = !pending && !analysisRunning && !monitorRunning && !decisionRunning && !executorRunning && !monitoringOnly && reportMode === (warehouseMode() ? 'warehouse' : 'reporting') && data.status === 'completed' && !!data.proposal && !data.operator_choice;
     byId('decision-approve').disabled = !reviewable;
     byId('decision-reject').disabled = !reviewable;
     if (data.proposal) {
       const p = data.proposal;
-      const title = document.createElement('h3'); title.textContent = `${p.mode === 'warehouse' ? 'WAREHOUSE · ' : p.proposal_only ? 'PROPOSAL ONLY · ' : ''}${p.action.replaceAll('_', ' ')}${p.target ? ` · ${p.target}` : ''}`;
+      const title = document.createElement('h3'); title.textContent = `${p.mode === 'warehouse' ? 'WAREHOUSE · ' : p.proposal_only ? 'PROPOSAL ONLY · ' : ''}${p.mode === 'warehouse' ? p.action : p.action.replaceAll('_', ' ')}${p.target ? ` · ${p.target}` : ''}`;
       const meta = document.createElement('p'); meta.textContent = `${p.proposal_id} · Monitor ${p.report_id} · policy ${p.policy_version} · expires ${formatTime(p.expires_at)}`;
       const reason = document.createElement('p'); reason.textContent = `Reason: ${p.reason}`;
       const impact = document.createElement('p'); impact.textContent = `Mission impact: ${p.mission_impact}`;
       box.append(title, meta, reason, impact);
       if (p.mode === 'warehouse') {
         const warning = document.createElement('p');
-        warning.textContent = 'The reviewed demo policy allows approval of an exact archive block. Approval creates a short-lived server-held grant. Executor checks containment and order processing, and attempts an unblock if verification fails.';
+        warning.textContent = monitoringOnly
+          ? 'continue_monitoring: no approval or execution is needed.'
+          : 'The reviewed demo policy allows approval of an exact archive block. Approval creates a short-lived server-held grant. Executor checks containment and order processing, and attempts an unblock if verification fails.';
         box.append(warning);
       }
       if (p.observed_comparison && p.mode !== 'warehouse') {
@@ -379,7 +398,7 @@
     catch (_error) { byId('decision-status').textContent = 'Decision status unavailable. Check the local server.'; }
   }
   async function startDecision() {
-    if (pending || monitorRunning || decisionRunning || !monitorReady) return;
+    if (pending || analysisRunning || monitorRunning || decisionRunning || !monitorReady) return;
     decisionRunning = true; setBusy(pending);
     try {
       renderDecision(await request('/api/decision/start', {method:'POST'}));
@@ -389,7 +408,7 @@
     }
   }
   async function reviewDecision(choice) {
-    if (!currentProposal || pending || monitorRunning || decisionRunning) return;
+    if (!currentProposal || pending || analysisRunning || monitorRunning || decisionRunning) return;
     const p = currentProposal;
     byId('decision-approve').disabled = true; byId('decision-reject').disabled = true;
     try {
@@ -441,7 +460,7 @@
     }
   }
   async function startExecutor() {
-    if (!currentProposal || pending || executorRunning || byId('executor-status').dataset.ready !== 'true') return;
+    if (!currentProposal || pending || analysisRunning || monitorRunning || decisionRunning || executorRunning || byId('executor-status').dataset.ready !== 'true') return;
     executorRunning = true; setBusy(pending);
     const p = currentProposal;
     try {
@@ -463,7 +482,7 @@
   byId('next-step').addEventListener('click', () => runCommand('scenario next'));
   byId('monitor-mode').addEventListener('change', () => {
     byId('mode-note').textContent = warehouseMode()
-      ? 'Warehouse approval creates a one-use server-held grant for an exact archive block. Run Executor to verify containment and order processing. The console above is always the separate reporting demo.'
+      ? 'Analyze current run performs Monitor then Decision with fresh evidence checks. Only an exact block needs approval and a separate Run Executor action. The console above is always the separate reporting demo.'
       : 'Reporting demo supports Monitor, Decision, and approved synthetic execution.';
     setBusy(pending);
     lastDecisionSignature = '';

@@ -120,6 +120,7 @@ def create_app(*, port: int = 8000) -> Any:
     warehouse_grant: str | None = None
     warehouse_proposal_evidence = None
     review_lock = asyncio.Lock()
+    stage_start_lock = asyncio.Lock()
     token = secrets.token_urlsafe(32)
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     allowed_origins = {f"http://{host}" for host in allowed_hosts}
@@ -139,6 +140,10 @@ def create_app(*, port: int = 8000) -> Any:
     executor_state: dict[str, Any] = {"status": "idle", "message": "Approve a Decision proposal first.",
                                       "trace": [], "result": None}
     app.state.executor_state = executor_state
+
+    def analysis_running() -> bool:
+        task = getattr(app.state, "analysis_task", None)
+        return task is not None and not task.done()
 
     def clear_decision(message: str) -> None:
         nonlocal executor_grant, warehouse_grant
@@ -231,7 +236,7 @@ def create_app(*, port: int = 8000) -> Any:
     async def command(request: Request) -> Any:
         if not authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
-        if (monitor_state["status"] == "running" or decision_state["status"] == "running"
+        if (analysis_running() or monitor_state["status"] == "running" or decision_state["status"] == "running"
                 or executor_state["status"] == "running"):
             return JSONResponse({"error": "Wait for the agent run to finish before changing the replay."},
                                 status_code=409)
@@ -260,7 +265,8 @@ def create_app(*, port: int = 8000) -> Any:
     async def monitor_status(request: Request) -> Any:
         if not authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
-        return JSONResponse(deepcopy(monitor_state), headers={"Cache-Control": "no-store"})
+        return JSONResponse({**deepcopy(monitor_state), "analysis_running": analysis_running()},
+                            headers={"Cache-Control": "no-store"})
 
     async def run_monitor_worker(run_id: str, minutes: int, warehouse=None) -> None:
         def on_progress(entry: dict[str, Any]) -> None:
@@ -293,10 +299,39 @@ def create_app(*, port: int = 8000) -> Any:
             monitor_state.update({"status": "unavailable",
                                   "message": "The Monitor could not complete or save its report.", "report": None})
 
+    async def run_analysis_worker(run_id: str, minutes: int, warehouse) -> None:
+        await run_monitor_worker(run_id, minutes, warehouse)
+        if monitor_state["status"] != "completed" or monitor_state["report"] is None:
+            decision_state["message"] = "Analysis stopped at Monitor. See its failure above."
+            return
+        try:
+            response = await begin_decision()
+            if response.status_code == 202:
+                await app.state.decision_task
+            elif decision_state["status"] == "idle":
+                decision_state.update({"status": "unavailable", "message": json.loads(response.body)["error"]})
+        except Exception:
+            decision_state.update({"status": "unavailable", "proposal": None,
+                                   "message": "Analysis could not start Decision. Rerun analysis."})
+
     async def monitor_start(request: Request) -> Any:
+        return await start_monitor(request)
+
+    async def analysis_start(request: Request) -> Any:
+        return await start_monitor(request, analyze=True)
+
+    async def start_monitor(request: Request, *, analyze: bool = False) -> Any:
         if not authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
-        if monitor_state["status"] == "running":
+        if stage_start_lock.locked():
+            return JSONResponse({"error": "An agent start is already active."}, status_code=409)
+        async with stage_start_lock:
+            return await prepare_monitor(request, analyze=analyze)
+
+    async def prepare_monitor(request: Request, *, analyze: bool) -> Any:
+        if not authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        if analysis_running() or monitor_state["status"] == "running":
             return JSONResponse({"error": "A Monitor run is already active."}, status_code=409)
         if decision_state["status"] == "running":
             return JSONResponse({"error": "Wait for Decision to finish before rerunning Monitor."}, status_code=409)
@@ -314,6 +349,8 @@ def create_app(*, port: int = 8000) -> Any:
                     or type(data["minutes"]) is not int or not 1 <= data["minutes"] <= 60):
                 raise ValueError("Choose reporting or warehouse mode and a 1-60 minute window.")
             settings = load_settings()
+            if analyze and data.get("mode") != "warehouse":
+                raise ValueError("Combined analysis requires warehouse mode.")
         except (ValueError, TypeError, UnicodeError) as error:
             return JSONResponse({"error": str(error) or "Invalid Monitor request."}, status_code=400)
         mode = data.get("mode", "reporting")
@@ -341,8 +378,11 @@ def create_app(*, port: int = 8000) -> Any:
         monitor_state.update({"status": "running", "mode": mode, "message": "Monitor is reading evidence.",
                               "trace": [], "report": None, "api_rounds": 0,
                               "model_tool_calls": 0, "model": settings.model})
-        app.state.monitor_task = asyncio.create_task(run_monitor_worker(snapshot["run_id"], data["minutes"], warehouse))
-        return JSONResponse(deepcopy(monitor_state), status_code=202,
+        worker = run_analysis_worker if analyze else run_monitor_worker
+        app.state.monitor_task = asyncio.create_task(worker(snapshot["run_id"], data["minutes"], warehouse))
+        if analyze:
+            app.state.analysis_task = app.state.monitor_task
+        return JSONResponse({**deepcopy(monitor_state), "analysis_running": analysis_running()}, status_code=202,
                             headers={"Cache-Control": "no-store"})
 
     async def decision_status(request: Request) -> Any:
@@ -397,9 +437,17 @@ def create_app(*, port: int = 8000) -> Any:
                                    "proposal": None})
 
     async def decision_start(request: Request) -> Any:
-        nonlocal warehouse_proposal_evidence
         if not authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        if stage_start_lock.locked():
+            return JSONResponse({"error": "An agent start is already active."}, status_code=409)
+        async with stage_start_lock:
+            if analysis_running():
+                return JSONResponse({"error": "An analysis run is already active."}, status_code=409)
+            return await begin_decision()
+
+    async def begin_decision() -> Any:
+        nonlocal warehouse_proposal_evidence
         if (monitor_state["status"] == "running" or decision_state["status"] == "running"
                 or executor_state["status"] == "running"):
             return JSONResponse({"error": "An agent run is already active."}, status_code=409)
@@ -645,6 +693,7 @@ def create_app(*, port: int = 8000) -> Any:
                               Route("/api/command", command, methods=["POST"]),
                               Route("/api/monitor", monitor_status),
                               Route("/api/monitor/start", monitor_start, methods=["POST"]),
+                              Route("/api/analysis/start", analysis_start, methods=["POST"]),
                               Route("/api/decision", decision_status),
                               Route("/api/decision/start", decision_start, methods=["POST"]),
                               Route("/api/decision/review", decision_review, methods=["POST"]),
