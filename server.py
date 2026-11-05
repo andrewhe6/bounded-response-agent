@@ -154,6 +154,7 @@ def create_app(*, port: int = 8000) -> Any:
         executor_state.update({"status": "idle", "message": "Approve a Decision proposal first.",
                                "trace": [], "result": None})
         decision_state.update({"status": "idle", "message": message, "trace": [],
+                               "attempt": None, "retryable": False,
                                "proposal": None, "operator_choice": None,
                                "api_rounds": 0, "model_tool_calls": 0, "model": None})
 
@@ -293,23 +294,72 @@ def create_app(*, port: int = 8000) -> Any:
                     RuntimeJournal().append("reports", result["report"])
             monitor_state.update({key: result[key] for key in ("status", "message", "report",
                                                         "trace", "api_rounds", "model_tool_calls", "model")})
+            monitor_state["retryable"] = result.get("retryable", False)
         except ValueError as error:
-            monitor_state.update({"status": "unavailable", "message": str(error), "report": None})
+            monitor_state.update({"status": "unavailable", "message": str(error), "report": None,
+                                  "retryable": False})
         except Exception:
             monitor_state.update({"status": "unavailable",
+                                  "retryable": False,
                                   "message": "The Monitor could not complete or save its report.", "report": None})
 
     async def run_analysis_worker(run_id: str, minutes: int, warehouse) -> None:
-        await run_monitor_worker(run_id, minutes, warehouse)
+        async def retry_evidence_current(state) -> bool:
+            try:
+                if not await warehouse.is_current():
+                    raise ValueError("The Docker run, evidence or reviewed policy changed.")
+                data, health = warehouse.data, warehouse.health
+                window = (await warehouse.call_tool("get_it_recent_events", {
+                    "minutes": minutes, "limit": 100})).structured_content
+                if (window.get("status") != "ok" or data["truncated"] or data["dropped_events"]
+                        or not data["events"] or len(data["events"]) != data["latest_sequence"]
+                        or any(e["event_id"] != f"evt-{i:06d}" for i, e in enumerate(data["events"], 1))
+                        or window["returned"] != len(data["events"])
+                        or not health["telemetry"]["healthy"]
+                        or health["telemetry"]["retained_events"] != len(data["events"])
+                        or health["telemetry"]["dropped_events"]):
+                    state.update({"status": "insufficient_evidence", "retryable": False,
+                                  "message": "Analysis stopped before retry: evidence is incomplete."})
+                    return False
+                return True
+            except (ValueError, OSError, KeyError, TypeError, TimeoutError):
+                state.update({"status": "stale_evidence", "retryable": False,
+                              "message": "Analysis stopped before retry: the Docker run, evidence or reviewed policy changed or could not be rechecked. Analyze the current run again."})
+                return False
+
+        def exhausted(state, stage):
+            if state["retryable"]:
+                state["message"] = f"{stage} failed after 3 attempts. Approval is unavailable. {state['message']}"
+
+        for attempt in range(1, 4):
+            if attempt > 1 and not await retry_evidence_current(monitor_state):
+                break
+            monitor_state.update({"status": "running", "attempt": attempt, "trace": [],
+                                  "api_rounds": 0, "model_tool_calls": 0,
+                                  "message": f"Monitor attempt {attempt} of 3 is reading evidence."})
+            await run_monitor_worker(run_id, minutes, warehouse)
+            if not monitor_state["retryable"]:
+                break
+            if attempt == 3:
+                exhausted(monitor_state, "Monitor")
         if monitor_state["status"] != "completed" or monitor_state["report"] is None:
             decision_state["message"] = "Analysis stopped at Monitor. See its failure above."
             return
         try:
-            response = await begin_decision()
-            if response.status_code == 202:
-                await app.state.decision_task
-            elif decision_state["status"] == "idle":
-                decision_state.update({"status": "unavailable", "message": json.loads(response.body)["error"]})
+            for attempt in range(1, 4):
+                if attempt > 1 and not await retry_evidence_current(decision_state):
+                    break
+                response = await begin_decision(attempt=attempt)
+                if response.status_code == 202:
+                    await app.state.decision_task
+                else:
+                    if decision_state["status"] == "idle":
+                        decision_state.update({"status": "unavailable", "message": json.loads(response.body)["error"]})
+                    break
+                if not decision_state["retryable"]:
+                    break
+                if attempt == 3:
+                    exhausted(decision_state, "Decision")
         except Exception:
             decision_state.update({"status": "unavailable", "proposal": None,
                                    "message": "Analysis could not start Decision. Rerun analysis."})
@@ -358,6 +408,7 @@ def create_app(*, port: int = 8000) -> Any:
         if mode == "warehouse":
             clear_decision("Warehouse investigation only.")
             monitor_state.update({"status": "running", "mode": mode, "report": None, "trace": [],
+                                  "attempt": None, "retryable": False,
                                   "message": "Capturing warehouse evidence.", "api_rounds": 0,
                                   "model_tool_calls": 0, "model": settings.model})
             try:
@@ -376,6 +427,7 @@ def create_app(*, port: int = 8000) -> Any:
                        if warehouse is not None else
                        "Monitor rerun started. Run Decision after the new report is accepted.")
         monitor_state.update({"status": "running", "mode": mode, "message": "Monitor is reading evidence.",
+                              "attempt": None, "retryable": False,
                               "trace": [], "report": None, "api_rounds": 0,
                               "model_tool_calls": 0, "model": settings.model})
         worker = run_analysis_worker if analyze else run_monitor_worker
@@ -431,8 +483,10 @@ def create_app(*, port: int = 8000) -> Any:
                         "details": f"{proposal['action']} target={proposal['target'] or 'none'} report={report['report_id']}"})
             decision_state.update({key: result[key] for key in (
                 "status", "message", "proposal", "trace", "api_rounds", "model_tool_calls", "model")})
+            decision_state["retryable"] = result.get("retryable", False)
         except Exception:
             decision_state.update({"status": "unavailable",
+                                   "retryable": False,
                                    "message": "Decision could not complete or record its proposal.",
                                    "proposal": None})
 
@@ -446,7 +500,7 @@ def create_app(*, port: int = 8000) -> Any:
                 return JSONResponse({"error": "An analysis run is already active."}, status_code=409)
             return await begin_decision()
 
-    async def begin_decision() -> Any:
+    async def begin_decision(*, attempt: int | None = None) -> Any:
         nonlocal warehouse_proposal_evidence
         if (monitor_state["status"] == "running" or decision_state["status"] == "running"
                 or executor_state["status"] == "running"):
@@ -470,6 +524,7 @@ def create_app(*, port: int = 8000) -> Any:
         digest = snapshot_digest(snapshot)
         clear_decision("Decision is reading evidence.")
         decision_state.update({"status": "running", "model": settings.model})
+        decision_state["attempt"] = attempt
         warehouse = None
         if mode == "warehouse":
             try:

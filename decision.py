@@ -14,7 +14,7 @@ from openai import AsyncOpenAI, OpenAIError
 
 from monitor import (MAX_MODEL_JSON_BYTES, MAX_TOOL_RESULT_BYTES, MODEL_TIMEOUT_SECONDS,
                      MONITOR_TOOLS, TOOL_TIMEOUT_SECONDS, MonitorSettings, _arguments,
-                     _json_object, _tool, load_api_key, load_settings)
+                     _json_object, _tool, load_api_key, load_settings, model_error_retryable, model_refused)
 import warehouse_decision as warehouse
 
 
@@ -80,6 +80,10 @@ class DecisionCitationError(ValueError):
     """Citation format or evidence needs one bounded correction."""
 
 
+class DecisionPolicyError(ValueError):
+    """A policy or evidence precondition denies the proposed action; do not retry."""
+
+
 def _evidence_comparison(events: list[dict[str, Any]], baseline: dict[str, Any]) -> dict[str, Any]:
     """Extract observable differences without assigning intent or choosing an action."""
     usual = baseline["usual_report_count"]
@@ -143,24 +147,24 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
         raise ValueError("The Decision proposal has missing or unknown fields.")
     action = proposal["action"]
     if type(action) is not str or action not in ACTIONS or action not in policy["allowed_actions"]:
-        raise ValueError("The recommended action is not policy-allowed.")
+        raise DecisionPolicyError("The recommended action is not policy-allowed.")
     if (action != "continue_monitoring" and action not in policy["approval_required_for"]):
-        raise ValueError("Containment lacks an approval requirement in policy.")
+        raise DecisionPolicyError("Containment lacks an approval requirement in policy.")
     if context.get("mode") == "warehouse" and action == "block_one_destination":
         if (not comparison["full_run_in_window"] or not comparison["mission"]["mission_supported"]
                 or any(change["scope_supported"] for change in comparison["change_records"])):
-            raise ValueError("The warehouse block lacks complete, healthy, unapproved request evidence.")
+            raise DecisionPolicyError("The warehouse block lacks complete, healthy, unapproved request evidence.")
     target = proposal["target"]
     expected_target = ("" if action == "continue_monitoring" else
                        context["other_destination"]["name"] if action == "block_one_destination" else
                        context["workstation"]["id"])
     if type(target) is not str or target != expected_target:
-        raise ValueError("The action target is outside the synthetic policy scope.")
+        raise DecisionPolicyError("The action target is outside the synthetic policy scope.")
     if action == "block_one_destination" and not any(
             item["event_type"] == "network_connection" and item["outcome"] == "observed"
             and item["detail"].get("destination") == target and item["detail"].get("connection") == "completed"
             for item in events):
-        raise ValueError("No completed transfer supports blocking that destination.")
+        raise DecisionPolicyError("No completed transfer supports blocking that destination.")
     for key, limit in (("reason", REASON_MAX_CHARS),
                        ("mission_impact", MISSION_IMPACT_MAX_CHARS)):
         value = proposal[key]
@@ -224,8 +228,10 @@ class DecisionRunner:
             self.progress(entry)
 
     def _result(self, status: str, message: str, *, proposal: dict[str, Any] | None = None,
-                api_rounds: int = 0, model_tool_calls: int = 0) -> dict[str, Any]:
+                api_rounds: int = 0, model_tool_calls: int = 0,
+                retryable: bool | None = None) -> dict[str, Any]:
         return {"status": status, "message": message, "proposal": proposal, "trace": list(self.trace),
+                "retryable": status in {"model_unavailable", "model_output_invalid"} if retryable is None else retryable,
                 "model": self.settings.model, "api_rounds": api_rounds,
                 "model_tool_calls": model_tool_calls}
 
@@ -335,8 +341,12 @@ class DecisionRunner:
                 try:
                     response = await asyncio.wait_for(self.model_client.responses.create(**request),
                                                       MODEL_TIMEOUT_SECONDS)
-                except (OpenAIError, TimeoutError):
+                except (OpenAIError, TimeoutError) as error:
                     return self._result("model_unavailable", "The Decision model request failed or timed out.",
+                                        retryable=model_error_retryable(error),
+                                        api_rounds=api_rounds, model_tool_calls=model_tool_calls)
+                if model_refused(response):
+                    return self._result("model_refused", "The Decision model refused the review.",
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                 if getattr(response, "status", None) != "completed":
                     return self._result("model_output_invalid", "The Decision model response was incomplete.",
@@ -399,6 +409,7 @@ class DecisionRunner:
                     reason = "Invalid JSON." if isinstance(error, json.JSONDecodeError) else str(error)
                     self._record({"stage": "proposal_rejected", "reason": reason})
                     return self._result("model_output_invalid", f"Decision proposal rejected: {reason}",
+                                        retryable=not isinstance(error, DecisionPolicyError),
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                 current = await self._call("get_it_recent_events", {"minutes": minutes, "limit": 100},
                                            "decision_verification")

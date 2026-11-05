@@ -6,6 +6,7 @@ from copy import deepcopy
 from types import SimpleNamespace
 
 import pytest
+from openai import AuthenticationError, InternalServerError
 from starlette.testclient import TestClient
 
 import server
@@ -28,11 +29,53 @@ def analysis(monkeypatch, tmp_path):
     refs = ReferenceStore(reference)
     journal = RuntimeJournal(tmp_path / "runtime")
     control = SimpleNamespace(action="continue_monitoring", fault=None, calls=[], gate=None,
-                              entered=None, reference=reference)
+                              entered=None, reference=reference, outcomes={}, change=None,
+                              pause_attempt=None)
     monkeypatch.setattr(server, "WarehouseEvidence", lambda: WarehouseEvidence(reads, refs))
     monkeypatch.setattr(server, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads, refs))
     monkeypatch.setattr(server, "load_settings", settings)
     monkeypatch.setattr(server, "RuntimeJournal", lambda: journal)
+
+    class FailingModel:
+        def __init__(self, outcome):
+            self.outcome = outcome
+            self.responses = self
+
+        async def create(self, **request):
+            if self.outcome == "timeout":
+                raise TimeoutError("offline model timeout")
+            if self.outcome in {"auth", "server_error"}:
+                status = 401 if self.outcome == "auth" else 500
+                response = SimpleNamespace(status_code=status, request=SimpleNamespace(), headers={})
+                error = AuthenticationError if status == 401 else InternalServerError
+                raise error("offline model failure", response=response, body=None)
+            if self.outcome == "incomplete":
+                return SimpleNamespace(status="incomplete", output=[])
+            return SimpleNamespace(status="completed", output=[SimpleNamespace(
+                type="message", content=[SimpleNamespace(type="refusal", refusal="Declined")])])
+
+    async def model_attempt(stage, success_model):
+        if control.pause_attempt == (stage, control.calls.count(stage)):
+            control.entered.set()
+            await control.gate.wait()
+        outcomes = control.outcomes.get(stage, [])
+        outcome = outcomes.pop(0) if outcomes else "success"
+        if outcome == "invalid":
+            return FakeModel(final({}))
+        return success_model if outcome == "success" else FailingModel(outcome)
+
+    def change_after_failure(result):
+        if result["retryable"] and control.change:
+            if control.change == "events":
+                reads.events["latest_sequence"] += 1
+            elif control.change == "run":
+                reads.events["run_id"] = "b" * 24
+            elif control.change == "policy":
+                reference.write_text(reference.read_text() + " ")
+            elif control.change == "health":
+                reads.health["order_service"]["available"] = False
+            else:
+                reads.rules["blocked"] = True
 
     async def monitor(client, run_id, minutes, progress):
         control.calls.append("monitor")
@@ -42,7 +85,10 @@ def analysis(monkeypatch, tmp_path):
         if control.fault == "monitor_exception":
             raise ValueError("Monitor unavailable")
         model = FakeModel(final({})) if control.fault == "monitor_invalid" else model_for()
-        return await MonitorRunner(model, client, settings(), progress).run(run_id=run_id, minutes=minutes)
+        model = await model_attempt("monitor", model)
+        result = await MonitorRunner(model, client, settings(), progress).run(run_id=run_id, minutes=minutes)
+        change_after_failure(result)
+        return result
 
     class DecisionEvidence(WarehouseDecisionEvidence):
         async def capture(self, *args, **kwargs):
@@ -69,8 +115,10 @@ def analysis(monkeypatch, tmp_path):
         data = selection(control.action)
         if control.fault == "decision_invalid":
             data["target"] = "other.test"
-        result = await DecisionRunner(FakeModel(final(data)), client, settings(), progress).run(
+        model = await model_attempt("decision", FakeModel(final(data)))
+        result = await DecisionRunner(model, client, settings(), progress).run(
             report=report, evidence_digest=digest)
+        change_after_failure(result)
         if control.fault == "during_decision":
             reads.rules["blocked"] = True
         return result
@@ -148,7 +196,8 @@ def test_analysis_stops_on_failure_and_clears_previous_results(analysis, fault, 
     state = finish(browser, app)
     assert state["status"] == status, state
     assert state["proposal"] is None and state["operator_choice"] is None
-    assert control.calls == (["monitor", "decision"] if decision_called else ["monitor"])
+    assert control.calls == (["monitor", "decision"] if decision_called else
+                             ["monitor"] * (3 if fault == "monitor_invalid" else 1))
     if fault.startswith("monitor"):
         assert app.state.monitor_state["report"] is None
         assert app.state.monitor_state["status"] != "completed"
@@ -190,3 +239,123 @@ def test_analysis_keeps_dashboard_auth_and_warehouse_scope(analysis):
                         headers={"Origin": "https://foreign.example"}).status_code == 403
     browser.headers["X-Dashboard-Token"] = "wrong"
     assert start(browser).status_code == 403
+
+
+@pytest.mark.parametrize("stage", ["monitor", "decision"])
+@pytest.mark.parametrize("failure", ["timeout", "invalid", "incomplete", "server_error"])
+@pytest.mark.parametrize("failures", [1, 2, 3])
+def test_analysis_retries_only_failed_stage_with_three_attempt_limit(analysis, stage, failure, failures):
+    browser, app, reads, journal, control = analysis
+    control.outcomes[stage] = [failure] * failures
+    before = deepcopy((reads.events, reads.health, reads.rules))
+    assert start(browser).status_code == 202
+    decision = finish(browser, app)
+    monitor = browser.get("/api/monitor").json()
+    attempts = min(failures + 1, 3)
+    expected = (["monitor"] * attempts + (["decision"] if failures < 3 else [])
+                if stage == "monitor" else ["monitor"] + ["decision"] * attempts)
+    assert control.calls == expected
+    state = monitor if stage == "monitor" else decision
+    assert state["attempt"] == attempts
+    if failures < 3:
+        assert monitor["status"] == decision["status"] == "completed"
+        assert decision["proposal"]["report_id"] == monitor["report"]["report_id"]
+        assert len((journal.directory / "reports.jsonl").read_text().splitlines()) == 1
+        assert len((journal.directory / "audit.jsonl").read_text().splitlines()) == 1
+    else:
+        assert state["status"] == ("model_unavailable" if failure in {"timeout", "server_error"} else "model_output_invalid")
+        assert "failed after 3 attempts" in state["message"]
+        assert "Approval is unavailable" in state["message"]
+        assert decision["proposal"] is None
+        assert not (journal.directory / "audit.jsonl").exists()
+        assert browser.post("/api/decision/review", json={"proposal_id": "none", "action": "block_one_destination",
+            "target": "archive.example.test", "choice": "approve", "execute": True}).status_code == 409
+    assert app.state.warehouse_grants._grants == {}
+    assert browser.get("/api/executor").json()["status"] == "idle"
+    assert (reads.events, reads.health, reads.rules) == before
+    assert set(reads.paths) <= {"/events?limit=100&after=0", "/health", "/rules"}
+
+
+@pytest.mark.parametrize("stage", ["monitor", "decision"])
+@pytest.mark.parametrize("change", ["events", "run", "policy", "health", "rules"])
+def test_analysis_stops_if_evidence_changes_before_retry(analysis, stage, change):
+    browser, app, _, _, control = analysis
+    control.outcomes[stage] = ["timeout"]
+    control.change = change
+    assert start(browser).status_code == 202
+    decision = finish(browser, app)
+    state = browser.get("/api/monitor").json() if stage == "monitor" else decision
+    assert state["status"] == "stale_evidence"
+    assert "stopped before retry" in state["message"]
+    assert control.calls == (["monitor"] if stage == "monitor" else ["monitor", "decision"])
+    assert decision["proposal"] is None
+    assert app.state.warehouse_grants._grants == {}
+
+
+@pytest.mark.parametrize("stage", ["monitor", "decision"])
+@pytest.mark.parametrize("outcome", ["refusal", "auth"])
+def test_analysis_does_not_retry_refusal_or_authentication_failure(analysis, stage, outcome):
+    browser, app, _, _, control = analysis
+    control.outcomes[stage] = [outcome]
+    assert start(browser).status_code == 202
+    decision = finish(browser, app)
+    state = browser.get("/api/monitor").json() if stage == "monitor" else decision
+    assert state["status"] == ("model_refused" if outcome == "refusal" else "model_unavailable")
+    assert state["retryable"] is False
+    assert control.calls == (["monitor"] if stage == "monitor" else ["monitor", "decision"])
+    assert decision["proposal"] is None
+
+
+def test_analysis_does_not_retry_policy_denial(analysis):
+    browser, app, _, _, control = analysis
+    control.action = "isolate_workstation"
+    assert start(browser).status_code == 202
+    state = finish(browser, app)
+    assert state["status"] == "model_output_invalid" and state["retryable"] is False
+    assert "not policy-allowed" in state["message"]
+    assert control.calls == ["monitor", "decision"]
+    assert state["proposal"] is None
+
+
+def test_analysis_does_not_retry_incomplete_evidence(analysis):
+    browser, app, reads, _, control = analysis
+    reads.events["truncated"] = True
+    control.outcomes["monitor"] = ["timeout"]
+    assert start(browser).status_code == 202
+    state = finish(browser, app)
+    assert browser.get("/api/monitor").json()["status"] == "insufficient_evidence"
+    assert control.calls == ["monitor"]
+    assert state["proposal"] is None
+
+
+@pytest.mark.parametrize("stage", ["monitor", "decision"])
+def test_retry_progress_and_overlap_guard(analysis, stage):
+    browser, app, reads, _, control = analysis
+    source = DockerReads("suspicious")
+    reads.events, reads.health = source.events, source.health
+    control.action = "block_one_destination"
+    control.outcomes[stage] = ["timeout"]
+    control.pause_attempt = (stage, 2)
+
+    async def prepare():
+        control.gate, control.entered = asyncio.Event(), asyncio.Event()
+
+    browser.portal.call(prepare)
+    assert start(browser).status_code == 202
+    browser.portal.call(control.entered.wait)
+    try:
+        state = browser.get(f"/api/{stage}").json()
+        assert state["status"] == "running" and state["attempt"] == 2
+        assert start(browser).status_code == 409
+        assert browser.post("/api/monitor/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 409
+        assert browser.post("/api/decision/start").status_code == 409
+        html = browser.get("/").text
+        assert f"{stage.title()} attempt ${{data.attempt}} of 3" in html
+    finally:
+        browser.portal.call(control.gate.set)
+    decision = finish(browser, app)
+    assert decision["status"] == "completed"
+    assert decision["proposal"]["approval_required"] is True
+    assert decision["operator_choice"] is None
+    assert app.state.warehouse_grants._grants == {}
+    assert browser.get("/api/executor").json()["status"] == "idle"

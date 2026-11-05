@@ -21,6 +21,19 @@ MAX_TOOL_RESULT_BYTES = 64 * 1024
 MAX_MODEL_JSON_BYTES = 12 * 1024
 TOOL_TIMEOUT_SECONDS = 8
 MODEL_TIMEOUT_SECONDS = 90
+
+
+def model_error_retryable(error: Exception) -> bool:
+    status = getattr(error, "status_code", None)
+    return isinstance(error, TimeoutError) or status is None or status in {408, 409, 429} or status >= 500
+
+
+def model_refused(response: Any) -> bool:
+    return any(getattr(part, "type", None) == "refusal"
+               for item in getattr(response, "output", [])
+               for part in getattr(item, "content", []))
+
+
 MONITOR_TOOL_NAMES = (
     "get_it_environment", "get_it_recent_events", "get_reference_catalog",
     "get_reference_asset", "get_reference_baseline", "get_behavior_guide",
@@ -252,8 +265,10 @@ class MonitorRunner:
             self.progress(entry)
 
     def _result(self, status: str, message: str, *, report: dict[str, Any] | None = None,
-                api_rounds: int = 0, model_tool_calls: int = 0) -> dict[str, Any]:
+                api_rounds: int = 0, model_tool_calls: int = 0,
+                retryable: bool | None = None) -> dict[str, Any]:
         return {"status": status, "message": message, "report": report, "trace": list(self.trace),
+                "retryable": status in {"model_unavailable", "model_output_invalid"} if retryable is None else retryable,
                 "model": self.settings.model, "api_rounds": api_rounds,
                 "model_tool_calls": model_tool_calls}
 
@@ -329,8 +344,12 @@ class MonitorRunner:
                 try:
                     response = await asyncio.wait_for(self.model_client.responses.create(**request),
                                                       MODEL_TIMEOUT_SECONDS)
-                except (OpenAIError, TimeoutError):
+                except (OpenAIError, TimeoutError) as error:
                     return self._result("model_unavailable", "The model request failed or timed out.",
+                                        retryable=model_error_retryable(error),
+                                        api_rounds=api_rounds, model_tool_calls=model_tool_calls)
+                if model_refused(response):
+                    return self._result("model_refused", "The model refused the assessment.",
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                 if getattr(response, "status", None) != "completed":
                     return self._result("model_output_invalid", "The model response was incomplete.",

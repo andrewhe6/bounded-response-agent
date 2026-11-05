@@ -237,7 +237,7 @@
     reportMode = data.mode || 'reporting';
     monitorReady = data.status === 'completed' && !!data.report;
     setBusy(pending);
-    byId('monitor-status').textContent = `${data.status}: ${data.message}` +
+    byId('monitor-status').textContent = (data.attempt ? `Monitor attempt ${data.attempt} of 3 · ` : '') + `${data.status}: ${data.message}` +
       (data.api_rounds ? ` · ${data.api_rounds} model round(s), ${data.model_tool_calls} model-selected tool call(s)` : '');
     const reportBox = byId('monitor-report');
     reportBox.hidden = !data.report;
@@ -300,7 +300,7 @@
     decisionRunning = data.status === 'running';
     currentProposal = data.proposal;
     setBusy(pending);
-    byId('decision-status').textContent = `${data.status}: ${data.message}` +
+    byId('decision-status').textContent = (data.attempt ? `Decision attempt ${data.attempt} of 3 · ` : '') + `${data.status}: ${data.message}` +
       (data.api_rounds ? ` · ${data.api_rounds} model round(s), ${data.model_tool_calls} model-selected tool call(s)` : '');
     const box = byId('decision-proposal'); box.replaceChildren(); box.hidden = !data.proposal;
     const monitoringOnly = data.proposal?.mode === 'warehouse' && data.proposal.action === 'continue_monitoring';
