@@ -4,7 +4,7 @@ Use these instructions whenever you work in this repository, whether you are a
 coding agent or a person reviewing agent-written changes.
 
 At the start of each task, read [CHECKLIST.md](CHECKLIST.md) for the current
-state of the combined product and autonomy plan (rev. 2), and the records under
+state of the combined product and autonomy plan (rev. 3), and the records under
 [docs/](docs/) that the task touches. The plan is context, not a standing
 request to implement, run, or deploy anything.
 
@@ -36,7 +36,7 @@ request to implement, run, or deploy anything.
 | `reference_store.py`, `reference/` | Reviewed reference data and policies (digests pinned in code) |
 | `runtime_store.py` | JSONL runtime journal under ignored `runtime/` |
 | `warehouse_*.py` | Warehouse read adapter, Decision comparison, grant authority, control transport and Executor |
-| `environments/docker_demo/` | The Docker warehouse lab; moves to the `bounded-response-docker` repo in P1.2 |
+| `environments/docker_demo/` | The Docker warehouse lab; moves to the `bounded-response-docker` repo's `warehouse/` folder in P1.2 |
 | `warehouse/` | Agent-visible warehouse evidence (W01–W09) and the baseline proposal |
 | `tests/` | Offline test suite; `tests/warehouse_evaluation/` holds expected outcomes and other answer keys |
 | `docs/` | Baseline, decisions, action catalog, contracts and threat model |

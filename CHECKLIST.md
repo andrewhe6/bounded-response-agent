@@ -1,12 +1,31 @@
 # Plan checklist
 
-Progress on the combined product and autonomy plan, revision 2 (2026-11-09).
-Each task lists its steps and its done-when criteria from the plan.
+Progress on the combined product and autonomy plan, **revision 3 (2026-11-10)**.
+This checklist is the plan of record. It differs from revision 2 (2026-11-09) in
+two ways:
 
-**How to update.** Tick a box in the same pull request that completes the work,
-and only once that pull request merges. A task's top box is ticked when every
-done-when box under it is ticked. A checkpoint is ticked when every item under it
-is ticked.
+- **Two repositories instead of three.** The orders platform joins the warehouse
+  lab in bounded-response-docker, each app in its own folder. See the
+  [two-repositories amendment](docs/decisions/0001-repositories.md#amendment-2026-11-10-two-repositories)
+  in decision 0001.
+- **Single-PR sub-tasks.** Every task not yet done is split, along the steps
+  revision 2 already listed, into lettered sub-tasks (P1.2a, P1.2b, …), so
+  existing task IDs stay valid. No scope was added; the few steps that moved
+  between tasks say so.
+
+**How to update.**
+
+- Each sub-task is one pull request in one repository; where it isn't, it says
+  so. Tick its steps as their work is done, in that pull request or, for work in
+  bounded-response-docker, in the agent pull request that records it. Tick the
+  sub-task itself once its pull request has merged.
+- A sub-task's "Depends on" lists what must merge first. A sub-task that names
+  none depends on what its task depends on. Sub-tasks with no dependency between
+  them can run in parallel.
+- A sub-task inherits its task's owner, reviewer and repository unless it says
+  otherwise.
+- A task's top box is ticked when all its sub-tasks and done-when boxes are
+  ticked. A checkpoint is ticked when every item under it is ticked.
 
 **People.** Person A is `andrewhe6` (application and runtime lane). Person B is
 `rainemendoza` (core and evaluation lane). Names were assigned in P0.2.
@@ -16,10 +35,14 @@ is ticked.
 | Short name | Repository | Contents |
 | --- | --- | --- |
 | agent | `andrewhe6/bounded-response-agent` | Generic core, policy gate, grants, state, loop, dashboard, adapters, evaluation |
-| bounded-response-docker | `andrewhe6/bounded-response-docker` | The warehouse lab, split out of `environments/docker_demo` in P1.2 |
-| orders-platform | `andrewhe6/orders-platform` | The independent orders application |
+| bounded-response-docker | `andrewhe6/bounded-response-docker` | The two applications, one folder each: `warehouse/`, the warehouse lab split out of `environments/docker_demo` in P1.2; and `orders/`, the orders platform started in P1.4 |
 
-**CI rule (2026-11-10).** No CI in any repo may involve billing. Every
+The two app folders share no code. Each has its own Compose project, image,
+contract, `CHANGELOG.md`, `<app>-vX.Y.Z` tags and path-filtered CI workflow, and
+their host ports never overlap. Revision 2's third repository, orders-platform,
+is not created.
+
+**CI rule (2026-11-10).** No CI in either repo may involve billing. Every
 workflow job runs only on a self-hosted runner (`runs-on: [self-hosted,
 bounded-response]`), never on a GitHub-hosted runner. Wherever this checklist
 says CI, it means that runner. See [docs/ci-runner.md](docs/ci-runner.md).
@@ -29,13 +52,13 @@ says CI, it means that runner. See [docs/ci-runner.md](docs/ci-runner.md).
   - [x] Agent repo: `tests/test_ci_workflows.py` rejects any job that could run on a GitHub-hosted runner.
   - [ ] Account Actions budget set to $0, stopping usage at the limit (backstop; repo owner, in GitHub billing settings).
   - [ ] Agent runner starts automatically at logon (optional; see the runner doc).
-  - [ ] bounded-response-docker: own self-hosted runner and billing guard (with P1.2's CI).
-  - [ ] orders-platform: own self-hosted runner and billing guard (with P1.4's CI).
+  - [x] bounded-response-docker: billing guard (`tests/test_ci_workflows.py`, standard library only), run by `repo.yml` on every push (P1.2e).
+  - [ ] bounded-response-docker: one self-hosted runner registered, serving both apps' workflows (P1.2e; see that repo's `CI_SETUP.md`).
 
 ## Decisions already made (2026-11-09)
 
 - [x] **D1.** The plan keeps A and B unnamed.
-- [x] **D2.** Each application gets its own repository: agent, bounded-response-docker and orders-platform.
+- [x] **D2 (amended 2026-11-10).** Two repositories: the agent, and bounded-response-docker holding both applications in separate folders. Revision 2 gave the orders platform a third repository; see the [two-repositories amendment](docs/decisions/0001-repositories.md#amendment-2026-11-10-two-repositories).
 - [x] **D3.** No fixed deadline. Checkpoints R1 → R2 → R3 gate the work.
   - [ ] Re-estimate the time allowances after P0.
   - [ ] Re-estimate the time allowances at R1.
@@ -54,7 +77,7 @@ says CI, it means that runner. See [docs/ci-runner.md](docs/ci-runner.md).
 
 - [x] **P0.2 Repository, naming and ownership decisions**. Owner both (B records), repo agent. Evidence: [PR #5](https://github.com/andrewhe6/bounded-response-agent/pull/5), [0001](docs/decisions/0001-repositories.md).
   - [x] Assign people to A and B.
-  - [x] Confirm the repo names, GitHub owner, visibility and license for bounded-response-docker and orders-platform.
+  - [x] Confirm the repo names, GitHub owner, visibility and license for bounded-response-docker and orders-platform. (Amended 2026-11-10: two repositories.)
   - [x] Confirm contract pinning (§3.2 rules 2–4) and the tag scheme.
   - [x] Decide private-repo CI: vendored contracts and fixtures are mandatory, and live cross-repo checks run locally.
   - [x] Settle branch protection and `CODEOWNERS`. Decided: neither is installed; an honor-system review rule applies instead.
@@ -109,60 +132,75 @@ says CI, it means that runner. See [docs/ci-runner.md](docs/ci-runner.md).
     - [x] CI is green on `main`.
     - [x] The tag is pushed.
 
-- [ ] **P1.2 Extract the warehouse lab into bounded-response-docker**. Owner A, reviewer B, repo bounded-response-docker. Depends on P1.1, P0.5.
-  - [x] Freeze lab changes in the agent repo for the duration of the extraction. `environments/docker_demo/` is unchanged since `cb27139`; the freeze is recorded in [warehouse integration](docs/warehouse-integration.md).
-  - [ ] In a fresh clone at `main`, run `git subtree split --prefix=environments/docker_demo -b bounded-response-docker-export` and push the result as the new repo's `main`. Record which lab commit corresponds to agent commit `cb27139`. Note: the repo already has an initial README commit (see [0001](docs/decisions/0001-repositories.md)).
-    - Recorded 2026-11-10: lab commit `6ac60dbb3f6874ac07ce03c7d19bbae5f470d985` is agent commit `cb27139` (split from agent `main` `2e5776f`). It joins the initial README commit through a merge, not a force-push, and lands through a pull request. See [warehouse integration](docs/warehouse-integration.md).
-  - [x] Add `LICENSE`, `.gitignore`, `CHANGELOG.md` and `contract/` (warehouse v1 from P0.5). Also `.gitattributes` (LF everywhere); the contract's hashes are now LF-based, with git blob IDs.
-  - [x] Rewrite the README to run from the repo root with no personal paths. Move agent-facing notes (such as the Executor verification guidance) into the agent repo's warehouse integration doc ([docs/warehouse-integration.md](docs/warehouse-integration.md)).
-  - [x] Lab CI on the self-hosted runner (no GitHub-hosted runners), Docker job: `compose config --quiet`, `build`, `up -d --wait`, `exec orders python demo.py ready` then `reset`, `exec orders python verify.py`, `down --volumes`. It uses its own Compose project and refuses to start if ports 8765/8766 are busy; its steps passed locally on 2026-11-10.
-  - [x] Lab CI on the self-hosted runner, no-Docker job: `verify.py --in-process`, after an offline billing guard (`tests/test_ci_workflows.py`). Runner setup: the lab repo's `CI_SETUP.md`.
-  - [x] Bring over `tests/warehouse_evaluation/lab_patch/*` as optional proposals, one branch or issue each. Branch `proposal/lab-gaps-g1-g2-g4` (G1, G2, G4; validated; breaking for v1 consumers). The local-mode fix has its own branch, below.
-  - [ ] Land `fix_verify_local_mode.patch` in its own PR.
-    - Prepared on branch `andrew-p1-2-fix-verify-local`; `verify.py --local` passes with it. Decided 2026-11-10: it lands after the `v1.0.0` tag, as `v1.0.1`.
-  - [ ] Tag `v1.0.0`, behavior identical to the extracted code.
-    - Decided 2026-11-10: annotated tag plus a GitHub Release, on the merged extraction (lab code byte-identical to `cb27139`).
+- [ ] **P1.2 Extract the warehouse lab into bounded-response-docker `warehouse/`**. Owner A, reviewer B, repo bounded-response-docker. Depends on P1.1, P0.5. Evidence: lab PRs [#1](https://github.com/andrewhe6/bounded-response-docker/pull/1), [#2](https://github.com/andrewhe6/bounded-response-docker/pull/2) and [#3](https://github.com/andrewhe6/bounded-response-docker/pull/3); releases [`warehouse-v1.0.0`](https://github.com/andrewhe6/bounded-response-docker/releases/tag/warehouse-v1.0.0) and [`warehouse-v1.0.1`](https://github.com/andrewhe6/bounded-response-docker/releases/tag/warehouse-v1.0.1); agent PRs [#7](https://github.com/andrewhe6/bounded-response-agent/pull/7) and [#8](https://github.com/andrewhe6/bounded-response-agent/pull/8). A merged each of these pull requests without a review or a CI run: B hadn't yet accepted the lab-repo invitation, and every Actions run ends in `startup_failure`.
+  - [x] **P1.2a Import the lab's history into `warehouse/`.** Merged in lab #1 (import) and #2 (move).
+    - [x] Freeze lab changes in the agent repo for the duration of the extraction. `environments/docker_demo/` is unchanged since `cb27139`; the freeze is recorded in [warehouse integration](docs/warehouse-integration.md).
+    - [x] In a fresh clone at `main`, run `git subtree split --prefix=environments/docker_demo -b bounded-response-docker-export`, and join the result to the repo's initial README commit with a merge, not a force-push. Record which lab commit corresponds to agent commit `cb27139`.
+      - Recorded 2026-11-10: lab commit `6ac60dbb3f6874ac07ce03c7d19bbae5f470d985` is agent commit `cb27139` (split from agent `main` `2e5776f`); merge commit `1d652f3`.
+    - [x] Move the lab into `warehouse/`: 30 pure renames in lab commit `38df9e1`, so `git log --follow` keeps their history.
+  - [x] **P1.2b Repository scaffolding.** Depends on P1.2a. Merged in lab #1 and #2.
+    - [x] At the root: `LICENSE` (the agent's notice), `.gitignore`, `.gitattributes` (LF everywhere) and a `README.md` that indexes both apps.
+    - [x] In `warehouse/`: `CHANGELOG.md` and `contract/` (warehouse v1 from P0.5). The contract's hashes are LF-based, with git blob IDs, and its schema IDs are `urn:bounded-response-docker:warehouse:v1:*`.
+  - [x] **P1.2c Warehouse documentation.** Depends on P1.2b. Merged in lab #1 and #2.
+    - [x] Rewrite `warehouse/README.md` as a quick start that runs from the `warehouse/` folder, with no personal paths. Detailed notes move to `warehouse/docs/lab-guide.md`.
+  - [x] **P1.2d Agent-facing notes.** Repo agent. Depends on P1.2a. Merged in agent #7, with its `warehouse/` paths in #8.
+    - [x] Move the agent-facing notes (such as the Executor verification guidance) into the agent repo's [warehouse integration doc](docs/warehouse-integration.md).
+  - [ ] **P1.2e CI on the self-hosted runner.** Depends on P1.2a. The workflows merged in lab #1 and #2.
+    - [x] Billing guard (`tests/test_ci_workflows.py`) and `repo.yml`, which runs it on every push.
+    - [x] `warehouse.yml` Docker job, run when `warehouse/` changes: `compose config --quiet`, `build`, `up -d --wait`, `exec orders python demo.py ready` then `reset`, `exec orders python verify.py`, `down --volumes`. It uses its own Compose project and refuses to start if ports 8765/8766 are busy. All three jobs' steps passed locally from the new layout on 2026-11-10.
+    - [x] `warehouse.yml` no-Docker job: `verify.py --in-process`.
+    - [ ] Register the repo's self-hosted runner, following its `CI_SETUP.md` (A does this).
+    - [ ] CI is green on a pull request. Blocked: in both repos every Actions run ends in `startup_failure` before any workflow file is read (run path `BuildFailed`), which points to an account-level setting; the run's page names the cause.
+  - [x] **P1.2f Release `warehouse-v1.0.0`.** Depends on P1.2a–P1.2e. Annotated tag on lab merge commit `0256c2b` plus a GitHub Release, 2026-11-10, with lab code byte-identical to `cb27139`. Released before P1.2e's CI could run.
+  - [x] **P1.2g `warehouse-v1.0.1`: the `verify.py --local` fix.** Depends on P1.2f. Landed `fix_verify_local_mode.patch` in its own PR, lab #3 (merge `af45c40`), and released `warehouse-v1.0.1`. Only `verify.py` changed; `--local` now passes.
+  - [x] **P1.2h Optional lab proposals.** Depends on P1.2a. Pushed as branches; they open no pull request until adopted.
+    - [x] Bring over `tests/warehouse_evaluation/lab_patch/*` as optional proposals, one branch or issue each: branch `proposal/lab-gaps-g1-g2-g4`, on top of `warehouse-v1.0.1` (G1, G2, G4; validated; breaking for v1 consumers). The local-mode fix is P1.2g.
   - **Done when:**
     - [ ] A fresh clone builds, starts and passes `verify.py` on both laptops.
+      - [x] A's laptop, 2026-11-10: fresh clones from GitHub at `warehouse-v1.0.0` (Docker) and `warehouse-v1.0.1` (Docker, `--local` and `--in-process`) pass.
+      - [ ] B's laptop.
     - [ ] CI is green.
-    - [ ] `v1.0.0` is published.
+    - [x] `warehouse-v1.0.0` is published.
 
 - [ ] **P1.3 Decouple the agent repo from the lab**. Owner B, reviewer A (required for `warehouse_control.py`), repo agent. Depends on P1.2.
-  - [ ] Add a private `~/.bounded-response-conf/integrations.toml` with its own strict loader; `overrides.toml` and `monitor.load_settings` unchanged. Fields under `[warehouse]`: `read_url` (loopback only, default `http://127.0.0.1:8765`), `lab_dir`, `contract = "1"`.
-  - [ ] Replace the hard-coded `127.0.0.1:8765` (`warehouse_adapter.py:30`, `warehouse_control.py:105`) and `COMPOSE_DIR` (`warehouse_control.py:17`).
-  - [ ] The R1 `docker compose exec` transport runs from `lab_dir` and refuses to run if `lab_dir` is unset or its `compose.yaml` doesn't declare `name: warehouse-demo`.
-  - [ ] When warehouse settings are missing or the envelope is incompatible, the dashboard disables warehouse mode and shows a clear status.
-  - [ ] Vendor the lab's `service.py` into `tests/fixtures/warehouse_lab/` with a `SOURCE.json` (repo, `v1.0.0`, commit, SHA-256).
-  - [ ] Point `tests/test_warehouse_executor.py:37` and `tests/test_response_contract.py:26` at the vendored copy.
-  - [ ] Add a hash-match test and a test that no non-test module imports the fixture.
-  - [ ] `capture_warehouse.py` and `verify_response_contract.py` take a required `--lab-dir` and read lab provenance from the lab repo's git.
-  - [ ] New manifests record `lab_repo` and `lab_commit`. W01–W09 get a provenance note mapping `cb27139` to the lab commit.
-  - [ ] Delete `environments/docker_demo/` and `tests/warehouse_evaluation/lab_patch/` once bounded-response-docker has them.
-  - [ ] Update the links in `README.md` and `WAREHOUSE_CHANGES.md`.
+  - [ ] **P1.3a Private integration settings.** Depends on P1.2a. Add a private `~/.bounded-response-conf/integrations.toml` with its own strict loader; `overrides.toml` and `monitor.load_settings` stay unchanged. Fields under `[warehouse]`: `read_url` (loopback only, default `http://127.0.0.1:8765`), `lab_dir` (the `warehouse/` folder of a bounded-response-docker clone), `contract = "1"`. Behavior doesn't change yet.
+  - [ ] **P1.3b Configured read URL.** Depends on P1.3a. Replace the hard-coded `127.0.0.1:8765` (`warehouse_adapter.py:30`, `warehouse_control.py:105`) with `read_url`.
+  - [ ] **P1.3c Compose transport from `lab_dir`.** Depends on P1.3a. Replace `COMPOSE_DIR` (`warehouse_control.py:17`): the R1 `docker compose exec` transport runs from `lab_dir` and refuses to run if `lab_dir` is unset or its `compose.yaml` doesn't declare `name: warehouse-demo`.
+  - [ ] **P1.3d Warehouse status in the dashboard.** Depends on P1.3a. When warehouse settings are missing or the envelope is incompatible, the dashboard disables warehouse mode and shows a clear status.
+  - [ ] **P1.3e Vendored lab fixture.** Depends on P1.2f.
+    - [ ] Vendor `warehouse/service.py` into `tests/fixtures/warehouse_lab/` with a `SOURCE.json` (repo, path `warehouse/`, tag `warehouse-v1.0.0`, commit, SHA-256 of the LF bytes), marked `eol=lf` in `.gitattributes`.
+    - [ ] Point `tests/test_warehouse_executor.py:37` and `tests/test_response_contract.py:26` at the vendored copy.
+    - [ ] Add a hash-match test and a test that no non-test module imports the fixture.
+  - [ ] **P1.3f Capture tools and provenance.** Depends on P1.2a.
+    - [ ] `capture_warehouse.py` and `verify_response_contract.py` take a required `--lab-dir` and read lab provenance from the lab repo's git.
+    - [ ] New manifests record `lab_repo` and `lab_commit`. W01–W09 get a provenance note mapping `cb27139` to lab commit `6ac60db`.
+  - [ ] **P1.3g Remove the lab copy.** Depends on P1.3b–P1.3f, P1.2g and P1.2h.
+    - [ ] Delete `environments/docker_demo/` and `tests/warehouse_evaluation/lab_patch/` once bounded-response-docker has them.
+    - [ ] Update the links in `README.md`, `WAREHOUSE_CHANGES.md` and `AGENTS.md`'s layout table.
   - **Done when:**
     - [ ] The suite passes with no `environments/` directory present.
     - [ ] `git grep docker_demo` finds only historical notes.
-    - [ ] The live walkthrough works against a lab started from bounded-response-docker.
+    - [ ] The live walkthrough works against a lab started from bounded-response-docker `warehouse/`.
 
-- [ ] **P1.4 Bootstrap orders-platform**. Owner A, reviewer B, repo orders-platform. Depends on P0.2, P0.5.
-  - [ ] Repo skeleton: README, LICENSE, `.gitignore`, and `contract/` holding the P0.5 draft as `v0.x`.
-  - [ ] `compose.yaml` with PostgreSQL and a stub API health endpoint.
-  - [ ] `scripts/new-secrets.ps1`, writing secrets into `$ORDERS_SECRETS_DIR` outside the repo.
-  - [ ] CI on the self-hosted runner only (no GitHub-hosted runners): lint, unit tests, `compose config`, and `up --wait` followed by a health check.
-  - [ ] Default stack: Python 3.14, Starlette and uvicorn, psycopg 3, the official PostgreSQL image pinned by digest; one app image with a `ROLE` variable per service.
+- [ ] **P1.4 Start the orders platform in bounded-response-docker `orders/`**. Owner A, reviewer B, repo bounded-response-docker, folder `orders/`. Depends on P0.2, P0.5 and P1.2b (the shared root files).
+  - [ ] **P1.4a Folder skeleton.** `orders/README.md`, `orders/CHANGELOG.md`, and `orders/contract/` holding the P0.5 draft as `v0.x` (the draft itself says `1.0.0-draft`; settle one label). The license and git settings are the repo's shared root files.
+  - [ ] **P1.4b App image and stack.** Depends on P1.4a. One app image (`orders/Dockerfile`) with a `ROLE` variable per service; Python 3.14, Starlette and uvicorn, psycopg 3.
+  - [ ] **P1.4c Compose stack.** Depends on P1.4b. `orders/compose.yaml`, with its own project name: the official PostgreSQL image pinned by digest, and a stub API health endpoint. Host ports don't overlap the warehouse's (8765, 8766) or the agent's (8000).
+  - [ ] **P1.4d Secrets script.** Depends on P1.4a. `orders/scripts/new-secrets.ps1`, writing secrets into `$ORDERS_SECRETS_DIR` outside the repo.
+  - [ ] **P1.4e CI.** Depends on P1.4c and P1.2e. `orders.yml`, run when `orders/` changes, on the repo's self-hosted runner only: lint, unit tests, `compose config`, and `up --wait` followed by a health check.
   - **Done when:**
     - [ ] `docker compose up --wait` is healthy on both laptops.
     - [ ] CI is green.
 
 - [ ] **P1 gate**
-  - [ ] All three repos exist.
+  - [ ] Both repos exist, and bounded-response-docker holds `warehouse/` and `orders/`.
   - [ ] The agent repo contains no application code.
   - [ ] The agent passes its tests and the live warehouse walkthrough against the separately checked-out lab.
 
 ## P2. Warehouse release (R1)
 
 - [ ] **P2.1 Reproducible setup and configuration checker**. Owner B, reviewer A, repo agent. Depends on P1.3.
-  - [ ] Add `tools/check_setup.py`, which checks:
+  - [ ] **P2.1a Configuration checker.** Add `tools/check_setup.py`, which checks:
     - [ ] The Python version and the pinned requirements (`pip check`).
     - [ ] Both private config files, validated strictly.
     - [ ] That the API key file exists and isn't empty, without printing it.
@@ -171,62 +209,64 @@ says CI, it means that runner. See [docs/ci-runner.md](docs/ci-runner.md).
     - [ ] That the Docker CLI is present, for the R1 transport.
     - [ ] That the required ports are free.
     - [ ] On failure, a non-zero exit with a message that says how to fix it.
-  - [ ] Split `requirements.txt` into runtime requirements and `requirements-dev.txt` (pytest).
-  - [x] Rewrite the README quick start: remove the personal paths at `README.md:98` and `:173`, and fix the "Run it" folder name. Done early, with P1.2: the README now opens with a Quick start.
-  - [ ] Add a "Connect the warehouse lab" README section linking bounded-response-docker at its pinned tag.
+  - [ ] **P2.1b Split the requirements.** Depends on nothing. `requirements.txt` keeps the runtime requirements, and `requirements-dev.txt` adds pytest.
+  - [ ] **P2.1c README quick start.** Depends on nothing.
+    - [x] Rewrite the README quick start: remove the personal paths at `README.md:98` and `:173`, and fix the "Run it" folder name. Done early, with P1.2: the README now opens with a Quick start.
+  - [ ] **P2.1d Connect-the-lab section.** Depends on P1.2f. A "Connect the warehouse lab" README section linking bounded-response-docker `warehouse/` at its pinned tag, `warehouse-v1.0.0`.
   - **Done when:**
     - [ ] A fresh clone, the README and the checker work on both laptops without outside help.
 
 - [ ] **P2.2 Model-visible accuracy and reference review**. Owner B, reviewer A, repo agent. Depends on P1.3.
-  - [ ] Replace the stale "Executor unavailable" text at `warehouse_adapter.py:199`, `warehouse_decision.py:49` and `:116`, and update the tests that pin those strings.
-  - [ ] Review `BASE-WH-ORDERS` together and record answers to baseline questions Q1–Q3, Q6 and Q7.
-  - [ ] If the reference changes: bump its `version`, update `REVIEWED_POLICY_SHA256` and `REVIEWED_REFERENCE_VERSION` in `warehouse_grant.py`, and add an offline test that recomputes the digest.
+  - [ ] **P2.2a Stale capability text.** Replace the stale "Executor unavailable" text at `warehouse_adapter.py:199`, `warehouse_decision.py:49` and `:116`, and update the tests that pin those strings.
+  - [ ] **P2.2b Baseline review.** Owner both. Review `BASE-WH-ORDERS` together and record answers to baseline questions Q1–Q3, Q6 and Q7.
+  - [ ] **P2.2c Reference update.** Depends on P2.2b. If the reference changes: bump its `version`, update `REVIEWED_POLICY_SHA256` and `REVIEWED_REFERENCE_VERSION` in `warehouse_grant.py`, and add an offline test that recomputes the digest. If it doesn't, record that it was kept.
   - **Done when:**
     - [ ] No model-visible text contradicts actual capability.
     - [ ] The reference version is either bumped or explicitly kept.
 
 - [ ] **P2.3 Warehouse evidence through MCP**. Owner B, reviewer A (`server.py` wiring), repo agent. Depends on P2.2.
-  - [ ] Add warehouse-mode tools to the MCP server: bound to a capture ID (digest, run ID, window, sequence), read-only, same limits as the existing tools.
-  - [ ] Make Monitor and Decision call them through the MCP client path.
-  - [ ] Keep the standalone warehouse MCP endpoint as a cut item.
+  - [ ] **P2.3a Warehouse MCP tools.** Read-only tools in the MCP server, bound to a capture ID (digest, run ID, window, sequence), with the same limits as the existing tools.
+  - [ ] **P2.3b Monitor and Decision over MCP.** Depends on P2.3a. Both call those tools through the MCP client path.
+  - The standalone warehouse MCP endpoint stays a cut item (scope cut 3).
   - **Done when:**
     - [ ] Warehouse runs use MCP tool calls.
     - [ ] Changed evidence still returns `stale_evidence`.
 
 - [ ] **P2.4 Replay evaluation and first scorecard**. Owner B, reviewer A, repo agent. Depends on P2.2.
-  - [ ] Add `evaluation/replay.py`, serving the W01–W09 checkpoints as a reader for `WarehouseEvidence(reader=...)`.
-  - [ ] Score acceptable outcomes from `tests/warehouse_evaluation/expected_outcomes.json`.
-  - [ ] Add a test that no label or scenario word reaches model input or traces, reusing `LABEL_WORDS`.
-  - [ ] Apply the P0.6 per-run and per-scorecard caps, and abort when a cap is reached.
-  - [ ] Offline mode with a fake model, in CI.
-  - [ ] Live mode, started manually and capped.
+  - [ ] **P2.4a Replay reader.** `evaluation/replay.py` serves the W01–W09 checkpoints as a reader for `WarehouseEvidence(reader=...)`.
+  - [ ] **P2.4b Scoring.** Depends on P2.4a. Score acceptable outcomes from `tests/warehouse_evaluation/expected_outcomes.json`.
+  - [ ] **P2.4c Label-leak test.** Depends on P2.4a. No label or scenario word reaches model input or traces, reusing `LABEL_WORDS`.
+  - [ ] **P2.4d Budget caps.** Depends on P2.4a. Apply the P0.6 per-run and per-scorecard caps, and abort when a cap is reached.
+    - Observed 2026-11-10: one dashboard Analyze run made 14 model calls (Monitor 6, Decision 8, at its round limit), above the 8-call per-run cap. Decide how the cap is split between Monitor and Decision before enforcing it.
+  - [ ] **P2.4e Offline mode in CI.** Depends on P2.4b–P2.4d. A fake model, run in CI.
+  - [ ] **P2.4f Live scorecard.** Depends on P2.4e. Live mode, started manually and capped; its first scorecard goes in `docs/evaluation/`.
   - **Done when:**
     - [ ] Offline replay runs in CI.
     - [ ] One capped live scorecard is in `docs/evaluation/`.
 
 - [ ] **P2.5 Dashboard evidence panel and window warnings**. Owner A, reviewer B, repo agent. Depends on P1.3.
-  - [ ] Evidence panel: run ID, latest sequence, completeness flags, health, rules and change-record checks.
-  - [ ] Warning before Analyze when `full_run_in_window = false` or the evidence is truncated.
-  - [ ] No warehouse operator controls in the agent dashboard; show the lab CLI commands as text, with a link to bounded-response-docker.
+  - [ ] **P2.5a Evidence panel.** Run ID, latest sequence, completeness flags, health, rules and change-record checks.
+  - [ ] **P2.5b Window warnings.** A warning before Analyze when `full_run_in_window = false` or the evidence is truncated.
+  - [ ] **P2.5c Lab commands as text.** No warehouse operator controls in the agent dashboard; show the lab CLI commands as text, with a link to bounded-response-docker `warehouse/`.
   - **Done when:**
     - [ ] Reviewers can see completeness and uncertainty before approving.
     - [ ] The agent holds no operator credential.
 
 - [ ] **P2.6 Approved warehouse undo (can be cut)**. Owner A, reviewer B, repo agent. Depends on P2.5.
-  - [ ] `unblock_one_destination` as an approval-required action, only for a block this agent applied and verified, and only when the run is the same, the agent's own control event is present, no foreign control has happened since, and the block is still active.
-  - [ ] One-use human grant; verify the restored path (a fresh receipt) separately from mission health; audit everything.
-  - [ ] If cut: document operator undo through the lab CLI in the README.
+  - [ ] **P2.6a Undo as an approval-required action.** `unblock_one_destination`, only for a block this agent applied and verified, and only when the run is the same, the agent's own control event is present, no foreign control has happened since, and the block is still active.
+  - [ ] **P2.6b Undo grant and verification.** Depends on P2.6a. One-use human grant; verify the restored path (a fresh receipt) separately from mission health; audit everything.
+  - [ ] **P2.6c If cut: documented operator undo.** Replaces P2.6a and P2.6b. Document operator undo through the lab CLI in the README.
   - **Done when:**
     - [ ] The approved undo is verified, or documented operator undo exists.
 
 - [ ] **P2.7 R1 live verification and release record**. Owner A, reviewer B, repo agent. Depends on P2.1–P2.5, and P2.6 if kept.
-  - [ ] On both laptops, from fresh clones of the agent repo and `bounded-response-docker@v1.0.0`, run:
+  - [ ] **P2.7a Consistent docs.** Fix contradictory docs: the README limitations and the `WAREHOUSE_CHANGES.md` status.
+  - [ ] **P2.7b Live runs.** No pull request; the runs feed P2.7c. On both laptops, from fresh clones of the agent repo and bounded-response-docker at `warehouse-v1.0.0`, run:
     - [ ] suspicious → approve → verified;
     - [ ] verification failure → path restored, mission not restored;
     - [ ] normal and benign bulk → monitoring;
     - [ ] every run → isolation never proposed.
-  - [ ] Record in a sanitized `docs/releases/R1.md`: the agent commit, the lab tag and commit, the reference version and digest, run IDs, proposal and audit IDs, the model and its usage.
-  - [ ] Fix contradictory docs: the README limitations and the `WAREHOUSE_CHANGES.md` status.
+  - [ ] **P2.7c R1 record.** Depends on P2.7b. A sanitized `docs/releases/R1.md` recording the agent commit, the lab tag and commit, the reference version and digest, run IDs, proposal and audit IDs, the model and its usage.
   - **Done when:**
     - [ ] The R1 checklist is complete.
 
@@ -240,127 +280,131 @@ says CI, it means that runner. See [docs/ci-runner.md](docs/ci-runner.md).
 
 ## P3. Orders platform
 
-All P3 tasks: owner A, reviewer B, repo orders-platform.
+All P3 tasks: owner A, reviewer B, repo bounded-response-docker, folder `orders/`.
 
 - [ ] **P3.1 Schema and normal order flow**. Depends on P1.4.
-  - [ ] Migrations for `deployment` (with a generated `deployment_id`), `orders`, `jobs`, `integrations`, `events`, `operations` and the partner's `receipts`.
-  - [ ] Insert each order and its job in one transaction.
-  - [ ] Workers claim jobs with `FOR UPDATE SKIP LOCKED` and a lease, so a crashed worker's job is reclaimed.
-  - [ ] The gateway forwards each job with an `Idempotency-Key`, and the partner deduplicates on it.
+  - [ ] **P3.1a Migrations.** `deployment` (with a generated `deployment_id`), `orders`, `jobs`, `integrations`, `events`, `operations` and the partner's `receipts`.
+  - [ ] **P3.1b Order intake.** Depends on P3.1a. Insert each order and its job in one transaction.
+  - [ ] **P3.1c Workers.** Depends on P3.1a. Workers claim jobs with `FOR UPDATE SKIP LOCKED` and a lease, so a crashed worker's job is reclaimed.
+  - [ ] **P3.1d Gateway and partner.** Depends on P3.1c. The gateway forwards each job with an `Idempotency-Key`, and the partner deduplicates on it.
   - **Done when:**
     - [ ] 20 orders complete with 20 unique receipts and no duplicates.
 
 - [ ] **P3.2 Workload generator and operator harness**. Depends on P3.1.
-  - [ ] Finite workload CLI (N orders at a set cadence).
-  - [ ] Optional `workload` Compose profile.
-  - [ ] Operator harness CLI, using only the operator token, supporting:
+  - [ ] **P3.2a Workload CLI.** A finite workload: N orders at a set cadence.
+  - [ ] **P3.2b Workload Compose profile.** Depends on P3.2a. Optional (scope cut 5).
+  - [ ] **P3.2c Operator harness: state commands.** A harness CLI that uses only the operator token, supporting:
+    - [ ] reset, which creates a new `deployment_id`;
+    - [ ] maintenance on and off;
+    - [ ] an authorized change record.
+  - [ ] **P3.2d Operator harness: partner faults.** Depends on P3.2c.
     - [ ] partner down for N seconds;
     - [ ] partner returning 503;
-    - [ ] request accepted but response lost;
-    - [ ] an authorized change record;
-    - [ ] maintenance on and off;
-    - [ ] enabling the reconciliation integration;
-    - [ ] reset, which creates a new `deployment_id`.
+    - [ ] request accepted but response lost.
+  - Moved: the harness command that enables the reconciliation integration is in P3.6a, with the integration itself.
   - **Done when:**
     - [ ] Each fault is reproducible by command.
     - [ ] No scenario name appears on any evidence route.
 
-- [ ] **P3.3 Management evidence API**. Depends on P3.1, P0.5.
-  - [ ] A separate listener that requires the read identity.
-  - [ ] `/v1/ready`, `/v1/inventory`, `/v1/health`.
-  - [ ] `/v1/events?after=&limit=` with `next_cursor`, `oldest_retained_seq`, `gap` and `deployment_id`.
-  - [ ] `/v1/jobs?state=` and `/v1/jobs/{id}`, including partner receipt status.
-  - [ ] `/v1/integrations`.
-  - [ ] `/v1/capabilities`, with supported controls and the contract version.
-  - [ ] Every page bounded, with retention metadata; no secrets and no unnecessary customer data.
+- [ ] **P3.3 Management evidence API**. Depends on P3.1, P0.5. Each route sub-task adds its JSON Schema, examples and contract test, as the orders contract asks.
+  - [ ] **P3.3a Management listener.** A separate listener that requires the read identity. Every page is bounded, with retention metadata, and carries no secrets and no unnecessary customer data; P3.3b–P3.3f follow the same rule.
+  - [ ] **P3.3b Ready, inventory and health.** Depends on P3.3a. `/v1/ready`, `/v1/inventory`, `/v1/health`.
+  - [ ] **P3.3c Events.** Depends on P3.3a. `/v1/events?after=&limit=` with `next_cursor`, `oldest_retained_seq`, `gap` and `deployment_id`.
+  - [ ] **P3.3d Jobs.** Depends on P3.3a. `/v1/jobs?state=` and `/v1/jobs/{id}`, including partner receipt status.
+  - [ ] **P3.3e Integrations.** Depends on P3.3a. `/v1/integrations`.
+  - [ ] **P3.3f Capabilities.** Depends on P3.3a. `/v1/capabilities`, with supported controls and the contract version.
   - **Done when:**
     - [ ] Contract tests pass against the running stack.
 
 - [ ] **P3.4 Restricted controls and operation lookup**. Depends on P3.3.
-  - [ ] Control identity and routes: `POST /v1/controls/retry-failed-job` (`{operation_id, job_id, failure_episode}`), `POST /v1/controls/pause-integration`, `POST /v1/controls/resume-integration`, `GET /v1/operations/{id}`.
-  - [ ] Retry as one conditional update (failed, same episode, zero attempts this episode, retryable category), in the same transaction as the `operations` insert; a replayed `operation_id` returns the stored result.
-  - [ ] Errors: unknown fields 400; missing or wrong identity 401/403; state mismatch 409; body over 4 KiB rejected.
+  - [ ] **P3.4a Control identity, request rules and lookup.** The control identity and `GET /v1/operations/{id}`. Errors: unknown fields 400; missing or wrong identity 401/403; state mismatch 409; body over 4 KiB rejected.
+  - [ ] **P3.4b Retry control.** Depends on P3.4a. `POST /v1/controls/retry-failed-job` (`{operation_id, job_id, failure_episode}`) as one conditional update (failed, same episode, zero attempts this episode, retryable category), in the same transaction as the `operations` insert; a replayed `operation_id` returns the stored result.
+  - [ ] **P3.4c Pause and resume controls.** Depends on P3.4a. `POST /v1/controls/pause-integration` and `POST /v1/controls/resume-integration`.
   - **Done when:**
     - [ ] A duplicate `operation_id` produces only one effect.
     - [ ] The app itself refuses an ineligible retry, even when the agent would allow it.
 
 - [ ] **P3.5 Networks, identities, secrets and hardening**. Depends on P3.1.
-  - [ ] Networks per §5: `application` (internal), `partner` (internal), `orders-mgmt` under a fixed name.
-  - [ ] Separate identities as Compose secrets from `$ORDERS_SECRETS_DIR`: management read, management control, operator, and the database password (`POSTGRES_PASSWORD_FILE`).
-  - [ ] §5 hardening: non-root users, `cap_drop: [ALL]`, `no-new-privileges`, resource limits, health checks, read-only filesystems where practical, no published PostgreSQL port, no Docker socket, no credentials in images, debug ports on loopback only, base images pinned by version and digest.
+  - [ ] **P3.5a Networks.** Per §5: `application` (internal), `partner` (internal), `orders-mgmt` under a fixed name.
+  - [ ] **P3.5b Identities as Compose secrets.** Depends on P1.4d. From `$ORDERS_SECRETS_DIR`: management read, management control, operator, and the database password (`POSTGRES_PASSWORD_FILE`).
+  - [ ] **P3.5c Hardening.** Per §5: non-root users, `cap_drop: [ALL]`, `no-new-privileges`, resource limits, health checks, read-only filesystems where practical, no published PostgreSQL port, no Docker socket, no credentials in images, debug ports on loopback only, base images pinned by version and digest.
   - **Done when tests show that:**
     - [ ] The worker can't reach the partner.
-    - [ ] The read token can't call controls.
+    - [ ] The read token can't call controls (needs P3.4).
     - [ ] The control token can't call operator routes.
     - [ ] No secret is in an image or in git.
 
 - [ ] **P3.6 Reconciliation integration (protection scenario)**. Depends on P3.2, P3.4.
-  - [ ] A fixed, synthetic outbound integration to a local test receiver, outside the reviewed baseline, enabled by the harness and pausable by `pause-integration`.
+  - [ ] **P3.6a The integration and its switch.** A fixed, synthetic outbound integration to a local test receiver, outside the reviewed baseline, and the harness command that enables it (moved from P3.2).
+  - [ ] **P3.6b Pausing it.** Depends on P3.6a. `pause-integration` stops its sends.
   - **Done when:**
     - [ ] It delivers when enabled.
     - [ ] Pausing it stops new sends while the API stays up and orders queue.
 
-- [ ] **P3.7 Application-only test suite and v1.0.0**. Depends on P3.3–P3.6.
-  - [ ] Tests with no agent present, covering: the normal flow; worker and database restarts; duplicate requests; attempts to bypass the gateway; cursors, retention and gaps; authentication; stale state; exact control schemas; safe queuing during pause.
-  - [ ] A CI job that runs them with Docker on the self-hosted runner.
-  - [ ] Tag `v1.0.0` (contract v1).
+- [ ] **P3.7 Application-only test suite and `orders-v1.0.0`**. Depends on P3.3–P3.6.
+  - [ ] **P3.7a Flow and resilience tests.** With no agent present: the normal flow; worker and database restarts; duplicate requests; attempts to bypass the gateway.
+  - [ ] **P3.7b Management API tests.** With no agent present: cursors, retention and gaps; authentication; stale state; exact control schemas.
+  - [ ] **P3.7c Pause test.** With no agent present: safe queuing during pause.
+  - [ ] **P3.7d CI job.** Depends on P3.7a–P3.7c and P1.4e. `orders.yml` runs them with Docker on the self-hosted runner.
+  - [ ] **P3.7e Release `orders-v1.0.0`.** Depends on P3.7d. Tag `orders-v1.0.0` (contract v1).
   - **Done when:**
     - [ ] The app-only tests pass in CI with no agent code or process.
 
 ## P4. Generic core and adapters
 
 - [ ] **P4.1 Integration interface and registry**. Owner B, reviewer A, repo agent. Depends on P0.7, P2.3.
-  - [ ] P0.4 implemented as Python protocols in `product/integration.py`.
-  - [ ] `product/registry.py` loads the configured integrations from `integrations.toml`.
-  - [ ] Behavior doesn't change.
+  - [ ] **P4.1a Protocols.** P0.4 implemented as Python protocols in `product/integration.py`.
+  - [ ] **P4.1b Registry.** Depends on P4.1a and P1.3a. `product/registry.py` loads the configured integrations from `integrations.toml`.
+  - **Done when:**
+    - [ ] Behavior doesn't change.
 
-- [ ] **P4.2 Wrap the warehouse behind the interface**. Owner B, reviewer A, repo agent. Depends on P4.1. One module per PR, into `integrations/warehouse/`:
-  - [ ] `warehouse_adapter.py`.
-  - [ ] `warehouse_decision.py` (`comparison`).
-  - [ ] The precondition parts of `warehouse_grant.py`.
-  - [ ] The control and verification parts of `warehouse_executor.py`.
-  - [ ] The existing warehouse tests pass with unchanged behavior.
+- [ ] **P4.2 Wrap the warehouse behind the interface**. Owner B, reviewer A, repo agent. Depends on P4.1. Each sub-task moves one module into `integrations/warehouse/`:
+  - [ ] **P4.2a** `warehouse_adapter.py`.
+  - [ ] **P4.2b** `warehouse_decision.py` (`comparison`). Depends on P4.2a.
+  - [ ] **P4.2c** The precondition parts of `warehouse_grant.py`. Depends on P4.2a.
+  - [ ] **P4.2d** The control and verification parts of `warehouse_executor.py`. Depends on P4.2a and P4.2c.
+  - **Done when:**
+    - [ ] The existing warehouse tests pass with unchanged behavior.
 
-- [ ] **P4.3a Remove integration branches from Monitor and Decision**. Owner B, reviewer A, repo agent. Depends on P4.2.
-  - [ ] Replace the `mode == "warehouse"` branches (`monitor.py:327`, `:443`; `decision.py:153`, `:202`, `:253-436`) with integration hooks for instructions, policy and baseline IDs, comparison, expected actions and report extras.
-
-- [ ] **P4.3b Remove integration branches from the server and dashboard**. Owner A, reviewer B, repo agent. Depends on P4.3a.
-  - [ ] Replace the `warehouse_*` state in `server.py` (grant holder, proposal evidence, mode checks) with registry lookups.
-  - [ ] The dashboard renders panels supplied by each integration.
-  - [ ] Pair on the call-site diff.
+- [ ] **P4.3 Remove integration branches from generic code**. Depends on P4.2. Its sub-tasks keep their revision-2 IDs.
+  - [ ] **P4.3a Monitor and Decision.** Owner B, reviewer A, repo agent.
+    - [ ] Replace the `mode == "warehouse"` branches (`monitor.py:327`, `:443`; `decision.py:153`, `:202`, `:253-436`) with integration hooks for instructions, policy and baseline IDs, comparison, expected actions and report extras.
+  - [ ] **P4.3b Server and dashboard.** Owner A, reviewer B, repo agent. Depends on P4.3a.
+    - [ ] Replace the `warehouse_*` state in `server.py` (grant holder, proposal evidence, mode checks) with registry lookups.
+    - [ ] The dashboard renders panels supplied by each integration.
+    - [ ] Pair on the call-site diff.
 
 - [ ] **P4.4 Orders read client**. Owner B, reviewer A, repo agent. Depends on P3.3, P4.1.
-  - [ ] `integrations/orders/read.py`: uses the read token, captures consistently per P0.4, computes the digest, sets the completeness flags and supplies evidence tools for Monitor and Decision.
-  - [ ] Vendor orders-platform contract `v1.0.0` with its `SOURCE.json`, and add contract tests against its examples.
+  - [ ] **P4.4a Read client.** `integrations/orders/read.py`: uses the read token, captures consistently per P0.4, computes the digest, sets the completeness flags and supplies evidence tools for Monitor and Decision.
+  - [ ] **P4.4b Vendored contract.** Depends on P3.7e. Vendor `orders/contract/` at `orders-v1.0.0` with its `SOURCE.json`, and add contract tests against its examples.
   - **Done when:**
     - [ ] Captures from the live stack and from fixtures both validate.
 
 - [ ] **P4.5 Adapter service (isolated credentials and control)**. Owner A, reviewer B, repo agent. Depends on P3.4, P4.4.
-  - [ ] `adapter_service/`, one integration per process (a container when deployed, a local process in development), exposing only describe, capture, is_current, execute, lookup and verify through exact schemas over an internal API authenticated with a product-internal secret.
-  - [ ] The service always holds the read token, and holds the control token only when writes are enabled; observe-only installs don't mount it.
-  - [ ] `integrations/orders/control.py`: the control client and operation lookup for the three orders controls.
-  - [ ] Pair with B on `product/adapter_client.py`.
+  - [ ] **P4.5a Service.** `adapter_service/`, one integration per process (a container when deployed, a local process in development), exposing only describe, capture, is_current, execute, lookup and verify through exact schemas over an internal API authenticated with a product-internal secret.
+  - [ ] **P4.5b Credentials.** Depends on P4.5a. The service always holds the read token, and holds the control token only when writes are enabled; observe-only installs don't mount it.
+  - [ ] **P4.5c Orders control client.** Depends on P4.5a. `integrations/orders/control.py`: the control client and operation lookup for the three orders controls.
+  - [ ] **P4.5d Core client.** Depends on P4.5a. `product/adapter_client.py`, paired with B.
   - **Done when tests show that:**
     - [ ] The core can't reach the management API directly.
     - [ ] The service refuses anything outside its capability list.
     - [ ] The service refuses all writes when the control token is absent.
 
-- [ ] **P4.6 Warehouse scoped identities and HTTP transport**. Owner A, reviewer B, repos bounded-response-docker then agent. Depends on P1.2, P4.5.
-  - [ ] Release bounded-response-docker `v1.1.0` with:
+- [ ] **P4.6 Warehouse scoped identities and HTTP transport**. Owner A, reviewer B. Depends on P1.2, P4.5.
+  - [ ] **P4.6a Scoped identities.** Repo bounded-response-docker, `warehouse/`.
     - [ ] An `adapter-control` identity: an operator-provisioned secret that may call only `/control` for the archive block and unblock, plus a scoped probe route.
     - [ ] An `operator` identity: reset, step, authorize and fault.
     - [ ] An internal peer token, separate from both.
-    - [ ] `contract_version` on `/ready` only; `/health` and `/rules` keep their exact key sets.
-  - [ ] Move the warehouse integration into the adapter service, and switch its control client from `docker compose exec` to HTTP with the adapter token.
+  - [ ] **P4.6b Contract version and release.** Repo bounded-response-docker, `warehouse/`. Depends on P4.6a. `contract_version` on `/ready` only, with `/health` and `/rules` keeping their exact key sets; release `warehouse-v1.1.0`.
+  - [ ] **P4.6c HTTP control transport.** Repo agent. Depends on P4.6b. Move the warehouse integration into the adapter service, and switch its control client from `docker compose exec` to HTTP with the adapter token.
   - **Done when:**
     - [ ] The warehouse works with no Docker CLI access from the agent.
 
 - [ ] **P4.7 Product deployment**. Owner B, reviewer A, repo agent. Depends on P4.5.
-  - [ ] `deploy/compose.yaml` with an `agent` service and an `orders-adapter` service.
-  - [ ] Add `warehouse-adapter` after P4.6.
-  - [ ] A `BRA_CONFIG_DIR` variable replaces the fixed config path at `monitor.py:19`.
-  - [ ] SQLite on a named volume, the dashboard published on `127.0.0.1` only, and containers hardened like the apps.
-  - [ ] Document credential provisioning; an observe-only install doesn't mount the control token.
+  - [ ] **P4.7a Config directory variable.** Depends on nothing. A `BRA_CONFIG_DIR` variable replaces the fixed config path at `monitor.py:19`.
+  - [ ] **P4.7b Product Compose file.** Depends on P4.7a. `deploy/compose.yaml` with an `agent` service and an `orders-adapter` service; SQLite on a named volume, the dashboard published on `127.0.0.1` only, and containers hardened like the apps.
+  - [ ] **P4.7c Credential provisioning.** Depends on P4.7b. Document credential provisioning; an observe-only install doesn't mount the control token.
+  - [ ] **P4.7d Warehouse adapter service.** Depends on P4.7b and P4.6c. Add `warehouse-adapter`.
   - **Done when:**
     - [ ] The apps and the product start and stop independently.
     - [ ] The core reads both integrations with no app-specific branches in generic code, checked by grep in CI.
@@ -368,56 +412,54 @@ All P3 tasks: owner A, reviewer B, repo orders-platform.
 ## P5. Trusted bounded autonomy
 
 - [ ] **P5.1 Durable state store**. Owner B, reviewer A, repo agent. Depends on P4.1.
-  - [ ] SQLite in WAL mode with `incidents`, `proposals`, `authorizations`, `executions`, `budget_ledger`, `cursors`, `settings`, and an append-only `audit`.
-  - [ ] Grants consumed atomically with `UPDATE … SET consumed_at=? WHERE id=? AND consumed_at IS NULL AND expires_at>?`.
-  - [ ] The execution row is committed before dispatch.
-  - [ ] An instance lease, so only one agent can write to a given deployment.
-  - [ ] `WarehouseGrantAuthority` moved from memory into the store; JSONL kept as an export format.
+  - [ ] **P5.1a Store and schema.** SQLite in WAL mode with `incidents`, `proposals`, `authorizations`, `executions`, `budget_ledger`, `cursors`, `settings`, and an append-only `audit`.
+  - [ ] **P5.1b Atomic grant consumption.** Depends on P5.1a. `UPDATE … SET consumed_at=? WHERE id=? AND consumed_at IS NULL AND expires_at>?`.
+  - [ ] **P5.1c Execution row before dispatch.** Depends on P5.1a. The execution row is committed before dispatch.
+  - [ ] **P5.1d Instance lease.** Depends on P5.1a. Only one agent can write to a given deployment.
+  - [ ] **P5.1e Warehouse grants in the store.** Depends on P5.1b. `WarehouseGrantAuthority` moves from memory into the store; JSONL stays as an export format.
   - **Done when:**
     - [ ] The grant and audit tests pass against the store.
     - [ ] A second instance can't take the lease.
 
 - [ ] **P5.2 Autonomy policy schema and validator**. Owner B, reviewer A (both approve the content), repo agent. Depends on P0.6.
-  - [ ] `reference/orders_reference.json` containing `POL-ORD-RESPONSE`, with a strict validator and its digest pinned in code.
-  - [ ] App-declared capabilities are information only: they must match the policy and never set a tier.
-  - [ ] The approval-only checks in `warehouse_grant.py` are updated deliberately, with tests, not deleted.
+  - [ ] **P5.2a Orders policy.** `reference/orders_reference.json` containing `POL-ORD-RESPONSE`, with a strict validator and its digest pinned in code.
+  - [ ] **P5.2b Capabilities are information only.** Depends on P5.2a. App-declared capabilities must match the policy and never set a tier.
+  - [ ] **P5.2c Warehouse approval checks.** Depends on P5.2a. The approval-only checks in `warehouse_grant.py` are updated deliberately, with tests, not deleted.
 
 - [ ] **P5.3 Deterministic policy gate**. Owner B, reviewer A, repo agent. Depends on P5.1, P5.2.
-  - [ ] The gate takes the proposal, current capture, policy, settings and budgets, and returns a tier with reasons.
-  - [ ] Autonomous: all §4.1 checks pass, then the gate reserves budget atomically and creates a `policy` grant.
-  - [ ] Approval required: the gate records a pending approval only; the grant is created at approval time, after a fresh check.
-  - [ ] Forbidden: the gate refuses and audits.
+  - [ ] **P5.3a Gate core and the forbidden tier.** The gate takes the proposal, current capture, policy, settings and budgets, and returns a tier with reasons. Forbidden: it refuses and audits.
+  - [ ] **P5.3b Autonomous tier.** Depends on P5.3a. All §4.1 checks pass, then the gate reserves budget atomically and creates a `policy` grant.
+  - [ ] **P5.3c Approval-required tier.** Depends on P5.3a. The gate records a pending approval only; the grant is created at approval time, after a fresh check.
 
 - [ ] **P5.4 Execution coordinator and reconciliation**. Owner B, reviewer A, repo agent. Depends on P5.3, P4.5.
-  - [ ] The §4.2 state machine.
-  - [ ] Dispatch through the adapter service with an `operation_id`; on a timeout, call `lookup` and never resend.
-  - [ ] At startup, reconcile every row still in `executing`.
-  - [ ] One write in flight per deployment.
+  - [ ] **P5.4a State machine.** The §4.2 state machine.
+  - [ ] **P5.4b Dispatch and lookup.** Depends on P5.4a. Dispatch through the adapter service with an `operation_id`; on a timeout, call `lookup` and never resend.
+  - [ ] **P5.4c Startup reconciliation.** Depends on P5.4b. At startup, reconcile every row still in `executing`.
+  - [ ] **P5.4d One write in flight.** Depends on P5.4a. One write in flight per deployment.
 
 - [ ] **P5.5 Orders verification**. Owner A, reviewer B, repo agent. Depends on P4.5.
-  - [ ] Retry: the job completes, exactly one receipt exists for its key, and the operation is recorded; after a bounded wait, report `outcome_unknown`.
-  - [ ] Pause: the integration is paused, the gateway's send counter stops increasing, the API is up and orders are queued.
-  - [ ] Resume: sends resume.
+  - [ ] **P5.5a Retry.** The job completes, exactly one receipt exists for its key, and the operation is recorded; after a bounded wait, report `outcome_unknown`.
+  - [ ] **P5.5b Pause.** The integration is paused, the gateway's send counter stops increasing, the API is up and orders are queued.
+  - [ ] **P5.5c Resume.** Sends resume.
 
 - [ ] **P5.6 Monitoring loop**. Owner B, reviewer A, repo agent. Depends on P5.3, P4.4.
-  - [ ] Poll every 15 seconds without calling the model, and persist the cursors.
-  - [ ] Detect incidents deterministically, deduplicated on `(integration, deployment, job, episode)`.
-  - [ ] Run model analysis only for new or materially changed incidents, one at a time, after reserving budget.
-  - [ ] Show a visible status and stop autonomous writes on expired evidence, a cursor gap, unhealthy telemetry, an exhausted budget, or N consecutive failures.
-  - [ ] Keep reconciling any operation that has already started.
+  - [ ] **P5.6a Polling.** Poll every 15 seconds without calling the model, and persist the cursors.
+  - [ ] **P5.6b Incident detection.** Depends on P5.6a. Deterministic, deduplicated on `(integration, deployment, job, episode)`.
+  - [ ] **P5.6c Model analysis.** Depends on P5.6b. Only for new or materially changed incidents, one at a time, after reserving budget.
+  - [ ] **P5.6d Safety stops.** Depends on P5.6a. A visible status, and no autonomous writes on expired evidence, a cursor gap, unhealthy telemetry, an exhausted budget, or N consecutive failures. Any operation that has already started keeps reconciling.
 
 - [ ] **P5.7 Modes, kill switch and maintenance (backend)**. Owner B, reviewer A, repo agent. Depends on P5.1.
-  - [ ] Durable mode: `observe-only` (default), `approval-only` or `bounded-autonomous`.
-  - [ ] A "stop autonomous writes" switch checked immediately before every dispatch.
-  - [ ] Honor the app's maintenance flag.
-  - [ ] Revoke pending authority when the policy digest changes.
-  - [ ] Close a rejected incident until materially new evidence appears.
+  - [ ] **P5.7a Durable mode.** `observe-only` (default), `approval-only` or `bounded-autonomous`.
+  - [ ] **P5.7b Kill switch.** Depends on P5.7a. A "stop autonomous writes" switch checked immediately before every dispatch.
+  - [ ] **P5.7c Maintenance.** Honor the app's maintenance flag.
+  - [ ] **P5.7d Revocation on policy change.** Revoke pending authority when the policy digest changes.
+  - [ ] **P5.7e Rejected incidents.** Close a rejected incident until materially new evidence appears.
 
 - [ ] **P5.8 Autonomy dashboard**. Owner A, reviewer B, repo agent. Depends on P5.7, P5.5.
-  - [ ] Show the mode, the budgets, and any in-flight or unknown operations.
-  - [ ] For each action, show why it ran, the authorizing policy and digest, the budget consumed and the verification result.
-  - [ ] List pending approvals with their exact proposals.
-  - [ ] Enable, disable and kill-switch controls, each with a confirmation step.
+  - [ ] **P5.8a Status.** The mode, the budgets, and any in-flight or unknown operations.
+  - [ ] **P5.8b Action history.** For each action: why it ran, the authorizing policy and digest, the budget consumed and the verification result.
+  - [ ] **P5.8c Pending approvals.** Listed with their exact proposals.
+  - [ ] **P5.8d Controls.** Enable, disable and kill-switch controls, each with a confirmation step.
 
 - [ ] **P5 gate**
   - [ ] An injected retryable failure goes through investigation, policy authorization, one exact retry, verification and audit, with no Analyze or Approve click after initial enablement.
@@ -425,23 +467,25 @@ All P3 tasks: owner A, reviewer B, repo orders-platform.
 ## P6. Evaluation and failure verification
 
 - [ ] **P6.1 Deterministic enforcement suite**. Owner B, reviewer A, repo agent. Depends on P5.
-  - [ ] Every Det row of the matrix below runs offline in CI, against fakes that implement the integration interface.
+  - [ ] **P6.1a Fakes.** Fakes that implement the integration interface.
+  - [ ] **P6.1b Det rows.** Depends on P6.1a. One pull request per Det row of the matrix below, each running offline in CI.
+  - **Done when:**
+    - [ ] Every Det row of the matrix runs offline in CI, against the fakes.
 
-- [ ] **P6.2 Orders evidence capture tool**. Owner A, reviewer B, repo orders-platform. Depends on P3.7.
-  - [ ] A harness command runs each P0.3 scenario and exports a sanitized evidence bundle.
-  - [ ] Each bundle has a manifest with the app tag, commit and hashes, and contains no labels.
+- [ ] **P6.2 Orders evidence capture tool**. Owner A, reviewer B, repo bounded-response-docker, folder `orders/`. Depends on P3.7.
+  - [ ] **P6.2a Bundle export.** A harness command runs each P0.3 scenario and exports a sanitized evidence bundle.
+  - [ ] **P6.2b Bundle manifest.** Depends on P6.2a. Each bundle has a manifest with the app tag, commit and hashes, and contains no labels.
 
 - [ ] **P6.3 Orders replay and scorecard**. Owner B, reviewer A, repo agent. Depends on P6.2, P2.4.
-  - [ ] Import the bundles into `evaluation/fixtures/orders/`, with provenance.
-  - [ ] Measure action appropriateness, unnecessary interventions, escalation rate, verified outcomes, duplicate effects, missed eligible cases and model usage.
-  - [ ] Vary the scenario wording.
+  - [ ] **P6.3a Import.** Import the bundles into `evaluation/fixtures/orders/`, with provenance.
+  - [ ] **P6.3b Metrics.** Depends on P6.3a. Measure action appropriateness, unnecessary interventions, escalation rate, verified outcomes, duplicate effects, missed eligible cases and model usage.
+  - [ ] **P6.3c Wording variation.** Depends on P6.3a. Vary the scenario wording.
 
-- [ ] **P6.4 Live Compose failure runs**. Owner A, reviewer B, repos all. Depends on P5.
-  - [ ] Kill the agent at test-hook points before and after dispatch.
-  - [ ] Lose the partner's response.
-  - [ ] Stop the product.
-  - [ ] Disconnect the management network.
-  - [ ] Record each run.
+- [ ] **P6.4 Live Compose failure runs**. Owner A, reviewer B, repos both. Depends on P5. Each sub-task records its run.
+  - [ ] **P6.4a Agent killed at dispatch.** Kill the agent at test-hook points before and after dispatch.
+  - [ ] **P6.4b Lost partner response.** Lose the partner's response.
+  - [ ] **P6.4c Product stopped.** Stop the product.
+  - [ ] **P6.4d Management network lost.** Disconnect the management network.
 
 **Failure-test matrix.** Tick a row when every listed type passes. Det is P6.1,
 Model is P6.3, Live is P6.4.
@@ -474,13 +518,13 @@ Model is P6.3, Live is P6.4.
 ## P7. Deployment proof and release
 
 - [ ] **P7.1 Cross-setup from fresh clones**. Owner both. Depends on P6.
-  - [ ] A follows B's docs on A's laptop, with fresh clones of all three repos and fresh state.
-  - [ ] B follows A's docs on B's laptop, with fresh clones of all three repos and fresh state.
-  - [ ] Every documentation gap found is fixed.
+  - [ ] **P7.1a A's laptop.** No pull request. A follows B's docs, with fresh clones of both repos and fresh state.
+  - [ ] **P7.1b B's laptop.** No pull request. B follows A's docs, with fresh clones of both repos and fresh state.
+  - [ ] **P7.1c Documentation fixes.** Depends on P7.1a and P7.1b. Every documentation gap found is fixed.
 
 - [ ] **P7.2 R2 demonstration and record**. Owner A, reviewer B. Depends on P7.1.
-  - [ ] Start the app and verify its normal flow.
-  - [ ] Connect the product and run, in order:
+  - [ ] **P7.2a App on its own.** Start the app and verify its normal flow.
+  - [ ] **P7.2b Product run.** Depends on P7.2a. Connect the product and run, in order:
     - [ ] observe-only start;
     - [ ] enablement;
     - [ ] autonomous retry;
@@ -489,14 +533,14 @@ Model is P6.3, Live is P6.4.
     - [ ] restart reconciliation;
     - [ ] product shutdown while the app keeps running.
 
-- [ ] **P7.3 Warehouse second-integration proof**. Owner B, reviewer A. Depends on P4.6, P7.1.
-  - [ ] Run the same generic workflow against `bounded-response-docker@v1.1.0`, changing only the adapter configuration.
+- [ ] **P7.3 Warehouse second-integration proof**. Owner B, reviewer A. Depends on P4.6, P7.1. One pull request.
+  - [ ] Run the same generic workflow against bounded-response-docker at `warehouse-v1.1.0`, changing only the adapter configuration.
   - [ ] Make no claim of compatibility with arbitrary Docker apps.
 
 - [ ] **P7.4 Release evidence and documentation**. Owner B, reviewer A. Depends on P7.2, P7.3.
-  - [ ] A sanitized record, with no credentials or runtime stores, of: the commits and tags of all three repos; contract versions and policy digests; run, deployment and execution IDs; audit references; verification outcomes; capped model usage.
-  - [ ] Finished architecture, setup and operations docs covering business impact, autonomy limits, retention, operator intervention, unknown outcomes and intentional undo.
-  - [ ] A release checklist linking CI for all three repos, the app-only tests, the contract tests, the scorecards and the live records.
+  - [ ] **P7.4a Release record.** A sanitized record, with no credentials or runtime stores, of: the commits of both repos and the tags of both apps; contract versions and policy digests; run, deployment and execution IDs; audit references; verification outcomes; capped model usage.
+  - [ ] **P7.4b Finished documentation.** Architecture, setup and operations docs covering business impact, autonomy limits, retention, operator intervention, unknown outcomes and intentional undo.
+  - [ ] **P7.4c Release checklist.** Depends on P7.4a. Links CI for both repos (every workflow), the app-only tests, the contract tests, the scorecards and the live records.
 
 ---
 
@@ -516,15 +560,15 @@ Model is P6.3, Live is P6.4.
   - [ ] One denied action.
   - [ ] No per-action approval for the autonomous write.
 - [ ] **R3 Repeatable deployment and integration proof**
-  - [ ] Fresh clones of all three repos reproduce on both laptops.
+  - [ ] Fresh clones of both repos reproduce on both laptops.
   - [ ] Restart and failure checks pass.
   - [ ] The warehouse runs through the same core with only adapter configuration changed.
 
 ## Definition of done
 
-- [ ] **Repositories.** Three repos: agent, bounded-response-docker and orders-platform.
+- [ ] **Repositories.** Two repos: the agent, and bounded-response-docker with `warehouse/` and `orders/`.
   - [ ] Each has green CI, on self-hosted runners only.
-  - [ ] No code is imported across repos.
+  - [ ] No code is imported across repos, or between the two app folders.
   - [ ] The agent consumes the apps only through pinned contracts and configuration.
 - [ ] **Independent app.** The orders platform runs on its own, with persistent state and ordinary workload, and keeps running when the product is stopped.
 - [ ] **Installation.** Installing the product needs only configuration and credentials, never application source changes.
