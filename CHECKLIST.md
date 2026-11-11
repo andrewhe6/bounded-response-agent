@@ -85,13 +85,13 @@ says CI, it means that runner. See [docs/ci-runner.md](docs/ci-runner.md).
   - [x] One-page threat model (untrusted evidence, untrusted model output, hostile app responses, grant replay, duplicate dispatch, crashes, operator error), each threat mapped to a P6 test.
   - [x] **Done when:** `docs/decisions/0002-autonomy-policy.md` and `docs/threat-model.md` are merged.
 
-- [ ] **P0.7 Architecture review gate**. Owner both. Depends on P0.2–P0.6.
-  - [ ] Hold a 30–60 minute review of §3–§5 and the P0 outputs.
-  - [ ] **Done when:** both people sign off. No P4 or P5 interface code merges before this.
+- [x] **P0.7 Architecture review gate**. Owner both. Depends on P0.2–P0.6.
+  - [x] Hold a 30–60 minute review of §3–§5 and the P0 outputs.
+  - [x] **Done when:** both people sign off. No P4 or P5 interface code merges before this.
 
 ## P1. Repository split
 
-- [ ] **P1.1 Make the working branch the baseline on `main` (D4)**. Owner B, reviewer A, repo agent. Depends on P0.1, P0.2. Carried out by A on 2026-11-10; B reviews. Evidence: [PR #6](https://github.com/andrewhe6/bounded-response-agent/pull/6).
+- [x] **P1.1 Make the working branch the baseline on `main` (D4)**. Owner B, reviewer A, repo agent. Depends on P0.1, P0.2. Carried out by A on 2026-11-10; B reviews. Evidence: [PR #6](https://github.com/andrewhe6/bounded-response-agent/pull/6).
   - [x] Create and push the annotated tag `legacy-main` at `f15ef336693febf8b5109d211603ad6ea492f9c5`.
   - [x] On a new branch cut from the working branch, restore or rewrite:
     - [x] `LICENSE`, copied unchanged from `main`.
@@ -105,8 +105,8 @@ says CI, it means that runner. See [docs/ci-runner.md](docs/ci-runner.md).
   - [ ] Merge that PR with a merge commit, not a squash.
   - [x] Delete or force-push no branch or stash.
   - **Done when:**
-    - [ ] The `main` tree equals the working branch plus the restored files.
-    - [ ] CI is green on `main`.
+    - [x] The `main` tree equals the working branch plus the restored files.
+    - [x] CI is green on `main`.
     - [x] The tag is pushed.
 
 - [ ] **P1.2 Extract the warehouse lab into bounded-response-docker**. Owner A, reviewer B, repo bounded-response-docker. Depends on P1.1, P0.5.
