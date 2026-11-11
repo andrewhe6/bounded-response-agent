@@ -1,0 +1,240 @@
+# 0002: Autonomy policy format and model budget (P0.6)
+
+Date: 2026-11-09 (Pacific/Honolulu). **Status: draft for review; merging it records both people's
+agreement** under the review rule in [0001](0001-repositories.md).
+
+This decides three things:
+
+1. how a reviewed policy grants tiers, limits, preconditions and verifications;
+2. how code pins a policy so that an unreviewed edit grants nothing;
+3. the ceiling on live model use.
+
+The actions and expected results are in the [action catalog](../action-catalog.md). The threats are
+in the [threat model](../threat-model.md).
+
+## Policy format `bounded-policy/1`
+
+A policy is one record in the integration's reference file, like today's `POL-WH-RESPONSE`. P5.2
+adds `reference/orders_reference.json` with the record below. Keys are exact: the validator rejects
+any missing or unknown key.
+
+| Key | Rule |
+| --- | --- |
+| `id` | `POL-[A-Z0-9-]{1,40}` |
+| `format` | `"bounded-policy/1"` |
+| `title` | Short text |
+| `integration` | A registered integration: `warehouse` or `orders` |
+| `contract_major` | Must equal the major version of the vendored app contract |
+| `version` | `MAJOR.MINOR.PATCH`; every change bumps it |
+| `reviewed_on`, `review_due` | ISO dates; `review_due` is after `reviewed_on` and at most 180 days later |
+| `default_tier` | Must be `"forbidden"`: anything unlisted is refused |
+| `actions` | Map of action name to action rule (below) |
+| `limits` | Integration-wide limits (below) |
+| `constraints`, `limitations` | Prose that Decision may read, at most 12 strings of at most 240 characters. Prose never authorizes anything. |
+
+**Action rule.** These keys apply by tier:
+
+| Key | `observe` | `autonomous` | `approval_required` |
+| --- | --- | --- | --- |
+| `tier` | Required | Required | Required |
+| `target_type` | — | Required; must equal the code-registered type, such as `job` or `integration` | Required |
+| `preconditions` | — | Required, non-empty: registered integration check IDs | Required, non-empty |
+| `verification` | — | Required: one registered verification ID | Required |
+| `reversal` | — | `null`, or an approval-required action in this policy | Same |
+| `reverses` | — | Not allowed | Optional; that action's `reversal` must point back |
+| `parameters` | — | Optional, integration-specific, validated by code | Optional |
+| `limits` | — | Required: `{"attempts_per_episode": 1}` | — |
+
+Forbidden actions need no entry. An entry with only `"tier": "forbidden"` may document a deliberate
+refusal.
+
+**Integration limits.**
+
+| Key | Lab value | Code ceiling (a policy can tighten it, never loosen it) |
+| --- | --- | --- |
+| `autonomous_in_flight_per_deployment` | 1 | 1 |
+| `autonomous_writes_per_window` | `{"count": 3, "window_seconds": 900}` | count ≤ 3, window ≥ 900 |
+| `cooldown_seconds_per_integration` | 60 | ≥ 60 |
+| `proposal_lifetime_seconds` | 900 | ≤ 900 |
+| `grant_lifetime_seconds` | 300 | ≤ 300 |
+| `verification_timeout_seconds` | 60 | ≤ 120 |
+
+### What code fixes and a policy can't change
+
+- **Autonomy eligibility.** Code registers which actions may ever be autonomous; in v1 that is only
+  `retry_one_failed_job`. A policy that makes any other action autonomous fails validation.
+- **Registries.** Action names, target types, and precondition and verification IDs come from code
+  registries per integration. Unknown IDs fail validation. The checks themselves are reviewed code,
+  so a policy selects and parameterizes them but never defines logic.
+- **Common write checks.** These run before every write, whatever the policy lists:
+
+  | Check | Meaning |
+  | --- | --- |
+  | `PRE-SNAPSHOT-COMPLETE` | The capture is complete |
+  | `PRE-SNAPSHOT-CURRENT` | `is_current` passes immediately before dispatch |
+  | `PRE-DEPLOYMENT-MATCH` | Proposal, snapshot and app agree on the deployment |
+  | `PRE-TARGET-EXACT` | Exactly one target of the action's type, present in the snapshot |
+  | `PRE-CONTRACT-COMPATIBLE` | `describe` reports a compatible contract |
+  | `PRE-POLICY-PINNED` | The loaded policy's digest equals the pinned digest |
+  | `PRE-WRITES-ENABLED` | Mode is not observe-only |
+  | `PRE-MAINTENANCE-OFF` | The app isn't in maintenance |
+  | `PRE-LEASE-HELD` | This instance holds the deployment's write lease |
+  | `PRE-AUDIT-WRITABLE` | The audit store accepts writes |
+  | `PRE-WRITE-AHEAD` | The execution row is committed before dispatch |
+
+  Autonomous writes also need `PRE-AUTONOMY-ENABLED` (bounded-autonomous mode, kill switch off) and
+  `PRE-BUDGET-RESERVED` (an atomic reservation against the integration limits).
+- **Capabilities.** App-declared capabilities are information only. A policy action the app doesn't
+  advertise is unavailable, with a visible status. A control the app advertises but the policy doesn't
+  list stays forbidden.
+- **Overdue review.** Past `review_due`, autonomous actions are suspended and the dashboard shows the
+  overdue review. Approval-required actions continue.
+
+### Pinning
+
+- Code pins each integration's policy as `REVIEWED_POLICY_SHA256[integration]` and
+  `REVIEWED_POLICY_VERSION[integration]`. This extends `REVIEWED_POLICY_SHA256` in
+  `warehouse_grant.py`.
+- The digest is SHA-256 of the record as canonical JSON: `json.dumps(record, sort_keys=True,
+  separators=(",", ":"), ensure_ascii=False)` encoded as UTF-8. Recomputing it for today's
+  `POL-WH-RESPONSE` gives the pinned `051aabf383d6…a758f9`.
+- The digest is checked at startup, at every gate decision, and at grant issue and consume. On a
+  mismatch the integration runs observe-only, pending authority is revoked (P5.7), and the
+  dashboard shows "policy not reviewed".
+- An offline test recomputes the digest from the file, so an unreviewed edit fails CI (as in P2.2).
+
+### Changing a policy
+
+One pull request changes the policy record, its version, `review_due` and the pinned digest
+together, with tests. The other person reviews and approves it before merge, per the review rule in
+0001. Loosening anything beyond a code ceiling, or making another action autonomous, also needs a
+reviewed code change. Pending proposals and grants made under an old digest are revoked.
+
+## Draft `POL-ORD-RESPONSE`
+
+P5.2 commits this record and pins its digest after review.
+
+```json
+{
+  "id": "POL-ORD-RESPONSE",
+  "format": "bounded-policy/1",
+  "title": "Reviewed orders response rules",
+  "integration": "orders",
+  "contract_major": 1,
+  "version": "1.0.0",
+  "reviewed_on": "<date of review>",
+  "review_due": "<at most 180 days later>",
+  "default_tier": "forbidden",
+  "actions": {
+    "observe": {"tier": "observe"},
+    "retry_one_failed_job": {
+      "tier": "autonomous",
+      "target_type": "job",
+      "parameters": {"retryable_failure_categories": ["dependency_unavailable", "dependency_rejected", "not_delivered"]},
+      "preconditions": ["PRE-ORD-JOB-FAILED", "PRE-ORD-RETRYABLE-CATEGORY", "PRE-ORD-DEPENDENCY-RECOVERED",
+                        "PRE-ORD-EPISODE-UNRETRIED", "PRE-ORD-NOT-CLAIMED"],
+      "verification": "VER-ORD-RETRY",
+      "reversal": null,
+      "limits": {"attempts_per_episode": 1}
+    },
+    "pause_outbound_integration": {
+      "tier": "approval_required",
+      "target_type": "integration",
+      "preconditions": ["PRE-ORD-INTEGRATION-STATE"],
+      "verification": "VER-ORD-PAUSE",
+      "reversal": "resume_outbound_integration"
+    },
+    "resume_outbound_integration": {
+      "tier": "approval_required",
+      "target_type": "integration",
+      "reverses": "pause_outbound_integration",
+      "preconditions": ["PRE-ORD-INTEGRATION-STATE", "PRE-REVERSES-OWN-VERIFIED"],
+      "verification": "VER-ORD-RESUME",
+      "reversal": null
+    }
+  },
+  "limits": {
+    "autonomous_in_flight_per_deployment": 1,
+    "autonomous_writes_per_window": {"count": 3, "window_seconds": 900},
+    "cooldown_seconds_per_integration": 60,
+    "proposal_lifetime_seconds": 900,
+    "grant_lifetime_seconds": 300,
+    "verification_timeout_seconds": 60
+  },
+  "constraints": [
+    "Retry only a failed job whose dependency has recovered; never retry an unknown outcome.",
+    "One automatic retry per failure episode; a second failure is escalated, not retried.",
+    "Pause only the exact integration named in the proposal; the order API must stay available.",
+    "Resume only an integration this agent paused and verified."
+  ],
+  "limitations": [
+    "Lab values for a synthetic orders platform; not production thresholds."
+  ]
+}
+```
+
+**Registered orders checks.** Precondition IDs:
+
+| ID | Passes when |
+| --- | --- |
+| `PRE-ORD-JOB-FAILED` | The job is `failed` |
+| `PRE-ORD-RETRYABLE-CATEGORY` | Its category is in `retryable_failure_categories` |
+| `PRE-ORD-DEPENDENCY-RECOVERED` | The integration is `reachable` and `last_success_at` is later than `failed_at` |
+| `PRE-ORD-EPISODE-UNRETRIED` | `episode_attempts` is 0 |
+| `PRE-ORD-NOT-CLAIMED` | No worker holds a lease |
+| `PRE-ORD-INTEGRATION-STATE` | The state equals `expected_state` |
+| `PRE-REVERSES-OWN-VERIFIED` | The reversal cites this agent's verified operation in the same deployment, with no foreign control since |
+
+Verification IDs:
+
+| ID | Passes when |
+| --- | --- |
+| `VER-ORD-RETRY` | The job is `completed` with exactly one receipt for its key, within the timeout |
+| `VER-ORD-PAUSE` | `paused`, `sends_total` flat for 30 s, ready, jobs queued |
+| `VER-ORD-RESUME` | `active`, and sends rising when there is a backlog |
+
+## Warehouse
+
+`POL-WH-RESPONSE` stays in reference schema v1 (version `0.3.1-reviewed`, pinned `051aabf3…`) until
+P4.2 and P5.2 migrate it. In `bounded-policy/1` terms it is:
+
+| Action | Tier | Checks | Verification |
+| --- | --- | --- | --- |
+| `continue_monitoring` | Observe | — | — |
+| `block_one_destination` | Approval required; target type `destination` | `PRE-WH-RUN-BOUND`, `PRE-WH-READY`, `PRE-WH-COMPLETE-HISTORY`, `PRE-WH-PROBE-BUDGET`, `PRE-WH-MISSION-HEALTHY`, `PRE-WH-COMPLETED-REQUEST`, `PRE-WH-NO-COVERING-CHANGE`, `PRE-WH-NOT-ALREADY-IN-STATE` | `VER-WH-BLOCK` (contract §2.2) |
+| `unblock_one_destination` | Approval required; `reverses` the block. **Needs a policy change in P2.6**, because today's record doesn't list it | `PRE-WH-RUN-BOUND`, `PRE-WH-COMPLETE-HISTORY`, `PRE-WH-PROBE-BUDGET`, `PRE-REVERSES-OWN-VERIFIED` | `VER-WH-UNBLOCK` (contract §2.2, reverse) |
+| `isolate_workstation` | Forbidden (rule C12) | — | — |
+
+No warehouse action is autonomous.
+
+## Model budget
+
+These caps cover every live model call: Analyze runs, scorecards and the monitoring loop. They are
+measured in tokens, because the gateway's prices aren't known. Usage isn't recorded today, so the
+numbers are re-estimated at R1 from measured usage (D3). They are defaults: the private config may
+lower them, but raising one needs a reviewed change to this decision.
+
+| Scope | Cap | When reached |
+| --- | --- | --- |
+| Month (calendar month, UTC) | **20,000,000 tokens**, input plus output as the API reports them | No live model calls until the next month. Polling, verification and reconciliation continue, with a visible status. |
+| Analyze run (Monitor and Decision together) | **8 calls, 150,000 tokens** | The run stops with `budget_exhausted` and produces no proposal |
+| One call | `max_output_tokens` from the private config (the loader allows 300–8,000) | Enforced by the API request |
+| Monitoring loop (P5.6) | **10 calls per rolling hour**; polling itself makes no model calls | Model analysis is deferred; deterministic monitoring continues |
+| Scorecard (P2.4) | **9 runs, 1,500,000 tokens** | The scorecard aborts and reports what finished |
+
+**Enforcement.** P2.4 implements the run and scorecard caps and the usage ledger; P5.6 implements
+the hourly cap.
+
+- Before each call, reserve an estimate against the run, hour and month: `max_output_tokens` plus
+  the previous call's input tokens, or 20,000 for a run's first call. Refuse the call if any cap
+  would be exceeded.
+- After the call, record the usage the API reports. A call without usage data counts as 25,000
+  tokens and is flagged as an accounting gap.
+- The ledger is append-only JSONL under `runtime/` until P5.1 moves it to the SQLite
+  `budget_ledger`.
+- An exhausted budget never becomes an approvable bypass.
+
+**Private config.** Today's private config allows 6 rounds each for Monitor and Decision. Set
+`max_api_rounds = 4` so both fit the 8-call run cap; the run counter enforces 8 either way. The API key stays in
+`~/.bounded-response-conf`, read through `api_key_file`. It never enters the repo, environment
+files, traces, logs or model input.

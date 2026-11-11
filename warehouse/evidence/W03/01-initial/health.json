@@ -1,0 +1,20 @@
+{
+  "run_id": "f5250d8098e7b50e65f690ff",
+  "healthy": true,
+  "order_service": {
+    "available": true,
+    "processed_orders": 6
+  },
+  "workstation": {
+    "run_id": "f5250d8098e7b50e65f690ff",
+    "source_asset": "workstation-07",
+    "healthy": true,
+    "connected": true,
+    "completed_steps": 3
+  },
+  "telemetry": {
+    "healthy": true,
+    "retained_events": 12,
+    "dropped_events": 0
+  }
+}

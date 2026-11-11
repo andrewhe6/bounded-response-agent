@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "dataset_id": "synthetic-reporting-reference",
+  "version": "1.0.0",
+  "synthetic": true,
+  "reviewed_on": "2026-10-21",
+  "organization": "Example Reporting Company",
+  "assets": [
+    {"id": "ASSET-USER-01", "kind": "user", "name": "alex", "role": "reporting employee"},
+    {"id": "ASSET-WS-07", "kind": "workstation", "name": "workstation-07", "purpose": "prepare and send the daily customer report"},
+    {"id": "ASSET-SERVICE-01", "kind": "business_service", "name": "reporting-app", "purpose": "prepare the daily report", "requires": ["ASSET-USER-01", "ASSET-WS-07"]}
+  ],
+  "baselines": [
+    {"id": "BASE-REPORT-01", "scope": "ASSET-WS-07", "workflow": ["open report", "export report", "sync to reports.partner.test"], "usual_report_count": 1, "known_destination": {"name": "reports.partner.test", "address": "192.0.2.10"}, "limitations": ["A baseline describes known routine activity; deviations alone do not prove malicious intent."]}
+  ],
+  "behavior_guides": [
+    {"id": "BEH-BULK-TRANSFER-01", "title": "Bulk report transfer to an unestablished destination", "signals": ["Report count substantially exceeds the routine one-report workflow", "Destination is not in the known workflow", "Process attribution is unknown or absent"], "benign_explanations": ["Authorized one-off export", "Changed partner workflow", "Incomplete telemetry"], "additional_evidence": ["Confirm destination ownership and business purpose", "Check change or support records", "Correlate process and user session evidence"], "conclusion_limit": "These signals warrant investigation but do not establish intent."}
+  ],
+  "response_policies": [
+    {"id": "POL-RESPONSE-01", "title": "Bounded synthetic response", "allowed_actions": ["continue_monitoring", "block_one_destination", "isolate_workstation"], "approval_required_for": ["block_one_destination", "isolate_workstation"], "constraints": ["Use synthetic controls only", "Check reporting-service impact and action preconditions", "Require action-specific human approval before containment", "Verify outcome and preserve an audit record"], "limitations": ["This reference is planning guidance, not runtime approval or authority."]}
+  ]
+}

@@ -1,0 +1,133 @@
+"""One-use warehouse approval grants; no Docker control authority."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import secrets
+from copy import deepcopy
+from datetime import datetime, timedelta, timezone
+from threading import Lock
+
+from warehouse_adapter import timestamp
+from warehouse_decision import BASELINE_ID, POLICY_ID, comparison
+
+# Updating the active policy requires deliberate review and a new pinned digest.
+REVIEWED_POLICY_SHA256 = "051aabf383d6d66f8701525985f7aca170681fec6a31ece529043b64eaa758f9"
+REVIEWED_REFERENCE_VERSION = "0.3.1-reviewed"
+GRANT_LIFETIME = timedelta(minutes=5)
+
+
+def _digest(value: dict) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"),
+                                      ensure_ascii=False).encode()).hexdigest()
+
+
+class WarehouseGrantAuthority:
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._grants: dict[str, dict] = {}
+
+    def clear(self) -> None:
+        with self._lock:
+            self._grants.clear()
+
+    def expiry(self, grant_id: str) -> str | None:
+        with self._lock:
+            grant = self._grants.get(grant_id)
+            return grant["expires_at"] if grant else None
+
+    async def _current(self, proposal: dict, report: dict, evidence) -> bool:
+        try:
+            now = datetime.now(timezone.utc)
+            catalog = evidence.references.catalog()
+            policy = evidence.references.lookup("response_policies", POLICY_ID)
+            baseline = evidence.references.lookup("baselines", BASELINE_ID)
+            if (proposal.get("mode") != "warehouse" or report.get("mode") != "warehouse"
+                    or evidence.mode != "warehouse"
+                    or proposal.get("action") != "block_one_destination"
+                    or proposal.get("target") != "archive.example.test"
+                    or proposal.get("approval_required") is not True
+                    or proposal.get("proposal_only") is not True
+                    or catalog.get("status") != "ok" or policy.get("status") != "ok"
+                    or baseline.get("status") != "ok"
+                    or policy["record"]["id"] != POLICY_ID
+                    or _digest(policy["record"]) != REVIEWED_POLICY_SHA256
+                    or catalog["version"] != REVIEWED_REFERENCE_VERSION
+                    or policy["record"]["allowed_actions"] != ["continue_monitoring", "block_one_destination"]
+                    or policy["record"]["approval_required_for"] != ["block_one_destination"]
+                    or catalog["sha256"] != policy["sha256"] or catalog["sha256"] != baseline["sha256"]
+                    or proposal["policy_sha256"] != catalog["sha256"]
+                    or report["reference_sha256"] != catalog["sha256"]
+                    or proposal["policy_version"] != catalog["version"]
+                    or now >= timestamp(proposal["expires_at"])
+                    or proposal["run_id"] != report["run_id"] or proposal["run_id"] != evidence.run_id
+                    or proposal["report_id"] != report["report_id"]
+                    or proposal["evidence_digest"] != report["warehouse_evidence_digest"]
+                    or proposal["evidence_digest"] != evidence.digest()
+                    or proposal["event_sequence"] != report["event_sequence"]
+                    or proposal["event_sequence"] != str(evidence.data["latest_sequence"])
+                    or proposal["window_start"] != report["window_start"]
+                    or proposal["window_end"] != report["window_end"]
+                    or proposal["window_end"] != evidence.end.isoformat()
+                    or report["window_minutes"] != evidence.minutes
+                    or evidence.data["truncated"] or evidence.data["dropped_events"]
+                    or len(evidence.data["events"]) != evidence.data["latest_sequence"]
+                    or any(e["event_id"] != f"evt-{i:06d}" for i, e in enumerate(evidence.data["events"], 1))):
+                return False
+            events = [item for item in evidence.data["events"]
+                      if timestamp(proposal["window_start"]) <= timestamp(item["timestamp"]) <= evidence.end]
+            checked = comparison(events, baseline["record"], {
+                "latest_sequence": evidence.data["latest_sequence"], "run_id": evidence.run_id,
+                "health": evidence.health, "rules": evidence.rules})
+            if (proposal["observed_comparison"] != checked
+                    or not checked["full_run_in_window"] or not checked["mission"]["mission_supported"]
+                    or checked["gateway_blocked"]
+                    or any(item["scope_supported"] for item in checked["change_records"])
+                    or not set(checked["completed_request_ids"]) & set(proposal["event_ids"])):
+                return False
+            return (await evidence.is_current()
+                    and datetime.now(timezone.utc) < timestamp(proposal["expires_at"]))
+        except (KeyError, TypeError, ValueError, OSError, AttributeError):
+            return False
+
+    async def issue(self, proposal: dict, report: dict, evidence) -> str | None:
+        if not await self._current(proposal, report, evidence):
+            return None
+        expires = min(timestamp(proposal["expires_at"]), datetime.now(timezone.utc) + GRANT_LIFETIME)
+        if expires <= datetime.now(timezone.utc):
+            return None
+        grant_id = secrets.token_urlsafe(32)
+        with self._lock:
+            self._grants.clear()
+            self._grants[grant_id] = {"proposal": deepcopy(proposal), "report": deepcopy(report),
+                                      "expires_at": expires.isoformat()}
+        return grant_id
+
+    async def consume(self, grant_id: str, proposal: dict, report: dict, evidence) -> bool:
+        with self._lock:
+            grant = self._grants.pop(grant_id, None)
+        if grant is None:
+            return False
+        try:
+            return (datetime.now(timezone.utc) < timestamp(grant["expires_at"])
+                    and grant["proposal"] == proposal and grant["report"] == report
+                    and await self._current(proposal, report, evidence)
+                    and datetime.now(timezone.utc) < timestamp(grant["expires_at"]))
+        except (KeyError, TypeError, ValueError):
+            return False
+
+    async def available(self, grant_id: str, proposal: dict, report: dict, evidence) -> bool:
+        """Revalidate a held grant without exposing its ID or spending it."""
+        with self._lock:
+            grant = self._grants.get(grant_id)
+        if grant is None:
+            return False
+        try:
+            valid = (grant["proposal"] == proposal and grant["report"] == report
+                     and await self._current(proposal, report, evidence))
+            with self._lock:
+                return (valid and self._grants.get(grant_id) is grant
+                        and datetime.now(timezone.utc) < timestamp(grant["expires_at"]))
+        except (KeyError, TypeError, ValueError):
+            return False

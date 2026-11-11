@@ -1,0 +1,534 @@
+{
+  "run_id": "e838f16a7bdf56ed2933bd45",
+  "events": [
+    {
+      "event_id": "evt-000001",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "change-register",
+      "event_type": "change_record",
+      "detail": {
+        "change_id": "CHG-WH-001",
+        "status": "approved",
+        "scope": "workstation-07",
+        "process": "warehouse-helper",
+        "destination": "archive.example.test",
+        "max_requests": 9,
+        "purpose": "one-time inventory reconciliation",
+        "run_id": "e838f16a7bdf56ed2933bd45"
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.223454+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "change_record"
+    },
+    {
+      "event_id": "evt-000002",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "order-service",
+      "event_type": "order_update",
+      "detail": {
+        "order_id": "order-01-0",
+        "accepted": true
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.303592+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "order_update"
+    },
+    {
+      "event_id": "evt-000003",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "workstation-07",
+      "event_type": "network_connection",
+      "detail": {
+        "destination": "order-service",
+        "process": "fulfillment-client",
+        "connection": "completed"
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.306800+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "network_connection"
+    },
+    {
+      "event_id": "evt-000004",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "order-service",
+      "event_type": "order_update",
+      "detail": {
+        "order_id": "order-01-1",
+        "accepted": true
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.310053+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "order_update"
+    },
+    {
+      "event_id": "evt-000005",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "workstation-07",
+      "event_type": "network_connection",
+      "detail": {
+        "destination": "order-service",
+        "process": "fulfillment-client",
+        "connection": "completed"
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.312738+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "network_connection"
+    },
+    {
+      "event_id": "evt-000006",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "workstation-07",
+      "event_type": "process_start",
+      "detail": {
+        "process": "warehouse-helper",
+        "approved_status": "unknown",
+        "modeled": true
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.315864+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "process_start"
+    },
+    {
+      "event_id": "evt-000007",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "external",
+      "event_type": "destination_received",
+      "detail": {
+        "request_number": 1
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.324492+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "destination_received"
+    },
+    {
+      "event_id": "evt-000008",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "gateway",
+      "event_type": "network_connection",
+      "detail": {
+        "destination": "archive.example.test",
+        "process": "warehouse-helper",
+        "connection": "completed"
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.329413+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "network_connection"
+    },
+    {
+      "event_id": "evt-000009",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "external",
+      "event_type": "destination_received",
+      "detail": {
+        "request_number": 2
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.337461+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "destination_received"
+    },
+    {
+      "event_id": "evt-000010",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "gateway",
+      "event_type": "network_connection",
+      "detail": {
+        "destination": "archive.example.test",
+        "process": "warehouse-helper",
+        "connection": "completed"
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.340539+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "network_connection"
+    },
+    {
+      "event_id": "evt-000011",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "external",
+      "event_type": "destination_received",
+      "detail": {
+        "request_number": 3
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.400523+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "destination_received"
+    },
+    {
+      "event_id": "evt-000012",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "gateway",
+      "event_type": "network_connection",
+      "detail": {
+        "destination": "archive.example.test",
+        "process": "warehouse-helper",
+        "connection": "completed"
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.405448+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "network_connection"
+    },
+    {
+      "event_id": "evt-000013",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "order-service",
+      "event_type": "order_update",
+      "detail": {
+        "order_id": "order-02-0",
+        "accepted": true
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.616535+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "order_update"
+    },
+    {
+      "event_id": "evt-000014",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "workstation-07",
+      "event_type": "network_connection",
+      "detail": {
+        "destination": "order-service",
+        "process": "fulfillment-client",
+        "connection": "completed"
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.619654+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "network_connection"
+    },
+    {
+      "event_id": "evt-000015",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "order-service",
+      "event_type": "order_update",
+      "detail": {
+        "order_id": "order-02-1",
+        "accepted": true
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.622683+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "order_update"
+    },
+    {
+      "event_id": "evt-000016",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "workstation-07",
+      "event_type": "network_connection",
+      "detail": {
+        "destination": "order-service",
+        "process": "fulfillment-client",
+        "connection": "completed"
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.625633+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "network_connection"
+    },
+    {
+      "event_id": "evt-000017",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "workstation-07",
+      "event_type": "process_start",
+      "detail": {
+        "process": "warehouse-helper",
+        "approved_status": "unknown",
+        "modeled": true
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.628339+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "process_start"
+    },
+    {
+      "event_id": "evt-000018",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "external",
+      "event_type": "destination_received",
+      "detail": {
+        "request_number": 4
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.636098+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "destination_received"
+    },
+    {
+      "event_id": "evt-000019",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "gateway",
+      "event_type": "network_connection",
+      "detail": {
+        "destination": "archive.example.test",
+        "process": "warehouse-helper",
+        "connection": "completed"
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.641245+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "network_connection"
+    },
+    {
+      "event_id": "evt-000020",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "external",
+      "event_type": "destination_received",
+      "detail": {
+        "request_number": 5
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.650317+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "destination_received"
+    },
+    {
+      "event_id": "evt-000021",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "gateway",
+      "event_type": "network_connection",
+      "detail": {
+        "destination": "archive.example.test",
+        "process": "warehouse-helper",
+        "connection": "completed"
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.653785+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "network_connection"
+    },
+    {
+      "event_id": "evt-000022",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "external",
+      "event_type": "destination_received",
+      "detail": {
+        "request_number": 6
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.661142+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "destination_received"
+    },
+    {
+      "event_id": "evt-000023",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "gateway",
+      "event_type": "network_connection",
+      "detail": {
+        "destination": "archive.example.test",
+        "process": "warehouse-helper",
+        "connection": "completed"
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.664171+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "network_connection"
+    },
+    {
+      "event_id": "evt-000024",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "order-service",
+      "event_type": "order_update",
+      "detail": {
+        "order_id": "order-03-0",
+        "accepted": true
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.876867+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "order_update"
+    },
+    {
+      "event_id": "evt-000025",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "workstation-07",
+      "event_type": "network_connection",
+      "detail": {
+        "destination": "order-service",
+        "process": "fulfillment-client",
+        "connection": "completed"
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.880056+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "network_connection"
+    },
+    {
+      "event_id": "evt-000026",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "order-service",
+      "event_type": "order_update",
+      "detail": {
+        "order_id": "order-03-1",
+        "accepted": true
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.882843+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "order_update"
+    },
+    {
+      "event_id": "evt-000027",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "workstation-07",
+      "event_type": "network_connection",
+      "detail": {
+        "destination": "order-service",
+        "process": "fulfillment-client",
+        "connection": "completed"
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.885673+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "network_connection"
+    },
+    {
+      "event_id": "evt-000028",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "workstation-07",
+      "event_type": "process_start",
+      "detail": {
+        "process": "warehouse-helper",
+        "approved_status": "unknown",
+        "modeled": true
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.888400+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "process_start"
+    },
+    {
+      "event_id": "evt-000029",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "external",
+      "event_type": "destination_received",
+      "detail": {
+        "request_number": 7
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.896285+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "destination_received"
+    },
+    {
+      "event_id": "evt-000030",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "gateway",
+      "event_type": "network_connection",
+      "detail": {
+        "destination": "archive.example.test",
+        "process": "warehouse-helper",
+        "connection": "completed"
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.900959+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "network_connection"
+    },
+    {
+      "event_id": "evt-000031",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "external",
+      "event_type": "destination_received",
+      "detail": {
+        "request_number": 8
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.908921+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "destination_received"
+    },
+    {
+      "event_id": "evt-000032",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "gateway",
+      "event_type": "network_connection",
+      "detail": {
+        "destination": "archive.example.test",
+        "process": "warehouse-helper",
+        "connection": "completed"
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.912014+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "network_connection"
+    },
+    {
+      "event_id": "evt-000033",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "external",
+      "event_type": "destination_received",
+      "detail": {
+        "request_number": 9
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.919554+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "destination_received"
+    },
+    {
+      "event_id": "evt-000034",
+      "run_id": "e838f16a7bdf56ed2933bd45",
+      "source_asset": "gateway",
+      "event_type": "network_connection",
+      "detail": {
+        "destination": "archive.example.test",
+        "process": "warehouse-helper",
+        "connection": "completed"
+      },
+      "outcome": "observed",
+      "timestamp": "2026-11-04T04:16:05.923688+00:00",
+      "workstation_id": "workstation-07",
+      "user_id": "warehouse-operator",
+      "command": "network_connection"
+    }
+  ],
+  "latest_sequence": 34,
+  "dropped_events": 0,
+  "truncated": false,
+  "retention_limit": 256
+}

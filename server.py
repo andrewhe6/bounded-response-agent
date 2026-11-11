@@ -1,0 +1,786 @@
+"""Local dashboard and bounded MCP tools for the synthetic IT environment."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import secrets
+from copy import deepcopy
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Annotated, Any, Sequence
+
+from mcp import Client
+from mcp.server.mcpserver import MCPServer
+from mcp.types import ToolAnnotations
+from pydantic import Field
+from starlette.requests import Request
+from starlette.responses import HTMLResponse, JSONResponse
+from starlette.routing import Route
+
+from environment import ITEnvironment
+from decision import run_live_decision, snapshot_digest
+from executor import ExecutorAuthority
+from monitor import load_settings, run_live_monitor
+from reference_store import ReferenceStore
+from runtime_store import RuntimeJournal
+from warehouse_adapter import WarehouseEvidence
+from warehouse_decision import WarehouseDecisionEvidence
+from warehouse_grant import WarehouseGrantAuthority
+from warehouse_executor import WarehouseExecutor
+
+
+environment = ITEnvironment()
+references = ReferenceStore()
+mcp = MCPServer(
+    "synthetic-it-environment",
+    instructions="Read synthetic evidence. A response tool can change only approved, in-memory synthetic controls.",
+)
+_executor_authority: ExecutorAuthority | None = None
+READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+Minutes = Annotated[int, Field(strict=True, ge=1, le=60)]
+Limit = Annotated[int, Field(strict=True, ge=1, le=100)]
+ReferenceId = Annotated[str, Field(min_length=1, max_length=48, pattern=r"^[A-Z0-9-]+$")]
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_it_environment() -> dict[str, Any]:
+    """Read normal workflow, service dependencies, and current synthetic state."""
+
+    return environment.context()
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_it_recent_events(minutes: Minutes = 5, limit: Limit = 50) -> dict[str, Any]:
+    """Read synthetic events in a bounded window relative to the replay clock."""
+
+    return environment.recent_events(minutes, limit)
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_reference_catalog() -> dict[str, Any]:
+    """List reviewed synthetic reference IDs, version, and source digest."""
+
+    return references.catalog()
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_reference_asset(asset_id: ReferenceId) -> dict[str, Any]:
+    """Read one synthetic asset and its stated dependencies."""
+
+    return references.lookup("assets", asset_id)
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_reference_baseline(baseline_id: ReferenceId) -> dict[str, Any]:
+    """Read one routine activity baseline; deviation is not proof of intent."""
+
+    return references.lookup("baselines", baseline_id)
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_behavior_guide(guide_id: ReferenceId) -> dict[str, Any]:
+    """Read investigation signals, benign explanations, and evidence needs."""
+
+    return references.lookup("behavior_guides", guide_id)
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_response_policy(policy_id: ReferenceId) -> dict[str, Any]:
+    """Read planning guidance; this grants no action approval or authority."""
+
+    return references.lookup("response_policies", policy_id)
+
+
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
+def execute_approved_response(grant_id: Annotated[str, Field(min_length=32, max_length=64,
+                              pattern=r"^[A-Za-z0-9_-]+$")],
+                              proposal_id: Annotated[str, Field(min_length=5, max_length=48,
+                              pattern=r"^DEC-[A-Z0-9-]+$")],
+                              action: Annotated[str, Field(pattern=r"^(continue_monitoring|block_one_destination|isolate_workstation)$")],
+                              target: Annotated[str, Field(max_length=100)]) -> dict[str, Any]:
+    """Apply one exact dashboard-approved response to in-memory synthetic controls."""
+    if _executor_authority is None:
+        return {"status": "denied", "message": "No local Executor authority is active."}
+    return _executor_authority.execute(grant_id, proposal_id, action, target)
+
+
+def create_app(*, port: int = 8000) -> Any:
+    """Add a token-protected local UI to the same HTTP server as MCP."""
+
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError("port must be 1-65535")
+    session = environment
+    global _executor_authority
+    authority = ExecutorAuthority(session, references, RuntimeJournal())
+    warehouse_grants = WarehouseGrantAuthority()
+    _executor_authority = authority
+    executor_grant: str | None = None
+    warehouse_grant: str | None = None
+    warehouse_proposal_evidence = None
+    review_lock = asyncio.Lock()
+    stage_start_lock = asyncio.Lock()
+    token = secrets.token_urlsafe(32)
+    allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    allowed_origins = {f"http://{host}" for host in allowed_hosts}
+    app = mcp.streamable_http_app(streamable_http_path="/mcp", stateless_http=True,
+                                  json_response=True, host="127.0.0.1")
+    app.state.it_environment = session
+    app.state.warehouse_grants = warehouse_grants
+    app.state.dashboard_token = token
+    monitor_state: dict[str, Any] = {"status": "idle", "message": "Run a scenario, then start the Monitor.",
+                                     "trace": [], "report": None, "api_rounds": 0,
+                                     "model_tool_calls": 0, "model": None}
+    app.state.monitor_state = monitor_state
+    decision_state: dict[str, Any] = {"status": "idle", "message": "Run Monitor before Decision.",
+                                      "trace": [], "proposal": None, "operator_choice": None,
+                                      "api_rounds": 0, "model_tool_calls": 0, "model": None}
+    app.state.decision_state = decision_state
+    executor_state: dict[str, Any] = {"status": "idle", "message": "Approve a Decision proposal first.",
+                                      "trace": [], "result": None}
+    app.state.executor_state = executor_state
+
+    def analysis_running() -> bool:
+        task = getattr(app.state, "analysis_task", None)
+        return task is not None and not task.done()
+
+    def clear_decision(message: str) -> None:
+        nonlocal executor_grant, warehouse_grant
+        executor_grant = None
+        warehouse_grant = None
+        authority.clear()
+        warehouse_grants.clear()
+        executor_state.update({"status": "idle", "message": "Approve a Decision proposal first.",
+                               "trace": [], "result": None})
+        decision_state.update({"status": "idle", "message": message, "trace": [],
+                               "attempt": None, "retryable": False,
+                               "proposal": None, "operator_choice": None,
+                               "api_rounds": 0, "model_tool_calls": 0, "model": None})
+
+    async def proposal_is_current() -> bool:
+        proposal = decision_state["proposal"]
+        report = monitor_state["report"]
+        mode = (proposal or {}).get("mode", "reporting")
+        if (report is None or monitor_state["status"] != "completed"
+                or monitor_state.get("mode", "reporting") != mode
+                or report.get("mode", "reporting") != mode):
+            return False
+        if proposal is not None and proposal.get("mode") == "warehouse":
+            try:
+                warehouse = warehouse_proposal_evidence
+                if warehouse is None or warehouse.mode != "warehouse":
+                    return False
+                captured, health = warehouse.data, warehouse.health
+                catalog = warehouse.references.catalog()
+                policy = warehouse.references.lookup("response_policies", "POL-WH-RESPONSE")
+                targets = {"continue_monitoring": "", "block_one_destination": "archive.example.test",
+                           "isolate_workstation": "workstation-07"}
+                return (proposal.get("proposal_only") is True
+                    and proposal["action"] in targets and proposal["target"] == targets[proposal["action"]]
+                    and bool(proposal["mission_impact"])
+                    and report["report_id"] == proposal["report_id"]
+                    and report["run_id"] == proposal["run_id"] == warehouse.run_id
+                    and report["warehouse_evidence_digest"] == proposal["evidence_digest"] == warehouse.digest()
+                    and report["event_sequence"] == proposal["event_sequence"] == str(captured["latest_sequence"])
+                    and report["window_end"] == proposal["window_end"] == warehouse.end.isoformat()
+                    and report["window_start"] == proposal["window_start"]
+                    and report["window_minutes"] == warehouse.minutes
+                    and not captured["truncated"] and captured["dropped_events"] == 0
+                    and bool(captured["events"]) and len(captured["events"]) == captured["latest_sequence"]
+                    and all(e["event_id"] == f"evt-{i:06d}" for i, e in enumerate(captured["events"], 1))
+                    and health["telemetry"]["healthy"]
+                    and health["telemetry"]["retained_events"] == len(captured["events"])
+                    and health["telemetry"]["dropped_events"] == 0
+                    and catalog.get("status") == policy.get("status") == "ok"
+                    and report["reference_sha256"] == proposal["policy_sha256"] == catalog["sha256"] == policy["sha256"]
+                    and proposal["policy_version"] == catalog["version"]
+                    and policy["record"]["id"] == "POL-WH-RESPONSE"
+                    and proposal["action"] in policy["record"]["allowed_actions"]
+                    and await warehouse.is_current()
+                    # Reads yield to other requests: do not accept a replaced handoff/proposal.
+                    and decision_state["proposal"] is proposal
+                    and monitor_state["report"] is report and monitor_state["status"] == "completed"
+                    and monitor_state.get("mode") == "warehouse"
+                    and datetime.now(timezone.utc) < datetime.fromisoformat(proposal["expires_at"]))
+            except (ValueError, OSError, KeyError, TypeError, AttributeError):
+                return False
+        catalog = references.catalog()
+        return (proposal is not None and report is not None
+                and report["report_id"] == proposal["report_id"]
+                and snapshot_digest(session.snapshot()) == proposal["evidence_digest"]
+                and catalog.get("status") == "ok"
+                and catalog["sha256"] == proposal["policy_sha256"]
+                and datetime.now(timezone.utc) < datetime.fromisoformat(proposal["expires_at"]))
+
+    def authorized(request: Request, *, require_token: bool = True) -> bool:
+        return (request.headers.get("host") in allowed_hosts
+                and ("origin" not in request.headers or request.headers["origin"] in allowed_origins)
+                and (not require_token or secrets.compare_digest(
+                    request.headers.get("x-dashboard-token", ""), token)))
+
+    async def home(request: Request) -> Any:
+        if not authorized(request, require_token=False):
+            return JSONResponse({"error": "Local dashboard only."}, status_code=403)
+        nonce = secrets.token_urlsafe(16)
+        bootstrap = json.dumps({"token": token}).replace("<", "\\u003c")
+        html = (Path(__file__).with_name("dashboard.html").read_text(encoding="utf-8")
+                .replace("__BOOTSTRAP__", bootstrap).replace("__NONCE__", nonce))
+        return HTMLResponse(html, headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY",
+            "Content-Security-Policy": f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"})
+
+    async def state(request: Request) -> Any:
+        if not authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        return JSONResponse(session.snapshot(), headers={"Cache-Control": "no-store"})
+
+    async def command(request: Request) -> Any:
+        if not authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        if (analysis_running() or monitor_state["status"] == "running" or decision_state["status"] == "running"
+                or executor_state["status"] == "running"):
+            return JSONResponse({"error": "Wait for the agent run to finish before changing the replay."},
+                                status_code=409)
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > 512:
+                return JSONResponse({"error": "Request too large."}, status_code=413)
+            body.extend(chunk)
+        try:
+            data = json.loads(body)
+            if not isinstance(data, dict) or set(data) != {"command"}:
+                raise ValueError("Supply exactly one synthetic command.")
+            before = session.snapshot()
+            result = session.run(data["command"])
+        except (ValueError, TypeError, UnicodeError) as error:
+            return JSONResponse({"error": str(error) or "Invalid request."}, status_code=400)
+        after = result["environment"]
+        if (before["run_id"] != after["run_id"] or before["replay_time"] != after["replay_time"]
+                or before["state"] != after["state"]):
+            monitor_state.update({"status": "idle", "message": "Replay changed. Run Monitor for the current evidence.",
+                                  "trace": [], "report": None, "api_rounds": 0,
+                                  "model_tool_calls": 0, "model": None})
+            clear_decision("Replay changed. Run Monitor and Decision again.")
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+    async def monitor_status(request: Request) -> Any:
+        if not authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        return JSONResponse({**deepcopy(monitor_state), "analysis_running": analysis_running()},
+                            headers={"Cache-Control": "no-store"})
+
+    async def run_monitor_worker(run_id: str, minutes: int, warehouse=None) -> None:
+        def on_progress(entry: dict[str, Any]) -> None:
+            monitor_state["trace"].append(entry)
+            if entry.get("stage") == "model_request":
+                monitor_state["api_rounds"] = entry["round"]
+                monitor_state["message"] = f"Model round {entry['round']} is assessing evidence."
+            elif entry.get("stage") == "tool_result" and entry.get("selected_by") == "model":
+                monitor_state["model_tool_calls"] += 1
+                monitor_state["message"] = f"Model selected {entry['tool']}."
+
+        try:
+            if warehouse is not None:
+                result = await run_live_monitor(warehouse, run_id, minutes, on_progress)
+            else:
+                async with Client(mcp) as mcp_client:
+                    result = await run_live_monitor(mcp_client, run_id, minutes, on_progress)
+            if result["status"] == "completed":
+                if ((warehouse is None and session.run_id != run_id)
+                        or (warehouse is not None and not await warehouse.is_current())):
+                    result = {**result, "status": "stale_run", "report": None,
+                              "message": "Evidence changed during monitoring. Rerun Monitor."}
+                else:
+                    RuntimeJournal().append("reports", result["report"])
+            monitor_state.update({key: result[key] for key in ("status", "message", "report",
+                                                        "trace", "api_rounds", "model_tool_calls", "model")})
+            monitor_state["retryable"] = result.get("retryable", False)
+        except ValueError as error:
+            monitor_state.update({"status": "unavailable", "message": str(error), "report": None,
+                                  "retryable": False})
+        except Exception:
+            monitor_state.update({"status": "unavailable",
+                                  "retryable": False,
+                                  "message": "The Monitor could not complete or save its report.", "report": None})
+
+    async def run_analysis_worker(run_id: str, minutes: int, warehouse) -> None:
+        async def retry_evidence_current(state) -> bool:
+            try:
+                if not await warehouse.is_current():
+                    raise ValueError("The Docker run, evidence or reviewed policy changed.")
+                data, health = warehouse.data, warehouse.health
+                window = (await warehouse.call_tool("get_it_recent_events", {
+                    "minutes": minutes, "limit": 100})).structured_content
+                if (window.get("status") != "ok" or data["truncated"] or data["dropped_events"]
+                        or not data["events"] or len(data["events"]) != data["latest_sequence"]
+                        or any(e["event_id"] != f"evt-{i:06d}" for i, e in enumerate(data["events"], 1))
+                        or window["returned"] != len(data["events"])
+                        or not health["telemetry"]["healthy"]
+                        or health["telemetry"]["retained_events"] != len(data["events"])
+                        or health["telemetry"]["dropped_events"]):
+                    state.update({"status": "insufficient_evidence", "retryable": False,
+                                  "message": "Analysis stopped before retry: evidence is incomplete."})
+                    return False
+                return True
+            except (ValueError, OSError, KeyError, TypeError, TimeoutError):
+                state.update({"status": "stale_evidence", "retryable": False,
+                              "message": "Analysis stopped before retry: the Docker run, evidence or reviewed policy changed or could not be rechecked. Analyze the current run again."})
+                return False
+
+        def exhausted(state, stage):
+            if state["retryable"]:
+                state["message"] = f"{stage} failed after 3 attempts. Approval is unavailable. {state['message']}"
+
+        for attempt in range(1, 4):
+            if attempt > 1 and not await retry_evidence_current(monitor_state):
+                break
+            monitor_state.update({"status": "running", "attempt": attempt, "trace": [],
+                                  "api_rounds": 0, "model_tool_calls": 0,
+                                  "message": f"Monitor attempt {attempt} of 3 is reading evidence."})
+            await run_monitor_worker(run_id, minutes, warehouse)
+            if not monitor_state["retryable"]:
+                break
+            if attempt == 3:
+                exhausted(monitor_state, "Monitor")
+        if monitor_state["status"] != "completed" or monitor_state["report"] is None:
+            decision_state["message"] = "Analysis stopped at Monitor. See its failure above."
+            return
+        try:
+            for attempt in range(1, 4):
+                if attempt > 1 and not await retry_evidence_current(decision_state):
+                    break
+                response = await begin_decision(attempt=attempt)
+                if response.status_code == 202:
+                    await app.state.decision_task
+                else:
+                    if decision_state["status"] == "idle":
+                        decision_state.update({"status": "unavailable", "message": json.loads(response.body)["error"]})
+                    break
+                if not decision_state["retryable"]:
+                    break
+                if attempt == 3:
+                    exhausted(decision_state, "Decision")
+        except Exception:
+            decision_state.update({"status": "unavailable", "proposal": None,
+                                   "message": "Analysis could not start Decision. Rerun analysis."})
+
+    async def monitor_start(request: Request) -> Any:
+        return await start_monitor(request)
+
+    async def analysis_start(request: Request) -> Any:
+        return await start_monitor(request, analyze=True)
+
+    async def start_monitor(request: Request, *, analyze: bool = False) -> Any:
+        if not authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        if stage_start_lock.locked():
+            return JSONResponse({"error": "An agent start is already active."}, status_code=409)
+        async with stage_start_lock:
+            return await prepare_monitor(request, analyze=analyze)
+
+    async def prepare_monitor(request: Request, *, analyze: bool) -> Any:
+        if not authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        if analysis_running() or monitor_state["status"] == "running":
+            return JSONResponse({"error": "A Monitor run is already active."}, status_code=409)
+        if decision_state["status"] == "running":
+            return JSONResponse({"error": "Wait for Decision to finish before rerunning Monitor."}, status_code=409)
+        if executor_state["status"] == "running":
+            return JSONResponse({"error": "Wait for Executor to finish before rerunning Monitor."}, status_code=409)
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > 128:
+                return JSONResponse({"error": "Request too large."}, status_code=413)
+            body.extend(chunk)
+        try:
+            data = json.loads(body)
+            if (type(data) is not dict or set(data) not in ({"minutes"}, {"minutes", "mode"})
+                    or data.get("mode", "reporting") not in ("reporting", "warehouse")
+                    or type(data["minutes"]) is not int or not 1 <= data["minutes"] <= 60):
+                raise ValueError("Choose reporting or warehouse mode and a 1-60 minute window.")
+            settings = load_settings()
+            if analyze and data.get("mode") != "warehouse":
+                raise ValueError("Combined analysis requires warehouse mode.")
+        except (ValueError, TypeError, UnicodeError) as error:
+            return JSONResponse({"error": str(error) or "Invalid Monitor request."}, status_code=400)
+        mode = data.get("mode", "reporting")
+        warehouse = None
+        if mode == "warehouse":
+            clear_decision("Warehouse investigation only.")
+            monitor_state.update({"status": "running", "mode": mode, "report": None, "trace": [],
+                                  "attempt": None, "retryable": False,
+                                  "message": "Capturing warehouse evidence.", "api_rounds": 0,
+                                  "model_tool_calls": 0, "model": settings.model})
+            try:
+                warehouse = await WarehouseEvidence().capture(data["minutes"])
+            except (ValueError, OSError, KeyError, TypeError) as error:
+                clear_decision("Warehouse investigation only.")
+                monitor_state.update({"status": "unavailable", "mode": mode, "report": None,
+                                      "trace": [], "message": str(error), "api_rounds": 0,
+                                      "model_tool_calls": 0, "model": settings.model})
+                return JSONResponse(deepcopy(monitor_state), status_code=202)
+        snapshot = session.snapshot() if warehouse is None else {
+            "run_id": warehouse.run_id, "event_count": len(warehouse.data["events"])}
+        if warehouse is None and snapshot["event_count"] == 0:
+            return JSONResponse({"error": "Run a synthetic command or scenario first."}, status_code=400)
+        clear_decision("Warehouse review is available after Decision; exact blocks require approval."
+                       if warehouse is not None else
+                       "Monitor rerun started. Run Decision after the new report is accepted.")
+        monitor_state.update({"status": "running", "mode": mode, "message": "Monitor is reading evidence.",
+                              "attempt": None, "retryable": False,
+                              "trace": [], "report": None, "api_rounds": 0,
+                              "model_tool_calls": 0, "model": settings.model})
+        worker = run_analysis_worker if analyze else run_monitor_worker
+        app.state.monitor_task = asyncio.create_task(worker(snapshot["run_id"], data["minutes"], warehouse))
+        if analyze:
+            app.state.analysis_task = app.state.monitor_task
+        return JSONResponse({**deepcopy(monitor_state), "analysis_running": analysis_running()}, status_code=202,
+                            headers={"Cache-Control": "no-store"})
+
+    async def decision_status(request: Request) -> Any:
+        if not authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        if decision_state["status"] == "completed" and not await proposal_is_current():
+            decision_state.update({"status": "stale_evidence",
+                                   "proposal": None,
+                                   "message": "Proposal expired or its evidence changed. Run Decision again."})
+        return JSONResponse(deepcopy(decision_state), headers={"Cache-Control": "no-store"})
+
+    async def run_decision_worker(report: dict[str, Any], digest: str, warehouse=None) -> None:
+        def on_progress(entry: dict[str, Any]) -> None:
+            decision_state["trace"].append(entry)
+            if entry.get("stage") == "model_request":
+                decision_state["api_rounds"] = entry["round"]
+                decision_state["message"] = f"Decision model round {entry['round']} is comparing actions."
+            elif entry.get("stage") == "tool_result" and entry.get("selected_by") == "model":
+                decision_state["model_tool_calls"] += 1
+                decision_state["message"] = f"Decision model selected {entry['tool']}."
+
+        try:
+            if warehouse is not None:
+                result = await run_live_decision(warehouse, report, digest, on_progress)
+            else:
+                async with Client(mcp) as mcp_client:
+                    result = await run_live_decision(mcp_client, report, digest, on_progress)
+            if result["status"] == "completed":
+                catalog = references.catalog() if warehouse is None else warehouse.references.catalog()
+                stale = (snapshot_digest(session.snapshot()) != digest if warehouse is None else
+                         not await warehouse.is_current() or warehouse.digest() != digest
+                         or result["proposal"].get("mode") != "warehouse"
+                         or result["proposal"].get("proposal_only") is not True)
+                if (stale
+                        or monitor_state["report"] is None
+                        or monitor_state["report"]["report_id"] != report["report_id"]
+                        or catalog.get("sha256") != result["proposal"]["policy_sha256"]):
+                    result = {**result, "status": "stale_evidence", "proposal": None,
+                              "message": "The replay or policy changed during Decision review."}
+                else:
+                    proposal = result["proposal"]
+                    RuntimeJournal().append("audit", {
+                        "audit_id": "AUD-" + secrets.token_hex(6).upper(),
+                        "created_at": datetime.now(timezone.utc).isoformat(),
+                        "event_type": "decision_proposed", "subject_id": proposal["proposal_id"],
+                        "details": f"{proposal['action']} target={proposal['target'] or 'none'} report={report['report_id']}"})
+            decision_state.update({key: result[key] for key in (
+                "status", "message", "proposal", "trace", "api_rounds", "model_tool_calls", "model")})
+            decision_state["retryable"] = result.get("retryable", False)
+        except Exception:
+            decision_state.update({"status": "unavailable",
+                                   "retryable": False,
+                                   "message": "Decision could not complete or record its proposal.",
+                                   "proposal": None})
+
+    async def decision_start(request: Request) -> Any:
+        if not authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        if stage_start_lock.locked():
+            return JSONResponse({"error": "An agent start is already active."}, status_code=409)
+        async with stage_start_lock:
+            if analysis_running():
+                return JSONResponse({"error": "An analysis run is already active."}, status_code=409)
+            return await begin_decision()
+
+    async def begin_decision(*, attempt: int | None = None) -> Any:
+        nonlocal warehouse_proposal_evidence
+        if (monitor_state["status"] == "running" or decision_state["status"] == "running"
+                or executor_state["status"] == "running"):
+            return JSONResponse({"error": "An agent run is already active."}, status_code=409)
+        if monitor_state["status"] != "completed" or monitor_state["report"] is None:
+            return JSONResponse({"error": "An accepted Monitor report is required."}, status_code=400)
+        report = deepcopy(monitor_state["report"])
+        mode = monitor_state.get("mode", "reporting")
+        if report.get("mode", "reporting") != mode:
+            return JSONResponse({"error": "Monitor and Decision modes do not match."}, status_code=409)
+        snapshot = session.snapshot()
+        catalog = references.catalog()
+        if mode != "warehouse" and (snapshot["run_id"] != report["run_id"]
+                or snapshot["replay_time"] != report["window_end"]
+                or catalog.get("sha256") != report["reference_sha256"]):
+            return JSONResponse({"error": "The Monitor report is stale. Rerun Monitor."}, status_code=409)
+        try:
+            settings = load_settings()
+        except ValueError as error:
+            return JSONResponse({"error": str(error)}, status_code=400)
+        digest = snapshot_digest(snapshot)
+        clear_decision("Decision is reading evidence.")
+        decision_state.update({"status": "running", "model": settings.model})
+        decision_state["attempt"] = attempt
+        warehouse = None
+        if mode == "warehouse":
+            try:
+                warehouse = await WarehouseDecisionEvidence().capture(
+                    report["window_minutes"], end=report["window_end"])
+                digest = warehouse.digest()
+                if (report.get("warehouse_evidence_digest") != digest
+                        or report["run_id"] != warehouse.run_id):
+                    raise ValueError("Warehouse Monitor evidence changed or lacks a state binding. Rerun Monitor.")
+            except (ValueError, OSError, KeyError, TypeError) as error:
+                decision_state.update({"status": "stale_evidence", "message": str(error)})
+                return JSONResponse(deepcopy(decision_state), status_code=409)
+        warehouse_proposal_evidence = warehouse
+        app.state.decision_task = asyncio.create_task(run_decision_worker(report, digest, warehouse))
+        return JSONResponse(deepcopy(decision_state), status_code=202,
+                            headers={"Cache-Control": "no-store"})
+
+    async def decision_review(request: Request) -> Any:
+        async with review_lock:
+            return await record_decision_review(request)
+
+    async def record_decision_review(request: Request) -> Any:
+        nonlocal executor_grant, warehouse_grant
+        if not authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        if executor_state["status"] == "running":
+            return JSONResponse({"error": "Wait for Executor to finish."}, status_code=409)
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > 512:
+                return JSONResponse({"error": "Request too large."}, status_code=413)
+            body.extend(chunk)
+        try:
+            data = json.loads(body)
+            if (type(data) is not dict or set(data) not in (
+                    {"proposal_id", "action", "target", "choice"},
+                    {"proposal_id", "action", "target", "choice", "execute"})
+                    or data["choice"] not in {"approve", "reject"}
+                    or type(data.get("execute", False)) is not bool
+                    or any(type(data[key]) is not str for key in ("proposal_id", "action", "target", "choice"))):
+                raise ValueError("Supply the displayed proposal, action, target, and choice.")
+        except (ValueError, TypeError, UnicodeError):
+            return JSONResponse({"error": "Invalid operator decision."}, status_code=400)
+        proposal = decision_state["proposal"]
+        if (decision_state["status"] != "completed" or proposal is None
+                or decision_state["operator_choice"] is not None):
+            return JSONResponse({"error": "No pending Decision proposal exists."}, status_code=409)
+        if any(data[key] != proposal[key] for key in ("proposal_id", "action", "target")):
+            return JSONResponse({"error": "Operator decision does not match this proposal."}, status_code=409)
+        if not await proposal_is_current():
+            if decision_state["proposal"] is proposal:
+                decision_state.update({"status": "stale_evidence", "message": "Proposal expired or evidence changed."})
+            return JSONResponse({"error": "Proposal expired or evidence changed."}, status_code=409)
+        choice = data["choice"]
+        warehouse_review = proposal.get("mode") == "warehouse"
+        warehouse_approval = warehouse_review and choice == "approve" and proposal["action"] == "block_one_destination"
+        if warehouse_approval:
+            warehouse_grant = await warehouse_grants.issue(proposal, monitor_state["report"],
+                                                            warehouse_proposal_evidence)
+            if warehouse_grant is None or not await proposal_is_current():
+                warehouse_grant = None
+                warehouse_grants.clear()
+                return JSONResponse({"error": "Reviewed policy, proposal, or evidence changed."}, status_code=409)
+        event_type = ("decision_rejected" if choice == "reject" else
+                      "decision_approved" if proposal["approval_required"] else "decision_acknowledged")
+        details = f"{proposal['action']} target={proposal['target'] or 'none'}; execution pending"
+        if warehouse_review:
+            event_type = "warehouse_" + event_type
+            details = json.dumps({"choice": choice,
+                "run": proposal["run_id"], "report": proposal["report_id"],
+                "action": proposal["action"], "target": proposal["target"],
+                "evidence": proposal["evidence_digest"], "sequence": proposal["event_sequence"],
+                "policy": "POL-WH-RESPONSE", "version": proposal["policy_version"],
+                "sha256": proposal["policy_sha256"], "policy_reviewed": True,
+                "grant_issued": warehouse_approval,
+                "grant_expires_at": warehouse_grants.expiry(warehouse_grant) if warehouse_approval else None},
+                separators=(",", ":"))
+        try:
+            RuntimeJournal().append("audit", {
+                "audit_id": "AUD-" + secrets.token_hex(6).upper(),
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "event_type": event_type, "subject_id": proposal["proposal_id"],
+                "details": details})
+        except (OSError, ValueError):
+            if warehouse_approval:
+                warehouse_grant = None
+                warehouse_grants.clear()
+            return JSONResponse({"error": "Operator decision could not be recorded."}, status_code=503)
+        decision_state.update({"status": "reviewed", "operator_choice": choice,
+                               "message": ("Operator approved the exact proposal. Run Executor to apply it "
+                                           "to synthetic controls."
+                                           if choice == "approve" else
+                                           "Operator rejected the proposal. No control action executed.")})
+        if warehouse_review:
+            executor_grant = None
+            authority.clear()
+            decision_state["message"] = (
+                "Exact warehouse block approved; a one-use grant is held by the server. "
+                "Run Executor to apply and verify it." if warehouse_approval else
+                "Warehouse review recorded. No control grant issued.")
+            executor_state.update({"status": "ready" if warehouse_approval else "blocked",
+                                   "message": "Approved exact block is ready for Executor." if warehouse_approval
+                                   else "No warehouse control grant issued.",
+                                   "trace": [], "result": None})
+            if warehouse_approval and data.get("execute", False):
+                start_warehouse_execution(proposal)
+                decision_state["message"] = (
+                    "Exact warehouse block approved and Executor started. See Executor for checks and outcome.")
+        elif choice == "approve":
+            executor_grant = authority.issue(proposal)
+            executor_state.update({"status": "ready", "message": "Approved proposal is ready for Executor.",
+                                   "trace": [], "result": None})
+        return JSONResponse(deepcopy(decision_state), headers={"Cache-Control": "no-store"})
+
+    async def executor_status(request: Request) -> Any:
+        nonlocal warehouse_grant
+        if not authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        if executor_state["status"] == "ready" and warehouse_grant is not None:
+            held = warehouse_grant
+            available = await warehouse_grants.available(held, decision_state["proposal"],
+                monitor_state["report"], warehouse_proposal_evidence)
+            if not available and warehouse_grant == held and executor_state["status"] == "ready":
+                warehouse_grant = None
+                warehouse_grants.clear()
+                executor_state.update({"status": "denied", "message": "Warehouse approval expired or evidence changed."})
+        return JSONResponse(deepcopy(executor_state), headers={"Cache-Control": "no-store"})
+
+    async def run_warehouse_executor(grant, proposal, report, evidence):
+        try:
+            result = await WarehouseExecutor(warehouse_grants, journal=RuntimeJournal()).execute(
+                grant, proposal, report, evidence)
+            executor_state.update({"status": result["status"], "message": result["message"],
+                "result": result, "trace": [{"stage": "warehouse_execution_result", "result": result}]})
+        except Exception:
+            # No exception text, credentials or control responses enter dashboard traces.
+            executor_state.update({"status": "failed", "message": "Warehouse outcome unknown; inspect the lab.",
+                                   "result": None})
+        finally:
+            warehouse_grants.clear()
+            monitor_state.update({"status": "stale_evidence", "message": "Warehouse execution ended. Rerun Monitor."})
+
+    def start_warehouse_execution(proposal: dict[str, Any]) -> None:
+        """Called under review_lock after an exact warehouse approval is established."""
+        nonlocal warehouse_grant
+        grant, warehouse_grant = warehouse_grant, None
+        executor_state.update({"status": "running", "message": "Checking warehouse approval and readiness.",
+                               "trace": [], "result": None})
+        app.state.executor_task = asyncio.create_task(run_warehouse_executor(
+            grant, deepcopy(proposal), deepcopy(monitor_state["report"]), warehouse_proposal_evidence))
+
+    async def warehouse_executor_start(request: Request) -> Any:
+        async with review_lock:
+            if (executor_state["status"] != "ready" or warehouse_grant is None
+                    or monitor_state.get("mode") != "warehouse"
+                    or decision_state["status"] != "reviewed" or decision_state["operator_choice"] != "approve"):
+                return JSONResponse({"error": "No matching unspent warehouse approval exists."}, status_code=409)
+            body = bytearray()
+            async for chunk in request.stream():
+                if len(body) + len(chunk) > 512:
+                    return JSONResponse({"error": "Request too large."}, status_code=413)
+                body.extend(chunk)
+            proposal = decision_state["proposal"]
+            try:
+                data = json.loads(body)
+                if (type(data) is not dict or set(data) != {"proposal_id", "action", "target"}
+                        or any(type(v) is not str for v in data.values())):
+                    raise ValueError
+            except (ValueError, TypeError, UnicodeError):
+                return JSONResponse({"error": "Invalid Executor request."}, status_code=400)
+            if (proposal is None or proposal.get("mode") != "warehouse"
+                    or proposal.get("action") != "block_one_destination"
+                    or proposal.get("target") != "archive.example.test"
+                    or any(data[k] != proposal[k] for k in data)):
+                return JSONResponse({"error": "Executor request does not match the approved block."}, status_code=409)
+            start_warehouse_execution(proposal)
+            return JSONResponse(deepcopy(executor_state), status_code=202, headers={"Cache-Control": "no-store"})
+
+    async def executor_start(request: Request) -> Any:
+        nonlocal executor_grant
+        if not authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        if (monitor_state.get("mode") == "warehouse"
+                or (decision_state.get("proposal") or {}).get("mode") == "warehouse"):
+            return await warehouse_executor_start(request)
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > 512:
+                return JSONResponse({"error": "Request too large."}, status_code=413)
+            body.extend(chunk)
+        try:
+            data = json.loads(body)
+            if (type(data) is not dict or set(data) != {"proposal_id", "action", "target"}
+                    or any(type(value) is not str for value in data.values())):
+                raise ValueError
+        except (ValueError, TypeError, UnicodeError):
+            return JSONResponse({"error": "Invalid Executor request."}, status_code=400)
+        proposal = decision_state["proposal"]
+        if (executor_state["status"] != "ready" or executor_grant is None
+                or decision_state["status"] != "reviewed" or decision_state["operator_choice"] != "approve"
+                or proposal is None or any(data[key] != proposal[key] for key in data)):
+            return JSONResponse({"error": "No matching unspent operator approval exists."}, status_code=409)
+        if not await proposal_is_current():
+            executor_grant = None
+            authority.clear()
+            executor_state.update({"status": "denied", "message": "Proposal expired or evidence changed.",
+                                   "result": None})
+            return JSONResponse({"error": "Proposal expired or evidence changed."}, status_code=409)
+        grant = executor_grant
+        executor_grant = None
+        executor_state.update({"status": "running", "message": "Executor is checking and applying the approved action.",
+                               "trace": [], "result": None})
+        try:
+            async with Client(mcp) as client:
+                response = await client.call_tool("execute_approved_response", {
+                    "grant_id": grant, **data})
+            if response.is_error or type(response.structured_content) is not dict:
+                raise RuntimeError("Executor tool failed.")
+            result = response.structured_content
+            executor_state.update({"status": result["status"], "message": result["message"],
+                "result": result, "trace": [{"stage": "mcp_tool_result", "tool": "execute_approved_response",
+                                              "proposal_id": proposal["proposal_id"], "result": result}]})
+            if result["status"] == "verified" and result.get("before") != result.get("after"):
+                monitor_state["status"] = "stale_evidence"
+                monitor_state["message"] = "Synthetic controls changed. Run Monitor before another Decision."
+        except Exception:
+            executor_state.update({"status": "failed", "message": "Executor tool was unavailable; inspect synthetic state.",
+                                   "result": None})
+        return JSONResponse(deepcopy(executor_state), headers={"Cache-Control": "no-store"})
+
+    app.router.routes.extend([Route("/", home), Route("/api/state", state),
+                              Route("/api/command", command, methods=["POST"]),
+                              Route("/api/monitor", monitor_status),
+                              Route("/api/monitor/start", monitor_start, methods=["POST"]),
+                              Route("/api/analysis/start", analysis_start, methods=["POST"]),
+                              Route("/api/decision", decision_status),
+                              Route("/api/decision/start", decision_start, methods=["POST"]),
+                              Route("/api/decision/review", decision_review, methods=["POST"]),
+                              Route("/api/executor", executor_status),
+                              Route("/api/executor/start", executor_start, methods=["POST"])])
+    return app
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8000, help="Loopback HTTP port (default: 8000)")
+    args = parser.parse_args(argv)
+    app = create_app(port=args.port)
+    import uvicorn
+    print(f"Synthetic IT dashboard: http://127.0.0.1:{args.port}")
+    print(f"Read-only MCP endpoint: http://127.0.0.1:{args.port}/mcp")
+    uvicorn.run(app, host="127.0.0.1", port=args.port, access_log=False)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass
