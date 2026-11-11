@@ -89,6 +89,22 @@ credential found `andrewhe6/bounded-response-docker`: private, default branch
 `main`, one initial README commit, no license, and `andrewhe6` as the only
 collaborator. Person B confirms this amendment by approving the P1.1 pull request.
 
+## Amendment, 2026-11-10: CI without billing
+
+**A:** No CI in any of the three repositories may involve billing. Every
+workflow job runs only on a self-hosted runner (`runs-on: [self-hosted,
+bounded-response]`), never on a GitHub-hosted runner. On private repositories,
+GitHub-hosted runners draw metered minutes. An offline test,
+`tests/test_ci_workflows.py`, rejects any job that could run on one. GitHub
+Actions stays enabled so that the self-hosted runner can work; personal accounts
+have no setting that blocks only hosted runners. The first runner is on Person
+A's laptop. See [the runner doc](../ci-runner.md). This replaces the
+Ubuntu-plus-Windows hosted matrix in the agent CI row below and in the plan's lab
+and orders CI steps. Linux coverage now comes from the lab's Docker checks, not
+a hosted Ubuntu job. On 2026-11-10, every GitHub-hosted run in the agent repo
+ended in `startup_failure`, including the unchanged legacy workflow. Person B
+confirms this amendment by approving the P1.1 pull request.
+
 ## Decisions and agreement state
 
 Rows marked **A** are Person A's amendments, or Person A's decisions on questions
@@ -108,7 +124,7 @@ accepted on 2026-11-09.
 | Legacy tag | Annotated `legacy-main` at upstream `f15ef336693febf8b5109d211603ad6ea492f9c5`, named by full commit ID, never `main` | Created only in P1.1, after re-checking the upstream tip |
 | Runtime compatibility | Adapter checks contract version; warehouse v1 checks envelope shape; mismatch means visible observe-only status | Not implemented by this record |
 | Private-repo CI | Vendor contracts and fixtures; no implicit cross-repo clone or shared secret; live cross-repo checks run locally | App CI and access are verified once the app repos exist |
-| Agent CI | Offline Ubuntu/Windows, Python 3.14, no deselection or model secrets; actions pinned by SHA | Written in P1.1. The current upstream workflow targets the retired layout and is red on `f15ef33` |
+| Agent CI | **A (amended 2026-11-10):** Offline, Python 3.14, self-hosted Windows runner only, no deselection or model secrets; actions pinned by SHA. No GitHub-hosted runners (see the CI amendment) | Written in P1.1. The legacy workflow targets the retired layout and is red on `f15ef33` |
 | Networks | Each app owns its fixed management network; the product joins it as external; host management listeners on loopback only | |
 | Secrets | `~/.bounded-response-conf/secrets/<app>/`, one file per identity, outside every repo, minimum required mounts | |
 | Branch protection | **A:** None enforced. Protection on private repos needs GitHub Pro or public visibility, and the team chose neither. The review rule below applies instead. | Revisit if a repo gains Pro or goes public; Person B's settings list (PRs, other-person review, required checks, stale-approval dismissal, no force pushes or deletions) is the starting point then |

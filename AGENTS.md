@@ -108,8 +108,13 @@ the `legacy-main` tag.
 ## Tests and verification
 
 - Run the offline suite with nothing deselected:
-  `python -m pytest -q -p no:cacheprovider`. CI runs the same command on Ubuntu
-  and Windows with Python 3.14.
+  `python -m pytest -q -p no:cacheprovider`. CI runs the same command with
+  Python 3.14 on the team's self-hosted Windows runner.
+- CI must never involve billing. Every workflow job uses
+  `runs-on: [self-hosted, bounded-response]`; never add a job that targets a
+  GitHub-hosted runner (`ubuntu-*`, `windows-*`, `macos-*`), a runner expression
+  or a reusable workflow. `tests/test_ci_workflows.py` enforces this. See
+  [docs/ci-runner.md](docs/ci-runner.md).
 - Tests use synthetic fixtures only, with no real credentials, live systems,
   model calls or destructive commands.
 - Run only the checks relevant to the change, and report exactly which ran and

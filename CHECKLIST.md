@@ -19,6 +19,19 @@ is ticked.
 | bounded-response-docker | `andrewhe6/bounded-response-docker` | The warehouse lab, split out of `environments/docker_demo` in P1.2 |
 | orders-platform | `andrewhe6/orders-platform` | The independent orders application |
 
+**CI rule (2026-11-10).** No CI in any repo may involve billing. Every
+workflow job runs only on a self-hosted runner (`runs-on: [self-hosted,
+bounded-response]`), never on a GitHub-hosted runner. Wherever this checklist
+says CI, it means that runner. See [docs/ci-runner.md](docs/ci-runner.md).
+
+- [ ] **CI without billing**
+  - [x] Agent repo: self-hosted runner `person-a-laptop` registered; workflow runs only on it.
+  - [x] Agent repo: `tests/test_ci_workflows.py` rejects any job that could run on a GitHub-hosted runner.
+  - [ ] Account Actions budget set to $0, stopping usage at the limit (backstop; repo owner, in GitHub billing settings).
+  - [ ] Agent runner starts automatically at logon (optional; see the runner doc).
+  - [ ] bounded-response-docker: own self-hosted runner and billing guard (with P1.2's CI).
+  - [ ] orders-platform: own self-hosted runner and billing guard (with P1.4's CI).
+
 ## Decisions already made (2026-11-09)
 
 - [x] **D1.** The plan keeps A and B unnamed.
@@ -82,7 +95,7 @@ is ticked.
   - [x] Create and push the annotated tag `legacy-main` at `f15ef336693febf8b5109d211603ad6ea492f9c5`.
   - [x] On a new branch cut from the working branch, restore or rewrite:
     - [x] `LICENSE`, copied unchanged from `main`.
-    - [x] `.github/workflows/ci.yml`, rewritten for the flat layout: Ubuntu and Windows, Python 3.14, no secrets, actions pinned by SHA.
+    - [x] `.github/workflows/ci.yml`, rewritten for the flat layout: Python 3.14 on the self-hosted Windows runner only (no billing), no secrets, actions pinned by SHA.
     - [x] `config/overrides.example.toml`, restored from `main`; its eight keys match `monitor.load_settings`.
     - [x] `AGENTS.md`, rewritten for the current layout with the safety boundaries that still apply.
     - [x] `.env.example` left out.
@@ -101,8 +114,8 @@ is ticked.
   - [ ] In a fresh clone at `main`, run `git subtree split --prefix=environments/docker_demo -b bounded-response-docker-export` and push the result as the new repo's `main`. Record which lab commit corresponds to agent commit `cb27139`. Note: the repo already has an initial README commit (see [0001](docs/decisions/0001-repositories.md)).
   - [ ] Add `LICENSE`, `.gitignore`, `CHANGELOG.md` and `contract/` (warehouse v1 from P0.5).
   - [ ] Rewrite the README to run from the repo root with no personal paths. Move agent-facing notes (such as the Executor verification guidance) into the agent repo's warehouse integration doc.
-  - [ ] Lab CI on Ubuntu, Docker job: `compose config --quiet`, `build`, `up -d --wait`, `exec orders python demo.py ready` then `reset`, `exec orders python verify.py`, `down --volumes`.
-  - [ ] Lab CI on Ubuntu, no-Docker job: `verify.py --in-process`.
+  - [ ] Lab CI on the self-hosted runner (no GitHub-hosted runners), Docker job: `compose config --quiet`, `build`, `up -d --wait`, `exec orders python demo.py ready` then `reset`, `exec orders python verify.py`, `down --volumes`.
+  - [ ] Lab CI on the self-hosted runner, no-Docker job: `verify.py --in-process`.
   - [ ] Bring over `tests/warehouse_evaluation/lab_patch/*` as optional proposals, one branch or issue each.
   - [ ] Land `fix_verify_local_mode.patch` in its own PR.
   - [ ] Tag `v1.0.0`, behavior identical to the extracted code.
@@ -132,7 +145,7 @@ is ticked.
   - [ ] Repo skeleton: README, LICENSE, `.gitignore`, and `contract/` holding the P0.5 draft as `v0.x`.
   - [ ] `compose.yaml` with PostgreSQL and a stub API health endpoint.
   - [ ] `scripts/new-secrets.ps1`, writing secrets into `$ORDERS_SECRETS_DIR` outside the repo.
-  - [ ] CI: lint, unit tests, `compose config`, and `up --wait` followed by a health check.
+  - [ ] CI on the self-hosted runner only (no GitHub-hosted runners): lint, unit tests, `compose config`, and `up --wait` followed by a health check.
   - [ ] Default stack: Python 3.14, Starlette and uvicorn, psycopg 3, the official PostgreSQL image pinned by digest; one app image with a `ROLE` variable per service.
   - **Done when:**
     - [ ] `docker compose up --wait` is healthy on both laptops.
@@ -286,7 +299,7 @@ All P3 tasks: owner A, reviewer B, repo orders-platform.
 
 - [ ] **P3.7 Application-only test suite and v1.0.0**. Depends on P3.3–P3.6.
   - [ ] Tests with no agent present, covering: the normal flow; worker and database restarts; duplicate requests; attempts to bypass the gateway; cursors, retention and gaps; authentication; stale state; exact control schemas; safe queuing during pause.
-  - [ ] A CI job that runs them with Docker on Ubuntu.
+  - [ ] A CI job that runs them with Docker on the self-hosted runner.
   - [ ] Tag `v1.0.0` (contract v1).
   - **Done when:**
     - [ ] The app-only tests pass in CI with no agent code or process.
@@ -507,7 +520,7 @@ Model is P6.3, Live is P6.4.
 ## Definition of done
 
 - [ ] **Repositories.** Three repos: agent, bounded-response-docker and orders-platform.
-  - [ ] Each has green CI.
+  - [ ] Each has green CI, on self-hosted runners only.
   - [ ] No code is imported across repos.
   - [ ] The agent consumes the apps only through pinned contracts and configuration.
 - [ ] **Independent app.** The orders platform runs on its own, with persistent state and ordinary workload, and keeps running when the product is stopped.

@@ -124,7 +124,8 @@ an intentional undo is a trusted operator operation in this slice.
 
 Verification includes focused warehouse execution/grant checks, the reporting
 Decision/Executor tests, and the full offline suite with nothing deselected. CI
-runs the same suite on Ubuntu and Windows with Python 3.14. The execution tests use the lab's real service state machine
+runs the same suite with Python 3.14 on the team's self-hosted Windows runner,
+never on a GitHub-hosted runner (see `docs/ci-runner.md`). The execution tests use the lab's real service state machine
 in process, including successful containment and a rollback that restores delivery
 without repairing the independent order fault. Transport tests check the fixed
 arguments, routes and credential boundary. They do not exercise live Docker or a
