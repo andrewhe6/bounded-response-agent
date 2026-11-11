@@ -102,7 +102,7 @@ says CI, it means that runner. See [docs/ci-runner.md](docs/ci-runner.md).
   - [x] Make the privacy test deterministic (F5): P0.1 found no real personal data, so local names now match only in path or account contexts. The README's deselection instructions are deleted.
   - [x] Run `git merge -s ours main` on that branch.
   - [x] Open a PR into `main` listing every retired path and the legacy tag.
-  - [ ] Merge that PR with a merge commit, not a squash.
+  - [x] Merge that PR with a merge commit, not a squash.
   - [x] Delete or force-push no branch or stash.
   - **Done when:**
     - [x] The `main` tree equals the working branch plus the restored files.
@@ -110,15 +110,18 @@ says CI, it means that runner. See [docs/ci-runner.md](docs/ci-runner.md).
     - [x] The tag is pushed.
 
 - [ ] **P1.2 Extract the warehouse lab into bounded-response-docker**. Owner A, reviewer B, repo bounded-response-docker. Depends on P1.1, P0.5.
-  - [ ] Freeze lab changes in the agent repo for the duration of the extraction.
+  - [x] Freeze lab changes in the agent repo for the duration of the extraction. `environments/docker_demo/` is unchanged since `cb27139`; the freeze is recorded in [warehouse integration](docs/warehouse-integration.md).
   - [ ] In a fresh clone at `main`, run `git subtree split --prefix=environments/docker_demo -b bounded-response-docker-export` and push the result as the new repo's `main`. Record which lab commit corresponds to agent commit `cb27139`. Note: the repo already has an initial README commit (see [0001](docs/decisions/0001-repositories.md)).
-  - [ ] Add `LICENSE`, `.gitignore`, `CHANGELOG.md` and `contract/` (warehouse v1 from P0.5).
-  - [ ] Rewrite the README to run from the repo root with no personal paths. Move agent-facing notes (such as the Executor verification guidance) into the agent repo's warehouse integration doc.
-  - [ ] Lab CI on the self-hosted runner (no GitHub-hosted runners), Docker job: `compose config --quiet`, `build`, `up -d --wait`, `exec orders python demo.py ready` then `reset`, `exec orders python verify.py`, `down --volumes`.
-  - [ ] Lab CI on the self-hosted runner, no-Docker job: `verify.py --in-process`.
-  - [ ] Bring over `tests/warehouse_evaluation/lab_patch/*` as optional proposals, one branch or issue each.
+    - Recorded 2026-11-10: lab commit `6ac60dbb3f6874ac07ce03c7d19bbae5f470d985` is agent commit `cb27139` (split from agent `main` `2e5776f`). It joins the initial README commit through a merge, not a force-push, and lands through a pull request. See [warehouse integration](docs/warehouse-integration.md).
+  - [x] Add `LICENSE`, `.gitignore`, `CHANGELOG.md` and `contract/` (warehouse v1 from P0.5). Also `.gitattributes` (LF everywhere); the contract's hashes are now LF-based, with git blob IDs.
+  - [x] Rewrite the README to run from the repo root with no personal paths. Move agent-facing notes (such as the Executor verification guidance) into the agent repo's warehouse integration doc ([docs/warehouse-integration.md](docs/warehouse-integration.md)).
+  - [x] Lab CI on the self-hosted runner (no GitHub-hosted runners), Docker job: `compose config --quiet`, `build`, `up -d --wait`, `exec orders python demo.py ready` then `reset`, `exec orders python verify.py`, `down --volumes`. It uses its own Compose project and refuses to start if ports 8765/8766 are busy; its steps passed locally on 2026-11-10.
+  - [x] Lab CI on the self-hosted runner, no-Docker job: `verify.py --in-process`, after an offline billing guard (`tests/test_ci_workflows.py`). Runner setup: the lab repo's `CI_SETUP.md`.
+  - [x] Bring over `tests/warehouse_evaluation/lab_patch/*` as optional proposals, one branch or issue each. Branch `proposal/lab-gaps-g1-g2-g4` (G1, G2, G4; validated; breaking for v1 consumers). The local-mode fix has its own branch, below.
   - [ ] Land `fix_verify_local_mode.patch` in its own PR.
+    - Prepared on branch `andrew-p1-2-fix-verify-local`; `verify.py --local` passes with it. Decided 2026-11-10: it lands after the `v1.0.0` tag, as `v1.0.1`.
   - [ ] Tag `v1.0.0`, behavior identical to the extracted code.
+    - Decided 2026-11-10: annotated tag plus a GitHub Release, on the merged extraction (lab code byte-identical to `cb27139`).
   - **Done when:**
     - [ ] A fresh clone builds, starts and passes `verify.py` on both laptops.
     - [ ] CI is green.
@@ -169,7 +172,7 @@ says CI, it means that runner. See [docs/ci-runner.md](docs/ci-runner.md).
     - [ ] That the required ports are free.
     - [ ] On failure, a non-zero exit with a message that says how to fix it.
   - [ ] Split `requirements.txt` into runtime requirements and `requirements-dev.txt` (pytest).
-  - [ ] Rewrite the README quick start: remove the personal paths at `README.md:98` and `:173`, and fix the "Run it" folder name.
+  - [x] Rewrite the README quick start: remove the personal paths at `README.md:98` and `:173`, and fix the "Run it" folder name. Done early, with P1.2: the README now opens with a Quick start.
   - [ ] Add a "Connect the warehouse lab" README section linking bounded-response-docker at its pinned tag.
   - **Done when:**
     - [ ] A fresh clone, the README and the checker work on both laptops without outside help.
