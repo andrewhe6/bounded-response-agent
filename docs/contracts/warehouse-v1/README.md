@@ -12,7 +12,7 @@ byte-identical to the code that produced evidence W01–W09 (agent commit `cb271
 | `compose.yaml` | `0014dd72bafe90dc4f14a33733521cb4b380c7323d5056cfa11939bc75b8429b` |
 | `Dockerfile` | `c4cf52dc90e0823cc3cd166b47fd03726fdb2781af5b87d83fc0bf33980caaa7` |
 
-In P1.2 this folder moves to the `warehouse-lab` repo as `contract/`, released as lab `v1.0.0`. The
+In P1.2 this folder moves to the `bounded-response-docker` repo as `contract/`, released as lab `v1.0.0`. The
 agent then vendors it under `integrations/warehouse/contract/` (P1.3).
 
 **Version detection.** v1 reports no version. A consumer recognizes v1 by the exact key sets of

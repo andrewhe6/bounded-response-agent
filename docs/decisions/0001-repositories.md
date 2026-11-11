@@ -61,7 +61,7 @@ Person A's credential (`andrewhe6`, upstream administrator) filled the gaps:
 | Latest CI on upstream `main` | `f15ef33`, 2026-10-30 UTC: failed in the test step of the windows-latest / Python 3.12 job; the other three jobs passed. The previous run, on `1bf40d6`, passed. |
 | Earlier merge attempt | Upstream PR #3, `rainem-bigChanges` (at `cb27139`) into `main`: reported as conflicting and closed on 2026-11-03 |
 | Fork access | `andrewhe6` has push but not admin on `rainemendoza/bounded-response-agent` |
-| App repo names | `andrewhe6/warehouse-lab` and `andrewhe6/orders-platform` returned 404 to their owner's `repo`-scoped credential, so neither exists yet |
+| App repo names | `andrewhe6/warehouse-lab` and `andrewhe6/orders-platform` returned 404 to their owner's `repo`-scoped credential, so neither existed yet. The warehouse repo was later renamed; see the 2026-11-10 amendment below |
 
 GitHub's protection API reported: "Upgrade to GitHub Pro or make this repository
 public to enable this feature." Protection is **not set** according to the
@@ -78,6 +78,17 @@ were created. The local working branch lacks LICENSE, CI, and CODEOWNERS.
 He; preserve the existing notice when LICENSE is restored in a later task.
 GitHub metadata alone does not restore a license file to the working tree.
 
+## Amendment, 2026-11-10: warehouse repo name
+
+**A:** Person A renamed the warehouse repository from `warehouse-lab` to
+`bounded-response-docker`. Every reference to the warehouse lab repository in
+this record, the warehouse v1 contract, [CHECKLIST.md](../../CHECKLIST.md) and
+later work uses the new name. Earlier rows that record read-only queries keep the
+name that was actually queried. A read-only `GET` on 2026-11-10 with Person A's
+credential found `andrewhe6/bounded-response-docker`: private, default branch
+`main`, one initial README commit, no license, and `andrewhe6` as the only
+collaborator. Person B confirms this amendment by approving the P1.1 pull request.
+
 ## Decisions and agreement state
 
 Rows marked **A** are Person A's amendments, or Person A's decisions on questions
@@ -87,7 +98,7 @@ accepted on 2026-11-09.
 | Decision | Position | Notes |
 | --- | --- | --- |
 | Agent repo | `andrewhe6/bounded-response-agent` (upstream) for P1.1 | Nothing to reconcile: Person B's local `main` is only behind upstream; see the baseline review |
-| Warehouse repo | **A:** `andrewhe6/warehouse-lab` (Person B proposed `rainemendoza/warehouse-lab`) | The name is free; Person B needs write access once it exists |
+| Warehouse repo | **A (amended 2026-11-10):** `andrewhe6/bounded-response-docker`, replacing the earlier name `warehouse-lab` (Person B proposed `rainemendoza/warehouse-lab`) | Exists since 2026-11-09: private, `main` holds only an initial README commit. Person B needs write access. P1.2 must account for that existing commit when it pushes the extracted history |
 | Orders repo | **A:** `andrewhe6/orders-platform` (Person B proposed `rainemendoza/orders-platform`) | Same as the warehouse repo |
 | App visibility | Private, matching the agent repo | No visibility change now |
 | License | MIT for both apps; retain applicable existing notices | Notices for the extracted lab are settled in P1.2 |
