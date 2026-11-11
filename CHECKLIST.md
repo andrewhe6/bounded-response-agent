@@ -1,17 +1,25 @@
 # Plan checklist
 
-Progress on the combined product and autonomy plan, **revision 3 (2026-11-10)**.
-This checklist is the plan of record. It differs from revision 2 (2026-11-09) in
-two ways:
+Progress on the project plan, **revision 4 (2026-11-10)**. This checklist is the
+plan of record. Revision 4 measures the plan against the course's project
+description, "(3) Bounded Response Agent", and differs from revision 3
+(2026-11-10) in four ways:
 
-- **Two repositories instead of three.** The orders platform joins the warehouse
-  lab in bounded-response-docker, each app in its own folder. See the
-  [two-repositories amendment](docs/decisions/0001-repositories.md#amendment-2026-11-10-two-repositories)
-  in decision 0001.
-- **Single-PR sub-tasks.** Every task not yet done is split, along the steps
-  revision 2 already listed, into lettered sub-tasks (P1.2a, P1.2b, …), so
-  existing task IDs stay valid. No scope was added; the few steps that moved
-  between tasks say so.
+- **The course deliverable comes first (D5).** A new checkpoint, RC, is a basic
+  working project that does what the description asks. It needs the new C tasks
+  and the revision-3 tasks marked **RC**.
+- **The description's six alternatives run in the warehouse Docker lab (D6).**
+  The lab already blocks a destination and isolates the workstation. It gains a
+  flow restriction, an account disable and a backup in `warehouse-v2.1.0`.
+- **Lab gaps G1, G2 and G4 are adopted (D7).** Lab pull request #4 merged them
+  into the lab's `main`. C1 gives them a contract and a release,
+  `warehouse-v2.0.0`, and C2 moves the agent to it.
+- **Everything beyond the description is stretch.** That is the orders platform,
+  bounded autonomy, the generic core and the adapter service: P1.4, P3–P7, and
+  the sub-tasks marked *stretch*. Their IDs and text are revision 3's.
+
+Revision 3's two changes still hold: two repositories, and single-PR lettered
+sub-tasks. Existing task IDs stay valid.
 
 **How to update.**
 
@@ -26,6 +34,11 @@ two ways:
   otherwise.
 - A task's top box is ticked when all its sub-tasks and done-when boxes are
   ticked. A checkpoint is ticked when every item under it is ticked.
+- A task or sub-task marked **RC** is needed for checkpoint RC. One marked
+  *stretch* isn't, and no RC task depends on it.
+- A C sub-task lists the files it changes. Keep to them, plus its tests and this
+  checklist, so the two lanes don't collide. See
+  [Order of work for RC](#order-of-work-for-rc).
 
 **People.** Person A is `andrewhe6` (application and runtime lane). Person B is
 `rainemendoza` (core and evaluation lane). Names were assigned in P0.2.
@@ -35,7 +48,7 @@ two ways:
 | Short name | Repository | Contents |
 | --- | --- | --- |
 | agent | `andrewhe6/bounded-response-agent` | Generic core, policy gate, grants, state, loop, dashboard, adapters, evaluation |
-| bounded-response-docker | `andrewhe6/bounded-response-docker` | The two applications, one folder each: `warehouse/`, the warehouse lab split out of `environments/docker_demo` in P1.2; and `orders/`, the orders platform started in P1.4 |
+| bounded-response-docker | `andrewhe6/bounded-response-docker` | The two applications, one folder each: `warehouse/`, the warehouse lab split out of `environments/docker_demo` in P1.2; and `orders/`, the orders platform started in P1.4 (stretch) |
 
 The two app folders share no code. Each has its own Compose project, image,
 contract, `CHANGELOG.md`, `<app>-vX.Y.Z` tags and path-filtered CI workflow, and
@@ -55,6 +68,90 @@ says CI, it means that runner. See [docs/ci-runner.md](docs/ci-runner.md).
   - [x] bounded-response-docker: billing guard (`tests/test_ci_workflows.py`, standard library only), run by `repo.yml` on every push (P1.2e).
   - [ ] bounded-response-docker: one self-hosted runner registered, serving both apps' workflows (P1.2e; see that repo's `CI_SETUP.md`).
 
+## Course description coverage
+
+What the description asks for, what exists at revision 4, and which tasks close
+each gap. "Warehouse" means the Docker lab mode, and "reporting" the in-process
+demo.
+
+| The description asks for | Today | Closed by |
+| --- | --- | --- |
+| An investigation capability extended into an agent that proposes and executes approved containment in a simulated environment | Done: Monitor → Decision → operator approval → deterministic Executor, in both modes. The warehouse executes one action, the destination block | C3–C5 add the rest |
+| Explicit authority boundaries, policy checks, human approval, precondition validation | Done: read-only model tools, a pinned policy digest, one-use grants bound to the exact proposal, Executor preconditions | Kept by C4a, C4b and C5b |
+| Execution monitoring | Partly: audited execution phases and a polled Executor status | C6b, C7a (`get_audit_log`) |
+| Post-action verification | Done for the block: a probe, with control effect and mission health reported separately | C5c–C5f, for each new action |
+| Rollback | Automatic rollback when verification fails, for the block only. An operator can undo a verified block only through the lab CLI | C5c–C5f, P2.6 |
+| The least disruptive effective action, without unacceptable mission consequences | A checked comparison of three actions; the model chooses and the application checks scope and evidence | C4c, C4e |
+| Six alternatives compared | Warehouse: monitoring and the block are executable; isolation is compared but always refused. No flow restriction, credential revocation or backup anywhere | C3, C4, C5 |
+| MCP servers expose findings, mission dependencies, policies, controls, health, simulation and impact analysis, approval and audit, rollback | Reporting only: evidence, reference and policy reads, and one execution tool. Warehouse mode reads the lab through an in-process client, not the MCP server | P2.3, C6a, C7 |
+| The nine representative tools | One, `get_response_policy` | C6a, C7 |
+
+**The six alternatives in the warehouse lab**, least disruptive first. The tiers
+are revision 4's proposal; C4b settles them, and both people approve.
+
+| Description | Action → exact target | Tier | Reversal | Lab support |
+| --- | --- | --- | --- | --- |
+| Continue monitoring | `continue_monitoring`, no target | Observe | None | Exists |
+| Restrict selected network flows | `restrict_network_flow` → `workstation-07/warehouse-helper>archive.example.test` | Approval required | `allow_network_flow` | C3b |
+| Block the external destination | `block_one_destination` → `archive.example.test` | Approval required | `unblock_one_destination` | Exists |
+| Revoke the suspected credentials | `disable_account` → `svc-warehouse-helper` | Approval required | `enable_account` | C3c |
+| Transition the affected function to a backup system | `activate_backup` → `order-intake` | Approval required | `restore_primary` | C3d |
+| Isolate the workstation | `isolate_workstation` → `workstation-07` | Approval required while order intake runs on the backup; refused otherwise (rule C12) | `reconnect_workstation` | Exists |
+
+A reversal runs in only two cases: as the automatic rollback of a failed
+verification, or as an operator-approved rollback of this agent's own verified
+action (P2.6). Anything not listed stays forbidden.
+
+**MCP tools the description names.** Read tools may be offered to Monitor and
+Decision. Control tools never are: only the deterministic Executor calls them,
+with a server-held one-use grant.
+
+| Description capability | Tool | Kind | Task |
+| --- | --- | --- | --- |
+| Investigation findings | `get_investigation_findings` | Read | C7a |
+| Mission-dependency models | `get_mission_dependencies` | Read | C7a |
+| Response policies | `get_response_policy` (exists for reporting) | Read | P2.3a |
+| System-health telemetry | `verify_system_state` | Read | C7a |
+| Simulation and impact analysis | `analyze_mission_impact`, `simulate_response` | Read; changes nothing | C7a |
+| Approval services | `request_operator_approval` | Records a pending request; never grants | C6a |
+| Audit services | `get_audit_log` | Read | C7a |
+| Firewall controls | `block_network_flow`, with `scope` `destination` or `flow` | Control; grant required | C7b |
+| Identity controls | `disable_account` | Control; grant required | C7b |
+| Endpoint-isolation functions | `isolate_endpoint` | Control; grant required | C7b |
+| Backup transition | `activate_backup_system` | Control; grant required | C7b |
+| Rollback capabilities | `rollback_action` | Control; grant required | C7b |
+
+## Order of work for RC
+
+**Lanes.** Person A has the lab, the control transport, the Executor, grants,
+the server and the dashboard. Person B has evidence reads, Monitor and Decision,
+the policy and reference data, the analysis, and the read-only MCP tools.
+
+| Step | Person A | Person B |
+| --- | --- | --- |
+| 1 | C1a → C1b → C1c (lab) | P2.1d, P2.2a, P1.3a → P1.3b → P1.3c, P1.3f |
+| 2 | C2a → C2b; C3a (lab contract) | P2.2b (both people), C4a → C4b, P2.3a → P2.3b |
+| 3 | C3b → C3c → C3d → C3e (lab); C5a | P1.3g, C4c, then C4d once C5a has merged |
+| 4 | C5b | C4e, C7a |
+| 5 | C5c, C5e → C5f; C6a; P2.6a → P2.6b | C5d |
+| 6 | C6b, C6c, C7b | Reviews |
+| 7 | P2.7a, P2.7b, P2.7c | P2.7b on B's laptop |
+
+Work in one cell doesn't touch the files of the other cell in its row, except
+where this list gives a merge order for a shared file:
+
+- `warehouse_control.py`: P1.3b and P1.3c (B), then C2a and C5b (A).
+- `server.py`: P2.3a and P2.3b (B), then C5b, C6a, P2.6, C6b, C6c and C7b (A).
+- `warehouse_grant.py`: C4a and C4b (B: two checks and the pinned constants),
+  then C5b and P2.6 (A).
+- `warehouse_actions.py` and `warehouse_executor.py`: C4a creates the registry
+  (B) and C5b the generic Executor path (A). C5c–C5f then each add one action's
+  switch, check function and test file. C5c (A) and C5d (B) may overlap;
+  whoever merges second rebases.
+- `README.md`: P2.1d (B), C2a (A: the pinned lab tag only), P1.3g (B: links),
+  C5a (A: the tag again), then P2.7a.
+- `CHECKLIST.md`: every pull request ticks only its own lines.
+
 ## Decisions already made (2026-11-09)
 
 - [x] **D1.** The plan keeps A and B unnamed.
@@ -63,6 +160,13 @@ says CI, it means that runner. See [docs/ci-runner.md](docs/ci-runner.md).
   - [ ] Re-estimate the time allowances after P0.
   - [ ] Re-estimate the time allowances at R1.
 - [x] **D4.** `rainem-bigChanges` becomes the baseline on `main`, with a legacy tag and the LICENSE, CI, config example and agent instructions restored. The old `bounded_response/` package is retired, not ported. Carried out in P1.1.
+
+Revision 4's decisions (2026-11-10). Person A made them.
+
+- [x] **D5.** The course's project description is the target. Checkpoint RC, the course deliverable, comes before R1, and work the description doesn't ask for is stretch.
+- [x] **D6.** The description's six alternatives are built in the warehouse Docker lab. The reporting demo stays as it is, with its three actions.
+- [x] **D7.** Lab gaps G1, G2 and G4 are adopted as lab contract v2. Lab pull request #4 had merged them into the lab's `main` without a contract change.
+  - [ ] Person B confirms D5–D7, by approving revision 4's pull request or with a dated note here.
 
 ---
 
@@ -132,7 +236,7 @@ says CI, it means that runner. See [docs/ci-runner.md](docs/ci-runner.md).
     - [x] CI is green on `main`.
     - [x] The tag is pushed.
 
-- [ ] **P1.2 Extract the warehouse lab into bounded-response-docker `warehouse/`**. Owner A, reviewer B, repo bounded-response-docker. Depends on P1.1, P0.5. Evidence: lab PRs [#1](https://github.com/andrewhe6/bounded-response-docker/pull/1), [#2](https://github.com/andrewhe6/bounded-response-docker/pull/2) and [#3](https://github.com/andrewhe6/bounded-response-docker/pull/3); releases [`warehouse-v1.0.0`](https://github.com/andrewhe6/bounded-response-docker/releases/tag/warehouse-v1.0.0) and [`warehouse-v1.0.1`](https://github.com/andrewhe6/bounded-response-docker/releases/tag/warehouse-v1.0.1); agent PRs [#7](https://github.com/andrewhe6/bounded-response-agent/pull/7) and [#8](https://github.com/andrewhe6/bounded-response-agent/pull/8). A merged each of these pull requests without a review or a CI run: B hadn't yet accepted the lab-repo invitation, and every Actions run ends in `startup_failure`.
+- [ ] **P1.2 Extract the warehouse lab into bounded-response-docker `warehouse/`**. Owner A, reviewer B, repo bounded-response-docker. Depends on P1.1, P0.5. Evidence: lab PRs [#1](https://github.com/andrewhe6/bounded-response-docker/pull/1), [#2](https://github.com/andrewhe6/bounded-response-docker/pull/2), [#3](https://github.com/andrewhe6/bounded-response-docker/pull/3) and [#4](https://github.com/andrewhe6/bounded-response-docker/pull/4); releases [`warehouse-v1.0.0`](https://github.com/andrewhe6/bounded-response-docker/releases/tag/warehouse-v1.0.0) and [`warehouse-v1.0.1`](https://github.com/andrewhe6/bounded-response-docker/releases/tag/warehouse-v1.0.1); agent PRs [#7](https://github.com/andrewhe6/bounded-response-agent/pull/7) and [#8](https://github.com/andrewhe6/bounded-response-agent/pull/8). A merged each of these pull requests without a review or a CI run: B hadn't yet accepted the lab-repo invitation, and every Actions run ends in `startup_failure`.
   - [x] **P1.2a Import the lab's history into `warehouse/`.** Merged in lab #1 (import) and #2 (move).
     - [x] Freeze lab changes in the agent repo for the duration of the extraction. `environments/docker_demo/` is unchanged since `cb27139`; the freeze is recorded in [warehouse integration](docs/warehouse-integration.md).
     - [x] In a fresh clone at `main`, run `git subtree split --prefix=environments/docker_demo -b bounded-response-docker-export`, and join the result to the repo's initial README commit with a merge, not a force-push. Record which lab commit corresponds to agent commit `cb27139`.
@@ -155,6 +259,7 @@ says CI, it means that runner. See [docs/ci-runner.md](docs/ci-runner.md).
   - [x] **P1.2g `warehouse-v1.0.1`: the `verify.py --local` fix.** Depends on P1.2f. Landed `fix_verify_local_mode.patch` in its own PR, lab #3 (merge `af45c40`), and released `warehouse-v1.0.1`. Only `verify.py` changed; `--local` now passes.
   - [x] **P1.2h Optional lab proposals.** Depends on P1.2a. Pushed as branches; they open no pull request until adopted.
     - [x] Bring over `tests/warehouse_evaluation/lab_patch/*` as optional proposals, one branch or issue each: branch `proposal/lab-gaps-g1-g2-g4`, on top of `warehouse-v1.0.1` (G1, G2, G4; validated; breaking for v1 consumers). The local-mode fix is P1.2g.
+    - Recorded in revision 4: that branch was then merged into the lab's `main` as lab #4 (merge `527bbdc`), before adoption was decided. Since then the lab's `main` returns keys that its own v1 contract forbids and that the agent rejects; `warehouse-v1.0.1` is the last tag the agent works with. D7 adopts the change: C1 gives it a contract and a release, and C2 moves the agent to it.
   - **Done when:**
     - [ ] A fresh clone builds, starts and passes `verify.py` on both laptops.
       - [x] A's laptop, 2026-11-10: fresh clones from GitHub at `warehouse-v1.0.0` (Docker) and `warehouse-v1.0.1` (Docker, `--local` and `--in-process`) pass.
@@ -162,19 +267,16 @@ says CI, it means that runner. See [docs/ci-runner.md](docs/ci-runner.md).
     - [ ] CI is green.
     - [x] `warehouse-v1.0.0` is published.
 
-- [ ] **P1.3 Decouple the agent repo from the lab**. Owner B, reviewer A (required for `warehouse_control.py`), repo agent. Depends on P1.2.
-  - [ ] **P1.3a Private integration settings.** Depends on P1.2a. Add a private `~/.bounded-response-conf/integrations.toml` with its own strict loader; `overrides.toml` and `monitor.load_settings` stay unchanged. Fields under `[warehouse]`: `read_url` (loopback only, default `http://127.0.0.1:8765`), `lab_dir` (the `warehouse/` folder of a bounded-response-docker clone), `contract = "1"`. Behavior doesn't change yet.
+- [ ] **P1.3 Decouple the agent repo from the lab**. **RC**, except P1.3d. Owner B, reviewer A (required for `warehouse_control.py`), repo agent. Depends on P1.2.
+  - [ ] **P1.3a Private integration settings.** Depends on P1.2a. Add a private `~/.bounded-response-conf/integrations.toml` with its own strict loader; `overrides.toml` and `monitor.load_settings` stay unchanged. Fields under `[warehouse]`: `read_url` (loopback only, default `http://127.0.0.1:8765`), `lab_dir` (the `warehouse/` folder of a bounded-response-docker clone), `contract = "1"` (C2a makes it `"2"`). Behavior doesn't change yet.
   - [ ] **P1.3b Configured read URL.** Depends on P1.3a. Replace the hard-coded `127.0.0.1:8765` (`warehouse_adapter.py:30`, `warehouse_control.py:105`) with `read_url`.
-  - [ ] **P1.3c Compose transport from `lab_dir`.** Depends on P1.3a. Replace `COMPOSE_DIR` (`warehouse_control.py:17`): the R1 `docker compose exec` transport runs from `lab_dir` and refuses to run if `lab_dir` is unset or its `compose.yaml` doesn't declare `name: warehouse-demo`.
-  - [ ] **P1.3d Warehouse status in the dashboard.** Depends on P1.3a. When warehouse settings are missing or the envelope is incompatible, the dashboard disables warehouse mode and shows a clear status.
-  - [ ] **P1.3e Vendored lab fixture.** Depends on P1.2f.
-    - [ ] Vendor `warehouse/service.py` into `tests/fixtures/warehouse_lab/` with a `SOURCE.json` (repo, path `warehouse/`, tag `warehouse-v1.0.0`, commit, SHA-256 of the LF bytes), marked `eol=lf` in `.gitattributes`.
-    - [ ] Point `tests/test_warehouse_executor.py:37` and `tests/test_response_contract.py:26` at the vendored copy.
-    - [ ] Add a hash-match test and a test that no non-test module imports the fixture.
+  - [ ] **P1.3c Compose transport from `lab_dir`.** Depends on P1.3a. Replace `COMPOSE_DIR` (`warehouse_control.py:17`): the R1 `docker compose exec` transport runs from `lab_dir` and refuses to run if `lab_dir` is unset or its `compose.yaml` doesn't declare `name: warehouse-demo`. Until C2a vendors the fixture, `tests/test_warehouse_executor.py:37` finds the frozen `environments/docker_demo/service.py` by its repository path, not through `COMPOSE_DIR`.
+  - [ ] **P1.3d Warehouse status in the dashboard** *(stretch)*. Depends on P1.3a. When warehouse settings are missing or the envelope is incompatible, the dashboard disables warehouse mode and shows a clear status.
+  - [ ] **P1.3e Vendored lab fixture.** Moved to C2a in revision 4 (owner A). The fixture is vendored at `warehouse-v2.0.0`, in the pull request that moves the control transport to contract v2, because the two must agree. Tick this when C2a merges.
   - [ ] **P1.3f Capture tools and provenance.** Depends on P1.2a.
     - [ ] `capture_warehouse.py` and `verify_response_contract.py` take a required `--lab-dir` and read lab provenance from the lab repo's git.
     - [ ] New manifests record `lab_repo` and `lab_commit`. W01–W09 get a provenance note mapping `cb27139` to lab commit `6ac60db`.
-  - [ ] **P1.3g Remove the lab copy.** Depends on P1.3b–P1.3f, P1.2g and P1.2h.
+  - [ ] **P1.3g Remove the lab copy.** Depends on P1.3b, P1.3c, P1.3f and C2a.
     - [ ] Delete `environments/docker_demo/` and `tests/warehouse_evaluation/lab_patch/` once bounded-response-docker has them.
     - [ ] Update the links in `README.md`, `WAREHOUSE_CHANGES.md` and `AGENTS.md`'s layout table.
   - **Done when:**
@@ -182,7 +284,7 @@ says CI, it means that runner. See [docs/ci-runner.md](docs/ci-runner.md).
     - [ ] `git grep docker_demo` finds only historical notes.
     - [ ] The live walkthrough works against a lab started from bounded-response-docker `warehouse/`.
 
-- [ ] **P1.4 Start the orders platform in bounded-response-docker `orders/`**. Owner A, reviewer B, repo bounded-response-docker, folder `orders/`. Depends on P0.2, P0.5 and P1.2b (the shared root files).
+- [ ] **P1.4 Start the orders platform in bounded-response-docker `orders/`** *(stretch)*. Owner A, reviewer B, repo bounded-response-docker, folder `orders/`. Depends on P0.2, P0.5 and P1.2b (the shared root files).
   - [ ] **P1.4a Folder skeleton.** `orders/README.md`, `orders/CHANGELOG.md`, and `orders/contract/` holding the P0.5 draft as `v0.x` (the draft itself says `1.0.0-draft`; settle one label). The license and git settings are the repo's shared root files.
   - [ ] **P1.4b App image and stack.** Depends on P1.4a. One app image (`orders/Dockerfile`) with a `ROLE` variable per service; Python 3.14, Starlette and uvicorn, psycopg 3.
   - [ ] **P1.4c Compose stack.** Depends on P1.4b. `orders/compose.yaml`, with its own project name: the official PostgreSQL image pinned by digest, and a stub API health endpoint. Host ports don't overlap the warehouse's (8765, 8766) or the agent's (8000).
@@ -193,14 +295,164 @@ says CI, it means that runner. See [docs/ci-runner.md](docs/ci-runner.md).
     - [ ] CI is green.
 
 - [ ] **P1 gate**
-  - [ ] Both repos exist, and bounded-response-docker holds `warehouse/` and `orders/`.
+  - [ ] Both repos exist, and bounded-response-docker holds `warehouse/`.
+  - [ ] *Stretch:* bounded-response-docker also holds `orders/` (P1.4).
   - [ ] The agent repo contains no application code.
   - [ ] The agent passes its tests and the live warehouse walkthrough against the separately checked-out lab.
 
+## C. Course deliverable (RC)
+
+These tasks close the gaps listed under
+[Course description coverage](#course-description-coverage). They keep every
+safety boundary in [AGENTS.md](AGENTS.md): a model never holds a control tool or
+a grant, every control needs a one-use grant bound to the exact proposal, and an
+uncertain write is reconciled, never resent. The lab stays synthetic and
+loopback-only.
+
+- [ ] **C1 Lab contract v2: adopt G1, G2 and G4 (D7)**. Owner A, reviewer B (a contract change needs both people), repo bounded-response-docker, folder `warehouse/`. Depends on P1.2g.
+  - The lab's `main` (lab #4) already returns the new keys: `peers` on `/ready`, `event_sequence` on `/control` and `/operator/step` responses, and `code`, with `peer` and `cause`, on errors. `warehouse/contract/` still describes v1, and its schemas forbid those keys.
+  - [ ] **C1a Contract v2.** Files: `warehouse/contract/README.md`, `warehouse/contract/schemas/`, `warehouse/contract/examples/`.
+    - [ ] Update `ready.schema.json` (`peers`, `contract_version`), `control.schema.json#/$defs/response` and `operator.schema.json#/$defs/step_response` (`event_sequence`, with integer `after` and `last`), and `error.schema.json` (`code` required; `peer` and `cause` optional).
+    - [ ] Schema IDs become `urn:bounded-response-docker:warehouse:v2:*`. Retitle the README as version 2, list every error `code` that `service.py` returns, and mark G1, G2 and G4 closed.
+    - [ ] State the compatibility rule: within v2, a MINOR release may add read routes, `/control` action pairs, step activities and event variants. The key set of an existing response never changes within a MAJOR.
+    - [ ] Recapture, from a running lab, the examples whose shape changed: `ready.json`, `control-block-response.json`, `control-isolate-response.json`, `step-helper-denied-response.json` and `errors.json`.
+    - [ ] Redo the README's validation record: every example, and a live response from every route, validates against the schemas.
+  - [ ] **C1b `contract_version` and drift checks.** Depends on C1a. Files: `warehouse/service.py`, `warehouse/verify.py`, `warehouse/docs/lab-guide.md`, `warehouse/README.md`, `warehouse/proposals/lab-gaps-g1-g2-g4/README.md`, `warehouse/CHANGELOG.md`.
+    - [ ] The coordinator's `/ready` returns `"contract_version": "2.0.0"`. The peers' `/ready` responses don't change.
+    - [ ] `verify.py` asserts the exact key set of `/ready`, a `/control` response, a step response and an error body, so drift from the contract fails CI.
+    - [ ] Mark the proposal's README as adopted, point both READMEs at contract v2, and add the `warehouse-v2.0.0` changelog entry with the breaking changes.
+  - [ ] **C1c Release `warehouse-v2.0.0`.** Depends on C1b. An annotated tag on the merge commit, and a GitHub Release.
+  - **Done when:**
+    - [ ] A fresh clone at `warehouse-v2.0.0` passes `verify.py` in Docker, with `--local` and with `--in-process`.
+
+- [ ] **C2 Agent on lab contract v2**. Owner A, reviewer B, repo agent. Depends on C1c and P1.3c.
+  - Until C2a merges, the agent works only with `warehouse-v1.0.1`. `warehouse_control.py` checks exact key sets, so against the lab's `main` every probe response is discarded and an approved block ends `failed`. This was read from the code, not run.
+  - [ ] **C2a Vendored lab fixture and transport.** Carries out P1.3e. Files: `tests/fixtures/warehouse_lab/` (new), `integrations/warehouse/contract/` (new), `.gitattributes`, `warehouse_control.py`, `tests/test_warehouse_executor.py`, `tests/test_response_contract.py`, one new test file, and the pinned tag in `README.md`.
+    - [ ] Vendor `warehouse/service.py` into `tests/fixtures/warehouse_lab/` and `warehouse/contract/` into `integrations/warehouse/contract/`. Each gets a `SOURCE.json` (repo, path `warehouse/`, tag `warehouse-v2.0.0`, commit, SHA-256 of the LF bytes), and the files are marked `eol=lf` in `.gitattributes`.
+    - [ ] Point `tests/test_warehouse_executor.py:37` and `tests/test_response_contract.py:26` at the vendored copy.
+    - [ ] `warehouse_control.py` accepts exactly the v2 key sets, in the in-container program and again in the host-side check. A `/control` response has `run_id`, `before`, `after` and `event_sequence`; a probe response has `run_id`, `orders_accepted`, `requests` and `event_sequence`. It classifies a rejection by the error's `code`, not its message.
+    - [ ] The `contract` setting from P1.3a becomes `"2"`, in its loader and its example.
+    - [ ] Add a hash-match test, a test that no non-test module imports the fixture, and a test that the lab tag pinned in the README equals the tag in `SOURCE.json`.
+  - [ ] **C2b Readiness and version checks.** Depends on C2a. Files: `warehouse_executor.py`, `docs/warehouse-integration.md`, `docs/contracts/warehouse-v1/README.md`.
+    - [ ] `WarehouseExecutor.snapshot` refuses to act unless `/ready` reports `contract_version` 2.x and every `peers` run ID equals the approval-bound run (G1).
+    - [ ] The events that a control or a probe produced are bounded with its `event_sequence` (G2).
+    - [ ] Add `warehouse-v2.0.0` to the integration doc's provenance table, and mark the agent's v1 contract copy as superseded by the vendored one.
+  - **Done when:**
+    - [ ] The offline suite passes against the v2 fixture.
+    - [ ] The live walkthrough (suspicious → approve → verified) works against a lab at `warehouse-v2.0.0`.
+
+- [ ] **C3 Lab controls for the missing alternatives (D6)**. Owner A, reviewer B, repo bounded-response-docker, folder `warehouse/`. Depends on C1c.
+  - C3b–C3d each change `service.py`, `demo.py` (the CLI commands), `verify.py` (one new `PASS` group), the contract examples and `docs/lab-guide.md`. They run in order because they share those files.
+  - [ ] **C3a Contract v2.1.** A contract change: both people approve. Files: `warehouse/contract/` only. It specifies, before any code:
+    - [ ] Six new `/control` pairs. `restrict_network_flow` and `allow_network_flow` → `workstation-07/warehouse-helper>archive.example.test`, applied by the gateway. `disable_account` and `enable_account` → `svc-warehouse-helper`, and `activate_backup` and `restore_primary` → `order-intake`, both applied by the workstation service.
+    - [ ] A new read route, `GET /controls`, with exactly `run_id`, `destination` (`name`, `blocked`), `flow` (`id`, `restricted`), `account` (`id`, `enabled`), `workstation` (`id`, `connected`) and `order_intake` (`active`: `workstation-07` or `backup-station-01`). It answers only while the gateway and the workstation are on the coordinator's run.
+    - [ ] A new step activity, `reconcile`: the step's two orders, a `process_start` for `inventory-reconciler` with `approved_status: approved`, and one archive request from that process.
+    - [ ] The new event variants, in `events.schema.json`: a gateway request names its `process`; `control_denial` gains the reason `account disabled`; an order connection may come from `backup-station-01`; `control_changed` covers the new pairs.
+    - [ ] "What the agent may call" gains `/controls`, the six pairs, `isolate_workstation` and `reconnect_workstation`, and the `reconcile` probe. Reset, authorize, fault and `bulk` stay refused.
+  - [ ] **C3b Flow restriction, `reconcile` and `/controls`.** Depends on C3a.
+    - [ ] While the flow is restricted, the gateway denies `warehouse-helper` requests to the archive and still forwards `inventory-reconciler` requests. A destination block denies both.
+    - [ ] `GET /controls` returns every field. `account.enabled` stays `true` and `order_intake.active` stays `workstation-07` until C3c and C3d.
+    - [ ] `demo.py` gains `step reconcile`, `controls` and the two control actions.
+  - [ ] **C3c Account disable.** Depends on C3b.
+    - [ ] While `svc-warehouse-helper` is disabled, a `helper` or `bulk` step still submits its two orders, then emits one `control_denial` with reason `account disabled` and sends no archive request. Orders and `reconcile` are unaffected.
+  - [ ] **C3d Backup order intake.** Depends on C3c. The backup station is modeled inside the `workstation` service; no fifth container is needed.
+    - [ ] While the backup is active, each step's two orders come from `backup-station-01`, whether or not `workstation-07` is isolated. Helper, bulk and reconcile activity still needs a connected `workstation-07`.
+    - [ ] `/health.healthy` is true when the run is active, no order fault is active, and the active intake station can submit. The `/health` key set doesn't change.
+    - [ ] `restore_primary` is refused with `409` while `workstation-07` is isolated.
+    - [ ] A reset clears the three new controls. An armed fault fires on the first forward control of any kind except `activate_backup`.
+  - [ ] **C3e Release `warehouse-v2.1.0`.** Depends on C3d. `/ready` reports `"contract_version": "2.1.0"`. Then the changelog entry, an annotated tag and a GitHub Release.
+  - **Done when:**
+    - [ ] `verify.py` passes in Docker, with `--local` and with `--in-process`, including a `PASS` group for each new control and for `/controls`.
+    - [ ] No scenario name, fault state or expected answer appears on a read route.
+
+- [ ] **C4 Policy, mission model and analysis for the six alternatives**. Owner B, reviewer A, repo agent.
+  - [ ] **C4a Action registry.** Files: `warehouse_actions.py` (new), `decision.py`, `warehouse_grant.py` (the allowed-action check at `:57-58` only), tests. Behavior doesn't change.
+    - [ ] `warehouse_actions.py` holds one entry per action and reversal: the exact target, the lab control, its reversal, the probes that verify it, and an `executable` switch. It is plain data with no I/O. Only `continue_monitoring` and `block_one_destination` start executable.
+    - [ ] Replace the hard-coded action lists (`decision.py:308-313`, `warehouse_grant.py:57-58`) with checks against the policy and the registry: the action is policy-allowed, registered, and approval-required unless it is monitoring.
+    - [ ] In warehouse mode, Decision may select only an executable action. Selecting another is a policy rejection, not a retry.
+    - [ ] Tests: every policy action is registered, every reversal pairs back, and a non-executable action gets no grant.
+  - [ ] **C4b Action catalog, policy and mission model.** Both people approve (policy and tiers). Carries out P2.2c. Depends on C4a, C3a and P2.2b. Files: `docs/action-catalog.md`, the warehouse table in `docs/decisions/0002-autonomy-policy.md`, `reference/warehouse_reference.json`, `reference_store.py`, the two pinned constants at `warehouse_grant.py:16-17`, tests.
+    - [ ] Add a catalog row for each new action and reversal, as P0.3 did: tier, exact target, business impact, reversibility, duplicate-effect risk, limits, verification and reversal. Start from the table under [Course description coverage](#course-description-coverage).
+    - [ ] `reference_store.py` accepts an optional `mission_dependencies` collection of `DEP-*` records (the function, its criticality, what it depends on, and its backup) and the asset kinds `service_account`, `external_destination` and `backup_system`. `reference/reference_data.json` stays valid unchanged.
+    - [ ] `reference/warehouse_reference.json` gains assets for `svc-warehouse-helper`, `archive.example.test` and `backup-station-01`, and two dependency records. Order intake is the mission function, and depends on `workstation-07` unless the backup is active. Archive reconciliation is a business function, and depends on the destination.
+    - [ ] `POL-WH-RESPONSE` lists the six actions and the five reversals, requires approval for every one except monitoring, and drops the stale "execution remains unavailable" wording.
+    - [ ] Bump the reference `version`, and update `REVIEWED_POLICY_SHA256` and `REVIEWED_REFERENCE_VERSION` in the same pull request. Add an offline test that recomputes the pinned digest from the file.
+  - [ ] **C4c Mission impact and simulation.** Depends on C4b. Files: `warehouse_impact.py` (new), tests. Pure functions with no I/O:
+    - [ ] `simulate_response(action, state)` predicts the control state after the action, what a `helper`, a `reconcile` and an `orders` probe would then show, and whether the mission requirement would still be met. It changes nothing.
+    - [ ] `analyze_mission_impact(action, state, dependencies)` lists each dependency record the action touches, with its effect (`none`, `interrupted` or `moved_to_backup`), and gives the action a disruption rank.
+    - [ ] An unknown action, an unknown target or an incomplete state returns a limitation, never a guess.
+  - [ ] **C4d Evidence includes the control state.** Depends on C5a and C4c. Files: `warehouse_adapter.py`, tests.
+    - [ ] `WarehouseEvidence.capture` and `is_current` also read `/controls`, validate its exact key set and run ID, and bind it into `digest()`. `get_it_environment` returns it.
+    - [ ] Tests that replay the W01–W09 captures, which predate `/controls`, supply the lab's default control state from the test reader. The committed evidence isn't edited.
+    - [ ] A test applies each action to the vendored lab and checks that `simulate_response` predicted the resulting state and probes.
+  - [ ] **C4e Decision compares the six.** Depends on C4c and C4d. Files: `warehouse_decision.py`, `decision.py`, tests.
+    - [ ] `comparison()` builds its `candidates` from the registry and `warehouse_impact.py`. For each of the six it gives the exact target, whether it would stop the observed activity, the affected functions, the disruption rank, whether its preconditions hold now, and whether it is executable.
+    - [ ] The Decision schema and validation use the warehouse action set: one of six actions, with the other five as alternatives. The reporting demo keeps its three.
+    - [ ] The proposal records `less_disruptive_eligible`: the eligible, executable candidates that would stop the activity and rank below the chosen action. It is a warning for the operator (C6b), not a rejection.
+    - [ ] Isolation is selectable only while `order_intake.active` is the backup. Otherwise the refusal cites rule C12.
+  - **Done when:**
+    - [ ] With fake model replies, Decision accepts each executable action on the vendored lab and refuses each ineligible one.
+
+- [ ] **C5 Execute, verify and roll back each alternative**. Owner A, reviewer B, repo agent. Depends on C3e and C4b.
+  - [ ] **C5a Vendor the lab at `warehouse-v2.1.0`.** Depends on C3e and C2a. Files: `tests/fixtures/warehouse_lab/`, `integrations/warehouse/contract/`, the pinned tag in `README.md`. Update both `SOURCE.json` files; the suite still passes.
+  - [ ] **C5b Generic execution path.** Depends on C5a, C4b and C4d; merge after P2.3b. Files: `warehouse_control.py`, `warehouse_executor.py`, `warehouse_grant.py`, `server.py`, tests. The block behaves as before, and no new action becomes executable yet.
+    - [ ] `warehouse_control.py`: the constant in-container program accepts exactly the registry's control pairs and the probes `helper`, `reconcile` and `orders`, and `read` accepts `controls`. Nothing else can be sent.
+    - [ ] `warehouse_executor.py`: `execute` takes its control, target, probes, checks and reversal from the registry instead of the `BLOCK` and `UNBLOCK` constants. `snapshot` includes `/controls`.
+    - [ ] `warehouse_grant.py`: `_current` checks the proposal's action against the policy and the registry (allowed, approval required, exact target, executable), then runs that action's preconditions.
+    - [ ] `server.py`: `proposal_is_current` (`:177`), the approval branch (`:583`) and `warehouse_executor_start` (`:698`) take actions and targets from the registry.
+  - C5c–C5f each switch one action on. Files for each: `warehouse_actions.py` (the switch), `warehouse_executor.py` (one check function), one new test file, and a section in `tests/warehouse_evaluation/response_verification_contract.md`. Each depends on C5b and C4e, and implements its row:
+
+    | Sub-task | Preconditions beyond the common ones | The control took effect when | The mission requirement is met when | Rollback |
+    | --- | --- | --- | --- | --- |
+    | C5c `restrict_network_flow` | The block's evidence: a completed `warehouse-helper` request to the archive in this run that no approved change covers. The flow isn't restricted | `/controls` shows the flow restricted, and a `helper` probe is denied at the gateway with no receipt | The probe's two orders are accepted and health stays true; a `reconcile` probe is delivered, with one receipt | `allow_network_flow`, then a `helper` probe is delivered |
+    | C5d `disable_account` | The same evidence. The account is enabled | `/controls` shows the account disabled, and a `helper` probe gives one `control_denial` (`account disabled`), no gateway request and no receipt | Two orders accepted; health true | `enable_account`, then a `helper` probe is delivered |
+    | C5e `activate_backup` | The backup isn't active | `/controls` shows intake on the backup, and an `orders` probe's connections come from `backup-station-01` | Two orders accepted, `processed_orders` up by two, health true | `restore_primary`, then an `orders` probe comes from `workstation-07` |
+    | C5f `isolate_workstation` | The same evidence. Order intake is on the backup, and the workstation is connected | `/controls` shows the workstation disconnected, and a `helper` probe gives one `control_denial` (`workstation isolated`) | Two orders accepted from the backup; health true | `reconnect_workstation`, then a `helper` probe is delivered |
+
+    The common preconditions are the block's: a bound run, a ready lab, a complete history, a healthy mission, enough step budget for the probes and the rollback, and a control that isn't already in effect.
+  - [ ] **C5c Restrict a network flow.**
+  - [ ] **C5d Disable an account.** Owner B, reviewer A. It can run alongside C5c.
+  - [ ] **C5e Activate the backup.**
+  - [ ] **C5f Isolate after backup (can be cut).** Depends on C5e, and on baseline question Q7 (P2.2b) allowing it. If it is cut, isolation stays compared and refused.
+  - **Done when**, for each action switched on:
+    - [ ] An offline test on the vendored lab goes from approval to `verified`, with control effect and mission result reported separately.
+    - [ ] With an armed fault, the same test ends `rolled_back`, and never claims that the mission was restored when it wasn't.
+    - [ ] Stale evidence, a foreign control, a spent grant or another action's grant changes nothing.
+
+- [ ] **C6 Approval and dashboard**. Owner A, reviewer B, repo agent. Depends on C5b. Operator-approved rollback is P2.6.
+  - [ ] **C6a Approval requests.** Files: `warehouse_mcp_control.py` (new), `server.py`, tests.
+    - [ ] MCP tool `request_operator_approval(proposal_id)`: for the server's current warehouse proposal, it records a pending request, with one audit entry, and returns the status (`pending`, `approved`, `rejected`, `expired` or `not_found`), action, target and expiry. It never creates or returns a grant.
+    - [ ] The analysis worker calls it through the MCP client when Decision returns an approval-required proposal. Approve and Reject in the dashboard resolve the request, as they do today.
+  - [ ] **C6b Dashboard.** Depends on C4e, C6a and P2.6b. Files: `dashboard.html`, plus any field `server.py` must add to JSON it already returns.
+    - [ ] The proposal view lists all six alternatives with the checked impact, rank and eligibility, and shows the `less_disruptive_eligible` warning.
+    - [ ] The approve button names the proposed action, not "block". The Executor panel shows the control effect, the mission result and the rollback verdict for any action, and a **Request rollback** button for a verified one.
+    - [ ] A read-only list shows the newest audit entries.
+  - [ ] **C6c Operator-chosen alternative (can be cut).** Both people approve: it changes who can originate a proposal. Depends on C6b. Files: `server.py`, `dashboard.html`, tests.
+    - [ ] The operator may approve a different candidate from the current proposal's list, if it is policy-allowed and executable and its preconditions hold. Trusted code builds that proposal from the same evidence, digest and policy, and the audit entry records `selected_by: operator`.
+    - Without it, a live run can execute only the action the model recommends, so the other controls are shown by the offline tests alone.
+
+- [ ] **C7 The description's MCP tools**. Repo agent. Depends on P2.3a.
+  - [ ] **C7a Read and analysis tools.** Owner B, reviewer A. Depends on P2.3a, C4c and C4d. Files: `warehouse_mcp.py`, `decision.py` (the preflight only), tests. Each tool takes P2.3a's capture ID where it reads evidence, validates and bounds its arguments, and returns `status`, the data and `limitations`.
+    - [ ] `get_investigation_findings`: the accepted Monitor report for the capture.
+    - [ ] `get_mission_dependencies`: the reviewed dependency records, with the reference digest.
+    - [ ] `verify_system_state`: a fresh, run-bound read of `/health`, `/rules` and `/controls`, with completeness flags.
+    - [ ] `analyze_mission_impact` and `simulate_response`: the C4c functions, for one action.
+    - [ ] `get_audit_log`: the newest audit entries, bounded.
+    - [ ] Decision's preflight calls the two analysis tools through MCP for all six actions and records the calls in its trace. They use no model round.
+  - [ ] **C7b Control tools.** Owner A, reviewer B. Depends on C5c–C5e, C6a and P2.6b. Files: `warehouse_mcp_control.py`, the Executor start path in `server.py`, tests.
+    - [ ] `block_network_flow` (`scope`: `destination` or `flow`), `disable_account`, `isolate_endpoint`, `activate_backup_system` and `rollback_action`. Each takes the grant ID, the proposal ID and the exact target, and runs the one matching Executor path. Without the matching unspent grant it returns `denied` and changes nothing.
+    - [ ] The dashboard's approve-and-execute and rollback paths call these tools through the in-process MCP client, as the reporting demo calls `execute_approved_response`.
+    - [ ] Tests: no control tool is ever in Monitor's or Decision's tool list, and a tool called with another action's grant is denied.
+  - **Done when:**
+    - [ ] Every row of the tools table under [Course description coverage](#course-description-coverage) is a registered tool.
+
 ## P2. Warehouse release (R1)
 
-- [ ] **P2.1 Reproducible setup and configuration checker**. Owner B, reviewer A, repo agent. Depends on P1.3.
-  - [ ] **P2.1a Configuration checker.** Add `tools/check_setup.py`, which checks:
+Revision 4 marks each P2 task **RC** or *stretch*. RC needs P2.1d, P2.2, P2.3,
+P2.6 and P2.7. R1 needs all of P2.
+
+- [ ] **P2.1 Reproducible setup and configuration checker**. P2.1d is **RC**; the rest is *stretch*. Owner B, reviewer A, repo agent. Depends on P1.3.
+  - [ ] **P2.1a Configuration checker** *(stretch)*. Add `tools/check_setup.py`, which checks:
     - [ ] The Python version and the pinned requirements (`pip check`).
     - [ ] Both private config files, validated strictly.
     - [ ] That the API key file exists and isn't empty, without printing it.
@@ -209,30 +461,31 @@ says CI, it means that runner. See [docs/ci-runner.md](docs/ci-runner.md).
     - [ ] That the Docker CLI is present, for the R1 transport.
     - [ ] That the required ports are free.
     - [ ] On failure, a non-zero exit with a message that says how to fix it.
-  - [ ] **P2.1b Split the requirements.** Depends on nothing. `requirements.txt` keeps the runtime requirements, and `requirements-dev.txt` adds pytest.
+  - [ ] **P2.1b Split the requirements** *(stretch)*. Depends on nothing. `requirements.txt` keeps the runtime requirements, and `requirements-dev.txt` adds pytest.
   - [ ] **P2.1c README quick start.** Depends on nothing.
     - [x] Rewrite the README quick start: remove the personal paths at `README.md:98` and `:173`, and fix the "Run it" folder name. Done early, with P1.2: the README now opens with a Quick start.
-  - [ ] **P2.1d Connect-the-lab section.** Depends on P1.2f. A "Connect the warehouse lab" README section linking bounded-response-docker `warehouse/` at its pinned tag, `warehouse-v1.0.0`.
+  - [ ] **P2.1d Connect-the-lab section.** **RC**. Depends on nothing; do it first. The README Quick start clones the lab at a pinned tag (`git clone --branch <tag>`), with a short "Connect the warehouse lab" note that names the tag. Pin `warehouse-v1.0.1` now: the Quick start clones the lab's `main`, which the agent no longer works with (see C2). C2a and C5a move the pin when they vendor a newer tag.
   - **Done when:**
+    - [ ] **RC:** a fresh clone and the README work on both laptops against the pinned lab tag.
     - [ ] A fresh clone, the README and the checker work on both laptops without outside help.
 
-- [ ] **P2.2 Model-visible accuracy and reference review**. Owner B, reviewer A, repo agent. Depends on P1.3.
-  - [ ] **P2.2a Stale capability text.** Replace the stale "Executor unavailable" text at `warehouse_adapter.py:199`, `warehouse_decision.py:49` and `:116`, and update the tests that pin those strings.
-  - [ ] **P2.2b Baseline review.** Owner both. Review `BASE-WH-ORDERS` together and record answers to baseline questions Q1–Q3, Q6 and Q7.
-  - [ ] **P2.2c Reference update.** Depends on P2.2b. If the reference changes: bump its `version`, update `REVIEWED_POLICY_SHA256` and `REVIEWED_REFERENCE_VERSION` in `warehouse_grant.py`, and add an offline test that recomputes the digest. If it doesn't, record that it was kept.
+- [ ] **P2.2 Model-visible accuracy and reference review**. **RC**. Owner B, reviewer A, repo agent. Revision 3 made it depend on P1.3; P2.2a and P2.2b no longer do.
+  - [ ] **P2.2a Stale capability text.** Depends on nothing. Replace the stale "Executor unavailable" text at `warehouse_adapter.py:199`, `warehouse_decision.py:49` and `:116`, and `monitor.py:329`, and update the tests that pin those strings. The same wording inside `POL-WH-RESPONSE` changes the pinned digest, so C4b fixes it.
+  - [ ] **P2.2b Baseline review.** Owner both. Depends on nothing. Review `BASE-WH-ORDERS` together and record answers to baseline questions Q1–Q3, Q6 and Q7 in `warehouse/baseline/warehouse_baseline_proposal.md`. Q7 decides C5f. Revision 4 proposes this answer: no policy field ever authorizes halting order intake, and isolation may be approved only after order intake has moved to the backup, so the mission requirement still applies and is verified.
+  - [ ] **P2.2c Reference update.** Depends on P2.2b. If the reference changes: bump its `version`, update `REVIEWED_POLICY_SHA256` and `REVIEWED_REFERENCE_VERSION` in `warehouse_grant.py`, and add an offline test that recomputes the digest. If it doesn't, record that it was kept. In revision 4 the reference does change, and C4b carries this out; tick it when C4b merges.
   - **Done when:**
     - [ ] No model-visible text contradicts actual capability.
     - [ ] The reference version is either bumped or explicitly kept.
 
-- [ ] **P2.3 Warehouse evidence through MCP**. Owner B, reviewer A (`server.py` wiring), repo agent. Depends on P2.2.
-  - [ ] **P2.3a Warehouse MCP tools.** Read-only tools in the MCP server, bound to a capture ID (digest, run ID, window, sequence), with the same limits as the existing tools.
-  - [ ] **P2.3b Monitor and Decision over MCP.** Depends on P2.3a. Both call those tools through the MCP client path.
+- [ ] **P2.3 Warehouse evidence through MCP**. **RC**. Owner B, reviewer A (`server.py` wiring), repo agent. Depends on P2.2a.
+  - [ ] **P2.3a Warehouse MCP tools.** Read-only tools in the MCP server, bound to a capture ID (digest, run ID, window, sequence), with the same limits as the existing tools. Files: `warehouse_mcp.py` (new) and one registration call in `server.py`. `get_response_policy` also answers for `POL-WH-RESPONSE`. C7a adds the description's other read tools to the same module.
+  - [ ] **P2.3b Monitor and Decision over MCP.** Depends on P2.3a. Both call those tools through the MCP client path. Merge it before C5b, which changes other parts of `server.py`.
   - The standalone warehouse MCP endpoint stays a cut item (scope cut 3).
   - **Done when:**
     - [ ] Warehouse runs use MCP tool calls.
     - [ ] Changed evidence still returns `stale_evidence`.
 
-- [ ] **P2.4 Replay evaluation and first scorecard**. Owner B, reviewer A, repo agent. Depends on P2.2.
+- [ ] **P2.4 Replay evaluation and first scorecard** *(stretch)*. Owner B, reviewer A, repo agent. Depends on P2.2. For RC, each action's offline end-to-end test (C5) stands in for it.
   - [ ] **P2.4a Replay reader.** `evaluation/replay.py` serves the W01–W09 checkpoints as a reader for `WarehouseEvidence(reader=...)`.
   - [ ] **P2.4b Scoring.** Depends on P2.4a. Score acceptable outcomes from `tests/warehouse_evaluation/expected_outcomes.json`.
   - [ ] **P2.4c Label-leak test.** Depends on P2.4a. No label or scenario word reaches model input or traces, reusing `LABEL_WORDS`.
@@ -244,7 +497,7 @@ says CI, it means that runner. See [docs/ci-runner.md](docs/ci-runner.md).
     - [ ] Offline replay runs in CI.
     - [ ] One capped live scorecard is in `docs/evaluation/`.
 
-- [ ] **P2.5 Dashboard evidence panel and window warnings**. Owner A, reviewer B, repo agent. Depends on P1.3.
+- [ ] **P2.5 Dashboard evidence panel and window warnings** *(stretch)*. Owner A, reviewer B, repo agent. Depends on P1.3. C6b makes the dashboard changes RC needs.
   - [ ] **P2.5a Evidence panel.** Run ID, latest sequence, completeness flags, health, rules and change-record checks.
   - [ ] **P2.5b Window warnings.** A warning before Analyze when `full_run_in_window = false` or the evidence is truncated.
   - [ ] **P2.5c Lab commands as text.** No warehouse operator controls in the agent dashboard; show the lab CLI commands as text, with a link to bounded-response-docker `warehouse/`.
@@ -252,25 +505,27 @@ says CI, it means that runner. See [docs/ci-runner.md](docs/ci-runner.md).
     - [ ] Reviewers can see completeness and uncertainty before approving.
     - [ ] The agent holds no operator credential.
 
-- [ ] **P2.6 Approved warehouse undo (can be cut)**. Owner A, reviewer B, repo agent. Depends on P2.5.
-  - [ ] **P2.6a Undo as an approval-required action.** `unblock_one_destination`, only for a block this agent applied and verified, and only when the run is the same, the agent's own control event is present, no foreign control has happened since, and the block is still active.
-  - [ ] **P2.6b Undo grant and verification.** Depends on P2.6a. One-use human grant; verify the restored path (a fresh receipt) separately from mission health; audit everything.
-  - [ ] **P2.6c If cut: documented operator undo.** Replaces P2.6a and P2.6b. Document operator undo through the lab CLI in the README.
+- [ ] **P2.6 Operator-approved rollback (can be cut)**. **RC**. Owner A, reviewer B, repo agent. Depends on C5b. Revision 3 called it "Approved warehouse undo", covered only the block and depended on P2.5. It is what the `rollback_action` tool (C7b) runs.
+  - [ ] **P2.6a Rollback as an approval-required action.** Files: `warehouse_executor.py`, `warehouse_grant.py`, `server.py`, tests. The registry's reversal of any action this agent applied and verified (`unblock_one_destination`, `allow_network_flow`, `enable_account`, `restore_primary`, `reconnect_workstation`), and only when the run is the same, the agent's own control event is present, no foreign control has happened since, and the control is still in effect. Trusted code builds the reversal proposal from the execution record; no model is called.
+  - [ ] **P2.6b Rollback grant and verification.** Depends on P2.6a. One-use human grant; verify the restored path (a fresh probe) separately from mission health; audit everything.
+  - [ ] **P2.6c If cut: documented operator undo.** Replaces P2.6a and P2.6b. Document operator undo through the lab CLI in the README, for every control.
   - **Done when:**
-    - [ ] The approved undo is verified, or documented operator undo exists.
+    - [ ] The approved rollback is verified, or documented operator undo exists.
 
-- [ ] **P2.7 R1 live verification and release record**. Owner A, reviewer B, repo agent. Depends on P2.1–P2.5, and P2.6 if kept.
-  - [ ] **P2.7a Consistent docs.** Fix contradictory docs: the README limitations and the `WAREHOUSE_CHANGES.md` status.
-  - [ ] **P2.7b Live runs.** No pull request; the runs feed P2.7c. On both laptops, from fresh clones of the agent repo and bounded-response-docker at `warehouse-v1.0.0`, run:
-    - [ ] suspicious → approve → verified;
-    - [ ] verification failure → path restored, mission not restored;
+- [ ] **P2.7 Live verification and release record**. **RC**. Owner A, reviewer B, repo agent. Depends on C5–C7 and P2.6. Revision 3 made it the R1 record and depended on P2.1–P2.5.
+  - [ ] **P2.7a Consistent docs.** The README (how it works, limitations, the undo note), `docs/design.md` (warehouse mode), `docs/warehouse-integration.md` (what the agent may call) and the `WAREHOUSE_CHANGES.md` status describe the six alternatives, the MCP tools and the pinned lab tag, and contradict neither each other nor the code.
+  - [ ] **P2.7b Live runs.** No pull request; the runs feed P2.7c. On both laptops, from fresh clones of the agent repo and bounded-response-docker at `warehouse-v2.1.0`, run:
+    - [ ] suspicious → the recommended containment approved → verified;
+    - [ ] verification failure → rolled back: path restored, mission not restored;
+    - [ ] a verified action → rollback approved → restored (skip if P2.6a–b are cut);
+    - [ ] backup activated and verified, then isolation approved → orders continue from the backup (needs C6c, or the model recommending both; skip if C5f is cut);
     - [ ] normal and benign bulk → monitoring;
-    - [ ] every run → isolation never proposed.
-  - [ ] **P2.7c R1 record.** Depends on P2.7b. A sanitized `docs/releases/R1.md` recording the agent commit, the lab tag and commit, the reference version and digest, run IDs, proposal and audit IDs, the model and its usage.
+    - [ ] every run → isolation refused while order intake is on `workstation-07`.
+  - [ ] **P2.7c RC record.** Depends on P2.7b. A sanitized `docs/releases/RC.md` recording the agent commit, the lab tag and commit, the reference version and digest, run IDs, proposal and audit IDs, each outcome, the model and its usage. It also serves as R1's live record.
   - **Done when:**
-    - [ ] The R1 checklist is complete.
+    - [ ] Every run in P2.7b is recorded with its real outcome, including any that failed.
 
-- [ ] **P2 (R1) gate**
+- [ ] **P2 (R1) gate**. It comes after RC, and also needs the *stretch* parts of P2.
   - [ ] Fresh clones reproduce the documented flow.
   - [ ] CI is green in the agent and bounded-response-docker repos.
   - [ ] The suite runs with nothing deselected.
@@ -278,7 +533,24 @@ says CI, it means that runner. See [docs/ci-runner.md](docs/ci-runner.md).
   - [ ] The live record exists.
   - [ ] Containment stays human-approved.
 
-## P3. Orders platform
+## Beyond the course description (stretch)
+
+P3–P7 build the bounded-autonomy product: a second application (the orders
+platform), a generic core, an adapter service, a durable store and one
+autonomous action. The course description asks for none of it, so no RC task
+depends on anything in this section. The text is revision 3's, with two changes:
+
+- The scoped-identities lab release that revision 3 called `warehouse-v1.1.0` is
+  now the first warehouse release after `warehouse-v2.1.0` (P4.6b, P7.3).
+  Decision 0001, the action catalog, the interface doc, the integration doc and
+  the agent's v1 contract copy still use the old name.
+- `contract_version` on `/ready` moved from P4.6b to C1b.
+
+If this work starts, P4.2 also moves the modules RC adds (`warehouse_actions.py`,
+`warehouse_impact.py`, `warehouse_mcp.py` and `warehouse_mcp_control.py`) into
+`integrations/warehouse/`.
+
+### P3. Orders platform
 
 All P3 tasks: owner A, reviewer B, repo bounded-response-docker, folder `orders/`.
 
@@ -350,7 +622,7 @@ All P3 tasks: owner A, reviewer B, repo bounded-response-docker, folder `orders/
   - **Done when:**
     - [ ] The app-only tests pass in CI with no agent code or process.
 
-## P4. Generic core and adapters
+### P4. Generic core and adapters
 
 - [ ] **P4.1 Integration interface and registry**. Owner B, reviewer A, repo agent. Depends on P0.7, P2.3.
   - [ ] **P4.1a Protocols.** P0.4 implemented as Python protocols in `product/integration.py`.
@@ -392,10 +664,10 @@ All P3 tasks: owner A, reviewer B, repo bounded-response-docker, folder `orders/
 
 - [ ] **P4.6 Warehouse scoped identities and HTTP transport**. Owner A, reviewer B. Depends on P1.2, P4.5.
   - [ ] **P4.6a Scoped identities.** Repo bounded-response-docker, `warehouse/`.
-    - [ ] An `adapter-control` identity: an operator-provisioned secret that may call only `/control` for the archive block and unblock, plus a scoped probe route.
+    - [ ] An `adapter-control` identity: an operator-provisioned secret that may call only `/control` for the pairs the agent may send (the archive block and unblock in revision 3), plus a scoped probe route.
     - [ ] An `operator` identity: reset, step, authorize and fault.
     - [ ] An internal peer token, separate from both.
-  - [ ] **P4.6b Contract version and release.** Repo bounded-response-docker, `warehouse/`. Depends on P4.6a. `contract_version` on `/ready` only, with `/health` and `/rules` keeping their exact key sets; release `warehouse-v1.1.0`.
+  - [ ] **P4.6b Contract version and release.** Repo bounded-response-docker, `warehouse/`. Depends on P4.6a. `/health` and `/rules` keep their exact key sets; release the next warehouse version after `warehouse-v2.1.0`. Revision 3 named it `warehouse-v1.1.0` and added `contract_version` to `/ready` here; C1b already did that.
   - [ ] **P4.6c HTTP control transport.** Repo agent. Depends on P4.6b. Move the warehouse integration into the adapter service, and switch its control client from `docker compose exec` to HTTP with the adapter token.
   - **Done when:**
     - [ ] The warehouse works with no Docker CLI access from the agent.
@@ -409,7 +681,7 @@ All P3 tasks: owner A, reviewer B, repo bounded-response-docker, folder `orders/
     - [ ] The apps and the product start and stop independently.
     - [ ] The core reads both integrations with no app-specific branches in generic code, checked by grep in CI.
 
-## P5. Trusted bounded autonomy
+### P5. Trusted bounded autonomy
 
 - [ ] **P5.1 Durable state store**. Owner B, reviewer A, repo agent. Depends on P4.1.
   - [ ] **P5.1a Store and schema.** SQLite in WAL mode with `incidents`, `proposals`, `authorizations`, `executions`, `budget_ledger`, `cursors`, `settings`, and an append-only `audit`.
@@ -464,7 +736,7 @@ All P3 tasks: owner A, reviewer B, repo bounded-response-docker, folder `orders/
 - [ ] **P5 gate**
   - [ ] An injected retryable failure goes through investigation, policy authorization, one exact retry, verification and audit, with no Analyze or Approve click after initial enablement.
 
-## P6. Evaluation and failure verification
+### P6. Evaluation and failure verification
 
 - [ ] **P6.1 Deterministic enforcement suite**. Owner B, reviewer A, repo agent. Depends on P5.
   - [ ] **P6.1a Fakes.** Fakes that implement the integration interface.
@@ -515,7 +787,7 @@ Model is P6.3, Live is P6.4.
   - [ ] The full offline suite is green.
   - [ ] Capped live runs show the whole three-tier workflow, with failures documented honestly.
 
-## P7. Deployment proof and release
+### P7. Deployment proof and release
 
 - [ ] **P7.1 Cross-setup from fresh clones**. Owner both. Depends on P6.
   - [ ] **P7.1a A's laptop.** No pull request. A follows B's docs, with fresh clones of both repos and fresh state.
@@ -534,7 +806,7 @@ Model is P6.3, Live is P6.4.
     - [ ] product shutdown while the app keeps running.
 
 - [ ] **P7.3 Warehouse second-integration proof**. Owner B, reviewer A. Depends on P4.6, P7.1. One pull request.
-  - [ ] Run the same generic workflow against bounded-response-docker at `warehouse-v1.1.0`, changing only the adapter configuration.
+  - [ ] Run the same generic workflow against bounded-response-docker at the P4.6b warehouse release, changing only the adapter configuration.
   - [ ] Make no claim of compatibility with arbitrary Docker apps.
 
 - [ ] **P7.4 Release evidence and documentation**. Owner B, reviewer A. Depends on P7.2, P7.3.
@@ -546,6 +818,16 @@ Model is P6.3, Live is P6.4.
 
 ## Checkpoints
 
+RC is the course deliverable. R1–R3 follow it and are stretch.
+
+- [ ] **RC Course deliverable**: a basic working project that does what the description asks. It needs C1–C7, P1.3 (except P1.3d), P2.1d, P2.2, P2.3, P2.6 and P2.7.
+  - [ ] Every warehouse Decision compares the six alternatives, and each executable one runs in the lab only after an exact human approval.
+  - [ ] Every control passes its preconditions, is verified with fresh evidence, and is rolled back when verification fails. Control effect and mission health are reported separately.
+  - [ ] An operator can approve the rollback of a verified action.
+  - [ ] The MCP server exposes every capability and tool in the description's lists, and Monitor and Decision hold read-only tools only.
+  - [ ] The offline suite passes with nothing deselected, including an end-to-end test for each executable alternative against the vendored lab. While Actions stays blocked, that means a local run on both laptops; green CI is R1's.
+  - [ ] Fresh clones of both repos at the pinned tags reproduce the README flow on both laptops.
+  - [ ] `docs/releases/RC.md` records the live runs.
 - [ ] **R1 Verified warehouse foundation**
   - [ ] The agent and bounded-response-docker repos are separate.
   - [ ] CI is green in both.
@@ -566,6 +848,9 @@ Model is P6.3, Live is P6.4.
 
 ## Definition of done
 
+The course deliverable is done when checkpoint RC is ticked. The list below is
+the definition of done for the stretch release, R2 and R3; it is revision 3's.
+
 - [ ] **Repositories.** Two repos: the agent, and bounded-response-docker with `warehouse/` and `orders/`.
   - [ ] Each has green CI, on self-hosted runners only.
   - [ ] No code is imported across repos, or between the two app folders.
@@ -585,17 +870,27 @@ Model is P6.3, Live is P6.4.
 
 ## Scope cuts taken
 
-Tick an item here only if it is actually cut, in this order. Without every
-never-cut item (the single real autonomous action, deterministic authorization,
-exact-target checks, idempotency, durable execution and reconciliation, enforced
-limits, independent app verification, the approval and denial tests, the
-repository separation and contract pinning, and the app-only tests), the result
-is a prototype, not the bounded-autonomy release.
+**Course deliverable (RC).** Tick an item only if it is actually cut, in this
+order. Never cut: comparing all six alternatives, human approval before every
+control, one-use grants with exact-target checks, post-action verification with
+honest outcomes, and automatic rollback when verification fails.
+
+- [ ] a. C6c, the operator-chosen alternative.
+- [ ] b. C5f, executable isolation. Isolation stays compared and refused.
+- [ ] c. The `reconcile` activity and probe (C3a, C3b, C5c). A restricted flow is then verified by the denied helper probe alone, and the lab no longer shows how it differs from the destination block.
+- [ ] d. P2.6a and P2.6b, the approved rollback, and with them the `rollback_action` tool (C7b). Keep P2.6c, the documented operator undo. Rollback after a failed verification stays automatic.
+
+**Stretch release.** Tick an item here only if it is actually cut, in this
+order. Without every never-cut item (the single real autonomous action,
+deterministic authorization, exact-target checks, idempotency, durable execution
+and reconciliation, enforced limits, independent app verification, the approval
+and denial tests, the repository separation and contract pinning, and the
+app-only tests), the result is a prototype, not the bounded-autonomy release.
 
 - [ ] 1. Extra dashboard scenario buttons.
 - [ ] 2. Expanded evaluation of the reporting demo.
 - [ ] 3. The standalone warehouse MCP endpoint.
-- [ ] 4. The approved warehouse undo UI (keep the documented operator undo).
+- [ ] 4. The approved warehouse undo UI (keep the documented operator undo). In revision 4 this is RC cut d.
 - [ ] 5. The optional workload profile.
 - [ ] 6. Additional autonomous actions or app workflows.
 - [ ] 7. The containerized warehouse proof in P7.3 (fall back to a host-run proof).

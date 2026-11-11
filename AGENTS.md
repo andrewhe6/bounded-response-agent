@@ -4,9 +4,10 @@ Use these instructions whenever you work in this repository, whether you are a
 coding agent or a person reviewing agent-written changes.
 
 At the start of each task, read [CHECKLIST.md](CHECKLIST.md) for the current
-state of the combined product and autonomy plan (rev. 3), and the records under
-[docs/](docs/) that the task touches. The plan is context, not a standing
-request to implement, run, or deploy anything.
+state of the plan (rev. 4: the course deliverable first, then the stretch
+product and autonomy work), and the records under [docs/](docs/) that the task
+touches. The plan is context, not a standing request to implement, run, or
+deploy anything.
 
 ## Change control
 
