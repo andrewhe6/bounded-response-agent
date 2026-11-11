@@ -1,31 +1,34 @@
 # Warehouse lab integration
 
-The warehouse lab lives in its own repository,
+The warehouse lab lives in the `warehouse/` folder of
 [bounded-response-docker](https://github.com/andrewhe6/bounded-response-docker),
-split out of `environments/docker_demo/` in P1.2. Its `contract/` folder
-specifies the lab's API (warehouse API v1). This page holds the notes for agent
-developers that used to sit in the lab's README: what the agent may call, how it
-handles the credential and the run ID, and how the Executor verifies a response.
+the repository that holds both applications; it was split out of
+`environments/docker_demo/` in P1.2. Its `warehouse/contract/` folder specifies
+the lab's API (warehouse API v1). This page holds the notes for agent developers
+that used to sit in the lab's README: what the agent may call, how it handles
+the credential and the run ID, and how the Executor verifies a response.
 
 Until P1.3, the agent still loads the lab code from `environments/docker_demo/`.
 That folder is frozen: change the lab only in bounded-response-docker.
 
-Start the lab from a bounded-response-docker checkout, as the README's Quick
-start says, not from `environments/docker_demo/`. The agent's R1 control
-transport still runs `docker compose exec` from `environments/docker_demo/`,
-but both compose files declare the project name `warehouse-demo`, so it reaches
-the lab you started from the other repository. That was checked on 2026-11-10:
-block, probe, unblock and probe all succeeded against a lab started from a
-bounded-response-docker clone. P1.3 replaces this with a configured `lab_dir`.
+Start the lab from the `warehouse/` folder of a bounded-response-docker
+checkout, as the README's Quick start says, not from `environments/docker_demo/`.
+The agent's R1 control transport still runs `docker compose exec` from
+`environments/docker_demo/`, but both compose files declare the project name
+`warehouse-demo`, so it reaches the lab you started from the other repository.
+That was checked on 2026-11-10: block, probe, unblock and probe all succeeded
+against a lab started from the `warehouse/` folder of a bounded-response-docker
+clone. P1.3 replaces this with a configured `lab_dir`, the clone's `warehouse/`
+folder.
 
 ## Provenance
 
 | Item | Value |
 | --- | --- |
-| Lab repository | `andrewhe6/bounded-response-docker` |
-| Lab commit for agent commit `cb27139` | `6ac60dbb3f6874ac07ce03c7d19bbae5f470d985`, the subtree split of `environments/docker_demo` at agent `main` `2e5776f` |
-| First release | `v1.0.0`, with lab code byte-identical to `cb27139` (not yet tagged) |
-| Contract | The lab's `contract/`; the agent's copy is [contracts/warehouse-v1](contracts/warehouse-v1/README.md) until P1.3 vendors the released one |
+| Lab repository | `andrewhe6/bounded-response-docker`, folder `warehouse/` |
+| Lab commit for agent commit `cb27139` | `6ac60dbb3f6874ac07ce03c7d19bbae5f470d985`, the subtree split of `environments/docker_demo` at agent `main` `2e5776f`; its files then moved from the repository root into `warehouse/` |
+| Releases | `warehouse-v1.0.0` (lab commit `0256c2b`, 2026-11-10), with lab code byte-identical to `cb27139`; `warehouse-v1.0.1` (lab commit `af45c40`) adds only the `verify.py --local` fix |
+| Contract | The lab's `warehouse/contract/`; the agent's copy is [contracts/warehouse-v1](contracts/warehouse-v1/README.md) until P1.3 vendors the released one |
 
 **Line endings.** The lab repo pins LF line endings, and its contract lists LF
 SHA-256 values with git blob IDs. The SHA-256 table in this repo's copy of the
@@ -59,7 +62,7 @@ dashboard, Monitor or Decision tools, model prompts or traces.
 - **R1 (today).** `warehouse_control.py` runs a constant program inside the
   `orders` container through `docker compose exec`. That program reads the
   credential in the container, so the credential never leaves it.
-- **Later (P4.6, lab `v1.1.0`).** An operator provisions a scoped adapter
+- **Later (P4.6, `warehouse-v1.1.0`).** An operator provisions a scoped adapter
   credential into the trusted adapter's memory through an operator-controlled
   channel.
 

@@ -9,7 +9,7 @@ expected result for every row.
 Decided here:
 
 - **Warehouse probe (baseline Q6):** the probe step stays part of warehouse verification. R1 sends it
-  through today's allowlisted transport (response verification contract rule C10). Lab `v1.1.0` adds a
+  through today's allowlisted transport (response verification contract rule C10). `warehouse-v1.1.0` adds a
   probe route that only the adapter identity can call (P4.6).
 - **Approved warehouse undo in R1:** yes, but cuttable (P2.6). If it's cut, R1 documents the operator
   undo through the lab CLI.

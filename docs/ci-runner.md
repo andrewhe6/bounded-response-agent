@@ -1,6 +1,6 @@
 # CI without billing: the self-hosted runner
 
-All CI in the three repositories runs on a self-hosted GitHub Actions runner.
+All CI in both repositories runs on a self-hosted GitHub Actions runner.
 No job ever runs on a GitHub-hosted runner.
 
 **Why.** The repositories are private. On private repositories, GitHub-hosted
@@ -46,10 +46,11 @@ and starts when the runner comes back, for up to 24 hours.
   Get the token from the repo's **Settings → Actions → Runners → Remove**, then
   delete the directory.
 
-GitHub gives a personal account's runners to one repository each. When
-bounded-response-docker (P1.2) and orders-platform (P1.4) add CI, each registers
-its own runner, in its own directory under `C:\actions-runner\`, with the same
-`bounded-response` label.
+GitHub gives a personal account's runners to one repository each.
+bounded-response-docker registers one runner of its own (P1.2e), in its own
+directory under `C:\actions-runner\`, with the same `bounded-response` label.
+That runner serves both of its apps' workflows; that repo's `CI_SETUP.md`
+describes it.
 
 ## What a CI run does
 
