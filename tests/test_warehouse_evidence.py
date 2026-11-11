@@ -33,6 +33,27 @@ EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 HOST_PATH = re.compile(r"[A-Za-z]:[\\/]+Users[\\/]|/home/[a-z]", re.IGNORECASE)
 
 
+def local_name_patterns(names) -> list[re.Pattern[str]]:
+    """Match local account or machine names only where they identify someone.
+
+    A name counts only inside a home-directory path (``\\Users\\<name>``,
+    ``/home/<name>``) or an account address (``<name>@``). The same name as an
+    ordinary word in prose never matches, so the result doesn't depend on
+    which laptop runs the suite.
+    """
+    end = r"(?![A-Za-z0-9_.-])"
+    patterns = []
+    for name in names:
+        name = (name or "").strip()
+        if not name:
+            continue
+        escaped = re.escape(name)
+        patterns.append(re.compile(
+            rf"[\\/]Users[\\/]+{escaped}{end}|/home/{escaped}{end}|(?<![A-Za-z0-9._%+-]){escaped}@",
+            re.IGNORECASE))
+    return patterns
+
+
 def text(path: Path) -> str:
     return path.read_text(encoding="utf-8").replace("\r\n", "\n")
 
@@ -166,9 +187,24 @@ def test_approval_example_labels_stay_in_evaluation() -> None:
                 assert match is None, f"{path.relative_to(REPO)} contains {match.group(0)!r}"
 
 
+@pytest.mark.parametrize("content, leaks", [
+    ("joint review with Admin before the run", False),
+    ("the admin route and the admins group", False),
+    (r"C:\Users\admin\Projects\lab", True),
+    (r"\Users\ADMIN\lab", True),
+    ("/home/admin/lab", True),
+    ("admin@workstation-07", True),
+    (r"C:\Users\administrator\lab", False),
+    ("/home/admin.old/lab", False),
+    ("sysadmin@workstation-07", False),
+])
+def test_local_name_patterns_match_only_paths_and_accounts(content: str, leaks: bool) -> None:
+    patterns = local_name_patterns(["admin", "", None])
+    assert any(pattern.search(content) for pattern in patterns) is leaks
+
+
 def test_no_credential_or_personal_data_in_shared_material() -> None:
-    local_names = [os.environ.get(name, "") for name in ("USERNAME", "USER", "COMPUTERNAME")]
-    local = [re.compile(rf"\b{re.escape(name)}\b", re.IGNORECASE) for name in local_names if len(name) >= 4]
+    local = local_name_patterns(os.environ.get(name, "") for name in ("USERNAME", "USER", "COMPUTERNAME"))
     for path in files(PACKAGE) + files(EVALUATION):
         content = text(path)
         where = path.relative_to(REPO)

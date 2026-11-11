@@ -123,8 +123,8 @@ Do not reset a run whose evidence you still need. A verified block remains activ
 an intentional undo is a trusted operator operation in this slice.
 
 Verification includes focused warehouse execution/grant checks, the reporting
-Decision/Executor tests, and the full suite with one known privacy-scan false
-positive deselected. The execution tests use the lab's real service state machine
+Decision/Executor tests, and the full offline suite with nothing deselected. CI
+runs the same suite on Ubuntu and Windows with Python 3.14. The execution tests use the lab's real service state machine
 in process, including successful containment and a rollback that restores delivery
 without repairing the independent order fault. Transport tests check the fixed
 arguments, routes and credential boundary. They do not exercise live Docker or a
@@ -133,7 +133,7 @@ On Windows, use a fresh runtime temp directory to avoid an inaccessible
 existing pytest temp directory:
 
 ```powershell
-.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --basetemp "runtime/pytest-$([guid]::NewGuid())" -k "not test_no_credential_or_personal_data_in_shared_material"
+.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --basetemp "runtime/pytest-$([guid]::NewGuid())"
 ```
 
 Limitations: the read API returns a 100-event tail from 256 retained events and
