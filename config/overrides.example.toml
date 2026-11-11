@@ -9,7 +9,5 @@ mcp_server_url = "http://127.0.0.1:8000/mcp"
 trace_directory = "runtime/traces"
 
 max_tool_calls = 12
-# Custom investigation may use multiple rounds; planning/dashboard use at most one.
 max_api_rounds = 6
-# Planning caps this value at 800 even when a private limit is higher.
 max_output_tokens = 800

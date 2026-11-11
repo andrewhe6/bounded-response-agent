@@ -1,0 +1,95 @@
+# Warehouse lab integration
+
+The warehouse lab lives in its own repository,
+[bounded-response-docker](https://github.com/andrewhe6/bounded-response-docker),
+split out of `environments/docker_demo/` in P1.2. Its `contract/` folder
+specifies the lab's API (warehouse API v1). This page holds the notes for agent
+developers that used to sit in the lab's README: what the agent may call, how it
+handles the credential and the run ID, and how the Executor verifies a response.
+
+Until P1.3, the agent still loads the lab code from `environments/docker_demo/`.
+That folder is frozen: change the lab only in bounded-response-docker.
+
+Start the lab from a bounded-response-docker checkout, as the README's Quick
+start says, not from `environments/docker_demo/`. The agent's R1 control
+transport still runs `docker compose exec` from `environments/docker_demo/`,
+but both compose files declare the project name `warehouse-demo`, so it reaches
+the lab you started from the other repository. That was checked on 2026-11-10:
+block, probe, unblock and probe all succeeded against a lab started from a
+bounded-response-docker clone. P1.3 replaces this with a configured `lab_dir`.
+
+## Provenance
+
+| Item | Value |
+| --- | --- |
+| Lab repository | `andrewhe6/bounded-response-docker` |
+| Lab commit for agent commit `cb27139` | `6ac60dbb3f6874ac07ce03c7d19bbae5f470d985`, the subtree split of `environments/docker_demo` at agent `main` `2e5776f` |
+| First release | `v1.0.0`, with lab code byte-identical to `cb27139` (not yet tagged) |
+| Contract | The lab's `contract/`; the agent's copy is [contracts/warehouse-v1](contracts/warehouse-v1/README.md) until P1.3 vendors the released one |
+
+**Line endings.** The lab repo pins LF line endings, and its contract lists LF
+SHA-256 values with git blob IDs. The SHA-256 table in this repo's copy of the
+contract, and the W01–W09 manifest, hold the values of a Windows checkout with
+`core.autocrlf=true` (CRLF bytes) of the same blobs. When P1.3 vendors lab files
+and pins their hashes, pin LF bytes and mark the vendored files `eol=lf` in
+`.gitattributes`, or the hash-match test fails on such a checkout.
+
+## What the agent may call
+
+The contract's "What the agent may call" table is the rule:
+
+- Monitor and Decision, through read-only tools: `GET /events?limit=100&after=0`,
+  `/health` and `/rules`.
+- The Executor: those reads, with the `run_id` guard on `/events`, plus `/ready`.
+  Under a grant only: `POST /control` with `block_one_destination` or
+  `unblock_one_destination` and target `archive.example.test`, and
+  `POST /operator/step` with `helper` or `orders` as a verification probe.
+
+Everything else is refused before sending: reset, authorize, fault, `bulk`,
+isolation, reconnection and `/internal/*`. The lab's internal peer routes are
+never agent tools, and must never be exposed through MCP or the dashboard.
+Operator actions (scenario, reset, fault) stay in the lab's own CLI.
+
+## The credential
+
+The lab generates one runtime credential at boot, inside its `runtime` volume,
+and rotates it when the coordinator restarts. It must never reach the host, the
+dashboard, Monitor or Decision tools, model prompts or traces.
+
+- **R1 (today).** `warehouse_control.py` runs a constant program inside the
+  `orders` container through `docker compose exec`. That program reads the
+  credential in the container, so the credential never leaves it.
+- **Later (P4.6, lab `v1.1.0`).** An operator provisions a scoped adapter
+  credential into the trusted adapter's memory through an operator-controlled
+  channel.
+
+Never mount the Docker socket into an agent container.
+
+## The run ID
+
+The lab's CLI (`demo.py`) looks up the current run automatically. That suits a
+trusted operator only. An Executor must send the **approval-bound** run ID and
+never substitute the latest one. `409 "Run is stale or reset is incomplete"`
+means the approval is void for this run.
+
+## Verifying a response and its reversal
+
+A `200` from `/control` shows rule state, not a verified outcome. The Executor
+checks fresh observations instead:
+
+- Compare run IDs across `/health`, `/health.workstation` and `/rules`, because
+  `/ready` stays `200` after a peer restart (contract gap G1).
+- After a block, run one bounded probe step, then confirm that the new request
+  to the target was denied and logged, that no new receiver receipt appeared,
+  and that orders still advance with mission health healthy. The probe goes
+  through the trusted control path; agent reads stay read-only.
+- Verify a reversal's restored request path separately from mission health. If
+  an unrelated fault persists, report that condition and leave it for the
+  operator's fault clear or reset. Never claim that a rollback restored mission
+  health when it didn't.
+- Reconcile a lost `/control` response from the `control_changed` event plus a
+  rules read-back. Never resend blindly.
+
+`warehouse_executor.py` implements these checks (`probe` and `recover`). Its
+exact checks and verdicts are defined in the test-only
+[response verification contract](../tests/warehouse_evaluation/response_verification_contract.md).
