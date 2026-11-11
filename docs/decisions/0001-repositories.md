@@ -113,8 +113,9 @@ in `andrewhe6/bounded-response-agent`. Both applications live in
 warehouse lab, split out of `environments/docker_demo` in P1.2, and `orders/`
 holds the orders platform, started in P1.4. `andrewhe6/orders-platform` is not
 created. This replaces decision D2 and changes the rows marked "two
-repositories" in the decisions table below. Person B confirms this amendment by
-approving the pull request that adds it.
+repositories" in the decisions table below. Its pull request was merged before
+Person B's review, so Person B confirms this amendment afterwards, with a review
+comment on that pull request or a dated note in this record.
 
 **Why.** The boundary the plan needs is between the agent and the applications:
 the agent uses each app only through a pinned contract and configuration, and no
