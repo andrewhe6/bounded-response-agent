@@ -78,7 +78,7 @@ is ticked.
 
 ## P1. Repository split
 
-- [ ] **P1.1 Make the working branch the baseline on `main` (D4)**. Owner B, reviewer A, repo agent. Depends on P0.1, P0.2. Carried out by A on 2026-11-10; B reviews.
+- [ ] **P1.1 Make the working branch the baseline on `main` (D4)**. Owner B, reviewer A, repo agent. Depends on P0.1, P0.2. Carried out by A on 2026-11-10; B reviews. Evidence: [PR #6](https://github.com/andrewhe6/bounded-response-agent/pull/6).
   - [x] Create and push the annotated tag `legacy-main` at `f15ef336693febf8b5109d211603ad6ea492f9c5`.
   - [x] On a new branch cut from the working branch, restore or rewrite:
     - [x] `LICENSE`, copied unchanged from `main`.
