@@ -29,7 +29,7 @@ Before your first analysis, [configure the model](#configure-the-model) once.
 3. Start the warehouse lab and prepare a run:
 
    ```powershell
-   Set-Location ..\bounded-response-docker
+   Set-Location ..\bounded-response-docker\warehouse
    docker compose up -d --build --wait --wait-timeout 90
    docker compose exec -T orders python demo.py scenario suspicious
    ```
@@ -37,7 +37,7 @@ Before your first analysis, [configure the model](#configure-the-model) once.
 4. Start the dashboard, then open <http://127.0.0.1:8000>:
 
    ```powershell
-   Set-Location ..\bounded-response-agent
+   Set-Location ..\..\bounded-response-agent
    .venv\Scripts\python.exe server.py
    ```
 
@@ -50,7 +50,7 @@ Before your first analysis, [configure the model](#configure-the-model) once.
 6. To stop, press Ctrl+C in the server window, then stop the lab:
 
    ```powershell
-   Set-Location ..\bounded-response-docker
+   Set-Location ..\bounded-response-docker\warehouse
    docker compose down --volumes
    ```
 
@@ -95,8 +95,9 @@ the team's self-hosted runner only; see [docs/ci-runner.md](docs/ci-runner.md).
 - **Other warehouse runs.** Replace `scenario suspicious` with `normal`,
   `benign_bulk` or `verification_failure`; the lab's README explains each.
   Each scenario starts a new run, which invalidates any pending proposal.
-- **Undo a verified block.** A block stays active. Undo it from the lab folder
-  with `docker compose exec -T orders python demo.py control unblock_one_destination`.
+- **Undo a verified block.** A block stays active. Undo it from the lab's
+  `warehouse/` folder with
+  `docker compose exec -T orders python demo.py control unblock_one_destination`.
 - **Another port.** Add `--port 8001` to `server.py`. The MCP endpoint is
   `/mcp` on the same port.
 

@@ -105,6 +105,42 @@ a hosted Ubuntu job. On 2026-11-10, every GitHub-hosted run in the agent repo
 ended in `startup_failure`, including the unchanged legacy workflow. Person B
 confirms this amendment by approving the P1.1 pull request.
 
+## Amendment, 2026-11-10: two repositories
+
+**A:** Person A reduced the plan from three repositories to two. The agent stays
+in `andrewhe6/bounded-response-agent`. Both applications live in
+`andrewhe6/bounded-response-docker`, one folder each: `warehouse/` holds the
+warehouse lab, split out of `environments/docker_demo` in P1.2, and `orders/`
+holds the orders platform, started in P1.4. `andrewhe6/orders-platform` is not
+created. This replaces decision D2 and changes the rows marked "two
+repositories" in the decisions table below. Person B confirms this amendment by
+approving the pull request that adds it.
+
+**Why.** The boundary the plan needs is between the agent and the applications:
+the agent uses each app only through a pinned contract and configuration, and no
+code is imported across repositories. A third repository would add a repo, its
+settings and a second app runner (runners on a personal account serve one
+repository each) without strengthening that boundary. Sharing a repository costs
+app-prefixed tags, path-filtered CI and two dependency styles side by side; the
+rules below keep those apart.
+
+| Topic | Rule for bounded-response-docker |
+| --- | --- |
+| Layout | The root holds only `README.md` (an index of the apps), `LICENSE`, `.gitignore`, `.gitattributes`, `CI_SETUP.md`, `tests/` (the billing guard) and `.github/workflows/`. Everything else belongs to one app folder. |
+| Isolation | The two app folders share no code. Each has its own Compose project, image, contract, `CHANGELOG.md`, tags and path-filtered CI workflow, so either app can later move to its own repository with `git subtree split`. |
+| Host ports | Never overlap. The warehouse lab uses 8765 and 8766, the agent's dashboard uses 8000, and the orders platform picks others in P3.5. |
+| Tags | `<app>-vMAJOR.MINOR.PATCH`: `warehouse-v1.0.0`, `warehouse-v1.0.1`, `warehouse-v1.1.0`, `orders-v1.0.0`. Breaking API changes still bump MAJOR. |
+| Contracts | `warehouse/contract/` and `orders/contract/`. JSON Schema IDs are `urn:bounded-response-docker:<app>:v1:*`. The agent still vendors each under `integrations/<app>/contract/`. |
+| Pinning | `SOURCE.json` also records the app's folder in the repository (`path`), and its tag is the app-prefixed tag. |
+| CI | One self-hosted runner for the repository, with the `bounded-response` label. `repo.yml` runs the billing guard on every push; `warehouse.yml` and `orders.yml` run only when their folder changes. |
+| Secrets and networks | Unchanged: one folder per app under `~/.bounded-response-conf/secrets/`, and each app's own fixed management network. |
+
+The P1.2 extraction keeps its history. The lab's files joined the repository's
+initial commit at the root (lab commit `6ac60db`, merge `1d652f3`), and then move
+into `warehouse/` as renames. Earlier rows and amendments in this record stay as
+written. The two app drafts under "CODEOWNERS drafts" would become one file for
+bounded-response-docker, with each path prefixed by `/warehouse/` or `/orders/`.
+
 ## Decisions and agreement state
 
 Rows marked **A** are Person A's amendments, or Person A's decisions on questions
@@ -114,13 +150,13 @@ accepted on 2026-11-09.
 | Decision | Position | Notes |
 | --- | --- | --- |
 | Agent repo | `andrewhe6/bounded-response-agent` (upstream) for P1.1 | Nothing to reconcile: Person B's local `main` is only behind upstream; see the baseline review |
-| Warehouse repo | **A (amended 2026-11-10):** `andrewhe6/bounded-response-docker`, replacing the earlier name `warehouse-lab` (Person B proposed `rainemendoza/warehouse-lab`) | Exists since 2026-11-09: private, `main` holds only an initial README commit. Person B needs write access. P1.2 must account for that existing commit when it pushes the extracted history |
-| Orders repo | **A:** `andrewhe6/orders-platform` (Person B proposed `rainemendoza/orders-platform`) | Same as the warehouse repo |
+| Warehouse repo | **A (amended 2026-11-10):** `andrewhe6/bounded-response-docker`, replacing the earlier name `warehouse-lab` (Person B proposed `rainemendoza/warehouse-lab`) | Exists since 2026-11-09: private, `main` holds only an initial README commit. Person B needs write access. P1.2 must account for that existing commit when it pushes the extracted history. **Two repositories (2026-11-10):** it holds both apps, the lab in `warehouse/` |
+| Orders repo | **A (amended 2026-11-10, two repositories):** the `orders/` folder of `andrewhe6/bounded-response-docker`; `orders-platform` is not created. Earlier: **A:** `andrewhe6/orders-platform` (Person B proposed `rainemendoza/orders-platform`) | See the two-repositories amendment |
 | App visibility | Private, matching the agent repo | No visibility change now |
 | License | MIT for both apps; retain applicable existing notices | Notices for the extracted lab are settled in P1.2 |
-| Contracts | App-owned `contract/`; vendored in the agent under `integrations/<app>/contract/` | Implemented in later packages |
-| Pinning | `SOURCE.json`: source repo URL, release tag, exact commit, per-file SHA-256; drift test and explicit sync script; fixtures pinned the same way, including the test-only lab `service.py` | |
-| Release tags | `vMAJOR.MINOR.PATCH`; breaking API changes bump MAJOR | Warehouse split `v1.0.0`, scoped identities `v1.1.0`, orders contract/app `v1.0.0`, per the proposal |
+| Contracts | App-owned `contract/`; vendored in the agent under `integrations/<app>/contract/`. **Two repositories (2026-11-10):** `<app>/contract/`, with schema IDs `urn:bounded-response-docker:<app>:v1:*` | Implemented in later packages |
+| Pinning | `SOURCE.json`: source repo URL, release tag, exact commit, per-file SHA-256; drift test and explicit sync script; fixtures pinned the same way, including the test-only lab `service.py`. **Two repositories (2026-11-10):** plus the app's folder (`path`) | |
+| Release tags | **Two repositories (2026-11-10):** `<app>-vMAJOR.MINOR.PATCH`; breaking API changes bump MAJOR. Earlier: `vMAJOR.MINOR.PATCH` | Warehouse split `warehouse-v1.0.0`, scoped identities `warehouse-v1.1.0`, orders contract/app `orders-v1.0.0`, per the proposal |
 | Legacy tag | Annotated `legacy-main` at upstream `f15ef336693febf8b5109d211603ad6ea492f9c5`, named by full commit ID, never `main` | Created only in P1.1, after re-checking the upstream tip |
 | Runtime compatibility | Adapter checks contract version; warehouse v1 checks envelope shape; mismatch means visible observe-only status | Not implemented by this record |
 | Private-repo CI | Vendor contracts and fixtures; no implicit cross-repo clone or shared secret; live cross-repo checks run locally | App CI and access are verified once the app repos exist |

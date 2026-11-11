@@ -12,11 +12,12 @@ byte-identical to the code that produced evidence W01–W09 (agent commit `cb271
 | `compose.yaml` | `0014dd72bafe90dc4f14a33733521cb4b380c7323d5056cfa11939bc75b8429b` |
 | `Dockerfile` | `c4cf52dc90e0823cc3cd166b47fd03726fdb2781af5b87d83fc0bf33980caaa7` |
 
-In P1.2 this folder moves to the `bounded-response-docker` repo as `contract/`, released as lab `v1.0.0`. The
+In P1.2 this folder moves to the `bounded-response-docker` repo as `warehouse/contract/`, released as
+`warehouse-v1.0.0`. The
 agent then vendors it under `integrations/warehouse/contract/` (P1.3).
 
 **Version detection.** v1 reports no version. A consumer recognizes v1 by the exact key sets of
-`/health`, `/rules` and `/events` (see the schemas). Lab `v1.1.0` (P4.6) adds `contract_version`
+`/health`, `/rules` and `/events` (see the schemas). `warehouse-v1.1.0` (P4.6) adds `contract_version`
 to `/ready` only and leaves the other key sets unchanged.
 
 ## Listeners
@@ -34,7 +35,7 @@ calls them.
 
 **Credential.** The coordinator writes one random token to `/state/control-token` (mode 600, in the
 `runtime` volume) at boot, and a coordinator restart rotates it. The same token authorizes control,
-operator and peer routes. Lab `v1.1.0` (P4.6) replaces it with separate identities for the adapter,
+operator and peer routes. `warehouse-v1.1.0` (P4.6) replaces it with separate identities for the adapter,
 the operator and peers.
 
 ## Rules for every request
@@ -247,8 +248,8 @@ and `/internal/*`. This is response verification contract rule C10, narrowed by 
 | G4 | Errors are free text | Classify by exact message |
 | — | `/events` is a tail with 256-event retention | Fail closed on `truncated`, `dropped_events` or gaps |
 | — | `/control` has no operation ID | Reconcile a lost response by event plus read-back; never resend blindly |
-| — | One credential for all routes | Replaced by scoped identities in `v1.1.0` (P4.6) |
-| F1 | `verify.py --local` mode fails | Lab fix proposed for P1.2; Docker and in-process modes pass |
+| — | One credential for all routes | Replaced by scoped identities in `warehouse-v1.1.0` (P4.6) |
+| F1 | `verify.py --local` mode fails | Lab fix proposed for P1.2 (`warehouse-v1.0.1`); Docker and in-process modes pass |
 
 ## Files
 

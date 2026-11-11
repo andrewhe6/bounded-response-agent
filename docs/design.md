@@ -100,7 +100,7 @@ binding was introduced must be rerun through Monitor before warehouse Decision.
 This assumes the README's [Quick start](../README.md#quick-start): the dashboard is running and
 the lab is up. The
 scenario command starts a new run, so preserve any evidence you need before
-preparing it. From the `bounded-response-docker` folder:
+preparing it. From the `warehouse/` folder of your bounded-response-docker clone:
 
 ```powershell
 docker compose exec -T orders python demo.py scenario suspicious
@@ -119,7 +119,7 @@ request. Pause operator activity during review and execution; after any state
 change click **Analyze current run** again. Monitoring recommendations need no
 approval or execution. Reporting demo still uses a separate **Run Executor** action.
 To prepare new comparable runs yourself,
-follow the bounded-response-docker README for trusted `normal`, `suspicious`
+follow the warehouse lab's README in bounded-response-docker for trusted `normal`, `suspicious`
 and `benign_bulk` scenario commands. Scenario preparation is separate from the
 read-only agents. To exercise recovery, prepare `scenario verification_failure`
 instead of `scenario suspicious` before running the same dashboard flow. Its

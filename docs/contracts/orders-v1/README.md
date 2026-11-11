@@ -1,8 +1,9 @@
 # Orders management API, version 1 (P0.5 draft)
 
 **Status: draft for review, 2026-11-09; `contract_version` is `1.0.0-draft` until release.** The
-orders platform owns this contract. It moves into the `orders-platform` repo's `contract/` in P1.4,
-P3.3–P3.5 implement it, and app `v1.0.0` releases it (P3.7). The agent then vendors it under
+orders platform owns this contract. It moves into the `orders/contract/` folder of the
+`bounded-response-docker` repo in P1.4, P3.3–P3.5 implement it, and the app release
+`orders-v1.0.0` publishes it (P3.7). The agent then vendors it under
 `integrations/orders/contract/` (P4.4). Schemas and examples are written with the code in P3.3. This
 draft fixes the routes, fields, cursor and retention rules, identities, limits, error codes and
 operation lookup that the agent may rely on.
