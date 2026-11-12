@@ -284,19 +284,22 @@ Revision 4's decisions (2026-11-10). Person A made them.
     - [ ] `git grep docker_demo` finds only historical notes.
     - [ ] The live walkthrough works against a lab started from bounded-response-docker `warehouse/`.
 
-- [ ] **P1.4 Start the orders platform in bounded-response-docker `orders/`** *(stretch)*. Owner A, reviewer B, repo bounded-response-docker, folder `orders/`. Depends on P0.2, P0.5 and P1.2b (the shared root files).
-  - [ ] **P1.4a Folder skeleton.** `orders/README.md`, `orders/CHANGELOG.md`, and `orders/contract/` holding the P0.5 draft as `v0.x` (the draft itself says `1.0.0-draft`; settle one label). The license and git settings are the repo's shared root files.
-  - [ ] **P1.4b App image and stack.** Depends on P1.4a. One app image (`orders/Dockerfile`) with a `ROLE` variable per service; Python 3.14, Starlette and uvicorn, psycopg 3.
-  - [ ] **P1.4c Compose stack.** Depends on P1.4b. `orders/compose.yaml`, with its own project name: the official PostgreSQL image pinned by digest, and a stub API health endpoint. Host ports don't overlap the warehouse's (8765, 8766) or the agent's (8000).
-  - [ ] **P1.4d Secrets script.** Depends on P1.4a. `orders/scripts/new-secrets.ps1`, writing secrets into `$ORDERS_SECRETS_DIR` outside the repo.
-  - [ ] **P1.4e CI.** Depends on P1.4c and P1.2e. `orders.yml`, run when `orders/` changes, on the repo's self-hosted runner only: lint, unit tests, `compose config`, and `up --wait` followed by a health check.
+- [ ] **P1.4 Start the orders platform in bounded-response-docker `orders/`** *(stretch)*. Owner A, reviewer B, repo bounded-response-docker, folder `orders/`. Depends on P0.2, P0.5 and P1.2b (the shared root files). Evidence: lab PR [#5](https://github.com/andrewhe6/bounded-response-docker/pull/5) (merge `463005e`, 2026-11-11), all five sub-tasks in one pull request, one commit each. B reviewed and accepted the work before the pull request opened; GitHub records no review.
+  - [x] **P1.4a Folder skeleton.** `orders/README.md`, `orders/CHANGELOG.md`, and `orders/contract/` holding the P0.5 draft as `v0.x` (the draft itself says `1.0.0-draft`; settle one label). The license and git settings are the repo's shared root files. Settled: `0.1.0`.
+  - [x] **P1.4b App image and stack.** Depends on P1.4a. One app image (`orders/Dockerfile`) with a `ROLE` variable per service; Python 3.14, Starlette and uvicorn, psycopg 3.
+  - [x] **P1.4c Compose stack.** Depends on P1.4b. `orders/compose.yaml`, with its own project name: the official PostgreSQL image pinned by digest, and a stub API health endpoint. Host ports don't overlap the warehouse's (8765, 8766) or the agent's (8000).
+    - Recorded: the stack publishes no host ports yet, and `orders.yml` enforces the port rule. The database password is a Compose secret, brought forward from P3.5b, so P1.4c also depended on P1.4d. P1.4d's script also writes the three management tokens that P3.5b wires in.
+  - [x] **P1.4d Secrets script.** Depends on P1.4a. `orders/scripts/new-secrets.ps1`, writing secrets into `$ORDERS_SECRETS_DIR` outside the repo.
+  - [x] **P1.4e CI.** Depends on P1.4c and P1.2e. `orders.yml`, run when `orders/` changes, on the repo's self-hosted runner only: lint, unit tests, `compose config`, and `up --wait` followed by a health check. Both jobs passed when run locally step by step; no Actions run yet.
   - **Done when:**
     - [ ] `docker compose up --wait` is healthy on both laptops.
-    - [ ] CI is green.
+      - [x] A's laptop, 2026-11-11: healthy in about 30 s, and `/healthz` returns `{"status":"ok","database":"ok"}` (lab #5).
+      - [ ] B's laptop.
+    - [ ] CI is green. Blocked: every Actions run ends in `startup_failure`, and the repo has no runner registered yet (P1.2e).
 
 - [ ] **P1 gate**
   - [ ] Both repos exist, and bounded-response-docker holds `warehouse/`.
-  - [ ] *Stretch:* bounded-response-docker also holds `orders/` (P1.4).
+  - [x] *Stretch:* bounded-response-docker also holds `orders/` (P1.4).
   - [ ] The agent repo contains no application code.
   - [ ] The agent passes its tests and the live warehouse walkthrough against the separately checked-out lab.
 
@@ -309,18 +312,18 @@ a grant, every control needs a one-use grant bound to the exact proposal, and an
 uncertain write is reconciled, never resent. The lab stays synthetic and
 loopback-only.
 
-- [ ] **C1 Lab contract v2: adopt G1, G2 and G4 (D7)**. Owner A, reviewer B (a contract change needs both people), repo bounded-response-docker, folder `warehouse/`. Depends on P1.2g.
+- [ ] **C1 Lab contract v2: adopt G1, G2 and G4 (D7)**. Owner A, reviewer B (a contract change needs both people), repo bounded-response-docker, folder `warehouse/`. Depends on P1.2g. Evidence: lab PR [#6](https://github.com/andrewhe6/bounded-response-docker/pull/6), open for B's review. C1a and C1b share that pull request, one commit each, because C1a's recaptured examples need the `contract_version` that C1b adds. The steps below are done on its branch; the sub-task boxes wait for the merge.
   - The lab's `main` (lab #4) already returns the new keys: `peers` on `/ready`, `event_sequence` on `/control` and `/operator/step` responses, and `code`, with `peer` and `cause`, on errors. `warehouse/contract/` still describes v1, and its schemas forbid those keys.
   - [ ] **C1a Contract v2.** Files: `warehouse/contract/README.md`, `warehouse/contract/schemas/`, `warehouse/contract/examples/`.
-    - [ ] Update `ready.schema.json` (`peers`, `contract_version`), `control.schema.json#/$defs/response` and `operator.schema.json#/$defs/step_response` (`event_sequence`, with integer `after` and `last`), and `error.schema.json` (`code` required; `peer` and `cause` optional).
-    - [ ] Schema IDs become `urn:bounded-response-docker:warehouse:v2:*`. Retitle the README as version 2, list every error `code` that `service.py` returns, and mark G1, G2 and G4 closed.
-    - [ ] State the compatibility rule: within v2, a MINOR release may add read routes, `/control` action pairs, step activities and event variants. The key set of an existing response never changes within a MAJOR.
-    - [ ] Recapture, from a running lab, the examples whose shape changed: `ready.json`, `control-block-response.json`, `control-isolate-response.json`, `step-helper-denied-response.json` and `errors.json`.
-    - [ ] Redo the README's validation record: every example, and a live response from every route, validates against the schemas.
+    - [x] Update `ready.schema.json` (`peers`, `contract_version`), `control.schema.json#/$defs/response` and `operator.schema.json#/$defs/step_response` (`event_sequence`, with integer `after` and `last`), and `error.schema.json` (`code` required; `peer` and `cause` optional).
+    - [x] Schema IDs become `urn:bounded-response-docker:warehouse:v2:*`. Retitle the README as version 2, list every error `code` that `service.py` returns, and mark G1, G2 and G4 closed.
+    - [x] State the compatibility rule: within v2, a MINOR release may add read routes, `/control` action pairs, step activities and event variants. The key set of an existing response never changes within a MAJOR.
+    - [x] Recapture, from a running lab, the examples whose shape changed: `ready.json`, `control-block-response.json`, `control-isolate-response.json`, `step-helper-denied-response.json` and `errors.json`.
+    - [x] Redo the README's validation record: every example, and a live response from every route, validates against the schemas.
   - [ ] **C1b `contract_version` and drift checks.** Depends on C1a. Files: `warehouse/service.py`, `warehouse/verify.py`, `warehouse/docs/lab-guide.md`, `warehouse/README.md`, `warehouse/proposals/lab-gaps-g1-g2-g4/README.md`, `warehouse/CHANGELOG.md`.
-    - [ ] The coordinator's `/ready` returns `"contract_version": "2.0.0"`. The peers' `/ready` responses don't change.
-    - [ ] `verify.py` asserts the exact key set of `/ready`, a `/control` response, a step response and an error body, so drift from the contract fails CI.
-    - [ ] Mark the proposal's README as adopted, point both READMEs at contract v2, and add the `warehouse-v2.0.0` changelog entry with the breaking changes.
+    - [x] The coordinator's `/ready` returns `"contract_version": "2.0.0"`. The peers' `/ready` responses don't change.
+    - [x] `verify.py` asserts the exact key set of `/ready`, a `/control` response, a step response and an error body, so drift from the contract fails CI.
+    - [x] Mark the proposal's README as adopted, point both READMEs at contract v2, and add the `warehouse-v2.0.0` changelog entry with the breaking changes.
   - [ ] **C1c Release `warehouse-v2.0.0`.** Depends on C1b. An annotated tag on the merge commit, and a GitHub Release.
   - **Done when:**
     - [ ] A fresh clone at `warehouse-v2.0.0` passes `verify.py` in Docker, with `--local` and with `--in-process`.
