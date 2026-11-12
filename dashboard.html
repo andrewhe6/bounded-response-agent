@@ -5,140 +5,262 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Synthetic IT Environment</title>
   <style nonce="__NONCE__">
-    :root { color-scheme: light; --ink:#182738; --muted:#52677c; --line:#d7e1eb; --blue:#245d99; --bg:#f3f6fa; }
+    :root { color-scheme: light; --ink:#182738; --muted:#52677c; --line:#d7e1eb; --blue:#245d99; --bg:#f3f6fa;
+      --panel:#fff; --soft:#f0f4f8; --blue-bg:#e6effa; --green:#1c6b41; --green-bg:#e2f3e9;
+      --amber:#7a5200; --amber-bg:#fff3d6; --red:#9a202b; --red-bg:#fdebed; --grey-bg:#eef2f6; }
     * { box-sizing:border-box; }
     body { margin:0; color:var(--ink); background:var(--bg); font:15px/1.5 system-ui,sans-serif; }
-    main { max-width:1500px; margin:0 auto; padding:28px 24px 48px; }
-    h1 { margin:0; font-size:27px; } h2 { margin:0 0 10px; font-size:19px; }
-    h3 { margin:16px 0 8px; font-size:15px; }
-    p { margin:6px 0 15px; } .muted { color:var(--muted); } .small { font-size:13px; }
-    .top { display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; }
-    .badge { padding:6px 11px; border-radius:20px; background:#fff4d8; color:#775400; font-weight:700; }
-    .layout { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:22px; align-items:start; }
-    .panel { background:#fff; border:1px solid var(--line); border-radius:10px; padding:20px; min-width:0; }
-    .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:12px 0; }
-    input, select, button { font:inherit; border-radius:6px; padding:10px 12px; min-height:42px; }
-    input, select { flex:1 1 220px; min-width:0; border:1px solid #aabdd0; background:#fff; }
+    main { max-width:1500px; margin:0 auto; padding:20px 24px 40px; }
+    h1 { margin:0; font-size:24px; } h2 { margin:0; font-size:17px; }
+    h3 { margin:14px 0 4px; font-size:14px; }
+    p { margin:4px 0 10px; } .muted { color:var(--muted); } .small { font-size:13px; }
+    ul { margin:2px 0 10px; padding-left:20px; }
+    code { font:13px ui-monospace,monospace; overflow-wrap:anywhere; }
+    :focus-visible { outline:3px solid var(--blue); outline-offset:2px; }
+    [hidden] { display:none !important; }
+
+    /* Header */
+    .top { display:flex; justify-content:space-between; align-items:center; gap:12px 20px; flex-wrap:wrap;
+      padding-bottom:14px; border-bottom:1px solid var(--line); }
+    .top p { margin:2px 0 0; max-width:760px; }
+    .top-controls { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-weight:600; }
+    .badge { padding:5px 11px; border-radius:20px; background:#fff4d8; color:#775400; font-weight:700; font-size:13px; white-space:nowrap; }
+    #error { padding:10px 12px; background:var(--red-bg); color:var(--red); border-radius:6px; margin:12px 0 0; }
+
+    /* Two columns: evidence to read on the left, agent steps to act on at the right. */
+    .layout { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:16px; margin-top:16px; align-items:start; }
+    .col { display:grid; gap:16px; min-width:0; }
+    .agent-col { position:sticky; top:12px; max-height:calc(100vh - 24px); overflow-y:auto; overscroll-behavior:contain; border-radius:10px; }
+    .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px 18px; min-width:0; }
+    .panel-head { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; min-height:32px; }
+    .hint { margin:2px 0 10px; font-size:13px; color:var(--muted); }
+
+    /* Controls */
+    .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:10px 0; }
+    input, select, button { font:inherit; border-radius:6px; padding:7px 12px; min-height:38px; }
+    input, select { border:1px solid #aabdd0; background:#fff; color:inherit; }
+    input { flex:1 1 200px; min-width:0; }
     button { border:1px solid #b3c5d8; color:#174a7b; background:#fff; cursor:pointer; font-weight:600; }
     button:hover:enabled { background:#eaf3fd; border-color:var(--blue); }
-    button:disabled { opacity:.55; cursor:default; }
+    button:disabled { opacity:.5; cursor:default; }
     .primary { background:var(--blue); border-color:var(--blue); color:#fff; }
     .primary:hover:enabled { background:#184b80; }
-    pre { margin:0; padding:14px; white-space:pre-wrap; overflow-wrap:anywhere; border-radius:6px;
-      background:#142235; color:#e2edf8; min-height:280px; max-height:550px; overflow:auto; font:13px/1.65 ui-monospace,monospace; }
-    .event { border-top:1px solid var(--line); padding:11px 0; }
-    .event:first-child { border-top:0; } .event strong { display:block; }
-    .event code { color:#194e85; } .event small { display:block; color:var(--muted); }
-    .event pre { min-height:0; max-height:140px; background:#f0f4f8; color:var(--ink); margin-top:6px; font-size:12px; }
-    #events { max-height:570px; overflow:auto; }
-    #error { padding:10px 12px; background:#fdebed; color:#9a202b; border-radius:6px; margin:12px 0; }
-    #state { padding:10px 12px; background:#edf4fc; border-radius:6px; }
-    #monitor-panel, #decision-panel, #executor-panel { margin-top:16px; }
-    #monitor-trace, #decision-trace { display:grid; gap:8px; margin-top:12px; }
-    #monitor-trace details, #decision-trace details { border:1px solid var(--line); border-radius:6px; padding:9px 12px; }
-    #monitor-trace summary, #decision-trace summary { cursor:pointer; font-weight:600; }
-    #monitor-trace pre, #decision-trace pre { min-height:0; max-height:240px; margin-top:8px; background:#f0f4f8; color:var(--ink); }
-    #monitor-report, #decision-proposal { border:1px solid var(--line); border-radius:6px; padding:14px; margin-top:12px; }
-    #monitor-report h3, #decision-proposal h3 { margin:0 0 8px; }
-    #monitor-report ul, #decision-proposal ul { margin:4px 0 12px; padding-left:22px; }
-    #decision-proposal .comparison-scroll { overflow-x:auto; margin-bottom:12px; }
-    #decision-proposal table { width:100%; border-collapse:collapse; min-width:650px; }
-    #decision-proposal th, #decision-proposal td { border:1px solid var(--line); padding:8px; text-align:left; vertical-align:top; }
-    :focus-visible { outline:3px solid var(--blue); outline-offset:3px; }
-    [hidden] { display:none !important; }
-    @media (max-width:850px) { .layout { grid-template-columns:1fr; } main { padding:18px 12px 36px; } }
+    .reject { color:var(--red); border-color:#e3b5ba; }
+    .reject:hover:enabled { background:var(--red-bg); border-color:var(--red); }
+    .grow { flex:1 1 auto; }
+
+    /* Progress steps */
+    .steps { list-style:none; display:grid; grid-template-columns:repeat(4,1fr); gap:4px; margin:14px 0 6px; padding:0; counter-reset:step; }
+    .steps li { position:relative; padding-top:32px; text-align:center; font-size:13px; font-weight:700; }
+    .steps li small { display:block; font-weight:400; color:var(--muted); overflow-wrap:anywhere; }
+    .steps li::before { counter-increment:step; content:counter(step); position:absolute; top:0; left:50%;
+      transform:translateX(-50%); width:26px; height:26px; border-radius:50%; border:2px solid var(--line);
+      background:#fff; color:var(--muted); font-size:12px; line-height:22px; z-index:1; }
+    .steps li::after { content:''; position:absolute; top:12px; left:calc(50% + 13px); width:calc(100% - 22px); height:2px; background:var(--line); }
+    .steps li:last-child::after { display:none; }
+    .steps li[data-tone=active]::before { border-color:var(--blue); color:var(--blue); background:var(--blue-bg); }
+    .steps li[data-tone=done]::before { content:'\2713'; border-color:var(--green); background:var(--green); color:#fff; }
+    .steps li[data-tone=warn]::before { content:'!'; border-color:#c99a2e; background:var(--amber-bg); color:var(--amber); }
+    .steps li[data-tone=fail]::before { content:'\00d7'; border-color:var(--red); background:var(--red-bg); color:var(--red); }
+    .steps li[data-tone=active] small { color:var(--blue); font-weight:700; }
+
+    /* Status chips */
+    .status { display:flex; gap:8px; align-items:baseline; margin:8px 0 2px; }
+    .chip { display:inline-block; padding:1px 9px; border-radius:999px; font-size:12px; font-weight:700; white-space:nowrap;
+      background:var(--grey-bg); color:#41566b; }
+    .chip[data-tone=done] { background:var(--green-bg); color:var(--green); }
+    .chip[data-tone=active] { background:var(--blue-bg); color:#1d4f86; }
+    .chip[data-tone=warn] { background:var(--amber-bg); color:var(--amber); }
+    .chip[data-tone=fail] { background:var(--red-bg); color:var(--red); }
+    .chips { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 10px; }
+
+    /* Review card */
+    .review { border:1px solid var(--line); border-radius:8px; padding:12px 14px; margin-top:12px; }
+    .review[data-needs-review=true] { border:2px solid var(--blue); background:#f6f9fe; }
+    .kicker-row { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+    .kicker { font-size:12px; font-weight:800; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); }
+    .review[data-needs-review=true] .kicker { color:var(--blue); }
+    .action { margin:4px 0 0; font-size:20px; font-weight:700; line-height:1.3; }
+    .ids { margin:2px 0 10px; color:var(--muted); }
+    .review .row { margin:12px 0 6px; }
+    .review .row button { flex:1 1 160px; }
+    .kv { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:5px 14px; margin:8px 0; }
+    .kv dt { color:var(--muted); font-size:13px; padding-top:1px; }
+    .kv dd { margin:0; }
+    .kv ul { margin:0; }
+
+    /* Disclosures, traces, events */
+    details.more { margin-top:10px; border-top:1px solid var(--line); padding-top:8px; }
+    details > summary { cursor:pointer; font-weight:600; color:#174a7b; }
+    details > summary .chip { margin-left:6px; }
+    .trace { display:grid; gap:6px; margin-top:8px; }
+    .trace details { border:1px solid var(--line); border-radius:6px; padding:6px 10px; }
+    pre { margin:0; padding:12px; white-space:pre-wrap; overflow-wrap:anywhere; border-radius:6px; overflow:auto;
+      font:12.5px/1.6 ui-monospace,monospace; background:var(--soft); color:var(--ink); max-height:260px; margin-top:6px; }
+    #output { background:#142235; color:#e2edf8; min-height:120px; max-height:240px; }
+    .facts { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 4px; }
+    .fact { padding:3px 10px; border-radius:6px; background:var(--soft); font-size:13px; }
+    .fact b { color:var(--muted); font-weight:600; }
+    #events { max-height:420px; overflow:auto; margin-top:6px; }
+    .event { border-top:1px solid var(--line); padding:7px 0; }
+    .event:first-child { border-top:0; }
+    .event summary { font-weight:400; color:var(--ink); }
+    .event summary strong { font-weight:600; }
+    .event summary small { display:block; margin-left:18px; color:var(--muted); }
+    .headline { font-size:17px; font-weight:700; line-height:1.35; margin:4px 0 0; }
+    .label { display:block; font-weight:700; font-size:13px; margin-top:10px; }
+
+    /* Comparison table */
+    .table-scroll { overflow-x:auto; margin:8px 0 12px; }
+    table { width:100%; border-collapse:collapse; min-width:620px; font-size:13px; }
+    th, td { border:1px solid var(--line); padding:7px 8px; text-align:left; vertical-align:top; }
+    th { background:var(--soft); }
+    tr.proposed td { background:#f3f8fe; }
+    tr.proposed td:first-child { box-shadow:inset 4px 0 var(--blue); font-weight:600; }
+
+    @media (max-width:900px) {
+      .layout { grid-template-columns:1fr; }
+      /* Single column: keep the steps and Approve/Reject above the long evidence. */
+      .agent-col { position:static; max-height:none; overflow:visible; order:-1; }
+      main { padding:16px 12px 32px; }
+    }
   </style>
 </head>
 <body>
 <main>
-  <div class="top"><h1 id="dashboard-title">Reporting workstation</h1><span class="badge">Synthetic simulation only</span></div>
-  <p id="reporting-instructions" class="muted">Run a scenario or enter one of the listed commands. Output appears on the left; the events available to an MCP agent appear on the right.</p>
-  <div id="error" role="alert" hidden></div>
-  <div id="reporting-workstation" class="layout">
-    <section class="panel" aria-labelledby="terminal-title">
-      <h2 id="terminal-title">Workstation console</h2>
-      <p class="small muted">These are simulated commands. Nothing is passed to an operating-system shell or a real network.</p>
-      <form id="command-form" class="row">
-        <input id="command" aria-label="Synthetic command" value="help" maxlength="64" list="commands" autocomplete="off">
-        <datalist id="commands"></datalist>
-        <button class="primary" id="run" type="submit">Run</button>
-      </form>
-      <div class="row" aria-label="Scenario controls">
-        <button class="scenario" type="button" data-command="scenario normal">Normal activity</button>
-        <button class="scenario" type="button" data-command="scenario unusual">Unusual activity</button>
-        <button class="scenario" type="button" data-command="scenario incomplete">Incomplete evidence</button>
-        <button class="scenario" type="button" data-command="scenario benign_lookalike">Benign lookalike</button>
-        <button class="scenario" type="button" data-command="scenario denied_attempt">Denied attempt</button>
-        <button class="scenario" type="button" data-command="reset">Reset</button>
-      </div>
-      <div class="row" aria-label="Stepwise scenario controls">
-        <label for="step-scenario">Stepwise replay</label>
-        <select id="step-scenario">
-          <option value="normal">Normal activity</option>
-          <option value="unusual">Unusual activity</option>
-          <option value="incomplete">Incomplete evidence</option>
-          <option value="benign_lookalike">Benign lookalike</option>
-          <option value="denied_attempt">Denied attempt</option>
-        </select>
-        <button id="start-step" type="button">Start stepwise</button>
-        <button id="next-step" type="button" disabled>Next step</button>
-      </div>
-      <p id="scenario-progress" class="small muted">No stepwise scenario active.</p>
-      <h3>Command output</h3>
-      <pre id="output" role="log" aria-live="polite"></pre>
-    </section>
-    <section class="panel" aria-labelledby="evidence-title">
-      <h2 id="evidence-title">Observed evidence</h2>
-      <p id="clock" class="small muted">Replay clock: loading</p>
-      <p id="state" class="small">State: loading</p>
-      <h3>Recent events</h3>
-      <div id="events" aria-live="polite"></div>
-      <p class="small muted">MCP evidence tools expose events and reviewed references. Scenario names and expected outcomes stay on the operator side. The Executor below can change only approved synthetic controls.</p>
-    </section>
-  </div>
-  <section id="monitor-panel" class="panel" aria-labelledby="monitor-title">
-    <h2 id="monitor-title">Monitor assessment</h2>
-    <p class="small muted">The LLM can read only Monitor evidence tools. Its accepted report cites events and reviewed references; no response action runs here.</p>
-    <p id="mode-note">Reporting demo supports Monitor, Decision, and approved synthetic execution.</p>
-    <div class="row">
+  <header class="top">
+    <div>
+      <h1 id="dashboard-title">Reporting workstation</h1>
+      <p id="mode-note" class="small muted"></p>
+    </div>
+    <div class="top-controls">
       <label for="monitor-mode">Monitor mode</label>
       <select id="monitor-mode"><option value="reporting">Reporting demo</option><option value="warehouse">Docker warehouse: approved block</option></select>
-      <label for="monitor-window">Review window</label>
-      <select id="monitor-window">
-        <option value="5">5 minutes</option>
-        <option value="10">10 minutes</option>
-        <option value="30">30 minutes</option>
-      </select>
-      <button class="primary" id="run-monitor" type="button" disabled>Run Monitor</button>
+      <span class="badge">Synthetic simulation only</span>
     </div>
-    <p id="monitor-status" role="status">Run a scenario or command to create evidence.</p>
-    <details><summary>Monitor report and evidence</summary>
-    <div id="monitor-report" hidden></div>
-    <h3>Evidence and tool trace</h3>
-    <div id="monitor-trace"><p class="small muted">No Monitor run yet.</p></div>
-    </details>
-  </section>
-  <section id="decision-panel" class="panel" aria-labelledby="decision-title">
-    <h2 id="decision-title">Decision proposal and operator review</h2>
-    <p class="small muted">Decision independently checks the Monitor report against events, references, and policy. Warehouse block approval starts Executor for the displayed action and target. Reporting demo execution uses Run Executor.</p>
-    <div class="row"><button class="primary" id="run-decision" type="button" disabled>Run Decision</button></div>
-    <p id="decision-status" role="status">Run Monitor to create an accepted report.</p>
-    <div id="decision-proposal" hidden></div>
-    <div class="row" id="decision-review" hidden>
-      <button id="decision-approve" type="button" disabled>Approve proposal</button>
-      <button id="decision-reject" type="button" disabled>Reject proposal</button>
+  </header>
+  <div id="error" role="alert" hidden></div>
+
+  <div class="layout">
+    <div class="col" aria-label="Evidence">
+      <div id="reporting-workstation" class="col">
+        <section class="panel" aria-labelledby="terminal-title">
+          <h2 id="terminal-title">Workstation console</h2>
+          <p class="hint">Simulated commands only; nothing reaches a real shell or network. Start a scenario, then run Monitor on the right.</p>
+          <div class="row" aria-label="Scenario controls">
+            <button class="scenario" type="button" data-command="scenario normal">Normal activity</button>
+            <button class="scenario" type="button" data-command="scenario unusual">Unusual activity</button>
+            <button class="scenario" type="button" data-command="scenario incomplete">Incomplete evidence</button>
+            <button class="scenario" type="button" data-command="scenario benign_lookalike">Benign lookalike</button>
+            <button class="scenario" type="button" data-command="scenario denied_attempt">Denied attempt</button>
+            <button class="scenario" type="button" data-command="reset">Reset</button>
+          </div>
+          <details id="console-more" class="more">
+            <summary>Stepwise replay and commands<span id="step-chip" class="chip" hidden></span></summary>
+            <div class="row" aria-label="Stepwise scenario controls">
+              <label for="step-scenario">Stepwise replay</label>
+              <select id="step-scenario">
+                <option value="normal">Normal activity</option>
+                <option value="unusual">Unusual activity</option>
+                <option value="incomplete">Incomplete evidence</option>
+                <option value="benign_lookalike">Benign lookalike</option>
+                <option value="denied_attempt">Denied attempt</option>
+              </select>
+              <button id="start-step" type="button">Start stepwise</button>
+              <button id="next-step" type="button" disabled>Next step</button>
+            </div>
+            <p id="scenario-progress" class="small muted">No stepwise scenario active.</p>
+            <form id="command-form" class="row">
+              <input id="command" aria-label="Synthetic command" value="help" maxlength="64" list="commands" autocomplete="off">
+              <datalist id="commands"></datalist>
+              <button id="run" type="submit">Run</button>
+            </form>
+          </details>
+          <h3>Command output</h3>
+          <pre id="output" role="log" aria-live="polite"></pre>
+        </section>
+        <section class="panel" aria-labelledby="evidence-title">
+          <div class="panel-head"><h2 id="evidence-title">Observed evidence</h2><span id="clock" class="small muted">Replay clock: loading</span></div>
+          <p class="hint">What the agent's MCP evidence tools can read. Scenario names and expected outcomes stay on the operator side.</p>
+          <div id="state" class="facts"><span class="fact">State: loading</span></div>
+          <h3 id="events-title">Recent events</h3>
+          <div id="events" aria-live="polite"></div>
+        </section>
+      </div>
+
+      <section class="panel" aria-labelledby="report-title">
+        <div class="panel-head"><h2 id="report-title">Monitor report</h2><span id="report-id" class="small muted"></span></div>
+        <p class="hint">The Monitor model reads evidence through read-only tools only. Its report is a reasoned opinion, not proof of intent, and runs no action.</p>
+        <div id="monitor-report"></div>
+        <details class="more"><summary>Monitor evidence and tool trace<span id="monitor-trace-count" class="chip" hidden></span></summary>
+          <div id="monitor-trace" class="trace"></div>
+        </details>
+      </section>
+
+      <section class="panel" aria-labelledby="checked-title">
+        <h2 id="checked-title">Decision evidence</h2>
+        <p class="hint">What the application checked itself, independent of the model.</p>
+        <div id="decision-checked"></div>
+        <details class="more"><summary>Decision evidence and tool trace<span id="decision-trace-count" class="chip" hidden></span></summary>
+          <div id="decision-trace" class="trace"></div>
+        </details>
+      </section>
     </div>
-    <details><summary>Decision evidence and tool trace</summary>
-    <div id="decision-trace"><p class="small muted">No Decision run yet.</p></div>
-    </details>
-  </section>
-  <section id="executor-panel" class="panel" aria-labelledby="executor-title">
-    <h2 id="executor-title">Executor and synthetic outcome</h2>
-    <p class="small muted">Warehouse block approval starts Executor automatically. Executor rechecks policy, evidence and one-use approval, then verifies archive containment and order processing separately, with a verified unblock attempt if checks fail. Reporting demo uses Run Executor after approval.</p>
-    <div class="row"><button class="primary" id="run-executor" type="button" disabled>Run Executor</button></div>
-    <p id="executor-status" role="status">Approve a Decision proposal first.</p>
-    <div id="executor-result" hidden></div>
-  </section>
+
+    <aside class="col agent-col" aria-label="Agent workflow">
+      <section class="panel" aria-labelledby="agent-title">
+        <h2 id="agent-title">Agent</h2>
+        <ol class="steps" aria-label="Progress">
+          <li id="step-monitor" data-tone="todo">Monitor<small>Not started</small></li>
+          <li id="step-decision" data-tone="todo">Decision<small>Not started</small></li>
+          <li id="step-review" data-tone="todo">Your review<small>Not started</small></li>
+          <li id="step-executor" data-tone="todo">Executor<small>Not started</small></li>
+        </ol>
+        <div class="row">
+          <label for="monitor-window">Review window</label>
+          <select id="monitor-window">
+            <option value="5">5 minutes</option>
+            <option value="10">10 minutes</option>
+            <option value="30">30 minutes</option>
+          </select>
+          <button class="primary grow" id="run-monitor" type="button" disabled>Run Monitor</button>
+        </div>
+        <div class="status"><span id="monitor-chip" class="chip">Loading</span><span id="monitor-status" role="status">Run a scenario or command to create evidence.</span></div>
+        <p id="monitor-meta" class="small muted" hidden></p>
+      </section>
+
+      <section id="decision-panel" class="panel" aria-labelledby="decision-title">
+        <div class="panel-head">
+          <h2 id="decision-title">Decision and your review</h2>
+          <button class="primary" id="run-decision" type="button" disabled>Run Decision</button>
+        </div>
+        <div class="status"><span id="decision-chip" class="chip">Loading</span><span id="decision-status" role="status">Run Monitor to create an accepted report.</span></div>
+        <p id="decision-meta" class="small muted" hidden></p>
+        <div id="review-card" class="review" hidden>
+          <div id="decision-proposal"></div>
+          <div class="row" id="decision-review" hidden>
+            <button class="primary" id="decision-approve" type="button" disabled>Approve proposal</button>
+            <button class="reject" id="decision-reject" type="button" disabled>Reject proposal</button>
+          </div>
+          <p id="decision-warning" class="small muted" hidden></p>
+          <details id="decision-more" class="more"><summary>Alternatives, uncertainties and citations</summary>
+            <div id="decision-more-body"></div>
+          </details>
+        </div>
+      </section>
+
+      <section id="executor-panel" class="panel" aria-labelledby="executor-title">
+        <div class="panel-head">
+          <h2 id="executor-title">Executor</h2>
+          <button class="primary" id="run-executor" type="button" disabled>Run Executor</button>
+        </div>
+        <p id="executor-hint" class="hint"></p>
+        <div class="status"><span id="executor-chip" class="chip">Loading</span><span id="executor-status" role="status">Approve a Decision proposal first.</span></div>
+        <div id="executor-result" hidden></div>
+        <details id="executor-raw" class="more" hidden><summary>Raw Executor result</summary><pre id="executor-raw-body"></pre></details>
+      </section>
+    </aside>
+  </div>
 </main>
 <script nonce="__NONCE__">
   'use strict';
@@ -147,10 +269,91 @@
   let pending = false, monitorRunning = false, decisionRunning = false, executorRunning = false, monitorReady = false;
   let analysisRunning = false;
   let lastSignature = '', lastMonitorSignature = '', lastDecisionSignature = '', lastExecutorSignature = '', lastState = null, currentProposal = null;
+  let monitorData = null, decisionData = null, executorData = null;
   const formatTime = value => new Intl.DateTimeFormat('en-US', {timeZone:'Pacific/Honolulu',
     dateStyle:'medium', timeStyle:'medium'}).format(new Date(value)) + ' HST';
+  const formatClock = value => new Intl.DateTimeFormat('en-US', {timeZone:'Pacific/Honolulu',
+    timeStyle:'medium'}).format(new Date(value)) + ' HST';
   const warehouseMode = () => byId("monitor-mode").value === "warehouse";
+  const currentMode = () => warehouseMode() ? 'warehouse' : 'reporting';
   let reportMode = "reporting";
+
+  // Display helpers. Every value from the server is set as text, never as HTML.
+  const humanize = value => { const text = String(value ?? '').replaceAll('_', ' '); return text.charAt(0).toUpperCase() + text.slice(1); };
+  const ACTIONS = {continue_monitoring:'Continue monitoring', block_one_destination:'Block one destination',
+    isolate_workstation:'Isolate workstation'};
+  const actionLabel = action => ACTIONS[action] || humanize(action || 'Action');
+  const RISK = {routine:'Routine', needs_review:'Needs review', insufficient_evidence:'Insufficient evidence'};
+  const TONES = {idle:'todo', blocked:'todo', running:'active', ready:'active', completed:'done', reviewed:'done',
+    verified:'done', rolled_back:'warn', stale_evidence:'warn', stale_run:'warn', insufficient_evidence:'warn'};
+  const LABELS = {idle:'Not started', blocked:'Not run', running:'Running', ready:'Ready', completed:'Done',
+    reviewed:'Reviewed', verified:'Verified', rolled_back:'Rolled back', denied:'Denied', failed:'Failed'};
+  const ROLLBACKS = {restored:'Path and mission restored', path_restored_mission_not_restored:'Path restored, mission not restored',
+    path_not_restored:'Path not restored', path_unverified:'Path restore unverified',
+    rollback_apply_failed:'Rollback could not be applied', rollback_inconclusive:'Rollback inconclusive'};
+  const toneOf = status => TONES[status] || 'fail';
+  const labelOf = status => LABELS[status] || humanize(status);
+  function el(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text !== undefined && text !== null) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  }
+  function chip(text, tone) { const node = el('span', text, 'chip'); node.dataset.tone = tone; return node; }
+  function setChip(node, status) { node.dataset.tone = toneOf(status); node.textContent = labelOf(status); }
+  function yesNo(value, neutral = false) {
+    return chip(value === true ? 'Yes' : value === false ? 'No' : 'Not established',
+      neutral || (value !== true && value !== false) ? 'todo' : value ? 'done' : 'fail');
+  }
+  function addList(parent, heading, values) {
+    if (!values?.length) return;
+    const list = el('ul');
+    for (const value of values) list.append(el('li', value));
+    parent.append(el('strong', heading, 'label'), list);
+  }
+  function kv(rows) {
+    const dl = el('dl', null, 'kv');
+    for (const [key, value] of rows) {
+      const dd = el('dd');
+      if (value instanceof Node) dd.append(value); else dd.textContent = value;
+      dl.append(el('dt', key), dd);
+    }
+    return dl;
+  }
+  function setMeta(node, parts) { const text = parts.filter(Boolean).join(' · '); node.textContent = text; node.hidden = !text; }
+  function setCount(node, count) { node.textContent = String(count); node.hidden = !count; }
+  function renderTrace(container, trace, emptyText) {
+    // Keep expanded entries open while a run appends to its trace.
+    const open = new Set([...container.querySelectorAll('details[open]')].map(row => row.dataset.key));
+    if (!trace.length) { container.replaceChildren(el('p', emptyText, 'small muted')); return; }
+    container.replaceChildren(...trace.map((entry, index) => {
+      const row = el('details'); row.dataset.key = String(index); row.open = open.has(String(index));
+      row.append(el('summary', entry.stage === 'tool_result'
+        ? `${entry.selected_by}: ${entry.tool}`
+        : entry.stage === 'model_request' ? `Model request ${entry.round}` : humanize(entry.stage)),
+        el('pre', JSON.stringify(entry, null, 2)));
+      return row;
+    }));
+  }
+
+  function renderSteps() {
+    const step = (id, tone, text) => { const item = byId(id); item.dataset.tone = tone; item.querySelector('small').textContent = text; };
+    const m = monitorData, d = decisionData, e = executorData, p = d?.proposal;
+    if (!m || m.status === 'idle') step('step-monitor', 'todo', 'Not started');
+    else if (m.status === 'completed' && m.report) step('step-monitor', 'done', RISK[m.report.risk_level] || 'Report ready');
+    else step('step-monitor', toneOf(m.status), labelOf(m.status));
+    if (!d || d.status === 'idle') step('step-decision', 'todo', analysisRunning ? 'Waiting' : 'Not started');
+    else if ((d.status === 'completed' || d.status === 'reviewed') && p) step('step-decision', 'done', actionLabel(p.action));
+    else step('step-decision', toneOf(d.status), labelOf(d.status));
+    if (!p) step('step-review', 'todo', 'Not started');
+    else if (d.operator_choice) step('step-review', 'done', d.operator_choice === 'approve' ? 'Approved' : 'Rejected');
+    else if (p.mode === 'warehouse' && p.action === 'continue_monitoring') step('step-review', 'done', 'Not needed');
+    else if (d.status === 'completed') step('step-review', 'active', 'Your turn');
+    else step('step-review', 'todo', 'Not started');
+    if (!e || e.status === 'idle') step('step-executor', 'todo', 'Not started');
+    else step('step-executor', toneOf(e.status), labelOf(e.status));
+  }
+
   function setBusy(value) {
     pending = value;
     const busy = value || analysisRunning || monitorRunning || decisionRunning || executorRunning;
@@ -165,9 +368,9 @@
     byId('monitor-window').disabled = busy;
     byId('monitor-mode').disabled = busy;
     byId('run-monitor').disabled = busy || (!warehouseMode() && !lastState?.event_count);
-    byId('run-decision').disabled = busy || reportMode !== (warehouseMode() ? 'warehouse' : 'reporting') || !monitorReady;
-    byId('run-executor').disabled = busy || reportMode !== (warehouseMode() ? 'warehouse' : 'reporting') || !currentProposal || byId('executor-status').dataset.ready !== 'true';
-    if (busy || reportMode !== (warehouseMode() ? 'warehouse' : 'reporting')) { byId('decision-approve').disabled = true; byId('decision-reject').disabled = true; }
+    byId('run-decision').disabled = busy || reportMode !== currentMode() || !monitorReady;
+    byId('run-executor').disabled = busy || reportMode !== currentMode() || !currentProposal || byId('executor-status').dataset.ready !== 'true';
+    if (busy || reportMode !== currentMode()) { byId('decision-approve').disabled = true; byId('decision-reject').disabled = true; }
     document.querySelectorAll('.scenario').forEach(button => { button.disabled = busy; });
   }
   function showError(message) { byId('error').textContent = message; byId('error').hidden = !message; }
@@ -182,34 +385,49 @@
       return body;
     } finally { clearTimeout(timer); }
   }
+
   function render(data) {
     const signature = JSON.stringify(data);
     if (signature === lastSignature) return;
     lastSignature = signature;
     lastState = data;
-    byId('output').textContent = data.output.join('\n');
+    const output = byId('output');
+    output.textContent = data.output.join('\n');
+    output.scrollTop = output.scrollHeight;
     byId('clock').textContent = 'Replay clock: ' + formatTime(data.replay_time);
-    byId('state').textContent = `Workstation: ${data.state.workstation_connected ? 'connected' : 'isolated'} · Reporting app: ${data.state.reporting_app_available ? 'available' : 'unavailable'} · Blocked: ${data.state.blocked_destinations.join(', ') || 'none'} · Prepared reports: ${data.state.prepared_reports} · Last transfer: ${data.state.last_transfer || 'none'}`;
+    const s = data.state;
+    const fact = (name, value) => { const item = el('span', null, 'fact'); item.append(el('b', name + ': '), value); return item; };
+    byId('state').replaceChildren(
+      fact('Workstation', s.workstation_connected ? 'connected' : 'isolated'),
+      fact('Reporting app', s.reporting_app_available ? 'available' : 'unavailable'),
+      fact('Blocked', s.blocked_destinations.join(', ') || 'none'),
+      fact('Prepared reports', String(s.prepared_reports)),
+      fact('Last transfer', s.last_transfer || 'none'));
     const progress = data.scenario_progress;
     byId('scenario-progress').textContent = progress
       ? `${progress.name.replaceAll('_', ' ')}: ${progress.completed_steps}/${progress.total_steps} steps${progress.active ? ' · ready for next step' : ' · complete'}`
       : 'No stepwise scenario active.';
+    byId('step-chip').hidden = !progress?.active;
+    if (progress?.active) byId('step-chip').textContent = `${progress.completed_steps}/${progress.total_steps} steps`;
     byId('next-step').disabled = pending || analysisRunning || monitorRunning || decisionRunning || executorRunning || !progress?.active;
     byId('run-monitor').disabled = pending || analysisRunning || monitorRunning || decisionRunning || executorRunning || (!warehouseMode() && !data.event_count);
     byId('commands').replaceChildren(...data.commands.map(command => {
       const option = document.createElement('option'); option.value = command; return option;
     }));
-    const rows = data.recent_events.map(event => {
-      const row = document.createElement('div'); row.className = 'event';
-      const heading = document.createElement('strong');
-      heading.textContent = `${event.event_id} · ${event.event_type} · ${event.outcome}`;
-      const detail = document.createElement('small');
-      detail.textContent = `${formatTime(event.timestamp)} · ${event.user_id} @ ${event.workstation_id} · ${event.command} · ${event.run_id}`;
-      const content = document.createElement('pre'); content.textContent = JSON.stringify(event.detail, null, 2);
-      row.append(heading, detail, content); return row;
+    // Newest event first; each event's JSON detail stays collapsed until opened.
+    const events = byId('events');
+    const open = new Set([...events.querySelectorAll('details[open]')].map(row => row.dataset.key));
+    const rows = [...data.recent_events].reverse().map(event => {
+      const row = el('details', null, 'event'); row.dataset.key = event.event_id; row.open = open.has(event.event_id);
+      const summary = el('summary');
+      summary.append(el('strong', `${event.event_id} · ${event.event_type} · ${event.outcome}`),
+        el('small', `${formatTime(event.timestamp)} · ${event.user_id} @ ${event.workstation_id} · ${event.command} · ${event.run_id}`));
+      row.append(summary, el('pre', JSON.stringify(event.detail, null, 2)));
+      return row;
     });
-    byId('events').replaceChildren(...rows);
-    if (!rows.length) byId('events').textContent = 'No events yet. Run a command or scenario.';
+    byId('events-title').textContent = rows.length ? `Recent events (${rows.length}, newest first)` : 'Recent events';
+    events.replaceChildren(...rows);
+    if (!rows.length) events.replaceChildren(el('p', 'No events yet. Run a scenario or command.', 'small muted'));
   }
   async function refresh() {
     if (pending) return;
@@ -227,47 +445,47 @@
       showError(error.name === 'AbortError' ? 'Command timed out. Check the current state before retrying.' : error.message);
     } finally { setBusy(false); }
   }
+
   function renderMonitor(data) {
     const signature = JSON.stringify(data);
     if (signature === lastMonitorSignature) return;
     lastMonitorSignature = signature;
+    monitorData = data;
     if (analysisRunning !== !!data.analysis_running) lastDecisionSignature = '';
     analysisRunning = !!data.analysis_running;
     monitorRunning = data.status === 'running';
     reportMode = data.mode || 'reporting';
     monitorReady = data.status === 'completed' && !!data.report;
     setBusy(pending);
-    byId('monitor-status').textContent = (data.attempt ? `Monitor attempt ${data.attempt} of 3 · ` : '') + `${data.status}: ${data.message}` +
-      (data.api_rounds ? ` · ${data.api_rounds} model round(s), ${data.model_tool_calls} model-selected tool call(s)` : '');
-    const reportBox = byId('monitor-report');
-    reportBox.hidden = !data.report;
-    reportBox.replaceChildren();
-    if (data.report) {
-      const title = document.createElement('h3'); title.textContent = data.report.assessment;
-      const meta = document.createElement('p');
-      meta.textContent = `${data.report.mode || 'reporting'} · ${data.report.risk_level} · ${data.report.confidence} confidence · Decision review: ${data.report.decision_review ? 'yes' : 'no'} · ${data.report.report_id}`;
-      reportBox.append(title, meta);
-      for (const [heading, values] of [
-        ['Observations', data.report.observations], ['Possible explanations', data.report.hypotheses],
-        ['Missing evidence and limits', data.report.limitations],
-        ['Event citations', data.report.event_ids], ['Reference citations', data.report.reference_ids]]) {
-        const label = document.createElement('strong'); label.textContent = heading;
-        const list = document.createElement('ul');
-        for (const value of values) { const item = document.createElement('li'); item.textContent = value; list.append(item); }
-        reportBox.append(label, list);
-      }
+    setChip(byId('monitor-chip'), data.status);
+    byId('monitor-status').textContent = data.message;
+    setMeta(byId('monitor-meta'), [
+      data.attempt ? `Monitor attempt ${data.attempt} of 3` : '',
+      data.api_rounds ? `${data.api_rounds} model round(s), ${data.model_tool_calls} model-selected tool call(s)` : '']);
+    const box = byId('monitor-report');
+    byId('report-id').textContent = data.report?.report_id || '';
+    if (!data.report) {
+      box.replaceChildren(el('p', data.status === 'running' ? 'The Monitor is reading evidence.' : 'No accepted Monitor report yet.', 'muted'));
+    } else {
+      const r = data.report;
+      const chips = el('div', null, 'chips');
+      chips.append(chip(RISK[r.risk_level] || humanize(r.risk_level), r.risk_level === 'routine' ? 'done' : 'warn'),
+        chip(`${humanize(r.confidence)} confidence`, 'todo'),
+        chip(`Decision review: ${r.decision_review ? 'yes' : 'no'}`, 'todo'),
+        chip(r.mode === 'warehouse' ? 'Docker warehouse' : 'Reporting demo', 'todo'));
+      box.replaceChildren(el('p', r.assessment, 'headline'), chips);
+      addList(box, 'Observations', r.observations);
+      addList(box, 'Possible explanations', r.hypotheses);
+      addList(box, 'Missing evidence and limits', r.limitations);
+      const citations = el('details', null, 'more');
+      citations.append(el('summary', `Citations: ${r.event_ids.length} event(s), ${r.reference_ids.length} reference(s)`));
+      addList(citations, 'Event citations', r.event_ids);
+      addList(citations, 'Reference citations', r.reference_ids);
+      box.append(citations);
     }
-    const trace = byId('monitor-trace'); trace.replaceChildren();
-    if (!data.trace.length) { trace.textContent = 'No tool calls yet.'; return; }
-    for (const entry of data.trace) {
-      const row = document.createElement('details');
-      const heading = document.createElement('summary');
-      heading.textContent = entry.stage === 'tool_result'
-        ? `${entry.selected_by}: ${entry.tool}`
-        : entry.stage === 'model_request' ? `Model request ${entry.round}` : entry.stage.replaceAll('_', ' ');
-      const content = document.createElement('pre'); content.textContent = JSON.stringify(entry, null, 2);
-      row.append(heading, content); trace.append(row);
-    }
+    setCount(byId('monitor-trace-count'), data.trace.length);
+    renderTrace(byId('monitor-trace'), data.trace, 'No tool calls yet.');
+    renderSteps();
   }
   async function refreshMonitor() {
     try { renderMonitor(await request('/api/monitor')); }
@@ -277,9 +495,9 @@
     if (pending || analysisRunning || monitorRunning || decisionRunning || executorRunning || (!warehouseMode() && !lastState?.event_count)) return;
     monitorRunning = true; setBusy(pending);
     currentProposal = null;
-    byId('decision-proposal').hidden = true;
-    byId('decision-review').hidden = true;
+    byId('review-card').hidden = true;
     byId('executor-result').hidden = true;
+    byId('executor-raw').hidden = true;
     byId('executor-status').dataset.ready = 'false';
     try {
       const result = await request(warehouseMode() ? '/api/analysis/start' : '/api/monitor/start', {method:'POST',
@@ -293,105 +511,126 @@
       byId('monitor-status').textContent = error.message;
     }
   }
+
+  function renderComparison(p) {
+    // Facts the application computed itself; shown beside the model's proposal.
+    const box = byId('decision-checked');
+    const c = p.observed_comparison;
+    if (!c) { box.replaceChildren(el('p', 'This proposal has no application-checked comparison.', 'small muted')); return; }
+    if (p.mode !== 'warehouse') {
+      box.replaceChildren();
+      addList(box, 'Observed evidence checked by the application', [
+        `Routine baseline: ${c.usual_report_count} report to ${c.known_destination}.`,
+        ...c.exports_above_usual.map(x => `${x.event_id}: ${x.report_count} reports exported, above the routine count.`),
+        ...c.completed_other_destinations.map(x => `${x.event_id}: transfer to ${x.destination} completed outside the known destination.`),
+        ...c.processes_with_unknown_approval.map(x => `${x.event_id}: approval status of ${x.process} is unknown.`),
+        ...c.approved_change_records.map(x => `${x.event_id}: approved change ${x.change_id} names ${x.destination}.`)]);
+      return;
+    }
+    const m = c.mission;
+    box.replaceChildren(el('strong', 'Checked mission-impact comparison · provisional · proposal only', 'label'), kv([
+      ['Mission supported now', yesNo(m.mission_supported)],
+      ['Order service available', yesNo(m.order_service_available)],
+      ['Workstation', `${m.workstation_connected ? 'connected' : 'not connected'}, ${m.workstation_healthy ? 'healthy' : 'not healthy'}`],
+      ['Processed orders', `${m.processed_orders} (provisional expected count for ${m.completed_steps} completed steps: ${m.expected_orders_for_completed_steps})`],
+      ['Archive blocked', yesNo(c.gateway_blocked, true)]]));
+    const table = el('table');
+    const header = el('tr');
+    for (const value of ['Action / target', 'Exact target observed', 'Could stop', 'Expected mission disruption', 'Future preconditions']) header.append(el('th', value));
+    table.append(header);
+    for (const candidate of c.candidates) {
+      const row = el('tr');
+      if (candidate.action === p.action && (candidate.target || '') === (p.target || '')) row.className = 'proposed';
+      for (const value of [`${candidate.action} / ${candidate.target || 'none'}${row.className ? ' (proposed)' : ''}`,
+          candidate.exact_target_observed === null ? 'No target' : String(candidate.exact_target_observed),
+          candidate.could_stop, candidate.mission_disruption, candidate.preconditions.join(' ')]) row.append(el('td', value));
+      table.append(row);
+    }
+    const scroll = el('div', null, 'table-scroll'); scroll.append(table);
+    box.append(scroll);
+    addList(box, 'Change records and approvals', [
+      ...c.change_records.map(x => `${x.event_id}: change ${x.record.change_id}; recorded purpose: ${x.record.purpose}; request bound: ${x.record.max_requests}; scope supported: ${x.scope_supported}. Checks: ${Object.entries(x.checks).map(([k,v]) => `${k}=${v}`).join(', ')}. ${x.limitation}`),
+      ...(c.change_records.length ? [] : ['No change record was observed in this window; absence does not establish lack of authorization.']),
+      ...c.processes_with_unknown_approval.map(x => `${x.event_id}: ${x.process} approval field is unknown; check separate change evidence.`)]);
+    addList(box, 'Uncertainties', c.uncertainties);
+    addList(box, 'Citations', [
+      `Completed request citations: ${c.completed_request_ids.join(', ') || 'none'}.`,
+      `Receipt citations: ${c.receipt_ids.join(', ') || 'none'}.`,
+      `Denied/failed/other attempt citations: ${c.denied_or_failed_request_ids.join(', ') || 'none'}.`]);
+  }
   function renderDecision(data) {
     const signature = JSON.stringify(data);
     if (signature === lastDecisionSignature) return;
     lastDecisionSignature = signature;
+    decisionData = data;
     decisionRunning = data.status === 'running';
     currentProposal = data.proposal;
     setBusy(pending);
-    byId('decision-status').textContent = (data.attempt ? `Decision attempt ${data.attempt} of 3 · ` : '') + `${data.status}: ${data.message}` +
-      (data.api_rounds ? ` · ${data.api_rounds} model round(s), ${data.model_tool_calls} model-selected tool call(s)` : '');
-    const box = byId('decision-proposal'); box.replaceChildren(); box.hidden = !data.proposal;
-    const monitoringOnly = data.proposal?.mode === 'warehouse' && data.proposal.action === 'continue_monitoring';
-    byId('decision-review').hidden = !data.proposal || monitoringOnly;
-    const reviewable = !pending && !analysisRunning && !monitorRunning && !decisionRunning && !executorRunning && !monitoringOnly && reportMode === (warehouseMode() ? 'warehouse' : 'reporting') && data.status === 'completed' && !!data.proposal && !data.operator_choice;
+    const p = data.proposal;
+    setChip(byId('decision-chip'), data.status);
+    byId('decision-status').textContent = data.message;
+    setMeta(byId('decision-meta'), [
+      data.attempt ? `Decision attempt ${data.attempt} of 3` : '',
+      data.api_rounds ? `${data.api_rounds} model round(s), ${data.model_tool_calls} model-selected tool call(s)` : '',
+      p && reportMode !== currentMode() ? 'This proposal belongs to the other Monitor mode; switch modes to review it.' : '']);
+    const monitoringOnly = p?.mode === 'warehouse' && p.action === 'continue_monitoring';
+    const reviewable = !pending && !analysisRunning && !monitorRunning && !decisionRunning && !executorRunning && !monitoringOnly && reportMode === currentMode() && data.status === 'completed' && !!p && !data.operator_choice;
+    byId('decision-review').hidden = !p || monitoringOnly || !!data.operator_choice;
     byId('decision-approve').disabled = !reviewable;
     byId('decision-reject').disabled = !reviewable;
-    if (data.proposal) {
-      const p = data.proposal;
-      const title = document.createElement('h3'); title.textContent = `${p.mode === 'warehouse' ? 'WAREHOUSE · ' : p.proposal_only ? 'PROPOSAL ONLY · ' : ''}${p.mode === 'warehouse' ? p.action : p.action.replaceAll('_', ' ')}${p.target ? ` · ${p.target}` : ''}`;
-      const meta = document.createElement('p'); meta.textContent = `${p.proposal_id} · Monitor ${p.report_id} · policy ${p.policy_version} · expires ${formatTime(p.expires_at)}`;
-      const reason = document.createElement('p'); reason.textContent = `Reason: ${p.reason}`;
-      const impact = document.createElement('p'); impact.textContent = `Mission impact: ${p.mission_impact}`;
-      box.append(title, meta, reason, impact);
-      if (p.mode === 'warehouse') {
-        const warning = document.createElement('p');
-        warning.textContent = monitoringOnly
-          ? 'continue_monitoring: no approval or execution is needed.'
-          : 'Approve and execute block records approval of this exact target, issues a one-use server-held grant, and starts Executor immediately. Executor rechecks evidence and policy, verifies containment and order processing, and attempts an unblock if verification fails.';
-        box.append(warning);
+    const card = byId('review-card');
+    card.hidden = !p;
+    card.dataset.needsReview = String(reviewable);
+    const box = byId('decision-proposal'); box.replaceChildren();
+    const more = byId('decision-more-body'); more.replaceChildren();
+    if (!p) {
+      byId('decision-checked').replaceChildren(el('p', data.status === 'running' ? 'Decision is checking evidence.'
+        : data.status === 'idle' ? 'No Decision proposal yet.' : 'No current proposal. See the Decision status on the right.', 'muted'));
+    } else {
+      const kickerRow = el('div', null, 'kicker-row');
+      kickerRow.append(el('span', data.operator_choice === 'approve' ? 'You approved this proposal'
+        : data.operator_choice === 'reject' ? 'You rejected this proposal'
+        : monitoringOnly ? 'No approval needed' : reviewable ? 'Needs your review' : 'Proposal', 'kicker'),
+        chip(p.mode === 'warehouse' ? 'Warehouse · proposal only' : p.proposal_only ? 'Proposal only' : 'Reporting demo', 'todo'));
+      const ids = el('p', null, 'ids small');
+      ids.append(el('code', p.action));
+      if (p.target) ids.append(' → ', el('code', p.target));
+      const rows = [['Reason', p.reason], ['Mission impact', p.mission_impact]];
+      if (!data.operator_choice && !monitoringOnly) {
+        const expiry = el('span'); expiry.dataset.expires = p.expires_at; rows.push(['Expires', expiry]);
       }
-      if (p.observed_comparison && p.mode !== 'warehouse') {
-        const c = p.observed_comparison;
-        const facts = [
-          `Routine baseline: ${c.usual_report_count} report to ${c.known_destination}.`,
-          ...c.exports_above_usual.map(x => `${x.event_id}: ${x.report_count} reports exported, above the routine count.`),
-          ...c.completed_other_destinations.map(x => `${x.event_id}: transfer to ${x.destination} completed outside the known destination.`),
-          ...c.processes_with_unknown_approval.map(x => `${x.event_id}: approval status of ${x.process} is unknown.`),
-          ...c.approved_change_records.map(x => `${x.event_id}: approved change ${x.change_id} names ${x.destination}.`)
-        ];
-        const label = document.createElement('strong'); label.textContent = 'Observed evidence checked by the application';
-        const list = document.createElement('ul');
-        for (const fact of facts) { const item = document.createElement('li'); item.textContent = fact; list.append(item); }
-        box.append(label, list);
-      }
-      if (p.mode === 'warehouse' && p.observed_comparison) {
-        const c = p.observed_comparison, m = c.mission;
-        const label = document.createElement('strong');
-        label.textContent = 'Checked mission-impact comparison · provisional · proposal only';
-        const health = document.createElement('p');
-        health.textContent = `Mission supported now: ${m.mission_supported}. Order service available: ${m.order_service_available}; workstation connected: ${m.workstation_connected}, healthy: ${m.workstation_healthy}. Processed orders: ${m.processed_orders}; provisional expected count for ${m.completed_steps} completed steps: ${m.expected_orders_for_completed_steps}. Archive blocked: ${c.gateway_blocked}.`;
-        const table = document.createElement('table');
-        const header = document.createElement('tr');
-        for (const value of ['Action / target', 'Exact target observed', 'Could stop', 'Expected mission disruption', 'Future preconditions']) {
-          const cell = document.createElement('th'); cell.textContent = value; header.append(cell);
-        }
-        table.append(header);
-        for (const candidate of c.candidates) {
-          const row = document.createElement('tr');
-          for (const value of [`${candidate.action} / ${candidate.target || 'none'}`, candidate.exact_target_observed === null ? 'No target' : String(candidate.exact_target_observed), candidate.could_stop, candidate.mission_disruption, candidate.preconditions.join(' ')]) {
-            const cell = document.createElement('td'); cell.textContent = value; row.append(cell);
-          }
-          table.append(row);
-        }
-        const facts = document.createElement('ul');
-        const statements = [
-          `Completed request citations: ${c.completed_request_ids.join(', ') || 'none'}. Receipt citations: ${c.receipt_ids.join(', ') || 'none'}. Denied/failed/other attempt citations: ${c.denied_or_failed_request_ids.join(', ') || 'none'}.`,
-          ...c.change_records.map(x => `${x.event_id}: change ${x.record.change_id}; recorded purpose: ${x.record.purpose}; request bound: ${x.record.max_requests}; scope supported: ${x.scope_supported}. Checks: ${Object.entries(x.checks).map(([k,v]) => `${k}=${v}`).join(', ')}. ${x.limitation}`),
-          ...(c.change_records.length ? [] : ['No change record was observed in this window; absence does not establish lack of authorization.']),
-          ...c.processes_with_unknown_approval.map(x => `${x.event_id}: ${x.process} approval field is unknown; check separate change evidence.`),
-          ...c.uncertainties
-        ];
-        for (const fact of statements) { const item = document.createElement('li'); item.textContent = fact; facts.append(item); }
-        const scroll = document.createElement('div'); scroll.className = 'comparison-scroll'; scroll.append(table);
-        box.append(label, health, scroll, facts);
-      }
-      for (const [heading, values] of [
-        ['Other actions considered', p.alternatives.map(a => `${a.action.replaceAll('_', ' ')}: ${a.tradeoff}`)],
-        ['Uncertainties', p.uncertainties], ['Preconditions to check later', p.preconditions],
-        ['Event citations', p.event_ids], ['Model reference citations', p.reference_ids],
-        ['Application-checked sources', p.checked_reference_ids || []]]) {
-        const label = document.createElement('strong'); label.textContent = heading;
-        const list = document.createElement('ul');
-        for (const value of values) { const item = document.createElement('li'); item.textContent = value; list.append(item); }
-        box.append(label, list);
-      }
+      box.append(kickerRow, el('p', actionLabel(p.action), 'action'), ids, kv(rows),
+        el('p', `${p.proposal_id} · Monitor ${p.report_id} · policy ${p.policy_version}`, 'small muted'));
+      tickExpiry();
+      addList(more, 'Other actions considered', p.alternatives.map(a => `${a.action.replaceAll('_', ' ')}: ${a.tradeoff}`));
+      addList(more, 'Uncertainties', p.uncertainties);
+      addList(more, 'Preconditions to check later', p.preconditions);
+      addList(more, 'Event citations', p.event_ids);
+      addList(more, 'Model reference citations', p.reference_ids);
+      addList(more, 'Application-checked sources', p.checked_reference_ids || []);
+      renderComparison(p);
       byId('decision-approve').textContent = p.mode === 'warehouse'
         ? (p.approval_required ? 'Approve and execute block' : 'Acknowledge monitoring')
         : (p.approval_required ? 'Approve proposal' : 'Accept recommendation');
       byId('decision-reject').textContent = 'Reject proposal';
     }
-    const trace = byId('decision-trace'); trace.replaceChildren();
-    if (!data.trace.length) { trace.textContent = 'No Decision tool calls yet.'; return; }
-    for (const entry of data.trace) {
-      const row = document.createElement('details');
-      const heading = document.createElement('summary');
-      heading.textContent = entry.stage === 'tool_result'
-        ? `${entry.selected_by}: ${entry.tool}`
-        : entry.stage === 'model_request' ? `Model request ${entry.round}` : entry.stage.replaceAll('_', ' ');
-      const content = document.createElement('pre'); content.textContent = JSON.stringify(entry, null, 2);
-      row.append(heading, content); trace.append(row);
+    const warning = byId('decision-warning');
+    warning.textContent = !p || data.operator_choice ? '' : monitoringOnly
+      ? 'continue_monitoring: no approval or execution is needed.'
+      : p.mode === 'warehouse'
+        ? 'Approve and execute block records approval of this exact target, issues a one-use server-held grant, and starts Executor immediately. Executor rechecks evidence and policy, verifies containment and order processing, and attempts an unblock if verification fails.'
+        : 'Approval issues a one-use grant for this exact proposal. Nothing changes until you click Run Executor.';
+    warning.hidden = !warning.textContent;
+    setCount(byId('decision-trace-count'), data.trace.length);
+    renderTrace(byId('decision-trace'), data.trace, 'No Decision tool calls yet.');
+    renderSteps();
+  }
+  function tickExpiry() {
+    for (const node of document.querySelectorAll('[data-expires]')) {
+      const left = Math.round((new Date(node.dataset.expires) - Date.now()) / 1000);
+      node.textContent = left > 0
+        ? `in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} (${formatClock(node.dataset.expires)})`
+        : `expired (${formatClock(node.dataset.expires)})`;
     }
   }
   async function refreshDecision() {
@@ -411,49 +650,65 @@
   async function reviewDecision(choice) {
     if (!currentProposal || pending || analysisRunning || monitorRunning || decisionRunning || executorRunning) return;
     const p = currentProposal;
+    const execute = p.mode === 'warehouse' && p.action === 'block_one_destination' && choice === 'approve';
+    // Approving a warehouse block starts the Executor at once, so name exactly what will change first.
+    if (execute && !window.confirm(`Approve and execute block?\n\nAction: ${p.action}\nTarget: ${p.target}\nProposal: ${p.proposal_id}\n\nThe Executor starts immediately and changes the Docker lab.`)) return;
     setBusy(true);
     byId('decision-approve').disabled = true; byId('decision-reject').disabled = true;
     try {
       renderDecision(await request('/api/decision/review', {method:'POST',
         headers:{'Content-Type':'application/json'},
         body:JSON.stringify({proposal_id:p.proposal_id, action:p.action, target:p.target, choice,
-          ...(p.mode === 'warehouse' && p.action === 'block_one_destination' && choice === 'approve'
-            ? {execute:true} : {})})}));
+          ...(execute ? {execute:true} : {})})}));
       await refreshExecutor();
     } catch (error) {
       byId('decision-status').textContent = error.message;
       await refreshDecision();
     } finally { lastDecisionSignature = ''; setBusy(false); }
   }
+
   function renderExecutor(data) {
     const signature = JSON.stringify(data);
     if (signature === lastExecutorSignature) return;
     lastExecutorSignature = signature;
+    executorData = data;
     executorRunning = data.status === 'running';
     const status = byId('executor-status');
     status.dataset.ready = data.status === 'ready' ? 'true' : 'false';
-    status.textContent = `${data.status}: ${data.message}`;
+    status.textContent = data.message;
+    setChip(byId('executor-chip'), data.status);
     setBusy(pending);
     const box = byId('executor-result'); box.replaceChildren(); box.hidden = !data.result;
+    byId('executor-raw').hidden = !data.result;
     if (data.result) {
       const result = data.result;
-      const heading = document.createElement('h3');
-      heading.textContent = `${result.action?.replaceAll('_', ' ') || 'Action'} · ${result.status}`;
-      const detail = document.createElement('pre');
-      detail.textContent = JSON.stringify({target:result.target, before:result.before,
+      const ids = el('p', null, 'ids small');
+      if (result.action) ids.append(el('code', result.action));
+      if (result.target) ids.append(' → ', el('code', result.target));
+      const rows = [];
+      if ('control_took_effect' in result) rows.push(['Control took effect', yesNo(result.control_took_effect)]);
+      if ('mission_requirements_met' in result) rows.push(['Mission requirements met', yesNo(result.mission_requirements_met)]);
+      if ('rollback' in result) rows.push(['Rollback', result.rollback ? ROLLBACKS[result.rollback] || humanize(result.rollback) : 'None attempted']);
+      if (result.mission_restored !== undefined && result.mission_restored !== null) rows.push(['Mission restored', yesNo(result.mission_restored)]);
+      if (result.reason) rows.push(['Reason', el('code', result.reason)]);
+      if ('audit_persisted' in result) rows.push(['Audit recorded', yesNo(result.audit_persisted)]);
+      if (result.before && result.after) {
+        const changed = Object.keys({...result.before, ...result.after})
+          .filter(key => JSON.stringify(result.before[key]) !== JSON.stringify(result.after[key]))
+          .map(key => `${humanize(key)}: ${JSON.stringify(result.before[key])} → ${JSON.stringify(result.after[key])}`);
+        const list = el('ul');
+        for (const change of changed) list.append(el('li', change));
+        rows.push(['Synthetic state', changed.length ? list : 'No change']);
+      }
+      box.append(el('p', actionLabel(result.action), 'action'), ids, kv(rows));
+      addList(box, 'Executor checks', result.checks);
+      addList(box, 'Limitations', result.limitations);
+      byId('executor-raw-body').textContent = JSON.stringify({target:result.target, before:result.before,
         after:result.after, reason:result.reason, control_took_effect:result.control_took_effect,
         mission_requirements_met:result.mission_requirements_met, rollback:result.rollback,
         mission_restored:result.mission_restored, limitations:result.limitations || []}, null, 2);
-      box.append(heading, detail);
-      if (result.checks?.length) {
-        const label = document.createElement('strong'); label.textContent = 'Executor checks';
-        const checks = document.createElement('ul');
-        for (const check of result.checks) {
-          const item = document.createElement('li'); item.textContent = check; checks.append(item);
-        }
-        box.append(label, checks);
-      }
     }
+    renderSteps();
   }
   async function refreshExecutor() {
     try { renderExecutor(await request('/api/executor')); }
@@ -478,6 +733,7 @@
       await refreshExecutor();
     }
   }
+
   byId('command-form').addEventListener('submit', event => {
     event.preventDefault(); runCommand(byId('command').value.trim());
   });
@@ -486,11 +742,13 @@
   byId('next-step').addEventListener('click', () => runCommand('scenario next'));
   function updateMode() {
     byId('reporting-workstation').hidden = warehouseMode();
-    byId('reporting-instructions').hidden = warehouseMode();
     byId('dashboard-title').textContent = warehouseMode() ? 'Docker warehouse' : 'Reporting workstation';
     byId('mode-note').textContent = warehouseMode()
-      ? 'Analyze current run performs Monitor then Decision with fresh evidence checks. Approve and execute block starts Executor for the exact proposal.'
-      : 'Reporting demo supports Monitor, Decision, and approved synthetic execution.';
+      ? 'Start a scenario with the lab CLI, then click Analyze current run: Monitor and Decision run in turn with fresh evidence checks. Approve and execute block starts Executor for the exact proposal.'
+      : 'Start a scenario in the workstation console, then run Monitor, Decision and Executor in turn on the right.';
+    byId('executor-hint').textContent = warehouseMode()
+      ? 'Starts when you approve a block. Rechecks policy, evidence and the one-use approval, then verifies containment and order processing separately, with a verified unblock attempt if checks fail.'
+      : 'Run Executor after approval. It rechecks policy, evidence and the one-use approval, then changes only synthetic controls and verifies the result.';
     setBusy(pending);
   }
   try {
@@ -511,6 +769,7 @@
   byId('run-executor').addEventListener('click', startExecutor);
   refresh(); refreshMonitor(); refreshDecision(); refreshExecutor();
   setInterval(refresh, 500); setInterval(refreshMonitor, 1000); setInterval(refreshDecision, 1000); setInterval(refreshExecutor, 1000);
+  setInterval(tickExpiry, 1000);
 </script>
 </body>
 </html>
