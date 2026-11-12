@@ -10,14 +10,16 @@ Choose **Docker warehouse: approved block** in the dashboard. **Analyze current 
 runs Monitor, then Decision independently captures current Docker
 read evidence and compares all three candidates. The model chooses and explains
 one proposal; the application checks its scope and evidence. Approval of an
-exact archive block with **Approve and execute block** issues a one-use,
+exact archive block with **Approve and execute block**, confirmed in a browser
+prompt that names the action and target, issues a one-use,
 five-minute server-held grant after fresh
 evidence and reviewed-policy checks. Rejection and monitoring issue no control
 grant. Executor starts immediately, applies only the approved exact block, and verifies both
 containment and order processing. Failed verification triggers at most one
 unblock attempt when fresh evidence still identifies the Executor's block.
 The reporting demo retains its approval and execution workflow.
-The console above Monitor always belongs to the separate reporting demo.
+The workstation console always belongs to the separate reporting demo and is
+hidden in warehouse mode.
 
 `warehouse_adapter.py` uses fixed GET routes on `127.0.0.1:8765` for events,
 health and gateway rules. Reads have a two-second timeout, 64 KiB body limit,
