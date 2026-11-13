@@ -12,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.request import ProxyHandler, HTTPRedirectHandler, build_opener
 
+from integration_settings import load_warehouse_settings
 from monitor import MONITOR_TOOL_NAMES
 from reference_store import ReferenceStore
 
@@ -22,12 +23,16 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 def read_docker(path: str) -> dict:
-    """Only fixed GET routes, with no proxies, redirects, or unbounded bodies."""
+    """Only fixed GET routes on the configured loopback read URL, with no proxies,
+    redirects, or unbounded bodies."""
     if path not in {"/events?limit=100&after=0", "/health", "/rules"}:
         raise ValueError("Unsupported warehouse read.")
     try:
-        with build_opener(ProxyHandler({}), NoRedirect()).open(
-                "http://127.0.0.1:8765" + path, timeout=2) as response:
+        base = load_warehouse_settings().read_url
+    except ValueError as error:
+        raise ValueError(f"Warehouse settings invalid: {error}") from None
+    try:
+        with build_opener(ProxyHandler({}), NoRedirect()).open(base + path, timeout=2) as response:
             raw = response.read(64 * 1024 + 1)
         if len(raw) > 64 * 1024:
             raise ValueError
@@ -36,7 +41,7 @@ def read_docker(path: str) -> dict:
             raise ValueError
         return result
     except (OSError, ValueError, RecursionError) as error:
-        raise ValueError("Warehouse read unavailable or malformed on 127.0.0.1:8765.") from error
+        raise ValueError(f"Warehouse read unavailable or malformed on {base}.") from error
 
 
 def timestamp(value):

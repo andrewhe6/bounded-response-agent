@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, build_opener
 
+from integration_settings import load_warehouse_settings
 from warehouse_adapter import NoRedirect
 
 DESTINATION = "archive.example.test"
@@ -101,8 +102,11 @@ class WarehouseControl:
             raise ValueError("Unsupported warehouse read.")
         path = (f"/events?limit=100&after=0&run_id={run_id}" if route == "events" else "/" + route)
         try:
-            with build_opener(ProxyHandler({}), NoRedirect()).open(
-                    "http://127.0.0.1:8765" + path, timeout=2) as response:
+            base = load_warehouse_settings().read_url
+        except ValueError:
+            raise ValueError("read_unavailable") from None
+        try:
+            with build_opener(ProxyHandler({}), NoRedirect()).open(base + path, timeout=2) as response:
                 raw = response.read(64 * 1024 + 1)
             result = json.loads(raw) if len(raw) <= 64 * 1024 else None
             if type(result) is not dict:

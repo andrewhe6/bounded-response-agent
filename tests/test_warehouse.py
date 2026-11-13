@@ -176,6 +176,29 @@ def test_http_boundary_and_response_limits(monkeypatch):
         with pytest.raises(ValueError): warehouse.read_docker("/health")
 
 
+def test_configured_read_url_and_invalid_settings(monkeypatch, tmp_path):
+    import integration_settings
+    import warehouse_control
+    opened = []
+    def opener(*_handlers):
+        return SimpleNamespace(open=lambda url, timeout: opened.append(url) or BytesIO(b'{"run_id": null}'))
+    monkeypatch.setattr(warehouse, "build_opener", opener)
+    monkeypatch.setattr(warehouse_control, "build_opener", opener)
+    path = tmp_path / "integrations.toml"
+    monkeypatch.setattr(integration_settings, "INTEGRATIONS_PATH", path)
+    path.write_text(f'[warehouse]\nread_url = "http://localhost:9765"\n'
+                    f'contract = "{integration_settings.SUPPORTED_CONTRACT}"\n')
+    warehouse.read_docker("/rules")
+    warehouse_control.WarehouseControl().read("ready", RUN)
+    assert opened == ["http://localhost:9765/rules", "http://localhost:9765/ready"]
+    path.write_text('[warehouse]\nread_url = "http://192.0.2.1:8765"\ncontract = "1"\n')
+    with pytest.raises(ValueError, match="settings invalid"):
+        warehouse.read_docker("/rules")
+    with pytest.raises(ValueError, match="read_unavailable"):
+        warehouse_control.WarehouseControl().read("ready", RUN)
+    assert len(opened) == 2
+
+
 @pytest.mark.parametrize("change", ["reset", "new_event", "references"])
 def test_changes_during_model_reject_report(change, tmp_path):
     ref = tmp_path / "reference.json"
