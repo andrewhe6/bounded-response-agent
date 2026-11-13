@@ -228,3 +228,28 @@ def test_dashboard_refuses_a_rollback_after_a_foreign_control(lab, dashboard):
     refused = browser.post("/api/rollback/request", json=exact)
     assert refused.status_code == 409 and "denied_foreign_control" in refused.json()["error"]
     assert sent_controls(lab) == ["block_one_destination"]
+
+
+def test_nothing_else_starts_while_a_rollback_runs(lab, dashboard, monkeypatch):
+    # A running rollback holds the lab: no new analysis, review, choice or execution may start.
+    browser, app, exact = dashboard
+    executor = server.WarehouseExecutor()
+    original, release = executor.rollback, []
+    async def paused(*args):
+        while not release:
+            await asyncio.sleep(0.01)
+        return await original(*args)
+    monkeypatch.setattr(executor, "rollback", paused)
+    rollback = browser.post("/api/rollback/request", json=exact).json()["proposal"]
+    review = {k: rollback[k] for k in ("rollback_id", "action", "target")}
+    assert browser.post("/api/rollback/review", json={**review, "choice": "approve"}).status_code == 202
+    assert browser.get("/api/rollback").json()["status"] == "running"
+    assert browser.post("/api/analysis/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 409
+    assert browser.post("/api/monitor/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 409
+    assert browser.post("/api/decision/start").status_code == 409
+    assert browser.post("/api/decision/review", json={**exact, "choice": "approve"}).status_code == 409
+    assert browser.post("/api/rollback/request", json=exact).status_code == 409
+    release.append(True)
+    browser.portal.call(lambda: app.state.rollback_task)
+    assert browser.get("/api/rollback").json()["status"] == "restored"
+    assert sent_controls(lab) == ["block_one_destination", "unblock_one_destination"]

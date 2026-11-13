@@ -427,7 +427,7 @@ def create_app(*, port: int = 8000) -> Any:
             return JSONResponse({"error": "A Monitor run is already active."}, status_code=409)
         if decision_state["status"] == "running":
             return JSONResponse({"error": "Wait for Decision to finish before rerunning Monitor."}, status_code=409)
-        if executor_state["status"] == "running":
+        if executor_state["status"] == "running" or rollback_state["status"] == "running":
             return JSONResponse({"error": "Wait for Executor to finish before rerunning Monitor."}, status_code=409)
         body = bytearray()
         async for chunk in request.stream():
@@ -546,7 +546,7 @@ def create_app(*, port: int = 8000) -> Any:
     async def begin_decision(*, attempt: int | None = None) -> Any:
         nonlocal warehouse_proposal_evidence
         if (monitor_state["status"] == "running" or decision_state["status"] == "running"
-                or executor_state["status"] == "running"):
+                or executor_state["status"] == "running" or rollback_state["status"] == "running"):
             return JSONResponse({"error": "An agent run is already active."}, status_code=409)
         if monitor_state["status"] != "completed" or monitor_state["report"] is None:
             return JSONResponse({"error": "An accepted Monitor report is required."}, status_code=400)
@@ -609,6 +609,7 @@ def create_app(*, port: int = 8000) -> Any:
             proposal = decision_state["proposal"]
             if (decision_state["status"] != "completed" or proposal is None or proposal.get("mode") != "warehouse"
                     or decision_state["operator_choice"] is not None or executor_state["status"] == "running"
+                    or rollback_state["status"] == "running"
                     or data["proposal_id"] != proposal["proposal_id"]):
                 return JSONResponse({"error": "No pending warehouse proposal to choose from."}, status_code=409)
             comparison = proposal["observed_comparison"]
@@ -663,7 +664,7 @@ def create_app(*, port: int = 8000) -> Any:
         nonlocal executor_grant, warehouse_grant
         if not authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
-        if executor_state["status"] == "running":
+        if executor_state["status"] == "running" or rollback_state["status"] == "running":
             return JSONResponse({"error": "Wait for Executor to finish."}, status_code=409)
         body = bytearray()
         async for chunk in request.stream():
@@ -854,6 +855,7 @@ def create_app(*, port: int = 8000) -> Any:
     async def warehouse_executor_start(request: Request) -> Any:
         async with review_lock:
             if (executor_state["status"] != "ready" or warehouse_grant is None
+                    or rollback_state["status"] == "running"
                     or monitor_state.get("mode") != "warehouse"
                     or decision_state["status"] != "reviewed" or decision_state["operator_choice"] != "approve"):
                 return JSONResponse({"error": "No matching unspent warehouse approval exists."}, status_code=409)
