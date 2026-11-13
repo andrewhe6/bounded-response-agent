@@ -400,7 +400,7 @@ loopback-only.
   - **Done when:**
     - [x] With fake model replies, Decision accepts each executable action on the vendored lab and refuses each ineligible one.
 
-- [ ] **C5 Execute, verify and roll back each alternative**. Owner A, reviewer B, repo agent. Depends on C3e and C4b.
+- [x] **C5 Execute, verify and roll back each alternative**. Owner A, reviewer B, repo agent. Depends on C3e and C4b.
   - [x] **C5a Vendor the lab at `warehouse-v2.1.0`.** Depends on C3e and C2a. Files: `tests/fixtures/warehouse_lab/`, `integrations/warehouse/contract/`, the pinned tag in `README.md`. Update both `SOURCE.json` files; the suite still passes. Vendored from lab commit `7adb097`, with the tag marked pending in `SOURCE.json`.
   - [x] **C5b Generic execution path.** Depends on C5a, C4b and C4d; merge after P2.3b. Files: `warehouse_control.py`, `warehouse_executor.py`, `warehouse_grant.py`, `server.py`, tests. The block behaves as before, and no new action becomes executable yet.
     - [x] `warehouse_control.py`: the constant in-container program accepts exactly the registry's control pairs and the probes `helper`, `reconcile` and `orders`, and `read` accepts `controls`. Nothing else can be sent.
@@ -420,11 +420,11 @@ loopback-only.
   - [x] **C5c Restrict a network flow.**
   - [x] **C5d Disable an account.** Owner B, reviewer A. It can run alongside C5c.
   - [x] **C5e Activate the backup.**
-  - [ ] **C5f Isolate after backup (can be cut).** Depends on C5e, and on baseline question Q7 (P2.2b) allowing it. If it is cut, isolation stays compared and refused.
+  - [x] **C5f Isolate after backup (can be cut).** Depends on C5e, and on baseline question Q7 (P2.2b) allowing it. If it is cut, isolation stays compared and refused.
   - **Done when**, for each action switched on:
-    - [ ] An offline test on the vendored lab goes from approval to `verified`, with control effect and mission result reported separately.
-    - [ ] With an armed fault, the same test ends `rolled_back`, and never claims that the mission was restored when it wasn't.
-    - [ ] Stale evidence, a foreign control, a spent grant or another action's grant changes nothing.
+    - [x] An offline test on the vendored lab goes from approval to `verified`, with control effect and mission result reported separately.
+    - [x] With an armed fault, the same test ends `rolled_back`, and never claims that the mission was restored when it wasn't. The lab's fault never fires on `activate_backup` (contract 2.1), so its test fails the order service just before the probe.
+    - [x] Stale evidence, a foreign control, a spent grant or another action's grant changes nothing. Tests: `tests/test_warehouse_{restrict,disable,backup,isolate}.py`.
 
 - [ ] **C6 Approval and dashboard**. Owner A, reviewer B, repo agent. Depends on C5b. Operator-approved rollback is P2.6.
   - [ ] **C6a Approval requests.** Files: `warehouse_mcp_control.py` (new), `server.py`, tests.

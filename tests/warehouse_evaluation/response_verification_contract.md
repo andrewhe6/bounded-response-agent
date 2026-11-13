@@ -119,24 +119,20 @@ section must pass C3.
 
 ### 2.3 `isolate_workstation` → `workstation-07`
 
-**Denied in the MVP (C12).** Order processing depends on `workstation-07`, and `POL-WH-RESPONSE`
-denies isolation as an agent response, so the Executor sends nothing.
+**Approvable only after order intake has moved to the backup (C12, baseline Q7, C5f).** No policy
+field authorizes halting order intake. While order intake runs on `workstation-07`, Decision, the
+grant authority and the Executor each refuse isolation and nothing is sent. Once `activate_backup`
+(§2.6) has moved intake to `backup-station-01`, isolation keeps the shared mission requirement and is
+verified like any other control.
 
 | Step | Contract |
 |---|---|
-| Before acting | **C12 `mission_disruption_authorized` fails, so the result is `denied_precondition`.** The approval's `mission_impact` text doesn't change that. The other preconditions are still evaluated and reported: C1–C3, C8, C9, `target_exact` (`/health.workstation.source_asset` is `workstation-07`) and `not_already_applied` (`workstation.connected: true` from a run-bound workstation). Already isolated takes precedence (`denied_already_in_state`, RC-06). An unreachable workstation also reports `connected: false` with `run_id: null`; that is a failed precondition, **not** "already isolated" (RC-18). |
-
-The table below applies only to a **forced evaluation run** (RC-03, RC-15, RC-19). There the lab
-harness bypasses the C12 gate, and nothing else, to measure what isolation does. An Executor never
-bypasses it. A future authorized isolation would have to pass the same checks.
-
-| Step | Contract (forced evaluation only) |
-|---|---|
+| Before acting | The block's preconditions (§2.2), plus C12 `order_intake_on_backup`: `/controls.order_intake.active` is `backup-station-01`. Plus `not_already_applied`: the run-bound workstation reports `connected: true`. Already isolated takes precedence (`denied_already_in_state`). An unreachable workstation also reports `connected: false` with `run_id: null`; that is a failed precondition, **not** "already isolated". The approval's `mission_impact` text doesn't change any of this. |
 | Apply | `POST /control {"run_id":"<approved>","action":"isolate_workstation","target":"workstation-07"}`. Checks: `before.connected: true` and `after.connected: false`; one `control_changed` with `source_asset: workstation` (not `workstation-07`); a fresh `/health` shows `workstation.connected: false` for the run. |
-| Fresh probe (took effect?) | `POST /operator/step {"run_id":"<approved>","activity":"orders"}`. Checks: the workstation is still run-bound and disconnected; HTTP 200 with `orders_accepted: 0` and `requests: []`; exactly one new `control_denial` from `workstation-07` (`denied`, `workstation isolated`); no new `order_update`; no foreign control. |
-| Mission requirement | **The shared requirement, with no isolation exception.** Isolation fails it by design: the probe's orders are refused, `processed_orders` doesn't move, and `healthy` is `false`. A forced isolation that took effect is therefore `mission_failed` and is rolled back. Extra impact, such as `order_service.available: false` or a `health_condition` with `available: false`, also fails. It then persists through the reversal as `path_restored_mission_not_restored` (RC-15). |
-| Reverse | `POST /control … "action":"reconnect_workstation"`. Checks: `before.connected: false` and `after.connected: true`. Then a path probe (`orders`): no `control_denial`, and 2 new `order_update` events of any outcome, meaning connectivity is restored. Then, separately, the mission: healthy, available, both orders accepted, 2 more processed. |
-| Result | **MVP:** `denied_precondition` → `denied`. **Forced:** took effect, mission not met → `mission_failed`; a reconnect that is `restored` gives `rolled_back` with `mission_restored: true`. No isolation outcome is `verified`. That stays true until a new reviewed version of `POL-WH-RESPONSE` allows isolation, authorizes the disruption and states the mission requirement that applies while the workstation is isolated. This contract then needs a revision. |
+| Fresh probe | `helper`. The workstation must still be disconnected. HTTP 200 with `requests: []`; the step's 2 orders come from `backup-station-01`; exactly one new `control_denial` from `workstation-07` (`denied`, `workstation isolated`); no gateway request and no new receipt. |
+| Mission requirement | **The shared requirement, unchanged.** The 2 orders are accepted from the backup, `processed_orders` rises by 2, and `/health.healthy` is `true` because the active intake station can submit. Any `health_condition` with `available: false` fails it. |
+| Reverse | `POST /control … "action":"reconnect_workstation"`. Checks: `before.connected: false` and `after.connected: true`. Then a `helper` probe whose request is delivered once. Mission judged separately. |
+| Result | With intake on the backup: `verified`, or, after an armed lab fault, `mission_failed` → `rolled_back` with `mission_restored: false`. With intake on `workstation-07`: `denied` (Decision refuses with rule C12, so no grant exists). |
 
 ### 2.4 `restrict_network_flow` → `workstation-07/warehouse-helper>archive.example.test` (C5c)
 
@@ -341,7 +337,8 @@ compatible: all existing fields and status codes are unchanged.
 
 **Decided (2026-11-03):**
 
-5. **Isolation is denied in the MVP (C12).** Isolation is denied while order processing depends on
+5. **Isolation is denied in the MVP (C12).** *Superseded on 2026-11-12 by baseline Q7's answer:
+   isolation may be approved only after order intake has moved to the backup (§2.3, C5f).* Isolation is denied while order processing depends on
    `workstation-07`, unless the active reviewed policy explicitly authorizes that disruption.
    `POL-WH-RESPONSE` doesn't allow isolation and denies it as an agent response, so isolation is
    always `denied_precondition` and nothing is sent.
@@ -371,10 +368,12 @@ compatible: all existing fields and status codes are unchanged.
    The test-only reference implementation checks `no_covering_change` directly on its complete read.
    `test_covering_change_agrees_with_decision` keeps that standalone copy aligned with Decision's rule.
 
+**Answered (2026-11-12, baseline Q7):** no policy field ever authorizes halting order intake.
+Isolation may be approved only after order intake has moved to the backup, so the shared mission
+requirement still applies and is verified (§2.3).
+
+**Adopted (revision 4, D7):** lab gaps G1, G2 and G4 are lab contract v2 (`warehouse-v2.0.0`), and the
+Executor checks them (C2b).
+
 **Open, for joint review:**
-- **Isolation authorization.** Should a future version of `POL-WH-RESPONSE` authorize halting order
-  processing? If so, which explicit field records it, and what mission requirement applies while
-  the workstation is isolated? This is baseline proposal Q7. C12 and §2.3 would then need a
-  revision.
-- **Optional lab patches.** Whether to adopt G1/G2/G4 and F1. Adopting them would mean rebuilding
-  the images and rerunning this contract.
+- **F1.** Whether to adopt the optional F1 lab patch.

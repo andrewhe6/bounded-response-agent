@@ -92,19 +92,17 @@ def test_less_disruptive_eligible_is_a_warning_not_a_rejection(monkeypatch):
     asyncio.run(check())
 
 
-@pytest.mark.parametrize("intake,expected", [("workstation-07", "rule C12"), ("backup-station-01", "not executable")])
-def test_isolation_is_selectable_only_while_intake_is_on_the_backup(intake, expected):
+def test_isolation_is_refused_while_intake_is_on_the_workstation():
     reads = DockerReads("suspicious")
-    reads.controls["order_intake"]["active"] = intake
     async def check():
         result, model = await decide(reads, "isolate_workstation")
-        assert result["status"] == "model_output_invalid" and expected in result["message"]
+        assert result["status"] == "model_output_invalid" and "rule C12" in result["message"]
         assert result["retryable"] is False and len(model.requests) == 1
     asyncio.run(check())
 
 
-def test_isolation_after_the_backup_is_accepted_once_executable(monkeypatch):
-    switch_on(monkeypatch, "isolate_workstation")
+def test_isolation_after_the_backup_is_accepted():
+    # C5f made isolation executable; Q7's answer allows it once order intake is on the backup.
     reads = DockerReads("suspicious")
     reads.controls["order_intake"]["active"] = "backup-station-01"
     async def check():
@@ -165,11 +163,12 @@ def test_on_the_vendored_lab_each_executable_action_is_accepted_and_each_ineligi
     result = asyncio.run(vendored_decision(lab, action))
     candidate = next(item for item in (result["proposal"] or {}).get("observed_comparison", {}).get(
         "candidates", []) if item["action"] == action) if result["proposal"] else None
-    if actions.REGISTRY[action].executable:
+    if action == "isolate_workstation":  # executable, but order intake is still on workstation-07
+        assert result["status"] == "model_output_invalid" and "rule C12" in result["message"]
+    elif actions.REGISTRY[action].executable:
         assert result["status"] == "completed", result["message"]
         assert candidate["preconditions_hold"] and candidate["executable"]
     else:
         assert result["status"] == "model_output_invalid" and result["proposal"] is None
-        expected = "rule C12" if action == "isolate_workstation" else "not executable"
-        assert expected in result["message"]
+        assert "not executable" in result["message"]
     assert not lab.transport.sent

@@ -187,6 +187,14 @@ CHECKS: dict[str, Check] = {
         precondition=lambda snapshot: True,
         took_effect=lambda results: orders_from(results["orders"], BACKUP),
         restored=lambda results: orders_from(results["orders"], WORKSTATION)),
+    # isolate_workstation (C5f): only after order intake has moved to the backup (rule C12,
+    # baseline Q7). A helper probe is refused on the disconnected workstation while its orders
+    # still come from the backup.
+    "isolate_workstation": Check(
+        precondition=lambda snapshot: (helper_evidence(snapshot)
+                                       and snapshot["controls"]["order_intake"]["active"] == BACKUP),
+        took_effect=lambda results: denied_on_workstation(results["helper"], "workstation isolated"),
+        restored=lambda results: delivered(results["helper"])),
 }
 
 
