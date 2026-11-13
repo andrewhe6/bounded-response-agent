@@ -128,3 +128,13 @@ def test_journal_appends_separate_jsonl_and_rejects_bad_records(tmp_path) -> Non
     with pytest.raises(ValueError):
         journal.append("reports", {**report, "extra": "not allowed"})
     assert REFERENCE_PATH.is_file()
+
+
+def test_audit_details_may_reach_their_own_limit(tmp_path):
+    from runtime_store import MAX_DETAILS_CHARS, RuntimeJournal
+    journal = RuntimeJournal(tmp_path)
+    entry = {"audit_id": "AUD-1", "created_at": "t", "event_type": "e", "subject_id": "s"}
+    journal.append("audit", {**entry, "details": "d" * MAX_DETAILS_CHARS})
+    for field, size in (("details", MAX_DETAILS_CHARS + 1), ("subject_id", 501)):
+        with pytest.raises(ValueError):
+            journal.append("audit", {**entry, "details": "d", field: "x" * size})

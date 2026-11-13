@@ -426,7 +426,7 @@ loopback-only.
     - [x] With an armed fault, the same test ends `rolled_back`, and never claims that the mission was restored when it wasn't. The lab's fault never fires on `activate_backup` (contract 2.1), so its test fails the order service just before the probe.
     - [x] Stale evidence, a foreign control, a spent grant or another action's grant changes nothing. Tests: `tests/test_warehouse_{restrict,disable,backup,isolate}.py`.
 
-- [ ] **C6 Approval and dashboard**. Owner A, reviewer B, repo agent. Depends on C5b. Operator-approved rollback is P2.6.
+- [x] **C6 Approval and dashboard**. Owner A, reviewer B, repo agent. Depends on C5b. Operator-approved rollback is P2.6.
   - [x] **C6a Approval requests.** Files: `warehouse_mcp_control.py` (new), `server.py`, tests.
     - [x] MCP tool `request_operator_approval(proposal_id)`: for the server's current warehouse proposal, it records a pending request, with one audit entry, and returns the status (`pending`, `approved`, `rejected`, `expired` or `not_found`), action, target and expiry. It never creates or returns a grant.
     - [x] The analysis worker calls it through the MCP client when Decision returns an approval-required proposal. Approve and Reject in the dashboard resolve the request, as they do today.
@@ -434,8 +434,9 @@ loopback-only.
     - [x] The proposal view lists all six alternatives with the checked impact, rank and eligibility, and shows the `less_disruptive_eligible` warning.
     - [x] The approve button names the proposed action, not "block". The Executor panel shows the control effect, the mission result and the rollback verdict for any action, and a **Request rollback** button for a verified one.
     - [x] A read-only list shows the newest audit entries.
-  - [ ] **C6c Operator-chosen alternative (can be cut).** Both people approve: it changes who can originate a proposal. Depends on C6b. Files: `server.py`, `dashboard.html`, tests.
-    - [ ] The operator may approve a different candidate from the current proposal's list, if it is policy-allowed and executable and its preconditions hold. Trusted code builds that proposal from the same evidence, digest and policy, and the audit entry records `selected_by: operator`.
+  - [x] **C6c Operator-chosen alternative (can be cut).** Both people approve: it changes who can originate a proposal. Depends on C6b. Files: `server.py`, `dashboard.html`, tests.
+    - [x] The operator may approve a different candidate from the current proposal's list, if it is policy-allowed and executable and its preconditions hold. Trusted code builds that proposal from the same evidence, digest and policy, and the audit entry records `selected_by: operator`.
+    - Recorded 2026-11-13: Person A adopted revision 4's proposal; Person B confirms by approving the pull request.
     - Without it, a live run can execute only the action the model recommends, so the other controls are shown by the offline tests alone.
 
 - [ ] **C7 The description's MCP tools**. Repo agent. Depends on P2.3a.

@@ -28,6 +28,7 @@ from runtime_store import RuntimeJournal
 import warehouse_actions
 import warehouse_mcp
 import warehouse_mcp_control
+import warehouse_decision
 from warehouse_adapter import WarehouseEvidence
 from warehouse_decision import WarehouseDecisionEvidence
 from warehouse_grant import WarehouseGrantAuthority
@@ -588,6 +589,76 @@ def create_app(*, port: int = 8000) -> Any:
         async with review_lock:
             return await record_decision_review(request)
 
+    async def decision_choose(request: Request) -> Any:
+        """C6c: the operator picks another checked candidate; trusted code builds its proposal.
+
+        The new proposal keeps the model proposal's evidence, digest, policy, comparison and
+        expiry. Only a policy-allowed, executable, approval-required candidate whose
+        preconditions hold now can be chosen, and it still needs the normal exact approval.
+        """
+        if not authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        async with review_lock:
+            try:
+                data = await read_body(request)
+                if (type(data) is not dict or set(data) != {"proposal_id", "action", "target"}
+                        or any(type(value) is not str for value in data.values())):
+                    raise ValueError
+            except (ValueError, TypeError, UnicodeError):
+                return JSONResponse({"error": "Invalid operator selection."}, status_code=400)
+            proposal = decision_state["proposal"]
+            if (decision_state["status"] != "completed" or proposal is None or proposal.get("mode") != "warehouse"
+                    or decision_state["operator_choice"] is not None or executor_state["status"] == "running"
+                    or data["proposal_id"] != proposal["proposal_id"]):
+                return JSONResponse({"error": "No pending warehouse proposal to choose from."}, status_code=409)
+            comparison = proposal["observed_comparison"]
+            candidate = next((item for item in comparison["candidates"] if item["action"] == data["action"]), None)
+            policy = warehouse_proposal_evidence.references.lookup("response_policies", "POL-WH-RESPONSE") \
+                if warehouse_proposal_evidence is not None else {}
+            if (candidate is None or data["action"] in {proposal["action"], warehouse_actions.MONITOR}
+                    or data["target"] != candidate["target"] or not candidate["preconditions_hold"]
+                    or not candidate["executable"] or policy.get("status") != "ok"
+                    or warehouse_actions.selectable(data["action"], policy["record"]) is not None):
+                return JSONResponse({"error": "That alternative is not eligible now."}, status_code=409)
+            if not await proposal_is_current():
+                return JSONResponse({"error": "Proposal expired or evidence changed."}, status_code=409)
+            others = [item for item in comparison["candidates"] if item["action"] != data["action"]]
+            affected = "; ".join(f"{item['function']}: {item['effect']}" for item in candidate["affected_functions"])
+            chosen = {**proposal, "proposal_id": "DEC-" + secrets.token_hex(6).upper(),
+                      "created_at": datetime.now(timezone.utc).isoformat(),
+                      "action": data["action"], "target": candidate["target"],
+                      "reason": (f"Operator selected {data['action']} from the application-checked comparison "
+                                 f"instead of the model's {proposal['action']} ({proposal['proposal_id']}). "
+                                 f"{candidate['could_stop']}")[:2000],
+                      "mission_impact": f"{candidate['mission_disruption']} Affected functions: {affected or 'none'}."[:1000],
+                      "alternatives": [{"action": item["action"], "tradeoff": item["mission_disruption"][:300]}
+                                       for item in others],
+                      "event_ids": (candidate["supporting_event_ids"] or proposal["event_ids"])[:12],
+                      "preconditions": ["The fresh lab state still equals the approved capture.",
+                                        f"{data['action']} is not already in effect.",
+                                        "The Executor rechecks the policy, the grant and this action's own "
+                                        "preconditions before any write."],
+                      "approval_required": True, "selected_by": "operator",
+                      "model_proposal_id": proposal["proposal_id"],
+                      "less_disruptive_eligible": warehouse_decision.less_disruptive_eligible(
+                          comparison, data["action"])}
+            try:
+                RuntimeJournal().append("audit", {
+                    "audit_id": "AUD-" + secrets.token_hex(6).upper(),
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                    "event_type": "warehouse_operator_selected", "subject_id": chosen["proposal_id"],
+                    "details": json.dumps({"selected_by": "operator", "action": chosen["action"],
+                                           "target": chosen["target"], "model_proposal": proposal["proposal_id"],
+                                           "model_action": proposal["action"], "run": chosen["run_id"],
+                                           "evidence": chosen["evidence_digest"]}, separators=(",", ":"))})
+            except (OSError, ValueError):
+                return JSONResponse({"error": "Operator selection could not be recorded."}, status_code=503)
+            warehouse_mcp_control.approvals.offer(chosen, RuntimeJournal())
+            decision_state.update({"proposal": chosen, "approval_request": None,
+                                   "message": f"Operator selected {chosen['action']}. Approve it to execute, "
+                                              "or reject it."})
+            return JSONResponse(deepcopy(decision_state), headers={"Cache-Control": "no-store"})
+
     async def record_decision_review(request: Request) -> Any:
         nonlocal executor_grant, warehouse_grant
         if not authorized(request):
@@ -644,7 +715,8 @@ def create_app(*, port: int = 8000) -> Any:
                 "policy": "POL-WH-RESPONSE", "version": proposal["policy_version"],
                 "sha256": proposal["policy_sha256"], "policy_reviewed": True,
                 "grant_issued": warehouse_approval,
-                "grant_expires_at": warehouse_grants.expiry(warehouse_grant) if warehouse_approval else None},
+                "grant_expires_at": warehouse_grants.expiry(warehouse_grant) if warehouse_approval else None,
+                **({"selected_by": "operator"} if proposal.get("selected_by") == "operator" else {})},
                 separators=(",", ":"))
         try:
             RuntimeJournal().append("audit", {
@@ -958,6 +1030,7 @@ def create_app(*, port: int = 8000) -> Any:
                               Route("/api/decision", decision_status),
                               Route("/api/decision/start", decision_start, methods=["POST"]),
                               Route("/api/decision/review", decision_review, methods=["POST"]),
+                              Route("/api/decision/choose", decision_choose, methods=["POST"]),
                               Route("/api/executor", executor_status),
                               Route("/api/executor/start", executor_start, methods=["POST"]),
                               Route("/api/rollback", rollback_status),

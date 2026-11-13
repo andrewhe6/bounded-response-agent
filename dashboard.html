@@ -538,7 +538,7 @@
     }
   }
 
-  function renderComparison(p) {
+  function renderComparison(p, canChoose = false) {
     // Facts the application computed itself; shown beside the model's proposal.
     const box = byId('decision-checked');
     const c = p.observed_comparison;
@@ -565,7 +565,7 @@
     const table = el('table');
     const header = el('tr');
     for (const value of ['Rank', 'Action → exact target', 'Stops observed activity', 'Affected functions',
-        'Mission requirement met (predicted)', 'Preconditions now', 'Executable']) header.append(el('th', value));
+        'Mission requirement met (predicted)', 'Preconditions now', 'Executable', 'Operator']) header.append(el('th', value));
     table.append(header);
     const cell = value => { const td = el('td'); if (value instanceof Node) td.append(value); else td.textContent = value; return td; };
     for (const candidate of c.candidates) {
@@ -580,8 +580,17 @@
         ? candidate.affected_functions.map(item => `${item.function}: ${humanize(item.effect)}`).join('; ') : 'None';
       const pre = candidate.preconditions_hold ? yesNo(true)
         : el('span', `No: ${candidate.failed_preconditions.map(humanize).join(', ')}`, 'small');
+      // C6c: the operator may choose another eligible, executable control; trusted code builds it.
+      const choosable = canChoose && !row.className && candidate.action !== 'continue_monitoring'
+        && candidate.preconditions_hold && candidate.executable;
+      let pick = '';
+      if (choosable) {
+        pick = el('button', 'Choose instead'); pick.type = 'button';
+        pick.addEventListener('click', () => chooseAlternative(p, candidate));
+      }
       row.append(cell(String(candidate.disruption_rank)), cell(name), cell(yesNo(candidate.would_stop_observed_activity, true)),
-        cell(affected), cell(yesNo(candidate.mission_requirement_met)), cell(pre), cell(yesNo(candidate.executable, true)));
+        cell(affected), cell(yesNo(candidate.mission_requirement_met)), cell(pre), cell(yesNo(candidate.executable, true)),
+        cell(pick));
       table.append(row);
     }
     const scroll = el('div', null, 'table-scroll'); scroll.append(table);
@@ -637,6 +646,7 @@
       if (!data.operator_choice && !monitoringOnly) {
         const expiry = el('span'); expiry.dataset.expires = p.expires_at; rows.push(['Expires', expiry]);
       }
+      if (p.selected_by === 'operator') rows.push(['Selected by', `you, instead of the model's ${p.model_proposal_id}`]);
       if (data.approval_request) rows.push(['Approval request', chip(labelOf(data.approval_request.status), toneOf(data.approval_request.status))]);
       box.append(kickerRow, el('p', actionLabel(p.action), 'action'), ids, kv(rows),
         el('p', `${p.proposal_id} · Monitor ${p.report_id} · policy ${p.policy_version}`, 'small muted'));
@@ -647,7 +657,9 @@
       addList(more, 'Event citations', p.event_ids);
       addList(more, 'Model reference citations', p.reference_ids);
       addList(more, 'Application-checked sources', p.checked_reference_ids || []);
-      renderComparison(p);
+      // Choosing is open even when the model proposed monitoring.
+      renderComparison(p, p.mode === 'warehouse' && !pending && !analysisRunning && !monitorRunning && !decisionRunning
+        && !executorRunning && reportMode === currentMode() && data.status === 'completed' && !data.operator_choice);
       byId('decision-approve').textContent = p.mode === 'warehouse'
         ? (p.approval_required ? `Approve and execute: ${actionLabel(p.action)}` : 'Acknowledge monitoring')
         : (p.approval_required ? 'Approve proposal' : 'Accept recommendation');
@@ -693,6 +705,22 @@
       decisionRunning = false; setBusy(pending);
       byId('decision-status').textContent = error.message;
     }
+  }
+  async function chooseAlternative(p, candidate) {
+    if (pending || analysisRunning || monitorRunning || decisionRunning || executorRunning) return;
+    if (!window.confirm(`Choose ${actionLabel(candidate.action).toLowerCase()} instead of the model's proposal?
+
+Action: ${candidate.action}
+Target: ${candidate.target}
+
+Nothing changes yet: you still approve or reject the new proposal.`)) return;
+    setBusy(true);
+    try {
+      renderDecision(await request('/api/decision/choose', {method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({proposal_id:p.proposal_id, action:candidate.action, target:candidate.target})}));
+    } catch (error) {
+      byId('decision-status').textContent = error.message;
+    } finally { lastDecisionSignature = ''; setBusy(false); await refreshDecision(); }
   }
   async function reviewDecision(choice) {
     if (!currentProposal || pending || analysisRunning || monitorRunning || decisionRunning || executorRunning) return;

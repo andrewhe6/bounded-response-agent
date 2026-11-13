@@ -10,6 +10,8 @@ from typing import Any
 
 RUNTIME_DIR = Path(__file__).with_name("runtime")
 MAX_RECORD_BYTES = 8192
+# An audit entry's JSON details; an approval naming the flow target with every binding needs ~520.
+MAX_DETAILS_CHARS = 1000
 SCHEMAS = {
     "reports": ({"report_id", "created_at", "run_id", "window_minutes", "window_start",
                  "window_end", "reference_version", "reference_sha256", "model",
@@ -47,7 +49,7 @@ class RuntimeJournal:
             elif key == "decision_review":
                 if type(value) is not bool:
                     raise ValueError("Invalid journal review flag.")
-            elif type(value) is not str or len(value) > 500:
+            elif type(value) is not str or len(value) > (MAX_DETAILS_CHARS if key == "details" else 500):
                 raise ValueError(f"Invalid journal field: {key}.")
         encoded = json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         if len(encoded) > MAX_RECORD_BYTES:
