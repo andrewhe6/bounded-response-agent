@@ -4,12 +4,18 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import secrets
 from datetime import datetime, timezone
 
 from warehouse_adapter import timestamp, validate_events, validate_state
 from warehouse_control import BLOCK, UNBLOCK, DESTINATION, WarehouseControl, valid_run
 from runtime_store import RuntimeJournal
+
+# Lab contract version 2 (integrations/warehouse/contract/): any 2.x release is supported.
+CONTRACT_VERSION = r"2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
+READY_KEYS = {"ready", "service", "run_id", "contract_version", "peers"}
+PEERS = ("workstation", "gateway", "external")
 
 
 class Stopped(Exception):
@@ -35,6 +41,35 @@ def since(before, after):
     if new["latest_sequence"] < cursor or new["events"][:cursor] != old["events"]:
         raise Stopped("inconclusive_evidence_incomplete")
     return new["events"][cursor:]
+
+
+def produced(reply, before, after):
+    """The events a control or probe produced, bounded by its event_sequence (G2).
+
+    The lab runs control and operator requests one at a time, so the range must start at the
+    fresh read taken just before the call and end at the read taken just after it. Anything
+    else means other activity happened, or the read is behind the lab.
+    """
+    sequence = reply["event_sequence"]
+    if sequence["after"] != before["data"]["latest_sequence"]:
+        raise Stopped("inconclusive_evidence_changed")
+    if sequence["last"] > after["data"]["latest_sequence"]:
+        raise Stopped("inconclusive_evidence_incomplete")
+    if sequence["last"] != after["data"]["latest_sequence"]:
+        raise Stopped("inconclusive_evidence_changed")
+    return [e for e in since(before, after)
+            if sequence["after"] < int(e["event_id"][4:]) <= sequence["last"]]
+
+
+def ready_for(ready, run):
+    """Contract v2 readiness: a supported MAJOR and every peer on the approval-bound run (G1)."""
+    version = ready.get("contract_version")
+    if (set(ready) != READY_KEYS or ready.get("ready") is not True or ready.get("service") != "orders"
+            or type(version) is not str or not re.fullmatch(CONTRACT_VERSION, version)):
+        raise Stopped("inconclusive_contract_unsupported")
+    peers = ready["peers"]
+    if type(peers) is not dict or set(peers) != set(PEERS) or any(peers[name] != run for name in PEERS):
+        raise Stopped("inconclusive_run_changed")
 
 
 def own_control(events, action):
@@ -85,6 +120,7 @@ class WarehouseExecutor:
                 or health.get("run_id") != run or rules.get("run_id") != run
                 or health.get("workstation", {}).get("run_id") != run):
             raise Stopped("inconclusive_run_changed")
+        ready_for(ready, run)
         try:
             validate_events(data)
             validate_events(after)
@@ -98,8 +134,6 @@ class WarehouseExecutor:
                 raise Stopped("inconclusive_evidence_incomplete")
         if data != after:
             raise Stopped("inconclusive_evidence_changed")
-        if ready.get("ready") is not True or ready.get("service") != "orders":
-            raise Stopped("inconclusive_read_unavailable")
         if (not health["telemetry"]["healthy"] or health["telemetry"]["dropped_events"]
                 or health["telemetry"]["retained_events"] != len(data["events"])):
             raise Stopped("inconclusive_evidence_incomplete")
@@ -122,11 +156,14 @@ class WarehouseExecutor:
         after = await self.snapshot(proposal["run_id"])
         events = since(before, after)
         changed = after["rules"]["blocked"] is (action == BLOCK)
-        bound = own_control(events, action) and changed
         controls = [e for e in events if e["event_type"] == "control_changed"]
         if controls and not own_control(events, action):
             raise Stopped("foreign_control")
         body = response.get("result", {})
+        if response.get("status") == 200:
+            # The response names the events the control produced; nothing else may sit between the reads.
+            events = produced(body, before, after)
+        bound = own_control(events, action) and changed
         # A missing response is reconciled by the event AND rule read-back, never retried.
         accepted = response.get("status") is None or (response.get("status") == 200
             and body.get("run_id") == proposal["run_id"]
@@ -149,6 +186,8 @@ class WarehouseExecutor:
         if reply.get("status") != 200 or reply.get("result", {}).get("run_id") != proposal["run_id"]:
             raise Stopped("inconclusive_probe_unavailable")
         body = reply["result"]
+        # Judge the probe only by the events its event_sequence names (G2).
+        events = produced(body, before, after)
         gateway = [e for e in events if e["source_asset"] == "gateway"
                    and e["event_type"] == "network_connection"
                    and e["detail"].get("destination") == DESTINATION]

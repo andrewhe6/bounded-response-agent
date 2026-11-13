@@ -337,13 +337,13 @@ loopback-only.
     - [x] `warehouse_control.py` accepts exactly the v2 key sets, in the in-container program and again in the host-side check. A `/control` response has `run_id`, `before`, `after` and `event_sequence`; a probe response has `run_id`, `orders_accepted`, `requests` and `event_sequence`. It classifies a rejection by the error's `code`, not its message.
     - [x] The `contract` setting from P1.3a becomes `"2"`, in its loader and its example.
     - [x] Add a hash-match test, a test that no non-test module imports the fixture, and a test that the lab tag pinned in the README equals the tag in `SOURCE.json`.
-  - [ ] **C2b Readiness and version checks.** Depends on C2a. Files: `warehouse_executor.py`, `docs/warehouse-integration.md`, `docs/contracts/warehouse-v1/README.md`.
-    - [ ] `WarehouseExecutor.snapshot` refuses to act unless `/ready` reports `contract_version` 2.x and every `peers` run ID equals the approval-bound run (G1).
-    - [ ] The events that a control or a probe produced are bounded with its `event_sequence` (G2).
-    - [ ] Add `warehouse-v2.0.0` to the integration doc's provenance table, and mark the agent's v1 contract copy as superseded by the vendored one.
+  - [x] **C2b Readiness and version checks.** Depends on C2a. Files: `warehouse_executor.py`, `docs/warehouse-integration.md`, `docs/contracts/warehouse-v1/README.md`.
+    - [x] `WarehouseExecutor.snapshot` refuses to act unless `/ready` reports `contract_version` 2.x and every `peers` run ID equals the approval-bound run (G1).
+    - [x] The events that a control or a probe produced are bounded with its `event_sequence` (G2).
+    - [x] Add `warehouse-v2.0.0` to the integration doc's provenance table, and mark the agent's v1 contract copy as superseded by the vendored one.
   - **Done when:**
-    - [ ] The offline suite passes against the v2 fixture.
-    - [ ] The live walkthrough (suspicious → approve → verified) works against a lab at `warehouse-v2.0.0`.
+    - [x] The offline suite passes against the v2 fixture.
+    - [x] The live walkthrough (suspicious → approve → verified) works against a lab at `warehouse-v2.0.0`. Checked 2026-11-12 on A's laptop against a fresh lab clone at `0980d1a`, with Monitor and Decision replies scripted (no model call) and the real grant, Executor and Compose transport: the block ended `verified`, and after `verification_failure` it ended `rolled_back` (path restored, mission not restored). The model-driven walkthrough is P2.7b's, at `warehouse-v2.1.0`.
 
 - [ ] **C3 Lab controls for the missing alternatives (D6)**. Owner A, reviewer B, repo bounded-response-docker, folder `warehouse/`. Depends on C1c.
   - C3b–C3d each change `service.py`, `demo.py` (the CLI commands), `verify.py` (one new `PASS` group), the contract examples and `docs/lab-guide.md`. They run in order because they share those files.

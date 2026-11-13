@@ -198,6 +198,52 @@ def test_preconditions_deny_before_control(lab, fault):
     assert not lab.transport.sent
 
 
+@pytest.mark.parametrize("fault", ["version_1", "version_3", "no_version", "peer_restarted", "peer_other_run",
+                                   "peer_missing", "extra_key"])
+def test_readiness_requires_contract_v2_and_peers_on_the_bound_run(lab, fault):
+    # C2b (G1): /ready must report a 2.x contract and every peer on the approval-bound run.
+    def change(*_):
+        def ready(route, result):
+            if route != "ready":
+                return result
+            if fault == "version_1": result["contract_version"] = "1.0.1"
+            elif fault == "version_3": result["contract_version"] = "3.0.0"
+            elif fault == "no_version": del result["contract_version"]
+            elif fault == "peer_restarted": result["peers"]["gateway"] = None
+            elif fault == "peer_other_run": result["peers"]["external"] = "b" * 24
+            elif fault == "peer_missing": del result["peers"]["workstation"]
+            else: result["operator"] = True
+            return result
+        lab.transport.after_read = ready
+    result = run(lab, change)
+    assert result["status"] == "denied" and result["reason"] == "denied_precondition", result
+    assert not lab.transport.sent
+
+
+@pytest.mark.parametrize("fault", ["control_range_moved", "control_range_ahead", "probe_range_moved",
+                                   "probe_range_ahead", "event_after_probe"])
+def test_event_sequence_bounds_what_a_call_produced(lab, fault):
+    # C2b (G2): a control or probe is judged only by the events its event_sequence names, and
+    # nothing else may sit between the reads around it. Any mismatch is never verified.
+    def after(op, reply):
+        if reply.get("status") != 200:
+            return reply
+        sequence = reply["result"]["event_sequence"]
+        if op == control.BLOCK and fault == "control_range_moved": sequence["after"] -= 1
+        elif op == control.BLOCK and fault == "control_range_ahead": sequence["last"] += 1
+        elif op == "probe" and len(lab.transport.sent) == 2:
+            if fault == "probe_range_moved": sequence["after"] += 1
+            elif fault == "probe_range_ahead": sequence["last"] += 1
+            elif fault == "event_after_probe":
+                lab.orders.emit("order-service", "order_update", {"order_id": "other", "accepted": True})
+        return reply
+    lab.transport.after_write = after
+    result = run(lab)
+    assert result["status"] != "verified", result
+    assert result["reason"] in {"inconclusive_evidence_changed", "inconclusive_evidence_incomplete"}, result
+    assert lab.transport.sent.count((control.BLOCK, lab.run)) == 1
+
+
 def test_change_during_grant_recheck_denies_before_write(lab):
     def change(executor, *_):
         original = executor.grants.consume

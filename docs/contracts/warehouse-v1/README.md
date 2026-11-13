@@ -1,5 +1,10 @@
 # Warehouse lab API, version 1 (P0.5)
 
+> **Superseded (2026-11-12, plan task C2b).** The agent now speaks lab contract version 2. Its
+> reference is the lab's own contract, vendored with its provenance at
+> [integrations/warehouse/contract](../../../integrations/warehouse/contract/README.md). This page
+> is kept as the record of version 1, the contract of `warehouse-v1.0.0` and `warehouse-v1.0.1`.
+
 **Status: draft for review, 2026-11-09.** This describes the lab exactly as it behaves today, with no
 behavior change. The lab code it describes is `environments/docker_demo/` at agent commit `1999025`,
 byte-identical to the code that produced evidence W01–W09 (agent commit `cb27139`):

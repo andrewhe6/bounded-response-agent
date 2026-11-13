@@ -31,8 +31,9 @@ The agent finds it through the private `~/.bounded-response-conf/integrations.to
 | --- | --- |
 | Lab repository | `andrewhe6/bounded-response-docker`, folder `warehouse/` |
 | Lab commit for agent commit `cb27139` | `6ac60dbb3f6874ac07ce03c7d19bbae5f470d985`, the subtree split of `environments/docker_demo` at agent `main` `2e5776f`; its files then moved from the repository root into `warehouse/` |
-| Releases | `warehouse-v1.0.0` (lab commit `0256c2b`, 2026-11-10), with lab code byte-identical to `cb27139`; `warehouse-v1.0.1` (lab commit `af45c40`) adds only the `verify.py --local` fix |
-| Contract | The lab's `warehouse/contract/`; the agent's copy is [contracts/warehouse-v1](contracts/warehouse-v1/README.md) until P1.3 vendors the released one |
+| Releases | `warehouse-v1.0.0` (lab commit `0256c2b`, 2026-11-10), with lab code byte-identical to `cb27139`; `warehouse-v1.0.1` (lab commit `af45c40`) adds only the `verify.py --local` fix; `warehouse-v2.0.0` (lab merge commit `0980d1a`, lab #6, 2026-11-12) adopts lab gaps G1, G2 and G4 as contract version 2. The `warehouse-v2.0.0` tag itself is still to be created on that commit |
+| Contract | The lab's `warehouse/contract/`, vendored at [integrations/warehouse/contract](../integrations/warehouse/contract/README.md) with its `SOURCE.json`. The agent's earlier copy, [contracts/warehouse-v1](contracts/warehouse-v1/README.md), is superseded |
+| Test fixture | The lab's `warehouse/service.py`, vendored at `tests/fixtures/warehouse_lab/` from the same commit; offline tests run it in process. No application module imports it |
 
 **Line endings.** The lab repo pins LF line endings, and its contract lists LF
 SHA-256 values with git blob IDs. The SHA-256 table in this repo's copy of the
@@ -84,8 +85,13 @@ means the approval is void for this run.
 A `200` from `/control` shows rule state, not a verified outcome. The Executor
 checks fresh observations instead:
 
-- Compare run IDs across `/health`, `/health.workstation` and `/rules`, because
-  `/ready` stays `200` after a peer restart (contract gap G1).
+- Refuse to act unless `/ready` reports contract version 2.x and every run ID in
+  `/ready.peers` equals the approval-bound run (G1, closed in contract v2). Also
+  compare run IDs across `/health`, `/health.workstation` and `/rules`.
+- Judge a control or a probe only by the events its response's `event_sequence`
+  names (G2). The range must start at the fresh read taken just before the call
+  and end at the read taken just after it; anything else is other activity, and
+  the outcome is never verified.
 - After a block, run one bounded probe step, then confirm that the new request
   to the target was denied and logged, that no new receiver receipt appeared,
   and that orders still advance with mission health healthy. The probe goes
