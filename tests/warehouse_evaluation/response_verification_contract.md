@@ -151,6 +151,19 @@ Lab contract 2.1. The gateway applies it. `before` and `after` are two `/control
 | Reverse | `allow_network_flow`, then a `helper` probe whose request is delivered once. Mission judged separately. |
 | Success | `verified`; reversal `restored`. An armed lab fault fires on this control, so the mission fails and the reversal ends `path_restored_mission_not_restored` (`rolled_back`). |
 
+### 2.5 `disable_account` → `svc-warehouse-helper` (C5d)
+
+Lab contract 2.1. The workstation service applies it. `before` and `after` are two `/controls` views.
+
+| Step | Contract |
+|---|---|
+| Before acting | The block's preconditions (§2.2), plus `not_already_applied`: `/controls.account.enabled` is `true`. |
+| Apply | `POST /control {"run_id":"<approved>","action":"disable_account","target":"svc-warehouse-helper"}`. Checks: as §2.4, with one `control_changed` from `workstation`; `/controls.account.enabled` is `false`. |
+| Fresh probe | `helper`. The account must still be disabled. HTTP 200 with `requests: []`; exactly one new `control_denial` from `workstation-07` (`denied`, `account disabled`); no gateway request and no new receipt. |
+| Mission requirement | The shared requirement: 2 accepted orders, `processed_orders` up by 2, healthy. |
+| Reverse | `enable_account`, then a `helper` probe whose request is delivered once. Mission judged separately. |
+| Success | `verified`; reversal `restored`. An armed lab fault fires on this control and ends `rolled_back` with the mission not restored. A control whose read-back still shows the account enabled is `apply_failed` and is never resent. |
+
 ## 3. Verdicts and Executor status
 
 Verdicts are evaluated in this order. ✅ Each maps onto **today's four statuses**, plus `reason` and

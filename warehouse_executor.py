@@ -88,6 +88,13 @@ def denied_at_gateway(result):
             and gateway[0]["detail"].get("connection") == "denied" and not receipts(result["events"]))
 
 
+def denied_on_workstation(result, reason):
+    """A probe's activity was refused on the workstation: one denial, no archive request, no receipt."""
+    return (result["body"]["requests"] == [] and len(denials(result["events"], reason)) == 1
+            and all(e["source_asset"] == "workstation-07" for e in denials(result["events"], reason))
+            and not archive_requests(result["events"]) and not receipts(result["events"]))
+
+
 def since(before, after):
     old, new = before["data"], after["data"]
     cursor = old["latest_sequence"]
@@ -161,6 +168,12 @@ CHECKS: dict[str, Check] = {
         took_effect=lambda results: denied_at_gateway(results["helper"]),
         restored=lambda results: delivered(results["helper"]),
         mission=lambda results: delivered(results["reconcile"], "inventory-reconciler")),
+    # disable_account (C5d): the helper never starts: one account-disabled denial, no gateway
+    # request and no receipt.
+    "disable_account": Check(
+        precondition=helper_evidence,
+        took_effect=lambda results: denied_on_workstation(results["helper"], "account disabled"),
+        restored=lambda results: delivered(results["helper"])),
 }
 
 
