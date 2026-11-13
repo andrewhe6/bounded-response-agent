@@ -71,15 +71,33 @@ def mission_dependencies(references):
     return records
 
 
+ANALYSIS_TOOLS = ("analyze_mission_impact", "simulate_response")
+
+
+def analysis(evidence, name, action):
+    """The C4c analysis of one action on a capture's control state and health; it changes nothing."""
+    if name not in ANALYSIS_TOOLS:
+        raise ValueError("Unknown analysis tool.")
+    state = {"controls": evidence.controls,
+             "order_service_available": evidence.health["order_service"]["available"]}
+    if name == "simulate_response":
+        return simulate_response(action, state)
+    return analyze_mission_impact(action, state, mission_dependencies(evidence.references))
+
+
 class WarehouseDecisionEvidence(WarehouseEvidence):
     async def list_tools(self):
         return SimpleNamespace(tools=[SimpleNamespace(name=name, annotations=SimpleNamespace(
-            read_only_hint=True)) for name in (*MONITOR_TOOL_NAMES, "get_response_policy")])
+            read_only_hint=True)) for name in (*MONITOR_TOOL_NAMES, "get_response_policy", *ANALYSIS_TOOLS)])
 
     async def call_tool(self, name, args):
         if name == "get_response_policy":
             return SimpleNamespace(is_error=False, structured_content=self.references.lookup(
                 "response_policies", args["policy_id"]))
+        if name in ANALYSIS_TOOLS:
+            if set(args) != {"action"}:
+                raise ValueError("Analysis tools take exactly one action.")
+            return SimpleNamespace(is_error=False, structured_content=analysis(self, name, args["action"]))
         result = await super().call_tool(name, args)
         data = result.structured_content
         if name == "get_it_environment":
@@ -113,8 +131,12 @@ def _failed_preconditions(name, prediction, context, helper_requests, covered, f
     return failed
 
 
-def comparison(events, baseline, context):
-    """Check observable scope and disruption without selecting an action or inferring intent."""
+def comparison(events, baseline, context, analyses=None):
+    """Check observable scope and disruption without selecting an action or inferring intent.
+
+    `analyses` maps (analysis tool, action) to a result Decision already read through MCP (C7a);
+    without it the same pure functions run here.
+    """
     requests = [e for e in events if e["event_type"] == "network_connection"
                 and e["detail"].get("destination") == actions.DESTINATION]
     completed = [e for e in requests if e["outcome"] == "observed"
@@ -166,8 +188,12 @@ def comparison(events, baseline, context):
     dependencies = context.get("mission_dependencies") or []
     candidates = []
     for entry in actions.FORWARD:
-        prediction = simulate_response(entry.name, state)
-        impact = analyze_mission_impact(entry.name, state, dependencies)
+        if analyses is not None:
+            prediction = analyses[("simulate_response", entry.name)]
+            impact = analyses[("analyze_mission_impact", entry.name)]
+        else:
+            prediction = simulate_response(entry.name, state)
+            impact = analyze_mission_impact(entry.name, state, dependencies)
         failed = (_failed_preconditions(entry.name, prediction, context, helper_requests, covered, full_run,
                                         mission["mission_supported"])
                   if prediction["status"] == "ok" else ["control_state_available"])

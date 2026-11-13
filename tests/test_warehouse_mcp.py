@@ -19,7 +19,10 @@ from warehouse_decision import WarehouseDecisionEvidence
 
 READ_TOOLS = {"get_warehouse_capture", "get_warehouse_events", "get_warehouse_environment",
               "get_warehouse_reference_catalog", "get_warehouse_reference_asset",
-              "get_warehouse_reference_baseline", "get_warehouse_behavior_guide"}
+              "get_warehouse_reference_baseline", "get_warehouse_behavior_guide",
+              # C7a: the description's read and analysis tools.
+              "get_investigation_findings", "get_mission_dependencies", "verify_system_state",
+              "analyze_mission_impact", "simulate_response", "get_audit_log"}
 
 
 @pytest.fixture(autouse=True)
@@ -221,7 +224,8 @@ def test_roles_keep_their_tool_sets_over_mcp():
         decision_client = warehouse_mcp.WarehouseMcpClient(session, decision_capture)
         monitor_tools = {tool.name for tool in (await monitor_client.list_tools()).tools}
         decision_tools = {tool.name for tool in (await decision_client.list_tools()).tools}
-        assert decision_tools - monitor_tools == {"get_response_policy"}
+        assert decision_tools - monitor_tools == {"get_response_policy", "analyze_mission_impact",
+                                                  "simulate_response"}
         assert all(tool.annotations.read_only_hint is True for tool in (await decision_client.list_tools()).tools)
         with pytest.raises(ValueError):
             await monitor_client.call_tool("get_response_policy", {"policy_id": "POL-WH-RESPONSE"})

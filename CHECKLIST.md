@@ -439,13 +439,13 @@ loopback-only.
     - Without it, a live run can execute only the action the model recommends, so the other controls are shown by the offline tests alone.
 
 - [ ] **C7 The description's MCP tools**. Repo agent. Depends on P2.3a.
-  - [ ] **C7a Read and analysis tools.** Owner B, reviewer A. Depends on P2.3a, C4c and C4d. Files: `warehouse_mcp.py`, `decision.py` (the preflight only), tests. Each tool takes P2.3a's capture ID where it reads evidence, validates and bounds its arguments, and returns `status`, the data and `limitations`.
-    - [ ] `get_investigation_findings`: the accepted Monitor report for the capture.
-    - [ ] `get_mission_dependencies`: the reviewed dependency records, with the reference digest.
-    - [ ] `verify_system_state`: a fresh, run-bound read of `/health`, `/rules` and `/controls`, with completeness flags.
-    - [ ] `analyze_mission_impact` and `simulate_response`: the C4c functions, for one action.
-    - [ ] `get_audit_log`: the newest audit entries, bounded.
-    - [ ] Decision's preflight calls the two analysis tools through MCP for all six actions and records the calls in its trace. They use no model round.
+  - [x] **C7a Read and analysis tools.** Owner B, reviewer A. Depends on P2.3a, C4c and C4d. Files: `warehouse_mcp.py`, `decision.py` (the preflight only), tests. Each tool takes P2.3a's capture ID where it reads evidence, validates and bounds its arguments, and returns `status`, the data and `limitations`.
+    - [x] `get_investigation_findings`: the accepted Monitor report for the capture.
+    - [x] `get_mission_dependencies`: the reviewed dependency records, with the reference digest.
+    - [x] `verify_system_state`: a fresh, run-bound read of `/health`, `/rules` and `/controls`, with completeness flags.
+    - [x] `analyze_mission_impact` and `simulate_response`: the C4c functions, for one action.
+    - [x] `get_audit_log`: the newest audit entries, bounded.
+    - [x] Decision's preflight calls the two analysis tools through MCP for all six actions and records the calls in its trace. They use no model round.
   - [ ] **C7b Control tools.** Owner A, reviewer B. Depends on C5c–C5e, C6a and P2.6b. Files: `warehouse_mcp_control.py`, the Executor start path in `server.py`, tests.
     - [ ] `block_network_flow` (`scope`: `destination` or `flow`), `disable_account`, `isolate_endpoint`, `activate_backup_system` and `rollback_action`. Each takes the grant ID, the proposal ID and the exact target, and runs the one matching Executor path. Without the matching unspent grant it returns `denied` and changes nothing.
     - [ ] The dashboard's approve-and-execute and rollback paths call these tools through the in-process MCP client, as the reporting demo calls `execute_approved_response`.

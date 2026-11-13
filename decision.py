@@ -283,9 +283,11 @@ class DecisionRunner:
             baseline_id = warehouse.BASELINE_ID if is_warehouse else BASELINE_ID
             listing = await asyncio.wait_for(self.mcp_client.list_tools(), TOOL_TIMEOUT_SECONDS)
             available = {item.name: item for item in listing.tools if item.name in DECISION_TOOLS}
+            analysis_tools = {item.name: item for item in listing.tools if item.name in warehouse.ANALYSIS_TOOLS}
             if set(available) != set(DECISION_TOOLS) or any(
                     item.annotations is None or item.annotations.read_only_hint is not True
-                    for item in available.values()):
+                    for item in (*available.values(), *analysis_tools.values())) or (
+                    is_warehouse and set(analysis_tools) != set(warehouse.ANALYSIS_TOOLS)):
                 return self._result("unavailable", "The Decision read-only tool set is unavailable.")
             if type(report["window_minutes"]) is not int or not 1 <= report["window_minutes"] <= 60:
                 return self._result("insufficient_evidence", "The Monitor window is invalid.")
@@ -326,9 +328,19 @@ class DecisionRunner:
                 return self._result("insufficient_evidence", "The Monitor-cited events are unavailable.")
             references = {policy_result["record"]["id"], baseline_result["record"]["id"]}
             policy = policy_result["record"]
+            analyses = None
             if is_warehouse:
                 context["latest_sequence"] = events_result["latest_sequence"]
-            comparison = (warehouse.comparison(events, baseline_result["record"], context) if is_warehouse
+                # C7a: the impact analysis and simulation of all six actions come through the
+                # read-only MCP tools, recorded in the trace. No model round is used.
+                analyses = {}
+                for name in warehouse.ACTIONS:
+                    for tool in warehouse.ANALYSIS_TOOLS:
+                        result = await self._call(tool, {"action": name}, "decision_preflight")
+                        if result.get("status") not in {"ok", "limitation"} or result.get("action") != name:
+                            return self._result("insufficient_evidence", "Decision impact analysis is unavailable.")
+                        analyses[(tool, name)] = result
+            comparison = (warehouse.comparison(events, baseline_result["record"], context, analyses) if is_warehouse
                           else _evidence_comparison(events, baseline_result["record"]))
             # Reporting keeps its three fixed actions. The warehouse policy is checked against
             # the action registry instead of a list here.

@@ -8,6 +8,7 @@ control client and no credential, and nothing here can change the lab.
 
 from __future__ import annotations
 
+import asyncio
 import secrets
 from collections import OrderedDict
 from types import SimpleNamespace
@@ -17,14 +18,20 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from reference_store import REFERENCE_PATH, ReferenceStore
+from runtime_store import RuntimeJournal
+from warehouse_adapter import validate_controls, validate_state
+from warehouse_decision import analysis, mission_dependencies
 
 WAREHOUSE_REFERENCE_PATH = REFERENCE_PATH.with_name("warehouse_reference.json")
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 CaptureId = Annotated[str, Field(pattern=r"^WHC-[A-F0-9]{16}$")]
 Minutes = Annotated[int, Field(strict=True, ge=1, le=60)]
 Limit = Annotated[int, Field(strict=True, ge=1, le=100)]
+AuditLimit = Annotated[int, Field(strict=True, ge=1, le=50)]
 ReferenceId = Annotated[str, Field(min_length=1, max_length=48, pattern=r"^[A-Z0-9-]+$")]
+ActionName = Annotated[str, Field(min_length=1, max_length=40, pattern=r"^[a-z_]+$")]
 MAX_CAPTURES = 8
+REPORTS_SCANNED = 100
 
 # The Monitor and Decision tool names, and the MCP tool that answers each for a capture.
 TOOL_MAP = {
@@ -35,7 +42,14 @@ TOOL_MAP = {
     "get_reference_baseline": "get_warehouse_reference_baseline",
     "get_behavior_guide": "get_warehouse_behavior_guide",
     "get_response_policy": "get_response_policy",
+    "analyze_mission_impact": "analyze_mission_impact",
+    "simulate_response": "simulate_response",
 }
+
+
+def journal() -> RuntimeJournal:
+    """The runtime journal the read tools answer from; tests point it at a temporary folder."""
+    return RuntimeJournal()
 
 
 class CaptureRegistry:
@@ -151,6 +165,125 @@ def register_tools(mcp: Any, registry: CaptureRegistry = captures) -> None:
     async def get_warehouse_behavior_guide(capture_id: CaptureId, guide_id: ReferenceId) -> dict[str, Any]:
         """Read warehouse investigation signals, benign explanations and evidence needs."""
         return await _read(registry, capture_id, "get_behavior_guide", {"guide_id": guide_id})
+
+    # The description's read and analysis tools (C7a).
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def get_investigation_findings(capture_id: CaptureId) -> dict[str, Any]:
+        """Read the accepted Monitor report for one capture; a report is a claim to check, not authority."""
+        evidence = registry.get(capture_id)
+        if evidence is None:
+            return dict(NOT_FOUND)
+        try:
+            reports = journal().tail("reports", REPORTS_SCANNED)
+        except (OSError, ValueError):
+            return {"status": "unavailable", "limitations": ["The report journal is unavailable."]}
+        digest = evidence.digest()
+        for report in reports:  # newest first
+            if (report.get("mode") == "warehouse" and report.get("warehouse_evidence_digest") == digest
+                    and report.get("run_id") == evidence.run_id):
+                return {"status": "ok", "capture_id": capture_id, "report": report,
+                        "limitations": ["A Monitor report is a claim to check against the raw evidence, "
+                                        "not authority or proof of intent."]}
+        return {"status": "not_found", "capture_id": capture_id,
+                "limitations": ["No accepted Monitor report matches this capture's evidence."]}
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def get_mission_dependencies(capture_id: CaptureId) -> dict[str, Any]:
+        """Read the reviewed mission-dependency records for one capture, with the reference digest."""
+        evidence = registry.get(capture_id)
+        if evidence is None:
+            return dict(NOT_FOUND)
+        catalog = evidence.references.catalog()
+        if catalog.get("status") != "ok" or catalog.get("sha256") != evidence.catalog["sha256"]:
+            return {"status": "stale_evidence", "capture_id": capture_id,
+                    "limitations": ["The reviewed reference changed after this capture."]}
+        records = mission_dependencies(evidence.references)
+        return {"status": "ok" if records else "not_found", "capture_id": capture_id,
+                "reference_version": catalog["version"], "reference_sha256": catalog["sha256"],
+                "dependencies": records,
+                "limitations": [] if records else ["The reviewed reference has no mission-dependency records."]}
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def verify_system_state(capture_id: CaptureId) -> dict[str, Any]:
+        """Read health, rules and controls afresh, bound to the capture's run, with completeness flags."""
+        evidence = registry.get(capture_id)
+        if evidence is None:
+            return dict(NOT_FOUND)
+        return await fresh_state(evidence, capture_id)
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def analyze_mission_impact(capture_id: CaptureId, action: ActionName) -> dict[str, Any]:
+        """Analyze one action's effect on each mission dependency, from the capture's state. Changes nothing."""
+        return _analysis(registry, capture_id, "analyze_mission_impact", action)
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def simulate_response(capture_id: CaptureId, action: ActionName) -> dict[str, Any]:
+        """Predict the controls, probes and mission requirement after one action. Changes nothing."""
+        return _analysis(registry, capture_id, "simulate_response", action)
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def get_audit_log(limit: AuditLimit = 20) -> dict[str, Any]:
+        """Read the newest audit entries, newest first. Grants are never recorded in them."""
+        try:
+            entries = journal().tail("audit", limit)
+        except (OSError, ValueError):
+            return {"status": "unavailable", "entries": [], "limitations": ["The audit journal is unavailable."]}
+        return {"status": "ok", "returned": len(entries), "entries": entries,
+                "limitations": ["Newest entries first, from at most the journal's last 256 KiB."]}
+
+
+def _analysis(registry: CaptureRegistry, capture_id: str, name: str, action: str) -> dict[str, Any]:
+    evidence = registry.get(capture_id)
+    if evidence is None:
+        return dict(NOT_FOUND)
+    try:
+        return analysis(evidence, name, action)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return {"status": "unavailable", "limitations": ["The capture's state cannot be analyzed."]}
+
+
+async def fresh_state(evidence: Any, capture_id: str) -> dict[str, Any]:
+    """`verify_system_state`: one fresh read of each state route, checked against the capture's run."""
+    reads: dict[str, Any] = {}
+    for part, path in (("health", "/health"), ("rules", "/rules"), ("controls", "/controls")):
+        try:
+            reads[part] = await asyncio.to_thread(evidence.reader, path)
+        except (ValueError, OSError):
+            reads[part] = None
+    other_run = any(type(read) is dict and read.get("run_id") not in (None, evidence.run_id)
+                    for read in reads.values())
+    complete = {part: False for part in reads}
+    try:
+        validate_state(reads["health"], reads["rules"], evidence.run_id)
+        complete["health"] = complete["rules"] = True
+    except (ValueError, KeyError, TypeError, AttributeError):
+        pass
+    try:
+        validate_controls(reads["controls"], evidence.run_id)
+        complete["controls"] = True
+    except (ValueError, KeyError, TypeError, AttributeError):
+        pass
+    limitations = [f"The {part} read was unavailable, malformed or from another run."
+                   for part, ok in complete.items() if not ok]
+    for part, ok in complete.items():
+        if not ok:
+            reads[part] = None
+    telemetry = reads["health"]["telemetry"] if complete["health"] else None
+    telemetry_complete = bool(telemetry and telemetry["healthy"] and telemetry["dropped_events"] == 0)
+    if complete["health"] and not telemetry_complete:
+        limitations.append("Telemetry is unhealthy or has dropped events.")
+    if other_run:
+        limitations.insert(0, "The lab is on another run than this capture; rerun Monitor.")
+    return {"status": "stale_evidence" if other_run else "ok" if all(complete.values()) else "incomplete",
+            "capture_id": capture_id, "run_id": evidence.run_id,
+            "health": reads["health"], "rules": reads["rules"], "controls": reads["controls"],
+            "complete": complete, "telemetry_complete": telemetry_complete,
+            "changed_since_capture": {
+                "health": complete["health"] and reads["health"] != evidence.health,
+                "rules": complete["rules"] and reads["rules"] != evidence.rules,
+                "controls": complete["controls"] and reads["controls"] != evidence.controls},
+            "limitations": limitations}
 
 
 class WarehouseMcpClient:
