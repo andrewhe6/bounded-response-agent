@@ -125,7 +125,7 @@ class Watch:
     """The tick logic. The server supplies the stage snapshot and the analysis starter."""
 
     def __init__(self, *, stages: Callable[[], dict[str, Any]],
-                 start_analysis: Callable[[], Awaitable[bool]],
+                 start_analysis: Callable[[], Awaitable[bool | str]],
                  reader: Callable[[str], dict] = read_docker,
                  clock: Callable[[], datetime] = now_utc) -> None:
         self.stages, self.start_analysis, self.reader, self.clock = stages, start_analysis, reader, clock
@@ -142,6 +142,7 @@ class Watch:
         self.generation: int | None = None    # the server's execution counter at the last tick
         self.resync = False
         self.budget_noted = False
+        self.refusal: str | None = None
         self.reachable: bool | None = None
         self.healthy: bool | None = None
         self.logged: dict[str, str | None] = {"executor": None, "rollback": None}
@@ -288,11 +289,18 @@ class Watch:
             return
         self.budget_noted = False
         count = len(self.pending)
-        if await self.start_analysis():
+        started = await self.start_analysis()
+        if started is True:
             self.analysis_inflight = True
+            self.refusal = None
             self.pending.clear()
             self.note("agent", f"automatic analysis started for {count} flagged event(s): Monitor, then Decision")
             self._set("analyzing", "Automatic analysis running.")
+        elif isinstance(started, str):
+            if started != self.refusal:  # e.g. missing model settings: say so once, keep the flags
+                self.refusal = started
+                self.note("warn", f"automatic analysis refused: {started[:200]}")
+            self._set("blocked", "Flagged activity can't be analyzed automatically; see the log.")
         else:
             self._set("settling", "Another agent stage is busy; the analysis starts when it finishes.")
 

@@ -293,3 +293,18 @@ def test_the_log_is_bounded_and_the_loop_survives_a_failed_tick(monkeypatch):
     asyncio.run(run())
     assert len(calls) >= 2 and "scan failed; retrying" in texts(watch, "warn")
     assert "private diagnostic" not in str(watch.view())
+
+
+def test_a_refused_analysis_is_logged_once_and_the_flags_stay():
+    reads, server, clock, watch = make()
+
+    async def refuse():
+        return "Monitor configuration unavailable (FileNotFoundError)."
+    watch.start_analysis = refuse
+    tick(watch, clock)
+    helper_step(reads)
+    tick(watch, clock)
+    tick(watch, clock)
+    tick(watch, clock)
+    assert watch.status == "blocked" and watch.pending
+    assert sum("refused" in text for text in texts(watch, "warn")) == 1
