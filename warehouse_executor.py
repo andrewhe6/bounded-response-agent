@@ -95,6 +95,13 @@ def denied_on_workstation(result, reason):
             and not archive_requests(result["events"]) and not receipts(result["events"]))
 
 
+def orders_from(result, station):
+    """A probe's two order connections both came from this intake station."""
+    connections = [e for e in result["events"] if e["event_type"] == "network_connection"
+                   and e["detail"].get("destination") == "order-service"]
+    return len(connections) == 2 and all(e["source_asset"] == station for e in connections)
+
+
 def since(before, after):
     old, new = before["data"], after["data"]
     cursor = old["latest_sequence"]
@@ -174,6 +181,12 @@ CHECKS: dict[str, Check] = {
         precondition=helper_evidence,
         took_effect=lambda results: denied_on_workstation(results["helper"], "account disabled"),
         restored=lambda results: delivered(results["helper"])),
+    # activate_backup (C5e): no containment evidence is needed. An orders probe's two order
+    # connections come from the backup; after restore_primary they come from workstation-07.
+    "activate_backup": Check(
+        precondition=lambda snapshot: True,
+        took_effect=lambda results: orders_from(results["orders"], BACKUP),
+        restored=lambda results: orders_from(results["orders"], WORKSTATION)),
 }
 
 

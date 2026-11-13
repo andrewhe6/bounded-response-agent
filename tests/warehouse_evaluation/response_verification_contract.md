@@ -164,6 +164,19 @@ Lab contract 2.1. The workstation service applies it. `before` and `after` are t
 | Reverse | `enable_account`, then a `helper` probe whose request is delivered once. Mission judged separately. |
 | Success | `verified`; reversal `restored`. An armed lab fault fires on this control and ends `rolled_back` with the mission not restored. A control whose read-back still shows the account enabled is `apply_failed` and is never resent. |
 
+### 2.6 `activate_backup` → `order-intake` (C5e)
+
+Lab contract 2.1. The workstation service applies it; the backup station is modeled inside it.
+
+| Step | Contract |
+|---|---|
+| Before acting | C1–C3, C8, C9, plus `not_already_applied`: `/controls.order_intake.active` is `workstation-07`. No containment evidence is needed: moving order intake contains nothing by itself. |
+| Apply | `POST /control {"run_id":"<approved>","action":"activate_backup","target":"order-intake"}`. Checks: as §2.4, with one `control_changed` from `workstation`; `/controls.order_intake.active` is `backup-station-01`. |
+| Fresh probe | `orders`. Intake must still be on the backup. The probe's 2 order `network_connection` events come from `backup-station-01`. |
+| Mission requirement | The shared requirement: 2 accepted orders, `processed_orders` up by 2, healthy (the active intake station can submit). |
+| Reverse | `restore_primary`, then an `orders` probe whose connections come from `workstation-07`. The lab refuses `restore_primary` with `409` while `workstation-07` is isolated. |
+| Success | `verified`; reversal `restored`. The lab's armed fault never fires on this control, so the rollback test fails the order service just before the probe; the result is `rolled_back` with the mission not restored. |
+
 ## 3. Verdicts and Executor status
 
 Verdicts are evaluated in this order. ✅ Each maps onto **today's four statuses**, plus `reason` and

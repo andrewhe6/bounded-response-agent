@@ -44,12 +44,12 @@ _ENTRIES = (
     _forward("restrict_network_flow", FLOW, "allow_network_flow", ("helper", "reconcile"), 1, executable=True),
     _forward("block_one_destination", DESTINATION, "unblock_one_destination", ("helper",), 2, executable=True),
     _forward("disable_account", ACCOUNT, "enable_account", ("helper",), 3, executable=True),
-    _forward("activate_backup", ORDER_INTAKE, "restore_primary", ("orders",), 4),
+    _forward("activate_backup", ORDER_INTAKE, "restore_primary", ("orders",), 4, executable=True),
     _forward("isolate_workstation", WORKSTATION, "reconnect_workstation", ("helper",), 5),
     _reversal("allow_network_flow", FLOW, "restrict_network_flow", ("helper",), executable=True),
     _reversal("unblock_one_destination", DESTINATION, "block_one_destination", ("helper",), executable=True),
     _reversal("enable_account", ACCOUNT, "disable_account", ("helper",), executable=True),
-    _reversal("restore_primary", ORDER_INTAKE, "activate_backup", ("orders",)),
+    _reversal("restore_primary", ORDER_INTAKE, "activate_backup", ("orders",), executable=True),
     _reversal("reconnect_workstation", WORKSTATION, "isolate_workstation", ("helper",)),
 )
 REGISTRY: dict[str, Action] = {entry.name: entry for entry in _ENTRIES}
