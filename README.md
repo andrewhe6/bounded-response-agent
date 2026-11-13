@@ -62,6 +62,19 @@ The agent works with one release of the warehouse lab, pinned here:
 lab's `main` branch can be ahead of the agent: a lab release that changes the
 contract needs a matching agent change before the pin moves.
 
+Tell the agent where the lab is, once. From the agent folder:
+
+```powershell
+$conf = Join-Path $HOME '.bounded-response-conf'
+New-Item -ItemType Directory -Force $conf | Out-Null
+Copy-Item config\integrations.example.toml (Join-Path $conf 'integrations.toml')
+notepad (Join-Path $conf 'integrations.toml')
+```
+
+Set `lab_dir` to the full path of the lab clone's `warehouse/` folder. The
+Executor refuses every approved control until `lab_dir` names a folder whose
+`compose.yaml` declares the `warehouse-demo` project; reads work without it.
+
 ## Configure the model
 
 Monitor and Decision call an OpenAI-compatible model gateway. Their settings

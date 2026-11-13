@@ -9,13 +9,16 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, build_opener
 
-from integration_settings import load_warehouse_settings
+from integration_settings import WarehouseSettings, load_warehouse_settings
 from warehouse_adapter import NoRedirect
 
 DESTINATION = "archive.example.test"
 BLOCK = "block_one_destination"
 UNBLOCK = "unblock_one_destination"
-COMPOSE_DIR = Path(__file__).parent / "environments" / "docker_demo"
+# The lab's Compose project. The transport runs only from a lab_dir whose
+# compose.yaml declares it, so `docker compose exec` reaches that lab.
+COMPOSE_PROJECT = re.compile(r"^name:[ \t]*(['\"]?)warehouse-demo\1[ \t]*(#[^\r\n]*)?\r?$", re.MULTILINE)
+MAX_COMPOSE_BYTES = 64 * 1024
 
 # Constant program, not a command template. The only variable argv are validated
 # operation and approval-bound run ID. No demo.Client current-run fallback.
@@ -95,14 +98,44 @@ def valid_run(run_id):
         raise ValueError("Invalid approval-bound warehouse run.")
 
 
+def compose_dir(settings: WarehouseSettings) -> Path:
+    """The configured lab folder, only if its compose.yaml declares the lab's project."""
+    if settings.lab_dir is None:
+        raise ValueError("lab_dir_unset")
+    try:
+        with (settings.lab_dir / "compose.yaml").open("rb") as source:
+            raw = source.read(MAX_COMPOSE_BYTES + 1)
+        text = raw.decode("utf-8")
+    except (OSError, UnicodeError):
+        raise ValueError("lab_dir_invalid") from None
+    if len(raw) > MAX_COMPOSE_BYTES or not COMPOSE_PROJECT.search(text):
+        raise ValueError("lab_dir_invalid")
+    return settings.lab_dir
+
+
 class WarehouseControl:
+    def __init__(self, settings: WarehouseSettings | None = None) -> None:
+        # None: read the private settings at use, so a fixed file is picked up.
+        self.settings = settings
+
+    def _settings(self) -> WarehouseSettings:
+        return self.settings or load_warehouse_settings()
+
+    def writable(self) -> bool:
+        """Whether a write could be sent at all; checked before a grant is spent."""
+        try:
+            compose_dir(self._settings())
+            return True
+        except ValueError:
+            return False
+
     def read(self, route: str, run_id: str) -> dict:
         valid_run(run_id)
         if route not in {"ready", "events", "health", "rules"}:
             raise ValueError("Unsupported warehouse read.")
         path = (f"/events?limit=100&after=0&run_id={run_id}" if route == "events" else "/" + route)
         try:
-            base = load_warehouse_settings().read_url
+            base = self._settings().read_url
         except ValueError:
             raise ValueError("read_unavailable") from None
         try:
@@ -124,9 +157,14 @@ class WarehouseControl:
         if operation not in {BLOCK, UNBLOCK, "probe"}:
             raise ValueError("Unsupported warehouse operation.")
         try:
+            # Nothing is sent without a lab_dir that declares the lab's project.
+            cwd = compose_dir(self._settings())
+        except ValueError:
+            return {"status": None}
+        try:
             completed = subprocess.run(
                 ["docker", "compose", "exec", "-T", "orders", "python", "-c",
-                 CONTROL_PROGRAM, run_id, operation], cwd=COMPOSE_DIR, shell=False,
+                 CONTROL_PROGRAM, run_id, operation], cwd=cwd, shell=False,
                 capture_output=True, text=True, timeout=20, check=False)
             if completed.returncode or len(completed.stdout) > 4096:
                 return {"status": None}

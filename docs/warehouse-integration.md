@@ -8,18 +8,22 @@ the lab's API (warehouse API v1). This page holds the notes for agent developers
 that used to sit in the lab's README: what the agent may call, how it handles
 the credential and the run ID, and how the Executor verifies a response.
 
-Until P1.3, the agent still loads the lab code from `environments/docker_demo/`.
-That folder is frozen: change the lab only in bounded-response-docker.
+Until C2a vendors a lab fixture, the offline tests still load the lab code from
+`environments/docker_demo/`. That folder is frozen: change the lab only in
+bounded-response-docker.
 
 Start the lab from the `warehouse/` folder of a bounded-response-docker
 checkout, as the README's Quick start says, not from `environments/docker_demo/`.
-The agent's R1 control transport still runs `docker compose exec` from
-`environments/docker_demo/`, but both compose files declare the project name
-`warehouse-demo`, so it reaches the lab you started from the other repository.
-That was checked on 2026-11-10: block, probe, unblock and probe all succeeded
-against a lab started from the `warehouse/` folder of a bounded-response-docker
-clone. P1.3 replaces this with a configured `lab_dir`, the clone's `warehouse/`
-folder.
+The agent finds it through the private `~/.bounded-response-conf/integrations.toml`
+(template: `config/integrations.example.toml`, loader: `integration_settings.py`):
+
+- `read_url` is the lab's read listener, loopback only, default
+  `http://127.0.0.1:8765`. Every agent read uses it.
+- `lab_dir` is the clone's `warehouse/` folder. The control transport runs
+  `docker compose exec` from it, and refuses to run if it is unset or its
+  `compose.yaml` doesn't declare `name: warehouse-demo`. The Executor checks
+  this before it spends a grant.
+- `contract` names the lab contract MAJOR this agent build speaks.
 
 ## Provenance
 

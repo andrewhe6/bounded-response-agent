@@ -208,6 +208,9 @@ class WarehouseExecutor:
                     or not any(completed(e) for e in initial["data"]["events"])
                     or initial != {"data": evidence.data, "health": evidence.health, "rules": evidence.rules}):
                 raise Stopped("denied_precondition")
+            # A transport that cannot send (no valid lab_dir) is refused before the grant is spent.
+            if not getattr(self.transport, "writable", lambda: True)():
+                raise Stopped("denied_transport_unavailable")
             if not self.audit(proposal, "execution_started"):
                 raise Stopped("denied_audit_unavailable")
             expires_at = self.grants.expiry(grant_id)

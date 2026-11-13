@@ -19,6 +19,7 @@ import server
 import warehouse_control as control
 import warehouse_executor as execution
 from decision import DecisionRunner
+from integration_settings import WarehouseSettings
 from monitor import MonitorRunner
 from reference_store import ReferenceStore
 from runtime_store import RuntimeJournal
@@ -32,9 +33,20 @@ from warehouse_executor import WarehouseExecutor
 from warehouse_grant import WarehouseGrantAuthority
 
 
+LAB_SERVICE = Path(__file__).resolve().parents[1] / "environments" / "docker_demo" / "service.py"
+
+
+@pytest.fixture
+def lab_settings(tmp_path):
+    folder = tmp_path / "warehouse"
+    folder.mkdir()
+    (folder / "compose.yaml").write_text("name: warehouse-demo\nservices: {}\n", encoding="utf-8")
+    return WarehouseSettings(lab_dir=folder)
+
+
 @pytest.fixture
 def lab(tmp_path):
-    spec = importlib.util.spec_from_file_location("execution_lab", control.COMPOSE_DIR / "service.py")
+    spec = importlib.util.spec_from_file_location("execution_lab", LAB_SERVICE)
     service = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(service)
     service.TOKEN_PATH = tmp_path / "private-control-token"
@@ -315,15 +327,48 @@ def test_transport_refuses_unbound_run_before_spawning(monkeypatch, run_id):
     with pytest.raises(ValueError): control.WarehouseControl().write(control.BLOCK, run_id)
 
 
-def test_transport_uses_fixed_arguments_and_suppresses_diagnostics(monkeypatch):
+def test_transport_uses_fixed_arguments_and_suppresses_diagnostics(monkeypatch, lab_settings):
     def spawn(args, **kwargs):
         assert args == ["docker", "compose", "exec", "-T", "orders", "python", "-c",
                         control.CONTROL_PROGRAM, "a" * 24, control.BLOCK]
-        assert kwargs["shell"] is False and kwargs["cwd"] == control.COMPOSE_DIR
+        assert kwargs["shell"] is False and kwargs["cwd"] == lab_settings.lab_dir
         assert kwargs["capture_output"] and kwargs["timeout"] == 20
         return SimpleNamespace(returncode=1, stdout="private token", stderr="private token")
     monkeypatch.setattr(control.subprocess, "run", spawn)
-    assert control.WarehouseControl().write(control.BLOCK, "a" * 24) == {"status": None}
+    assert control.WarehouseControl(lab_settings).write(control.BLOCK, "a" * 24) == {"status": None}
+
+
+@pytest.mark.parametrize("compose", [None, "", "name: other-lab\n", "  name: warehouse-demo\n",
+                                     "# name: warehouse-demo\n", "x-name: warehouse-demo\n"])
+def test_transport_refuses_unset_or_foreign_lab_dir_before_spawning(monkeypatch, tmp_path, compose):
+    monkeypatch.setattr(control.subprocess, "run", lambda *_a, **_k: pytest.fail("spawned"))
+    folder = tmp_path / "warehouse"
+    folder.mkdir()
+    if compose is not None:
+        (folder / "compose.yaml").write_text(compose, encoding="utf-8")
+    transport = control.WarehouseControl(WarehouseSettings(lab_dir=folder))
+    unset = control.WarehouseControl()  # the tests' private settings file is absent: no lab_dir
+    for item in (transport, unset):
+        assert item.writable() is False
+        assert item.write(control.BLOCK, "a" * 24) == {"status": None}
+
+
+@pytest.mark.parametrize("line", ["name: warehouse-demo", "name: 'warehouse-demo'",
+                                  'name: "warehouse-demo"  # lab project'])
+def test_transport_accepts_the_lab_project_name(tmp_path, line):
+    (tmp_path / "compose.yaml").write_text(f"{line}\nservices: {{}}\n", encoding="utf-8")
+    assert control.WarehouseControl(WarehouseSettings(lab_dir=tmp_path)).writable() is True
+
+
+def test_executor_refuses_an_unwritable_transport_before_spending_the_grant(lab):
+    lab.transport.writable = lambda: False
+    async def execute():
+        executor, grant, proposal, report, evidence = await approved(lab)
+        result = await executor.execute(grant, proposal, report, evidence)
+        assert result["status"] == "denied" and result["reason"] == "denied_transport_unavailable"
+        assert executor.grants.expiry(grant) is not None  # not spent
+    asyncio.run(execute())
+    assert not lab.transport.sent
 
 
 @pytest.mark.parametrize("operation", [control.BLOCK, control.UNBLOCK, "probe"])
@@ -383,10 +428,12 @@ def test_container_helper_preserves_rejections_with_malformed_bodies(monkeypatch
     {"status": ["private credential"]},
     {"status": 200, "result": {"run_id": "a" * 24, "before": "private credential", "after": {}}},
 ])
-def test_transport_never_relays_unvalidated_stdout(monkeypatch, reply):
-    monkeypatch.setattr(control.subprocess, "run", lambda *a, **k: SimpleNamespace(
+def test_transport_never_relays_unvalidated_stdout(monkeypatch, lab_settings, reply):
+    spawned = []
+    monkeypatch.setattr(control.subprocess, "run", lambda *a, **k: spawned.append(a) or SimpleNamespace(
         returncode=0, stdout=json.dumps(reply), stderr="private credential"))
-    result = control.WarehouseControl().write(control.BLOCK, "a" * 24)
+    result = control.WarehouseControl(lab_settings).write(control.BLOCK, "a" * 24)
+    assert spawned
     assert "private credential" not in json.dumps(result)
     assert result.get("status") != 200
 
