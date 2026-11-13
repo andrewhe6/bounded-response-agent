@@ -312,21 +312,22 @@ a grant, every control needs a one-use grant bound to the exact proposal, and an
 uncertain write is reconciled, never resent. The lab stays synthetic and
 loopback-only.
 
-- [ ] **C1 Lab contract v2: adopt G1, G2 and G4 (D7)**. Owner A, reviewer B (a contract change needs both people), repo bounded-response-docker, folder `warehouse/`. Depends on P1.2g. Evidence: lab PR [#6](https://github.com/andrewhe6/bounded-response-docker/pull/6), open for B's review. C1a and C1b share that pull request, one commit each, because C1a's recaptured examples need the `contract_version` that C1b adds. The steps below are done on its branch; the sub-task boxes wait for the merge.
+- [ ] **C1 Lab contract v2: adopt G1, G2 and G4 (D7)**. Owner A, reviewer B (a contract change needs both people), repo bounded-response-docker, folder `warehouse/`. Depends on P1.2g. Evidence: lab PR [#6](https://github.com/andrewhe6/bounded-response-docker/pull/6), merged 2026-11-12 (merge `0980d1a`). C1a and C1b share that pull request, one commit each, because C1a's recaptured examples need the `contract_version` that C1b adds.
   - The lab's `main` (lab #4) already returns the new keys: `peers` on `/ready`, `event_sequence` on `/control` and `/operator/step` responses, and `code`, with `peer` and `cause`, on errors. `warehouse/contract/` still describes v1, and its schemas forbid those keys.
-  - [ ] **C1a Contract v2.** Files: `warehouse/contract/README.md`, `warehouse/contract/schemas/`, `warehouse/contract/examples/`.
+  - [x] **C1a Contract v2.** Files: `warehouse/contract/README.md`, `warehouse/contract/schemas/`, `warehouse/contract/examples/`.
     - [x] Update `ready.schema.json` (`peers`, `contract_version`), `control.schema.json#/$defs/response` and `operator.schema.json#/$defs/step_response` (`event_sequence`, with integer `after` and `last`), and `error.schema.json` (`code` required; `peer` and `cause` optional).
     - [x] Schema IDs become `urn:bounded-response-docker:warehouse:v2:*`. Retitle the README as version 2, list every error `code` that `service.py` returns, and mark G1, G2 and G4 closed.
     - [x] State the compatibility rule: within v2, a MINOR release may add read routes, `/control` action pairs, step activities and event variants. The key set of an existing response never changes within a MAJOR.
     - [x] Recapture, from a running lab, the examples whose shape changed: `ready.json`, `control-block-response.json`, `control-isolate-response.json`, `step-helper-denied-response.json` and `errors.json`.
     - [x] Redo the README's validation record: every example, and a live response from every route, validates against the schemas.
-  - [ ] **C1b `contract_version` and drift checks.** Depends on C1a. Files: `warehouse/service.py`, `warehouse/verify.py`, `warehouse/docs/lab-guide.md`, `warehouse/README.md`, `warehouse/proposals/lab-gaps-g1-g2-g4/README.md`, `warehouse/CHANGELOG.md`.
+  - [x] **C1b `contract_version` and drift checks.** Depends on C1a. Files: `warehouse/service.py`, `warehouse/verify.py`, `warehouse/docs/lab-guide.md`, `warehouse/README.md`, `warehouse/proposals/lab-gaps-g1-g2-g4/README.md`, `warehouse/CHANGELOG.md`.
     - [x] The coordinator's `/ready` returns `"contract_version": "2.0.0"`. The peers' `/ready` responses don't change.
     - [x] `verify.py` asserts the exact key set of `/ready`, a `/control` response, a step response and an error body, so drift from the contract fails CI.
     - [x] Mark the proposal's README as adopted, point both READMEs at contract v2, and add the `warehouse-v2.0.0` changelog entry with the breaking changes.
   - [ ] **C1c Release `warehouse-v2.0.0`.** Depends on C1b. An annotated tag on the merge commit, and a GitHub Release.
+    - Pending (2026-11-12): the tag and Release wait for the repo owner. They go on lab merge commit `0980d1a`, the commit the agent's vendored copy records (C2a).
   - **Done when:**
-    - [ ] A fresh clone at `warehouse-v2.0.0` passes `verify.py` in Docker, with `--local` and with `--in-process`.
+    - [x] A fresh clone at `warehouse-v2.0.0` passes `verify.py` in Docker, with `--local` and with `--in-process`. Checked 2026-11-12 on A's laptop from a fresh GitHub clone at `0980d1a`, the commit the tag will name.
 
 - [ ] **C2 Agent on lab contract v2**. Owner A, reviewer B, repo agent. Depends on C1c and P1.3c.
   - Until C2a merges, the agent works only with `warehouse-v1.0.1`. `warehouse_control.py` checks exact key sets, so against the lab's `main` every probe response is discarded and an approved block ends `failed`. This was read from the code, not run.
@@ -467,7 +468,7 @@ P2.6 and P2.7. R1 needs all of P2.
   - [ ] **P2.1b Split the requirements** *(stretch)*. Depends on nothing. `requirements.txt` keeps the runtime requirements, and `requirements-dev.txt` adds pytest.
   - [ ] **P2.1c README quick start.** Depends on nothing.
     - [x] Rewrite the README quick start: remove the personal paths at `README.md:98` and `:173`, and fix the "Run it" folder name. Done early, with P1.2: the README now opens with a Quick start.
-  - [ ] **P2.1d Connect-the-lab section.** **RC**. Depends on nothing; do it first. The README Quick start clones the lab at a pinned tag (`git clone --branch <tag>`), with a short "Connect the warehouse lab" note that names the tag. Pin `warehouse-v1.0.1` now: the Quick start clones the lab's `main`, which the agent no longer works with (see C2). C2a and C5a move the pin when they vendor a newer tag.
+  - [x] **P2.1d Connect-the-lab section.** **RC**. Depends on nothing; do it first. The README Quick start clones the lab at a pinned tag (`git clone --branch <tag>`), with a short "Connect the warehouse lab" note that names the tag. Pin `warehouse-v1.0.1` now: the Quick start clones the lab's `main`, which the agent no longer works with (see C2). C2a and C5a move the pin when they vendor a newer tag.
   - **Done when:**
     - [ ] **RC:** a fresh clone and the README work on both laptops against the pinned lab tag.
     - [ ] A fresh clone, the README and the checker work on both laptops without outside help.

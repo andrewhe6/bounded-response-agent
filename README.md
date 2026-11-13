@@ -11,11 +11,12 @@ You need Python 3.14, Git, and Docker Desktop running Linux containers, with
 ports 8000, 8765 and 8766 free. The commands are for PowerShell on Windows.
 Before your first analysis, [configure the model](#configure-the-model) once.
 
-1. Clone both repositories side by side:
+1. Clone both repositories side by side, the lab at its pinned tag (see
+   [Connect the warehouse lab](#connect-the-warehouse-lab)):
 
    ```powershell
    git clone https://github.com/andrewhe6/bounded-response-agent.git
-   git clone https://github.com/andrewhe6/bounded-response-docker.git
+   git clone --branch warehouse-v1.0.1 https://github.com/andrewhe6/bounded-response-docker.git
    ```
 
 2. Install the agent:
@@ -53,6 +54,13 @@ Before your first analysis, [configure the model](#configure-the-model) once.
    Set-Location ..\bounded-response-docker\warehouse
    docker compose down --volumes
    ```
+
+## Connect the warehouse lab
+
+The agent works with one release of the warehouse lab, pinned here:
+**`warehouse-v1.0.1`**. Clone the lab at that tag, as the Quick start does. The
+lab's `main` branch can be ahead of the agent: a lab release that changes the
+contract needs a matching agent change before the pin moves.
 
 ## Configure the model
 
