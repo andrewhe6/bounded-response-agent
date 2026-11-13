@@ -57,7 +57,7 @@ def load_warehouse_settings(path: Path | None = None) -> WarehouseSettings:
     if len(raw) > MAX_SETTINGS_BYTES:
         raise ValueError("Integration settings exceed their size limit.")
     try:
-        data = tomllib.loads(raw.decode("utf-8"))
+        data = tomllib.loads(raw.decode("utf-8-sig"))  # tolerate a byte-order mark from Windows editors
     except (UnicodeError, tomllib.TOMLDecodeError) as error:
         raise ValueError(f"Integration settings are not valid TOML ({type(error).__name__}).") from None
     if set(data) != {"warehouse"} or type(data["warehouse"]) is not dict:

@@ -132,8 +132,12 @@ def load_settings(path: Path = CONFIG_PATH) -> MonitorSettings:
     path = Path(path)
     try:
         with path.open("rb") as source:
-            data = tomllib.load(source)
-    except (OSError, tomllib.TOMLDecodeError) as error:
+            raw = source.read(64 * 1024 + 1)
+        if len(raw) > 64 * 1024:
+            raise ValueError("Monitor configuration exceeds its size limit.")
+        # utf-8-sig: Windows PowerShell 5.1 and some editors write a byte-order mark.
+        data = tomllib.loads(raw.decode("utf-8-sig"))
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError) as error:
         raise ValueError(f"Monitor configuration unavailable ({type(error).__name__}).") from None
     expected = {"model", "base_url", "api_key_file", "mcp_server_url",
                 "trace_directory", "max_tool_calls", "max_api_rounds", "max_output_tokens"}
@@ -170,7 +174,7 @@ def load_api_key(path: Path) -> str:
     if not raw or len(raw) > 4096:
         raise ValueError("The configured API key file is empty or oversized.")
     try:
-        key = raw.decode("utf-8").strip()
+        key = raw.decode("utf-8-sig").strip()  # tolerate a byte-order mark from Windows editors
     except UnicodeError:
         raise ValueError("The configured API key file is invalid.") from None
     if not key or any(character.isspace() for character in key):

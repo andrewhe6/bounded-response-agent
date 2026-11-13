@@ -71,3 +71,9 @@ def test_oversized_file_is_refused(tmp_path):
     path = write(tmp_path, "#" * (settings.MAX_SETTINGS_BYTES + 1))
     with pytest.raises(ValueError, match="size limit"):
         settings.load_warehouse_settings(path)
+
+
+def test_byte_order_mark_is_accepted(tmp_path):
+    path = tmp_path / "integrations.toml"
+    path.write_text('[warehouse]\nlab_dir = "lab"\ncontract = "2"\n', encoding="utf-8-sig")
+    assert settings.load_warehouse_settings(path).lab_dir == tmp_path / "lab"
