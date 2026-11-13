@@ -25,6 +25,7 @@ from executor import ExecutorAuthority
 from monitor import load_settings, run_live_monitor
 from reference_store import ReferenceStore
 from runtime_store import RuntimeJournal
+import warehouse_mcp
 from warehouse_adapter import WarehouseEvidence
 from warehouse_decision import WarehouseDecisionEvidence
 from warehouse_grant import WarehouseGrantAuthority
@@ -87,10 +88,19 @@ def get_behavior_guide(guide_id: ReferenceId) -> dict[str, Any]:
 
 
 @mcp.tool(annotations=READ_ONLY)
-def get_response_policy(policy_id: ReferenceId) -> dict[str, Any]:
-    """Read planning guidance; this grants no action approval or authority."""
+def get_response_policy(policy_id: ReferenceId, capture_id: Annotated[str, Field(
+        pattern=r"^(WHC-[A-F0-9]{16})?$")] = "") -> dict[str, Any]:
+    """Read planning guidance; this grants no action approval or authority.
 
-    return references.lookup("response_policies", policy_id)
+    Without a capture ID it reads the reporting policy, or the reviewed warehouse policy
+    by its ID. With one it reads that warehouse capture's reviewed policy.
+    """
+
+    return warehouse_mcp.response_policy(references, policy_id, capture_id or None)
+
+
+# Read-only warehouse evidence tools, each bound to a server-held capture ID (P2.3a).
+warehouse_mcp.register_tools(mcp)
 
 
 @mcp.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))

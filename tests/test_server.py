@@ -27,7 +27,8 @@ def test_dashboard_command_is_visible_to_mcp(monkeypatch) -> None:
     async def read() -> None:
         async with Client(server.mcp) as client:
             tools = (await client.list_tools()).tools
-            assert {tool.name for tool in tools} == {
+            # The reporting tools; the warehouse tools are checked in test_warehouse_mcp.py.
+            assert {tool.name for tool in tools} >= {
                 "get_it_environment", "get_it_recent_events", "get_reference_catalog",
                 "get_reference_asset", "get_reference_baseline", "get_behavior_guide",
                 "get_response_policy", "execute_approved_response"}

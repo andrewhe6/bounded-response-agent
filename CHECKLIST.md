@@ -485,7 +485,7 @@ P2.6 and P2.7. R1 needs all of P2.
     - [x] The reference version is either bumped or explicitly kept.
 
 - [ ] **P2.3 Warehouse evidence through MCP**. **RC**. Owner B, reviewer A (`server.py` wiring), repo agent. Depends on P2.2a.
-  - [ ] **P2.3a Warehouse MCP tools.** Read-only tools in the MCP server, bound to a capture ID (digest, run ID, window, sequence), with the same limits as the existing tools. Files: `warehouse_mcp.py` (new) and one registration call in `server.py`. `get_response_policy` also answers for `POL-WH-RESPONSE`. C7a adds the description's other read tools to the same module.
+  - [x] **P2.3a Warehouse MCP tools.** Read-only tools in the MCP server, bound to a capture ID (digest, run ID, window, sequence), with the same limits as the existing tools. Files: `warehouse_mcp.py` (new) and one registration call in `server.py`. `get_response_policy` also answers for `POL-WH-RESPONSE`. C7a adds the description's other read tools to the same module.
   - [ ] **P2.3b Monitor and Decision over MCP.** Depends on P2.3a. Both call those tools through the MCP client path. Merge it before C5b, which changes other parts of `server.py`.
   - The standalone warehouse MCP endpoint stays a cut item (scope cut 3).
   - **Done when:**
