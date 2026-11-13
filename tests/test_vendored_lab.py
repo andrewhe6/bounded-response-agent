@@ -50,6 +50,8 @@ def test_readme_pins_the_vendored_tag():
     clones = re.findall(r"git clone --branch (\S+) https://github\.com/andrewhe6/bounded-response-docker", readme)
     pins = re.findall(r"pinned here:\s+\*\*`([^`]+)`\*\*", readme)
     assert clones == [tag] and pins == [tag]
+    # Every other mention, such as the Troubleshooting checkout, moves with the pin too.
+    assert set(re.findall(r"warehouse-v\d+\.\d+\.\d+", readme)) == {tag}
 
 
 def test_attributes_keep_vendored_files_lf():

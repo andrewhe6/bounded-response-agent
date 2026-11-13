@@ -34,7 +34,10 @@ with these differences:
 
 It reserves 4 calls against decision 0002's monitoring-loop budget of 10 model
 calls per rolling hour and records what the analysis used. It never approves
-or executes: a proposal waits for the operator as before.
+or executes: a proposal waits for the operator as before. If the analysis
+can't start, for example because the model settings are invalid or the
+evidence capture failed, the watch logs why once, keeps the flags and tries
+again every 30 seconds.
 
 After an execution or rollback, the watch moves its cursor past the events
 written meanwhile, because the Executor's verification probes produce helper

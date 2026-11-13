@@ -862,12 +862,13 @@ Nothing changes yet: you still approve or reject the new proposal.`)) return;
     catch (_error) { byId('rollback-status').textContent = 'Rollback status unavailable. Check the local server.'; }
   }
   async function requestRollback() {
-    const result = executorData?.result;
-    if (!result || rollbackPending) return;
+    // The verified action the server would reverse; a later analysis clears the Executor's result.
+    const source = rollbackData?.source;
+    if (!source || rollbackPending) return;
     rollbackPending = true; lastRollbackSignature = '';
     try {
       renderRollback(await request('/api/rollback/request', {method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({proposal_id:result.proposal_id, action:result.action, target:result.target})}));
+        body:JSON.stringify({proposal_id:source.proposal_id, action:source.action, target:source.target})}));
     } catch (error) { byId('rollback-status').textContent = error.message; }
     finally { rollbackPending = false; lastRollbackSignature = ''; await refreshRollback(); }
   }

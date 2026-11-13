@@ -162,9 +162,11 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
     executor_state: dict[str, Any] = {"status": "idle", "message": "Approve a Decision proposal first.",
                                       "trace": [], "result": None}
     app.state.executor_state = executor_state
-    # Operator-approved rollback of this agent's own verified warehouse action (P2.6).
+    # Operator-approved rollback of this agent's own verified warehouse action (P2.6). `source`
+    # names that action (proposal ID, action, target) for the dashboard's Request rollback: a later
+    # analysis clears the Executor's result, but not what a rollback would reverse.
     rollback_state: dict[str, Any] = {"status": "idle", "message": "No verified warehouse action to roll back.",
-                                      "available": False, "proposal": None, "result": None}
+                                      "available": False, "proposal": None, "result": None, "source": None}
     app.state.rollback_state = rollback_state
     last_execution: dict[str, Any] | None = None  # server-held; never sent to the browser as is
     control_runs = {"execution": 0, "rollback": 0}  # lab writes started; the watch skips their probes
@@ -850,7 +852,9 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
                                   "references": evidence.references}
                 rollback_state.update({"status": "available", "available": True, "proposal": None,
                                        "result": None, "message": f"Verified {entry.name} can be rolled back "
-                                       f"with {entry.reversal} after an exact operator approval."})
+                                       f"with {entry.reversal} after an exact operator approval.",
+                                       "source": {key: last_execution[key]
+                                                  for key in ("proposal_id", "action", "target")}})
         except Exception:
             # No exception text, credentials or control responses enter dashboard traces.
             executor_state.update({"status": "failed", "message": "Warehouse outcome unknown; inspect the lab.",
@@ -867,7 +871,7 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
         # A new execution replaces the record an earlier rollback would have been built from.
         last_execution = None
         rollback_state.update({"status": "idle", "available": False, "proposal": None, "result": None,
-                               "message": "No verified warehouse action to roll back."})
+                               "source": None, "message": "No verified warehouse action to roll back."})
         executor_state.update({"status": "running", "message": "Checking warehouse approval and readiness.",
                                "trace": [], "result": None})
         control_runs["execution"] += 1
@@ -989,6 +993,7 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
                                "available": result["status"] == "denied"})
         if result["status"] != "denied":
             last_execution = None
+            rollback_state["source"] = None
             monitor_state.update({"status": "stale_evidence", "message": "Warehouse rollback ended. Rerun Monitor."})
 
     async def rollback_review(request: Request) -> Any:
@@ -1118,7 +1123,13 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
             except ValueError as error:
                 return str(error)
             response = await launch_monitor(warehouse_watch.AUTO_MINUTES, "warehouse", True, settings, auto=True)
-            return True if response.status_code == 202 else json.loads(response.body).get("error", "Refused.")
+            if response.status_code != 202:
+                return json.loads(response.body).get("error", "Refused.")
+            if monitor_state["status"] == "unavailable":
+                # The evidence capture failed, so nothing started: the watch keeps the flags and retries.
+                # A fixed message; the capture's own error stays in the Monitor panel.
+                return "the warehouse evidence could not be captured; the flagged activity is kept"
+            return True
 
     watch = warehouse_watch.Watch(stages=watch_stages, start_analysis=watch_start_analysis)
     app.state.watch = watch

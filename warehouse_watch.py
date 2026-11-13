@@ -29,6 +29,8 @@ AUTO_ROUNDS = 2                            # model rounds per stage in an automa
 RESERVE = 2 * AUTO_ROUNDS                  # the most an automatic analysis can spend
 AUTO_MINUTES = 60                          # the widest window, so the whole run is reviewed
 LOG_LIMIT = 500  # with a SCAN line every 5 seconds: about 40 minutes of history
+RETRY_REFUSED = timedelta(seconds=30)      # a refused automatic analysis keeps its flags and retries
+BLOCKED = "Flagged activity can't be analyzed automatically yet; retrying every 30 seconds. See the log."
 FINISHED = {"executor": {"verified", "rolled_back", "failed", "denied"},
             "rollback": {"restored", "path_restored_mission_not_restored", "failed", "denied"}}
 ARCHIVE = "archive.example.test"
@@ -202,6 +204,7 @@ class Watch:
         self.resync = False
         self.budget_noted = False
         self.refusal: str | None = None
+        self.retry_at: datetime | None = None  # after a refusal, when to try the analysis again
         self.problem: str | None = None       # the lab problem currently shown, if any
         self.failures = 0                     # failed scans in a row
         self.healthy: bool | None = None
@@ -363,19 +366,25 @@ class Watch:
             self._set("budget", "Flagged activity waits for the hourly model budget, or click Analyze.")
             return
         self.budget_noted = False
+        if self.retry_at is not None and now < self.retry_at:
+            self._set("blocked", BLOCKED)
+            return
         count = len(self.pending)
         started = await self.start_analysis()
         if started is True:
             self.analysis_inflight = True
-            self.refusal = None
+            self.refusal = self.retry_at = None
             self.pending.clear()
             self.note("agent", f"automatic analysis started for {count} flagged event(s): Monitor, then Decision")
             self._set("analyzing", "Automatic analysis running.")
         elif isinstance(started, str):
-            if started != self.refusal:  # e.g. missing model settings: say so once, keep the flags
+            # e.g. missing model settings, or a failed evidence capture: say so once, keep the flags,
+            # and try again after a pause rather than on every scan.
+            if started != self.refusal:
                 self.refusal = started
                 self.note("warn", f"automatic analysis refused: {started[:200]}")
-            self._set("blocked", "Flagged activity can't be analyzed automatically; see the log.")
+            self.retry_at = now + RETRY_REFUSED
+            self._set("blocked", BLOCKED)
         else:
             self._set("settling", "Another agent stage is busy; the analysis starts when it finishes.")
 

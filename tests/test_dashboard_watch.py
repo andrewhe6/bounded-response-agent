@@ -132,6 +132,50 @@ def test_after_an_approved_execution_the_probes_are_not_alerts(lab, watched):
     assert len(caps) == 4
 
 
+def test_rollback_stays_requestable_after_a_later_automatic_analysis(lab, watched):
+    browser, app, caps, _ = watched
+    tick(browser, app)
+    tick(browser, app)
+    proposal = browser.get("/api/decision").json()["proposal"]
+    exact = {k: proposal[k] for k in ("proposal_id", "action", "target")}
+    assert browser.post("/api/decision/review", json={**exact, "choice": "approve", "execute": True}).status_code == 200
+    browser.portal.call(lambda: app.state.executor_task)
+    assert browser.get("/api/rollback").json()["source"] == exact
+    tick(browser, app)  # the scan that moves past the Executor's own probe events
+    lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "helper"})  # the next attack
+    tick(browser, app)
+    tick(browser, app)  # its automatic analysis clears the Executor's result ...
+    assert len(caps) == 4 and browser.get("/api/executor").json()["result"] is None
+    state = browser.get("/api/rollback").json()  # ... but not what a rollback would reverse
+    assert state["available"] is True and state["source"] == exact
+    proposed = browser.post("/api/rollback/request", json=state["source"])
+    assert proposed.status_code == 200 and proposed.json()["status"] == "proposed"
+
+
+def test_a_failed_capture_keeps_the_flags_and_retries(lab, watched, monkeypatch):
+    browser, app, caps, _ = watched
+    real = server.WarehouseEvidence
+    captures = []
+
+    class FailingCapture:
+        async def capture(self, minutes):
+            captures.append(minutes)
+            raise ValueError("Warehouse evidence changed while capturing; rerun Monitor.")
+    monkeypatch.setattr(server, "WarehouseEvidence", FailingCapture)
+    watch = app.state.watch
+    tick(browser, app)  # flagged
+    tick(browser, app)  # settled: the capture fails, so nothing starts
+    assert captures == [60] and caps == [] and watch.status == "blocked" and watch.pending
+    assert sum("could not be captured" in text for text in log(browser, "warn")) == 1
+    assert not any("changed while capturing" in text for text in log(browser))  # a fixed message only
+    monkeypatch.setattr(server, "WarehouseEvidence", real)
+    tick(browser, app)  # within the pause: no new attempt
+    assert caps == [] and watch.status == "blocked"
+    watch.retry_at = watch.clock()  # the 30 seconds have passed
+    tick(browser, app)
+    assert caps == [("monitor", 2, 60), ("decision", 2, None)] and watch.pending == []
+
+
 def test_the_watch_pauses_without_the_dashboard_and_resets_on_a_new_run(lab, watched):
     browser, app, caps, _ = watched
     watch = app.state.watch

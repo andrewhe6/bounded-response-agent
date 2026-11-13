@@ -314,6 +314,29 @@ def test_a_refused_analysis_is_logged_once_and_the_flags_stay():
     assert sum("refused" in text for text in texts(watch, "warn")) == 1
 
 
+def test_a_refused_analysis_is_retried_after_a_pause_not_on_every_scan():
+    reads, server, clock, watch = make()
+    attempts = []
+
+    async def refuse_then_start():
+        attempts.append(clock.now)
+        if len(attempts) == 1:
+            return "the warehouse evidence could not be captured; the flagged activity is kept"
+        return await server.start()
+    watch.start_analysis = refuse_then_start
+    tick(watch, clock)
+    helper_step(reads)
+    tick(watch, clock)  # flagged: settling
+    tick(watch, clock)  # settled: refused, and the flags stay
+    assert len(attempts) == 1 and watch.status == "blocked" and watch.pending
+    for _ in range(5):  # the next 25 seconds: no new attempt
+        tick(watch, clock)
+    assert len(attempts) == 1 and watch.status == "blocked" and "30 seconds" in watch.message
+    tick(watch, clock)  # 30 seconds after the refusal
+    assert len(attempts) == 2 and watch.status == "analyzing" and watch.pending == []
+    assert watch.retry_at is None and watch.refusal is None
+
+
 def test_a_lab_without_an_active_run_says_how_to_start_one():
     # A fresh boot, or any container restart: the lab answers, with run_id null everywhere.
     reads, server, clock, watch = make()
