@@ -27,6 +27,7 @@ from reference_store import ReferenceStore
 from runtime_store import RuntimeJournal
 import warehouse_actions
 import warehouse_mcp
+import warehouse_mcp_control
 from warehouse_adapter import WarehouseEvidence
 from warehouse_decision import WarehouseDecisionEvidence
 from warehouse_grant import WarehouseGrantAuthority
@@ -102,6 +103,8 @@ def get_response_policy(policy_id: ReferenceId, capture_id: Annotated[str, Field
 
 # Read-only warehouse evidence tools, each bound to a server-held capture ID (P2.3a).
 warehouse_mcp.register_tools(mcp)
+# Warehouse approval requests (C6a). Never offered to Monitor or Decision.
+warehouse_mcp_control.register_tools(mcp)
 
 
 @mcp.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
@@ -146,6 +149,7 @@ def create_app(*, port: int = 8000) -> Any:
     app.state.monitor_state = monitor_state
     decision_state: dict[str, Any] = {"status": "idle", "message": "Run Monitor before Decision.",
                                       "trace": [], "proposal": None, "operator_choice": None,
+                                      "approval_request": None,
                                       "api_rounds": 0, "model_tool_calls": 0, "model": None}
     app.state.decision_state = decision_state
     executor_state: dict[str, Any] = {"status": "idle", "message": "Approve a Decision proposal first.",
@@ -162,11 +166,12 @@ def create_app(*, port: int = 8000) -> Any:
         warehouse_grant = None
         authority.clear()
         warehouse_grants.clear()
+        warehouse_mcp_control.approvals.clear()
         executor_state.update({"status": "idle", "message": "Approve a Decision proposal first.",
                                "trace": [], "result": None})
         decision_state.update({"status": "idle", "message": message, "trace": [],
                                "attempt": None, "retryable": False,
-                               "proposal": None, "operator_choice": None,
+                               "proposal": None, "operator_choice": None, "approval_request": None,
                                "api_rounds": 0, "model_tool_calls": 0, "model": None})
 
     async def proposal_is_current() -> bool:
@@ -373,6 +378,27 @@ def create_app(*, port: int = 8000) -> Any:
         except Exception:
             decision_state.update({"status": "unavailable", "proposal": None,
                                    "message": "Analysis could not start Decision. Rerun analysis."})
+            return
+        await request_approval()
+
+    async def request_approval() -> None:
+        """C6a: an approval-required warehouse proposal is put to the operator through MCP."""
+        proposal = decision_state["proposal"]
+        if (decision_state["status"] != "completed" or proposal is None
+                or proposal.get("mode") != "warehouse" or proposal.get("approval_required") is not True):
+            return
+        try:
+            async with Client(mcp) as mcp_client:
+                response = await mcp_client.call_tool("request_operator_approval",
+                                                      {"proposal_id": proposal["proposal_id"]})
+            if response.is_error or type(response.structured_content) is not dict:
+                raise ValueError
+            result = response.structured_content
+        except Exception:
+            result = {"status": "unavailable", "proposal_id": proposal["proposal_id"],
+                      "limitations": ["The approval request could not be recorded."]}
+        if decision_state["proposal"] is proposal:
+            decision_state["approval_request"] = result
 
     async def monitor_start(request: Request) -> Any:
         return await start_monitor(request)
@@ -485,6 +511,8 @@ def create_app(*, port: int = 8000) -> Any:
                               "message": "The replay or policy changed during Decision review."}
                 else:
                     proposal = result["proposal"]
+                    if proposal.get("mode") == "warehouse":
+                        warehouse_mcp_control.approvals.offer(proposal, RuntimeJournal())
                     RuntimeJournal().append("audit", {
                         "audit_id": "AUD-" + secrets.token_hex(6).upper(),
                         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -624,6 +652,9 @@ def create_app(*, port: int = 8000) -> Any:
                 warehouse_grant = None
                 warehouse_grants.clear()
             return JSONResponse({"error": "Operator decision could not be recorded."}, status_code=503)
+        warehouse_mcp_control.approvals.resolve(proposal["proposal_id"], choice)
+        if decision_state.get("approval_request"):
+            decision_state["approval_request"] = warehouse_mcp_control.approvals.status(proposal["proposal_id"])
         decision_state.update({"status": "reviewed", "operator_choice": choice,
                                "message": ("Operator approved the exact proposal. Run Executor to apply it "
                                            "to synthetic controls."

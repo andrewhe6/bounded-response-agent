@@ -164,11 +164,18 @@ def test_combined_analysis_keeps_stages_audit_and_manual_approval(analysis, kind
     exact = {key: p[key] for key in ("proposal_id", "action", "target")}
     assert browser.post("/api/executor/start", json=exact).status_code == 409
     records = [json.loads(line) for line in (journal.directory / "audit.jsonl").read_text().splitlines()]
-    assert [r["event_type"] for r in records] == ["decision_proposed"]
+    # C6a: an approval-required proposal is put to the operator through MCP, with one audit entry.
+    assert [r["event_type"] for r in records] == ["decision_proposed"] + (
+        ["warehouse_approval_requested"] if kind == "suspicious" else [])
+    request = state["approval_request"]
+    assert (request is None) if kind != "suspicious" else (
+        request["status"] == "pending" and request["proposal_id"] == p["proposal_id"]
+        and "grant" not in {key.lower() for key in request})
     assert len((journal.directory / "reports.jsonl").read_text().splitlines()) == 1
     if kind == "suspicious":
         assert p["target"] == "archive.example.test"
-        assert browser.post("/api/decision/review", json={**exact, "choice": "approve"}).status_code == 200
+        reviewed = browser.post("/api/decision/review", json={**exact, "choice": "approve"})
+        assert reviewed.status_code == 200 and reviewed.json()["approval_request"]["status"] == "approved"
         assert len(app.state.warehouse_grants._grants) == 1
         assert browser.get("/api/executor").json()["status"] == "ready"
         assert browser.post("/api/decision/review", json={**exact, "choice": "approve"}).status_code == 409

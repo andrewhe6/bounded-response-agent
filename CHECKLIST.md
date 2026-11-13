@@ -427,9 +427,9 @@ loopback-only.
     - [x] Stale evidence, a foreign control, a spent grant or another action's grant changes nothing. Tests: `tests/test_warehouse_{restrict,disable,backup,isolate}.py`.
 
 - [ ] **C6 Approval and dashboard**. Owner A, reviewer B, repo agent. Depends on C5b. Operator-approved rollback is P2.6.
-  - [ ] **C6a Approval requests.** Files: `warehouse_mcp_control.py` (new), `server.py`, tests.
-    - [ ] MCP tool `request_operator_approval(proposal_id)`: for the server's current warehouse proposal, it records a pending request, with one audit entry, and returns the status (`pending`, `approved`, `rejected`, `expired` or `not_found`), action, target and expiry. It never creates or returns a grant.
-    - [ ] The analysis worker calls it through the MCP client when Decision returns an approval-required proposal. Approve and Reject in the dashboard resolve the request, as they do today.
+  - [x] **C6a Approval requests.** Files: `warehouse_mcp_control.py` (new), `server.py`, tests.
+    - [x] MCP tool `request_operator_approval(proposal_id)`: for the server's current warehouse proposal, it records a pending request, with one audit entry, and returns the status (`pending`, `approved`, `rejected`, `expired` or `not_found`), action, target and expiry. It never creates or returns a grant.
+    - [x] The analysis worker calls it through the MCP client when Decision returns an approval-required proposal. Approve and Reject in the dashboard resolve the request, as they do today.
   - [ ] **C6b Dashboard.** Depends on C4e, C6a and P2.6b. Files: `dashboard.html`, plus any field `server.py` must add to JSON it already returns.
     - [ ] The proposal view lists all six alternatives with the checked impact, rank and eligibility, and shows the `less_disruptive_eligible` warning.
     - [ ] The approve button names the proposed action, not "block". The Executor panel shows the control effect, the mission result and the rollback verdict for any action, and a **Request rollback** button for a verified one.

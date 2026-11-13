@@ -17,6 +17,7 @@ from test_warehouse_decision import selection
 from warehouse_adapter import WarehouseEvidence
 from warehouse_decision import WarehouseDecisionEvidence
 
+WRITE_TOOLS = {"execute_approved_response", "request_operator_approval"}
 READ_TOOLS = {"get_warehouse_capture", "get_warehouse_events", "get_warehouse_environment",
               "get_warehouse_reference_catalog", "get_warehouse_reference_asset",
               "get_warehouse_reference_baseline", "get_warehouse_behavior_guide",
@@ -50,9 +51,10 @@ def test_warehouse_tools_are_registered_and_read_only():
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
         assert READ_TOOLS <= set(tools)
         assert all(tools[name].annotations.read_only_hint is True for name in READ_TOOLS)
-        # The only tool that can change anything is still the reporting demo's Executor tool.
-        assert [name for name, tool in tools.items() if tool.annotations.read_only_hint is not True] == [
-            "execute_approved_response"]
+        # Only the reporting Executor tool and the warehouse approval and control tools can write;
+        # none of them is ever offered to Monitor or Decision.
+        writers = {name for name, tool in tools.items() if tool.annotations.read_only_hint is not True}
+        assert writers == WRITE_TOOLS and not writers & set(warehouse_mcp.TOOL_MAP.values())
     mcp(check)
 
 

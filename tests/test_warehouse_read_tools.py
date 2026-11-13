@@ -221,6 +221,7 @@ def test_decision_stops_when_analysis_is_unavailable():
 def test_no_new_tool_can_change_anything():
     async def check(session):
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
-        assert [name for name, tool in tools.items() if tool.annotations.read_only_hint is not True] == [
-            "execute_approved_response"]
+        writers = {name for name, tool in tools.items() if tool.annotations.read_only_hint is not True}
+        assert not writers & {"get_investigation_findings", "get_mission_dependencies", "verify_system_state",
+                              "analyze_mission_impact", "simulate_response", "get_audit_log"}
     mcp(check)
