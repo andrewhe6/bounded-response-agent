@@ -89,3 +89,18 @@ in that clone.
   fresh clone at the tag passed `verify.py` in Docker, with `--local` and with `--in-process`.
 - `warehouse-v2.1.0` (C3e) waits for lab PR #7 to merge: the tag goes on its merge commit, whose
   tree is the one recorded here. Until then the README's first clone command fails.
+
+## Addendum: automatic watch (2026-11-13)
+
+After RC, the agent gained an automatic watch (`warehouse_watch.py`) and the lab gained
+`demo.py attack <kind>` (lab commit `3bdacb5`). A live check ran the real `server.py`, model
+gateway and lab, with a script polling `/api/watch` the way the open dashboard does:
+
+| Step | Outcome |
+| --- | --- |
+| `demo.py reset`, then `attack exfil` | Flagged 2 s later: the unknown-approval `warehouse-helper` and its completed upload |
+| Automatic analysis, 6 s after the flags | One model call each for Monitor and Decision. Proposal `DEC-62F4458F59DB`, `restrict_network_flow`, awaiting approval 28 s after the attack |
+| Operator approval | Executor `verified`; the watch skipped the Executor's probe events |
+| A second `attack exfil` | Flagged: the upload was denied at the gateway. The automatic analysis (2 model calls) gave `DEC-656272EE2033`, continue monitoring |
+
+The watch used 4 of its 10 calls for the hour.
