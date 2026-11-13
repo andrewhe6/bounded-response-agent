@@ -699,7 +699,12 @@ def create_app(*, port: int = 8000) -> Any:
                 warehouse_grant = None
                 warehouse_grants.clear()
                 executor_state.update({"status": "denied", "message": "Warehouse approval expired or evidence changed."})
-        return JSONResponse(deepcopy(executor_state), headers={"Cache-Control": "no-store"})
+        try:  # C6b: the newest audit entries, read-only, for the dashboard's audit list
+            recent_audit = RuntimeJournal().tail("audit", 15)
+        except (OSError, ValueError, AttributeError):
+            recent_audit = []
+        return JSONResponse({**deepcopy(executor_state), "recent_audit": recent_audit},
+                            headers={"Cache-Control": "no-store"})
 
     async def run_warehouse_executor(grant, proposal, report, evidence):
         nonlocal last_execution

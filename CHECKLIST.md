@@ -430,10 +430,10 @@ loopback-only.
   - [x] **C6a Approval requests.** Files: `warehouse_mcp_control.py` (new), `server.py`, tests.
     - [x] MCP tool `request_operator_approval(proposal_id)`: for the server's current warehouse proposal, it records a pending request, with one audit entry, and returns the status (`pending`, `approved`, `rejected`, `expired` or `not_found`), action, target and expiry. It never creates or returns a grant.
     - [x] The analysis worker calls it through the MCP client when Decision returns an approval-required proposal. Approve and Reject in the dashboard resolve the request, as they do today.
-  - [ ] **C6b Dashboard.** Depends on C4e, C6a and P2.6b. Files: `dashboard.html`, plus any field `server.py` must add to JSON it already returns.
-    - [ ] The proposal view lists all six alternatives with the checked impact, rank and eligibility, and shows the `less_disruptive_eligible` warning.
-    - [ ] The approve button names the proposed action, not "block". The Executor panel shows the control effect, the mission result and the rollback verdict for any action, and a **Request rollback** button for a verified one.
-    - [ ] A read-only list shows the newest audit entries.
+  - [x] **C6b Dashboard.** Depends on C4e, C6a and P2.6b. Files: `dashboard.html`, plus any field `server.py` must add to JSON it already returns.
+    - [x] The proposal view lists all six alternatives with the checked impact, rank and eligibility, and shows the `less_disruptive_eligible` warning.
+    - [x] The approve button names the proposed action, not "block". The Executor panel shows the control effect, the mission result and the rollback verdict for any action, and a **Request rollback** button for a verified one.
+    - [x] A read-only list shows the newest audit entries.
   - [ ] **C6c Operator-chosen alternative (can be cut).** Both people approve: it changes who can originate a proposal. Depends on C6b. Files: `server.py`, `dashboard.html`, tests.
     - [ ] The operator may approve a different candidate from the current proposal's list, if it is policy-allowed and executable and its preconditions hold. Trusted code builds that proposal from the same evidence, digest and policy, and the audit entry records `selected_by: operator`.
     - Without it, a live run can execute only the action the model recommends, so the other controls are shown by the offline tests alone.

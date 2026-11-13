@@ -135,7 +135,7 @@
     </div>
     <div class="top-controls">
       <label for="monitor-mode">Monitor mode</label>
-      <select id="monitor-mode"><option value="reporting">Reporting demo</option><option value="warehouse">Docker warehouse: approved block</option></select>
+      <select id="monitor-mode"><option value="reporting">Reporting demo</option><option value="warehouse">Docker warehouse: six alternatives</option></select>
       <span class="badge">Synthetic simulation only</span>
     </div>
   </header>
@@ -243,6 +243,7 @@
             <button class="reject" id="decision-reject" type="button" disabled>Reject proposal</button>
           </div>
           <p id="decision-warning" class="small muted" hidden></p>
+          <p id="less-disruptive" class="small" hidden></p>
           <details id="decision-more" class="more"><summary>Alternatives, uncertainties and citations</summary>
             <div id="decision-more-body"></div>
           </details>
@@ -258,6 +259,23 @@
         <div class="status"><span id="executor-chip" class="chip">Loading</span><span id="executor-status" role="status">Approve a Decision proposal first.</span></div>
         <div id="executor-result" hidden></div>
         <details id="executor-raw" class="more" hidden><summary>Raw Executor result</summary><pre id="executor-raw-body"></pre></details>
+        <div id="rollback-box" class="review" hidden>
+          <div class="kicker-row"><span class="kicker">Operator-approved rollback</span><span id="rollback-chip" class="chip"></span></div>
+          <p id="rollback-status" class="small" role="status"></p>
+          <div id="rollback-proposal"></div>
+          <div class="row">
+            <button id="rollback-request" type="button" hidden>Request rollback</button>
+            <button class="primary" id="rollback-approve" type="button" hidden>Approve rollback</button>
+            <button class="reject" id="rollback-reject" type="button" hidden>Reject rollback</button>
+          </div>
+          <div id="rollback-result"></div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="audit-title">
+        <h2 id="audit-title">Audit log</h2>
+        <p class="hint">Read-only. The newest audit entries first; grants are never recorded.</p>
+        <div id="audit-list"><p class="small muted">No audit entries yet.</p></div>
       </section>
     </aside>
   </div>
@@ -280,14 +298,22 @@
 
   // Display helpers. Every value from the server is set as text, never as HTML.
   const humanize = value => { const text = String(value ?? '').replaceAll('_', ' '); return text.charAt(0).toUpperCase() + text.slice(1); };
-  const ACTIONS = {continue_monitoring:'Continue monitoring', block_one_destination:'Block one destination',
-    isolate_workstation:'Isolate workstation'};
+  const ACTIONS = {continue_monitoring:'Continue monitoring', restrict_network_flow:'Restrict network flow',
+    block_one_destination:'Block one destination', disable_account:'Disable account',
+    activate_backup:'Activate backup intake', isolate_workstation:'Isolate workstation',
+    allow_network_flow:'Allow network flow', unblock_one_destination:'Unblock destination',
+    enable_account:'Enable account', restore_primary:'Restore primary intake',
+    reconnect_workstation:'Reconnect workstation'};
   const actionLabel = action => ACTIONS[action] || humanize(action || 'Action');
   const RISK = {routine:'Routine', needs_review:'Needs review', insufficient_evidence:'Insufficient evidence'};
   const TONES = {idle:'todo', blocked:'todo', running:'active', ready:'active', completed:'done', reviewed:'done',
-    verified:'done', rolled_back:'warn', stale_evidence:'warn', stale_run:'warn', insufficient_evidence:'warn'};
+    verified:'done', rolled_back:'warn', stale_evidence:'warn', stale_run:'warn', insufficient_evidence:'warn',
+    available:'active', proposed:'active', restored:'done', rejected:'todo', pending:'active', approved:'done',
+    path_restored_mission_not_restored:'warn'};
   const LABELS = {idle:'Not started', blocked:'Not run', running:'Running', ready:'Ready', completed:'Done',
-    reviewed:'Reviewed', verified:'Verified', rolled_back:'Rolled back', denied:'Denied', failed:'Failed'};
+    reviewed:'Reviewed', verified:'Verified', rolled_back:'Rolled back', denied:'Denied', failed:'Failed',
+    available:'Available', proposed:'Awaiting approval', restored:'Restored', rejected:'Rejected',
+    pending:'Pending', approved:'Approved', path_restored_mission_not_restored:'Mission not restored'};
   const ROLLBACKS = {restored:'Path and mission restored', path_restored_mission_not_restored:'Path restored, mission not restored',
     path_not_restored:'Path not restored', path_unverified:'Path restore unverified',
     rollback_apply_failed:'Rollback could not be applied', rollback_inconclusive:'Rollback inconclusive'};
@@ -533,17 +559,29 @@
       ['Order service available', yesNo(m.order_service_available)],
       ['Workstation', `${m.workstation_connected ? 'connected' : 'not connected'}, ${m.workstation_healthy ? 'healthy' : 'not healthy'}`],
       ['Processed orders', `${m.processed_orders} (provisional expected count for ${m.completed_steps} completed steps: ${m.expected_orders_for_completed_steps})`],
-      ['Archive blocked', yesNo(c.gateway_blocked, true)]]));
+      ['Order intake', m.order_intake || 'unknown'],
+      ['Controls now', c.controls ? `destination ${c.controls.destination.blocked ? 'blocked' : 'open'}, flow ${c.controls.flow.restricted ? 'restricted' : 'open'}, account ${c.controls.account.enabled ? 'enabled' : 'disabled'}, workstation ${c.controls.workstation.connected ? 'connected' : 'isolated'}` : 'unknown']]));
+    // The six alternatives, least disruptive first, with the application's checked impact (C4e).
     const table = el('table');
     const header = el('tr');
-    for (const value of ['Action / target', 'Exact target observed', 'Could stop', 'Expected mission disruption', 'Future preconditions']) header.append(el('th', value));
+    for (const value of ['Rank', 'Action → exact target', 'Stops observed activity', 'Affected functions',
+        'Mission requirement met (predicted)', 'Preconditions now', 'Executable']) header.append(el('th', value));
     table.append(header);
+    const cell = value => { const td = el('td'); if (value instanceof Node) td.append(value); else td.textContent = value; return td; };
     for (const candidate of c.candidates) {
       const row = el('tr');
       if (candidate.action === p.action && (candidate.target || '') === (p.target || '')) row.className = 'proposed';
-      for (const value of [`${candidate.action} / ${candidate.target || 'none'}${row.className ? ' (proposed)' : ''}`,
-          candidate.exact_target_observed === null ? 'No target' : String(candidate.exact_target_observed),
-          candidate.could_stop, candidate.mission_disruption, candidate.preconditions.join(' ')]) row.append(el('td', value));
+      const name = el('span');
+      name.append(el('strong', actionLabel(candidate.action)), el('br'),
+        el('code', `${candidate.action} → ${candidate.target || 'no target'}`));
+      if (row.className) name.append(el('br'), chip('Proposed', 'active'));
+      name.append(el('div', `${candidate.could_stop} ${candidate.mission_disruption}`, 'small muted'));
+      const affected = candidate.affected_functions.length
+        ? candidate.affected_functions.map(item => `${item.function}: ${humanize(item.effect)}`).join('; ') : 'None';
+      const pre = candidate.preconditions_hold ? yesNo(true)
+        : el('span', `No: ${candidate.failed_preconditions.map(humanize).join(', ')}`, 'small');
+      row.append(cell(String(candidate.disruption_rank)), cell(name), cell(yesNo(candidate.would_stop_observed_activity, true)),
+        cell(affected), cell(yesNo(candidate.mission_requirement_met)), cell(pre), cell(yesNo(candidate.executable, true)));
       table.append(row);
     }
     const scroll = el('div', null, 'table-scroll'); scroll.append(table);
@@ -599,6 +637,7 @@
       if (!data.operator_choice && !monitoringOnly) {
         const expiry = el('span'); expiry.dataset.expires = p.expires_at; rows.push(['Expires', expiry]);
       }
+      if (data.approval_request) rows.push(['Approval request', chip(labelOf(data.approval_request.status), toneOf(data.approval_request.status))]);
       box.append(kickerRow, el('p', actionLabel(p.action), 'action'), ids, kv(rows),
         el('p', `${p.proposal_id} · Monitor ${p.report_id} · policy ${p.policy_version}`, 'small muted'));
       tickExpiry();
@@ -610,15 +649,23 @@
       addList(more, 'Application-checked sources', p.checked_reference_ids || []);
       renderComparison(p);
       byId('decision-approve').textContent = p.mode === 'warehouse'
-        ? (p.approval_required ? 'Approve and execute block' : 'Acknowledge monitoring')
+        ? (p.approval_required ? `Approve and execute: ${actionLabel(p.action)}` : 'Acknowledge monitoring')
         : (p.approval_required ? 'Approve proposal' : 'Accept recommendation');
       byId('decision-reject').textContent = 'Reject proposal';
     }
+    // C4e: eligible, executable alternatives that would also stop the activity with less disruption.
+    const lessDisruptive = byId('less-disruptive');
+    const less = p?.mode === 'warehouse' && !data.operator_choice ? p.less_disruptive_eligible || [] : [];
+    lessDisruptive.replaceChildren();
+    if (less.length) lessDisruptive.append(chip('Warning', 'warn'),
+      ` Less disruptive eligible alternative${less.length > 1 ? 's' : ''}: ${less.map(actionLabel).join(', ')}. ` +
+      'Each would also stop the observed activity with less disruption. Consider rejecting this proposal.');
+    lessDisruptive.hidden = !less.length;
     const warning = byId('decision-warning');
     warning.textContent = !p || data.operator_choice ? '' : monitoringOnly
       ? 'continue_monitoring: no approval or execution is needed.'
       : p.mode === 'warehouse'
-        ? 'Approve and execute block records approval of this exact target, issues a one-use server-held grant, and starts Executor immediately. Executor rechecks evidence and policy, verifies containment and order processing, and attempts an unblock if verification fails.'
+        ? `Approving records approval of this exact ${p.action} on ${p.target}, issues a one-use server-held grant, and starts Executor immediately. Executor rechecks evidence and policy, verifies the control's effect and order processing separately, and applies the registered reversal if verification fails.`
         : 'Approval issues a one-use grant for this exact proposal. Nothing changes until you click Run Executor.';
     warning.hidden = !warning.textContent;
     setCount(byId('decision-trace-count'), data.trace.length);
@@ -650,9 +697,9 @@
   async function reviewDecision(choice) {
     if (!currentProposal || pending || analysisRunning || monitorRunning || decisionRunning || executorRunning) return;
     const p = currentProposal;
-    const execute = p.mode === 'warehouse' && p.action === 'block_one_destination' && choice === 'approve';
-    // Approving a warehouse block starts the Executor at once, so name exactly what will change first.
-    if (execute && !window.confirm(`Approve and execute block?\n\nAction: ${p.action}\nTarget: ${p.target}\nProposal: ${p.proposal_id}\n\nThe Executor starts immediately and changes the Docker lab.`)) return;
+    const execute = p.mode === 'warehouse' && p.approval_required && choice === 'approve';
+    // Approving a warehouse control starts the Executor at once, so name exactly what will change first.
+    if (execute && !window.confirm(`Approve and execute ${actionLabel(p.action).toLowerCase()}?\n\nAction: ${p.action}\nTarget: ${p.target}\nProposal: ${p.proposal_id}\n\nThe Executor starts immediately and changes the Docker lab.`)) return;
     setBusy(true);
     byId('decision-approve').disabled = true; byId('decision-reject').disabled = true;
     try {
@@ -667,10 +714,24 @@
     } finally { lastDecisionSignature = ''; setBusy(false); }
   }
 
+  function renderAudit(entries) {
+    const list = byId('audit-list');
+    if (!entries?.length) { list.replaceChildren(el('p', 'No audit entries yet.', 'small muted')); return; }
+    const open = new Set([...list.querySelectorAll('details[open]')].map(row => row.dataset.key));
+    list.replaceChildren(...entries.map(entry => {
+      const row = el('details', null, 'event'); row.dataset.key = entry.audit_id; row.open = open.has(entry.audit_id);
+      const summary = el('summary');
+      summary.append(el('strong', `${humanize(entry.event_type)} · ${entry.subject_id}`),
+        el('small', `${formatTime(entry.created_at)} · ${entry.audit_id}`));
+      row.append(summary, el('pre', entry.details));
+      return row;
+    }));
+  }
   function renderExecutor(data) {
     const signature = JSON.stringify(data);
     if (signature === lastExecutorSignature) return;
     lastExecutorSignature = signature;
+    renderAudit(data.recent_audit);
     executorData = data;
     executorRunning = data.status === 'running';
     const status = byId('executor-status');
@@ -710,6 +771,68 @@
     }
     renderSteps();
   }
+  // Operator-approved rollback (P2.6): only of this agent's own verified warehouse action.
+  let rollbackData = null, lastRollbackSignature = '', rollbackPending = false;
+  function renderRollback(data) {
+    const signature = JSON.stringify(data);
+    if (signature === lastRollbackSignature) return;
+    lastRollbackSignature = signature;
+    rollbackData = data;
+    const box = byId('rollback-box');
+    box.hidden = data.status === 'idle';
+    setChip(byId('rollback-chip'), data.status);
+    byId('rollback-status').textContent = data.message;
+    const r = data.proposal;
+    const busy = rollbackPending || data.status === 'running';
+    byId('rollback-request').hidden = !data.available || data.status === 'proposed';
+    byId('rollback-request').disabled = busy;
+    byId('rollback-approve').hidden = byId('rollback-reject').hidden = data.status !== 'proposed';
+    byId('rollback-approve').disabled = byId('rollback-reject').disabled = busy;
+    box.dataset.needsReview = String(data.status === 'proposed');
+    const proposal = byId('rollback-proposal'); proposal.replaceChildren();
+    if (r && data.status === 'proposed') {
+      const ids = el('p', null, 'ids small');
+      ids.append(el('code', r.action), ' → ', el('code', r.target));
+      const expiry = el('span'); expiry.dataset.expires = r.expires_at;
+      proposal.append(el('p', actionLabel(r.action), 'action'), ids, kv([
+        ['Reverses', `${r.reverses} (control event ${r.control_event_id})`],
+        ['Built from', `verified proposal ${r.source_proposal_id}; no model was called`],
+        ['Expires', expiry]]), el('p', r.rollback_id, 'small muted'));
+      byId('rollback-approve').textContent = `Approve and execute: ${actionLabel(r.action)}`;
+      tickExpiry();
+    }
+    const result = byId('rollback-result'); result.replaceChildren();
+    if (data.result) result.append(kv([
+      ['Path restored', yesNo(data.result.path_restored)],
+      ['Mission requirements met', yesNo(data.result.mission_requirements_met)],
+      ['Reason', el('code', data.result.reason)]]));
+  }
+  async function refreshRollback() {
+    try { renderRollback(await request('/api/rollback')); }
+    catch (_error) { byId('rollback-status').textContent = 'Rollback status unavailable. Check the local server.'; }
+  }
+  async function requestRollback() {
+    const result = executorData?.result;
+    if (!result || rollbackPending) return;
+    rollbackPending = true; lastRollbackSignature = '';
+    try {
+      renderRollback(await request('/api/rollback/request', {method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({proposal_id:result.proposal_id, action:result.action, target:result.target})}));
+    } catch (error) { byId('rollback-status').textContent = error.message; }
+    finally { rollbackPending = false; lastRollbackSignature = ''; await refreshRollback(); }
+  }
+  async function reviewRollback(choice) {
+    const r = rollbackData?.proposal;
+    if (!r || rollbackPending) return;
+    if (choice === 'approve' && !window.confirm(`Approve and execute ${actionLabel(r.action).toLowerCase()}?\n\nAction: ${r.action}\nTarget: ${r.target}\nReverses: ${r.reverses}\nRollback: ${r.rollback_id}\n\nThe Executor starts immediately and changes the Docker lab.`)) return;
+    rollbackPending = true; lastRollbackSignature = '';
+    try {
+      renderRollback(await request('/api/rollback/review', {method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({rollback_id:r.rollback_id, action:r.action, target:r.target, choice})}));
+    } catch (error) { byId('rollback-status').textContent = error.message; }
+    finally { rollbackPending = false; lastRollbackSignature = ''; await refreshRollback(); }
+  }
+
   async function refreshExecutor() {
     try { renderExecutor(await request('/api/executor')); }
     catch (_error) {
@@ -744,10 +867,10 @@
     byId('reporting-workstation').hidden = warehouseMode();
     byId('dashboard-title').textContent = warehouseMode() ? 'Docker warehouse' : 'Reporting workstation';
     byId('mode-note').textContent = warehouseMode()
-      ? 'Start a scenario with the lab CLI, then click Analyze current run: Monitor and Decision run in turn with fresh evidence checks. Approve and execute block starts Executor for the exact proposal.'
+      ? 'Start a scenario with the lab CLI, then click Analyze current run: Monitor and Decision run in turn with fresh evidence checks, and Decision compares the six alternatives. Approving a control starts Executor for the exact proposal.'
       : 'Start a scenario in the workstation console, then run Monitor, Decision and Executor in turn on the right.';
     byId('executor-hint').textContent = warehouseMode()
-      ? 'Starts when you approve a block. Rechecks policy, evidence and the one-use approval, then verifies containment and order processing separately, with a verified unblock attempt if checks fail.'
+      ? 'Starts when you approve a control. Rechecks policy, evidence and the one-use approval, then verifies the control\'s effect and order processing separately, applying the registered reversal if checks fail. A verified action can be rolled back after a separate approval.'
       : 'Run Executor after approval. It rechecks policy, evidence and the one-use approval, then changes only synthetic controls and verifies the result.';
     setBusy(pending);
   }
@@ -767,8 +890,12 @@
   byId('decision-approve').addEventListener('click', () => reviewDecision('approve'));
   byId('decision-reject').addEventListener('click', () => reviewDecision('reject'));
   byId('run-executor').addEventListener('click', startExecutor);
-  refresh(); refreshMonitor(); refreshDecision(); refreshExecutor();
+  byId('rollback-request').addEventListener('click', requestRollback);
+  byId('rollback-approve').addEventListener('click', () => reviewRollback('approve'));
+  byId('rollback-reject').addEventListener('click', () => reviewRollback('reject'));
+  refresh(); refreshMonitor(); refreshDecision(); refreshExecutor(); refreshRollback();
   setInterval(refresh, 500); setInterval(refreshMonitor, 1000); setInterval(refreshDecision, 1000); setInterval(refreshExecutor, 1000);
+  setInterval(refreshRollback, 1000);
   setInterval(tickExpiry, 1000);
 </script>
 </body>

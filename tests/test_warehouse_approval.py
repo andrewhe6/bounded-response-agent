@@ -104,7 +104,7 @@ def test_choice_audited_and_only_block_approval_gets_grant(review, action, choic
     assert ref.read_bytes() == before_ref
     assert set(reads.paths) == {"/events?limit=100&after=0", "/health", "/rules", "/controls"}
     html = browser.get("/").text
-    assert "server-held grant" in html and "Approve and execute block" in html
+    assert "server-held grant" in html and "Approve and execute: " in html and "less_disruptive_eligible" in html
 
 
 def current_grant_evidence(review):
