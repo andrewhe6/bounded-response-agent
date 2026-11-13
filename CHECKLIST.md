@@ -417,7 +417,7 @@ loopback-only.
     | C5f `isolate_workstation` | The same evidence. Order intake is on the backup, and the workstation is connected | `/controls` shows the workstation disconnected, and a `helper` probe gives one `control_denial` (`workstation isolated`) | Two orders accepted from the backup; health true | `reconnect_workstation`, then a `helper` probe is delivered |
 
     The common preconditions are the block's: a bound run, a ready lab, a complete history, a healthy mission, enough step budget for the probes and the rollback, and a control that isn't already in effect.
-  - [ ] **C5c Restrict a network flow.**
+  - [x] **C5c Restrict a network flow.**
   - [ ] **C5d Disable an account.** Owner B, reviewer A. It can run alongside C5c.
   - [ ] **C5e Activate the backup.**
   - [ ] **C5f Isolate after backup (can be cut).** Depends on C5e, and on baseline question Q7 (P2.2b) allowing it. If it is cut, isolation stays compared and refused.

@@ -93,8 +93,8 @@ def test_controls_view_replies_are_exact(part, field, value):
     assert not control.valid_reply("restrict_network_flow", {**body, "after": {**good, "run_id": "b" * 24}}, RUN)
 
 
-@pytest.mark.parametrize("action", ["restrict_network_flow", "disable_account", "activate_backup",
-                                    "isolate_workstation", "unblock_one_destination", "continue_monitoring"])
+@pytest.mark.parametrize("action", [name for name, entry in actions.REGISTRY.items()
+                                    if not entry.executable or entry.reverses or entry.control is None])
 def test_non_executable_or_reversal_action_is_refused_before_any_write(lab, action):
     async def check():
         executor, grant, proposal, report, evidence = await approved(lab)

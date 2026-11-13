@@ -47,8 +47,12 @@ def test_pinned_policy_digest_and_version_are_recomputed_from_the_file():
     assert warehouse_grant._digest(changed) != warehouse_grant.REVIEWED_POLICY_SHA256
 
 
-NARROW = {"allowed_actions": ["continue_monitoring", "block_one_destination"],
-          "approval_required_for": ["block_one_destination"]}
+# The smallest policy the registry accepts: monitoring and every executable action, nothing else.
+_EXECUTABLE = [entry.name for entry in actions.FORWARD if entry.executable]
+NARROW = {"allowed_actions": _EXECUTABLE, "approval_required_for": _EXECUTABLE[1:]}
+# A hand-made policy for selection reasons, independent of what this build executes.
+SMALL = {"allowed_actions": ["continue_monitoring", "block_one_destination"],
+         "approval_required_for": ["block_one_destination"]}
 
 
 def test_six_alternatives_in_disruption_order_with_exact_targets():
@@ -102,9 +106,8 @@ def test_policy_and_registry_disagreements_fail_closed():
     assert not actions.policy_covers(changed(allowed_actions="block_one_destination"))
     assert not actions.policy_covers(None)
     # A reversal may be listed only with its action, and everything executable must be listed.
-    assert not actions.policy_covers(changed(
-        allowed_actions=[actions.MONITOR, "block_one_destination", "allow_network_flow"],
-        approval_required_for=["block_one_destination", "allow_network_flow"]))
+    without_block = [name for name in allowed if name != "block_one_destination"] + ["unblock_one_destination"]
+    assert not actions.policy_covers(changed(allowed_actions=without_block, approval_required_for=without_block[1:]))
     assert not actions.policy_covers(changed(allowed_actions=[actions.MONITOR], approval_required_for=[]))
     # The reviewed policy minus one action leaves that action's reversal without it.
     full = [name for name in POLICY["allowed_actions"] if name != "disable_account"]
@@ -117,8 +120,9 @@ def test_policy_and_registry_disagreements_fail_closed():
     ("block_one_destination", "", False),
     ("continue_monitoring", "", False),
     ("unblock_one_destination", "archive.example.test", False),
-    ("isolate_workstation", "workstation-07", False),
-    ("restrict_network_flow", actions.FLOW, False),
+    ("isolate_workstation", "workstation-07", actions.REGISTRY["isolate_workstation"].executable),
+    ("restrict_network_flow", actions.FLOW, actions.REGISTRY["restrict_network_flow"].executable),
+    ("restrict_network_flow", actions.DESTINATION, False),
     ("revoke_credentials", "svc-warehouse-helper", False),
     (None, "archive.example.test", False),
 ])
@@ -126,18 +130,20 @@ def test_only_an_executable_policy_action_with_its_exact_target_is_grantable(nam
     assert actions.grantable(name, target, POLICY) is expected
 
 
-def test_selection_reasons():
+def test_selection_reasons(monkeypatch):
     assert actions.selectable("continue_monitoring", POLICY) is None
     assert actions.selectable("block_one_destination", POLICY) is None
     # A reversal is never selectable, even though the policy lists it.
     assert "not policy-allowed" in actions.selectable("unblock_one_destination", POLICY)
     assert "not policy-allowed" in actions.selectable("revoke_credentials", POLICY)
-    assert "not policy-allowed" in actions.selectable("isolate_workstation", NARROW)
-    wide = {**NARROW, "allowed_actions": [*NARROW["allowed_actions"], "disable_account"]}
+    assert "not policy-allowed" in actions.selectable("isolate_workstation", SMALL)
+    wide = {**SMALL, "allowed_actions": [*SMALL["allowed_actions"], "disable_account"]}
     assert "approval requirement" in actions.selectable("disable_account", wide)
-    # Policy-allowed and approval-required, but this build cannot execute it yet.
-    for name in ("restrict_network_flow", "disable_account", "activate_backup", "isolate_workstation"):
-        assert "not executable" in actions.selectable(name, POLICY)
+    # Policy-allowed and approval-required, but this build cannot execute it (yet).
+    for entry in actions.FORWARD:
+        assert (actions.selectable(entry.name, POLICY) is None) is entry.executable
+    switched_off(monkeypatch, "restrict_network_flow")
+    assert "not executable" in actions.selectable("restrict_network_flow", POLICY)
 
 
 def switched_off(monkeypatch, name):

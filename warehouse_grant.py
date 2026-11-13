@@ -67,8 +67,6 @@ class WarehouseGrantAuthority:
             baseline = evidence.references.lookup("baselines", BASELINE_ID)
             if (proposal.get("mode") != "warehouse" or report.get("mode") != "warehouse"
                     or evidence.mode != "warehouse"
-                    or proposal.get("action") != "block_one_destination"
-                    or proposal.get("target") != "archive.example.test"
                     or proposal.get("approval_required") is not True
                     or proposal.get("proposal_only") is not True
                     or catalog.get("status") != "ok" or policy.get("status") != "ok"

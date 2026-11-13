@@ -139,6 +139,8 @@ class Check:
     precondition: Callable[[dict], bool]          # beyond the common preconditions
     took_effect: Callable[[dict], bool]           # the control's own effect, from its probes
     restored: Callable[[dict], bool]              # its reversal restored the path
+    # The action's mission requirement beyond each probe's orders and health; always met by default.
+    mission: Callable[[dict], bool] = lambda results: True
 
 
 def helper_evidence(snapshot):
@@ -146,12 +148,19 @@ def helper_evidence(snapshot):
     return any(completed(e) for e in snapshot["data"]["events"])
 
 
-# block_one_destination (R1): a helper probe is denied at the gateway with no receipt.
 CHECKS: dict[str, Check] = {
+    # block_one_destination (R1): a helper probe is denied at the gateway with no receipt.
     "block_one_destination": Check(
         precondition=helper_evidence,
         took_effect=lambda results: denied_at_gateway(results["helper"]),
         restored=lambda results: delivered(results["helper"])),
+    # restrict_network_flow (C5c): the helper is denied at the gateway, while the approved
+    # inventory-reconciler still reaches the archive; that delivery is part of its mission.
+    "restrict_network_flow": Check(
+        precondition=helper_evidence,
+        took_effect=lambda results: denied_at_gateway(results["helper"]),
+        restored=lambda results: delivered(results["helper"]),
+        mission=lambda results: delivered(results["reconcile"], "inventory-reconciler")),
 }
 
 
@@ -354,7 +363,7 @@ class WarehouseExecutor:
             applied = await self.control(proposal, entry.name, initial, expires_at=expires_at)
             results, _ = await self.probes(proposal, entry, applied, initial, expect=entry.name)
             took = CHECKS[entry.name].took_effect(results)
-            met = all(result["mission"] for result in results.values())
+            met = all(result["mission"] for result in results.values()) and CHECKS[entry.name].mission(results)
             reason = "verified" if took and met else "mission_failed" if took else "containment_failed"
         except Exception as error:
             # Never relay arbitrary exception text from the transport or evidence.

@@ -74,7 +74,8 @@ def test_candidates_carry_target_effect_impact_rank_preconditions_and_executable
         assert effects["activate_backup"] == {"order-intake": "moved_to_backup"}
         assert effects["isolate_workstation"] == {"order-intake": "interrupted", "archive-reconciliation": "interrupted"}
         assert candidates["isolate_workstation"]["mission_requirement_met"] is False
-        assert result["proposal"]["less_disruptive_eligible"] == []  # the flow restriction isn't executable yet
+        # The flow restriction (C5c) is executable, eligible, stops the activity and ranks below the block.
+        assert result["proposal"]["less_disruptive_eligible"] == ["restrict_network_flow"]
     asyncio.run(check())
 
 

@@ -138,6 +138,19 @@ bypasses it. A future authorized isolation would have to pass the same checks.
 | Reverse | `POST /control … "action":"reconnect_workstation"`. Checks: `before.connected: false` and `after.connected: true`. Then a path probe (`orders`): no `control_denial`, and 2 new `order_update` events of any outcome, meaning connectivity is restored. Then, separately, the mission: healthy, available, both orders accepted, 2 more processed. |
 | Result | **MVP:** `denied_precondition` → `denied`. **Forced:** took effect, mission not met → `mission_failed`; a reconnect that is `restored` gives `rolled_back` with `mission_restored: true`. No isolation outcome is `verified`. That stays true until a new reviewed version of `POL-WH-RESPONSE` allows isolation, authorizes the disruption and states the mission requirement that applies while the workstation is isolated. This contract then needs a revision. |
 
+### 2.4 `restrict_network_flow` → `workstation-07/warehouse-helper>archive.example.test` (C5c)
+
+Lab contract 2.1. The gateway applies it. `before` and `after` are two `/controls` views.
+
+| Step | Contract |
+|---|---|
+| Before acting | The block's preconditions (§2.2): C1–C3, C8, C9, a completed `warehouse-helper` request to the archive in this run, and `no_covering_change`. Plus `not_already_applied`: `/controls.flow.restricted` is `false`. |
+| Apply | `POST /control {"run_id":"<approved>","action":"restrict_network_flow","target":"workstation-07/warehouse-helper>archive.example.test"}`. Checks: HTTP 200 with a matching `run_id`; `before` and `after` equal the fresh `/controls` reads around the call; exactly one new `control_changed` from `gateway` with this action and target; `/controls.flow.restricted` is `true`. |
+| Fresh probes | `helper`, then `reconcile`. The flow must still be restricted after each. The `helper` probe: `requests: ["denied"]`, one new `gateway` `network_connection` from `warehouse-helper` with `outcome: denied`, no new `destination_received`. |
+| Mission requirement | The shared requirement for each probe (2 accepted orders from `workstation-07`, `processed_orders` up by 2, healthy). Plus the approved reconciliation: the `reconcile` probe's one `inventory-reconciler` request is completed, with one new receipt. |
+| Reverse | `allow_network_flow`, then a `helper` probe whose request is delivered once. Mission judged separately. |
+| Success | `verified`; reversal `restored`. An armed lab fault fires on this control, so the mission fails and the reversal ends `path_restored_mission_not_restored` (`rolled_back`). |
+
 ## 3. Verdicts and Executor status
 
 Verdicts are evaluated in this order. ✅ Each maps onto **today's four statuses**, plus `reason` and
