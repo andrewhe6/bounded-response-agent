@@ -1,0 +1,295 @@
+"""The automatic watch: deterministic scans, settling, budget and resync, with no model calls."""
+
+import asyncio
+from copy import deepcopy
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+import warehouse_watch as watch_module
+from test_warehouse import DockerReads, RUN
+from warehouse_watch import CallBudget, Scanner, Watch, classify
+
+T0 = datetime(2026, 11, 13, 20, 0, tzinfo=timezone.utc)
+
+
+def event(number, event_type, detail, source="workstation-07", outcome="observed", run=RUN):
+    return {"event_id": f"evt-{number:06d}", "run_id": run, "timestamp": T0.isoformat(), "source_asset": source,
+            "workstation_id": "workstation-07", "user_id": "warehouse-operator", "command": event_type,
+            "event_type": event_type, "detail": detail, "outcome": outcome}
+
+
+def helper_step(reads):
+    """What one lab `attack exfil` adds: a helper process, its upload and the receipt."""
+    start = reads.events["latest_sequence"]
+    added = [event(start + 1, "process_start", {"process": "warehouse-helper", "approved_status": "unknown",
+                                                "modeled": True}),
+             event(start + 2, "network_connection", {"process": "warehouse-helper",
+                   "destination": "archive.example.test", "connection": "completed"}, source="gateway"),
+             event(start + 3, "destination_received", {"request_number": 1}, source="external")]
+    reads.events["events"] += added
+    reads.events["latest_sequence"] += len(added)
+    reads.health["telemetry"]["retained_events"] = reads.events["latest_sequence"]
+
+
+class Clock:
+    def __init__(self):
+        self.now = T0
+
+    def __call__(self):
+        return self.now
+
+
+class Server:
+    """The stage snapshot and analysis starter the real server supplies."""
+
+    def __init__(self):
+        self.analysis_running = False
+        self.started = 0
+        self.accept = True
+        self.generation = 0
+        self.monitor = {"status": "idle", "message": "", "risk_level": None, "api_rounds": 0}
+        self.decision = {"status": "idle", "message": "", "action": None, "target": None,
+                         "proposal_id": None, "api_rounds": 0}
+        self.executor = {"status": "idle", "message": "", "id": None}
+        self.rollback = {"status": "idle", "message": "", "id": None}
+
+    def stages(self):
+        return deepcopy({"analysis_running": self.analysis_running, "generation": self.generation,
+                         "monitor": self.monitor, "decision": self.decision,
+                         "executor": self.executor, "rollback": self.rollback})
+
+    async def start(self):
+        if not self.accept:
+            return False
+        self.started += 1
+        self.analysis_running = True
+        return True
+
+    def finish(self, action="restrict_network_flow", monitor_rounds=1, decision_rounds=1):
+        self.analysis_running = False
+        self.monitor.update(status="completed", risk_level="needs_review", api_rounds=monitor_rounds)
+        self.decision.update(status="completed", action=action, target="t", proposal_id="DEC-ABC",
+                             api_rounds=decision_rounds)
+
+
+def make(kind="normal"):
+    reads, server, clock = DockerReads(kind), Server(), Clock()
+    watch = Watch(stages=server.stages, start_analysis=server.start, reader=reads, clock=clock)
+    watch.seen()
+    return reads, server, clock, watch
+
+
+def tick(watch, clock, seconds=5):
+    clock.now += timedelta(seconds=seconds)
+    watch.seen()
+    asyncio.run(watch.tick())
+
+
+def texts(watch, kind=None):
+    return [entry["text"] for entry in watch.log if kind is None or entry["kind"] == kind]
+
+
+def test_rules_flag_review_signals_not_routine_work():
+    assert classify(event(1, "order_update", {"order_id": "o", "accepted": True}, source="order-service")) is None
+    assert classify(event(2, "network_connection", {"destination": "order-service", "process": "fulfillment-client",
+                                                    "connection": "completed"})) is None
+    assert classify(event(3, "process_start", {"process": "inventory-reconciler", "approved_status": "approved"})) is None
+    kind, text = classify(event(4, "process_start", {"process": "warehouse-helper", "approved_status": "unknown"}))
+    assert kind == "alert" and "unknown approval" in text and text.startswith("evt-000004")
+    kind, text = classify(event(5, "network_connection", {"process": "warehouse-helper",
+                          "destination": "archive.example.test", "connection": "denied"}, "gateway", "denied"))
+    assert kind == "alert" and "denied at the gateway" in text
+    assert classify(event(6, "control_denial", {"reason": "account disabled"}, outcome="denied"))[0] == "alert"
+    assert classify(event(7, "control_changed", {"action": "block_one_destination",
+                                                 "target": "archive.example.test"}, "gateway"))[0] == "alert"
+    assert classify(event(8, "health_condition", {"available": False}, "order-service"))[0] == "alert"
+    assert classify(event(9, "change_record", {"status": "approved", "change_id": "CHG-1",
+                                               "process": "warehouse-helper", "purpose": "p"}))[0] == "info"
+    long = classify(event(10, "process_start", {"process": "x" * 500, "approved_status": "unknown"}))[1]
+    assert len(long) < 200
+
+
+def test_scanner_reads_only_new_events_and_resets_on_a_new_run():
+    reads, scanner = DockerReads("normal"), Scanner()
+    first = scanner.scan(reads)
+    assert first["run_changed"] and [e["event_id"] for e in first["new"]] == ["evt-000001"]
+    assert scanner.scan(reads)["new"] == [] and not scanner.scan(reads)["run_changed"]
+    helper_step(reads)
+    assert [e["event_id"] for e in scanner.scan(reads)["new"]] == ["evt-000002", "evt-000003", "evt-000004"]
+    assert set(reads.paths) == {"/health", "/events?limit=100&after=0"}  # read-only, fixed routes
+    other = DockerReads("normal")
+    for item in (other.events, other.health):
+        item["run_id"] = "b" * 24
+    other.events["events"][0]["run_id"] = "b" * 24
+    other.health["workstation"]["run_id"] = "b" * 24
+    again = scanner.scan(other)
+    assert again["run_changed"] and len(again["new"]) == 1
+    other.health["run_id"] = RUN
+    with pytest.raises(ValueError):
+        scanner.scan(other)
+
+
+def test_flagged_activity_is_analyzed_once_after_it_settles():
+    reads, server, clock, watch = make()
+    tick(watch, clock)
+    assert watch.status == "watching" and server.started == 0
+    helper_step(reads)
+    tick(watch, clock)
+    assert watch.status == "settling" and server.started == 0  # new events this tick: wait one quiet scan
+    assert len(texts(watch, "alert")) == 2 and watch.last_scan["alerts"] == 2
+    tick(watch, clock)
+    assert server.started == 1 and watch.status == "analyzing" and watch.pending == []
+    tick(watch, clock)
+    assert server.started == 1  # still running: nothing new starts
+    server.finish()
+    tick(watch, clock)
+    assert "proposes restrict_network_flow" in texts(watch, "alert")[-1]
+    assert "awaiting your approval" in texts(watch, "alert")[-1]
+    assert watch.budget.used(clock.now) == 2 and server.started == 1
+    tick(watch, clock)
+    assert server.started == 1 and watch.status == "watching"
+
+
+def test_monitoring_outcome_and_failures_are_logged():
+    reads, server, clock, watch = make()
+    tick(watch, clock)
+    helper_step(reads)
+    tick(watch, clock)
+    tick(watch, clock)
+    server.finish(action="continue_monitoring")
+    tick(watch, clock)
+    assert "continue monitoring, no action needed" in texts(watch, "agent")[-1]
+    helper_step(reads)
+    tick(watch, clock)
+    tick(watch, clock)
+    server.analysis_running = False
+    server.monitor.update(status="api_round_limit_reached", message="The Monitor reached its model-round limit.",
+                          api_rounds=2)
+    tick(watch, clock)
+    assert "Monitor stopped (api_round_limit_reached)" in texts(watch, "agent")[-1]
+
+
+def test_hourly_budget_holds_flagged_activity_until_calls_age_out():
+    reads, server, clock, watch = make()
+    watch.budget.record(clock.now, 8)  # 8 of 10 used: an analysis may need 4
+    tick(watch, clock)
+    helper_step(reads)
+    tick(watch, clock)
+    tick(watch, clock)
+    tick(watch, clock)
+    assert server.started == 0 and watch.status == "budget" and watch.pending
+    assert sum("model budget" in text for text in texts(watch, "warn")) == 1  # noted once
+    assert watch.view()["budget"] == {"used": 8, "limit": 10, "window_minutes": 60, "per_analysis": 4}
+    tick(watch, clock, seconds=3600)
+    assert server.started == 1
+
+
+def test_budget_window_and_free_time():
+    budget = CallBudget(limit=10)
+    budget.record(T0, 4)
+    budget.record(T0 + timedelta(minutes=30), 4)
+    assert budget.used(T0 + timedelta(minutes=31)) == 8 and not budget.allows(T0 + timedelta(minutes=31))
+    assert budget.free_at(T0 + timedelta(minutes=31)) == T0 + timedelta(hours=1)
+    assert budget.allows(T0 + timedelta(hours=1)) and budget.used(T0 + timedelta(hours=1)) == 4
+    budget.record(T0, 0)
+    assert len(budget.entries) == 1
+
+
+def test_the_executors_own_probe_events_are_skipped():
+    reads, server, clock, watch = make()
+    tick(watch, clock)
+    server.generation += 1  # an approved execution ran between two scans ...
+    helper_step(reads)      # ... and its helper probe produced these events
+    server.executor.update(status="verified", message="Exact block verified.", id="exec-1")
+    tick(watch, clock)
+    assert texts(watch, "alert") == [] and server.started == 0
+    assert "executor: verified" in texts(watch, "agent")[-1]
+    assert "probe events were not scanned" in texts(watch, "info")[-1]
+    server.executor["status"] = "running"
+    tick(watch, clock)
+    assert watch.status == "waiting"
+    server.executor["status"] = "verified"
+    helper_step(reads)
+    tick(watch, clock)
+    assert texts(watch, "alert") == []  # skipped again after the running state
+    helper_step(reads)
+    tick(watch, clock)
+    assert len(texts(watch, "alert")) == 2  # later activity is the operator's again
+
+
+def test_paused_off_unreachable_and_manual_analysis():
+    reads, server, clock, watch = make()
+    clock.now += timedelta(seconds=30)  # the dashboard stopped polling
+    asyncio.run(watch.tick())
+    assert watch.status == "paused" and reads.paths == []
+    watch.set_enabled(False)
+    tick(watch, clock)
+    assert watch.status == "off" and reads.paths == [] and "watch switched off" in texts(watch)
+    watch.set_enabled(True)
+
+    def down(path):
+        raise OSError("private diagnostic")
+    watch.reader = down
+    tick(watch, clock)
+    tick(watch, clock)
+    assert watch.status == "unreachable" and sum("unreachable" in t for t in texts(watch, "warn")) == 1
+    assert "private diagnostic" not in str(watch.view())
+    watch.reader = reads
+    tick(watch, clock)
+    assert watch.status == "watching" and "lab answering again" in texts(watch, "info")
+    helper_step(reads)
+    tick(watch, clock)
+    server.analysis_running = True  # the operator clicked Analyze
+    tick(watch, clock)
+    assert watch.pending == [] and server.started == 0 and "manual analysis" in texts(watch, "agent")[-1]
+    server.analysis_running = False
+    tick(watch, clock)
+    assert server.started == 0
+
+
+def test_a_busy_server_defers_the_analysis():
+    reads, server, clock, watch = make()
+    server.accept = False
+    tick(watch, clock)
+    helper_step(reads)
+    tick(watch, clock)
+    tick(watch, clock)
+    assert server.started == 0 and watch.status == "settling" and watch.pending
+    server.accept = True
+    tick(watch, clock)
+    assert server.started == 1
+
+
+def test_an_unhealthy_mission_is_an_alert_once():
+    reads, server, clock, watch = make()
+    tick(watch, clock)
+    reads.health["healthy"] = False
+    tick(watch, clock)
+    tick(watch, clock)
+    assert texts(watch, "alert") == ["lab /health reports the mission unhealthy"]
+    assert server.started == 1
+    reads.health["healthy"] = True
+    tick(watch, clock)
+    assert "healthy again" in texts(watch, "info")[-1]
+
+
+def test_the_log_is_bounded_and_the_loop_survives_a_failed_tick(monkeypatch):
+    _, _, clock, watch = make()
+    for number in range(watch_module.LOG_LIMIT + 50):
+        watch.note("info", f"line {number}")
+    assert len(watch.log) == watch_module.LOG_LIMIT
+    calls = []
+
+    async def failing():
+        calls.append(1)
+        raise RuntimeError("private diagnostic")
+    monkeypatch.setattr(watch, "tick", failing)
+
+    async def run():
+        task = asyncio.create_task(watch_module.run_forever(watch, interval=0.01))
+        await asyncio.sleep(0.05)
+        task.cancel()
+    asyncio.run(run())
+    assert len(calls) >= 2 and "scan failed; retrying" in texts(watch, "warn")
+    assert "private diagnostic" not in str(watch.view())
