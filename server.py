@@ -25,6 +25,7 @@ from executor import ExecutorAuthority
 from monitor import load_settings, run_live_monitor
 from reference_store import ReferenceStore
 from runtime_store import RuntimeJournal
+import warehouse_actions
 import warehouse_mcp
 from warehouse_adapter import WarehouseEvidence
 from warehouse_decision import WarehouseDecisionEvidence
@@ -184,10 +185,9 @@ def create_app(*, port: int = 8000) -> Any:
                 captured, health = warehouse.data, warehouse.health
                 catalog = warehouse.references.catalog()
                 policy = warehouse.references.lookup("response_policies", "POL-WH-RESPONSE")
-                targets = {"continue_monitoring": "", "block_one_destination": "archive.example.test",
-                           "isolate_workstation": "workstation-07"}
+                entry = warehouse_actions.forward(proposal["action"])
                 return (proposal.get("proposal_only") is True
-                    and proposal["action"] in targets and proposal["target"] == targets[proposal["action"]]
+                    and entry is not None and proposal["target"] == entry.target
                     and bool(proposal["mission_impact"])
                     and report["report_id"] == proposal["report_id"]
                     and report["run_id"] == proposal["run_id"] == warehouse.run_id
@@ -589,7 +589,9 @@ def create_app(*, port: int = 8000) -> Any:
             return JSONResponse({"error": "Proposal expired or evidence changed."}, status_code=409)
         choice = data["choice"]
         warehouse_review = proposal.get("mode") == "warehouse"
-        warehouse_approval = warehouse_review and choice == "approve" and proposal["action"] == "block_one_destination"
+        # Only a registered control gets a grant; monitoring is acknowledged without one.
+        warehouse_approval = (warehouse_review and choice == "approve"
+                              and proposal["action"] != warehouse_actions.MONITOR)
         if warehouse_approval:
             warehouse_grant = await warehouse_grants.issue(proposal, monitor_state["report"],
                                                             warehouse_proposal_evidence)
@@ -631,17 +633,18 @@ def create_app(*, port: int = 8000) -> Any:
             executor_grant = None
             authority.clear()
             decision_state["message"] = (
-                "Exact warehouse block approved; a one-use grant is held by the server. "
+                f"Exact warehouse {proposal['action']} approved; a one-use grant is held by the server. "
                 "Run Executor to apply and verify it." if warehouse_approval else
                 "Warehouse review recorded. No control grant issued.")
             executor_state.update({"status": "ready" if warehouse_approval else "blocked",
-                                   "message": "Approved exact block is ready for Executor." if warehouse_approval
-                                   else "No warehouse control grant issued.",
+                                   "message": f"Approved exact {proposal['action']} is ready for Executor."
+                                   if warehouse_approval else "No warehouse control grant issued.",
                                    "trace": [], "result": None})
             if warehouse_approval and data.get("execute", False):
                 start_warehouse_execution(proposal)
                 decision_state["message"] = (
-                    "Exact warehouse block approved and Executor started. See Executor for checks and outcome.")
+                    f"Exact warehouse {proposal['action']} approved and Executor started. "
+                    "See Executor for checks and outcome.")
         elif choice == "approve":
             executor_grant = authority.issue(proposal)
             executor_state.update({"status": "ready", "message": "Approved proposal is ready for Executor.",
@@ -704,11 +707,12 @@ def create_app(*, port: int = 8000) -> Any:
                     raise ValueError
             except (ValueError, TypeError, UnicodeError):
                 return JSONResponse({"error": "Invalid Executor request."}, status_code=400)
+            entry = warehouse_actions.forward((proposal or {}).get("action"))
             if (proposal is None or proposal.get("mode") != "warehouse"
-                    or proposal.get("action") != "block_one_destination"
-                    or proposal.get("target") != "archive.example.test"
+                    or entry is None or entry.control is None or not entry.executable
+                    or proposal.get("target") != entry.target
                     or any(data[k] != proposal[k] for k in data)):
-                return JSONResponse({"error": "Executor request does not match the approved block."}, status_code=409)
+                return JSONResponse({"error": "Executor request does not match the approved action."}, status_code=409)
             start_warehouse_execution(proposal)
             return JSONResponse(deepcopy(executor_state), status_code=202, headers={"Cache-Control": "no-store"})
 

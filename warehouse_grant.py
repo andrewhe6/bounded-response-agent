@@ -12,11 +12,32 @@ from threading import Lock
 from warehouse_actions import grantable
 from warehouse_adapter import timestamp
 from warehouse_decision import BASELINE_ID, POLICY_ID, comparison
+from warehouse_impact import BACKUP, EFFECTS
 
 # Updating the active policy requires deliberate review and a new pinned digest.
 REVIEWED_POLICY_SHA256 = "1a78432b1159580c62d151acd204c0ebcced5eaf5cfb88636639264ca9a79282"
 REVIEWED_REFERENCE_VERSION = "0.4.0-reviewed"
 GRANT_LIFETIME = timedelta(minutes=5)
+# Containment that needs the helper evidence: a completed warehouse-helper archive request,
+# cited by the proposal, that no approved change covers.
+NEEDS_HELPER_EVIDENCE = {"restrict_network_flow", "block_one_destination", "disable_account",
+                         "isolate_workstation"}
+
+
+def preconditions_hold(proposal: dict, checked: dict, evidence) -> bool:
+    """The approved action's own preconditions on the captured evidence (action catalog)."""
+    action, controls = proposal["action"], evidence.controls
+    part, field, value = EFFECTS[action]
+    if controls[part][field] == value:
+        return False  # already in effect: a duplicate control would only emit another event (G3)
+    if action in NEEDS_HELPER_EVIDENCE:
+        helper = {e["event_id"] for e in evidence.data["events"]
+                  if e["event_id"] in checked["completed_request_ids"]
+                  and e["detail"].get("process") == "warehouse-helper"}
+        if any(item["scope_supported"] for item in checked["change_records"]) or not helper & set(proposal["event_ids"]):
+            return False
+    # Rule C12 and baseline Q7: isolation only while order intake is on the backup.
+    return action != "isolate_workstation" or controls["order_intake"]["active"] == BACKUP
 
 
 def _digest(value: dict) -> str:
@@ -83,9 +104,7 @@ class WarehouseGrantAuthority:
                 "health": evidence.health, "rules": evidence.rules})
             if (proposal["observed_comparison"] != checked
                     or not checked["full_run_in_window"] or not checked["mission"]["mission_supported"]
-                    or checked["gateway_blocked"]
-                    or any(item["scope_supported"] for item in checked["change_records"])
-                    or not set(checked["completed_request_ids"]) & set(proposal["event_ids"])):
+                    or not preconditions_hold(proposal, checked, evidence)):
                 return False
             return (await evidence.is_current()
                     and datetime.now(timezone.utc) < timestamp(proposal["expires_at"]))

@@ -33,6 +33,7 @@ from warehouse_executor import WarehouseExecutor
 from warehouse_grant import WarehouseGrantAuthority
 
 
+PROBE = control.probe_operation("helper")
 LAB_SERVICE = Path(__file__).resolve().parent / "fixtures" / "warehouse_lab" / "service.py"
 
 
@@ -85,15 +86,16 @@ def lab(tmp_path):
             return result
 
         def write(self, operation, run_id):
-            assert operation in {control.BLOCK, control.UNBLOCK, "probe"}
+            assert operation in control.OPERATIONS
             self.sent.append((operation, run_id))
             if self.before_write:
                 reply = self.before_write(operation)
                 if reply is not None:
                     return reply
-            path = "/operator/step" if operation == "probe" else "/control"
-            body = ({"run_id": run_id, "activity": "helper"} if operation == "probe" else
-                    {"run_id": run_id, "action": operation, "target": control.DESTINATION})
+            probe = control.PROBE_OPERATIONS.get(operation)
+            path = "/operator/step" if probe else "/control"
+            body = ({"run_id": run_id, "activity": probe} if probe else
+                    {"run_id": run_id, "action": operation, "target": control.PAIRS[operation]})
             try:
                 reply = {"status": 200, "result": orders.operator(path, body)}
             except service.Rejected as error:
@@ -149,7 +151,7 @@ def test_rc02_exact_block_preserves_orders_and_grant_is_spent(lab):
         assert executor.grants.expiry(grant) is None
         assert (await executor.execute(grant, proposal, report, evidence))["status"] == "denied"
     asyncio.run(execute())
-    assert lab.transport.sent == [(control.BLOCK, lab.run), ("probe", lab.run)]
+    assert lab.transport.sent == [(control.BLOCK, lab.run), (PROBE, lab.run)]
     assert lab.orders.processed == 8 and lab.labs["gateway"].blocked
     assert all(run_id == lab.run for _, run_id in lab.transport.reads)
 
@@ -161,8 +163,8 @@ def test_rc14_rollback_restores_path_but_not_mission(lab):
     assert result["control_took_effect"] is True and result["mission_requirements_met"] is False
     assert result["rollback"] == "path_restored_mission_not_restored"
     assert result["mission_restored"] is False and "Path restored, mission not restored" in result["message"]
-    assert lab.transport.sent == [(control.BLOCK, lab.run), ("probe", lab.run),
-                                  (control.UNBLOCK, lab.run), ("probe", lab.run)]
+    assert lab.transport.sent == [(control.BLOCK, lab.run), (PROBE, lab.run),
+                                  (control.UNBLOCK, lab.run), (PROBE, lab.run)]
     assert not lab.labs["gateway"].blocked and lab.orders.fault and lab.orders.processed == 6
     assert lab.labs["external"].received == 4
 
@@ -231,7 +233,7 @@ def test_event_sequence_bounds_what_a_call_produced(lab, fault):
         sequence = reply["result"]["event_sequence"]
         if op == control.BLOCK and fault == "control_range_moved": sequence["after"] -= 1
         elif op == control.BLOCK and fault == "control_range_ahead": sequence["last"] += 1
-        elif op == "probe" and len(lab.transport.sent) == 2:
+        elif op == PROBE and len(lab.transport.sent) == 2:
             if fault == "probe_range_moved": sequence["after"] += 1
             elif fault == "probe_range_ahead": sequence["last"] += 1
             elif fault == "event_after_probe":
@@ -281,7 +283,7 @@ def test_deadline_checked_after_final_reads_before_block(lab, monkeypatch, deadl
 def test_rc16_lost_control_response_reconciles_without_retry(lab):
     lab.transport.after_write = lambda op, reply: {"status": None} if op == control.BLOCK else reply
     assert run(lab)["status"] == "verified"
-    assert lab.transport.sent == [(control.BLOCK, lab.run), ("probe", lab.run)]
+    assert lab.transport.sent == [(control.BLOCK, lab.run), (PROBE, lab.run)]
 
 
 @pytest.mark.parametrize("status", [None, 302, 400, 401, 409, 500, 503])
@@ -299,11 +301,11 @@ def test_post_apply_failures_never_claim_success(lab, fault):
     if fault in {"rollback_failure", "rollback_probe_failure"}:
         lab.orders.armed = True
     def before(op):
-        if fault == "probe_failure" and op == "probe" and len(lab.transport.sent) == 2:
+        if fault == "probe_failure" and op == PROBE and len(lab.transport.sent) == 2:
             return {"status": 409}
         if fault == "rollback_failure" and op == control.UNBLOCK:
             return {"status": 503}
-        if fault == "rollback_probe_failure" and op == "probe" and len(lab.transport.sent) == 4:
+        if fault == "rollback_probe_failure" and op == PROBE and len(lab.transport.sent) == 4:
             return {"status": 503}
     lab.transport.before_write = before
     def after(op, reply):
@@ -317,7 +319,7 @@ def test_post_apply_failures_never_claim_success(lab, fault):
                 def unavailable(*_): raise OSError("private diagnostic must not leak")
                 lab.transport.read = unavailable
             elif fault == "bad_control_response": reply["result"]["after"]["blocked"] = False
-        if op == "probe" and len(lab.transport.sent) == 2:
+        if op == PROBE and len(lab.transport.sent) == 2:
             if fault == "probe_lost": return {"status": None}
             if fault == "leak": lab.orders.emit("external", "destination_received", {"request_number": 99})
             if fault == "unblocked": lab.labs["gateway"].blocked = False
@@ -360,8 +362,8 @@ def test_intermediate_audit_failure_cannot_record_verified_outcome(lab, monkeypa
     assert json.loads(records[-1]["details"])["status"] == "failed"
 
 
-@pytest.mark.parametrize("operation", ["isolate_workstation", "reconnect_workstation", "reset", "fault",
-    "authorize", "bulk", "http://example.test", "probe; whoami"])
+@pytest.mark.parametrize("operation", ["probe", "probe:bulk", "probe:helper;whoami", "reset", "fault",
+    "authorize", "bulk", "http://example.test", "probe; whoami", None, "isolate_workstation "])
 def test_transport_refuses_unlisted_operations_before_spawning(monkeypatch, operation):
     monkeypatch.setattr(control.subprocess, "run", lambda *_a, **_k: pytest.fail("spawned"))
     with pytest.raises(ValueError): control.WarehouseControl().write(operation, "a" * 24)
@@ -417,7 +419,7 @@ def test_executor_refuses_an_unwritable_transport_before_spending_the_grant(lab)
     assert not lab.transport.sent
 
 
-@pytest.mark.parametrize("operation", [control.BLOCK, control.UNBLOCK, "probe"])
+@pytest.mark.parametrize("operation", [control.BLOCK, control.UNBLOCK, PROBE])
 def test_container_helper_keeps_credential_inside_and_uses_fixed_routes(monkeypatch, capsys, operation):
     import urllib.request
     run_id = "a" * 24
@@ -431,7 +433,7 @@ def test_container_helper_keeps_credential_inside_and_uses_fixed_routes(monkeypa
         assert timeout == 8 and request.get_method() == "POST"
         assert request.headers["Authorization"] == "Bearer " + private
         body = json.loads(request.data)
-        if operation == "probe":
+        if operation == PROBE:
             assert request.full_url == "http://127.0.0.1:8001/operator/step"
             assert body == {"run_id": run_id, "activity": "helper"}
             response = {"run_id": run_id, "orders_accepted": 2, "requests": ["denied"],
@@ -484,18 +486,18 @@ V2_RULE = {"run_id": "a" * 24, "destination": control.DESTINATION, "blocked": Tr
 @pytest.mark.parametrize("operation,body,accepted", [
     (control.BLOCK, {"run_id": "a" * 24, "before": {**V2_RULE, "blocked": False}, "after": V2_RULE,
                      "event_sequence": {"after": 7, "last": 8}}, True),
-    ("probe", {"run_id": "a" * 24, "orders_accepted": 2, "requests": ["denied"],
+    (PROBE, {"run_id": "a" * 24, "orders_accepted": 2, "requests": ["denied"],
                "event_sequence": {"after": 8, "last": 14}}, True),
     # The version 1 key sets, without event_sequence, are refused.
     (control.BLOCK, {"run_id": "a" * 24, "before": {**V2_RULE, "blocked": False}, "after": V2_RULE}, False),
-    ("probe", {"run_id": "a" * 24, "orders_accepted": 2, "requests": ["denied"]}, False),
-    ("probe", {"run_id": "a" * 24, "orders_accepted": 2, "requests": ["denied"],
+    (PROBE, {"run_id": "a" * 24, "orders_accepted": 2, "requests": ["denied"]}, False),
+    (PROBE, {"run_id": "a" * 24, "orders_accepted": 2, "requests": ["denied"],
                "event_sequence": {"after": 9, "last": 8}}, False),
-    ("probe", {"run_id": "a" * 24, "orders_accepted": 2, "requests": ["denied"],
+    (PROBE, {"run_id": "a" * 24, "orders_accepted": 2, "requests": ["denied"],
                "event_sequence": {"after": True, "last": 8}}, False),
-    ("probe", {"run_id": "a" * 24, "orders_accepted": 2, "requests": ["denied"],
+    (PROBE, {"run_id": "a" * 24, "orders_accepted": 2, "requests": ["denied"],
                "event_sequence": {"after": 1, "last": 8, "extra": 0}}, False),
-    ("probe", {"run_id": "a" * 24, "orders_accepted": 2, "requests": ["denied"],
+    (PROBE, {"run_id": "a" * 24, "orders_accepted": 2, "requests": ["denied"],
                "event_sequence": {"after": 1, "last": 8}, "peers": {}}, False),
 ])
 def test_transport_accepts_exactly_the_v2_key_sets(monkeypatch, lab_settings, capsys, operation, body, accepted):
@@ -607,10 +609,10 @@ def test_dashboard_executes_server_held_grant_once(lab, monkeypatch, automatic, 
         if fault in {"events", "exception"}:
             assert lab.transport.sent == []
         elif fault == "mission":
-            assert lab.transport.sent == [(control.BLOCK, lab.run), ("probe", lab.run),
-                                         (control.UNBLOCK, lab.run), ("probe", lab.run)]
+            assert lab.transport.sent == [(control.BLOCK, lab.run), (PROBE, lab.run),
+                                         (control.UNBLOCK, lab.run), (PROBE, lab.run)]
         else:
-            assert lab.transport.sent == [(control.BLOCK, lab.run), ("probe", lab.run)]
+            assert lab.transport.sent == [(control.BLOCK, lab.run), (PROBE, lab.run)]
         assert "grant_id" not in json.dumps(result) and lab.service.token() not in json.dumps(result)
         assert "private diagnostic" not in json.dumps(result)
         assert server._executor_authority._grants == {}

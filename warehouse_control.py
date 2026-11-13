@@ -20,13 +20,66 @@ UNBLOCK = "unblock_one_destination"
 COMPOSE_PROJECT = re.compile(r"^name:[ \t]*(['\"]?)warehouse-demo\1[ \t]*(#[^\r\n]*)?\r?$", re.MULTILINE)
 MAX_COMPOSE_BYTES = 64 * 1024
 
-# Constant program, not a command template. The only variable argv are validated
-# operation and approval-bound run ID. No demo.Client current-run fallback.
-CONTROL_PROGRAM = r'''
+# The checks every reply must pass, as constant source. The in-container program runs them
+# before anything leaves the container, and the host runs the same source again on what
+# arrives. PAIRS is the registry's control table (tests pin it to warehouse_actions), and
+# each pair's reply shape is the lab contract 2.1 one: two gateway rules, two workstation
+# states, or two /controls views.
+CHECKS = r"""
+PAIRS = {"block_one_destination": "archive.example.test", "unblock_one_destination": "archive.example.test",
+    "restrict_network_flow": "workstation-07/warehouse-helper>archive.example.test",
+    "allow_network_flow": "workstation-07/warehouse-helper>archive.example.test",
+    "disable_account": "svc-warehouse-helper", "enable_account": "svc-warehouse-helper",
+    "activate_backup": "order-intake", "restore_primary": "order-intake",
+    "isolate_workstation": "workstation-07", "reconnect_workstation": "workstation-07"}
+PROBES = {"probe:helper": "helper", "probe:reconcile": "reconcile", "probe:orders": "orders"}
+def is_bool(value):
+    return type(value) is bool
+def rule(value, run):
+    return (type(value) is dict and set(value) == {"run_id", "destination", "blocked"}
+        and value["run_id"] == run and value["destination"] == "archive.example.test" and is_bool(value["blocked"]))
+def station(value, run):
+    return (type(value) is dict and set(value) == {"run_id", "source_asset", "healthy", "connected", "completed_steps"}
+        and value["run_id"] == run and value["source_asset"] == "workstation-07"
+        and is_bool(value["healthy"]) and is_bool(value["connected"])
+        and type(value["completed_steps"]) is int and 0 <= value["completed_steps"] <= 12)
+def part(value, keys, name, expected, flag):
+    return (type(value) is dict and set(value) == keys and value[name] == expected and is_bool(value[flag]))
+def view(value, run):
+    return (type(value) is dict and set(value) == {"run_id", "destination", "flow", "account", "workstation",
+            "order_intake"} and value["run_id"] == run
+        and part(value["destination"], {"name", "blocked"}, "name", "archive.example.test", "blocked")
+        and part(value["flow"], {"id", "restricted"}, "id", PAIRS["restrict_network_flow"], "restricted")
+        and part(value["account"], {"id", "enabled"}, "id", "svc-warehouse-helper", "enabled")
+        and part(value["workstation"], {"id", "connected"}, "id", "workstation-07", "connected")
+        and type(value["order_intake"]) is dict and set(value["order_intake"]) == {"active"}
+        and value["order_intake"]["active"] in ("workstation-07", "backup-station-01"))
+def sequence(value):
+    return (type(value) is dict and set(value) == {"after", "last"}
+        and all(type(value[k]) is int for k in value) and 0 <= value["after"] <= value["last"])
+def valid_reply(operation, body, run):
+    if type(body) is not dict or body.get("run_id") != run:
+        return False
+    if operation in PROBES:
+        return (set(body) == {"run_id", "orders_accepted", "requests", "event_sequence"}
+            and type(body["orders_accepted"]) is int and 0 <= body["orders_accepted"] <= 2
+            and body["requests"] in (["observed"], ["denied"], ["failed"], [])
+            and sequence(body["event_sequence"]))
+    if operation not in PAIRS or set(body) != {"run_id", "before", "after", "event_sequence"}:
+        return False
+    shape = (rule if operation in ("block_one_destination", "unblock_one_destination") else
+             station if operation in ("isolate_workstation", "reconnect_workstation") else view)
+    return shape(body["before"], run) and shape(body["after"], run) and sequence(body["event_sequence"])
+"""
+
+# Constant program, not a command template. The only variable argv are the validated
+# operation and the approval-bound run ID. No demo.Client current-run fallback.
+CONTROL_PROGRAM = r"""
 import json, re, sys
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, ProxyHandler, HTTPRedirectHandler, build_opener
+""" + CHECKS + r"""
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
@@ -34,12 +87,12 @@ def main():
     run, operation = sys.argv[1:]
     if not re.fullmatch(r"[a-f0-9]{24}", run):
         return {"status": None}
-    if operation in ("block_one_destination", "unblock_one_destination"):
+    if operation in PAIRS:
         path = "/control"
-        body = {"run_id": run, "action": operation, "target": "archive.example.test"}
-    elif operation == "probe":
+        body = {"run_id": run, "action": operation, "target": PAIRS[operation]}
+    elif operation in PROBES:
         path = "/operator/step"
-        body = {"run_id": run, "activity": "helper"}
+        body = {"run_id": run, "activity": PROBES[operation]}
     else:
         return {"status": None}
     request = Request("http://127.0.0.1:8001" + path, data=json.dumps(body).encode(),
@@ -58,7 +111,8 @@ def main():
         reasons = {"run_stale": "stale_run", "step_budget_exhausted": "budget_exhausted",
             "peer_rejected": "peer_rejected", "peer_unavailable": "peer_unavailable",
             "unavailable": "peer_unavailable", "unauthorized": "unauthorized",
-            "target_out_of_scope": "invalid_scope", "unsupported_action": "invalid_scope"}
+            "target_out_of_scope": "invalid_scope", "unsupported_action": "invalid_scope",
+            "conflict": "conflict"}
         try:
             raw = error.read(4097)
             body = json.loads(raw) if len(raw) <= 4096 else {}
@@ -71,54 +125,28 @@ try:
     result = main()
 except Exception:
     result = {"status": None}
-# Only schema-checked, non-secret fields can leave this process: contract v2 key sets.
-def rule(value):
-    return (type(value) is dict and set(value) == {"run_id", "destination", "blocked"}
-        and value["run_id"] == sys.argv[1] and value["destination"] == "archive.example.test"
-        and type(value["blocked"]) is bool)
-def sequence(value):
-    return (type(value) is dict and set(value) == {"after", "last"}
-        and all(type(value[k]) is int for k in value) and 0 <= value["after"] <= value["last"])
-body = result.get("result")
-if result.get("status") == 200:
-    valid = type(body) is dict and body.get("run_id") == sys.argv[1]
-    if sys.argv[2] == "probe":
-        valid = (valid and set(body) == {"run_id", "orders_accepted", "requests", "event_sequence"}
-            and type(body["orders_accepted"]) is int and 0 <= body["orders_accepted"] <= 2
-            and body["requests"] in (["observed"], ["denied"], ["failed"], [])
-            and sequence(body["event_sequence"]))
-    else:
-        valid = (valid and set(body) == {"run_id", "before", "after", "event_sequence"}
-            and rule(body["before"]) and rule(body["after"]) and sequence(body["event_sequence"]))
-    if not valid:
-        result = {"status": None}
+# Only schema-checked, non-secret fields can leave this process: contract 2.1 key sets.
+if result.get("status") == 200 and not valid_reply(sys.argv[2], result.get("result"), sys.argv[1]):
+    result = {"status": None}
 print(json.dumps(result))
-'''
+"""
 
-PROBE_KEYS = {"run_id", "orders_accepted", "requests", "event_sequence"}
-CONTROL_KEYS = {"run_id", "before", "after", "event_sequence"}
-RULE_KEYS = {"run_id", "destination", "blocked"}
-
-
-def valid_sequence(value) -> bool:
-    """Contract v2 event_sequence: the events with after < sequence <= last."""
-    return (type(value) is dict and set(value) == {"after", "last"}
-            and all(type(value[key]) is int for key in value) and 0 <= value["after"] <= value["last"])
+_checks: dict = {}
+exec(compile(CHECKS, "warehouse_control.CHECKS", "exec"), _checks)  # our own constant source
+PAIRS: dict[str, str] = dict(_checks["PAIRS"])
+PROBE_OPERATIONS: dict[str, str] = dict(_checks["PROBES"])
+OPERATIONS = frozenset(PAIRS) | frozenset(PROBE_OPERATIONS)
+REJECTIONS = {"stale_run", "budget_exhausted", "peer_rejected", "peer_unavailable", "unauthorized",
+              "invalid_scope", "conflict", "control_rejected"}
 
 
 def valid_reply(operation: str, body, run_id: str) -> bool:
-    """The host-side copy of the in-container check: exact contract v2 key sets."""
-    if type(body) is not dict or body.get("run_id") != run_id:
-        return False
-    if operation == "probe":
-        return (set(body) == PROBE_KEYS and type(body["orders_accepted"]) is int
-                and 0 <= body["orders_accepted"] <= 2
-                and body["requests"] in (["observed"], ["denied"], ["failed"], [])
-                and valid_sequence(body["event_sequence"]))
-    return (set(body) == CONTROL_KEYS and valid_sequence(body["event_sequence"])
-            and all(type(body[key]) is dict and set(body[key]) == RULE_KEYS
-                    and body[key]["run_id"] == run_id and body[key]["destination"] == DESTINATION
-                    and type(body[key]["blocked"]) is bool for key in ("before", "after")))
+    """The host-side run of the same checks the container applied: exact contract 2.1 key sets."""
+    return _checks["valid_reply"](operation, body, run_id) is True
+
+
+def probe_operation(activity: str) -> str:
+    return "probe:" + activity
 
 
 def valid_run(run_id):
@@ -159,7 +187,7 @@ class WarehouseControl:
 
     def read(self, route: str, run_id: str) -> dict:
         valid_run(run_id)
-        if route not in {"ready", "events", "health", "rules"}:
+        if route not in {"ready", "events", "health", "rules", "controls"}:
             raise ValueError("Unsupported warehouse read.")
         path = (f"/events?limit=100&after=0&run_id={run_id}" if route == "events" else "/" + route)
         try:
@@ -182,7 +210,7 @@ class WarehouseControl:
 
     def write(self, operation: str, run_id: str) -> dict:
         valid_run(run_id)
-        if operation not in {BLOCK, UNBLOCK, "probe"}:
+        if type(operation) is not str or operation not in OPERATIONS:
             raise ValueError("Unsupported warehouse operation.")
         try:
             # Nothing is sent without a lab_dir that declares the lab's project.
@@ -203,10 +231,8 @@ class WarehouseControl:
                 return {"status": None}
             if result.get("status") != 200:
                 reason = result.get("error")
-                allowed = {"stale_run", "budget_exhausted", "peer_rejected", "peer_unavailable",
-                           "unauthorized", "invalid_scope", "control_rejected"}
                 return {"status": result.get("status"),
-                        "error": reason if type(reason) is str and reason in allowed else "response_unavailable"}
+                        "error": reason if type(reason) is str and reason in REJECTIONS else "response_unavailable"}
             # Validate again at the host boundary; arbitrary stdout is never a trace.
             body = result["result"]
             return {"status": 200, "result": body} if valid_reply(operation, body, run_id) else {"status": None}

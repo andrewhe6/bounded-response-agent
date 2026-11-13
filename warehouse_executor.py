@@ -1,4 +1,10 @@
-"""Deterministic exact-block execution; no model tools or scenario knowledge."""
+"""Deterministic execution of one approved warehouse action; no model tools or scenario knowledge.
+
+The action, its exact target, its lab control, its probes and its reversal come from the registry
+in warehouse_actions.py. Each executable action also has a check function here: its preconditions
+beyond the common ones, what proves the control took effect, and what proves its reversal restored
+the path. Mission health is always judged separately from the control's effect.
+"""
 
 from __future__ import annotations
 
@@ -6,33 +12,80 @@ import asyncio
 import json
 import re
 import secrets
+from dataclasses import dataclass
 from datetime import datetime, timezone
+from typing import Callable
 
-from warehouse_adapter import timestamp, validate_events, validate_state
-from warehouse_control import BLOCK, UNBLOCK, DESTINATION, WarehouseControl, valid_run
+import warehouse_actions as actions
 from runtime_store import RuntimeJournal
+from warehouse_adapter import timestamp, validate_controls, validate_events, validate_state
+from warehouse_control import BLOCK, UNBLOCK, DESTINATION, WarehouseControl, probe_operation, valid_run
+from warehouse_impact import BACKUP, EFFECTS, WORKSTATION
 
 # Lab contract version 2 (integrations/warehouse/contract/): any 2.x release is supported.
 CONTRACT_VERSION = r"2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
 READY_KEYS = {"ready", "service", "run_id", "contract_version", "peers"}
 PEERS = ("workstation", "gateway", "external")
+MAX_STEPS = 12
+# Controls the gateway applies; the workstation service applies the rest (lab contract 2.1).
+GATEWAY_CONTROLS = {"block_one_destination", "unblock_one_destination",
+                    "restrict_network_flow", "allow_network_flow"}
+PEER_STATE = {"block_one_destination": "rules", "unblock_one_destination": "rules",
+              "isolate_workstation": "workstation", "reconnect_workstation": "workstation"}
 
 
 class Stopped(Exception):
     pass
 
 
-def healthy(health):
+def mission_healthy(health, controls):
+    """The order service accepts, telemetry is whole, and the active intake station can submit."""
+    station_ok = (controls["order_intake"]["active"] == BACKUP
+                  or (health["workstation"]["healthy"] and health["workstation"]["connected"]))
     return (health["healthy"] and health["order_service"]["available"]
-            and health["workstation"]["healthy"] and health["workstation"]["connected"]
-            and health["telemetry"]["healthy"])
+            and health["telemetry"]["healthy"] and station_ok)
 
 
-def completed(event):
+def in_effect(action, controls):
+    part, field, value = EFFECTS[action]
+    return controls[part][field] == value
+
+
+def completed(event, process="warehouse-helper"):
     return (event["source_asset"] == "gateway" and event["event_type"] == "network_connection"
-            and event["outcome"] == "observed"
+            and event["outcome"] == "observed" and event["detail"].get("process") == process
             and event["detail"].get("destination") == DESTINATION
             and event["detail"].get("connection") == "completed")
+
+
+def archive_requests(events):
+    return [e for e in events if e["source_asset"] == "gateway" and e["event_type"] == "network_connection"
+            and e["detail"].get("destination") == DESTINATION]
+
+
+def receipts(events):
+    return [e for e in events if e["event_type"] == "destination_received"
+            and e["source_asset"] == "external" and e["outcome"] == "observed"]
+
+
+def denials(events, reason):
+    return [e for e in events if e["event_type"] == "control_denial" and e["outcome"] == "denied"
+            and e["detail"] == {"reason": reason}]
+
+
+def delivered(result, process="warehouse-helper"):
+    """A probe's one archive request went through and was received once."""
+    gateway = archive_requests(result["events"])
+    got = receipts(result["events"])
+    return (result["body"]["requests"] == ["observed"] and len(gateway) == 1 and completed(gateway[0], process)
+            and len(got) == 1)
+
+
+def denied_at_gateway(result):
+    """A probe's one archive request was denied at the gateway and nothing was received."""
+    gateway = archive_requests(result["events"])
+    return (result["body"]["requests"] == ["denied"] and len(gateway) == 1 and gateway[0]["outcome"] == "denied"
+            and gateway[0]["detail"].get("connection") == "denied" and not receipts(result["events"]))
 
 
 def since(before, after):
@@ -74,9 +127,32 @@ def ready_for(ready, run):
 
 def own_control(events, action):
     controls = [e for e in events if e["event_type"] == "control_changed"]
-    return (len(controls) == 1 and controls[0]["source_asset"] == "gateway"
+    return (len(controls) == 1
+            and controls[0]["source_asset"] == ("gateway" if action in GATEWAY_CONTROLS else "workstation")
             and controls[0]["outcome"] == "observed"
-            and controls[0]["detail"] == {"action": action, "target": DESTINATION})
+            and controls[0]["detail"] == {"action": action, "target": actions.REGISTRY[action].target})
+
+
+@dataclass(frozen=True)
+class Check:
+    """One action's checks. Each takes probe results by activity, or the initial snapshot."""
+    precondition: Callable[[dict], bool]          # beyond the common preconditions
+    took_effect: Callable[[dict], bool]           # the control's own effect, from its probes
+    restored: Callable[[dict], bool]              # its reversal restored the path
+
+
+def helper_evidence(snapshot):
+    """The containment evidence: a completed warehouse-helper archive request in this run."""
+    return any(completed(e) for e in snapshot["data"]["events"])
+
+
+# block_one_destination (R1): a helper probe is denied at the gateway with no receipt.
+CHECKS: dict[str, Check] = {
+    "block_one_destination": Check(
+        precondition=helper_evidence,
+        took_effect=lambda results: denied_at_gateway(results["helper"]),
+        restored=lambda results: delivered(results["helper"])),
+}
 
 
 class WarehouseExecutor:
@@ -111,13 +187,13 @@ class WarehouseExecutor:
                               else "inconclusive_read_unavailable") from None
         ready = await read("ready")
         data = await read("events")
-        health, rules = await read("health"), await read("rules")
+        health, rules, controls = await read("health"), await read("rules"), await read("controls")
         after = await read("events")
-        if (any(type(value) is not dict for value in (ready, data, health, rules, after))
+        if (any(type(value) is not dict for value in (ready, data, health, rules, controls, after))
                 or type(health.get("workstation")) is not dict):
             raise Stopped("inconclusive_evidence_incomplete")
         if (ready.get("run_id") != run or data.get("run_id") != run or after.get("run_id") != run
-                or health.get("run_id") != run or rules.get("run_id") != run
+                or health.get("run_id") != run or rules.get("run_id") != run or controls.get("run_id") != run
                 or health.get("workstation", {}).get("run_id") != run):
             raise Stopped("inconclusive_run_changed")
         ready_for(ready, run)
@@ -125,6 +201,7 @@ class WarehouseExecutor:
             validate_events(data)
             validate_events(after)
             validate_state(health, rules, run)
+            validate_controls(controls, run)
         except (ValueError, KeyError, TypeError):
             raise Stopped("inconclusive_evidence_incomplete") from None
         for view in (data, after):
@@ -135,9 +212,10 @@ class WarehouseExecutor:
         if data != after:
             raise Stopped("inconclusive_evidence_changed")
         if (not health["telemetry"]["healthy"] or health["telemetry"]["dropped_events"]
-                or health["telemetry"]["retained_events"] != len(data["events"])):
+                or health["telemetry"]["retained_events"] != len(data["events"])
+                or rules["blocked"] is not controls["destination"]["blocked"]):
             raise Stopped("inconclusive_evidence_incomplete")
-        return {"data": data, "health": health, "rules": rules}
+        return {"data": data, "health": health, "rules": rules, "controls": controls}
 
     async def write(self, proposal, operation):
         reply = await asyncio.to_thread(self.transport.write, operation, proposal["run_id"])
@@ -145,17 +223,19 @@ class WarehouseExecutor:
         return reply
 
     async def control(self, proposal, action, before, *, expires_at=None):
+        """Apply one registered control once; a lost response is reconciled, never resent."""
         # A fresh stable cursor immediately before every mutation detects interference.
         fresh = await self.snapshot(proposal["run_id"])
         if fresh != before:
             raise Stopped("inconclusive_evidence_changed")
-        if action == BLOCK and (expires_at is None or datetime.now(timezone.utc) >= min(
+        forward = actions.REGISTRY[action].reverses is None
+        if forward and (expires_at is None or datetime.now(timezone.utc) >= min(
                 timestamp(expires_at), timestamp(proposal["expires_at"]))):
             raise Stopped("denied_grant_expired")
         response = await self.write(proposal, action)
         after = await self.snapshot(proposal["run_id"])
         events = since(before, after)
-        changed = after["rules"]["blocked"] is (action == BLOCK)
+        changed = in_effect(action, after["controls"])
         controls = [e for e in events if e["event_type"] == "control_changed"]
         if controls and not own_control(events, action):
             raise Stopped("foreign_control")
@@ -164,103 +244,118 @@ class WarehouseExecutor:
             # The response names the events the control produced; nothing else may sit between the reads.
             events = produced(body, before, after)
         bound = own_control(events, action) and changed
-        # A missing response is reconciled by the event AND rule read-back, never retried.
+        piece = PEER_STATE.get(action)
+        state = (lambda snap: snap["rules"] if piece == "rules" else
+                 snap["health"]["workstation"] if piece == "workstation" else snap["controls"])
+        # A missing response is reconciled by the event AND the state read-back, never retried.
         accepted = response.get("status") is None or (response.get("status") == 200
             and body.get("run_id") == proposal["run_id"]
-            and body.get("before") == before["rules"] and body.get("after") == after["rules"])
+            and body.get("before") == state(before) and body.get("after") == state(after))
         if not bound or not accepted:
             raise Stopped("apply_failed")
         return after
 
-    async def probe(self, proposal, before, baseline, *, blocked):
+    async def probe(self, proposal, activity, before, baseline, *, expect):
+        """Run one probe step and judge it by the events it produced; `expect` must stay in effect."""
         fresh = await self.snapshot(proposal["run_id"])
         if fresh != before:
             raise Stopped("inconclusive_evidence_changed")
-        reply = await self.write(proposal, "probe")
+        reply = await self.write(proposal, probe_operation(activity))
         after = await self.snapshot(proposal["run_id"])
         events = since(before, after)
         if any(e["event_type"] == "control_changed" for e in events):
             raise Stopped("foreign_control")
-        if after["rules"]["blocked"] is not blocked:
-            raise Stopped("containment_failed" if blocked else "path_not_restored")
+        if not in_effect(expect, after["controls"]):
+            raise Stopped("containment_failed" if actions.REGISTRY[expect].reverses is None
+                          else "path_not_restored")
         if reply.get("status") != 200 or reply.get("result", {}).get("run_id") != proposal["run_id"]:
             raise Stopped("inconclusive_probe_unavailable")
         body = reply["result"]
         # Judge the probe only by the events its event_sequence names (G2).
         events = produced(body, before, after)
-        gateway = [e for e in events if e["source_asset"] == "gateway"
-                   and e["event_type"] == "network_connection"
-                   and e["detail"].get("destination") == DESTINATION]
-        receipts = [e for e in events if e["event_type"] == "destination_received"]
-        if blocked:
-            path = (body.get("requests") == ["denied"] and len(gateway) == 1
-                    and gateway[0]["outcome"] == "denied"
-                    and gateway[0]["detail"].get("connection") == "denied" and not receipts)
-        else:
-            path = (body.get("requests") == ["observed"] and len(gateway) == 1
-                    and completed(gateway[0]) and len(receipts) == 1
-                    and receipts[0]["source_asset"] == "external" and receipts[0]["outcome"] == "observed")
         orders = [e for e in events if e["event_type"] == "order_update"]
+        station = after["controls"]["order_intake"]["active"]
+        connections = [e for e in events if e["event_type"] == "network_connection"
+                       and e["detail"].get("destination") == "order-service"]
         health = after["health"]
-        mission = (healthy(health) and body.get("orders_accepted") == 2
+        mission = (mission_healthy(health, after["controls"]) and body.get("orders_accepted") == 2
             and len(orders) == 2 and len({e["detail"].get("order_id") for e in orders}) == 2
             and all(e["source_asset"] == "order-service" and e["outcome"] == "observed"
                     and e["detail"].get("accepted") is True for e in orders)
-            and health["order_service"]["processed_orders"] == baseline["health"]["order_service"]["processed_orders"] + 2
+            and len(connections) == 2 and all(e["source_asset"] == station for e in connections)
+            and health["order_service"]["processed_orders"] == before["health"]["order_service"]["processed_orders"] + 2
             and health["workstation"]["completed_steps"] == before["health"]["workstation"]["completed_steps"] + 1
             and not any(e["event_type"] == "health_condition" and e["detail"].get("available") is False
                         for e in since(baseline, after)))
-        self.audit(proposal, "probe_checked", blocked=blocked, path=path, mission=mission,
+        self.audit(proposal, "probe_checked", activity=activity, mission=mission,
                    sequence=after["data"]["latest_sequence"])
-        return path, mission, after
+        return {"body": body, "events": events, "after": after, "mission": mission}
 
-    async def recover(self, proposal, initial):
+    async def probes(self, proposal, entry, before, baseline, *, expect):
+        results, current = {}, before
+        for activity in entry.probes:
+            results[activity] = await self.probe(proposal, activity, current, baseline, expect=expect)
+            current = results[activity]["after"]
+        return results, current
+
+    async def recover(self, proposal, initial, entry):
+        """At most one rollback: the registry's reversal of this agent's own control."""
         try:
+            reversal = actions.REGISTRY[entry.reversal]
             current = await self.snapshot(proposal["run_id"])
             events = since(initial, current)
-            if not own_control(events, BLOCK):
+            if not own_control(events, entry.name):
                 return "rollback_inconclusive"
-            if not current["rules"]["blocked"]:
+            if not in_effect(entry.name, current["controls"]):
                 return "path_not_restored"
-            if current["health"]["workstation"]["completed_steps"] >= 12:
+            if current["health"]["workstation"]["completed_steps"] + len(reversal.probes) > MAX_STEPS:
                 return "rollback_inconclusive"
-            self.audit(proposal, "rollback_started")
-            unblocked = await self.control(proposal, UNBLOCK, current)
-            path, mission, _ = await self.probe(proposal, unblocked, current, blocked=False)
+            self.audit(proposal, "rollback_started", action=reversal.name)
+            reversed_ = await self.control(proposal, reversal.name, current)
+            results, _ = await self.probes(proposal, reversal, reversed_, current, expect=reversal.name)
+            path = CHECKS[entry.name].restored(results)
+            mission = all(result["mission"] for result in results.values())
             return ("restored" if mission else "path_restored_mission_not_restored") if path else "path_unverified"
         except Exception as error:
             return "rollback_apply_failed" if str(error) == "apply_failed" else "rollback_inconclusive"
 
     async def execute(self, grant_id, proposal, report, evidence):
-        initial = None
+        initial = entry = None
         attempted = False
         took = met = rollback = None
         reason = "denied_precondition"
         try:
             valid_run(proposal.get("run_id"))
-            if proposal.get("action") != BLOCK or proposal.get("target") != DESTINATION:
+            entry = actions.forward(proposal.get("action"))
+            if (entry is None or entry.control is None or not entry.executable
+                    or entry.name not in CHECKS or proposal.get("target") != entry.target):
                 raise Stopped("denied_precondition")
+            reversal = actions.REGISTRY[entry.reversal]
             initial = await self.snapshot(proposal["run_id"])
-            if initial["rules"]["blocked"]:
+            if in_effect(entry.name, initial["controls"]):
                 raise Stopped("denied_already_in_state")
-            if (not healthy(initial["health"]) or initial["health"]["workstation"]["completed_steps"] > 10
-                    or not any(completed(e) for e in initial["data"]["events"])
-                    or initial != {"data": evidence.data, "health": evidence.health, "rules": evidence.rules}):
+            steps = initial["health"]["workstation"]["completed_steps"]
+            if (not mission_healthy(initial["health"], initial["controls"])
+                    or steps + len(entry.probes) + len(reversal.probes) > MAX_STEPS
+                    or not CHECKS[entry.name].precondition(initial)
+                    or initial != {"data": evidence.data, "health": evidence.health, "rules": evidence.rules,
+                                   "controls": evidence.controls}):
                 raise Stopped("denied_precondition")
             # A transport that cannot send (no valid lab_dir) is refused before the grant is spent.
             if not getattr(self.transport, "writable", lambda: True)():
                 raise Stopped("denied_transport_unavailable")
-            if not self.audit(proposal, "execution_started"):
+            if not self.audit(proposal, "execution_started", action=entry.name):
                 raise Stopped("denied_audit_unavailable")
             expires_at = self.grants.expiry(grant_id)
             if not await self.grants.consume(grant_id, proposal, report, evidence):
                 raise Stopped("denied_grant")
             # control() rechecks freshness after the asynchronous grant checks.
             attempted = True
-            applied = await self.control(proposal, BLOCK, initial, expires_at=expires_at)
-            path, met, _ = await self.probe(proposal, applied, initial, blocked=True)
-            took = path
-            reason = "verified" if path and met else "mission_failed" if path else "containment_failed"
+            applied = await self.control(proposal, entry.name, initial, expires_at=expires_at)
+            results, _ = await self.probes(proposal, entry, applied, initial, expect=entry.name)
+            took = CHECKS[entry.name].took_effect(results)
+            met = all(result["mission"] for result in results.values())
+            reason = "verified" if took and met else "mission_failed" if took else "containment_failed"
         except Exception as error:
             # Never relay arbitrary exception text from the transport or evidence.
             reason = str(error) if isinstance(error, Stopped) else "inconclusive_execution_error"
@@ -268,10 +363,10 @@ class WarehouseExecutor:
                 reason = "denied_precondition"
         if (attempted and not reason.startswith("denied") and reason != "verified"
                 and reason not in {"inconclusive_run_changed", "foreign_control"}):
-            rollback = await self.recover(proposal, initial)
+            rollback = await self.recover(proposal, initial, entry)
         status = ("denied" if reason.startswith("denied") else "verified" if reason == "verified"
                   else "rolled_back" if rollback in {"restored", "path_restored_mission_not_restored"} else "failed")
-        message = ("Exact block and order processing verified." if status == "verified" else
+        message = (f"Exact {entry.name} and order processing verified." if status == "verified" else
                    "Path restored, mission not restored. Trusted operator recovery required."
                    if rollback == "path_restored_mission_not_restored" else
                    "Path and mission restored." if rollback == "restored" else

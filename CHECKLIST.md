@@ -402,11 +402,11 @@ loopback-only.
 
 - [ ] **C5 Execute, verify and roll back each alternative**. Owner A, reviewer B, repo agent. Depends on C3e and C4b.
   - [x] **C5a Vendor the lab at `warehouse-v2.1.0`.** Depends on C3e and C2a. Files: `tests/fixtures/warehouse_lab/`, `integrations/warehouse/contract/`, the pinned tag in `README.md`. Update both `SOURCE.json` files; the suite still passes. Vendored from lab commit `7adb097`, with the tag marked pending in `SOURCE.json`.
-  - [ ] **C5b Generic execution path.** Depends on C5a, C4b and C4d; merge after P2.3b. Files: `warehouse_control.py`, `warehouse_executor.py`, `warehouse_grant.py`, `server.py`, tests. The block behaves as before, and no new action becomes executable yet.
-    - [ ] `warehouse_control.py`: the constant in-container program accepts exactly the registry's control pairs and the probes `helper`, `reconcile` and `orders`, and `read` accepts `controls`. Nothing else can be sent.
-    - [ ] `warehouse_executor.py`: `execute` takes its control, target, probes, checks and reversal from the registry instead of the `BLOCK` and `UNBLOCK` constants. `snapshot` includes `/controls`.
-    - [ ] `warehouse_grant.py`: `_current` checks the proposal's action against the policy and the registry (allowed, approval required, exact target, executable), then runs that action's preconditions.
-    - [ ] `server.py`: `proposal_is_current` (`:177`), the approval branch (`:583`) and `warehouse_executor_start` (`:698`) take actions and targets from the registry.
+  - [x] **C5b Generic execution path.** Depends on C5a, C4b and C4d; merge after P2.3b. Files: `warehouse_control.py`, `warehouse_executor.py`, `warehouse_grant.py`, `server.py`, tests. The block behaves as before, and no new action becomes executable yet.
+    - [x] `warehouse_control.py`: the constant in-container program accepts exactly the registry's control pairs and the probes `helper`, `reconcile` and `orders`, and `read` accepts `controls`. Nothing else can be sent.
+    - [x] `warehouse_executor.py`: `execute` takes its control, target, probes, checks and reversal from the registry instead of the `BLOCK` and `UNBLOCK` constants. `snapshot` includes `/controls`.
+    - [x] `warehouse_grant.py`: `_current` checks the proposal's action against the policy and the registry (allowed, approval required, exact target, executable), then runs that action's preconditions.
+    - [x] `server.py`: `proposal_is_current` (`:177`), the approval branch (`:583`) and `warehouse_executor_start` (`:698`) take actions and targets from the registry.
   - C5c–C5f each switch one action on. Files for each: `warehouse_actions.py` (the switch), `warehouse_executor.py` (one check function), one new test file, and a section in `tests/warehouse_evaluation/response_verification_contract.md`. Each depends on C5b and C4e, and implements its row:
 
     | Sub-task | Preconditions beyond the common ones | The control took effect when | The mission requirement is met when | Rollback |
