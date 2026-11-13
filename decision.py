@@ -14,7 +14,8 @@ from openai import AsyncOpenAI, OpenAIError
 
 from monitor import (MAX_MODEL_JSON_BYTES, MAX_TOOL_RESULT_BYTES, MODEL_TIMEOUT_SECONDS,
                      MONITOR_TOOLS, TOOL_TIMEOUT_SECONDS, MonitorSettings, _arguments,
-                     _json_object, _tool, load_api_key, load_settings, model_error_retryable, model_refused)
+                     _json_object, _tool, capped, load_api_key, load_settings, model_error_retryable,
+                     model_refused)
 import warehouse_actions
 import warehouse_decision as warehouse
 
@@ -328,6 +329,17 @@ class DecisionRunner:
                 return self._result("insufficient_evidence", "The Monitor-cited events are unavailable.")
             references = {policy_result["record"]["id"], baseline_result["record"]["id"]}
             policy = policy_result["record"]
+            reference_records = []
+            if is_warehouse:
+                # The assets and behavior guides come up front too, without a model round, so the
+                # model can usually propose in its first call.
+                for name, category, argument in (("get_reference_asset", "assets", "asset_id"),
+                                                 ("get_behavior_guide", "behavior_guides", "guide_id")):
+                    for identifier in (catalog.get("ids") or {}).get(category, [])[:20]:
+                        record = await self._call(name, {argument: identifier}, "decision_preflight")
+                        if record.get("status") == "ok" and type(record.get("record")) is dict:
+                            reference_records.append(record["record"])
+                            references.add(record["record"]["id"])
             analyses = None
             if is_warehouse:
                 context["latest_sequence"] = events_result["latest_sequence"]
@@ -354,6 +366,7 @@ class DecisionRunner:
                                  "monitor_report": report, "environment": context,
                                  "events": events_result, "policy": policy_result,
                                  "baseline": baseline_result, "observed_comparison": comparison,
+                                 **({"reference_records": reference_records} if is_warehouse else {}),
                                  "allowed_citations": {"event_ids": sorted(item["event_id"] for item in events),
                                                        "opened_reference_ids": sorted(references)},
                                  "exact_targets": ({name: warehouse_actions.REGISTRY[name].target
@@ -496,7 +509,7 @@ class DecisionRunner:
 
 async def run_live_decision(mcp_client: Any, report: dict[str, Any], evidence_digest: str,
                             progress: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
-    settings = load_settings()
+    settings = capped(load_settings())
     key = load_api_key(settings.api_key_file)
     async with AsyncOpenAI(api_key=key, base_url=settings.base_url, max_retries=0,
                            timeout=MODEL_TIMEOUT_SECONDS) as model_client:

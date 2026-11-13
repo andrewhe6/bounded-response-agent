@@ -7,7 +7,8 @@ import json
 import re
 import secrets
 import tomllib
-from dataclasses import dataclass
+from contextvars import ContextVar
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -32,6 +33,16 @@ def model_refused(response: Any) -> bool:
     return any(getattr(part, "type", None) == "refusal"
                for item in getattr(response, "output", [])
                for part in getattr(item, "content", []))
+
+
+# A tighter per-stage round limit for the automatic watch (it sets this for its own analysis
+# task only). None keeps the private configuration's max_api_rounds.
+ROUND_CAP: ContextVar[int | None] = ContextVar("round_cap", default=None)
+
+
+def capped(settings: "MonitorSettings") -> "MonitorSettings":
+    cap = ROUND_CAP.get()
+    return settings if cap is None else replace(settings, max_api_rounds=min(settings.max_api_rounds, cap))
 
 
 MONITOR_TOOL_NAMES = (
@@ -319,9 +330,25 @@ class MonitorRunner:
             reference_ids: set[str] = set()
             window = events_result
             window_args = {"minutes": minutes, "limit": 100}
-            prompt = json.dumps({"task": "Assess this synthetic replay without a scenario answer key.",
-                                 "run_id": run_id, "events": events_result, "reference_catalog": catalog},
-                                ensure_ascii=False)
+            # Warehouse mode reads every reviewed reference record and the environment up front,
+            # without a model round, so the model can usually report in its first call.
+            preloaded = getattr(self.mcp_client, "mode", None) == "warehouse"
+            context: dict[str, Any] = {"task": "Assess this synthetic replay without a scenario answer key.",
+                                       "run_id": run_id, "events": events_result, "reference_catalog": catalog}
+            if preloaded:
+                records = []
+                for name, category in REFERENCE_TOOL_CATEGORIES.items():
+                    argument = next(iter(MONITOR_TOOLS[name]["parameters"]["properties"]))
+                    for identifier in catalog["ids"].get(category, [])[:20]:
+                        record = await self._call(name, {argument: identifier}, "monitor_preflight")
+                        if record.get("status") == "ok" and type(record.get("record")) is dict:
+                            records.append(record["record"])
+                            reference_ids.add(record["record"]["id"])
+                environment = await self._call("get_it_environment", {}, "monitor_preflight")
+                if environment.get("run_id") not in {None, run_id}:
+                    return self._result("stale_run", "The simulation changed before monitoring began.")
+                context.update({"reference_records": records, "environment": environment})
+            prompt = json.dumps(context, ensure_ascii=False)
             next_input: Any = prompt
             previous_id: str | None = None
             seen_call_ids: set[str] = set()
@@ -329,14 +356,19 @@ class MonitorRunner:
             while api_rounds < self.settings.max_api_rounds:
                 instructions = INSTRUCTIONS
                 if getattr(self.mcp_client, "mode", None) == "warehouse":
-                    instructions = INSTRUCTIONS.replace("reporting-workstation", "warehouse") + (
+                    instructions = INSTRUCTIONS.replace("reporting-workstation", "warehouse").replace(
+                        "First choose and read a relevant reference record yourself; the catalog lists IDs but "
+                        "does not contain the records. ",
+                        "The reviewed reference records and the environment are already included as opened "
+                        "records; call a tool only for something they don't cover, and otherwise report "
+                        "now. ") + (
                         " This is investigation only. Decision proposes; only an operator approval lets the "
                         "deterministic Executor apply a control. "
-                        "The captured review window cannot be widened; use its fixed end. "
-                        "Check warehouse mission health and rules using get_it_environment when relevant.")
+                        "The captured review window cannot be widened; use its fixed end.")
+                first_round = api_rounds == 0 and not preloaded
                 request: dict[str, Any] = {"model": self.settings.model, "instructions": instructions,
-                    "input": next_input, "tools": first_tools if api_rounds == 0 else list(MONITOR_TOOLS.values()),
-                    "tool_choice": "required" if api_rounds == 0 else "auto",
+                    "input": next_input, "tools": first_tools if first_round else list(MONITOR_TOOLS.values()),
+                    "tool_choice": "required" if first_round else "auto",
                     "parallel_tool_calls": False, "max_output_tokens": self.settings.max_output_tokens,
                     "text": {"format": {"type": "json_schema", "name": "monitor_report",
                                         "schema": REPORT_SCHEMA, "strict": True}}}
@@ -360,7 +392,7 @@ class MonitorRunner:
                     return self._result("model_output_invalid", "The model response was incomplete.",
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                 calls = [item for item in response.output if getattr(item, "type", None) == "function_call"]
-                if api_rounds == 1 and not calls:
+                if api_rounds == 1 and not calls and not preloaded:
                     reason = "The model finalized before reading a reference record."
                     self._record({"stage": "report_rejected", "reason": reason})
                     return self._result("model_output_invalid", reason,
@@ -462,7 +494,7 @@ class MonitorRunner:
 
 async def run_live_monitor(mcp_client: Any, run_id: str, minutes: int,
                            progress: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
-    settings = load_settings()
+    settings = capped(load_settings())
     key = load_api_key(settings.api_key_file)
     async with AsyncOpenAI(api_key=key, base_url=settings.base_url, max_retries=0,
                            timeout=MODEL_TIMEOUT_SECONDS) as model_client:

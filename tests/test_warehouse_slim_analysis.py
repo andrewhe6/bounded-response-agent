@@ -1,0 +1,78 @@
+"""Warehouse Monitor and Decision get the reviewed references up front, so one model call can do."""
+
+import asyncio
+import json
+from dataclasses import replace
+
+import monitor
+from decision import DecisionRunner
+from monitor import MonitorRunner
+from test_decision import FakeModel, final, settings
+from test_monitor import final_report
+from test_warehouse import DockerReads, RUN
+from test_warehouse_decision import capture, selection
+from warehouse_adapter import WarehouseEvidence
+
+ALL_REFERENCES = {"BASE-WH-ORDERS", "BEH-WH-HELPER"}
+
+
+def test_warehouse_monitor_reports_in_one_call_with_references_preloaded():
+    async def check():
+        reads = DockerReads("suspicious")
+        evidence = await WarehouseEvidence(reads).capture(5)
+        model = FakeModel(final_report(event_ids=["evt-000003"], reference_ids=sorted(ALL_REFERENCES),
+                                       risk_level="needs_review", decision_review=True))
+        result = await MonitorRunner(model, evidence, settings()).run(run_id=RUN)
+        assert result["status"] == "completed", result["message"]
+        assert result["api_rounds"] == 1 and result["model_tool_calls"] == 0
+        request = model.requests[0]
+        assert request["tool_choice"] == "auto" and len(request["tools"]) == len(monitor.MONITOR_TOOLS)
+        prompt = json.loads(request["input"])
+        records = {record["id"] for record in prompt["reference_records"]}
+        assert ALL_REFERENCES <= records and any(r.startswith("ASSET-WH-") for r in records)
+        assert prompt["environment"]["run_id"] == RUN
+        assert "already included" in request["instructions"]
+        # The preflight reads are recorded in the trace; none of them used a model round.
+        preflight = [e["tool"] for e in result["trace"] if e.get("selected_by") == "monitor_preflight"]
+        assert {"get_reference_asset", "get_reference_baseline", "get_behavior_guide",
+                "get_it_environment"} <= set(preflight)
+    asyncio.run(check())
+
+
+def test_warehouse_monitor_still_rejects_invented_references():
+    async def check():
+        evidence = await WarehouseEvidence(DockerReads("suspicious")).capture(5)
+        bad = final_report(event_ids=["evt-000003"], reference_ids=["BASE-REPORT-01"])
+        model = FakeModel(bad, bad)  # one citation correction, then rejection
+        result = await MonitorRunner(model, evidence, settings()).run(run_id=RUN)
+        assert result["status"] == "model_output_invalid" and result["report"] is None
+        assert "did not open" in result["message"] and len(model.requests) == 2
+    asyncio.run(check())
+
+
+def test_warehouse_decision_proposes_in_one_call_and_may_cite_preloaded_assets():
+    async def check():
+        report, evidence = await capture(DockerReads("suspicious"))
+        choice = selection("block_one_destination")
+        choice["reference_ids"] = ["BASE-WH-ORDERS", "POL-WH-RESPONSE", "BEH-WH-HELPER", "ASSET-WH-WS"]
+        model = FakeModel(final(choice))
+        result = await DecisionRunner(model, evidence, settings()).run(
+            report=report, evidence_digest=evidence.digest())
+        assert result["status"] == "completed", result["message"]
+        assert result["api_rounds"] == 1 and result["model_tool_calls"] == 0
+        prompt = json.loads(model.requests[0]["input"])
+        assert {"BEH-WH-HELPER", "ASSET-WH-WS"} <= {r["id"] for r in prompt["reference_records"]}
+        assert "already included" in model.requests[0]["instructions"]
+    asyncio.run(check())
+
+
+def test_round_cap_tightens_but_never_loosens_the_configured_limit():
+    configured = replace(settings(), max_api_rounds=8)
+    assert monitor.capped(configured).max_api_rounds == 8
+    token = monitor.ROUND_CAP.set(2)
+    try:
+        assert monitor.capped(configured).max_api_rounds == 2
+        assert monitor.capped(replace(configured, max_api_rounds=2)).max_api_rounds == 2
+    finally:
+        monitor.ROUND_CAP.reset(token)
+    assert monitor.capped(configured).max_api_rounds == 8
