@@ -355,20 +355,21 @@ loopback-only.
     - [x] The new event variants, in `events.schema.json`: a gateway request names its `process`; `control_denial` gains the reason `account disabled`; an order connection may come from `backup-station-01`; `control_changed` covers the new pairs.
     - [x] "What the agent may call" gains `/controls`, the six pairs, `isolate_workstation` and `reconnect_workstation`, and the `reconcile` probe. Reset, authorize, fault and `bulk` stay refused.
   - [ ] **C3b Flow restriction, `reconcile` and `/controls`.** Depends on C3a.
-    - [ ] While the flow is restricted, the gateway denies `warehouse-helper` requests to the archive and still forwards `inventory-reconciler` requests. A destination block denies both.
-    - [ ] `GET /controls` returns every field. `account.enabled` stays `true` and `order_intake.active` stays `workstation-07` until C3c and C3d.
-    - [ ] `demo.py` gains `step reconcile`, `controls` and the two control actions.
+    - [x] While the flow is restricted, the gateway denies `warehouse-helper` requests to the archive and still forwards `inventory-reconciler` requests. A destination block denies both.
+    - [x] `GET /controls` returns every field. `account.enabled` stays `true` and `order_intake.active` stays `workstation-07` until C3c and C3d.
+    - [x] `demo.py` gains `step reconcile`, `controls` and the two control actions.
   - [ ] **C3c Account disable.** Depends on C3b.
-    - [ ] While `svc-warehouse-helper` is disabled, a `helper` or `bulk` step still submits its two orders, then emits one `control_denial` with reason `account disabled` and sends no archive request. Orders and `reconcile` are unaffected.
+    - [x] While `svc-warehouse-helper` is disabled, a `helper` or `bulk` step still submits its two orders, then emits one `control_denial` with reason `account disabled` and sends no archive request. Orders and `reconcile` are unaffected.
   - [ ] **C3d Backup order intake.** Depends on C3c. The backup station is modeled inside the `workstation` service; no fifth container is needed.
-    - [ ] While the backup is active, each step's two orders come from `backup-station-01`, whether or not `workstation-07` is isolated. Helper, bulk and reconcile activity still needs a connected `workstation-07`.
-    - [ ] `/health.healthy` is true when the run is active, no order fault is active, and the active intake station can submit. The `/health` key set doesn't change.
-    - [ ] `restore_primary` is refused with `409` while `workstation-07` is isolated.
-    - [ ] A reset clears the three new controls. An armed fault fires on the first forward control of any kind except `activate_backup`.
+    - [x] While the backup is active, each step's two orders come from `backup-station-01`, whether or not `workstation-07` is isolated. Helper, bulk and reconcile activity still needs a connected `workstation-07`.
+    - [x] `/health.healthy` is true when the run is active, no order fault is active, and the active intake station can submit. The `/health` key set doesn't change.
+    - [x] `restore_primary` is refused with `409` while `workstation-07` is isolated.
+    - [x] A reset clears the three new controls. An armed fault fires on the first forward control of any kind except `activate_backup`.
   - [ ] **C3e Release `warehouse-v2.1.0`.** Depends on C3d. `/ready` reports `"contract_version": "2.1.0"`. Then the changelog entry, an annotated tag and a GitHub Release.
+    - Done on the lab branch 2026-11-13 (commits C3a `4bd6199`, C3b `e102246`, C3c `b0bd192`, C3d `84654b1`, C3e `7adb097`): `/ready` reports `2.1.0`, the changelog entry and the contract's hash table and validation record are in. The annotated tag and GitHub Release wait for the repository owner, on the commit that merges the branch.
   - **Done when:**
-    - [ ] `verify.py` passes in Docker, with `--local` and with `--in-process`, including a `PASS` group for each new control and for `/controls`.
-    - [ ] No scenario name, fault state or expected answer appears on a read route.
+    - [x] `verify.py` passes in Docker, with `--local` and with `--in-process`, including a `PASS` group for each new control and for `/controls`. Checked 2026-11-13 on A's laptop at lab commit `7adb097`.
+    - [x] No scenario name, fault state or expected answer appears on a read route.
 
 - [ ] **C4 Policy, mission model and analysis for the six alternatives**. Owner B, reviewer A, repo agent.
   - [x] **C4a Action registry.** Files: `warehouse_actions.py` (new), `decision.py`, `warehouse_grant.py` (the allowed-action check at `:57-58` only), tests. Behavior doesn't change.
@@ -400,7 +401,7 @@ loopback-only.
     - [ ] With fake model replies, Decision accepts each executable action on the vendored lab and refuses each ineligible one.
 
 - [ ] **C5 Execute, verify and roll back each alternative**. Owner A, reviewer B, repo agent. Depends on C3e and C4b.
-  - [ ] **C5a Vendor the lab at `warehouse-v2.1.0`.** Depends on C3e and C2a. Files: `tests/fixtures/warehouse_lab/`, `integrations/warehouse/contract/`, the pinned tag in `README.md`. Update both `SOURCE.json` files; the suite still passes.
+  - [x] **C5a Vendor the lab at `warehouse-v2.1.0`.** Depends on C3e and C2a. Files: `tests/fixtures/warehouse_lab/`, `integrations/warehouse/contract/`, the pinned tag in `README.md`. Update both `SOURCE.json` files; the suite still passes. Vendored from lab commit `7adb097`, with the tag marked pending in `SOURCE.json`.
   - [ ] **C5b Generic execution path.** Depends on C5a, C4b and C4d; merge after P2.3b. Files: `warehouse_control.py`, `warehouse_executor.py`, `warehouse_grant.py`, `server.py`, tests. The block behaves as before, and no new action becomes executable yet.
     - [ ] `warehouse_control.py`: the constant in-container program accepts exactly the registry's control pairs and the probes `helper`, `reconcile` and `orders`, and `read` accepts `controls`. Nothing else can be sent.
     - [ ] `warehouse_executor.py`: `execute` takes its control, target, probes, checks and reversal from the registry instead of the `BLOCK` and `UNBLOCK` constants. `snapshot` includes `/controls`.

@@ -16,7 +16,7 @@ Before your first analysis, [configure the model](#configure-the-model) once.
 
    ```powershell
    git clone https://github.com/andrewhe6/bounded-response-agent.git
-   git clone --branch warehouse-v2.0.0 https://github.com/andrewhe6/bounded-response-docker.git
+   git clone --branch warehouse-v2.1.0 https://github.com/andrewhe6/bounded-response-docker.git
    ```
 
 2. Install the agent:
@@ -58,7 +58,7 @@ Before your first analysis, [configure the model](#configure-the-model) once.
 ## Connect the warehouse lab
 
 The agent works with one release of the warehouse lab, pinned here:
-**`warehouse-v2.0.0`**. Clone the lab at that tag, as the Quick start does. The
+**`warehouse-v2.1.0`**. Clone the lab at that tag, as the Quick start does. The
 lab's `main` branch can be ahead of the agent: a lab release that changes the
 contract needs a matching agent change before the pin moves.
 
