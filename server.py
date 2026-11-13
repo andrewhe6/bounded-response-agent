@@ -290,11 +290,11 @@ def create_app(*, port: int = 8000) -> Any:
                 monitor_state["message"] = f"Model selected {entry['tool']}."
 
         try:
-            if warehouse is not None:
-                result = await run_live_monitor(warehouse, run_id, minutes, on_progress)
-            else:
-                async with Client(mcp) as mcp_client:
-                    result = await run_live_monitor(mcp_client, run_id, minutes, on_progress)
+            async with Client(mcp) as mcp_client:
+                # Warehouse evidence is read through the capture-bound MCP tools (P2.3b).
+                evidence_client = mcp_client if warehouse is None else warehouse_mcp.WarehouseMcpClient(
+                    mcp_client, warehouse_mcp.captures.register(warehouse))
+                result = await run_live_monitor(evidence_client, run_id, minutes, on_progress)
             if result["status"] == "completed":
                 if ((warehouse is None and session.run_id != run_id)
                         or (warehouse is not None and not await warehouse.is_current())):
@@ -467,11 +467,10 @@ def create_app(*, port: int = 8000) -> Any:
                 decision_state["message"] = f"Decision model selected {entry['tool']}."
 
         try:
-            if warehouse is not None:
-                result = await run_live_decision(warehouse, report, digest, on_progress)
-            else:
-                async with Client(mcp) as mcp_client:
-                    result = await run_live_decision(mcp_client, report, digest, on_progress)
+            async with Client(mcp) as mcp_client:
+                evidence_client = mcp_client if warehouse is None else warehouse_mcp.WarehouseMcpClient(
+                    mcp_client, warehouse_mcp.captures.register(warehouse))
+                result = await run_live_decision(evidence_client, report, digest, on_progress)
             if result["status"] == "completed":
                 catalog = references.catalog() if warehouse is None else warehouse.references.catalog()
                 stale = (snapshot_digest(session.snapshot()) != digest if warehouse is None else

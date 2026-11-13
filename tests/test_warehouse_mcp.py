@@ -234,6 +234,64 @@ def test_roles_keep_their_tool_sets_over_mcp():
     mcp(check)
 
 
+@pytest.mark.parametrize("change", [None, "during_monitor", "after_decision"])
+def test_dashboard_warehouse_runs_use_mcp_tool_calls(monkeypatch, change):
+    # P2.3b: the dashboard's Monitor and Decision read warehouse evidence through MCP tool calls,
+    # and changed evidence is still stale_evidence.
+    from starlette.testclient import TestClient
+    reads = DockerReads("suspicious")
+    monkeypatch.setattr(server, "WarehouseEvidence", lambda: WarehouseEvidence(reads))
+    monkeypatch.setattr(server, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads))
+    monkeypatch.setattr(server, "load_settings", settings)
+    monkeypatch.setattr(server.RuntimeJournal, "append", lambda *args: None)
+    clients = {}
+
+    class ChangingModel(FakeModel):
+        async def create(self, **request):
+            response = await super().create(**request)
+            if change == "during_monitor" and len(self.requests) == 2:
+                reads.events["latest_sequence"] += 1
+            return response
+
+    async def monitor(client, run_id, minutes, progress):
+        clients["monitor"] = client
+        return await MonitorRunner(ChangingModel(*model_for().queue), client, settings(), progress).run(
+            run_id=run_id, minutes=minutes)
+
+    async def decision(client, report, digest, progress):
+        clients["decision"] = client
+        return await DecisionRunner(FakeModel(final(selection("block_one_destination"))), client, settings(),
+                                    progress).run(report=report, evidence_digest=digest)
+
+    monkeypatch.setattr(server, "run_live_monitor", monitor)
+    monkeypatch.setattr(server, "run_live_decision", decision)
+    app = server.create_app()
+    with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
+        browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
+        assert browser.post("/api/monitor/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 202
+        browser.portal.call(lambda: app.state.monitor_task)
+        report = browser.get("/api/monitor").json()
+        assert isinstance(clients["monitor"], warehouse_mcp.WarehouseMcpClient)
+        assert "get_warehouse_events" in clients["monitor"].calls
+        if change == "during_monitor":
+            assert report["status"] == "stale_evidence" and report["report"] is None
+            return
+        assert report["status"] == "completed", report
+        tools = [entry["tool"] for entry in report["trace"] if entry["stage"] == "tool_result"]
+        assert "get_it_recent_events" in tools and "get_reference_baseline" in tools
+        assert browser.post("/api/decision/start").status_code == 202
+        browser.portal.call(lambda: app.state.decision_task)
+        state = browser.get("/api/decision").json()
+        assert state["status"] == "completed", state
+        assert isinstance(clients["decision"], warehouse_mcp.WarehouseMcpClient)
+        assert clients["decision"].capture_id != clients["monitor"].capture_id
+        assert {"get_warehouse_environment", "get_response_policy"} <= set(clients["decision"].calls)
+        if change == "after_decision":
+            reads.rules["blocked"] = True
+            state = browser.get("/api/decision").json()
+            assert state["status"] == "stale_evidence" and state["proposal"] is None
+
+
 def test_changed_evidence_is_stale_over_mcp():
     async def check(session):
         reads, _, capture_id = await captured()

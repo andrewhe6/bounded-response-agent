@@ -48,6 +48,10 @@ class CaptureRegistry:
     def register(self, evidence: Any) -> str:
         if getattr(evidence, "mode", None) != "warehouse":
             raise ValueError("Only a warehouse capture can be registered.")
+        for known, existing in self._captures.items():
+            if existing is evidence:  # a retry reuses the capture's ID
+                self._captures.move_to_end(known)
+                return known
         capture_id = "WHC-" + secrets.token_hex(8).upper()
         self._captures[capture_id] = evidence
         while len(self._captures) > self._limit:
