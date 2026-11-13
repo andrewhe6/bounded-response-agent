@@ -98,6 +98,15 @@
     pre { margin:0; padding:12px; white-space:pre-wrap; overflow-wrap:anywhere; border-radius:6px; overflow:auto;
       font:12.5px/1.6 ui-monospace,monospace; background:var(--soft); color:var(--ink); max-height:260px; margin-top:6px; }
     #output { background:#142235; color:#e2edf8; min-height:120px; max-height:240px; }
+    /* Live watch: a terminal of timestamped scans, alerts and agent steps. */
+    .terminal { background:#0f1b2b; color:#d9e6f3; min-height:180px; max-height:340px; margin-top:6px; }
+    .terminal span { display:block; }
+    .terminal .t { display:inline; color:#7f93a8; }
+    .terminal .alert { color:#ff9b9b; font-weight:700; }
+    .terminal .agent { color:#8fc7ff; }
+    .terminal .warn { color:#ffd27a; }
+    .terminal .info { color:#b4c2d0; }
+    .watch-head { display:flex; gap:8px; align-items:center; }
     .facts { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 4px; }
     .fact { padding:3px 10px; border-radius:6px; background:var(--soft); font-size:13px; }
     .fact b { color:var(--muted); font-weight:600; }
@@ -143,6 +152,18 @@
 
   <div class="layout">
     <div class="col" aria-label="Evidence">
+      <section id="watch-panel" class="panel" aria-labelledby="watch-title" hidden>
+        <div class="panel-head">
+          <h2 id="watch-title">Live watch</h2>
+          <span class="watch-head"><span id="watch-chip" class="chip">Loading</span>
+            <button id="watch-toggle" type="button">Pause watch</button></span>
+        </div>
+        <p class="hint">While this page is open, the agent scans the lab every 5 seconds without a model call.
+          Flagged activity starts Monitor and Decision automatically, within 10 model calls an hour. Approving
+          a control stays yours. A flag is a fixed rule match, not proof of intent.</p>
+        <pre id="watch-log" class="terminal" role="log" aria-live="polite"></pre>
+        <p id="watch-status" class="small muted"></p>
+      </section>
       <div id="reporting-workstation" class="col">
         <section class="panel" aria-labelledby="terminal-title">
           <h2 id="terminal-title">Workstation console</h2>
@@ -891,11 +912,56 @@ Nothing changes yet: you still approve or reject the new proposal.`)) return;
   document.querySelectorAll('.scenario').forEach(button => button.addEventListener('click', () => runCommand(button.dataset.command)));
   byId('start-step').addEventListener('click', () => runCommand(`scenario start ${byId('step-scenario').value}`));
   byId('next-step').addEventListener('click', () => runCommand('scenario next'));
+  // Live watch (warehouse mode only): polling it is what tells the server the dashboard is open.
+  let watchData = null, lastWatchSignature = '';
+  const WATCH_TONES = {watching:'done', analyzing:'active', settling:'warn', budget:'warn', blocked:'fail',
+    waiting:'active', paused:'todo', off:'todo', unreachable:'fail', starting:'todo'};
+  const WATCH_LABELS = {watching:'Watching', analyzing:'Analyzing', settling:'Activity', budget:'Budget used',
+    blocked:'Blocked', waiting:'Executor running', paused:'Paused', off:'Off', unreachable:'Lab unreachable',
+    starting:'Starting'};
+  function renderWatch(data) {
+    const signature = JSON.stringify(data);
+    if (signature === lastWatchSignature) return;
+    lastWatchSignature = signature;
+    watchData = data;
+    const chipNode = byId('watch-chip');
+    chipNode.dataset.tone = WATCH_TONES[data.status] || 'todo';
+    chipNode.textContent = WATCH_LABELS[data.status] || humanize(data.status);
+    byId('watch-toggle').textContent = data.enabled ? 'Pause watch' : 'Resume watch';
+    const terminal = byId('watch-log');
+    const atBottom = terminal.scrollHeight - terminal.scrollTop - terminal.clientHeight < 24;
+    const lines = data.log.map(entry => {
+      const line = el('span', null, entry.kind);
+      const tag = {alert:'ALERT', agent:'AGENT', warn:'WARN ', info:'INFO '}[entry.kind] || 'INFO ';
+      line.append(el('span', `[${formatClock(entry.time)}] `, 't'), `${tag} ${entry.text}`);
+      return line;
+    });
+    terminal.replaceChildren(...(lines.length ? lines : [el('span', 'Waiting for the first scan…', 'info')]));
+    if (atBottom) terminal.scrollTop = terminal.scrollHeight;
+    const scan = data.last_scan;
+    byId('watch-status').textContent = [data.message,
+      scan ? `Last scan ${formatClock(scan.time)} · run ${scan.run_id.slice(0, 8)}… · event ${scan.sequence} · mission ${scan.healthy ? 'healthy' : 'unhealthy'} · ${scan.new_events} new` : '',
+      `Model calls this hour: ${data.budget.used} of ${data.budget.limit}`].filter(Boolean).join(' · ');
+  }
+  async function refreshWatch() {
+    if (!warehouseMode()) return;  // the watch pauses when the dashboard isn't on the warehouse
+    try { renderWatch(await request('/api/watch')); }
+    catch (_error) { byId('watch-status').textContent = 'Watch status unavailable. Check the local server.'; }
+  }
+  async function toggleWatch() {
+    if (!watchData) return;
+    try {
+      renderWatch(await request('/api/watch', {method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({enabled:!watchData.enabled})}));
+    } catch (error) { byId('watch-status').textContent = error.message; }
+  }
+
   function updateMode() {
+    byId('watch-panel').hidden = !warehouseMode();
     byId('reporting-workstation').hidden = warehouseMode();
     byId('dashboard-title').textContent = warehouseMode() ? 'Docker warehouse' : 'Reporting workstation';
     byId('mode-note').textContent = warehouseMode()
-      ? 'Start a scenario with the lab CLI, then click Analyze current run: Monitor and Decision run in turn with fresh evidence checks, and Decision compares the six alternatives. Approving a control starts Executor for the exact proposal.'
+      ? 'The Live watch scans the lab every 5 seconds. Trigger activity with the lab CLI (demo.py attack exfil, or a scenario): flagged activity starts Monitor and Decision automatically, and you approve or reject the proposal. Analyze current run starts one by hand.'
       : 'Start a scenario in the workstation console, then run Monitor, Decision and Executor in turn on the right.';
     byId('executor-hint').textContent = warehouseMode()
       ? 'Starts when you approve a control. Rechecks policy, evidence and the one-use approval, then verifies the control\'s effect and order processing separately, applying the registered reversal if checks fail. A verified action can be rolled back after a separate approval.'
@@ -921,9 +987,10 @@ Nothing changes yet: you still approve or reject the new proposal.`)) return;
   byId('rollback-request').addEventListener('click', requestRollback);
   byId('rollback-approve').addEventListener('click', () => reviewRollback('approve'));
   byId('rollback-reject').addEventListener('click', () => reviewRollback('reject'));
-  refresh(); refreshMonitor(); refreshDecision(); refreshExecutor(); refreshRollback();
+  byId('watch-toggle').addEventListener('click', toggleWatch);
+  refresh(); refreshMonitor(); refreshDecision(); refreshExecutor(); refreshRollback(); refreshWatch();
   setInterval(refresh, 500); setInterval(refreshMonitor, 1000); setInterval(refreshDecision, 1000); setInterval(refreshExecutor, 1000);
-  setInterval(refreshRollback, 1000);
+  setInterval(refreshRollback, 1000); setInterval(refreshWatch, 1000);
   setInterval(tickExpiry, 1000);
 </script>
 </body>

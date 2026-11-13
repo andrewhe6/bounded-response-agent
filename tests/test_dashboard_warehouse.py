@@ -19,7 +19,8 @@ def test_page_has_the_six_way_table_rollback_and_audit(review):
                    'id="audit-list"', 'id="less-disruptive"', "Approve and execute: ",
                    "/api/rollback/request", "/api/rollback/review", "failed_preconditions",
                    "disruption_rank", "would_stop_observed_activity", "affected_functions",
-                   "less_disruptive_eligible", "recent_audit", "approval_request"):
+                   "less_disruptive_eligible", "recent_audit", "approval_request",
+                   'id="watch-panel"', 'id="watch-log"', 'id="watch-toggle"', "/api/watch", "last_scan"):
         assert marker in html, marker
     # The page never handles a grant; it only names proposals, actions and targets.
     assert "grant_id" not in html
