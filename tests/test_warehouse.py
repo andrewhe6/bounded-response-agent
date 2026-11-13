@@ -44,10 +44,21 @@ class DockerReads:
                                        "connected": True, "completed_steps": 1},
                        "telemetry": {"healthy": True, "retained_events": len(details), "dropped_events": 0}}
         self.rules = {"run_id": RUN, "destination": "archive.example.test", "blocked": False}
+        # The lab's default control state (contract 2.1 /controls); recorded W01-W09 predate it.
+        self.controls = default_controls(RUN)
 
     def __call__(self, path):
         self.paths.append(path)
-        return deepcopy(self.events if path.startswith("/events") else self.health if path == "/health" else self.rules)
+        return deepcopy(self.events if path.startswith("/events") else self.health if path == "/health"
+                        else self.controls if path == "/controls" else self.rules)
+
+
+def default_controls(run_id):
+    return {"run_id": run_id, "destination": {"name": "archive.example.test", "blocked": False},
+            "flow": {"id": "workstation-07/warehouse-helper>archive.example.test", "restricted": False},
+            "account": {"id": "svc-warehouse-helper", "enabled": True},
+            "workstation": {"id": "workstation-07", "connected": True},
+            "order_intake": {"active": "workstation-07"}}
 
 
 def model_for(**changes):
@@ -71,7 +82,7 @@ def test_mapping_and_citations(kind, tmp_path):
         RuntimeJournal(tmp_path).append("reports", report["report"])
         assert "reporting-workstation" not in model.requests[0]["instructions"]
         assert "BASE-REPORT-01" not in str(report) + str(model.requests)
-        assert set(reads.paths) == {"/events?limit=100&after=0", "/health", "/rules"}
+        assert set(reads.paths) == {"/events?limit=100&after=0", "/health", "/rules", "/controls"}
         assert "scenario" not in str(result) and "fault" not in str(result)
     asyncio.run(check())
 

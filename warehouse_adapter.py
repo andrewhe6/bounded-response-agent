@@ -25,7 +25,7 @@ class NoRedirect(HTTPRedirectHandler):
 def read_docker(path: str) -> dict:
     """Only fixed GET routes on the configured loopback read URL, with no proxies,
     redirects, or unbounded bodies."""
-    if path not in {"/events?limit=100&after=0", "/health", "/rules"}:
+    if path not in {"/events?limit=100&after=0", "/health", "/rules", "/controls"}:
         raise ValueError("Unsupported warehouse read.")
     try:
         base = load_warehouse_settings().read_url
@@ -122,6 +122,30 @@ def validate_state(health, rules, run_id):
             raise ValueError("Malformed warehouse health.")
 
 
+CONTROL_PARTS = {"destination": ({"name", "blocked"}, "name", "archive.example.test", "blocked"),
+                 "flow": ({"id", "restricted"}, "id", "workstation-07/warehouse-helper>archive.example.test",
+                          "restricted"),
+                 "account": ({"id", "enabled"}, "id", "svc-warehouse-helper", "enabled"),
+                 "workstation": ({"id", "connected"}, "id", "workstation-07", "connected")}
+
+
+def validate_controls(controls, run_id):
+    """Lab contract 2.1 GET /controls: the exact key set, on the bound run."""
+    if (type(controls) is not dict
+            or set(controls) != {"run_id", *CONTROL_PARTS, "order_intake"} or controls["run_id"] != run_id):
+        raise ValueError("Warehouse control state is malformed or from another run.")
+    for part, (keys, identity, expected, flag) in CONTROL_PARTS.items():
+        item = controls[part]
+        if (type(item) is not dict or set(item) != keys or item[identity] != expected
+                or type(item[flag]) is not bool):
+            raise ValueError("Warehouse control state is malformed.")
+    intake = controls["order_intake"]
+    if (type(intake) is not dict or set(intake) != {"active"}
+            or intake["active"] not in ("workstation-07", "backup-station-01")):
+        raise ValueError("Warehouse order-intake state is malformed.")
+    return controls
+
+
 class WarehouseEvidence:
     mode = "warehouse"
 
@@ -143,6 +167,7 @@ class WarehouseEvidence:
         self.health = await asyncio.to_thread(self.reader, "/health")
         self.rules = await asyncio.to_thread(self.reader, "/rules")
         validate_state(self.health, self.rules, self.run_id)
+        self.controls = validate_controls(await asyncio.to_thread(self.reader, "/controls"), self.run_id)
         self.catalog = self.references.catalog()
         if self.catalog.get("status") != "ok":
             raise ValueError("Warehouse references unavailable.")
@@ -155,16 +180,18 @@ class WarehouseEvidence:
         health = await asyncio.to_thread(self.reader, "/health")
         rules = await asyncio.to_thread(self.reader, "/rules")
         validate_state(health, rules, self.run_id)
+        controls = validate_controls(await asyncio.to_thread(self.reader, "/controls"), self.run_id)
         after = validate_events(await asyncio.to_thread(self.reader, "/events?limit=100&after=0"))
         return (current == self.data
                 and after == current
-                and health == self.health and rules == self.rules
+                and health == self.health and rules == self.rules and controls == self.controls
                 and self.references.catalog().get("sha256") == self.catalog["sha256"])
 
     def digest(self):
-        """Bind events, fixed window, state and warehouse references together."""
+        """Bind events, fixed window, state, control state and warehouse references together."""
         return hashlib.sha256(json.dumps({"mode": self.mode, "events": self.data,
-            "health": self.health, "rules": self.rules, "window_end": self.end.isoformat(),
+            "health": self.health, "rules": self.rules, "controls": self.controls,
+            "window_end": self.end.isoformat(),
             "minutes": self.minutes, "references": self.catalog["sha256"]},
             sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -201,6 +228,7 @@ class WarehouseEvidence:
         elif name == "get_it_environment":
             result = {"status": "ok", "mode": self.mode, "run_id": self.run_id,
                       "captured_at": self.end.isoformat(), "health": self.health, "rules": self.rules,
+                      "controls": self.controls,
                       "limitations": ["Read-only evidence. Decision only proposes; a control runs only after an "
                                       "operator approves the exact proposal and the deterministic Executor rechecks it."]}
         elif name == "get_reference_catalog":

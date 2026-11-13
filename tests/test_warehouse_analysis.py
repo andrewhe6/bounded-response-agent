@@ -273,7 +273,7 @@ def test_analysis_retries_only_failed_stage_with_three_attempt_limit(analysis, s
     assert app.state.warehouse_grants._grants == {}
     assert browser.get("/api/executor").json()["status"] == "idle"
     assert (reads.events, reads.health, reads.rules) == before
-    assert set(reads.paths) <= {"/events?limit=100&after=0", "/health", "/rules"}
+    assert set(reads.paths) <= {"/events?limit=100&after=0", "/health", "/rules", "/controls"}
 
 
 @pytest.mark.parametrize("stage", ["monitor", "decision"])

@@ -388,10 +388,10 @@ loopback-only.
     - [x] `simulate_response(action, state)` predicts the control state after the action, what a `helper`, a `reconcile` and an `orders` probe would then show, and whether the mission requirement would still be met. It changes nothing.
     - [x] `analyze_mission_impact(action, state, dependencies)` lists each dependency record the action touches, with its effect (`none`, `interrupted` or `moved_to_backup`), and gives the action a disruption rank.
     - [x] An unknown action, an unknown target or an incomplete state returns a limitation, never a guess.
-  - [ ] **C4d Evidence includes the control state.** Depends on C5a and C4c. Files: `warehouse_adapter.py`, tests.
-    - [ ] `WarehouseEvidence.capture` and `is_current` also read `/controls`, validate its exact key set and run ID, and bind it into `digest()`. `get_it_environment` returns it.
-    - [ ] Tests that replay the W01–W09 captures, which predate `/controls`, supply the lab's default control state from the test reader. The committed evidence isn't edited.
-    - [ ] A test applies each action to the vendored lab and checks that `simulate_response` predicted the resulting state and probes.
+  - [x] **C4d Evidence includes the control state.** Depends on C5a and C4c. Files: `warehouse_adapter.py`, tests.
+    - [x] `WarehouseEvidence.capture` and `is_current` also read `/controls`, validate its exact key set and run ID, and bind it into `digest()`. `get_it_environment` returns it.
+    - [x] Tests that replay the W01–W09 captures, which predate `/controls`, supply the lab's default control state from the test reader. The committed evidence isn't edited.
+    - [x] A test applies each action to the vendored lab and checks that `simulate_response` predicted the resulting state and probes.
   - [ ] **C4e Decision compares the six.** Depends on C4c and C4d. Files: `warehouse_decision.py`, `decision.py`, tests.
     - [ ] `comparison()` builds its `candidates` from the registry and `warehouse_impact.py`. For each of the six it gives the exact target, whether it would stop the observed activity, the affected functions, the disruption rank, whether its preconditions hold now, and whether it is executable.
     - [ ] The Decision schema and validation use the warehouse action set: one of six actions, with the other five as alternatives. The reporting demo keeps its three.

@@ -133,7 +133,7 @@ def test_independent_proposal_and_mission_comparison(kind, action):
             assert all(c["change_records"][0]["checks"].values())
             assert '"approved_status": "unknown"' in model.requests[0]["input"]
         assert "reporting-workstation" not in model.requests[0]["instructions"]
-        assert set(reads.paths) == {"/events?limit=100&after=0", "/health", "/rules"}
+        assert set(reads.paths) == {"/events?limit=100&after=0", "/health", "/rules", "/controls"}
         with pytest.raises(ValueError):
             await client.call_tool("execute_approved_response", {})
     asyncio.run(check())

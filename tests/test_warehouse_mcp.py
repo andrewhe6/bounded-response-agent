@@ -93,7 +93,7 @@ def test_tools_return_the_capture_and_nothing_else():
         missing = (await session.call_tool("get_warehouse_reference_baseline", {
             "capture_id": capture_id, "baseline_id": "BASE-REPORT-01"})).structured_content
         assert missing["status"] == "not_found"
-        assert set(reads.paths) == {"/events?limit=100&after=0", "/health", "/rules"}
+        assert set(reads.paths) == {"/events?limit=100&after=0", "/health", "/rules", "/controls"}
         text = json.dumps([events, environment, catalog])
         assert "scenario" not in text and "grant" not in text and "token" not in text
     mcp(check)
