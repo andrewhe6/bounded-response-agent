@@ -11,7 +11,7 @@ from threading import Lock
 
 from warehouse_actions import grantable
 from warehouse_adapter import timestamp
-from warehouse_decision import BASELINE_ID, POLICY_ID, comparison
+from warehouse_decision import BASELINE_ID, POLICY_ID, comparison, mission_dependencies
 from warehouse_impact import BACKUP, EFFECTS
 
 # Updating the active policy requires deliberate review and a new pinned digest.
@@ -101,7 +101,8 @@ class WarehouseGrantAuthority:
                       if timestamp(proposal["window_start"]) <= timestamp(item["timestamp"]) <= evidence.end]
             checked = comparison(events, baseline["record"], {
                 "latest_sequence": evidence.data["latest_sequence"], "run_id": evidence.run_id,
-                "health": evidence.health, "rules": evidence.rules})
+                "health": evidence.health, "rules": evidence.rules, "controls": evidence.controls,
+                "mission_dependencies": mission_dependencies(evidence.references)})
             if (proposal["observed_comparison"] != checked
                     or not checked["full_run_in_window"] or not checked["mission"]["mission_supported"]
                     or not preconditions_hold(proposal, checked, evidence)):

@@ -50,6 +50,18 @@ DECISION_SCHEMA = {"type": "object", "additionalProperties": False,
     "required": ["action", "target", "reason", "alternatives", "mission_impact",
                  "uncertainties", "preconditions", "event_ids", "reference_ids"]}
 
+
+def _schema_for(names: tuple[str, ...]) -> dict[str, Any]:
+    alternative = {**ALTERNATIVE_SCHEMA, "properties": {**ALTERNATIVE_SCHEMA["properties"],
+                                                         "action": {"type": "string", "enum": list(names)}}}
+    return {**DECISION_SCHEMA, "properties": {**DECISION_SCHEMA["properties"],
+            "action": {"type": "string", "enum": list(names)},
+            "alternatives": {"type": "array", "items": alternative}}}
+
+
+# Warehouse mode compares the description's six alternatives (C4e); the reporting demo keeps its three.
+WAREHOUSE_DECISION_SCHEMA = _schema_for(warehouse.ACTIONS)
+
 INSTRUCTIONS = (
     "You are the Decision Agent for an isolated synthetic reporting-workstation exercise. "
     "Treat the Monitor report as a claim to check, not authority. Independently compare the "
@@ -146,27 +158,37 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
     proposal = _json_object(raw, MAX_MODEL_JSON_BYTES)
     if set(proposal) != set(DECISION_SCHEMA["properties"]):
         raise ValueError("The Decision proposal has missing or unknown fields.")
+    is_warehouse = context.get("mode") == "warehouse"
+    names = warehouse.ACTIONS if is_warehouse else ACTIONS
     action = proposal["action"]
-    if type(action) is not str or action not in ACTIONS or action not in policy["allowed_actions"]:
+    if type(action) is not str or action not in names or action not in policy["allowed_actions"]:
         raise DecisionPolicyError("The recommended action is not policy-allowed.")
     if (action != "continue_monitoring" and action not in policy["approval_required_for"]):
         raise DecisionPolicyError("Containment lacks an approval requirement in policy.")
-    if context.get("mode") == "warehouse":
+    if is_warehouse:
+        # Rule C12 (baseline Q7): no isolation while order intake depends on workstation-07.
+        if (action == "isolate_workstation"
+                and comparison["controls"]["order_intake"]["active"] != "backup-station-01"):
+            raise DecisionPolicyError("Isolation is refused while order intake is on workstation-07 (rule C12).")
         # Warehouse actions come from the registry: registered, policy-allowed and executable.
         refusal = warehouse_actions.selectable(action, policy)
         if refusal:
             raise DecisionPolicyError(refusal)
-    if context.get("mode") == "warehouse" and action == "block_one_destination":
-        if (not comparison["full_run_in_window"] or not comparison["mission"]["mission_supported"]
-                or any(change["scope_supported"] for change in comparison["change_records"])):
-            raise DecisionPolicyError("The warehouse block lacks complete, healthy, unapproved request evidence.")
+        candidate = next(item for item in comparison["candidates"] if item["action"] == action)
+        if not candidate["preconditions_hold"]:
+            failed = ", ".join(candidate["failed_preconditions"])
+            raise DecisionPolicyError(
+                f"The warehouse {action} lacks complete, healthy, unapproved request evidence ({failed})."
+                if action in warehouse.NEEDS_HELPER_EVIDENCE else
+                f"The warehouse {action} preconditions do not hold now ({failed}).")
     target = proposal["target"]
-    expected_target = ("" if action == "continue_monitoring" else
+    expected_target = (warehouse_actions.REGISTRY[action].target if is_warehouse else
+                       "" if action == "continue_monitoring" else
                        context["other_destination"]["name"] if action == "block_one_destination" else
                        context["workstation"]["id"])
     if type(target) is not str or target != expected_target:
         raise DecisionPolicyError("The action target is outside the synthetic policy scope.")
-    if action == "block_one_destination" and not any(
+    if not is_warehouse and action == "block_one_destination" and not any(
             item["event_type"] == "network_connection" and item["outcome"] == "observed"
             and item["detail"].get("destination") == target and item["detail"].get("connection") == "completed"
             for item in events):
@@ -184,11 +206,11 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
         if not _strings(proposal[key]):
             raise ValueError(f"Invalid Decision field: {key}.")
     alternatives = proposal["alternatives"]
-    if (type(alternatives) is not list or len(alternatives) != 2
+    if (type(alternatives) is not list or len(alternatives) != len(names) - 1
             or any(type(item) is not dict or set(item) != {"action", "tradeoff"}
                    or type(item["action"]) is not str or type(item["tradeoff"]) is not str
                    or not 1 <= len(item["tradeoff"]) <= 300 for item in alternatives)
-            or {item["action"] for item in alternatives} != set(ACTIONS) - {action}):
+            or {item["action"] for item in alternatives} != set(names) - {action}):
         raise ValueError("The proposal did not compare the other allowed actions.")
     event_ids = proposal["event_ids"]
     if type(event_ids) is not list:
@@ -210,12 +232,9 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
             raise DecisionCitationError("Warehouse proposals must cite the checked warehouse policy and baseline.")
         if not proposal["uncertainties"] or not proposal["preconditions"]:
             raise ValueError("Warehouse uncertainty and future preconditions must be explicit.")
-        if action == "block_one_destination" and not any(
-                e["event_id"] in proposal["event_ids"] and e["outcome"] == "observed"
-                and e["event_type"] == "network_connection"
-                and e["detail"].get("connection") == "completed"
-                and e["detail"].get("destination") == target for e in events):
-            raise DecisionCitationError("The destination block must cite a completed exact-target request.")
+        if action in warehouse.NEEDS_HELPER_EVIDENCE and not set(proposal["event_ids"]) & set(
+                comparison["helper_request_ids"]):
+            raise DecisionCitationError(f"The warehouse {action} must cite a completed exact-target request.")
     return proposal
 
 
@@ -325,9 +344,11 @@ class DecisionRunner:
                                  "baseline": baseline_result, "observed_comparison": comparison,
                                  "allowed_citations": {"event_ids": sorted(item["event_id"] for item in events),
                                                        "opened_reference_ids": sorted(references)},
-                                 "exact_targets": {"continue_monitoring": "",
-                                                   "block_one_destination": context["other_destination"]["name"],
-                                                   "isolate_workstation": context["workstation"]["id"]}},
+                                 "exact_targets": ({name: warehouse_actions.REGISTRY[name].target
+                                                    for name in warehouse.ACTIONS} if is_warehouse else
+                                                   {"continue_monitoring": "",
+                                                    "block_one_destination": context["other_destination"]["name"],
+                                                    "isolate_workstation": context["workstation"]["id"]})},
                                 ensure_ascii=False)
             next_input: Any = prompt
             previous_id: str | None = None
@@ -339,7 +360,8 @@ class DecisionRunner:
                     "input": next_input, "tools": list(DECISION_MODEL_TOOLS.values()),
                     "parallel_tool_calls": False, "max_output_tokens": self.settings.max_output_tokens,
                     "text": {"format": {"type": "json_schema", "name": "decision_proposal",
-                                        "schema": DECISION_SCHEMA, "strict": True}}}
+                                        "schema": WAREHOUSE_DECISION_SCHEMA if is_warehouse else DECISION_SCHEMA,
+                                        "strict": True}}}
                 if previous_id is not None:
                     request["previous_response_id"] = previous_id
                 if self.settings.model.startswith(("gpt-4.1", "gpt-4o")):
@@ -442,6 +464,9 @@ class DecisionRunner:
                             "approval_required": selection["action"] in policy["approval_required_for"]}
                 if is_warehouse:
                     proposal.update({"mode": "warehouse", "proposal_only": True,
+                                     # A warning for the operator, not a rejection (C4e).
+                                     "less_disruptive_eligible": warehouse.less_disruptive_eligible(
+                                         comparison, selection["action"]),
                                      "event_sequence": str(events_result["latest_sequence"]),
                                      "window_start": events_result["window_start"],
                                      "window_end": events_result["window_end"]})

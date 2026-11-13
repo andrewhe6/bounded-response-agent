@@ -312,7 +312,7 @@ def test_analysis_does_not_retry_policy_denial(analysis):
     assert start(browser).status_code == 202
     state = finish(browser, app)
     assert state["status"] == "model_output_invalid" and state["retryable"] is False
-    assert "not executable" in state["message"]
+    assert "rule C12" in state["message"]
     assert control.calls == ["monitor", "decision"]
     assert state["proposal"] is None
 

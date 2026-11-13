@@ -94,10 +94,17 @@ def test_citation_error_does_not_retry_invalid_target():
 
 
 def selection(action="continue_monitoring", **changes):
-    return proposal(action=action, target={"continue_monitoring": "",
-        "block_one_destination": "archive.example.test", "isolate_workstation": "workstation-07"}[action],
-        event_ids=["evt-000003"] if action == "block_one_destination" else ["evt-000001"],
-        reference_ids=["BASE-WH-ORDERS", "POL-WH-RESPONSE"], **changes)
+    """A fake model proposal for warehouse mode: one of the six, with the other five compared."""
+    import warehouse_actions
+    import warehouse_decision
+    entry = warehouse_actions.REGISTRY.get(action)
+    data = proposal(action=action, target=entry.target if entry else "",
+        event_ids=["evt-000003"] if action in warehouse_decision.NEEDS_HELPER_EVIDENCE else ["evt-000001"],
+        reference_ids=["BASE-WH-ORDERS", "POL-WH-RESPONSE"])
+    data["alternatives"] = [{"action": other, "tradeoff": f"Synthetic impact of {other}"}
+                            for other in warehouse_decision.ACTIONS if other != action]
+    data.update(changes)
+    return data
 
 
 async def capture(reads, references=None):
@@ -125,9 +132,11 @@ def test_independent_proposal_and_mission_comparison(kind, action):
         c = p["observed_comparison"]
         assert c["mission"]["mission_supported"] is True
         assert c["mission"]["processed_orders"] == 1
-        assert len(c["candidates"]) == 3
-        assert "order submissions" in c["candidates"][2]["mission_disruption"]
-        assert c["candidates"][1]["exact_target_observed"] == (kind != "normal")
+        candidates = {item["action"]: item for item in c["candidates"]}
+        assert list(candidates) == ["continue_monitoring", "restrict_network_flow", "block_one_destination",
+                                    "disable_account", "activate_backup", "isolate_workstation"]
+        assert "order submissions" in candidates["isolate_workstation"]["mission_disruption"]
+        assert candidates["block_one_destination"]["exact_target_observed"] == (kind != "normal")
         if kind == "benign":
             assert c["change_records"][0]["scope_supported"] is True
             assert all(c["change_records"][0]["checks"].values())
@@ -145,8 +154,8 @@ def test_warehouse_isolation_is_compared_but_denied():
         result = await DecisionRunner(FakeModel(final(selection("isolate_workstation"))),
             client, settings()).run(report=report, evidence_digest=client.digest())
         assert result["status"] == "model_output_invalid" and result["proposal"] is None
-        # The policy lists isolation as approval-required, but nothing can execute it yet (C4b).
-        assert "not executable" in result["message"] and result["retryable"] is False
+        # Order intake is on workstation-07, so isolation is refused under rule C12 (C4e).
+        assert "rule C12" in result["message"] and result["retryable"] is False
     asyncio.run(check())
 
 

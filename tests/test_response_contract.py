@@ -168,7 +168,9 @@ def decision_covers(events: list, checkpoint: str) -> bool:
     health, rules = evidence(checkpoint, "health"), evidence(checkpoint, "rules")
     baseline = ReferenceStore(REPO / "reference" / "warehouse_reference.json").lookup(
         "baselines", "BASE-WH-ORDERS")["record"]
-    context = {"latest_sequence": len(events), "run_id": health["run_id"], "health": health, "rules": rules}
+    from test_warehouse import default_controls
+    context = {"latest_sequence": len(events), "run_id": health["run_id"], "health": health, "rules": rules,
+               "controls": default_controls(health["run_id"]), "mission_dependencies": []}
     return any(change["scope_supported"] for change in comparison(events, baseline, context)["change_records"])
 
 

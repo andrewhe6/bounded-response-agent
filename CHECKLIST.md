@@ -392,13 +392,13 @@ loopback-only.
     - [x] `WarehouseEvidence.capture` and `is_current` also read `/controls`, validate its exact key set and run ID, and bind it into `digest()`. `get_it_environment` returns it.
     - [x] Tests that replay the W01–W09 captures, which predate `/controls`, supply the lab's default control state from the test reader. The committed evidence isn't edited.
     - [x] A test applies each action to the vendored lab and checks that `simulate_response` predicted the resulting state and probes.
-  - [ ] **C4e Decision compares the six.** Depends on C4c and C4d. Files: `warehouse_decision.py`, `decision.py`, tests.
-    - [ ] `comparison()` builds its `candidates` from the registry and `warehouse_impact.py`. For each of the six it gives the exact target, whether it would stop the observed activity, the affected functions, the disruption rank, whether its preconditions hold now, and whether it is executable.
-    - [ ] The Decision schema and validation use the warehouse action set: one of six actions, with the other five as alternatives. The reporting demo keeps its three.
-    - [ ] The proposal records `less_disruptive_eligible`: the eligible, executable candidates that would stop the activity and rank below the chosen action. It is a warning for the operator (C6b), not a rejection.
-    - [ ] Isolation is selectable only while `order_intake.active` is the backup. Otherwise the refusal cites rule C12.
+  - [x] **C4e Decision compares the six.** Depends on C4c and C4d. Files: `warehouse_decision.py`, `decision.py`, tests.
+    - [x] `comparison()` builds its `candidates` from the registry and `warehouse_impact.py`. For each of the six it gives the exact target, whether it would stop the observed activity, the affected functions, the disruption rank, whether its preconditions hold now, and whether it is executable.
+    - [x] The Decision schema and validation use the warehouse action set: one of six actions, with the other five as alternatives. The reporting demo keeps its three.
+    - [x] The proposal records `less_disruptive_eligible`: the eligible, executable candidates that would stop the activity and rank below the chosen action. It is a warning for the operator (C6b), not a rejection.
+    - [x] Isolation is selectable only while `order_intake.active` is the backup. Otherwise the refusal cites rule C12.
   - **Done when:**
-    - [ ] With fake model replies, Decision accepts each executable action on the vendored lab and refuses each ineligible one.
+    - [x] With fake model replies, Decision accepts each executable action on the vendored lab and refuses each ineligible one.
 
 - [ ] **C5 Execute, verify and roll back each alternative**. Owner A, reviewer B, repo agent. Depends on C3e and C4b.
   - [x] **C5a Vendor the lab at `warehouse-v2.1.0`.** Depends on C3e and C2a. Files: `tests/fixtures/warehouse_lab/`, `integrations/warehouse/contract/`, the pinned tag in `README.md`. Update both `SOURCE.json` files; the suite still passes. Vendored from lab commit `7adb097`, with the tag marked pending in `SOURCE.json`.

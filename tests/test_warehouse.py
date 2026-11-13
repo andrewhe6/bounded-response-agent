@@ -99,7 +99,7 @@ def test_model_visible_text_matches_capability():
         baseline = decision.references.lookup("baselines", "BASE-WH-ORDERS")["record"]
         checked = comparison(reads.events["events"], baseline, {
             "latest_sequence": reads.events["latest_sequence"], "run_id": RUN,
-            "health": reads.health, "rules": reads.rules})
+            "health": reads.health, "rules": reads.rules, "controls": reads.controls})
         text = json.dumps([model.requests[0]["instructions"],
                            (await client.call_tool("get_it_environment", {})).structured_content["limitations"],
                            (await decision.call_tool("get_it_environment", {})).structured_content["limitations"],
