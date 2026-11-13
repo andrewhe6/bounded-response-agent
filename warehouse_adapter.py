@@ -196,7 +196,8 @@ class WarehouseEvidence:
         elif name == "get_it_environment":
             result = {"status": "ok", "mode": self.mode, "run_id": self.run_id,
                       "captured_at": self.end.isoformat(), "health": self.health, "rules": self.rules,
-                      "limitations": ["Read-only evidence; warehouse Decision cannot approve or execute; Docker Executor is unavailable."]}
+                      "limitations": ["Read-only evidence. Decision only proposes; a control runs only after an "
+                                      "operator approves the exact proposal and the deterministic Executor rechecks it."]}
         elif name == "get_reference_catalog":
             result = self.references.catalog()
         else:

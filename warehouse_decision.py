@@ -46,7 +46,8 @@ class WarehouseDecisionEvidence(WarehouseEvidence):
             data.update({"reference_sha256": self.catalog["sha256"],
                          "other_destination": {"name": "archive.example.test"},
                          "workstation": {"id": "workstation-07"},
-                         "limitations": ["Decision is proposal only; provisional baseline; Docker Executor unavailable."]})
+                         "limitations": ["Decision is proposal only; an operator approval lets the deterministic "
+                                         "Executor apply the exact control after rechecking it; provisional baseline."]})
         return result
 
 
@@ -113,7 +114,7 @@ def comparison(events, baseline, context):
              "could_stop": "Future archive requests through this gateway; no effect on other destinations or process execution.",
              "mission_disruption": "Order-service path remains available in the lab; authorized archive reconciliation would stop.",
              "preconditions": ["Recheck completed exact-target evidence, rule state and scoped change record.",
-                               "Obtain future approval-bound execution authority; none is available here."]},
+                               "Obtain operator approval of the exact proposal; the Executor rechecks these preconditions before applying it."]},
             {"action": "isolate_workstation", "target": "workstation-07",
              "exact_target_observed": any(e["source_asset"] == "workstation-07" for e in events),
              "could_stop": "Future workstation steps, including order submissions and helper requests.",

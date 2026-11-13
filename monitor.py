@@ -326,7 +326,8 @@ class MonitorRunner:
                 instructions = INSTRUCTIONS
                 if getattr(self.mcp_client, "mode", None) == "warehouse":
                     instructions = INSTRUCTIONS.replace("reporting-workstation", "warehouse") + (
-                        " This is investigation only. Decision is proposal only; approval and Executor are unavailable. "
+                        " This is investigation only. Decision proposes; only an operator approval lets the "
+                        "deterministic Executor apply a control. "
                         "The captured review window cannot be widened; use its fixed end. "
                         "Check warehouse mission health and rules using get_it_environment when relevant.")
                 request: dict[str, Any] = {"model": self.settings.model, "instructions": instructions,

@@ -76,6 +76,28 @@ def test_mapping_and_citations(kind, tmp_path):
     asyncio.run(check())
 
 
+def test_model_visible_text_matches_capability():
+    # P2.2a: approved warehouse controls do execute, so no model-visible text may say otherwise.
+    from warehouse_decision import WarehouseDecisionEvidence, comparison
+    async def check():
+        reads = DockerReads("suspicious")
+        client = await warehouse.WarehouseEvidence(reads).capture(5)
+        model = model_for()
+        assert (await MonitorRunner(model, client, settings()).run(run_id=RUN))["status"] == "completed"
+        decision = await WarehouseDecisionEvidence(reads).capture(5)
+        baseline = decision.references.lookup("baselines", "BASE-WH-ORDERS")["record"]
+        checked = comparison(reads.events["events"], baseline, {
+            "latest_sequence": reads.events["latest_sequence"], "run_id": RUN,
+            "health": reads.health, "rules": reads.rules})
+        text = json.dumps([model.requests[0]["instructions"],
+                           (await client.call_tool("get_it_environment", {})).structured_content["limitations"],
+                           (await decision.call_tool("get_it_environment", {})).structured_content["limitations"],
+                           checked["candidates"]])
+        assert "unavailable" not in text.lower() and "none is available" not in text
+        assert "operator approv" in text and "Executor" in text
+    asyncio.run(check())
+
+
 def test_warehouse_model_request_exposes_report_limits():
     async def check():
         client = await warehouse.WarehouseEvidence(DockerReads("suspicious")).capture(5)
