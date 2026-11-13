@@ -6,9 +6,10 @@ here is loaded by `ReferenceStore`, Monitor, Decision, MCP or the lab.
 
 **Active reference.** Warehouse runs load
 [reference/warehouse_reference.json](../../reference/warehouse_reference.json) (schema v1, version
-`0.3.1-reviewed`). Its response policy, `POL-WH-RESPONSE`, was reviewed for this synthetic demo on
-2026-11-04. Its baseline, `BASE-WH-ORDERS`, is still provisional, and this proposal is input to
-refining it. The matching reference data here,
+`0.4.0-reviewed`). Its response policy, `POL-WH-RESPONSE`, was reviewed for this synthetic demo on
+2026-11-04, and plan task C4b extended it on 2026-11-13 to six response alternatives and their
+reversals, with mission-dependency records. Its baseline, `BASE-WH-ORDERS`, keeps its provisional
+wording (section 9), and this proposal is input to refining it. The matching reference data here,
 [warehouse_reference.proposed.json](warehouse_reference.proposed.json), is an optional schema v2
 draft. Its draft policy, `POL-WH-RESPONSE-01`, is superseded by `POL-WH-RESPONSE`.
 

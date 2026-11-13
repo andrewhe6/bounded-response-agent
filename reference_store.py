@@ -13,6 +13,8 @@ REFERENCE_PATH = Path(__file__).with_name("reference") / "reference_data.json"
 MAX_REFERENCE_BYTES = 64 * 1024
 COLLECTIONS = {"assets": "ASSET", "baselines": "BASE", "behavior_guides": "BEH",
                "response_policies": "POL"}
+# A document may omit an optional collection; the reporting reference has none.
+OPTIONAL_COLLECTIONS = {"mission_dependencies": "DEP"}
 TOP_KEYS = {"schema_version", "dataset_id", "version", "synthetic", "reviewed_on",
             "organization", *COLLECTIONS}
 RECORD_KEYS = {
@@ -20,7 +22,12 @@ RECORD_KEYS = {
     "baselines": ({"id", "scope", "workflow", "known_destination", "limitations"}, {"usual_report_count", "expected_orders_per_step"}),
     "behavior_guides": ({"id", "title", "signals", "benign_explanations", "additional_evidence", "conclusion_limit"}, set()),
     "response_policies": ({"id", "title", "allowed_actions", "approval_required_for", "constraints", "limitations"}, set()),
+    # A function the mission or the business needs, what it depends on, and its backup.
+    "mission_dependencies": ({"id", "function", "criticality", "depends_on"}, {"backup", "description"}),
 }
+REQUIRED_ASSET_KINDS = {"user", "workstation", "business_service"}
+OPTIONAL_ASSET_KINDS = {"service_account", "external_destination", "backup_system"}
+CRITICALITIES = {"mission", "business"}
 
 
 def _strings(value: Any, *, maximum: int = 12) -> bool:
@@ -29,7 +36,7 @@ def _strings(value: Any, *, maximum: int = 12) -> bool:
 
 
 def _validate(data: Any) -> None:
-    if type(data) is not dict or set(data) != TOP_KEYS:
+    if type(data) is not dict or not TOP_KEYS <= set(data) or set(data) - TOP_KEYS - set(OPTIONAL_COLLECTIONS):
         raise ValueError("Reference document has an unknown or incomplete schema.")
     if type(data["schema_version"]) is not int or data["schema_version"] != 1 or data["synthetic"] is not True:
         raise ValueError("Reference document must use schema version 1 and synthetic data.")
@@ -37,7 +44,8 @@ def _validate(data: Any) -> None:
         if type(data[key]) is not str or not 0 < len(data[key]) <= 120:
             raise ValueError(f"Invalid reference metadata: {key}.")
     seen: set[str] = set()
-    for collection, prefix in COLLECTIONS.items():
+    present = {**COLLECTIONS, **{name: prefix for name, prefix in OPTIONAL_COLLECTIONS.items() if name in data}}
+    for collection, prefix in present.items():
         records = data[collection]
         if type(records) is not list or not 1 <= len(records) <= 50:
             raise ValueError(f"Invalid reference collection: {collection}.")
@@ -56,7 +64,7 @@ def _validate(data: Any) -> None:
                     continue
                 if key in {"workflow", "limitations", "signals", "benign_explanations",
                            "additional_evidence", "allowed_actions", "approval_required_for",
-                           "constraints", "requires"}:
+                           "constraints", "requires", "depends_on"}:
                     if not _strings(value):
                         raise ValueError(f"Invalid reference field: {key}.")
                 elif key in {"usual_report_count", "expected_orders_per_step"}:
@@ -70,9 +78,15 @@ def _validate(data: Any) -> None:
                     raise ValueError(f"Invalid reference field: {key}.")
     asset_ids = {record["id"] for record in data["assets"]}
     kinds = [record["kind"] for record in data["assets"]]
-    if (set(kinds) != {"user", "workstation", "business_service"}
+    if (not REQUIRED_ASSET_KINDS <= set(kinds) or set(kinds) - REQUIRED_ASSET_KINDS - OPTIONAL_ASSET_KINDS
             or len(kinds) != len(set(kinds))):
         raise ValueError("Reference assets must include unique user, workstation, and service kinds.")
+    backups = {record["id"] for record in data["assets"] if record["kind"] == "backup_system"}
+    for record in data.get("mission_dependencies", []):
+        if (record["criticality"] not in CRITICALITIES or not record["depends_on"]
+                or any(ref not in asset_ids for ref in record["depends_on"])
+                or ("backup" in record and record["backup"] not in backups)):
+            raise ValueError("Mission dependency does not identify its assets, backup or criticality.")
     if any(record["scope"] not in asset_ids for record in data["baselines"]):
         raise ValueError("Baseline scope does not identify an asset.")
     if any(any(ref not in asset_ids for ref in record.get("requires", [])) for record in data["assets"]):
@@ -106,16 +120,18 @@ class ReferenceStore:
         return {"status": "ok", "synthetic": True, "dataset_id": data["dataset_id"],
                 "version": data["version"], "reviewed_on": data["reviewed_on"],
                 "sha256": digest, "ids": {name: [item["id"] for item in data[name]]
-                                         for name in COLLECTIONS}, "limitations": []}
+                                         for name in (*COLLECTIONS, *OPTIONAL_COLLECTIONS) if name in data},
+                "limitations": []}
 
     def lookup(self, collection: str, identifier: str) -> dict[str, Any]:
-        if collection not in COLLECTIONS or type(identifier) is not str or len(identifier) > 48:
+        if (collection not in COLLECTIONS and collection not in OPTIONAL_COLLECTIONS
+                or type(identifier) is not str or len(identifier) > 48):
             return {"status": "invalid_request", "limitations": ["Invalid reference lookup."]}
         try:
             data, digest = self._load()
         except ValueError as error:
             return {"status": "unavailable", "limitations": [str(error)]}
-        record = next((item for item in data[collection] if item["id"] == identifier), None)
+        record = next((item for item in data.get(collection, []) if item["id"] == identifier), None)
         if record is None:
             return {"status": "not_found", "identifier": identifier,
                     "limitations": ["No matching reviewed reference was found."]}

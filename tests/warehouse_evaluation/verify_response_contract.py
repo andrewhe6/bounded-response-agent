@@ -57,10 +57,11 @@ PROBE = {"continue_monitoring": "helper", "block_one_destination": "helper",
 
 # C12 mission dependency gate. Order processing depends on workstation-07 (lab README; W09 evidence),
 # so isolating it halts orders. An action that halts a mission dependency is denied unless the active
-# reviewed policy explicitly authorizes that disruption. That policy, POL-WH-RESPONSE in
-# reference/warehouse_reference.json (schema v1, 0.3.1-reviewed), doesn't allow isolation and denies it
-# as an agent response, so this stays empty and isolation is always denied. `mission_impact` text in an
-# approval is a disclosure, never this authorization.
+# reviewed policy explicitly authorizes that disruption. No policy field does (baseline question Q7):
+# POL-WH-RESPONSE in reference/warehouse_reference.json (schema v1, 0.4.0-reviewed) allows isolation
+# only while order intake is on the backup station, when it halts no mission dependency. So this stays
+# empty, and isolation is always denied while orders depend on workstation-07. `mission_impact` text
+# in an approval is a disclosure, never this authorization.
 MISSION_DEPENDENCIES = {"isolate_workstation": "order-service"}
 AUTHORIZED_DISRUPTIONS: frozenset[str] = frozenset()
 

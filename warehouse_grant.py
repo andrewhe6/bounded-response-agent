@@ -14,8 +14,8 @@ from warehouse_adapter import timestamp
 from warehouse_decision import BASELINE_ID, POLICY_ID, comparison
 
 # Updating the active policy requires deliberate review and a new pinned digest.
-REVIEWED_POLICY_SHA256 = "051aabf383d6d66f8701525985f7aca170681fec6a31ece529043b64eaa758f9"
-REVIEWED_REFERENCE_VERSION = "0.3.1-reviewed"
+REVIEWED_POLICY_SHA256 = "1a78432b1159580c62d151acd204c0ebcced5eaf5cfb88636639264ca9a79282"
+REVIEWED_REFERENCE_VERSION = "0.4.0-reviewed"
 GRANT_LIFETIME = timedelta(minutes=5)
 
 

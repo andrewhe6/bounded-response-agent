@@ -184,7 +184,7 @@ def test_grant_claim_fails_closed_and_consumes_on_mismatch(review, fault):
         app.state.warehouse_grants._grants[grant_id]["expires_at"] = "2000-01-01T00:00:00+00:00"
     elif fault == "events": reads.events["latest_sequence"] += 1
     elif fault == "health": reads.health["order_service"]["available"] = False
-    else: ref.write_text(ref.read_text().replace("0.3.1-reviewed", "0.4.0-test"))
+    else: ref.write_text(ref.read_text().replace("0.4.0-reviewed", "9.9.9-test"))
     assert asyncio.run(app.state.warehouse_grants.consume(grant_id, proposal, report, evidence)) is False
     assert asyncio.run(app.state.warehouse_grants.consume(grant_id, app.state.decision_state["proposal"],
                                                      app.state.monitor_state["report"], evidence)) is False
@@ -216,7 +216,7 @@ def test_stale_incomplete_unavailable_and_cross_mode_reviews_denied(review, monk
     elif fault == "captured_event": reads.events["events"][0]["detail"]["accepted"] = False
     elif fault == "health": reads.health["order_service"]["available"] = False
     elif fault == "rules": reads.rules["blocked"] = True
-    elif fault == "policy": ref.write_text(ref.read_text().replace("0.3.1-reviewed", "0.4.0-test"))
+    elif fault == "policy": ref.write_text(ref.read_text().replace("0.4.0-reviewed", "9.9.9-test"))
     elif fault == "unavailable_policy": ref.write_text("{}")
     elif fault == "unavailable_reads":
         def unavailable(*_): raise OSError("Unavailable")

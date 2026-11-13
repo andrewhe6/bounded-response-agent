@@ -29,9 +29,12 @@ rebuilt. The schema v2 reference and the proposed lab patches are optional draft
 
 **Policy.** "The policy" in this contract means the active reviewed v1 policy, `POL-WH-RESPONSE` in
 [reference/warehouse_reference.json](../../reference/warehouse_reference.json) (schema v1, version
-`0.3.1-reviewed`, reviewed 2026-11-04). It allows `continue_monitoring` and
-`block_one_destination`, requires approval for the block, and denies `isolate_workstation` as an
-agent response. Warehouse approval issues a short-lived server-held grant, and the trusted Executor
+`0.3.1-reviewed`, reviewed 2026-11-04) as it stood for the recorded lab run. It allowed
+`continue_monitoring` and `block_one_destination`, required approval for the block, and denied
+`isolate_workstation` as an agent response. Since plan task C4b (version `0.4.0-reviewed`,
+2026-11-13) the policy lists six actions and five reversals, all but monitoring approval-required;
+isolation is allowed only while order intake is on the backup station, so rule C12 still refuses it
+in every recorded case. Warehouse approval issues a short-lived server-held grant, and the trusted Executor
 can consume that grant once for the exact reviewed block. Approval and grant examples are in
 [approval_grant_examples.md](approval_grant_examples.md).
 

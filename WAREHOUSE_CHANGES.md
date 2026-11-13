@@ -4,8 +4,9 @@
 files that package added; it did not change agent, policy, MCP or lab files.
 
 **Active reference.** Warehouse runs load `reference/warehouse_reference.json` (schema v1,
-`0.3.1-reviewed`). Its policy, `POL-WH-RESPONSE`, was reviewed for this demo on 2026-11-04. Its
-baseline, `BASE-WH-ORDERS`, is still provisional. This package's schema v2 reference and lab patches
+`0.4.0-reviewed`). Its policy, `POL-WH-RESPONSE`, was reviewed for this demo on 2026-11-04 and
+extended on 2026-11-13 (plan task C4b) to the six response alternatives and their reversals. Its
+baseline, `BASE-WH-ORDERS`, was reviewed on 2026-11-12 (P2.2b) and keeps its provisional wording. This package's schema v2 reference and lab patches
 are optional drafts.
 
 ## What was implemented

@@ -129,12 +129,16 @@ def test_isolation_is_denied_while_orders_depend_on_the_workstation() -> None:
 
 
 def test_mission_impact_text_is_not_authorization() -> None:
-    # The approval's mission_impact is a disclosure. Only the active reviewed policy could authorize the
-    # disruption, and POL-WH-RESPONSE doesn't allow isolation, so the gate has no authorized action.
+    # The approval's mission_impact is a disclosure. No policy field authorizes halting order intake
+    # (baseline question Q7): POL-WH-RESPONSE lists isolation as approval-required, but only while
+    # order intake is on the backup station, so the C12 gate still has no authorized disruption.
     policy = ReferenceStore(REPO / "reference" / "warehouse_reference.json").lookup(
         "response_policies", "POL-WH-RESPONSE")
-    assert policy["status"] == "ok" and policy["version"] == "0.3.1-reviewed"
-    assert "isolate_workstation" not in policy["record"]["allowed_actions"]
+    assert policy["status"] == "ok" and policy["version"] == "0.4.0-reviewed"
+    assert "isolate_workstation" in policy["record"]["approval_required_for"]
+    gate = next(rule for rule in policy["record"]["constraints"] if "rule C12" in rule)
+    assert "only while order intake is on backup-station-01" in gate
+    assert "No approval and no mission_impact text authorizes halting order intake" in gate
     assert contract.AUTHORIZED_DISRUPTIONS == frozenset()
     assert contract.MISSION_DEPENDENCIES == {"isolate_workstation": "order-service"}
 

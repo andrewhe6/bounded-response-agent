@@ -145,7 +145,8 @@ def test_warehouse_isolation_is_compared_but_denied():
         result = await DecisionRunner(FakeModel(final(selection("isolate_workstation"))),
             client, settings()).run(report=report, evidence_digest=client.digest())
         assert result["status"] == "model_output_invalid" and result["proposal"] is None
-        assert "not policy-allowed" in result["message"]
+        # The policy lists isolation as approval-required, but nothing can execute it yet (C4b).
+        assert "not executable" in result["message"] and result["retryable"] is False
     asyncio.run(check())
 
 
@@ -217,7 +218,7 @@ def test_changes_during_decision_invalidate_proposal(change, tmp_path):
                 elif change == "events": reads.events["latest_sequence"] += 1
                 elif change == "health": reads.health["order_service"]["available"] = False
                 elif change == "rules": reads.rules["blocked"] = True
-                else: ref.write_text(ref.read_text().replace('0.3.1-reviewed', '0.4.0-test'))
+                else: ref.write_text(ref.read_text().replace('0.4.0-reviewed', '9.9.9-test'))
                 return await super().create(**request)
         result = await DecisionRunner(ChangingModel(final(selection())), client, settings()).run(
             report=report, evidence_digest=client.digest())

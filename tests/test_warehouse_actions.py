@@ -27,6 +27,30 @@ def test_every_policy_action_is_registered_and_the_policy_is_covered():
     assert actions.policy_covers(POLICY)
 
 
+def test_reviewed_policy_lists_the_six_actions_and_five_reversals():
+    # C4b: every alternative and every reversal is in the policy, and all but monitoring need approval.
+    assert POLICY["allowed_actions"] == [entry.name for entry in actions.REGISTRY.values()]
+    assert POLICY["approval_required_for"] == [name for name in actions.REGISTRY if name != actions.MONITOR]
+    text = json.dumps(POLICY).lower()
+    assert "unavailable" not in text and "no warehouse execution authority" not in text
+    for entry in actions.FORWARD[1:]:
+        assert f"{entry.name} {entry.target}" in POLICY["constraints"][1]
+
+
+def test_pinned_policy_digest_and_version_are_recomputed_from_the_file():
+    import warehouse_grant
+    data = json.loads((REPO / "reference" / "warehouse_reference.json").read_text(encoding="utf-8"))
+    record = next(item for item in data["response_policies"] if item["id"] == "POL-WH-RESPONSE")
+    assert warehouse_grant._digest(record) == warehouse_grant.REVIEWED_POLICY_SHA256
+    assert data["version"] == warehouse_grant.REVIEWED_REFERENCE_VERSION
+    changed = {**record, "constraints": record["constraints"][:-1]}
+    assert warehouse_grant._digest(changed) != warehouse_grant.REVIEWED_POLICY_SHA256
+
+
+NARROW = {"allowed_actions": ["continue_monitoring", "block_one_destination"],
+          "approval_required_for": ["block_one_destination"]}
+
+
 def test_six_alternatives_in_disruption_order_with_exact_targets():
     assert [(entry.name, entry.target) for entry in actions.FORWARD] == [
         ("continue_monitoring", ""),
@@ -67,8 +91,9 @@ def test_registry_is_plain_data_without_io():
 
 def test_policy_and_registry_disagreements_fail_closed():
     def changed(**fields):
-        return {**POLICY, **fields}
-    allowed, approval = POLICY["allowed_actions"], POLICY["approval_required_for"]
+        return {**NARROW, **fields}
+    assert actions.policy_covers(NARROW)
+    allowed, approval = NARROW["allowed_actions"], NARROW["approval_required_for"]
     assert not actions.policy_covers(changed(allowed_actions=[*allowed, "revoke_credentials"]))
     assert not actions.policy_covers(changed(allowed_actions=[a for a in allowed if a != actions.MONITOR]))
     assert not actions.policy_covers(changed(approval_required_for=[]))
@@ -81,6 +106,9 @@ def test_policy_and_registry_disagreements_fail_closed():
         allowed_actions=[actions.MONITOR, "block_one_destination", "allow_network_flow"],
         approval_required_for=["block_one_destination", "allow_network_flow"]))
     assert not actions.policy_covers(changed(allowed_actions=[actions.MONITOR], approval_required_for=[]))
+    # The reviewed policy minus one action leaves that action's reversal without it.
+    full = [name for name in POLICY["allowed_actions"] if name != "disable_account"]
+    assert not actions.policy_covers({"allowed_actions": full, "approval_required_for": full[1:]})
 
 
 @pytest.mark.parametrize("name,target,expected", [
@@ -101,12 +129,15 @@ def test_only_an_executable_policy_action_with_its_exact_target_is_grantable(nam
 def test_selection_reasons():
     assert actions.selectable("continue_monitoring", POLICY) is None
     assert actions.selectable("block_one_destination", POLICY) is None
-    assert "not policy-allowed" in actions.selectable("isolate_workstation", POLICY)
+    # A reversal is never selectable, even though the policy lists it.
     assert "not policy-allowed" in actions.selectable("unblock_one_destination", POLICY)
-    wide = {**POLICY, "allowed_actions": [*POLICY["allowed_actions"], "disable_account"]}
+    assert "not policy-allowed" in actions.selectable("revoke_credentials", POLICY)
+    assert "not policy-allowed" in actions.selectable("isolate_workstation", NARROW)
+    wide = {**NARROW, "allowed_actions": [*NARROW["allowed_actions"], "disable_account"]}
     assert "approval requirement" in actions.selectable("disable_account", wide)
-    wide["approval_required_for"] = [*POLICY["approval_required_for"], "disable_account"]
-    assert "not executable" in actions.selectable("disable_account", wide)
+    # Policy-allowed and approval-required, but this build cannot execute it yet.
+    for name in ("restrict_network_flow", "disable_account", "activate_backup", "isolate_workstation"):
+        assert "not executable" in actions.selectable(name, POLICY)
 
 
 def switched_off(monkeypatch, name):

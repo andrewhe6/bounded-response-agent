@@ -7,9 +7,11 @@
 
 **Policy.** `POL-WH-RESPONSE` in
 [reference/warehouse_reference.json](../../reference/warehouse_reference.json) is the active
-reviewed v1 policy: schema v1, version `0.3.1-reviewed`, reviewed 2026-11-04. It allows
-`continue_monitoring` (no target) and `block_one_destination` (`archive.example.test` only). It
-requires approval for the block and denies `isolate_workstation` as an agent response. The schema
+reviewed v1 policy. These examples were written against version `0.3.1-reviewed` (2026-11-04),
+which allowed `continue_monitoring` (no target) and `block_one_destination` (`archive.example.test`
+only), required approval for the block and denied `isolate_workstation` as an agent response. They
+still hold under version `0.4.0-reviewed` (C4b, 2026-11-13), which adds four more approval-required
+actions and the reversals; isolation stays refused while order intake is on `workstation-07`. The schema
 v2 draft (`POL-WH-RESPONSE-01`) plays no part here.
 
 **Current implementation.** Approval can issue one short-lived server-held grant under the active

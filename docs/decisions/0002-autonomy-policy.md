@@ -97,7 +97,8 @@ refusal.
   `warehouse_grant.py`.
 - The digest is SHA-256 of the record as canonical JSON: `json.dumps(record, sort_keys=True,
   separators=(",", ":"), ensure_ascii=False)` encoded as UTF-8. Recomputing it for today's
-  `POL-WH-RESPONSE` gives the pinned `051aabf383d6…a758f9`.
+  `POL-WH-RESPONSE` (reference version `0.4.0-reviewed`, C4b) gives the pinned
+  `1a78432b1159…a79282`; the version before it, `0.3.1-reviewed`, was `051aabf383d6…a758f9`.
 - The digest is checked at startup, at every gate decision, and at grant issue and consume. On a
   mismatch the integration runs observe-only, pending authority is revoked (P5.7), and the
   dashboard shows "policy not reviewed".
@@ -195,15 +196,27 @@ Verification IDs:
 
 ## Warehouse
 
-`POL-WH-RESPONSE` stays in reference schema v1 (version `0.3.1-reviewed`, pinned `051aabf3…`) until
-P4.2 and P5.2 migrate it. In `bounded-policy/1` terms it is:
+`POL-WH-RESPONSE` stays in reference schema v1 (version `0.4.0-reviewed`, pinned `1a78432b…`) until
+P4.2 and P5.2 migrate it. Plan task C4b (2026-11-13) extended it from two actions to the course
+description's six alternatives and their five reversals; the [action catalog](../action-catalog.md)
+is the human-readable source. In `bounded-policy/1` terms it is:
 
 | Action | Tier | Checks | Verification |
 | --- | --- | --- | --- |
 | `continue_monitoring` | Observe | — | — |
-| `block_one_destination` | Approval required; target type `destination` | `PRE-WH-RUN-BOUND`, `PRE-WH-READY`, `PRE-WH-COMPLETE-HISTORY`, `PRE-WH-PROBE-BUDGET`, `PRE-WH-MISSION-HEALTHY`, `PRE-WH-COMPLETED-REQUEST`, `PRE-WH-NO-COVERING-CHANGE`, `PRE-WH-NOT-ALREADY-IN-STATE` | `VER-WH-BLOCK` (contract §2.2) |
-| `unblock_one_destination` | Approval required; `reverses` the block. **Needs a policy change in P2.6**, because today's record doesn't list it | `PRE-WH-RUN-BOUND`, `PRE-WH-COMPLETE-HISTORY`, `PRE-WH-PROBE-BUDGET`, `PRE-REVERSES-OWN-VERIFIED` | `VER-WH-UNBLOCK` (contract §2.2, reverse) |
-| `isolate_workstation` | Forbidden (rule C12) | — | — |
+| `restrict_network_flow` | Approval required; target type `flow` | The common warehouse checks, `PRE-WH-COMPLETED-REQUEST`, `PRE-WH-NO-COVERING-CHANGE` | `VER-WH-RESTRICT`: `helper` probe denied at the gateway, `reconcile` probe delivered |
+| `block_one_destination` | Approval required; target type `destination` | The common warehouse checks, `PRE-WH-COMPLETED-REQUEST`, `PRE-WH-NO-COVERING-CHANGE` | `VER-WH-BLOCK` (contract §2.2) |
+| `disable_account` | Approval required; target type `account` | The common warehouse checks, `PRE-WH-COMPLETED-REQUEST`, `PRE-WH-NO-COVERING-CHANGE` | `VER-WH-DISABLE`: one `account disabled` denial, no gateway request |
+| `activate_backup` | Approval required; target type `function` | The common warehouse checks | `VER-WH-BACKUP`: `orders` probe from `backup-station-01` |
+| `isolate_workstation` | Approval required; target type `workstation` | The common warehouse checks, `PRE-WH-COMPLETED-REQUEST`, `PRE-WH-NO-COVERING-CHANGE`, `PRE-WH-INTAKE-ON-BACKUP` (rule C12) | `VER-WH-ISOLATE`: one `workstation isolated` denial, orders from the backup |
+| `allow_network_flow`, `unblock_one_destination`, `enable_account`, `restore_primary`, `reconnect_workstation` | Approval required; each `reverses` its action | `PRE-WH-RUN-BOUND`, `PRE-WH-COMPLETE-HISTORY`, `PRE-WH-PROBE-BUDGET`, `PRE-REVERSES-OWN-VERIFIED` | The reversal's probe is delivered; mission health is reported separately |
+
+The common warehouse checks are `PRE-WH-RUN-BOUND`, `PRE-WH-READY` (contract 2.x, every peer on the
+run), `PRE-WH-COMPLETE-HISTORY`, `PRE-WH-PROBE-BUDGET`, `PRE-WH-MISSION-HEALTHY` and
+`PRE-WH-NOT-ALREADY-IN-STATE`. `PRE-WH-INTAKE-ON-BACKUP` passes only while `/controls` shows order
+intake on `backup-station-01`: no policy field authorizes halting order intake (baseline question
+Q7). A reversal runs as the automatic rollback of a failed verification, or as an operator-approved
+rollback (P2.6).
 
 No warehouse action is autonomous.
 
