@@ -276,12 +276,12 @@ Revision 4's decisions (2026-11-10). Person A made them.
   - [x] **P1.3f Capture tools and provenance.** Depends on P1.2a.
     - [x] `capture_warehouse.py` and `verify_response_contract.py` take a required `--lab-dir` and read lab provenance from the lab repo's git.
     - [x] New manifests record `lab_repo` and `lab_commit`. W01–W09 get a provenance note mapping `cb27139` to lab commit `6ac60db`.
-  - [ ] **P1.3g Remove the lab copy.** Depends on P1.3b, P1.3c, P1.3f and C2a.
-    - [ ] Delete `environments/docker_demo/` and `tests/warehouse_evaluation/lab_patch/` once bounded-response-docker has them.
-    - [ ] Update the links in `README.md`, `WAREHOUSE_CHANGES.md` and `AGENTS.md`'s layout table.
+  - [x] **P1.3g Remove the lab copy.** Depends on P1.3b, P1.3c, P1.3f and C2a.
+    - [x] Delete `environments/docker_demo/` and `tests/warehouse_evaluation/lab_patch/` once bounded-response-docker has them.
+    - [x] Update the links in `README.md`, `WAREHOUSE_CHANGES.md` and `AGENTS.md`'s layout table.
   - **Done when:**
-    - [ ] The suite passes with no `environments/` directory present.
-    - [ ] `git grep docker_demo` finds only historical notes.
+    - [x] The suite passes with no `environments/` directory present.
+    - [x] `git grep docker_demo` finds only historical notes.
     - [ ] The live walkthrough works against a lab started from bounded-response-docker `warehouse/`.
 
 - [ ] **P1.4 Start the orders platform in bounded-response-docker `orders/`** *(stretch)*. Owner A, reviewer B, repo bounded-response-docker, folder `orders/`. Depends on P0.2, P0.5 and P1.2b (the shared root files). Evidence: lab PR [#5](https://github.com/andrewhe6/bounded-response-docker/pull/5) (merge `463005e`, 2026-11-11), all five sub-tasks in one pull request, one commit each. B reviewed and accepted the work before the pull request opened; GitHub records no review.

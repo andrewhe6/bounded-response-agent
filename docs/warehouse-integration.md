@@ -4,16 +4,16 @@ The warehouse lab lives in the `warehouse/` folder of
 [bounded-response-docker](https://github.com/andrewhe6/bounded-response-docker),
 the repository that holds both applications; it was split out of
 `environments/docker_demo/` in P1.2. Its `warehouse/contract/` folder specifies
-the lab's API (warehouse API v1). This page holds the notes for agent developers
+the lab's API (warehouse API version 2). This page holds the notes for agent developers
 that used to sit in the lab's README: what the agent may call, how it handles
 the credential and the run ID, and how the Executor verifies a response.
 
-Until C2a vendors a lab fixture, the offline tests still load the lab code from
-`environments/docker_demo/`. That folder is frozen: change the lab only in
-bounded-response-docker.
+The agent repo holds no lab code. P1.3g removed its frozen copy, `environments/docker_demo/`;
+the offline tests load the vendored `tests/fixtures/warehouse_lab/service.py`. Change the lab
+only in bounded-response-docker.
 
 Start the lab from the `warehouse/` folder of a bounded-response-docker
-checkout, as the README's Quick start says, not from `environments/docker_demo/`.
+checkout, as the README's Quick start says.
 The agent finds it through the private `~/.bounded-response-conf/integrations.toml`
 (template: `config/integrations.example.toml`, loader: `integration_settings.py`):
 

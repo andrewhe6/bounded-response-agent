@@ -200,8 +200,8 @@ decisions D5–D7 in the plan.
 rules: two order updates per step, `order-service` as the only routine destination, and
 `fulfillment-client` as the only routine process. It keeps its "provisional" wording in
 model-visible text on purpose. It describes one small fixed lab, and that wording keeps a model
-from treating a departure from it as proof of anything. Plan task C4b repoints its one limitation
-that names the retired `environments/docker_demo/README.md`, and adds the mission-dependency
+from treating a departure from it as proof of anything. Plan task C4b repointed its one limitation
+that named the lab's retired README at its old location in this repository, and adds the mission-dependency
 records that section 4 calls for.
 
 | # | Question | Answer | What it changes |

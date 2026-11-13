@@ -54,7 +54,7 @@ current lab can't measure (§6).
 |---|---|---|
 | C1 | **Bind to the approval's run ID.** Every write sends the approval-bound `run_id`. Every evidence read uses `GET /events?…&run_id=<approved>`, which must return 200. `/health.run_id`, `/health.workstation.run_id` and `/rules.run_id` must all equal it. Never substitute the current run ID (the operator CLI does, which is one reason the Executor must not use it). | RC-04, RC-07, RC-09, RC-19 |
 | C2 | **Lab ready.** `GET /ready` must return 200. `/health` stayed healthy while the gateway was stopped. ⚠ G1: `/ready` still returns 200 after a peer restarts. | RC-10, RC-11, RC-20 |
-| C3 | **Complete evidence, fail closed.** Every `/events` read, before and after acting, must return `truncated: false` and `dropped_events: 0`. Its events must also be gapless: an `after=0` read returns `evt-000001` through `latest_sequence`, and a cursor read returns exactly `cursor+1` through `latest_sequence`. **`after` can't recover missing history.** `/events` returns only the newest `limit` (≤ 100) events after `after`, and retention is 256, so a truncated or dropped history is gone. If a read fails this check, stop: before acting, `denied_precondition`; after acting, `inconclusive_evidence_incomplete`. | [service.py `/events`](../../environments/docker_demo/service.py#L128-L143); W07 tail-5; `test_after_cannot_page_back_to_truncated_history` |
+| C3 | **Complete evidence, fail closed.** Every `/events` read, before and after acting, must return `truncated: false` and `dropped_events: 0`. Its events must also be gapless: an `after=0` read returns `evt-000001` through `latest_sequence`, and a cursor read returns exactly `cursor+1` through `latest_sequence`. **`after` can't recover missing history.** `/events` returns only the newest `limit` (≤ 100) events after `after`, and retention is 256, so a truncated or dropped history is gone. If a read fails this check, stop: before acting, `denied_precondition`; after acting, `inconclusive_evidence_incomplete`. | [service.py `/events`](../fixtures/warehouse_lab/service.py) (the vendored lab); W07 tail-5; `test_after_cannot_page_back_to_truncated_history` |
 | C4 | **Cursor.** Record `latest_sequence` from a complete read (C3) before each mutation, and judge each step only by events with a higher sequence. ⚠ G2 | all |
 | C5 | **No foreign controls.** Stop if a `control_changed` the Executor didn't issue appears after the cursor. | RC-12 (`evt-000023`) |
 | C6 | **No blind retry.** A non-200 response or a missing response can have partial effects. Re-read `/rules` or `/health` and the events after the cursor before deciding anything. | RC-08 (409, yet 2 orders processed), RC-16 |
@@ -210,12 +210,12 @@ mission met" gives the two answers from §2.
 
 ## 5. PowerShell runbook
 
-Run from the repository root with Docker Desktop running. Expected values come from the dry run on
+Run from the `warehouse/` folder of a bounded-response-docker clone (the folder was this repo's
+`environments/docker_demo/` when the runbook was written) with Docker Desktop running. Expected values come from the dry run on
 2026-11-04: run A was `92fc256e622f7dfe90f3ad54` and run B was `a9fffd0ebe5d54ec7ae0103d`. The demo
 CLI auto-fills the current run ID, so these are operator demonstrations, not Executor calls.
 
 ```powershell
-Set-Location .\environments\docker_demo
 docker compose up -d --wait --wait-timeout 90
 docker compose exec -T orders python demo.py ready
 $base = 'http://127.0.0.1:8765'
@@ -256,14 +256,15 @@ docker compose down --volumes
 
 **Optional drafts; not applied.** Lab changes require joint review before they are implemented. The
 Executor is built against the **unpatched** lab: every check in §1–§3
-works without these patches. The patches live in [lab_patch/](lab_patch/).
-[validate_lab_patch.py](lab_patch/validate_lab_patch.py) does four things:
+works without these patches. **Adopted (2026-11-11):** lab contract version 2 (`warehouse-v2.0.0`)
+implements G1, G2 and G4 in bounded-response-docker, and P1.3g removed the patch files from this repo.
+The patches lived in `lab_patch/`; its `validate_lab_patch.py` did four things:
 - confirms each patch applies cleanly to the repo (check only);
 - applies both patches to a temporary copy;
 - runs the lab's own `verify.py` in `--in-process` and `--local` (real loopback HTTP) modes;
 - runs targeted checks.
 
-The validation passed. Output: [validation_output.txt](lab_patch/validation_output.txt). No Docker
+The validation passed (its output, `validation_output.txt`, is in git history). No Docker
 image was built.
 
 | # | Missing observation | Seen in | Proposed change | Status |

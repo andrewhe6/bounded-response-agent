@@ -37,7 +37,9 @@ deploy anything.
 | `reference_store.py`, `reference/` | Reviewed reference data and policies (digests pinned in code) |
 | `runtime_store.py` | JSONL runtime journal under ignored `runtime/` |
 | `warehouse_*.py` | Warehouse read adapter, Decision comparison, grant authority, control transport and Executor |
-| `environments/docker_demo/` | The Docker warehouse lab; moves to the `bounded-response-docker` repo's `warehouse/` folder in P1.2 |
+| `integration_settings.py`, `config/integrations.example.toml` | Strict loader and template for the private `~/.bounded-response-conf/integrations.toml` (lab read URL, lab folder, contract) |
+| `warehouse_actions.py`, `warehouse_mcp.py` | Warehouse action registry; capture-bound read-only MCP tools |
+| `integrations/warehouse/contract/`, `tests/fixtures/warehouse_lab/` | The lab's contract and `service.py`, vendored at the pinned lab tag with `SOURCE.json`. The lab itself lives in the `bounded-response-docker` repo's `warehouse/` folder |
 | `warehouse/` | Agent-visible warehouse evidence (W01–W09) and the baseline proposal |
 | `tests/` | Offline test suite; `tests/warehouse_evaluation/` holds expected outcomes and other answer keys |
 | `docs/` | Baseline, decisions, action catalog, contracts and threat model |
