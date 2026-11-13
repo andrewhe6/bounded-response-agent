@@ -513,12 +513,12 @@ P2.6 and P2.7. R1 needs all of P2.
     - [ ] Reviewers can see completeness and uncertainty before approving.
     - [ ] The agent holds no operator credential.
 
-- [ ] **P2.6 Operator-approved rollback (can be cut)**. **RC**. Owner A, reviewer B, repo agent. Depends on C5b. Revision 3 called it "Approved warehouse undo", covered only the block and depended on P2.5. It is what the `rollback_action` tool (C7b) runs.
-  - [ ] **P2.6a Rollback as an approval-required action.** Files: `warehouse_executor.py`, `warehouse_grant.py`, `server.py`, tests. The registry's reversal of any action this agent applied and verified (`unblock_one_destination`, `allow_network_flow`, `enable_account`, `restore_primary`, `reconnect_workstation`), and only when the run is the same, the agent's own control event is present, no foreign control has happened since, and the control is still in effect. Trusted code builds the reversal proposal from the execution record; no model is called.
-  - [ ] **P2.6b Rollback grant and verification.** Depends on P2.6a. One-use human grant; verify the restored path (a fresh probe) separately from mission health; audit everything.
+- [x] **P2.6 Operator-approved rollback (can be cut)**. **RC**. Owner A, reviewer B, repo agent. Depends on C5b. Revision 3 called it "Approved warehouse undo", covered only the block and depended on P2.5. It is what the `rollback_action` tool (C7b) runs.
+  - [x] **P2.6a Rollback as an approval-required action.** Files: `warehouse_executor.py`, `warehouse_grant.py`, `server.py`, tests. The registry's reversal of any action this agent applied and verified (`unblock_one_destination`, `allow_network_flow`, `enable_account`, `restore_primary`, `reconnect_workstation`), and only when the run is the same, the agent's own control event is present, no foreign control has happened since, and the control is still in effect. Trusted code builds the reversal proposal from the execution record; no model is called.
+  - [x] **P2.6b Rollback grant and verification.** Depends on P2.6a. One-use human grant; verify the restored path (a fresh probe) separately from mission health; audit everything.
   - [ ] **P2.6c If cut: documented operator undo.** Replaces P2.6a and P2.6b. Document operator undo through the lab CLI in the README, for every control.
   - **Done when:**
-    - [ ] The approved rollback is verified, or documented operator undo exists.
+    - [x] The approved rollback is verified, or documented operator undo exists. P2.6a and P2.6b were built, so P2.6c isn't needed. Tests: `tests/test_warehouse_rollback.py`.
 
 - [ ] **P2.7 Live verification and release record**. **RC**. Owner A, reviewer B, repo agent. Depends on C5–C7 and P2.6. Revision 3 made it the R1 record and depended on P2.1–P2.5.
   - [ ] **P2.7a Consistent docs.** The README (how it works, limitations, the undo note), `docs/design.md` (warehouse mode), `docs/warehouse-integration.md` (what the agent may call) and the `WAREHOUSE_CHANGES.md` status describe the six alternatives, the MCP tools and the pinned lab tag, and contradict neither each other nor the code.

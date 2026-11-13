@@ -7,7 +7,7 @@ import asyncio
 import json
 import secrets
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated, Any, Sequence
 
@@ -155,6 +155,11 @@ def create_app(*, port: int = 8000) -> Any:
     executor_state: dict[str, Any] = {"status": "idle", "message": "Approve a Decision proposal first.",
                                       "trace": [], "result": None}
     app.state.executor_state = executor_state
+    # Operator-approved rollback of this agent's own verified warehouse action (P2.6).
+    rollback_state: dict[str, Any] = {"status": "idle", "message": "No verified warehouse action to roll back.",
+                                      "available": False, "proposal": None, "result": None}
+    app.state.rollback_state = rollback_state
+    last_execution: dict[str, Any] | None = None  # server-held; never sent to the browser as is
 
     def analysis_running() -> bool:
         task = getattr(app.state, "analysis_task", None)
@@ -697,11 +702,21 @@ def create_app(*, port: int = 8000) -> Any:
         return JSONResponse(deepcopy(executor_state), headers={"Cache-Control": "no-store"})
 
     async def run_warehouse_executor(grant, proposal, report, evidence):
+        nonlocal last_execution
         try:
             result = await WarehouseExecutor(warehouse_grants, journal=RuntimeJournal()).execute(
                 grant, proposal, report, evidence)
             executor_state.update({"status": result["status"], "message": result["message"],
                 "result": result, "trace": [{"stage": "warehouse_execution_result", "result": result}]})
+            if result["status"] == "verified" and result.get("control_event_id"):
+                entry = warehouse_actions.forward(result["action"])
+                last_execution = {"proposal_id": result["proposal_id"], "run_id": result["run_id"],
+                                  "action": entry.name, "target": entry.target, "reversal": entry.reversal,
+                                  "control_event_id": result["control_event_id"],
+                                  "references": evidence.references}
+                rollback_state.update({"status": "available", "available": True, "proposal": None,
+                                       "result": None, "message": f"Verified {entry.name} can be rolled back "
+                                       f"with {entry.reversal} after an exact operator approval."})
         except Exception:
             # No exception text, credentials or control responses enter dashboard traces.
             executor_state.update({"status": "failed", "message": "Warehouse outcome unknown; inspect the lab.",
@@ -712,8 +727,12 @@ def create_app(*, port: int = 8000) -> Any:
 
     def start_warehouse_execution(proposal: dict[str, Any]) -> None:
         """Called under review_lock after an exact warehouse approval is established."""
-        nonlocal warehouse_grant
+        nonlocal warehouse_grant, last_execution
         grant, warehouse_grant = warehouse_grant, None
+        # A new execution replaces the record an earlier rollback would have been built from.
+        last_execution = None
+        rollback_state.update({"status": "idle", "available": False, "proposal": None, "result": None,
+                               "message": "No verified warehouse action to roll back."})
         executor_state.update({"status": "running", "message": "Checking warehouse approval and readiness.",
                                "trace": [], "result": None})
         app.state.executor_task = asyncio.create_task(run_warehouse_executor(
@@ -746,6 +765,133 @@ def create_app(*, port: int = 8000) -> Any:
                 return JSONResponse({"error": "Executor request does not match the approved action."}, status_code=409)
             start_warehouse_execution(proposal)
             return JSONResponse(deepcopy(executor_state), status_code=202, headers={"Cache-Control": "no-store"})
+
+    async def read_body(request: Request, limit: int = 512) -> Any:
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > limit:
+                raise ValueError("Request too large.")
+            body.extend(chunk)
+        return json.loads(body)
+
+    def audit_rollback(event_type: str, rollback: dict[str, Any], **details: Any) -> None:
+        RuntimeJournal().append("audit", {
+            "audit_id": "AUD-" + secrets.token_hex(6).upper(),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "event_type": event_type, "subject_id": rollback["rollback_id"],
+            "details": json.dumps({"run": rollback["run_id"], "action": rollback["action"],
+                                   "target": rollback["target"], "reverses": rollback["reverses"],
+                                   "source_proposal": rollback["source_proposal_id"],
+                                   "control_event": rollback["control_event_id"], **details},
+                                  separators=(",", ":"))})
+
+    def rollback_busy() -> bool:
+        return (rollback_state["status"] == "running" or executor_state["status"] == "running"
+                or analysis_running() or monitor_state["status"] == "running"
+                or decision_state["status"] == "running")
+
+    async def rollback_status(request: Request) -> Any:
+        if not authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        return JSONResponse(deepcopy(rollback_state), headers={"Cache-Control": "no-store"})
+
+    async def rollback_request(request: Request) -> Any:
+        """P2.6a: trusted code builds the reversal proposal from the execution record; no model."""
+        if not authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        async with review_lock:
+            try:
+                data = await read_body(request)
+                if (type(data) is not dict or set(data) != {"proposal_id", "action", "target"}
+                        or any(type(value) is not str for value in data.values())):
+                    raise ValueError
+            except (ValueError, TypeError, UnicodeError):
+                return JSONResponse({"error": "Invalid rollback request."}, status_code=400)
+            record = last_execution
+            if (record is None or rollback_busy()
+                    or rollback_state["status"] not in {"available", "rejected", "denied"}
+                    or any(data[key] != record[key] for key in data)):
+                return JSONResponse({"error": "No matching verified warehouse action can be rolled back."},
+                                    status_code=409)
+            created = datetime.now(timezone.utc)
+            rollback = {"rollback_id": "RBK-" + secrets.token_hex(6).upper(), "mode": "warehouse",
+                        "kind": "rollback", "action": record["reversal"], "target": record["target"],
+                        "reverses": record["action"], "run_id": record["run_id"],
+                        "source_proposal_id": record["proposal_id"],
+                        "control_event_id": record["control_event_id"],
+                        "created_at": created.isoformat(),
+                        "expires_at": (created + timedelta(minutes=15)).isoformat(),
+                        "approval_required": True}
+            refusal = await WarehouseExecutor(warehouse_grants, journal=RuntimeJournal()).check_rollback(rollback)
+            if refusal:
+                rollback_state.update({"status": "denied", "proposal": None,
+                                       "message": f"Rollback unavailable: {refusal}."})
+                return JSONResponse({"error": f"Rollback unavailable: {refusal}."}, status_code=409)
+            try:
+                audit_rollback("warehouse_rollback_proposed", rollback)
+            except (OSError, ValueError):
+                return JSONResponse({"error": "Rollback request could not be recorded."}, status_code=503)
+            rollback_state.update({"status": "proposed", "proposal": rollback, "result": None,
+                                   "message": f"Approve the exact {rollback['action']} to roll back "
+                                              f"{rollback['reverses']}."})
+            return JSONResponse(deepcopy(rollback_state), headers={"Cache-Control": "no-store"})
+
+    async def run_rollback(grant: str, rollback: dict[str, Any]) -> None:
+        nonlocal last_execution
+        try:
+            result = await WarehouseExecutor(warehouse_grants, journal=RuntimeJournal()).rollback(grant, rollback)
+        except Exception:
+            result = {"status": "failed", "message": "Rollback outcome unknown; inspect the lab.",
+                      "reason": "inconclusive_execution_error"}
+        finally:
+            warehouse_grants.clear()
+        rollback_state.update({"status": result["status"], "message": result["message"], "result": result,
+                               "available": result["status"] == "denied"})
+        if result["status"] != "denied":
+            last_execution = None
+            monitor_state.update({"status": "stale_evidence", "message": "Warehouse rollback ended. Rerun Monitor."})
+
+    async def rollback_review(request: Request) -> Any:
+        """P2.6b: an exact operator approval issues a one-use rollback grant and runs it."""
+        if not authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        async with review_lock:
+            try:
+                data = await read_body(request)
+                if (type(data) is not dict or set(data) != {"rollback_id", "action", "target", "choice"}
+                        or any(type(value) is not str for value in data.values())
+                        or data["choice"] not in {"approve", "reject"}):
+                    raise ValueError
+            except (ValueError, TypeError, UnicodeError):
+                return JSONResponse({"error": "Invalid rollback review."}, status_code=400)
+            rollback = rollback_state["proposal"]
+            if (rollback is None or rollback_state["status"] != "proposed" or rollback_busy()
+                    or last_execution is None
+                    or any(data[key] != rollback[key] for key in ("rollback_id", "action", "target"))):
+                return JSONResponse({"error": "No matching rollback proposal is pending."}, status_code=409)
+            if data["choice"] == "reject":
+                try:
+                    audit_rollback("warehouse_rollback_rejected", rollback, grant_issued=False)
+                except (OSError, ValueError):
+                    return JSONResponse({"error": "Rollback review could not be recorded."}, status_code=503)
+                rollback_state.update({"status": "rejected", "proposal": None,
+                                       "message": "Operator rejected the rollback. No control changed."})
+                return JSONResponse(deepcopy(rollback_state), headers={"Cache-Control": "no-store"})
+            grant = warehouse_grants.issue_rollback(rollback, last_execution["references"])
+            if grant is None:
+                rollback_state.update({"status": "denied", "proposal": None,
+                                       "message": "Rollback proposal expired or policy changed."})
+                return JSONResponse({"error": "Rollback proposal expired or policy changed."}, status_code=409)
+            try:
+                audit_rollback("warehouse_rollback_approved", rollback, grant_issued=True,
+                               grant_expires_at=warehouse_grants.expiry(grant))
+            except (OSError, ValueError):
+                warehouse_grants.clear()
+                return JSONResponse({"error": "Rollback review could not be recorded."}, status_code=503)
+            rollback_state.update({"status": "running", "result": None,
+                                   "message": f"Exact {rollback['action']} approved; Executor is applying it."})
+            app.state.rollback_task = asyncio.create_task(run_rollback(grant, deepcopy(rollback)))
+            return JSONResponse(deepcopy(rollback_state), status_code=202, headers={"Cache-Control": "no-store"})
 
     async def executor_start(request: Request) -> Any:
         nonlocal executor_grant
@@ -808,7 +954,10 @@ def create_app(*, port: int = 8000) -> Any:
                               Route("/api/decision/start", decision_start, methods=["POST"]),
                               Route("/api/decision/review", decision_review, methods=["POST"]),
                               Route("/api/executor", executor_status),
-                              Route("/api/executor/start", executor_start, methods=["POST"])])
+                              Route("/api/executor/start", executor_start, methods=["POST"]),
+                              Route("/api/rollback", rollback_status),
+                              Route("/api/rollback/request", rollback_request, methods=["POST"]),
+                              Route("/api/rollback/review", rollback_review, methods=["POST"])])
     return app
 
 

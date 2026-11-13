@@ -9,7 +9,8 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from threading import Lock
 
-from warehouse_actions import grantable
+import warehouse_actions as actions
+from warehouse_actions import grantable, policy_covers
 from warehouse_adapter import timestamp
 from warehouse_decision import BASELINE_ID, POLICY_ID, comparison, mission_dependencies
 from warehouse_impact import BACKUP, EFFECTS
@@ -133,6 +134,54 @@ class WarehouseGrantAuthority:
                     and grant["proposal"] == proposal and grant["report"] == report
                     and await self._current(proposal, report, evidence)
                     and datetime.now(timezone.utc) < timestamp(grant["expires_at"]))
+        except (KeyError, TypeError, ValueError):
+            return False
+
+    # Operator-approved rollback (P2.6b). A rollback grant binds one exact rollback proposal that
+    # trusted code built from a verified execution record; it can't execute a forward action, and
+    # a forward grant can't execute a rollback.
+
+    def _rollback_current(self, rollback: dict, references) -> bool:
+        try:
+            forward = actions.forward(rollback.get("reverses"))
+            reversal = actions.REGISTRY.get(rollback.get("action"))
+            catalog = references.catalog()
+            policy = references.lookup("response_policies", POLICY_ID)
+            return (rollback.get("mode") == "warehouse" and rollback.get("kind") == "rollback"
+                    and forward is not None and reversal is not None and reversal.reverses == forward.name
+                    and forward.executable and reversal.executable
+                    and rollback.get("target") == reversal.target == forward.target
+                    and type(rollback.get("rollback_id")) is str and type(rollback.get("control_event_id")) is str
+                    and catalog.get("status") == "ok" and policy.get("status") == "ok"
+                    and _digest(policy["record"]) == REVIEWED_POLICY_SHA256
+                    and catalog["version"] == REVIEWED_REFERENCE_VERSION
+                    and policy_covers(policy["record"])
+                    and reversal.name in policy["record"]["allowed_actions"]
+                    and reversal.name in policy["record"]["approval_required_for"]
+                    and datetime.now(timezone.utc) < timestamp(rollback["expires_at"]))
+        except (KeyError, TypeError, ValueError, OSError, AttributeError):
+            return False
+
+    def issue_rollback(self, rollback: dict, references) -> str | None:
+        if not self._rollback_current(rollback, references):
+            return None
+        expires = min(timestamp(rollback["expires_at"]), datetime.now(timezone.utc) + GRANT_LIFETIME)
+        grant_id = secrets.token_urlsafe(32)
+        with self._lock:
+            self._grants.clear()
+            self._grants[grant_id] = {"rollback": deepcopy(rollback), "references": references,
+                                      "expires_at": expires.isoformat()}
+        return grant_id
+
+    async def consume_rollback(self, grant_id: str, rollback: dict) -> bool:
+        with self._lock:
+            grant = self._grants.pop(grant_id, None)
+        if grant is None or "rollback" not in grant:
+            return False
+        try:
+            return (datetime.now(timezone.utc) < timestamp(grant["expires_at"])
+                    and grant["rollback"] == rollback
+                    and self._rollback_current(rollback, grant["references"]))
         except (KeyError, TypeError, ValueError):
             return False
 

@@ -363,7 +363,7 @@ class WarehouseExecutor:
             return "rollback_apply_failed" if str(error) == "apply_failed" else "rollback_inconclusive"
 
     async def execute(self, grant_id, proposal, report, evidence):
-        initial = entry = None
+        initial = entry = control_event = None
         attempted = False
         took = met = rollback = None
         reason = "denied_precondition"
@@ -395,6 +395,8 @@ class WarehouseExecutor:
             # control() rechecks freshness after the asynchronous grant checks.
             attempted = True
             applied = await self.control(proposal, entry.name, initial, expires_at=expires_at)
+            control_event = next(e["event_id"] for e in since(initial, applied)
+                                 if e["event_type"] == "control_changed")
             results, _ = await self.probes(proposal, entry, applied, initial, expect=entry.name)
             took = CHECKS[entry.name].took_effect(results)
             met = all(result["mission"] for result in results.values()) and CHECKS[entry.name].mission(results)
@@ -426,4 +428,95 @@ class WarehouseExecutor:
                 "action": proposal.get("action"), "target": proposal.get("target"),
                 "control_took_effect": took, "mission_requirements_met": met,
                 "mission_restored": None if rollback is None else rollback == "restored",
-                "audit_persisted": not self.audit_failed}
+                "audit_persisted": not self.audit_failed,
+                # The execution record an operator-approved rollback is built from (P2.6a).
+                "run_id": proposal.get("run_id"), "proposal_id": proposal.get("proposal_id"),
+                "control_event_id": control_event if status == "verified" else None}
+
+    # Operator-approved rollback (P2.6): the registry's reversal of this agent's own verified action.
+
+    def reversible(self, rollback, snapshot):
+        """Why a verified action can't be reversed now (None if it can), from a fresh snapshot.
+
+        The run is the execution's (snapshot() refuses another), the agent's own control event is
+        present, no control has changed since it, and its control is still in effect.
+        """
+        forward = actions.forward(rollback.get("reverses"))
+        reversal = actions.REGISTRY.get(rollback.get("action"))
+        if (forward is None or reversal is None or reversal.reverses != forward.name
+                or not forward.executable or not reversal.executable or forward.name not in CHECKS
+                or rollback.get("target") != forward.target or reversal.target != forward.target):
+            return "denied_precondition"
+        events = snapshot["data"]["events"]
+        own = [e for e in events if e["event_id"] == rollback.get("control_event_id")]
+        if (len(own) != 1 or own[0]["event_type"] != "control_changed" or own[0]["outcome"] != "observed"
+                or own[0]["detail"] != {"action": forward.name, "target": forward.target}):
+            return "denied_not_own_control"
+        later = [e for e in events if int(e["event_id"][4:]) > int(own[0]["event_id"][4:])
+                 and e["event_type"] == "control_changed"]
+        if later:
+            return "denied_foreign_control"
+        if not in_effect(forward.name, snapshot["controls"]):
+            return "denied_not_in_effect"
+        if reversal.name == "restore_primary" and not snapshot["controls"]["workstation"]["connected"]:
+            return "denied_precondition"  # the lab refuses primary intake on an isolated workstation
+        if snapshot["health"]["workstation"]["completed_steps"] + len(reversal.probes) > MAX_STEPS:
+            return "denied_precondition"
+        return None
+
+    async def check_rollback(self, rollback):
+        """A fresh read and the reversibility check; used before a rollback proposal is offered."""
+        try:
+            valid_run(rollback.get("run_id"))
+            return self.reversible(rollback, await self.snapshot(rollback["run_id"]))
+        except Exception as error:
+            return str(error) if isinstance(error, Stopped) else "denied_precondition"
+
+    async def rollback(self, grant_id, rollback):
+        """Apply one approved reversal once, then verify the path and the mission separately."""
+        record = {"proposal_id": rollback.get("rollback_id"), "run_id": rollback.get("run_id")}
+        attempted = False
+        path = mission = None
+        reason = "denied_precondition"
+        try:
+            valid_run(rollback.get("run_id"))
+            current = await self.snapshot(rollback["run_id"])
+            refusal = self.reversible(rollback, current)
+            if refusal:
+                raise Stopped(refusal)
+            reversal = actions.REGISTRY[rollback["action"]]
+            if not getattr(self.transport, "writable", lambda: True)():
+                raise Stopped("denied_transport_unavailable")
+            if not self.audit(record, "rollback_execution_started", action=reversal.name):
+                raise Stopped("denied_audit_unavailable")
+            expires_at = self.grants.expiry(grant_id)
+            if not await self.grants.consume_rollback(grant_id, rollback):
+                raise Stopped("denied_grant")
+            if expires_at is None or datetime.now(timezone.utc) >= timestamp(expires_at):
+                raise Stopped("denied_grant_expired")
+            attempted = True
+            reversed_ = await self.control(record, reversal.name, current)
+            results, _ = await self.probes(record, reversal, reversed_, current, expect=reversal.name)
+            path = CHECKS[rollback["reverses"]].restored(results)
+            mission = all(result["mission"] for result in results.values())
+            reason = ("restored" if mission else "path_restored_mission_not_restored") if path else "path_unverified"
+        except Exception as error:
+            reason = str(error) if isinstance(error, Stopped) else "inconclusive_execution_error"
+            if not attempted and not reason.startswith("denied"):
+                reason = "denied_precondition"
+        status = ("denied" if reason.startswith("denied") else reason
+                  if reason in {"restored", "path_restored_mission_not_restored"} else "failed")
+        message = ("Path and mission restored." if status == "restored" else
+                   "Path restored, mission not restored. Trusted operator recovery required."
+                   if status == "path_restored_mission_not_restored" else
+                   "No warehouse write authorized." if status == "denied" else
+                   "Rollback outcome unverified. Inspect the lab before further action.")
+        self.audit(record, "rollback_outcome", reason=reason, status=status,
+                   path_restored=path, mission_requirements_met=mission)
+        if self.audit_failed:
+            status = "failed"
+            message += " Audit persistence failed."
+        return {"status": status, "message": message, "reason": reason,
+                "action": rollback.get("action"), "target": rollback.get("target"),
+                "reverses": rollback.get("reverses"), "path_restored": path,
+                "mission_requirements_met": mission, "audit_persisted": not self.audit_failed}
