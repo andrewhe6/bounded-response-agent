@@ -25,7 +25,7 @@ class NoRedirect(HTTPRedirectHandler):
 def read_docker(path: str) -> dict:
     """Only fixed GET routes on the configured loopback read URL, with no proxies,
     redirects, or unbounded bodies."""
-    if path not in {"/events?limit=100&after=0", "/health", "/rules", "/controls"}:
+    if path not in {"/events?limit=100&after=0", "/health", "/rules", "/controls", "/ready"}:
         raise ValueError("Unsupported warehouse read.")
     try:
         base = load_warehouse_settings().read_url
@@ -71,6 +71,9 @@ def reject_private_metadata(value, depth=0):
 
 def validate_events(data):
     reject_private_metadata(data)
+    if type(data) is dict and "run_id" in data and data["run_id"] is None:
+        raise ValueError("The lab has no active run, as after a restart. Run `demo.py reset`, a scenario, "
+                         "or any `demo.py attack` (it starts a run itself).")
     if (set(data) != {"run_id", "events", "latest_sequence", "dropped_events", "truncated", "retention_limit"}
             or type(data["run_id"]) is not str or not re.fullmatch(r"[a-f0-9]{24}", data["run_id"])
             or type(data["events"]) is not list or len(data["events"]) > 100

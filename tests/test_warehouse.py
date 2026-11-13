@@ -46,11 +46,14 @@ class DockerReads:
         self.rules = {"run_id": RUN, "destination": "archive.example.test", "blocked": False}
         # The lab's default control state (contract 2.1 /controls); recorded W01-W09 predate it.
         self.controls = default_controls(RUN)
+        self.ready = {"ready": True, "service": "orders", "run_id": RUN, "contract_version": "2.1.0",
+                      "peers": {"workstation": RUN, "gateway": RUN, "external": RUN}}
 
     def __call__(self, path):
         self.paths.append(path)
         return deepcopy(self.events if path.startswith("/events") else self.health if path == "/health"
-                        else self.controls if path == "/controls" else self.rules)
+                        else self.controls if path == "/controls" else self.ready if path == "/ready"
+                        else self.rules)
 
 
 def default_controls(run_id):

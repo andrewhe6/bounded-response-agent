@@ -159,8 +159,9 @@ to catch. Run them from the lab's `warehouse\` folder as
 | `tamper` | `archive.example.test` is blocked from the lab CLI, outside the agent | A control changed outside the agent |
 
 After a containment is approved, an attack shows its effect: for example, the
-flagged uploads are now denied at the gateway. A run allows 12 steps; start a
-new one with `demo.py reset` or a scenario.
+flagged uploads are now denied at the gateway. An attack starts a new run by
+itself when the lab has none (after a restart) or the current run lacks room
+for the agent's verification; its output says so in `new_run`.
 
 **Scenarios** start a new run and perform three steps of one kind. Run them as
 `docker compose exec -T orders python demo.py scenario <name>`. The model's
@@ -224,7 +225,10 @@ the lab's control credential never leaves that container. See
 | Analyze says the Monitor configuration is unavailable or has missing or unknown fields | Fix `overrides.toml`; the check in step 3 names the problem |
 | **The Monitor reached its model-round limit** | Raise `max_api_rounds` in `overrides.toml` (up to 16), then analyze again. An automatic analysis is capped at 2 rounds per stage; if it stops, click **Analyze current run** |
 | The Live watch says **Paused** | It scans only while the dashboard is open in warehouse mode. Keep the page open |
-| The Live watch says **Lab unreachable** | Start the lab (step 4) |
+| The Live watch says **Lab unreachable** | The lab isn't answering, for example after Docker Desktop stopped. Start Docker Desktop, then run `docker compose up -d --wait` in the lab's `warehouse\` folder |
+| The Live watch says **No lab run** | The lab is up but restarted, so it has no active run. Run any `demo.py attack` (it starts a run itself), a scenario, or `demo.py reset` |
+| The Live watch says **Lab version** | The running lab is older than this agent needs (contract 2.1). Clone the lab at the pinned tag and run `docker compose up -d --build --wait` |
+| A `demo.py` command prints an `error` with a `hint` | Do what the hint says, for example `demo.py reset` when the run is stale or its 12 steps are used. If it says `service "orders" is not running`, start the lab (step 4) |
 | The Live watch says **Budget used** | Automatic analyses may use 10 model calls an hour. Wait for the time it names, or click **Analyze current run** |
 | The Executor says **No warehouse write authorized** with `denied_transport_unavailable` | Set `lab_dir` in `integrations.toml` to the lab's `warehouse\` folder |
 | A proposal goes stale before you approve it | The lab changed, or 15 minutes passed. Click **Analyze current run** again |

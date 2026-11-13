@@ -13,7 +13,9 @@ lab answers. Everything here is server memory; nothing is persisted.
 from __future__ import annotations
 
 import asyncio
+import re
 from collections import deque
+from urllib.error import HTTPError
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable
 
@@ -65,6 +67,58 @@ def classify(event: dict[str, Any]) -> tuple[str, str] | None:
     return None
 
 
+LAB_DIR_HINT = "from the lab's warehouse folder"
+PROBLEMS = {
+    "unreachable": ("The lab isn't answering at read_url. Start Docker Desktop, then run "
+                    f"`docker compose up -d --wait` {LAB_DIR_HINT}."),
+    "no_run": ("The lab is up but has no active run, as after a restart. Run `demo.py reset`, a scenario, "
+               "or any `demo.py attack` (it starts a run itself)."),
+    "between_runs": "The lab is between runs or mid-reset; retrying.",
+    "invalid": "The lab's reads are malformed; retrying. If this persists, rebuild the lab at its pinned tag.",
+}
+# Kinds that can clear up on their own: reported only after two failed scans in a row.
+TRANSIENT = {"unreachable", "between_runs", "invalid"}
+
+
+class LabProblem(ValueError):
+    """Why a scan failed, as a kind the dashboard shows and a message that says how to fix it."""
+
+    def __init__(self, kind: str, message: str | None = None) -> None:
+        super().__init__(message or PROBLEMS[kind])
+        self.kind = kind
+
+
+def read_problem(error: Exception) -> LabProblem:
+    """Classify a failed read. The adapter wraps the original error as its cause."""
+    if isinstance(error, LabProblem):
+        return error
+    if str(error).startswith("Warehouse settings invalid"):
+        return LabProblem("settings", f"{str(error)[:200]} Fix ~/.bounded-response-conf/integrations.toml.")
+    cause = error.__cause__ or error
+    if isinstance(cause, HTTPError):
+        return LabProblem("between_runs" if cause.code == 409 else "invalid")
+    if isinstance(cause, OSError):  # refused, reset, timed out, no route
+        return LabProblem("unreachable")
+    return LabProblem("invalid")
+
+
+def check_ready(ready: Any) -> str:
+    """The run the lab's coordinator and every peer agree on, or the problem that stops the scan."""
+    if type(ready) is not dict or ready.get("ready") is not True:
+        raise LabProblem("invalid")
+    version = ready.get("contract_version")
+    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", version) if type(version) is str else None
+    if not match or int(match[1]) != 2 or int(match[2]) < 1:
+        raise LabProblem("incompatible", f"The lab reports contract {str(version)[:20]}, but this agent needs "
+                         "2.1 or later. Clone the lab at the README's pinned tag and rebuild it "
+                         "(`docker compose up -d --build --wait`).")
+    run = ready.get("run_id")
+    peers = ready.get("peers")
+    if run is None or type(peers) is not dict or any(peer != run for peer in peers.values()):
+        raise LabProblem("no_run")
+    return run
+
+
 class Scanner:
     """The event cursor: which run and sequence the watch has already looked at."""
 
@@ -73,12 +127,16 @@ class Scanner:
         self.sequence = 0
 
     def scan(self, reader: Callable[[str], dict]) -> dict[str, Any]:
-        health = reader("/health")
-        data = validate_events(reader("/events?limit=100&after=0"))
+        try:
+            ready_run = check_ready(reader("/ready"))
+            health = reader("/health")
+            data = validate_events(reader("/events?limit=100&after=0"))
+        except (ValueError, OSError, KeyError, TypeError) as error:
+            raise read_problem(error) from None
         run_id = data["run_id"]
-        if (type(health) is not dict or health.get("run_id") != run_id or type(health.get("healthy")) is not bool
-                or type(health.get("order_service")) is not dict):
-            raise ValueError("The lab's health and events disagree on the run.")
+        if (type(health) is not dict or health.get("run_id") != run_id or run_id != ready_run
+                or type(health.get("healthy")) is not bool or type(health.get("order_service")) is not dict):
+            raise LabProblem("between_runs")
         changed = run_id != self.run_id or data["latest_sequence"] < self.sequence
         start = 0 if changed else self.sequence
         new = [e for e in data["events"] if int(e["event_id"][4:]) > start]
@@ -143,7 +201,8 @@ class Watch:
         self.resync = False
         self.budget_noted = False
         self.refusal: str | None = None
-        self.reachable: bool | None = None
+        self.problem: str | None = None       # the lab problem currently shown, if any
+        self.failures = 0                     # failed scans in a row
         self.healthy: bool | None = None
         self.logged: dict[str, str | None] = {"executor": None, "rollback": None}
 
@@ -231,15 +290,21 @@ class Watch:
             return
         try:
             scan = await asyncio.to_thread(self.scanner.scan, self.reader)
-        except (ValueError, OSError, KeyError, TypeError):
-            if self.reachable is not False:
-                self.note("warn", "lab unreachable or its reads are invalid; no analysis until it answers")
-            self.reachable = False
-            self._set("unreachable", "The lab isn't answering. Start it, or check read_url.")
+        except (ValueError, OSError, KeyError, TypeError) as error:
+            problem = read_problem(error)
+            self.failures += 1
+            if problem.kind in TRANSIENT and self.failures < 2:
+                self._set("retrying", "A lab read failed; retrying on the next scan.")
+                return
+            if problem.kind != self.problem:
+                self.problem = problem.kind
+                self.note("warn", f"{str(problem)} No analysis until the lab is ready.")
+            self._set(problem.kind, str(problem))
             return
-        if self.reachable is False:
-            self.note("info", "lab answering again")
-        self.reachable = True
+        self.failures = 0
+        if self.problem is not None:
+            self.note("info", "lab ready again")
+            self.problem = None
         new = scan["new"]
         if scan["run_changed"]:
             self.pending.clear()

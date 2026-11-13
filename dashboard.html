@@ -915,10 +915,12 @@ Nothing changes yet: you still approve or reject the new proposal.`)) return;
   // Live watch (warehouse mode only): polling it is what tells the server the dashboard is open.
   let watchData = null, lastWatchSignature = '';
   const WATCH_TONES = {watching:'done', analyzing:'active', settling:'warn', budget:'warn', blocked:'fail',
-    waiting:'active', paused:'todo', off:'todo', unreachable:'fail', starting:'todo'};
+    waiting:'active', paused:'todo', off:'todo', unreachable:'fail', starting:'todo', retrying:'warn',
+    no_run:'warn', between_runs:'warn', incompatible:'fail', settings:'fail', invalid:'fail'};
   const WATCH_LABELS = {watching:'Watching', analyzing:'Analyzing', settling:'Activity', budget:'Budget used',
     blocked:'Blocked', waiting:'Executor running', paused:'Paused', off:'Off', unreachable:'Lab unreachable',
-    starting:'Starting'};
+    starting:'Starting', retrying:'Retrying', no_run:'No lab run', between_runs:'Lab changing runs',
+    incompatible:'Lab version', settings:'Settings', invalid:'Lab reads invalid'};
   function renderWatch(data) {
     const signature = JSON.stringify(data);
     if (signature === lastWatchSignature) return;

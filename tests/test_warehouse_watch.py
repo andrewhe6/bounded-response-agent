@@ -117,10 +117,11 @@ def test_scanner_reads_only_new_events_and_resets_on_a_new_run():
     assert scanner.scan(reads)["new"] == [] and not scanner.scan(reads)["run_changed"]
     helper_step(reads)
     assert [e["event_id"] for e in scanner.scan(reads)["new"]] == ["evt-000002", "evt-000003", "evt-000004"]
-    assert set(reads.paths) == {"/health", "/events?limit=100&after=0"}  # read-only, fixed routes
+    assert set(reads.paths) == {"/ready", "/health", "/events?limit=100&after=0"}  # read-only, fixed routes
     other = DockerReads("normal")
-    for item in (other.events, other.health):
+    for item in (other.events, other.health, other.ready):
         item["run_id"] = "b" * 24
+    other.ready["peers"] = {peer: "b" * 24 for peer in other.ready["peers"]}
     other.events["events"][0]["run_id"] = "b" * 24
     other.health["workstation"]["run_id"] = "b" * 24
     again = scanner.scan(other)
@@ -233,11 +234,12 @@ def test_paused_off_unreachable_and_manual_analysis():
     watch.reader = down
     tick(watch, clock)
     tick(watch, clock)
-    assert watch.status == "unreachable" and sum("unreachable" in t for t in texts(watch, "warn")) == 1
+    assert watch.status == "unreachable" and sum("isn't answering" in t for t in texts(watch, "warn")) == 1
+    assert "docker compose up -d --wait" in watch.message
     assert "private diagnostic" not in str(watch.view())
     watch.reader = reads
     tick(watch, clock)
-    assert watch.status == "watching" and "lab answering again" in texts(watch, "info")
+    assert watch.status == "watching" and "lab ready again" in texts(watch, "info")
     helper_step(reads)
     tick(watch, clock)
     server.analysis_running = True  # the operator clicked Analyze
@@ -308,3 +310,79 @@ def test_a_refused_analysis_is_logged_once_and_the_flags_stay():
     tick(watch, clock)
     assert watch.status == "blocked" and watch.pending
     assert sum("refused" in text for text in texts(watch, "warn")) == 1
+
+
+def test_a_lab_without_an_active_run_says_how_to_start_one():
+    # A fresh boot, or any container restart: the lab answers, with run_id null everywhere.
+    reads, server, clock, watch = make()
+    reads.ready.update(run_id=None, peers={"workstation": None, "gateway": None, "external": None})
+    reads.events.update(run_id=None, events=[], latest_sequence=0)
+    tick(watch, clock)
+    assert watch.status == "no_run" and "demo.py attack" in watch.message  # stable: reported at once
+    assert sum("no active run" in t for t in texts(watch, "warn")) == 1
+    tick(watch, clock)
+    assert sum("no active run" in t for t in texts(watch, "warn")) == 1
+    fresh = DockerReads("suspicious")
+    watch.reader = fresh
+    tick(watch, clock)
+    assert watch.status == "settling" and "lab ready again" in texts(watch, "info")
+
+
+def test_a_peer_on_another_run_is_no_run():
+    reads, server, clock, watch = make()
+    reads.ready["peers"]["gateway"] = None  # the gateway restarted
+    tick(watch, clock)
+    assert watch.status == "no_run"
+
+
+@pytest.mark.parametrize("version", ["2.0.0", "1.0.1", "3.0.0", None, "two"])
+def test_an_older_or_unknown_lab_version_is_named(version):
+    reads, server, clock, watch = make()
+    reads.ready["contract_version"] = version
+    tick(watch, clock)
+    assert watch.status == "incompatible" and "2.1 or later" in watch.message
+    assert server.started == 0
+
+
+def test_a_single_failed_read_is_retried_before_it_is_reported():
+    reads, server, clock, watch = make()
+    tick(watch, clock)
+    real, calls = watch.reader, []
+
+    def flaky(path):
+        calls.append(path)
+        if len(calls) == 1:
+            raise OSError("connection reset")
+        return real(path)
+    watch.reader = flaky
+    tick(watch, clock)
+    assert watch.status == "retrying" and texts(watch, "warn") == []
+    tick(watch, clock)
+    assert watch.status == "watching" and texts(watch, "warn") == []
+
+
+def test_read_failures_are_classified_by_their_cause():
+    from urllib.error import HTTPError, URLError
+    from warehouse_watch import LabProblem, read_problem
+
+    def wrapped(cause):
+        try:
+            raise ValueError("Warehouse read unavailable or malformed on http://127.0.0.1:8765.") from cause
+        except ValueError as error:
+            return error
+    assert read_problem(wrapped(URLError(ConnectionRefusedError()))).kind == "unreachable"
+    assert read_problem(wrapped(TimeoutError())).kind == "unreachable"
+    assert read_problem(wrapped(HTTPError("u", 409, "stale", {}, None))).kind == "between_runs"
+    assert read_problem(wrapped(HTTPError("u", 500, "err", {}, None))).kind == "invalid"
+    assert read_problem(wrapped(ValueError("bad json"))).kind == "invalid"
+    settings = read_problem(ValueError("Warehouse settings invalid: [warehouse] has unknown keys."))
+    assert settings.kind == "settings" and "integrations.toml" in str(settings)
+    problem = LabProblem("no_run")
+    assert read_problem(problem) is problem
+
+
+def test_capture_names_a_lab_without_a_run():
+    from warehouse_adapter import validate_events
+    with pytest.raises(ValueError, match="no active run"):
+        validate_events({"run_id": None, "events": [], "latest_sequence": 0, "dropped_events": 0,
+                         "truncated": False, "retention_limit": 256})
