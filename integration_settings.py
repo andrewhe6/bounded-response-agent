@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 INTEGRATIONS_PATH = Path.home() / ".bounded-response-conf" / "integrations.toml"
 DEFAULT_READ_URL = "http://127.0.0.1:8765"
 # The lab contract MAJOR this agent build speaks. The setting must name it exactly.
-SUPPORTED_CONTRACT = "1"
+SUPPORTED_CONTRACT = "2"
 WAREHOUSE_KEYS = {"read_url", "lab_dir", "contract"}
 MAX_SETTINGS_BYTES = 16 * 1024
 

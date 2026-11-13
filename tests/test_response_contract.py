@@ -23,7 +23,7 @@ from warehouse_decision import comparison
 REPO = Path(__file__).resolve().parents[1]
 EVAL = REPO / "tests" / "warehouse_evaluation"
 EVIDENCE = REPO / "warehouse" / "evidence"
-LAB_CODE = REPO / "environments" / "docker_demo"
+LAB_CODE = REPO / "tests" / "fixtures" / "warehouse_lab"
 sys.path.insert(0, str(EVAL))
 import verify_response_contract as contract  # noqa: E402
 

@@ -1,0 +1,30 @@
+{
+  "repository": "andrewhe6/bounded-response-docker",
+  "path": "warehouse/",
+  "tag": "warehouse-v2.0.0",
+  "tag_status": "pending: the repository owner creates this tag on the commit below",
+  "commit": "0980d1a881a47933d6df7e55b41eb45f97a3d612",
+  "sha256_lf": {
+    "README.md": "e31d618e2e8c96bb5528358298646b1ade7c81c00984399a3fed98549806685b",
+    "examples/control-block-response.json": "2df6e648601c9ed223f34714860f028a9bf83fd7b73516df7f4cc1718df3f1ac",
+    "examples/control-isolate-response.json": "d14e5ed21ed297b6b31eb5391cd18aff5b0cc35dffc81f6130a449e718e3b214",
+    "examples/errors.json": "6232584eb9f5cf23937d36e8b78f5da1a22e60ae5ca906cf017d8c0c7786f6df",
+    "examples/events-every-event-type.json": "8bb4f0b9af33119f63f9cbc0da9b3baa020518637e2a412dbe79cf5f232ee211",
+    "examples/events-w01-initial.json": "8faf6b1cb0c5c8f9202f7212db4e2493dba6ebda985424f5e649d15f2f3d1dd1",
+    "examples/events-w06-after-unblock-probe.json": "ff4a72222aba78af0442cafe6f0f76cf61ed9594935ee3ce049a9ce3178ff65c",
+    "examples/health-w01-initial.json": "fe902357c1126000691f1b28f7456df97cd3106d28f7d04104e93fc27431386f",
+    "examples/health-w06-after-block-probe.json": "27ece346dbf05fd1a02bd4919958f7f419cc1e57e7ccd9c5fcfe8bdd3e28ecf0",
+    "examples/health-workstation-isolated.json": "5ea1dcd1259c6db2da78815b19369aea886838bac51dd5f5be7cc87c08146eea",
+    "examples/ready.json": "2e02ce431bfb396e5ac8a48098853f16c022122a5457f480cbe981282cda2738",
+    "examples/rules-w01-initial.json": "4ee877637cfd3a263dedebe2534f25bae5dde6f5fab649a69d4e953577350d8d",
+    "examples/rules-w06-after-block.json": "cac8f351b819cef19a3d3a409625daf2af81819073b8981e1719fcb8fbfc1c64",
+    "examples/step-helper-denied-response.json": "3059539206ad10b64ddab6858c22654705dcc901977ce89dca71784137763939",
+    "schemas/control.schema.json": "6f258d7528015c05c4d51b8d40e19de92e109d6cd13339bf2d6c05899a536745",
+    "schemas/error.schema.json": "afa14f82c5a8e6b620aac2bef4d18dd8f6512b88ff337e1cf6141c181d9132b8",
+    "schemas/events.schema.json": "67976bbea3da82a6eade1b85cae9ed0dab574582203a47b219b1dde1a5bff4d9",
+    "schemas/health.schema.json": "0cf38445f7a9c9ef41d2f025c5229b97e4d5d94e50d7308ff155a76d40089fe9",
+    "schemas/operator.schema.json": "59b6d9ea757bb12e6ded54e080812415903b3fcae7d43b36bd80cf6aa7f19c8e",
+    "schemas/ready.schema.json": "5a6813724857bc749880a1e34452751d8d754ebbf0c3783302e800a96a4d3e4d",
+    "schemas/rules.schema.json": "47a79564a584fb76d89fcefbf3b6cf7ed6a1a8e6dae5f567e14dac0d82bdb555"
+  }
+}

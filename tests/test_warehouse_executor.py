@@ -33,7 +33,7 @@ from warehouse_executor import WarehouseExecutor
 from warehouse_grant import WarehouseGrantAuthority
 
 
-LAB_SERVICE = Path(__file__).resolve().parents[1] / "environments" / "docker_demo" / "service.py"
+LAB_SERVICE = Path(__file__).resolve().parent / "fixtures" / "warehouse_lab" / "service.py"
 
 
 @pytest.fixture
@@ -388,12 +388,14 @@ def test_container_helper_keeps_credential_inside_and_uses_fixed_routes(monkeypa
         if operation == "probe":
             assert request.full_url == "http://127.0.0.1:8001/operator/step"
             assert body == {"run_id": run_id, "activity": "helper"}
-            response = {"run_id": run_id, "orders_accepted": 2, "requests": ["denied"]}
+            response = {"run_id": run_id, "orders_accepted": 2, "requests": ["denied"],
+                        "event_sequence": {"after": 4, "last": 9}}
         else:
             assert request.full_url == "http://127.0.0.1:8001/control"
             assert body == {"run_id": run_id, "action": operation, "target": control.DESTINATION}
             rule = {"run_id": run_id, "destination": control.DESTINATION, "blocked": operation == control.BLOCK}
-            response = {"run_id": run_id, "before": {**rule, "blocked": not rule["blocked"]}, "after": rule}
+            response = {"run_id": run_id, "before": {**rule, "blocked": not rule["blocked"]}, "after": rule,
+                        "event_sequence": {"after": 3, "last": 4}}
         stream = BytesIO(json.dumps(response).encode())
         stream.status = 200
         return stream
@@ -404,8 +406,16 @@ def test_container_helper_keeps_credential_inside_and_uses_fixed_routes(monkeypa
     assert private not in output.out + output.err
 
 
-@pytest.mark.parametrize("status,body,reason", [(401, b'{"error":"Unauthorized"}', "unauthorized"),
-    (409, b'{"error":"Run is stale or reset is incomplete"}', "stale_run"),
+@pytest.mark.parametrize("status,body,reason", [
+    (401, b'{"error":"Unauthorized","code":"unauthorized"}', "unauthorized"),
+    (409, b'{"error":"Run is stale or reset is incomplete","code":"run_stale"}', "stale_run"),
+    (409, b'{"error":"Peer rejected request","code":"peer_rejected","peer":"gateway","cause":"run_stale"}',
+     "peer_rejected"),
+    (409, b'{"error":"Run step budget exhausted","code":"step_budget_exhausted"}', "budget_exhausted"),
+    (400, b'{"error":"Unsupported action","code":"unsupported_action"}', "invalid_scope"),
+    # Version 1 bodies carry only a message; the contract v2 code is the only classifier.
+    (409, b'{"error":"Run is stale or reset is incomplete"}', "control_rejected"),
+    (409, b'{"error":"anything","code":"private credential"}', "control_rejected"),
     (302, b'<html>private credential</html>', "control_rejected"),
     (503, b'["private credential"]', "control_rejected")])
 def test_container_helper_preserves_rejections_with_malformed_bodies(monkeypatch, capsys, status, body, reason):
@@ -420,6 +430,44 @@ def test_container_helper_preserves_rejections_with_malformed_bodies(monkeypatch
     output = capsys.readouterr()
     assert json.loads(output.out) == {"status": status, "error": reason}
     assert "private credential" not in output.out + output.err
+
+
+V2_RULE = {"run_id": "a" * 24, "destination": control.DESTINATION, "blocked": True}
+
+
+@pytest.mark.parametrize("operation,body,accepted", [
+    (control.BLOCK, {"run_id": "a" * 24, "before": {**V2_RULE, "blocked": False}, "after": V2_RULE,
+                     "event_sequence": {"after": 7, "last": 8}}, True),
+    ("probe", {"run_id": "a" * 24, "orders_accepted": 2, "requests": ["denied"],
+               "event_sequence": {"after": 8, "last": 14}}, True),
+    # The version 1 key sets, without event_sequence, are refused.
+    (control.BLOCK, {"run_id": "a" * 24, "before": {**V2_RULE, "blocked": False}, "after": V2_RULE}, False),
+    ("probe", {"run_id": "a" * 24, "orders_accepted": 2, "requests": ["denied"]}, False),
+    ("probe", {"run_id": "a" * 24, "orders_accepted": 2, "requests": ["denied"],
+               "event_sequence": {"after": 9, "last": 8}}, False),
+    ("probe", {"run_id": "a" * 24, "orders_accepted": 2, "requests": ["denied"],
+               "event_sequence": {"after": True, "last": 8}}, False),
+    ("probe", {"run_id": "a" * 24, "orders_accepted": 2, "requests": ["denied"],
+               "event_sequence": {"after": 1, "last": 8, "extra": 0}}, False),
+    ("probe", {"run_id": "a" * 24, "orders_accepted": 2, "requests": ["denied"],
+               "event_sequence": {"after": 1, "last": 8}, "peers": {}}, False),
+])
+def test_transport_accepts_exactly_the_v2_key_sets(monkeypatch, lab_settings, capsys, operation, body, accepted):
+    import urllib.request
+    monkeypatch.setattr(control.subprocess, "run", lambda *a, **k: SimpleNamespace(
+        returncode=0, stdout=json.dumps({"status": 200, "result": body}), stderr=""))
+    reply = control.WarehouseControl(lab_settings).write(operation, "a" * 24)
+    assert reply == ({"status": 200, "result": body} if accepted else {"status": None})
+    # The in-container program applies the same check before anything leaves the container.
+    monkeypatch.setattr(sys, "argv", ["-c", "a" * 24, operation])
+    monkeypatch.setattr(Path, "read_text", lambda *_a, **_k: "private credential")
+    def opened(request, timeout):
+        stream = BytesIO(json.dumps(body).encode())
+        stream.status = 200
+        return stream
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *handlers: SimpleNamespace(open=opened))
+    exec(control.CONTROL_PROGRAM, {})
+    assert json.loads(capsys.readouterr().out) == ({"status": 200, "result": body} if accepted else {"status": None})
 
 
 @pytest.mark.parametrize("reply", [

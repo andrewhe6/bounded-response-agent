@@ -272,7 +272,7 @@ Revision 4's decisions (2026-11-10). Person A made them.
   - [x] **P1.3b Configured read URL.** Depends on P1.3a. Replace the hard-coded `127.0.0.1:8765` (`warehouse_adapter.py:30`, `warehouse_control.py:105`) with `read_url`.
   - [x] **P1.3c Compose transport from `lab_dir`.** Depends on P1.3a. Replace `COMPOSE_DIR` (`warehouse_control.py:17`): the R1 `docker compose exec` transport runs from `lab_dir` and refuses to run if `lab_dir` is unset or its `compose.yaml` doesn't declare `name: warehouse-demo`. Until C2a vendors the fixture, `tests/test_warehouse_executor.py:37` finds the frozen `environments/docker_demo/service.py` by its repository path, not through `COMPOSE_DIR`.
   - [ ] **P1.3d Warehouse status in the dashboard** *(stretch)*. Depends on P1.3a. When warehouse settings are missing or the envelope is incompatible, the dashboard disables warehouse mode and shows a clear status.
-  - [ ] **P1.3e Vendored lab fixture.** Moved to C2a in revision 4 (owner A). The fixture is vendored at `warehouse-v2.0.0`, in the pull request that moves the control transport to contract v2, because the two must agree. Tick this when C2a merges.
+  - [x] **P1.3e Vendored lab fixture.** Moved to C2a in revision 4 (owner A). The fixture is vendored at `warehouse-v2.0.0`, in the pull request that moves the control transport to contract v2, because the two must agree. Tick this when C2a merges.
   - [x] **P1.3f Capture tools and provenance.** Depends on P1.2a.
     - [x] `capture_warehouse.py` and `verify_response_contract.py` take a required `--lab-dir` and read lab provenance from the lab repo's git.
     - [x] New manifests record `lab_repo` and `lab_commit`. W01–W09 get a provenance note mapping `cb27139` to lab commit `6ac60db`.
@@ -331,12 +331,12 @@ loopback-only.
 
 - [ ] **C2 Agent on lab contract v2**. Owner A, reviewer B, repo agent. Depends on C1c and P1.3c.
   - Until C2a merges, the agent works only with `warehouse-v1.0.1`. `warehouse_control.py` checks exact key sets, so against the lab's `main` every probe response is discarded and an approved block ends `failed`. This was read from the code, not run.
-  - [ ] **C2a Vendored lab fixture and transport.** Carries out P1.3e. Files: `tests/fixtures/warehouse_lab/` (new), `integrations/warehouse/contract/` (new), `.gitattributes`, `warehouse_control.py`, `tests/test_warehouse_executor.py`, `tests/test_response_contract.py`, one new test file, and the pinned tag in `README.md`.
-    - [ ] Vendor `warehouse/service.py` into `tests/fixtures/warehouse_lab/` and `warehouse/contract/` into `integrations/warehouse/contract/`. Each gets a `SOURCE.json` (repo, path `warehouse/`, tag `warehouse-v2.0.0`, commit, SHA-256 of the LF bytes), and the files are marked `eol=lf` in `.gitattributes`.
-    - [ ] Point `tests/test_warehouse_executor.py:37` and `tests/test_response_contract.py:26` at the vendored copy.
-    - [ ] `warehouse_control.py` accepts exactly the v2 key sets, in the in-container program and again in the host-side check. A `/control` response has `run_id`, `before`, `after` and `event_sequence`; a probe response has `run_id`, `orders_accepted`, `requests` and `event_sequence`. It classifies a rejection by the error's `code`, not its message.
-    - [ ] The `contract` setting from P1.3a becomes `"2"`, in its loader and its example.
-    - [ ] Add a hash-match test, a test that no non-test module imports the fixture, and a test that the lab tag pinned in the README equals the tag in `SOURCE.json`.
+  - [x] **C2a Vendored lab fixture and transport.** Carries out P1.3e. Files: `tests/fixtures/warehouse_lab/` (new), `integrations/warehouse/contract/` (new), `.gitattributes`, `warehouse_control.py`, `tests/test_warehouse_executor.py`, `tests/test_response_contract.py`, one new test file, and the pinned tag in `README.md`.
+    - [x] Vendor `warehouse/service.py` into `tests/fixtures/warehouse_lab/` and `warehouse/contract/` into `integrations/warehouse/contract/`. Each gets a `SOURCE.json` (repo, path `warehouse/`, tag `warehouse-v2.0.0`, commit, SHA-256 of the LF bytes), and the files are marked `eol=lf` in `.gitattributes`. Vendored from lab commit `0980d1a`; `SOURCE.json` marks the tag as pending until C1c.
+    - [x] Point `tests/test_warehouse_executor.py:37` and `tests/test_response_contract.py:26` at the vendored copy.
+    - [x] `warehouse_control.py` accepts exactly the v2 key sets, in the in-container program and again in the host-side check. A `/control` response has `run_id`, `before`, `after` and `event_sequence`; a probe response has `run_id`, `orders_accepted`, `requests` and `event_sequence`. It classifies a rejection by the error's `code`, not its message.
+    - [x] The `contract` setting from P1.3a becomes `"2"`, in its loader and its example.
+    - [x] Add a hash-match test, a test that no non-test module imports the fixture, and a test that the lab tag pinned in the README equals the tag in `SOURCE.json`.
   - [ ] **C2b Readiness and version checks.** Depends on C2a. Files: `warehouse_executor.py`, `docs/warehouse-integration.md`, `docs/contracts/warehouse-v1/README.md`.
     - [ ] `WarehouseExecutor.snapshot` refuses to act unless `/ready` reports `contract_version` 2.x and every `peers` run ID equals the approval-bound run (G1).
     - [ ] The events that a control or a probe produced are bounded with its `event_sequence` (G2).

@@ -191,7 +191,7 @@ def test_configured_read_url_and_invalid_settings(monkeypatch, tmp_path):
     warehouse.read_docker("/rules")
     warehouse_control.WarehouseControl().read("ready", RUN)
     assert opened == ["http://localhost:9765/rules", "http://localhost:9765/ready"]
-    path.write_text('[warehouse]\nread_url = "http://192.0.2.1:8765"\ncontract = "1"\n')
+    path.write_text('[warehouse]\nread_url = "http://192.0.2.1:8765"\ncontract = "2"\n')
     with pytest.raises(ValueError, match="settings invalid"):
         warehouse.read_docker("/rules")
     with pytest.raises(ValueError, match="read_unavailable"):

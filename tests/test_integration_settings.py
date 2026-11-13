@@ -45,6 +45,7 @@ def test_example_file_is_valid(tmp_path):
     "",
     "[warehouse]\n",
     '[warehouse]\ncontract = "0"\n',
+    '[warehouse]\ncontract = "1"\n',
     '[warehouse]\ncontract = 1\n',
     '[warehouse]\ncontract = "{c}"\nextra = 1\n',
     '[warehouse]\ncontract = "{c}"\n[orders]\ncontract = "1"\n',

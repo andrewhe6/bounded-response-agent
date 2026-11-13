@@ -54,43 +54,71 @@ def main():
             result = json.loads(raw) if len(raw) <= 4096 else None
         return {"status": 200, "result": result}
     except HTTPError as error:
-        # Classify only known bodies. Never print an arbitrary response/error.
-        reasons = {"Run is stale or reset is incomplete": "stale_run",
-            "Run step budget exhausted": "budget_exhausted",
-            "Peer rejected request": "peer_rejected", "Peer unavailable": "peer_unavailable",
-            "Service unavailable": "peer_unavailable", "Unauthorized": "unauthorized",
-            "Target is outside control scope": "invalid_scope", "Unsupported action": "invalid_scope"}
+        # Classify by the contract v2 error code only. Never print an arbitrary response/error.
+        reasons = {"run_stale": "stale_run", "step_budget_exhausted": "budget_exhausted",
+            "peer_rejected": "peer_rejected", "peer_unavailable": "peer_unavailable",
+            "unavailable": "peer_unavailable", "unauthorized": "unauthorized",
+            "target_out_of_scope": "invalid_scope", "unsupported_action": "invalid_scope"}
         try:
             raw = error.read(4097)
             body = json.loads(raw) if len(raw) <= 4096 else {}
-            if type(body) is not dict or type(body.get("error")) is not str:
+            if type(body) is not dict or type(body.get("code")) is not str:
                 body = {}
         except Exception:
             body = {}
-        return {"status": error.code, "error": reasons.get(body.get("error"), "control_rejected")}
+        return {"status": error.code, "error": reasons.get(body.get("code"), "control_rejected")}
 try:
     result = main()
 except Exception:
     result = {"status": None}
-# Only schema-checked, non-secret fields can leave this process.
+# Only schema-checked, non-secret fields can leave this process: contract v2 key sets.
 def rule(value):
     return (type(value) is dict and set(value) == {"run_id", "destination", "blocked"}
         and value["run_id"] == sys.argv[1] and value["destination"] == "archive.example.test"
         and type(value["blocked"]) is bool)
+def sequence(value):
+    return (type(value) is dict and set(value) == {"after", "last"}
+        and all(type(value[k]) is int for k in value) and 0 <= value["after"] <= value["last"])
 body = result.get("result")
 if result.get("status") == 200:
     valid = type(body) is dict and body.get("run_id") == sys.argv[1]
     if sys.argv[2] == "probe":
-        valid = (valid and set(body) == {"run_id", "orders_accepted", "requests"}
+        valid = (valid and set(body) == {"run_id", "orders_accepted", "requests", "event_sequence"}
             and type(body["orders_accepted"]) is int and 0 <= body["orders_accepted"] <= 2
-            and body["requests"] in (["observed"], ["denied"], ["failed"], []))
+            and body["requests"] in (["observed"], ["denied"], ["failed"], [])
+            and sequence(body["event_sequence"]))
     else:
-        valid = (valid and set(body) == {"run_id", "before", "after"}
-            and rule(body["before"]) and rule(body["after"]))
+        valid = (valid and set(body) == {"run_id", "before", "after", "event_sequence"}
+            and rule(body["before"]) and rule(body["after"]) and sequence(body["event_sequence"]))
     if not valid:
         result = {"status": None}
 print(json.dumps(result))
 '''
+
+PROBE_KEYS = {"run_id", "orders_accepted", "requests", "event_sequence"}
+CONTROL_KEYS = {"run_id", "before", "after", "event_sequence"}
+RULE_KEYS = {"run_id", "destination", "blocked"}
+
+
+def valid_sequence(value) -> bool:
+    """Contract v2 event_sequence: the events with after < sequence <= last."""
+    return (type(value) is dict and set(value) == {"after", "last"}
+            and all(type(value[key]) is int for key in value) and 0 <= value["after"] <= value["last"])
+
+
+def valid_reply(operation: str, body, run_id: str) -> bool:
+    """The host-side copy of the in-container check: exact contract v2 key sets."""
+    if type(body) is not dict or body.get("run_id") != run_id:
+        return False
+    if operation == "probe":
+        return (set(body) == PROBE_KEYS and type(body["orders_accepted"]) is int
+                and 0 <= body["orders_accepted"] <= 2
+                and body["requests"] in (["observed"], ["denied"], ["failed"], [])
+                and valid_sequence(body["event_sequence"]))
+    return (set(body) == CONTROL_KEYS and valid_sequence(body["event_sequence"])
+            and all(type(body[key]) is dict and set(body[key]) == RULE_KEYS
+                    and body[key]["run_id"] == run_id and body[key]["destination"] == DESTINATION
+                    and type(body[key]["blocked"]) is bool for key in ("before", "after")))
 
 
 def valid_run(run_id):
@@ -181,18 +209,6 @@ class WarehouseControl:
                         "error": reason if type(reason) is str and reason in allowed else "response_unavailable"}
             # Validate again at the host boundary; arbitrary stdout is never a trace.
             body = result["result"]
-            valid = type(body) is dict and body.get("run_id") == run_id
-            if operation == "probe":
-                valid = (valid and set(body) == {"run_id", "orders_accepted", "requests"}
-                    and type(body["orders_accepted"]) is int and 0 <= body["orders_accepted"] <= 2
-                    and body["requests"] in (["observed"], ["denied"], ["failed"], []))
-            else:
-                valid = valid and set(body) == {"run_id", "before", "after"}
-                for key in ("before", "after"):
-                    rule = body.get(key) if valid else None
-                    valid = (valid and type(rule) is dict and set(rule) == {"run_id", "destination", "blocked"}
-                        and rule["run_id"] == run_id and rule["destination"] == DESTINATION
-                        and type(rule["blocked"]) is bool)
-            return {"status": 200, "result": body} if valid else {"status": None}
+            return {"status": 200, "result": body} if valid_reply(operation, body, run_id) else {"status": None}
         except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
             return {"status": None}
