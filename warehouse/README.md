@@ -34,10 +34,22 @@ JSON file is the parsed response re-serialized with two-space indentation. In th
 `response_sha256` is the digest of the exact response bytes, which equal the compact JSON
 serialization of the file. `sha256_lf` is the digest of the saved file with LF line endings.
 
+## Provenance
+
+W01–W09 were captured on 2026-11-09 from agent commit `cb27139`, whose lab code was then in this
+repository's `environments/docker_demo/` folder. That code now lives in
+[bounded-response-docker](https://github.com/andrewhe6/bounded-response-docker), folder
+`warehouse/`: agent commit `cb27139` is lab commit `6ac60dbb3f6874ac07ce03c7d19bbae5f470d985`, and
+`warehouse-v1.0.0` is byte-identical to it. The manifest's `source_commit` and its
+`environments/docker_demo/*` hashes describe that capture and are kept unchanged. Lab contract
+version 2 doesn't change the shape of `/events`, `/health` or `/rules`, so the files stay valid
+evidence. A new capture records the lab's own repository and commit as `lab_repo` and
+`lab_commit`.
+
 ## Reproduce
 
-Run these in PowerShell from `environments\docker_demo`, with Docker Desktop running Linux
-containers:
+Run these in PowerShell from the `warehouse\` folder of a bounded-response-docker clone at the
+agent's pinned lab tag, with Docker Desktop running Linux containers:
 
 ```powershell
 docker compose build
@@ -46,14 +58,14 @@ docker compose exec -T orders python demo.py ready
 docker compose exec -T orders python demo.py reset
 ```
 
-Then, from the repository root:
+Then, from this repository's root, with `--lab-dir` naming that `warehouse\` folder:
 
 ```powershell
-py -B tests\warehouse_evaluation\capture_warehouse.py --replace
-py -B tests\warehouse_evaluation\capture_warehouse.py --check-credential
+py -B tests\warehouse_evaluation\capture_warehouse.py --lab-dir ..\bounded-response-docker\warehouse --replace
+py -B tests\warehouse_evaluation\capture_warehouse.py --lab-dir ..\bounded-response-docker\warehouse --check-credential
 ```
 
-Finally, from `environments\docker_demo`:
+Finally, from the lab's `warehouse\` folder:
 
 ```powershell
 docker compose down --volumes
