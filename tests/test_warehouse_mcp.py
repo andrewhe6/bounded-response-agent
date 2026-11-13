@@ -17,7 +17,8 @@ from test_warehouse_decision import selection
 from warehouse_adapter import WarehouseEvidence
 from warehouse_decision import WarehouseDecisionEvidence
 
-WRITE_TOOLS = {"execute_approved_response", "request_operator_approval"}
+WRITE_TOOLS = {"execute_approved_response", "request_operator_approval", "block_network_flow", "disable_account",
+               "isolate_endpoint", "activate_backup_system", "rollback_action"}
 READ_TOOLS = {"get_warehouse_capture", "get_warehouse_events", "get_warehouse_environment",
               "get_warehouse_reference_catalog", "get_warehouse_reference_asset",
               "get_warehouse_reference_baseline", "get_warehouse_behavior_guide",

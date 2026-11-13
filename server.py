@@ -778,11 +778,46 @@ def create_app(*, port: int = 8000) -> Any:
         return JSONResponse({**deepcopy(executor_state), "recent_audit": recent_audit},
                             headers={"Cache-Control": "no-store"})
 
+    # C7b: the approved control runs through its MCP control tool. The server holds the grant and
+    # the approved context; the tool's handler below runs the Executor only for that exact match.
+    held: dict[str, Any] = {"execution": None, "rollback": None}
+
+    async def execute_held(grant_id: str, proposal_id: str, action: str, target: str) -> dict[str, Any]:
+        context = held["execution"]
+        if (context is None or not secrets.compare_digest(grant_id, context["grant"])
+                or context["proposal"].get("proposal_id") != proposal_id
+                or context["proposal"].get("action") != action or context["proposal"].get("target") != target):
+            return warehouse_mcp_control.denied()
+        held["execution"] = None
+        return await WarehouseExecutor(warehouse_grants, journal=RuntimeJournal()).execute(
+            grant_id, context["proposal"], context["report"], context["evidence"])
+
+    async def rollback_held(grant_id: str, rollback_id: str, target: str) -> dict[str, Any]:
+        context = held["rollback"]
+        if (context is None or not secrets.compare_digest(grant_id, context["grant"])
+                or context["rollback"].get("rollback_id") != rollback_id
+                or context["rollback"].get("target") != target):
+            return warehouse_mcp_control.denied()
+        held["rollback"] = None
+        return await WarehouseExecutor(warehouse_grants, journal=RuntimeJournal()).rollback(
+            grant_id, context["rollback"])
+
+    warehouse_mcp_control.desk.bind(execute=execute_held, rollback=rollback_held)
+
+    async def call_control_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
+        async with Client(mcp) as mcp_client:
+            response = await mcp_client.call_tool(name, args)
+        if response.is_error or type(response.structured_content) is not dict:
+            raise RuntimeError("Control tool failed.")
+        return response.structured_content
+
     async def run_warehouse_executor(grant, proposal, report, evidence):
         nonlocal last_execution
         try:
-            result = await WarehouseExecutor(warehouse_grants, journal=RuntimeJournal()).execute(
-                grant, proposal, report, evidence)
+            held["execution"] = {"grant": grant, "proposal": proposal, "report": report, "evidence": evidence}
+            name, args = warehouse_mcp_control.tool_call(proposal["action"], grant, proposal["proposal_id"],
+                                                         proposal["target"])
+            result = await call_control_tool(name, args)
             executor_state.update({"status": result["status"], "message": result["message"],
                 "result": result, "trace": [{"stage": "warehouse_execution_result", "result": result}]})
             if result["status"] == "verified" and result.get("control_event_id"):
@@ -799,6 +834,7 @@ def create_app(*, port: int = 8000) -> Any:
             executor_state.update({"status": "failed", "message": "Warehouse outcome unknown; inspect the lab.",
                                    "result": None})
         finally:
+            held["execution"] = None
             warehouse_grants.clear()
             monitor_state.update({"status": "stale_evidence", "message": "Warehouse execution ended. Rerun Monitor."})
 
@@ -916,11 +952,14 @@ def create_app(*, port: int = 8000) -> Any:
     async def run_rollback(grant: str, rollback: dict[str, Any]) -> None:
         nonlocal last_execution
         try:
-            result = await WarehouseExecutor(warehouse_grants, journal=RuntimeJournal()).rollback(grant, rollback)
+            held["rollback"] = {"grant": grant, "rollback": rollback}
+            result = await call_control_tool("rollback_action", {
+                "grant_id": grant, "proposal_id": rollback["rollback_id"], "target": rollback["target"]})
         except Exception:
             result = {"status": "failed", "message": "Rollback outcome unknown; inspect the lab.",
                       "reason": "inconclusive_execution_error"}
         finally:
+            held["rollback"] = None
             warehouse_grants.clear()
         rollback_state.update({"status": result["status"], "message": result["message"], "result": result,
                                "available": result["status"] == "denied"})

@@ -439,7 +439,7 @@ loopback-only.
     - Recorded 2026-11-13: Person A adopted revision 4's proposal; Person B confirms by approving the pull request.
     - Without it, a live run can execute only the action the model recommends, so the other controls are shown by the offline tests alone.
 
-- [ ] **C7 The description's MCP tools**. Repo agent. Depends on P2.3a.
+- [x] **C7 The description's MCP tools**. Repo agent. Depends on P2.3a.
   - [x] **C7a Read and analysis tools.** Owner B, reviewer A. Depends on P2.3a, C4c and C4d. Files: `warehouse_mcp.py`, `decision.py` (the preflight only), tests. Each tool takes P2.3a's capture ID where it reads evidence, validates and bounds its arguments, and returns `status`, the data and `limitations`.
     - [x] `get_investigation_findings`: the accepted Monitor report for the capture.
     - [x] `get_mission_dependencies`: the reviewed dependency records, with the reference digest.
@@ -447,12 +447,12 @@ loopback-only.
     - [x] `analyze_mission_impact` and `simulate_response`: the C4c functions, for one action.
     - [x] `get_audit_log`: the newest audit entries, bounded.
     - [x] Decision's preflight calls the two analysis tools through MCP for all six actions and records the calls in its trace. They use no model round.
-  - [ ] **C7b Control tools.** Owner A, reviewer B. Depends on C5c–C5e, C6a and P2.6b. Files: `warehouse_mcp_control.py`, the Executor start path in `server.py`, tests.
-    - [ ] `block_network_flow` (`scope`: `destination` or `flow`), `disable_account`, `isolate_endpoint`, `activate_backup_system` and `rollback_action`. Each takes the grant ID, the proposal ID and the exact target, and runs the one matching Executor path. Without the matching unspent grant it returns `denied` and changes nothing.
-    - [ ] The dashboard's approve-and-execute and rollback paths call these tools through the in-process MCP client, as the reporting demo calls `execute_approved_response`.
-    - [ ] Tests: no control tool is ever in Monitor's or Decision's tool list, and a tool called with another action's grant is denied.
+  - [x] **C7b Control tools.** Owner A, reviewer B. Depends on C5c–C5e, C6a and P2.6b. Files: `warehouse_mcp_control.py`, the Executor start path in `server.py`, tests.
+    - [x] `block_network_flow` (`scope`: `destination` or `flow`), `disable_account`, `isolate_endpoint`, `activate_backup_system` and `rollback_action`. Each takes the grant ID, the proposal ID and the exact target, and runs the one matching Executor path. Without the matching unspent grant it returns `denied` and changes nothing.
+    - [x] The dashboard's approve-and-execute and rollback paths call these tools through the in-process MCP client, as the reporting demo calls `execute_approved_response`.
+    - [x] Tests: no control tool is ever in Monitor's or Decision's tool list, and a tool called with another action's grant is denied.
   - **Done when:**
-    - [ ] Every row of the tools table under [Course description coverage](#course-description-coverage) is a registered tool.
+    - [x] Every row of the tools table under [Course description coverage](#course-description-coverage) is a registered tool.
 
 ## P2. Warehouse release (R1)
 
