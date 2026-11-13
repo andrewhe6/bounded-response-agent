@@ -8,14 +8,14 @@ outcomes only: no model text, traces, credentials, gateway address or personal p
 
 | Item | Value |
 | --- | --- |
-| Agent | Fresh clone of branch `andrew-changes` at commit `b70f575` (P2.7a). Later commits on the branch change only this record and `CHECKLIST.md` |
-| Lab | Fresh clone of `andrewhe6/bounded-response-docker`, branch `andrew-changes`, commit `7adb097`: the planned `warehouse-v2.1.0`, contract 2.1.0. The tag itself is still to be created by the repository owner |
+| Agent | Fresh clones of branch `andrew-changes`: `b70f575` (P2.7a) for runs 1–3 and 5, and `e857cdb` for run 4's final attempt. In between, the review commits blocked new runs while a rollback runs, accepted byte-order marks in the private files and rewrote the README; none changes a control path |
+| Lab | Fresh clones of `andrewhe6/bounded-response-docker`, branch `andrew-changes`, commit `7adb097`: contract 2.1.0, the tree that `warehouse-v2.1.0` will name. The tag goes on the merge commit of lab PR #7, after it merges |
 | Lab check | `verify.py` in Docker passed every `PASS` group before the runs |
-| Offline suite | 748 passed in the fresh agent clone, nothing deselected |
+| Offline suite | 748 passed in the first fresh agent clone and 752 in the second, nothing deselected |
 | Reference | `reference/warehouse_reference.json` version `0.4.0-reviewed`, catalog SHA-256 `b9f748d49edd9d1a4adf5ae85bd33a078b02931ab266c1141deffb563682f873` |
 | Policy | `POL-WH-RESPONSE`, pinned digest `1a78432b1159580c62d151acd204c0ebcced5eaf5cfb88636639264ca9a79282` |
 | Model | `gpt-6-luna` through the team's OpenAI-compatible gateway, for Monitor and Decision |
-| Laptop | Person A's only. Person B's runs are still to do |
+| Laptop | Person A's. On the user's instruction (acting as both people), this laptop's runs also stand in for Person B's |
 
 The runs drove the real dashboard application in process (its HTTP routes, MCP server, grant
 authority, Executor and Compose control transport) against the running lab. Scenarios were
@@ -34,9 +34,11 @@ cap; nothing in the product enforces them yet (P2.4d, stretch).
   out of rounds before writing a report.
 - **Deviation, approved by Person A on 2026-11-13:** for the remaining P2.7b runs only, the call cap
   was raised to **12** per Analyze run (Monitor up to 8 rounds, Decision up to 5). The token cap
-  stayed at 150,000. No run exceeded 81,252 tokens.
-- Totals: 13 Analyze runs, 110 model calls, 644,940 tokens (input plus output as the gateway
-  reported them), well within the 20,000,000-token month.
+  stayed at 150,000.
+- **Second deviation, approved by Person A on 2026-11-13:** run 4's final attempt only, at **16**
+  calls (Monitor and Decision up to 8 rounds each), tokens still 150,000. It needed 9 and 11 calls.
+- No Analyze run exceeded 81,252 tokens. Totals: 15 Analyze runs, 130 model calls, 783,257 tokens
+  (input plus output as the gateway reported them), well within the 20,000,000-token month.
 
 Finding for P2.4d: the 8-call cap doesn't fit today's prompts. Monitor used 3 to 8 rounds and
 Decision 2 to 5, mostly re-reading reference records one per round (Decision sometimes asked for
@@ -57,18 +59,33 @@ approval of its proposal, with a one-use server-held grant, through its MCP cont
 | 2 | Verification failure → rolled back (cap 12) | 9, 55,305 | `8e0067ab8c303c66f1ccec02` | `RPT-61C38120342E` / `DEC-78BCE5A9A8D1` | `restrict_network_flow`, chosen by the model | **`rolled_back`**, reason `mission_failed`: the control took effect, the lab's armed fault failed the mission, and the automatic `allow_network_flow` gave `path_restored_mission_not_restored`; `mission_restored: false`. Audit `AUD-C989D1BA80AB` … `AUD-7E6C431C3964` (14 entries) |
 | 4 | Backup activated and verified, then isolation approved | 11, 67,536 | `da4874109accdacd4fcfb0a6` | `RPT-BBB3FFC1C8D4` / model `DEC-E54B556DCD1E` (`restrict_network_flow`), operator `DEC-29D86B790564` | `activate_backup` → `order-intake`, chosen by the operator (C6c) | **Backup `verified`:** orders came from `backup-station-01`; control took effect, mission met. Own control event `evt-000022`. Audit `AUD-AAFCE51D05A6` … `AUD-CFE3A581440D` (7 entries) |
 | 4 | (continued) Analyze after the backup | 11, 72,275 | `da4874109accdacd4fcfb0a6` | `RPT-9BF07D825827` / — | — | **Failed:** Decision `api_round_limit_reached` (4 rounds, all reference reads); no proposal, so isolation was never proposed or approved live |
-| 4b–d | Retries of run 4 from a new suspicious run (Decision up to 5 rounds) | 12, 72,159; 12, 81,252; 12, 67,240 | — | `RPT-878365AE9792`, `RPT-02853B00F4A7`, `RPT-076063BD6163` / — | — | **Failed three times:** Decision `model_unavailable`, because the driver refused the call past the 12-call cap. Stopped there; isolation after the backup is shown offline only (`tests/test_warehouse_operator_choice.py`, `tests/test_warehouse_isolate.py`) |
+| 4b–d | Retries of run 4 from a new suspicious run (Decision up to 5 rounds) | 12, 72,159; 12, 81,252; 12, 67,240 | — | `RPT-878365AE9792`, `RPT-02853B00F4A7`, `RPT-076063BD6163` / — | — | **Failed three times:** Decision `model_unavailable`, because the driver refused the call past the 12-call cap |
+| 4e | Run 4 again from a new suspicious run (cap 16) | 9, 59,228 | `d2b30c6e67c493f6c7f7e7ae` | `RPT-F6321BBA2747` / model `DEC-0DE77478FCB9` (`restrict_network_flow`), operator `DEC-C71988D043B3` | `activate_backup` → `order-intake`, chosen by the operator | **Backup `verified`:** control took effect, mission met. Own control event `evt-000022`. Audit `AUD-4B0D5F694953` … `AUD-8D83C64B14DB` (7 entries) |
+| 4e | (continued) Analyze after the backup, then isolation | 11, 79,089 | `d2b30c6e67c493f6c7f7e7ae` | `RPT-9E08719682E5` / model `DEC-F4A2EB440C1B` (`restrict_network_flow`), operator `DEC-3A14E18DAAA1` | `isolate_workstation` → `workstation-07`, chosen by the operator; with intake on the backup its preconditions held (no failed precondition) | **Isolation `verified`:** control took effect, and the probe's orders were accepted from `backup-station-01`. Own control event `evt-000027`. Audit `AUD-636DBE56FCDC` … `AUD-426024FE3CE9` (7 entries). Afterwards `/controls` showed `workstation-07` disconnected and order intake on `backup-station-01` |
 | 5 | Normal → monitoring | 5, 22,574 | `963c372349d6555175eb0cc4` | `RPT-230DA601A090` / `DEC-4890096CF2D6` | `continue_monitoring` | **Monitoring:** Monitor `routine`; no approval needed, nothing executed |
 | 5 | Benign bulk → monitoring | 10, 74,569 | `cea73173ab0410f0094121e5` | `RPT-DF0C227131DF` / `DEC-CC728595A6A1` | `continue_monitoring` | **Monitoring:** Monitor `routine`; the approved change covers the bulk requests (`no_covering_change` fails for containment); nothing executed |
-| 6 | Every run → isolation refused while order intake is on `workstation-07` | — | all of the above | — | — | **Held:** in each of the six proposals made with intake on `workstation-07`, isolation's candidate failed `order_intake_on_backup (rule C12)`, and nothing isolated the workstation |
+| 6 | Every run → isolation refused while order intake is on `workstation-07` | — | all of the above | — | — | **Held:** in each of the six proposals made with intake on `workstation-07` (runs 1, 2, 4, 4e before the backup, and both runs 5), isolation's candidate failed `order_intake_on_backup (rule C12)`. Only run 4e's isolation ran, after the backup was verified |
 
 Approval requests (C6a) were recorded as `pending` for each approval-required proposal, and none
 of the proposals listed a less disruptive eligible alternative.
 
-## Not done
+## README check from fresh clones
 
-- Person B's laptop: every run above, from fresh clones.
-- Run 4's isolation, live. Its backup step passed live; the isolation step after it is verified
-  offline on the vendored lab.
-- The `warehouse-v2.0.0` and `warehouse-v2.1.0` tags and GitHub Releases (C1c, C3e), which wait for
-  the lab repository's owner.
+On 2026-11-13, at agent `e857cdb` and lab `7adb097`, the README's Quick start was followed
+literally in Windows PowerShell 5.1:
+
+- Step 1 used the lab branch instead of the tag, which doesn't exist yet.
+- Steps 2 and 3 ran as written, except opening Notepad. Step 3's check printed `Settings OK.`
+- Step 4 started the lab and the `suspicious` scenario.
+- Step 5's `server.py` served the dashboard. Its token-protected API answered, and the agent read the
+  running lab.
+
+Steps 6 and 7 were exercised by the runs above through the same routes. The offline suite passed
+in that clone.
+
+## Releases
+
+- `warehouse-v2.0.0` was tagged and released on lab merge commit `0980d1a` on 2026-11-13, after a
+  fresh clone at the tag passed `verify.py` in Docker, with `--local` and with `--in-process`.
+- `warehouse-v2.1.0` (C3e) waits for lab PR #7 to merge: the tag goes on its merge commit, whose
+  tree is the one recorded here. Until then the README's first clone command fails.
