@@ -227,6 +227,7 @@ def test_paused_off_unreachable_and_manual_analysis():
     watch.set_enabled(False)
     tick(watch, clock)
     assert watch.status == "off" and reads.paths == [] and "watch switched off" in texts(watch)
+    assert texts(watch, "scan") == []
     watch.set_enabled(True)
 
     def down(path):
@@ -234,6 +235,7 @@ def test_paused_off_unreachable_and_manual_analysis():
     watch.reader = down
     tick(watch, clock)
     tick(watch, clock)
+    assert texts(watch, "scan") == ["Lab read failed. Retrying on the next scan.", "lab read failed (unreachable)"]
     assert watch.status == "unreachable" and sum("isn't answering" in t for t in texts(watch, "warn")) == 1
     assert "docker compose up -d --wait" in watch.message
     assert "private diagnostic" not in str(watch.view())
@@ -386,3 +388,76 @@ def test_capture_names_a_lab_without_a_run():
     with pytest.raises(ValueError, match="no active run"):
         validate_events({"run_id": None, "events": [], "latest_sequence": 0, "dropped_events": 0,
                          "truncated": False, "retention_limit": 256})
+
+
+def test_every_scan_is_logged_once():
+    reads, _, clock, watch = make()
+    for _ in range(3):
+        tick(watch, clock)
+    helper_step(reads)
+    tick(watch, clock)
+    assert [entry["kind"] for entry in list(watch.log)[-3:]] == ["scan", "alert", "alert"]
+    reads.health["healthy"] = False
+    tick(watch, clock)
+    scans = [entry for entry in watch.view()["log"] if entry["kind"] == "scan"]
+    assert [entry["text"] for entry in scans] == [
+        f"run {RUN[:8]}… · event 1 · mission healthy · 1 new, 0 flagged",
+        f"run {RUN[:8]}… · event 1 · mission healthy · 0 new, 0 flagged",
+        f"run {RUN[:8]}… · event 1 · mission healthy · 0 new, 0 flagged",
+        f"run {RUN[:8]}… · event 4 · mission healthy · 3 new, 2 flagged",
+        f"run {RUN[:8]}… · event 4 · mission unhealthy · 0 new, 0 flagged",
+    ]
+    assert [entry["time"] for entry in scans] == [
+        (T0 + timedelta(seconds=seconds)).isoformat() for seconds in (5, 10, 15, 20, 25)
+    ]
+
+
+@pytest.mark.parametrize("stage, activity", [("executor", "the Executor"), ("rollback", "rollback")])
+def test_skipped_scan_names_the_active_stage(stage, activity):
+    reads, server, clock, watch = make()
+    getattr(server, stage)["status"] = "running"
+    tick(watch, clock)
+    assert texts(watch, "scan") == [f"skipped while {activity} is running"]
+    assert reads.paths == [] and watch.status == "waiting"
+
+
+def test_unexpected_read_failure_is_logged_without_exception_details():
+    reads, _, clock, watch = make()
+
+    def down(path):
+        raise RuntimeError("private diagnostic")
+
+    watch.reader = down
+    tick(watch, clock)
+    assert texts(watch, "scan") == ["Lab read failed. Retrying on the next scan."]
+    assert watch.status == "retrying" and watch.last_scan is None
+    assert "private diagnostic" not in str(watch.view())
+
+    watch.reader = reads
+    tick(watch, clock)
+    assert len(texts(watch, "scan")) == 2 and watch.status == "watching"
+
+
+def test_loop_counts_scan_time_towards_the_five_second_interval(monkeypatch):
+    _, _, _, watch = make()
+    elapsed = 0
+    starts, delays = [], []
+
+    async def scan():
+        nonlocal elapsed
+        starts.append(elapsed)
+        elapsed += 2 if len(starts) == 1 else 7
+
+    async def sleep(delay):
+        nonlocal elapsed
+        delays.append(delay)
+        elapsed += delay
+        if len(delays) == 2:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(watch, "tick", scan)
+    monkeypatch.setattr(watch_module, "monotonic", lambda: elapsed)
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(watch_module.run_forever(watch))
+    assert starts == [0, 5] and delays == [3, 0]

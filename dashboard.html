@@ -106,6 +106,7 @@
     .terminal .agent { color:#8fc7ff; }
     .terminal .warn { color:#ffd27a; }
     .terminal .info { color:#b4c2d0; }
+    .terminal .scan { color:#8499ad; }
     .watch-head { display:flex; gap:8px; align-items:center; }
     .facts { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 4px; }
     .fact { padding:3px 10px; border-radius:6px; background:var(--soft); font-size:13px; }
@@ -918,13 +919,14 @@ Nothing changes yet: you still approve or reject the new proposal.`)) return;
     waiting:'active', paused:'todo', off:'todo', unreachable:'fail', starting:'todo', retrying:'warn',
     no_run:'warn', between_runs:'warn', incompatible:'fail', settings:'fail', invalid:'fail'};
   const WATCH_LABELS = {watching:'Watching', analyzing:'Analyzing', settling:'Activity', budget:'Budget used',
-    blocked:'Blocked', waiting:'Executor running', paused:'Paused', off:'Off', unreachable:'Lab unreachable',
+    blocked:'Blocked', waiting:'Scan skipped', paused:'Paused', off:'Off', unreachable:'Lab unreachable',
     starting:'Starting', retrying:'Retrying', no_run:'No lab run', between_runs:'Lab changing runs',
     incompatible:'Lab version', settings:'Settings', invalid:'Lab reads invalid'};
   function renderWatch(data) {
     const signature = JSON.stringify(data);
     if (signature === lastWatchSignature) return;
     lastWatchSignature = signature;
+    const previousLog = watchData?.log ?? [];
     watchData = data;
     const chipNode = byId('watch-chip');
     chipNode.dataset.tone = WATCH_TONES[data.status] || 'todo';
@@ -932,17 +934,28 @@ Nothing changes yet: you still approve or reject the new proposal.`)) return;
     byId('watch-toggle').textContent = data.enabled ? 'Pause watch' : 'Resume watch';
     const terminal = byId('watch-log');
     const atBottom = terminal.scrollHeight - terminal.scrollTop - terminal.clientHeight < 24;
-    const lines = data.log.map(entry => {
+    const lastEntry = previousLog.at(-1);
+    const overlapEnd = lastEntry ? data.log.findLastIndex(entry =>
+      entry.time === lastEntry.time && entry.kind === lastEntry.kind && entry.text === lastEntry.text) : -1;
+    // Keep visible history and announce only new lines in the live region.
+    if (overlapEnd === -1) {
+      terminal.replaceChildren();
+    } else {
+      const expired = previousLog.length - overlapEnd - 1;
+      for (let i = 0; i < expired; i++) terminal.firstElementChild.remove();
+    }
+    const lines = data.log.slice(overlapEnd + 1).map(entry => {
       const line = el('span', null, entry.kind);
-      const tag = {alert:'ALERT', agent:'AGENT', warn:'WARN ', info:'INFO '}[entry.kind] || 'INFO ';
+      const tag = {alert:'ALERT', agent:'AGENT', warn:'WARN ', info:'INFO ', scan:'SCAN '}[entry.kind] || 'INFO ';
       line.append(el('span', `[${formatClock(entry.time)}] `, 't'), `${tag} ${entry.text}`);
       return line;
     });
-    terminal.replaceChildren(...(lines.length ? lines : [el('span', 'Waiting for the first scan…', 'info')]));
+    if (!data.log.length) lines.push(el('span', 'Waiting for the first scan…', 'info'));
+    terminal.append(...lines);
     if (atBottom) terminal.scrollTop = terminal.scrollHeight;
     const scan = data.last_scan;
     byId('watch-status').textContent = [data.message,
-      scan ? `Last scan ${formatClock(scan.time)} · run ${scan.run_id.slice(0, 8)}… · event ${scan.sequence} · mission ${scan.healthy ? 'healthy' : 'unhealthy'} · ${scan.new_events} new` : '',
+      scan ? `Last successful scan ${formatClock(scan.time)}` : '',
       `Model calls this hour: ${data.budget.used} of ${data.budget.limit}`].filter(Boolean).join(' · ');
   }
   async function refreshWatch() {

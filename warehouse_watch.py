@@ -15,9 +15,10 @@ from __future__ import annotations
 import asyncio
 import re
 from collections import deque
-from urllib.error import HTTPError
 from datetime import datetime, timedelta, timezone
+from time import monotonic
 from typing import Any, Awaitable, Callable
+from urllib.error import HTTPError
 
 from warehouse_adapter import read_docker, validate_events
 
@@ -27,7 +28,7 @@ HOURLY_CALLS = 10                          # decision 0002: the monitoring loop'
 AUTO_ROUNDS = 2                            # model rounds per stage in an automatic analysis
 RESERVE = 2 * AUTO_ROUNDS                  # the most an automatic analysis can spend
 AUTO_MINUTES = 60                          # the widest window, so the whole run is reviewed
-LOG_LIMIT = 200
+LOG_LIMIT = 500  # with a SCAN line every 5 seconds: about 40 minutes of history
 FINISHED = {"executor": {"verified", "rolled_back", "failed", "denied"},
             "rollback": {"restored", "path_restored_mission_not_restored", "failed", "denied"}}
 ARCHIVE = "archive.example.test"
@@ -284,18 +285,25 @@ class Watch:
             return
         snap = self.stages()
         self._observe(snap, now)
-        if snap["executor"]["status"] == "running" or snap["rollback"]["status"] == "running":
+        executing = snap["executor"]["status"] == "running"
+        if executing or snap["rollback"]["status"] == "running":
             self.resync = True
-            self._set("waiting", "The Executor is running; scanning resumes when it finishes.")
+            activity = "the Executor" if executing else "rollback"
+            self.note("scan", f"skipped while {activity} is running")
+            self._set("waiting", f"Scanning resumes when {activity} finishes.")
             return
         try:
             scan = await asyncio.to_thread(self.scanner.scan, self.reader)
-        except (ValueError, OSError, KeyError, TypeError) as error:
-            problem = read_problem(error)
+        except Exception as error:
             self.failures += 1
-            if problem.kind in TRANSIENT and self.failures < 2:
-                self._set("retrying", "A lab read failed; retrying on the next scan.")
+            # Classify known read errors and keep unexpected diagnostics private.
+            problem = read_problem(error) if isinstance(error, (ValueError, OSError, KeyError, TypeError)) else None
+            if problem is None or (problem.kind in TRANSIENT and self.failures < 2):
+                message = "Lab read failed. Retrying on the next scan."
+                self.note("scan", message)
+                self._set("retrying", message)
                 return
+            self.note("scan", f"lab read failed ({problem.kind.replace('_', ' ')})")
             if problem.kind != self.problem:
                 self.problem = problem.kind
                 self.note("warn", f"{str(problem)} No analysis until the lab is ready.")
@@ -317,15 +325,17 @@ class Watch:
             new = []
         if scan["gap"] and new:
             self.note("warn", "some events left the lab's 100-event tail before this scan")
-        alerts = 0
-        for event in new:
-            match = classify(event)
+        matches = [(event, classify(event)) for event in new]
+        alerts = sum(1 for _, match in matches if match and match[0] == "alert")
+        mission = "healthy" if scan["healthy"] else "unhealthy"
+        self.note("scan", f"run {scan['run_id'][:8]}… · event {scan['latest_sequence']} · "
+                          f"mission {mission} · {len(new)} new, {alerts} flagged")
+        for event, match in matches:
             if match is None:
                 continue
             kind, text = match
             self.note(kind, text)
             if kind == "alert":
-                alerts += 1
                 self.pending.append(event["event_id"])
         if self.healthy is not False and scan["healthy"] is False:
             self.note("alert", "lab /health reports the mission unhealthy")
@@ -371,10 +381,11 @@ class Watch:
 
 
 async def run_forever(watch: Watch, interval: float = SCAN_SECONDS) -> None:
-    """The server's background loop; one tick's failure never stops it."""
+    """Space tick starts by the interval, with at most one tick in flight."""
     while True:
+        started = monotonic()
         try:
             await watch.tick()
         except Exception:  # never relay exception text into the dashboard
             watch.note("warn", "scan failed; retrying")
-        await asyncio.sleep(interval)
+        await asyncio.sleep(max(0, interval - (monotonic() - started)))
