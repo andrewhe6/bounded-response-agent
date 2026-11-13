@@ -3,9 +3,9 @@
   "path": "warehouse/",
   "tag": "warehouse-v2.1.0",
   "tag_status": "pending: the repository owner creates this tag on the commit below",
-  "commit": "3bdacb5fcbb671a3a5597b4a0e8d4af2648d0655",
+  "commit": "9d1f2fce6e58a358eb450485048b375696a7958d",
   "sha256_lf": {
-    "README.md": "e32a4cc586e611fe4dc43b556d8158e54039a8be7f1817af38210807f46f5871",
+    "README.md": "93b51c19276c42e80a8a14596f7fa09bf7920fd585e10e0643f4d7d94db839b1",
     "examples/control-backup-response.json": "967fccf4a56b483d489c3a80c560ba5d8cb64bf65370a68bbd3a9734a09e7d3d",
     "examples/control-block-response.json": "2df6e648601c9ed223f34714860f028a9bf83fd7b73516df7f4cc1718df3f1ac",
     "examples/control-disable-response.json": "baf4d1f361d036caaccc67864cf318ca319790c97331d3b849765bcc8305a05e",

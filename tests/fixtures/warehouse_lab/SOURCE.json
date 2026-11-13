@@ -3,7 +3,7 @@
   "path": "warehouse/",
   "tag": "warehouse-v2.1.0",
   "tag_status": "pending: the repository owner creates this tag on the commit below",
-  "commit": "3bdacb5fcbb671a3a5597b4a0e8d4af2648d0655",
+  "commit": "9d1f2fce6e58a358eb450485048b375696a7958d",
   "sha256_lf": {
     "service.py": "5f8536d744b52d89f02416b87eed3a89ddeb0156ff97e44d1f766baec452b39c"
   }
