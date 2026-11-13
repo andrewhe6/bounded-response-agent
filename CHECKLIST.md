@@ -371,11 +371,11 @@ loopback-only.
     - [ ] No scenario name, fault state or expected answer appears on a read route.
 
 - [ ] **C4 Policy, mission model and analysis for the six alternatives**. Owner B, reviewer A, repo agent.
-  - [ ] **C4a Action registry.** Files: `warehouse_actions.py` (new), `decision.py`, `warehouse_grant.py` (the allowed-action check at `:57-58` only), tests. Behavior doesn't change.
-    - [ ] `warehouse_actions.py` holds one entry per action and reversal: the exact target, the lab control, its reversal, the probes that verify it, and an `executable` switch. It is plain data with no I/O. Only `continue_monitoring` and `block_one_destination` start executable.
-    - [ ] Replace the hard-coded action lists (`decision.py:308-313`, `warehouse_grant.py:57-58`) with checks against the policy and the registry: the action is policy-allowed, registered, and approval-required unless it is monitoring.
-    - [ ] In warehouse mode, Decision may select only an executable action. Selecting another is a policy rejection, not a retry.
-    - [ ] Tests: every policy action is registered, every reversal pairs back, and a non-executable action gets no grant.
+  - [x] **C4a Action registry.** Files: `warehouse_actions.py` (new), `decision.py`, `warehouse_grant.py` (the allowed-action check at `:57-58` only), tests. Behavior doesn't change.
+    - [x] `warehouse_actions.py` holds one entry per action and reversal: the exact target, the lab control, its reversal, the probes that verify it, and an `executable` switch. It is plain data with no I/O. Only `continue_monitoring` and `block_one_destination` start executable.
+    - [x] Replace the hard-coded action lists (`decision.py:308-313`, `warehouse_grant.py:57-58`) with checks against the policy and the registry: the action is policy-allowed, registered, and approval-required unless it is monitoring.
+    - [x] In warehouse mode, Decision may select only an executable action. Selecting another is a policy rejection, not a retry.
+    - [x] Tests: every policy action is registered, every reversal pairs back, and a non-executable action gets no grant.
   - [ ] **C4b Action catalog, policy and mission model.** Both people approve (policy and tiers). Carries out P2.2c. Depends on C4a, C3a and P2.2b. Files: `docs/action-catalog.md`, the warehouse table in `docs/decisions/0002-autonomy-policy.md`, `reference/warehouse_reference.json`, `reference_store.py`, the two pinned constants at `warehouse_grant.py:16-17`, tests.
     - [ ] Add a catalog row for each new action and reversal, as P0.3 did: tier, exact target, business impact, reversibility, duplicate-effect risk, limits, verification and reversal. Start from the table under [Course description coverage](#course-description-coverage).
     - [ ] `reference_store.py` accepts an optional `mission_dependencies` collection of `DEP-*` records (the function, its criticality, what it depends on, and its backup) and the asset kinds `service_account`, `external_destination` and `backup_system`. `reference/reference_data.json` stays valid unchanged.

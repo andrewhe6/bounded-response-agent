@@ -9,6 +9,7 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from threading import Lock
 
+from warehouse_actions import grantable
 from warehouse_adapter import timestamp
 from warehouse_decision import BASELINE_ID, POLICY_ID, comparison
 
@@ -54,8 +55,8 @@ class WarehouseGrantAuthority:
                     or policy["record"]["id"] != POLICY_ID
                     or _digest(policy["record"]) != REVIEWED_POLICY_SHA256
                     or catalog["version"] != REVIEWED_REFERENCE_VERSION
-                    or policy["record"]["allowed_actions"] != ["continue_monitoring", "block_one_destination"]
-                    or policy["record"]["approval_required_for"] != ["block_one_destination"]
+                    # The action is registered, executable, policy-allowed and approval-required.
+                    or not grantable(proposal.get("action"), proposal.get("target"), policy["record"])
                     or catalog["sha256"] != policy["sha256"] or catalog["sha256"] != baseline["sha256"]
                     or proposal["policy_sha256"] != catalog["sha256"]
                     or report["reference_sha256"] != catalog["sha256"]

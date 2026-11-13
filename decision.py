@@ -15,6 +15,7 @@ from openai import AsyncOpenAI, OpenAIError
 from monitor import (MAX_MODEL_JSON_BYTES, MAX_TOOL_RESULT_BYTES, MODEL_TIMEOUT_SECONDS,
                      MONITOR_TOOLS, TOOL_TIMEOUT_SECONDS, MonitorSettings, _arguments,
                      _json_object, _tool, load_api_key, load_settings, model_error_retryable, model_refused)
+import warehouse_actions
 import warehouse_decision as warehouse
 
 
@@ -150,6 +151,11 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
         raise DecisionPolicyError("The recommended action is not policy-allowed.")
     if (action != "continue_monitoring" and action not in policy["approval_required_for"]):
         raise DecisionPolicyError("Containment lacks an approval requirement in policy.")
+    if context.get("mode") == "warehouse":
+        # Warehouse actions come from the registry: registered, policy-allowed and executable.
+        refusal = warehouse_actions.selectable(action, policy)
+        if refusal:
+            raise DecisionPolicyError(refusal)
     if context.get("mode") == "warehouse" and action == "block_one_destination":
         if (not comparison["full_run_in_window"] or not comparison["mission"]["mission_supported"]
                 or any(change["scope_supported"] for change in comparison["change_records"])):
@@ -305,10 +311,12 @@ class DecisionRunner:
                 context["latest_sequence"] = events_result["latest_sequence"]
             comparison = (warehouse.comparison(events, baseline_result["record"], context) if is_warehouse
                           else _evidence_comparison(events, baseline_result["record"]))
-            expected_actions = set(ACTIONS[:2]) if is_warehouse else set(ACTIONS)
-            expected_approval = {"block_one_destination"} if is_warehouse else set(ACTIONS[1:])
-            if (policy["id"] != policy_id or expected_actions != set(policy["allowed_actions"])
-                    or expected_approval != set(policy["approval_required_for"])
+            # Reporting keeps its three fixed actions. The warehouse policy is checked against
+            # the action registry instead of a list here.
+            covered = (warehouse_actions.policy_covers(policy) if is_warehouse else
+                       set(ACTIONS) == set(policy["allowed_actions"])
+                       and set(ACTIONS[1:]) == set(policy["approval_required_for"]))
+            if (policy["id"] != policy_id or not covered
                     or baseline_result["record"]["id"] != baseline_id):
                 return self._result("insufficient_evidence", "The response policy does not cover this demonstration.")
             prompt = json.dumps({"task": "Independently review the Monitor and propose one bounded action.",
