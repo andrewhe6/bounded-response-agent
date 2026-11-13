@@ -384,10 +384,10 @@ loopback-only.
     - [x] `reference/warehouse_reference.json` gains assets for `svc-warehouse-helper`, `archive.example.test` and `backup-station-01`, and two dependency records. Order intake is the mission function, and depends on `workstation-07` unless the backup is active. Archive reconciliation is a business function, and depends on the destination.
     - [x] `POL-WH-RESPONSE` lists the six actions and the five reversals, requires approval for every one except monitoring, and drops the stale "execution remains unavailable" wording.
     - [x] Bump the reference `version`, and update `REVIEWED_POLICY_SHA256` and `REVIEWED_REFERENCE_VERSION` in the same pull request. Add an offline test that recomputes the pinned digest from the file.
-  - [ ] **C4c Mission impact and simulation.** Depends on C4b. Files: `warehouse_impact.py` (new), tests. Pure functions with no I/O:
-    - [ ] `simulate_response(action, state)` predicts the control state after the action, what a `helper`, a `reconcile` and an `orders` probe would then show, and whether the mission requirement would still be met. It changes nothing.
-    - [ ] `analyze_mission_impact(action, state, dependencies)` lists each dependency record the action touches, with its effect (`none`, `interrupted` or `moved_to_backup`), and gives the action a disruption rank.
-    - [ ] An unknown action, an unknown target or an incomplete state returns a limitation, never a guess.
+  - [x] **C4c Mission impact and simulation.** Depends on C4b. Files: `warehouse_impact.py` (new), tests. Pure functions with no I/O:
+    - [x] `simulate_response(action, state)` predicts the control state after the action, what a `helper`, a `reconcile` and an `orders` probe would then show, and whether the mission requirement would still be met. It changes nothing.
+    - [x] `analyze_mission_impact(action, state, dependencies)` lists each dependency record the action touches, with its effect (`none`, `interrupted` or `moved_to_backup`), and gives the action a disruption rank.
+    - [x] An unknown action, an unknown target or an incomplete state returns a limitation, never a guess.
   - [ ] **C4d Evidence includes the control state.** Depends on C5a and C4c. Files: `warehouse_adapter.py`, tests.
     - [ ] `WarehouseEvidence.capture` and `is_current` also read `/controls`, validate its exact key set and run ID, and bind it into `digest()`. `get_it_environment` returns it.
     - [ ] Tests that replay the W01–W09 captures, which predate `/controls`, supply the lab's default control state from the test reader. The committed evidence isn't edited.
