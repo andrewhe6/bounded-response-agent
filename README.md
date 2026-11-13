@@ -42,11 +42,13 @@ Before your first analysis, [configure the model](#configure-the-model) once.
    .venv\Scripts\python.exe server.py
    ```
 
-5. In the dashboard, set **Monitor mode** to **Docker warehouse: approved
-   block** and **Review window** to **10 minutes**, then click **Analyze current
-   run**. Monitor and Decision take a minute or two. If Decision proposes
-   blocking `archive.example.test`, click **Approve and execute block**; the
-   Executor applies the block and shows its verification.
+5. In the dashboard, set **Monitor mode** to **Docker warehouse: six
+   alternatives** and **Review window** to **10 minutes**, then click **Analyze
+   current run**. Monitor and Decision take a minute or two. Decision compares
+   the six alternatives and proposes one. If it proposes a control, click
+   **Approve and execute: …** (the button names the action); the Executor
+   applies it and shows its verification. You can instead choose another
+   eligible alternative from the comparison table, or reject the proposal.
 
 6. To stop, press Ctrl+C in the server window, then stop the lab:
 
@@ -116,9 +118,14 @@ the team's self-hosted runner only; see [docs/ci-runner.md](docs/ci-runner.md).
 - **Other warehouse runs.** Replace `scenario suspicious` with `normal`,
   `benign_bulk` or `verification_failure`; the lab's README explains each.
   Each scenario starts a new run, which invalidates any pending proposal.
-- **Undo a verified block.** A block stays active. Undo it from the lab's
-  `warehouse/` folder with
-  `docker compose exec -T orders python demo.py control unblock_one_destination`.
+- **Roll back a verified action.** A verified control stays in effect. In the
+  Executor panel, click **Request rollback**, check the exact reversal, then
+  approve it; the Executor applies the reversal and verifies the restored path
+  and the mission separately. A trusted operator can also undo a control from
+  the lab's `warehouse/` folder, for example
+  `docker compose exec -T orders python demo.py control unblock_one_destination`
+  (the reversals are `allow_network_flow`, `unblock_one_destination`,
+  `enable_account`, `restore_primary` and `reconnect_workstation`).
 - **Another port.** Add `--port 8001` to `server.py`. The MCP endpoint is
   `/mcp` on the same port.
 
@@ -128,27 +135,44 @@ the team's self-hosted runner only; see [docs/ci-runner.md](docs/ci-runner.md).
    through read-only MCP tools, then writes a report. The application rejects
    invented citations, stale evidence and malformed output.
 2. **Decision** independently rereads the evidence and the reviewed response
-   policy, compares the allowed actions, and proposes one exact action and
-   target with its mission impact and uncertainties.
-3. **You review** the proposal. Approval creates a one-use, short-lived grant
-   bound to that exact proposal, run, evidence and policy digest. The model and
-   the browser never see the grant.
+   policy, reads the mission-impact analysis and simulation of every
+   alternative through MCP, and proposes one exact action and target with its
+   mission impact and uncertainties. The application checks the choice.
+3. **You review** the proposal, or choose another eligible alternative.
+   Approval creates a one-use, short-lived grant bound to that exact proposal,
+   run, evidence and policy digest. The model and the browser never see the
+   grant.
 4. **The Executor**, which is deterministic, rechecks everything, applies only the
-   approved control, and verifies the result with fresh observations. It
-   reports the control's effect and mission health separately, and makes at
-   most one rollback attempt.
+   approved control through its MCP control tool, and verifies the result with
+   fresh observations. It reports the control's effect and mission health
+   separately, and makes at most one automatic rollback attempt.
+5. **Rollback.** You can approve the rollback of a verified action; it gets its
+   own one-use grant and its own verification.
 
-In warehouse mode the policy allows only `continue_monitoring` and blocking
-`archive.example.test`, which needs approval. Isolating the workstation is
-always denied. Missing, truncated or changed evidence produces a limitation
-instead of an action.
+In warehouse mode Decision compares six alternatives, least disruptive first:
+`continue_monitoring`, `restrict_network_flow` (only the helper's flow to the
+archive), `block_one_destination` (`archive.example.test`), `disable_account`
+(`svc-warehouse-helper`), `activate_backup` (order intake moves to
+`backup-station-01`) and `isolate_workstation` (`workstation-07`). Every one
+except monitoring needs approval. Isolation is refused while order intake runs
+on `workstation-07`; it is allowed only after the backup is active. The
+dashboard warns when a less disruptive eligible alternative would also stop the
+activity. Missing, truncated or changed evidence produces a limitation instead
+of an action.
+
+The MCP server exposes the course description's tools: investigation findings,
+mission dependencies, response policies, system state, impact analysis and
+simulation, approval requests and the audit log (read tools), plus the
+firewall, identity, endpoint-isolation, backup and rollback controls. Monitor
+and Decision get read-only tools only; only the server's trusted code calls a
+control tool, with the grant it holds.
 
 | Path | Contents |
 | --- | --- |
 | `server.py`, `dashboard.html` | Dashboard and MCP server, loopback only |
 | `monitor.py`, `decision.py` | Monitor and Decision, for both modes |
 | `executor.py`, `environment.py`, `scenarios/` | Reporting demo Executor and its simulated workstation |
-| `warehouse_*.py` | Warehouse evidence reads, comparison, grants, control and Executor |
+| `warehouse_*.py` | Warehouse evidence reads, action registry, impact analysis, comparison, grants, MCP tools, control and Executor |
 | `reference/` | Reviewed reference data and policies |
 | `runtime/` | Accepted reports and audit log, as JSONL (not in Git) |
 | `tests/` | Offline test suite |

@@ -477,13 +477,13 @@ P2.6 and P2.7. R1 needs all of P2.
     - [ ] **RC:** a fresh clone and the README work on both laptops against the pinned lab tag.
     - [ ] A fresh clone, the README and the checker work on both laptops without outside help.
 
-- [ ] **P2.2 Model-visible accuracy and reference review**. **RC**. Owner B, reviewer A, repo agent. Revision 3 made it depend on P1.3; P2.2a and P2.2b no longer do.
+- [x] **P2.2 Model-visible accuracy and reference review**. **RC**. Owner B, reviewer A, repo agent. Revision 3 made it depend on P1.3; P2.2a and P2.2b no longer do.
   - [x] **P2.2a Stale capability text.** Depends on nothing. Replace the stale "Executor unavailable" text at `warehouse_adapter.py:199`, `warehouse_decision.py:49` and `:116`, and `monitor.py:329`, and update the tests that pin those strings. The same wording inside `POL-WH-RESPONSE` changes the pinned digest, so C4b fixes it.
   - [x] **P2.2b Baseline review.** Owner both. Depends on nothing. Review `BASE-WH-ORDERS` together and record answers to baseline questions Q1–Q3, Q6 and Q7 in `warehouse/baseline/warehouse_baseline_proposal.md`. Q7 decides C5f. Revision 4 proposes this answer: no policy field ever authorizes halting order intake, and isolation may be approved only after order intake has moved to the backup, so the mission requirement still applies and is verified.
     - Recorded 2026-11-12 in section 9 of the baseline proposal. Person A decided, adopting revision 4's proposed answers unchanged, including Q7's. Person B confirms by approving the pull request.
   - [x] **P2.2c Reference update.** Depends on P2.2b. If the reference changes: bump its `version`, update `REVIEWED_POLICY_SHA256` and `REVIEWED_REFERENCE_VERSION` in `warehouse_grant.py`, and add an offline test that recomputes the digest. If it doesn't, record that it was kept. In revision 4 the reference does change, and C4b carries this out; tick it when C4b merges.
   - **Done when:**
-    - [ ] No model-visible text contradicts actual capability.
+    - [x] No model-visible text contradicts actual capability. Rechecked 2026-11-13 after C5f: the Monitor and Decision instructions, the evidence limitations and the policy describe the six executable alternatives and isolation only after the backup.
     - [x] The reference version is either bumped or explicitly kept.
 
 - [x] **P2.3 Warehouse evidence through MCP**. **RC**. Owner B, reviewer A (`server.py` wiring), repo agent. Depends on P2.2a.
@@ -522,7 +522,7 @@ P2.6 and P2.7. R1 needs all of P2.
     - [x] The approved rollback is verified, or documented operator undo exists. P2.6a and P2.6b were built, so P2.6c isn't needed. Tests: `tests/test_warehouse_rollback.py`.
 
 - [ ] **P2.7 Live verification and release record**. **RC**. Owner A, reviewer B, repo agent. Depends on C5–C7 and P2.6. Revision 3 made it the R1 record and depended on P2.1–P2.5.
-  - [ ] **P2.7a Consistent docs.** The README (how it works, limitations, the undo note), `docs/design.md` (warehouse mode), `docs/warehouse-integration.md` (what the agent may call) and the `WAREHOUSE_CHANGES.md` status describe the six alternatives, the MCP tools and the pinned lab tag, and contradict neither each other nor the code.
+  - [x] **P2.7a Consistent docs.** The README (how it works, limitations, the undo note), `docs/design.md` (warehouse mode), `docs/warehouse-integration.md` (what the agent may call) and the `WAREHOUSE_CHANGES.md` status describe the six alternatives, the MCP tools and the pinned lab tag, and contradict neither each other nor the code.
   - [ ] **P2.7b Live runs.** No pull request; the runs feed P2.7c. On both laptops, from fresh clones of the agent repo and bounded-response-docker at `warehouse-v2.1.0`, run:
     - [ ] suspicious → the recommended containment approved → verified;
     - [ ] verification failure → rolled back: path restored, mission not restored;

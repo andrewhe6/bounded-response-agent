@@ -11,8 +11,8 @@ Decided here:
 - **Warehouse probe (baseline Q6):** the probe step stays part of warehouse verification. R1 sends it
   through today's allowlisted transport (response verification contract rule C10). `warehouse-v1.1.0` adds a
   probe route that only the adapter identity can call (P4.6).
-- **Approved warehouse undo in R1:** yes, but cuttable (P2.6). If it's cut, R1 documents the operator
-  undo through the lab CLI.
+- **Approved warehouse undo in R1:** yes (P2.6). The operator can approve the rollback of any of this
+  agent's verified actions from the dashboard; the lab CLI remains the trusted operator's own undo.
 - **The six warehouse alternatives (C4b, 2026-11-13):** the tiers, targets and reversals below are
   plan revision 4's proposal, adopted unchanged, with baseline question Q7's answer for isolation.
   Person A recorded them while carrying out both people's tasks; Person B confirms by approving the
@@ -95,9 +95,9 @@ execution: one `POST /operator/step` with `helper`, `orders` or `reconcile`, nev
 against the run's 12-step budget.
 
 **Executable today.** The registry's `executable` switch says whether this build can run an action.
-At C4b only `continue_monitoring` and `block_one_destination` are switched on. C5c–C5f switch on the
-other four, each with its check function and tests; until then Decision compares them and refuses
-to select them.
+C4b switched on only `continue_monitoring` and `block_one_destination`; C5c–C5f switched on the other
+four and their reversals, each with its check function and tests. All six are executable now, and
+isolation still needs order intake on the backup.
 
 ## Orders actions
 

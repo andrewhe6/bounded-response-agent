@@ -36,27 +36,55 @@ The agent finds it through the private `~/.bounded-response-conf/integrations.to
 | Test fixture | The lab's `warehouse/service.py`, vendored at `tests/fixtures/warehouse_lab/` from the same commit; offline tests run it in process. No application module imports it |
 
 **Line endings.** The lab repo pins LF line endings, and its contract lists LF
-SHA-256 values with git blob IDs. The SHA-256 table in this repo's copy of the
-contract, and the W01–W09 manifest, hold the values of a Windows checkout with
-`core.autocrlf=true` (CRLF bytes) of the same blobs. When P1.3 vendors lab files
-and pins their hashes, pin LF bytes and mark the vendored files `eol=lf` in
-`.gitattributes`, or the hash-match test fails on such a checkout.
+SHA-256 values with git blob IDs. The vendored copies (C2a, C5a) pin LF bytes in
+their `SOURCE.json` and are marked `eol=lf` in `.gitattributes`, so the hash-match
+test holds on a Windows checkout with `core.autocrlf=true`. The W01–W09 manifest
+still holds the CRLF values of such a checkout.
 
 ## What the agent may call
 
-The contract's "What the agent may call" table is the rule:
+The contract's "What the agent may call" table (contract 2.1) is the rule:
 
 - Monitor and Decision, through read-only tools: `GET /events?limit=100&after=0`,
-  `/health` and `/rules`.
+  `/health`, `/rules` and `/controls`.
 - The Executor: those reads, with the `run_id` guard on `/events`, plus `/ready`.
-  Under a grant only: `POST /control` with `block_one_destination` or
-  `unblock_one_destination` and target `archive.example.test`, and
-  `POST /operator/step` with `helper` or `orders` as a verification probe.
+  Under a grant only, `POST /control` with one of the registry's ten pairs, each
+  with its one exact target:
 
-Everything else is refused before sending: reset, authorize, fault, `bulk`,
-isolation, reconnection and `/internal/*`. The lab's internal peer routes are
-never agent tools, and must never be exposed through MCP or the dashboard.
-Operator actions (scenario, reset, fault) stay in the lab's own CLI.
+  | Control | Reversal | Target |
+  | --- | --- | --- |
+  | `restrict_network_flow` | `allow_network_flow` | `workstation-07/warehouse-helper>archive.example.test` |
+  | `block_one_destination` | `unblock_one_destination` | `archive.example.test` |
+  | `disable_account` | `enable_account` | `svc-warehouse-helper` |
+  | `activate_backup` | `restore_primary` | `order-intake` |
+  | `isolate_workstation` | `reconnect_workstation` | `workstation-07` |
+
+  and `POST /operator/step` with `helper`, `reconcile` or `orders` as a
+  verification probe.
+
+Everything else is refused before sending: reset, authorize, fault, `bulk` and
+`/internal/*`. The lab's internal peer routes are never agent tools, and must never
+be exposed through MCP or the dashboard. Operator actions (scenario, reset, fault)
+stay in the lab's own CLI.
+
+## The agent's MCP tools
+
+The dashboard's MCP server (`/mcp` on the dashboard port, loopback only) offers the
+course description's tools. Monitor and Decision get only the read tools, through a
+capture-bound client; no model ever holds a control tool or a grant.
+
+- **Read** (`warehouse_mcp.py`, each bound to a server-held capture ID where it
+  reads evidence): the `get_warehouse_*` evidence and reference reads,
+  `get_response_policy`, `get_investigation_findings`, `get_mission_dependencies`,
+  `verify_system_state`, `analyze_mission_impact`, `simulate_response` and
+  `get_audit_log`.
+- **Approval** (`warehouse_mcp_control.py`): `request_operator_approval` records a
+  pending request for the current proposal and never grants anything.
+- **Control** (`warehouse_mcp_control.py`): `block_network_flow` (`scope`
+  `destination` or `flow`), `disable_account`, `isolate_endpoint`,
+  `activate_backup_system` and `rollback_action`. Only the server's trusted code
+  calls them, with the one-use grant it holds; without the matching grant a call
+  is `denied` and changes nothing.
 
 ## The credential
 
@@ -92,10 +120,12 @@ checks fresh observations instead:
   names (G2). The range must start at the fresh read taken just before the call
   and end at the read taken just after it; anything else is other activity, and
   the outcome is never verified.
-- After a block, run one bounded probe step, then confirm that the new request
-  to the target was denied and logged, that no new receiver receipt appeared,
-  and that orders still advance with mission health healthy. The probe goes
-  through the trusted control path; agent reads stay read-only.
+- After a control, run its bounded probe steps, then confirm its own effect (for
+  the block, the new request to the target was denied and logged and no new
+  receiver receipt appeared) and, separately, that orders still advance with
+  mission health healthy. Each action's checks are in the
+  [action catalog](action-catalog.md). The probes go through the trusted control
+  path; agent reads stay read-only.
 - Verify a reversal's restored request path separately from mission health. If
   an unrelated fault persists, report that condition and leave it for the
   operator's fault clear or reset. Never claim that a rollback restored mission

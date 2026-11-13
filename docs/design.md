@@ -6,91 +6,116 @@ reference for how each part behaves and what it checks.
 
 ## Warehouse mode
 
-Choose **Docker warehouse: approved block** in the dashboard. **Analyze current run**
-runs Monitor, then Decision independently captures current Docker
-read evidence and compares all three candidates. The model chooses and explains
-one proposal; the application checks its scope and evidence. Approval of an
-exact archive block with **Approve and execute block**, confirmed in a browser
-prompt that names the action and target, issues a one-use,
-five-minute server-held grant after fresh
-evidence and reviewed-policy checks. Rejection and monitoring issue no control
-grant. Executor starts immediately, applies only the approved exact block, and verifies both
-containment and order processing. Failed verification triggers at most one
-unblock attempt when fresh evidence still identifies the Executor's block.
-The reporting demo retains its approval and execution workflow.
-The workstation console always belongs to the separate reporting demo and is
-hidden in warehouse mode.
+Choose **Docker warehouse: six alternatives** in the dashboard. **Analyze current run**
+runs Monitor, then Decision independently captures current Docker read evidence
+and compares the six alternatives (C4e). The model chooses and explains one
+proposal; the application checks its scope, evidence and eligibility. An
+approval-required proposal is put to the operator through the
+`request_operator_approval` MCP tool (C6a), which records the request and grants
+nothing. Approving with **Approve and execute: …**, confirmed in a browser prompt
+that names the action and target, issues a one-use, five-minute server-held
+grant after fresh evidence and reviewed-policy checks. The operator may instead
+choose another eligible alternative from the comparison table (C6c); trusted code
+then builds that proposal from the same evidence, digest and policy, records
+`selected_by: operator`, and it still needs the same approval. Rejection and
+monitoring issue no control grant. The Executor starts immediately, through the
+action's MCP control tool (C7b), applies only the approved exact control, and
+verifies the control's effect and order processing separately. Failed
+verification triggers at most one automatic reversal when fresh evidence still
+identifies the Executor's own control. The reporting demo retains its approval
+and execution workflow. The workstation console always belongs to the separate
+reporting demo and is hidden in warehouse mode.
 
 `warehouse_adapter.py` uses fixed GET routes on `127.0.0.1:8765` for events,
-health and gateway rules. Reads have a two-second timeout, 64 KiB body limit,
-no proxy and no redirects. The adapter never reads the Docker control credential,
-calls port 8766, uses a Docker socket or starts/advances scenarios.
-`warehouse_decision.py` adds a policy lookup and deterministic warehouse
-comparison to that read-only client; it exposes no control tools.
+health, gateway rules and the control state (`/controls`, contract 2.1). Reads
+have a two-second timeout, 64 KiB body limit, no proxy and no redirects. The
+adapter never reads the Docker control credential, calls port 8766, uses a Docker
+socket or starts/advances scenarios. Monitor and Decision read a server-held
+capture through the capture-bound read-only MCP tools in `warehouse_mcp.py`
+(P2.3). `warehouse_decision.py` adds a policy lookup, the mission-impact analysis
+and simulation (`warehouse_impact.py`, pure functions) and the deterministic
+comparison; it exposes no control tools.
 
 `warehouse_control.py` is the separate trusted adapter. Its fixed Docker Compose
 argument list runs a constant helper inside `orders`, passing the approval-bound
 run ID explicitly. The credential is read only inside that container and never
-returned to the host. The helper can call only the exact archive block, exact
-archive unblock, and one fixed helper probe on the container's control listener
-(the same listener published as port 8766). No isolation, reset, fault, authorization,
-arbitrary URL or arbitrary command is accepted. Responses and rejection categories
-are sanitized; raw subprocess output and diagnostics never enter dashboard traces.
-See [warehouse-integration.md](warehouse-integration.md) for how the
-agent connects to the lab repository.
+returned to the host. The helper can send only the registry's ten `/control`
+pairs (the five controls and their five reversals, each with its exact target)
+and the fixed `helper`, `reconcile` and `orders` probe steps, on the container's
+control listener (the same listener published as port 8766). No reset, fault,
+authorization, `bulk`, arbitrary URL or arbitrary command is accepted. Responses
+and rejection categories are sanitized; raw subprocess output and diagnostics
+never enter dashboard traces. See [warehouse-integration.md](warehouse-integration.md)
+for how the agent connects to the lab repository.
 
-The separate `reference/warehouse_reference.json` contains warehouse assets,
-`BASE-WH-ORDERS`, `BEH-WH-HELPER` and `POL-WH-RESPONSE`. The baseline remains
-provisional. The response policy was reviewed for this synthetic demo on
-2026-11-04; it is not a production operational policy.
-The proposal set is limited to:
+The separate `reference/warehouse_reference.json` (`0.4.0-reviewed`) contains
+warehouse assets, the mission dependencies, `BASE-WH-ORDERS`, `BEH-WH-HELPER` and
+`POL-WH-RESPONSE`. The baseline remains provisional. The response policy was
+reviewed for this synthetic demo; it is not a production operational policy. The
+proposal set is the registry's six alternatives, least disruptive first
+(`warehouse_actions.py`, [action catalog](action-catalog.md)):
 
 - `continue_monitoring`, with no target;
+- `restrict_network_flow`, only `workstation-07/warehouse-helper>archive.example.test`;
 - `block_one_destination`, only `archive.example.test`;
+- `disable_account`, only `svc-warehouse-helper`;
+- `activate_backup`, only `order-intake`;
+- `isolate_workstation`, only `workstation-07`, and only while order intake is on
+  `backup-station-01` (rule C12, baseline Q7).
 
-`isolate_workstation` is compared for mission impact but denied as an agent response.
-An exact block requires human approval. The grant is never returned to the
-dashboard or model; it is rechecked and consumed once by the internal grant
-authority. A new Monitor or Decision run clears pending grants.
+Every one except monitoring requires human approval, and each has one registered
+reversal. The grant is never returned to the dashboard or model; it is rechecked
+and consumed once by the internal grant authority. A new Monitor or Decision run
+clears pending grants.
 
-`warehouse_executor.py` checks readiness, matching run IDs, complete gapless
-history, healthy order service/workstation, an unblocked exact rule and a completed
-exact-target request before consuming the grant. It reserves two remaining steps
-for the probe and possible rollback probe. It rechecks the grant's proposal,
-report, run, window, evidence and pinned reviewed policy, then checks freshness
-and the approval deadline again before writing. No rejected or missing control
-response is blindly retried. A lost response requires exactly one matching fresh
-control event plus run-bound rule read-back before proceeding.
+`warehouse_executor.py` checks readiness (contract 2.x, every peer on the bound
+run), matching run IDs, complete gapless history, a healthy mission, a control
+not already in effect, the action's own preconditions (for containment, a
+completed exact-target helper request no approved change covers) and step budget
+for its probes and its reversal's probes before consuming the grant. It rechecks
+the grant's proposal, report, run, window, evidence and pinned reviewed policy,
+then checks freshness and the approval deadline again before writing. No rejected
+or missing control response is blindly retried. A lost response requires exactly
+one matching fresh control event plus a state read-back before proceeding.
 
-Success requires a fresh gateway denial with no receipt or completed archive
-request, two accepted order updates, exactly two more processed orders, and healthy
-mission state. Control effect and mission health are reported separately. Recovery
-unblocks once, then verifies a fresh completed archive request and receiver receipt.
-It checks order health separately: **path restored, mission not restored** means
-archive delivery resumed but trusted operator recovery is still required.
-Run changes, foreign controls, unavailable probes, incomplete history and failed
-rollback never count as successful containment. Execution phases and outcomes
-are audited using bounded records of at most 500 characters of details.
+Each action has a check function: what proves the control took effect (a helper
+probe denied at the gateway for the block and the flow restriction, an
+`account disabled` denial for the account, order connections from the backup for
+the backup, a `workstation isolated` denial for the isolation) and what proves
+its reversal restored the path. The mission requirement is the same for every
+action: two accepted orders, exactly two more processed orders and a healthy
+mission; the flow restriction also needs the approved reconciler's request
+delivered. Control effect and mission health are reported separately. **Path
+restored, mission not restored** means the reversal worked but trusted operator
+recovery is still required. Run changes, foreign controls, unavailable probes,
+incomplete history and failed rollback never count as successful containment.
+Execution phases and outcomes are audited using bounded records.
+
+An operator can also approve the rollback of a verified action (P2.6). Trusted
+code builds the reversal proposal from the execution record, with no model call,
+and only while the run is the same, the agent's own control event is present, no
+control has changed since and the control is still in effect. The rollback has
+its own one-use grant and verifies the restored path and the mission separately.
 
 The checked comparison shows completed versus denied/failed requests, receiver
-citations, current order/workstation health, expected orders per completed step,
-and all three actions' effects and future preconditions. Blocking archive would
-interrupt archive reconciliation while preserving the lab order-service path.
-Isolation stops workstation order submissions even if order-service remains
-available. An exact block requires a cited, observed, completed network request;
-a denied/failed request alone cannot support it. A block also requires a complete
-current run view, healthy order-service and workstation state, and no matching
-approved change covering the observed requests. Scoped change records are checked
-against run ID, asset, process, destination, recognized purpose and
-request bound. The helper's unknown approval field does not negate a matching
-separate change record. Recorded purpose and approval authenticity remain
-unverified; no host-cleanliness, payload-safety or malicious-intent verdict is
-inferred from names, gateway rules or completed requests.
+citations, current order/workstation health and controls, expected orders per
+completed step, and for each of the six alternatives its exact target, disruption
+rank, whether it would stop the observed helper requests, the functions it
+affects, the predicted mission result, whether its preconditions hold and whether
+it is executable. Its `less_disruptive_eligible` list warns the operator when a
+less disruptive eligible alternative would also stop the activity. Containment
+requires a cited, observed, completed helper request; a denied/failed request
+alone cannot support it. Scoped change records are checked against run ID, asset,
+process, destination, recognized purpose and request bound. The helper's unknown
+approval field does not negate a matching separate change record. Recorded
+purpose and approval authenticity remain unverified; no host-cleanliness,
+payload-safety or malicious-intent verdict is inferred from names, gateway rules
+or completed requests.
 
 Proposals bind warehouse mode, Docker run ID, latest sequence, fixed Monitor
-window, captured events, health/rules and warehouse reference/policy digest.
+window, captured events, health/rules/controls and warehouse reference/policy digest.
 Decision rechecks these during review and before returning/displaying proposals.
-Reset, new events, changed health/rules or reference edits invalidate proposals.
+Reset, new events, changed health/rules/controls or reference edits invalidate proposals.
 Truncated, dropped, gapped, unavailable or empty evidence prevents a proposal.
 A window omitting earlier run events cannot confirm a run-wide change bound;
 that uncertainty is shown explicitly. Model prose is not a semantic truth gate:
@@ -112,10 +137,10 @@ Invoke-RestMethod 'http://127.0.0.1:8765/health' -TimeoutSec 3 | ConvertTo-Json 
 Open `http://127.0.0.1:8000`, select warehouse mode and a window containing the
 current run, then click **Analyze current run** to run Monitor followed by Decision. Inspect
 alternatives, checked mission-impact comparison, change checks, uncertainties
-and original event/reference citations. If Decision proposes the exact archive
-block, click **Approve and execute block**. This records approval, issues a one-use
-server-held grant, and starts Executor immediately. Executor rechecks policy and
-evidence before applying the exact block. Execution runs in the
+and original event/reference citations. If Decision proposes a control, click
+**Approve and execute: …**, or choose another eligible alternative first. Approval
+records the choice, issues a one-use server-held grant, and starts Executor
+immediately. Executor rechecks policy and evidence before applying the exact control. Execution runs in the
 background; poll the dashboard for the outcome instead of resending a timed-out
 request. Pause operator activity during review and execution; after any state
 change click **Analyze current run** again. Monitoring recommendations need no
@@ -127,8 +152,9 @@ read-only agents. To exercise recovery, prepare `scenario verification_failure`
 instead of `scenario suspicious` before running the same dashboard flow. Its
 independent order fault persists after unblock; Executor cannot clear it. Scenario
 names and expected answers stay in operator/test material, outside model evidence.
-Do not reset a run whose evidence you still need. A verified block remains active;
-an intentional undo is a trusted operator operation in this slice.
+Do not reset a run whose evidence you still need. A verified control remains active
+until you approve its rollback in the Executor panel, or a trusted operator undoes
+it from the lab CLI.
 
 Limitations: the read API returns a 100-event tail from 256 retained events and
 is not paginated. Process telemetry is modeled; fixed windows can omit change
@@ -139,8 +165,8 @@ rendered view can age until the next successful poll. Audit entries record
 proposed action/report identifiers and execution outcomes; proposals, grants and
 traces remain in dashboard session memory. A server/process crash can interrupt
 verification or recovery: there is no durable execution queue or automatic restart
-recovery. Inspect the lab before acting again. Warehouse evidence is exposed through the per-run dashboard
-client, not a standalone warehouse MCP endpoint.
+recovery. Inspect the lab before acting again. Warehouse evidence is exposed through capture-bound tools on
+the dashboard's MCP server, not a standalone warehouse MCP endpoint.
 
 ## Reporting demo
 
