@@ -524,15 +524,17 @@ P2.6 and P2.7. R1 needs all of P2.
 - [ ] **P2.7 Live verification and release record**. **RC**. Owner A, reviewer B, repo agent. Depends on C5–C7 and P2.6. Revision 3 made it the R1 record and depended on P2.1–P2.5.
   - [x] **P2.7a Consistent docs.** The README (how it works, limitations, the undo note), `docs/design.md` (warehouse mode), `docs/warehouse-integration.md` (what the agent may call) and the `WAREHOUSE_CHANGES.md` status describe the six alternatives, the MCP tools and the pinned lab tag, and contradict neither each other nor the code.
   - [ ] **P2.7b Live runs.** No pull request; the runs feed P2.7c. On both laptops, from fresh clones of the agent repo and bounded-response-docker at `warehouse-v2.1.0`, run:
-    - [ ] suspicious → the recommended containment approved → verified;
-    - [ ] verification failure → rolled back: path restored, mission not restored;
-    - [ ] a verified action → rollback approved → restored (skip if P2.6a–b are cut);
+    - [x] suspicious → the recommended containment approved → verified; (Person A's laptop, 2026-11-13; B's laptop still to do: `restrict_network_flow` verified)
+    - [x] verification failure → rolled back: path restored, mission not restored; (Person A's laptop, 2026-11-13; B's laptop still to do)
+    - [x] a verified action → rollback approved → restored (skip if P2.6a–b are cut); (Person A's laptop, 2026-11-13; B's laptop still to do)
     - [ ] backup activated and verified, then isolation approved → orders continue from the backup (needs C6c, or the model recommending both; skip if C5f is cut);
-    - [ ] normal and benign bulk → monitoring;
-    - [ ] every run → isolation refused while order intake is on `workstation-07`.
-  - [ ] **P2.7c RC record.** Depends on P2.7b. A sanitized `docs/releases/RC.md` recording the agent commit, the lab tag and commit, the reference version and digest, run IDs, proposal and audit IDs, each outcome, the model and its usage. It also serves as R1's live record.
+      - 2026-11-13, A's laptop: the operator-chosen backup was verified live, but every Analyze run after it stopped at the model-call cap, so isolation was never proposed live. It is verified offline only.
+    - [x] normal and benign bulk → monitoring; (Person A's laptop, 2026-11-13; B's laptop still to do)
+    - [x] every run → isolation refused while order intake is on `workstation-07`. (Person A's laptop, 2026-11-13; B's laptop still to do)
+    - The 8-call cap from 0002 was raised to 12 for these runs only, with Person A's approval; see [docs/releases/RC.md](docs/releases/RC.md).
+  - [x] **P2.7c RC record.** Depends on P2.7b. A sanitized `docs/releases/RC.md` recording the agent commit, the lab tag and commit, the reference version and digest, run IDs, proposal and audit IDs, each outcome, the model and its usage. It also serves as R1's live record.
   - **Done when:**
-    - [ ] Every run in P2.7b is recorded with its real outcome, including any that failed.
+    - [x] Every run in P2.7b is recorded with its real outcome, including any that failed. Person A's runs, in [docs/releases/RC.md](docs/releases/RC.md); B's are still to record.
 
 - [ ] **P2 (R1) gate**. It comes after RC, and also needs the *stretch* parts of P2.
   - [ ] Fresh clones reproduce the documented flow.
@@ -830,13 +832,13 @@ Model is P6.3, Live is P6.4.
 RC is the course deliverable. R1–R3 follow it and are stretch.
 
 - [ ] **RC Course deliverable**: a basic working project that does what the description asks. It needs C1–C7, P1.3 (except P1.3d), P2.1d, P2.2, P2.3, P2.6 and P2.7.
-  - [ ] Every warehouse Decision compares the six alternatives, and each executable one runs in the lab only after an exact human approval.
-  - [ ] Every control passes its preconditions, is verified with fresh evidence, and is rolled back when verification fails. Control effect and mission health are reported separately.
-  - [ ] An operator can approve the rollback of a verified action.
-  - [ ] The MCP server exposes every capability and tool in the description's lists, and Monitor and Decision hold read-only tools only.
+  - [x] Every warehouse Decision compares the six alternatives, and each executable one runs in the lab only after an exact human approval.
+  - [x] Every control passes its preconditions, is verified with fresh evidence, and is rolled back when verification fails. Control effect and mission health are reported separately.
+  - [x] An operator can approve the rollback of a verified action.
+  - [x] The MCP server exposes every capability and tool in the description's lists, and Monitor and Decision hold read-only tools only.
   - [ ] The offline suite passes with nothing deselected, including an end-to-end test for each executable alternative against the vendored lab. While Actions stays blocked, that means a local run on both laptops; green CI is R1's.
   - [ ] Fresh clones of both repos at the pinned tags reproduce the README flow on both laptops.
-  - [ ] `docs/releases/RC.md` records the live runs.
+  - [x] `docs/releases/RC.md` records the live runs (Person A's; B's still to add).
 - [ ] **R1 Verified warehouse foundation**
   - [ ] The agent and bounded-response-docker repos are separate.
   - [ ] CI is green in both.
