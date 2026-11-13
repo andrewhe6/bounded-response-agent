@@ -329,7 +329,7 @@ loopback-only.
   - **Done when:**
     - [x] A fresh clone at `warehouse-v2.0.0` passes `verify.py` in Docker, with `--local` and with `--in-process`. Checked 2026-11-12 on A's laptop from a fresh GitHub clone at `0980d1a`, the commit the tag will name.
 
-- [ ] **C2 Agent on lab contract v2**. Owner A, reviewer B, repo agent. Depends on C1c and P1.3c.
+- [x] **C2 Agent on lab contract v2**. Owner A, reviewer B, repo agent. Depends on C1c and P1.3c.
   - Until C2a merges, the agent works only with `warehouse-v1.0.1`. `warehouse_control.py` checks exact key sets, so against the lab's `main` every probe response is discarded and an approved block ends `failed`. This was read from the code, not run.
   - [x] **C2a Vendored lab fixture and transport.** Carries out P1.3e. Files: `tests/fixtures/warehouse_lab/` (new), `integrations/warehouse/contract/` (new), `.gitattributes`, `warehouse_control.py`, `tests/test_warehouse_executor.py`, `tests/test_response_contract.py`, one new test file, and the pinned tag in `README.md`.
     - [x] Vendor `warehouse/service.py` into `tests/fixtures/warehouse_lab/` and `warehouse/contract/` into `integrations/warehouse/contract/`. Each gets a `SOURCE.json` (repo, path `warehouse/`, tag `warehouse-v2.0.0`, commit, SHA-256 of the LF bytes), and the files are marked `eol=lf` in `.gitattributes`. Vendored from lab commit `0980d1a`; `SOURCE.json` marks the tag as pending until C1c.
@@ -347,12 +347,13 @@ loopback-only.
 
 - [ ] **C3 Lab controls for the missing alternatives (D6)**. Owner A, reviewer B, repo bounded-response-docker, folder `warehouse/`. Depends on C1c.
   - C3b–C3d each change `service.py`, `demo.py` (the CLI commands), `verify.py` (one new `PASS` group), the contract examples and `docs/lab-guide.md`. They run in order because they share those files.
+  - The steps ticked below are done on the lab's `andrew-changes` branch, one commit per sub-task. Each sub-task box waits for that branch's pull request to merge.
   - [ ] **C3a Contract v2.1.** A contract change: both people approve. Files: `warehouse/contract/` only. It specifies, before any code:
-    - [ ] Six new `/control` pairs. `restrict_network_flow` and `allow_network_flow` → `workstation-07/warehouse-helper>archive.example.test`, applied by the gateway. `disable_account` and `enable_account` → `svc-warehouse-helper`, and `activate_backup` and `restore_primary` → `order-intake`, both applied by the workstation service.
-    - [ ] A new read route, `GET /controls`, with exactly `run_id`, `destination` (`name`, `blocked`), `flow` (`id`, `restricted`), `account` (`id`, `enabled`), `workstation` (`id`, `connected`) and `order_intake` (`active`: `workstation-07` or `backup-station-01`). It answers only while the gateway and the workstation are on the coordinator's run.
-    - [ ] A new step activity, `reconcile`: the step's two orders, a `process_start` for `inventory-reconciler` with `approved_status: approved`, and one archive request from that process.
-    - [ ] The new event variants, in `events.schema.json`: a gateway request names its `process`; `control_denial` gains the reason `account disabled`; an order connection may come from `backup-station-01`; `control_changed` covers the new pairs.
-    - [ ] "What the agent may call" gains `/controls`, the six pairs, `isolate_workstation` and `reconnect_workstation`, and the `reconcile` probe. Reset, authorize, fault and `bulk` stay refused.
+    - [x] Six new `/control` pairs. `restrict_network_flow` and `allow_network_flow` → `workstation-07/warehouse-helper>archive.example.test`, applied by the gateway. `disable_account` and `enable_account` → `svc-warehouse-helper`, and `activate_backup` and `restore_primary` → `order-intake`, both applied by the workstation service.
+    - [x] A new read route, `GET /controls`, with exactly `run_id`, `destination` (`name`, `blocked`), `flow` (`id`, `restricted`), `account` (`id`, `enabled`), `workstation` (`id`, `connected`) and `order_intake` (`active`: `workstation-07` or `backup-station-01`). It answers only while the gateway and the workstation are on the coordinator's run.
+    - [x] A new step activity, `reconcile`: the step's two orders, a `process_start` for `inventory-reconciler` with `approved_status: approved`, and one archive request from that process.
+    - [x] The new event variants, in `events.schema.json`: a gateway request names its `process`; `control_denial` gains the reason `account disabled`; an order connection may come from `backup-station-01`; `control_changed` covers the new pairs.
+    - [x] "What the agent may call" gains `/controls`, the six pairs, `isolate_workstation` and `reconnect_workstation`, and the `reconcile` probe. Reset, authorize, fault and `bulk` stay refused.
   - [ ] **C3b Flow restriction, `reconcile` and `/controls`.** Depends on C3a.
     - [ ] While the flow is restricted, the gateway denies `warehouse-helper` requests to the archive and still forwards `inventory-reconciler` requests. A destination block denies both.
     - [ ] `GET /controls` returns every field. `account.enabled` stays `true` and `order_intake.active` stays `workstation-07` until C3c and C3d.
@@ -475,7 +476,8 @@ P2.6 and P2.7. R1 needs all of P2.
 
 - [ ] **P2.2 Model-visible accuracy and reference review**. **RC**. Owner B, reviewer A, repo agent. Revision 3 made it depend on P1.3; P2.2a and P2.2b no longer do.
   - [x] **P2.2a Stale capability text.** Depends on nothing. Replace the stale "Executor unavailable" text at `warehouse_adapter.py:199`, `warehouse_decision.py:49` and `:116`, and `monitor.py:329`, and update the tests that pin those strings. The same wording inside `POL-WH-RESPONSE` changes the pinned digest, so C4b fixes it.
-  - [ ] **P2.2b Baseline review.** Owner both. Depends on nothing. Review `BASE-WH-ORDERS` together and record answers to baseline questions Q1–Q3, Q6 and Q7 in `warehouse/baseline/warehouse_baseline_proposal.md`. Q7 decides C5f. Revision 4 proposes this answer: no policy field ever authorizes halting order intake, and isolation may be approved only after order intake has moved to the backup, so the mission requirement still applies and is verified.
+  - [x] **P2.2b Baseline review.** Owner both. Depends on nothing. Review `BASE-WH-ORDERS` together and record answers to baseline questions Q1–Q3, Q6 and Q7 in `warehouse/baseline/warehouse_baseline_proposal.md`. Q7 decides C5f. Revision 4 proposes this answer: no policy field ever authorizes halting order intake, and isolation may be approved only after order intake has moved to the backup, so the mission requirement still applies and is verified.
+    - Recorded 2026-11-12 in section 9 of the baseline proposal. Person A decided, adopting revision 4's proposed answers unchanged, including Q7's. Person B confirms by approving the pull request.
   - [ ] **P2.2c Reference update.** Depends on P2.2b. If the reference changes: bump its `version`, update `REVIEWED_POLICY_SHA256` and `REVIEWED_REFERENCE_VERSION` in `warehouse_grant.py`, and add an offline test that recomputes the digest. If it doesn't, record that it was kept. In revision 4 the reference does change, and C4b carries this out; tick it when C4b merges.
   - **Done when:**
     - [ ] No model-visible text contradicts actual capability.
