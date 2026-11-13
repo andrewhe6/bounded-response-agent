@@ -38,7 +38,7 @@ deploy anything.
 | `runtime_store.py` | JSONL runtime journal under ignored `runtime/` |
 | `warehouse_*.py` | Warehouse read adapter, Decision comparison, grant authority, control transport and Executor |
 | `integration_settings.py`, `config/integrations.example.toml` | Strict loader and template for the private `~/.bounded-response-conf/integrations.toml` (lab read URL, lab folder, contract) |
-| `warehouse_actions.py`, `warehouse_impact.py`, `warehouse_mcp.py`, `warehouse_mcp_control.py` | Warehouse action registry; mission impact and simulation; capture-bound read-only MCP tools; approval-request and grant-bound control MCP tools |
+| `warehouse_actions.py`, `warehouse_impact.py`, `warehouse_mcp.py`, `warehouse_mcp_control.py`, `warehouse_watch.py` | Warehouse action registry; mission impact and simulation; capture-bound read-only MCP tools; approval-request and grant-bound control MCP tools; the automatic 5-second watch |
 | `integrations/warehouse/contract/`, `tests/fixtures/warehouse_lab/` | The lab's contract and `service.py`, vendored at the pinned lab tag with `SOURCE.json`. The lab itself lives in the `bounded-response-docker` repo's `warehouse/` folder |
 | `warehouse/` | Agent-visible warehouse evidence (W01–W09) and the baseline proposal |
 | `tests/` | Offline test suite; `tests/warehouse_evaluation/` holds expected outcomes and other answer keys |

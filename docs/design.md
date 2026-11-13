@@ -6,6 +6,51 @@ reference for how each part behaves and what it checks.
 
 ## Warehouse mode
 
+### Automatic watch
+
+`warehouse_watch.py` scans the lab every 5 seconds (`SCAN_SECONDS`). It runs
+only while it is switched on, the dashboard has polled `/api/watch` in the last
+15 seconds in warehouse mode, and the lab answers. A scan makes no model call:
+it reads `/health` and the 100-event tail through the read-only adapter, and
+keeps a run and sequence cursor so it looks only at new events. Fixed rules
+flag:
+
+- a process with unknown approval;
+- an upload to `archive.example.test`, whether completed, denied or failed;
+- a `control_denial`;
+- a `control_changed` (the agent's own are skipped);
+- an order-service outage, or an unhealthy `/health`.
+
+An approved change record is logged as context. A flag means "worth an
+analysis", never proof of intent.
+
+When flagged activity has settled (one scan with no new events), the watch
+starts one automatic analysis through the same path as **Analyze current run**,
+with these differences:
+
+- one attempt per stage instead of three;
+- a 60-minute window, so the whole run is reviewed;
+- at most 2 model rounds per stage (`monitor.ROUND_CAP`).
+
+It reserves 4 calls against decision 0002's monitoring-loop budget of 10 model
+calls per rolling hour and records what the analysis used. It never approves
+or executes: a proposal waits for the operator as before.
+
+After an execution or rollback, the watch moves its cursor past the events
+written meanwhile, because the Executor's verification probes produce helper
+activity of their own. A manual Analyze covers pending flags.
+
+The dashboard's **Live watch** card shows the log as a terminal of timestamped
+lines and offers **Pause watch** (`POST /api/watch`). The cursor, the log and
+the budget ledger live in server memory.
+
+In warehouse mode, Monitor and Decision read every reviewed reference record
+(and the environment) in their preflight, without a model round. The model can
+usually answer in its first call, and may still call a read tool for anything
+else.
+
+### Approval-driven flow
+
 Choose **Docker warehouse: six alternatives** in the dashboard. **Analyze current run**
 runs Monitor, then Decision independently captures current Docker read evidence
 and compares the six alternatives (C4e). The model chooses and explains one

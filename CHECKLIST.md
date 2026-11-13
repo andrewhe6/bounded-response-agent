@@ -726,6 +726,7 @@ All P3 tasks: owner A, reviewer B, repo bounded-response-docker, folder `orders/
   - [ ] **P5.5c Resume.** Sends resume.
 
 - [ ] **P5.6 Monitoring loop**. Owner B, reviewer A, repo agent. Depends on P5.3, P4.4.
+  - Warehouse precursor (2026-11-13, at the user's request, on `andrew-changes`): `warehouse_watch.py` scans the warehouse lab every 5 seconds without a model call, while the dashboard is open. It flags with fixed rules, and starts one automatic Monitor and Decision analysis per settled batch of flags, within 0002's 10 calls per hour. Approval stays the operator's. Its cursor isn't persisted, and its deduplication is per run and sequence, not P5.6b's key. P5.6 itself stays open.
   - [ ] **P5.6a Polling.** Poll every 15 seconds without calling the model, and persist the cursors.
   - [ ] **P5.6b Incident detection.** Depends on P5.6a. Deterministic, deduplicated on `(integration, deployment, job, episode)`.
   - [ ] **P5.6c Model analysis.** Depends on P5.6b. Only for new or materially changed incidents, one at a time, after reserving budget.

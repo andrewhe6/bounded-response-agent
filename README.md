@@ -1,8 +1,9 @@
 # Bounded Response Agent
 
-An educational demo of a bounded response agent. A Monitor model investigates
-synthetic evidence from a Docker warehouse lab, and a Decision model compares six
-possible responses and proposes one. A deterministic Executor applies it only
+An educational demo of a bounded response agent. The agent watches a Docker
+warehouse lab, scanning it every 5 seconds. When it flags suspicious activity,
+a Monitor model investigates it and a Decision model compares six possible
+responses and proposes one. A deterministic Executor applies the proposal only
 after a person approves that exact proposal. Then it verifies the result and
 can roll it back. Everything is synthetic: nothing here touches a real system.
 
@@ -103,25 +104,38 @@ In a second PowerShell window, from the `bounded-response-agent` folder:
 
 Open <http://127.0.0.1:8000>. Leave this window running.
 
-### 6. Analyze and respond
+### 6. Watch, then respond
 
-1. Set **Monitor mode** to **Docker warehouse: six alternatives** and **Review
-   window** to **10 minutes**, then click **Analyze current run**. Monitor and
-   Decision take about half a minute and use the model gateway.
-2. Read the proposal on the right. **Decision evidence** on the left shows the
+1. Set **Monitor mode** to **Docker warehouse: six alternatives**. The **Live
+   watch** card on the left starts scanning the lab every 5 seconds. A scan
+   makes no model call.
+2. Trigger suspicious activity from the lab window, for example:
+
+   ```powershell
+   docker compose exec -T orders python demo.py attack exfil
+   ```
+
+   Within a few seconds the Live watch prints a timestamped **ALERT** for each
+   flagged event. Once the activity settles, it starts Monitor and Decision
+   automatically, which takes about half a minute. The scenario from step 4
+   counts as activity too, so the first analysis may already be running when
+   the page opens.
+3. Read the proposal on the right. **Decision evidence** on the left shows the
    six alternatives, least disruptive first, with what each would stop, what it
    would disrupt, and whether its preconditions hold now.
-3. Respond in one of three ways:
+4. Respond in one of three ways. The agent never approves or executes on its
+   own:
    - Click **Approve and execute: …** (the button names the action) and confirm.
      The Executor applies the exact control, then shows separately whether the
      control took effect and whether order processing still met its requirement.
    - Click **Choose instead** on another eligible row, then approve that.
    - Click **Reject proposal**. Nothing changes.
-4. After a verified action, the Executor panel offers **Request rollback**.
+5. After a verified action, the Executor panel offers **Request rollback**.
    Check the exact reversal, then approve it; the Executor reverses the action
    and verifies the result again.
-5. To try another scenario, run its `scenario` command in the lab window, then
-   click **Analyze current run** again.
+6. Trigger more activity at any time; see
+   [Scenarios to try](#scenarios-to-try). **Analyze current run** starts an
+   analysis by hand, and **Pause watch** stops the automatic scans.
 
 ### 7. Stop
 
@@ -133,7 +147,22 @@ docker compose down --volumes
 
 ## Scenarios to try
 
-Run these from the lab's `warehouse\` folder as
+**Attacks** add one suspicious activity to the current run, for the Live watch
+to catch. Run them from the lab's `warehouse\` folder as
+`docker compose exec -T orders python demo.py attack <kind>`:
+
+| Kind | What happens in the lab | What the watch flags |
+| --- | --- | --- |
+| `exfil` | An unapproved `warehouse-helper` uploads once to `archive.example.test` | The unknown-approval process and the completed upload |
+| `burst` | The same helper uploads three times in one step | The process and three uploads |
+| `covered-burst` | A bulk upload under a recorded, approved change | The same signals plus the approved change; Decision usually recommends monitoring |
+| `tamper` | `archive.example.test` is blocked from the lab CLI, outside the agent | A control changed outside the agent |
+
+After a containment is approved, an attack shows its effect: for example, the
+flagged uploads are now denied at the gateway. A run allows 12 steps; start a
+new one with `demo.py reset` or a scenario.
+
+**Scenarios** start a new run and perform three steps of one kind. Run them as
 `docker compose exec -T orders python demo.py scenario <name>`. The model's
 wording varies from run to run, but the application's checks don't.
 
@@ -143,7 +172,7 @@ wording varies from run to run, but the application's checks don't.
 | `suspicious` | An unapproved `warehouse-helper` process sends requests to `archive.example.test` | A containment proposal, often `restrict_network_flow`. Approve it: **Verified**. Then **Request rollback** and approve: **Restored** |
 | `benign_bulk` | The same requests, covered by an approved change record | `continue_monitoring`: the change record covers the requests, so no containment is eligible |
 | `verification_failure` | Like `suspicious`, but an order-service fault fires on the first control | Approve the containment: **Rolled back**. The path is restored and the mission is not, and the dashboard says so |
-| `suspicious`, backup first | As `suspicious` | Choose **Activate backup intake** and approve it (**Verified**). Analyze again, then choose **Isolate workstation** and approve it: orders continue from `backup-station-01`. Isolation is refused while orders still depend on `workstation-07` |
+| `suspicious`, backup first | As `suspicious` | Choose **Activate backup intake** and approve it (**Verified**). Click **Analyze current run**, then choose **Isolate workstation** and approve it: orders continue from `backup-station-01`. Isolation is refused while orders still depend on `workstation-07` |
 
 ## Your private settings
 
@@ -193,7 +222,10 @@ the lab's control credential never leaves that container. See
 | `failed to connect to the docker API` | Start Docker Desktop and wait until it says it is running |
 | Analyze says the warehouse read is unavailable | The lab isn't running, or `read_url` is wrong. Run step 4 again |
 | Analyze says the Monitor configuration is unavailable or has missing or unknown fields | Fix `overrides.toml`; the check in step 3 names the problem |
-| **The Monitor reached its model-round limit** | Raise `max_api_rounds` in `overrides.toml` (up to 16), then analyze again |
+| **The Monitor reached its model-round limit** | Raise `max_api_rounds` in `overrides.toml` (up to 16), then analyze again. An automatic analysis is capped at 2 rounds per stage; if it stops, click **Analyze current run** |
+| The Live watch says **Paused** | It scans only while the dashboard is open in warehouse mode. Keep the page open |
+| The Live watch says **Lab unreachable** | Start the lab (step 4) |
+| The Live watch says **Budget used** | Automatic analyses may use 10 model calls an hour. Wait for the time it names, or click **Analyze current run** |
 | The Executor says **No warehouse write authorized** with `denied_transport_unavailable` | Set `lab_dir` in `integrations.toml` to the lab's `warehouse\` folder |
 | A proposal goes stale before you approve it | The lab changed, or 15 minutes passed. Click **Analyze current run** again |
 | Port 8000 is in use | Start `server.py --port 8001` and open <http://127.0.0.1:8001> |
@@ -224,22 +256,30 @@ the team's self-hosted runner only; see [docs/ci-runner.md](docs/ci-runner.md).
 
 ## How it works
 
-1. **Monitor** reads the current run's evidence and reviewed reference data
-   through read-only MCP tools, then writes a report. The application rejects
-   invented citations, stale evidence and malformed output.
-2. **Decision** independently rereads the evidence and the reviewed response
+1. **Watch.** Every 5 seconds, while the dashboard is open, a deterministic
+   scan reads the lab's health and new events, with no model call. Fixed rules
+   flag an unapproved process, an upload to the archive, a refused activity, a
+   control changed outside the agent or an outage. When flagged activity
+   settles, the watch starts one automatic analysis. It is capped at 2 model
+   rounds per stage and 10 model calls per hour (decision 0002). It skips the
+   events the Executor's own verification probes produce.
+2. **Monitor** reads the current run's evidence and every reviewed reference
+   record through read-only MCP tools, then writes a report, usually in one
+   model call. The application rejects invented citations, stale evidence and
+   malformed output.
+3. **Decision** independently rereads the evidence and the reviewed response
    policy. It reads the mission-impact analysis and simulation of every
    alternative through MCP, and proposes one exact action and target, with its
    mission impact and uncertainties. The application checks the choice.
-3. **You review** the proposal, or choose another eligible alternative.
+4. **You review** the proposal, or choose another eligible alternative.
    Approval creates a one-use, short-lived grant bound to that exact proposal,
    run, evidence and policy digest. The model and the browser never see the
    grant.
-4. **The Executor**, which is deterministic, rechecks everything and applies
+5. **The Executor**, which is deterministic, rechecks everything and applies
    only the approved control, through its MCP control tool. It verifies the
    result with fresh observations, reports the control's effect and mission
    health separately, and makes at most one automatic rollback attempt.
-5. **Rollback.** You can approve the rollback of a verified action; it gets its
+6. **Rollback.** You can approve the rollback of a verified action; it gets its
    own one-use grant and its own verification.
 
 In warehouse mode Decision compares six alternatives, least disruptive first:
@@ -284,10 +324,15 @@ with the grant it holds.
   process telemetry is modeled.
 - Proposals, grants and traces live in server memory. A crash can interrupt
   verification, so inspect the lab before acting again.
-- Decision 0002's budget of 8 model calls per analysis isn't enforced in code
-  yet (plan task P2.4d). With the template's limits, an analysis can make up to
-  16 calls; the live runs needed 5 to 12. See
+- The Live watch enforces decision 0002's monitoring budget: 10 model calls per
+  hour, and at most 4 per automatic analysis. The per-analysis budget of 8 calls
+  isn't enforced for **Analyze current run** yet (plan task P2.4d); with the
+  template's limits, a manual analysis can make up to 16 calls. See
   [docs/releases/RC.md](docs/releases/RC.md).
+- The watch's cursor, log and budget live in server memory and restart with the
+  server. Activity that happens while the Executor runs is not scanned, because
+  the watch skips the Executor's own probe events then. Flags are fixed rule
+  matches on modeled telemetry, not proof of intent.
 
 ## More documentation
 
