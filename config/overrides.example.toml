@@ -9,7 +9,7 @@ base_url = "https://your-gateway.example/v1"
 # The file that holds the API key on one line. Relative paths resolve beside this file.
 api_key_file = "llm_gateway_key.txt"
 
-# The dashboard's own MCP endpoint. Change the port only if you start server.py with --port.
+# Must be a loopback /mcp URL. The dashboard connects to its own MCP server in process.
 mcp_server_url = "http://127.0.0.1:8000/mcp"
 trace_directory = "runtime/traces"
 
