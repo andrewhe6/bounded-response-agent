@@ -1,0 +1,135 @@
+"""P2.1a: the setup checker, offline. Synthetic settings in a temporary folder, a fake lab reader,
+fake Docker and pip answers; nothing private is read and no key is printed."""
+
+import importlib.util
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+import integration_settings
+import monitor
+import warehouse_adapter
+from test_warehouse import DockerReads
+
+REPO = Path(__file__).resolve().parents[1]
+KEY = "synthetic-key-never-printed-7f3a"
+
+
+def load_checker():
+    spec = importlib.util.spec_from_file_location("check_setup", REPO / "tools" / "check_setup.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def setup(tmp_path, monkeypatch):
+    """A complete synthetic setup: both private files, a key, a lab folder, Docker and a lab."""
+    checker = load_checker()
+    conf = tmp_path / "conf"
+    conf.mkdir()
+    (conf / "llm_gateway_key.txt").write_text(KEY + "\n", encoding="utf-8")
+    (conf / "overrides.toml").write_text(
+        'model = "synthetic-model"\nbase_url = "https://gateway.example.test/v1"\n'
+        'api_key_file = "llm_gateway_key.txt"\nmcp_server_url = "http://127.0.0.1:8000/mcp"\n'
+        'trace_directory = ""\nmax_tool_calls = 8\nmax_api_rounds = 8\nmax_output_tokens = 4000\n', encoding="utf-8")
+    lab = tmp_path / "lab" / "warehouse"
+    lab.mkdir(parents=True)
+    (lab / "compose.yaml").write_text("name: warehouse-demo\nservices: {}\n", encoding="utf-8")
+    (conf / "integrations.toml").write_text(
+        f"[warehouse]\nread_url = \"http://127.0.0.1:8765\"\nlab_dir = '{lab}'\ncontract = \"2\"\n", encoding="utf-8")
+    monkeypatch.setattr(monitor, "CONFIG_PATH", conf / "overrides.toml")
+    monkeypatch.setattr(integration_settings, "INTEGRATIONS_PATH", conf / "integrations.toml")
+    reads = DockerReads("suspicious")
+    monkeypatch.setattr(warehouse_adapter, "read_docker", reads)
+    commands = []
+
+    def run(command, timeout=60):
+        commands.append(command)
+        output = {"info": "linux\n", "compose": "2.40.3\n"}.get(command[1] if command[0] == "docker" else "", "")
+        return subprocess.CompletedProcess(command, 0, stdout=output, stderr="")
+    monkeypatch.setattr(checker, "run", run)
+    monkeypatch.setattr(checker.shutil, "which", lambda name: "docker" if name == "docker" else None)
+    monkeypatch.setattr(checker, "listening", lambda port: port in (8765, 8766))
+    monkeypatch.setattr(checker, "PYTHON", sys.version_info[:2])
+    monkeypatch.setattr(checker, "pinned_requirements", lambda: {})
+    return checker, conf, reads, commands
+
+
+def test_a_complete_setup_passes_without_printing_the_key(setup, capsys):
+    checker, _, _, commands = setup
+    assert checker.main([]) == 0
+    output = capsys.readouterr().out
+    assert "Setup OK." in output and "[FAIL]" not in output and KEY not in output
+    for name in ("Python", "Requirements", "Model settings", "MCP URL", "API key", "Lab settings", "Docker", "Lab:",
+                 "Port 8000", "Ports 8765, 8766"):
+        assert name in output, name
+    assert "(not shown)" in output and "held by the running lab" in output
+    # Only fixed, read-only commands run; no shell, nothing that changes the lab.
+    assert [command[1:] for command in commands] == [
+        ["-m", "pip", "check"], ["info", "--format", "{{.OSType}}"], ["compose", "version", "--short"]]
+
+
+def test_missing_private_files_fail_with_a_fix(setup, capsys):
+    checker, conf, _, _ = setup
+    (conf / "overrides.toml").unlink()
+    (conf / "integrations.toml").unlink()
+    assert checker.main(["--no-lab"]) == 1
+    output = capsys.readouterr().out
+    assert "[FAIL] Model settings: overrides.toml: Monitor configuration unavailable" in output
+    assert "[FAIL] Lab settings: integrations.toml: lab_dir is not set" in output
+    assert output.count("Fix:") >= 2 and "2 check(s) failed" in output
+
+
+def test_a_bad_key_file_fails_without_echoing_it(setup, capsys):
+    checker, conf, _, _ = setup
+    (conf / "llm_gateway_key.txt").write_text("two words " + KEY, encoding="utf-8")
+    assert checker.main([]) == 1
+    output = capsys.readouterr().out
+    assert "[FAIL] API key: llm_gateway_key.txt: The configured API key file is invalid." in output
+    assert KEY not in output and "two words" not in output
+
+
+def test_a_lab_without_a_run_is_a_warning_and_a_down_lab_fails(setup, capsys, monkeypatch):
+    checker, _, reads, _ = setup
+    reads.ready.update(run_id=None, peers={"workstation": None, "gateway": None, "external": None})
+    assert checker.main([]) == 0
+    output = capsys.readouterr().out
+    assert "[WARN] Lab: no run" in output and "demo.py reset" in output
+    assert checker.check_lab()[1] is True  # the lab answered, so its ports are its own
+
+    def down(path):
+        try:
+            raise OSError("refused")
+        except OSError as error:
+            raise ValueError("Warehouse read unavailable or malformed.") from error
+    monkeypatch.setattr(warehouse_adapter, "read_docker", down)
+    assert checker.check_lab()[1] is False
+    assert checker.main([]) == 1
+    output = capsys.readouterr().out
+    assert "[FAIL] Lab: unreachable" in output and "docker compose up -d --wait" in output
+    assert "[FAIL] Ports 8765, 8766: 8765, 8766 in use, but the lab doesn't answer" in output
+    # Before the lab is checked, busy lab ports are only a question.
+    assert checker.main(["--no-lab"]) == 0
+    assert "[WARN] Ports 8765, 8766" in capsys.readouterr().out
+
+
+def test_an_old_lab_and_a_missing_docker_fail(setup, capsys, monkeypatch):
+    checker, _, reads, _ = setup
+    reads.ready["contract_version"] = "2.0.0"
+    monkeypatch.setattr(checker.shutil, "which", lambda name: None)
+    assert checker.main([]) == 1
+    output = capsys.readouterr().out
+    assert "[FAIL] Lab: incompatible" in output and "2.2 or later" in output
+    assert "[FAIL] Docker: the docker CLI isn't on PATH" in output
+
+
+def test_requirements_are_compared_with_the_pins(setup, monkeypatch):
+    checker, *_ = setup
+    monkeypatch.setattr(checker, "pinned_requirements", lambda: {"mcp": "0.0.1", "not-installed-package": "1.0"})
+    result = checker.check_requirements()
+    assert result.status == "FAIL" and "mcp" in result.detail and "not-installed-package is missing" in result.detail
+    assert "pip install -r requirements.txt" in result.fix
+    assert set(load_checker().pinned_requirements()) >= {"mcp", "openai", "starlette", "uvicorn", "pytest"}

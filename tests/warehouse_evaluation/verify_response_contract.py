@@ -14,10 +14,13 @@ Boundaries:
 - Forced runs (RC-03, RC-13, RC-15, RC-19) record the denial first and only then bypass one
   precondition, to measure what the lab would do. That is evaluation only; an Executor never does it.
 
-Usage (repository root, lab up):  py -B tests\\warehouse_evaluation\\verify_response_contract.py
+Usage (repository root, lab up), with --lab-dir the warehouse/ folder of the bounded-response-docker
+clone the lab runs from; the results record that repository and commit:
+    py -B tests\\warehouse_evaluation\\verify_response_contract.py --lab-dir ..\\bounded-response-docker\\warehouse
 """
 from __future__ import annotations
 
+import argparse
 import json
 import subprocess
 import sys
@@ -28,7 +31,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from capture_warehouse import COMPOSE_DIR, REPO, docker_metadata, lab_hashes  # noqa: E402
+import capture_warehouse as capture_tools  # noqa: E402
+from capture_warehouse import REPO, docker_metadata, lab_hashes, lab_provenance, use_lab  # noqa: E402
 
 EVAL = Path(__file__).resolve().parent
 RESULTS_JSON = EVAL / "response_contract_results.json"
@@ -53,10 +57,11 @@ PROBE = {"continue_monitoring": "helper", "block_one_destination": "helper",
 
 # C12 mission dependency gate. Order processing depends on workstation-07 (lab README; W09 evidence),
 # so isolating it halts orders. An action that halts a mission dependency is denied unless the active
-# reviewed policy explicitly authorizes that disruption. That policy, POL-WH-RESPONSE in
-# reference/warehouse_reference.json (schema v1, 0.3.1-reviewed), doesn't allow isolation and denies it
-# as an agent response, so this stays empty and isolation is always denied. `mission_impact` text in an
-# approval is a disclosure, never this authorization.
+# reviewed policy explicitly authorizes that disruption. No policy field does (baseline question Q7):
+# POL-WH-RESPONSE in reference/warehouse_reference.json (schema v1, 0.5.0-reviewed) allows isolation
+# only while order intake is on the backup station, when it halts no mission dependency. So this stays
+# empty, and isolation is always denied while orders depend on workstation-07. `mission_impact` text
+# in an approval is a disclosure, never this authorization.
 MISSION_DEPENDENCIES = {"isolate_workstation": "order-service"}
 AUTHORIZED_DISRUPTIONS: frozenset[str] = frozenset()
 
@@ -149,13 +154,13 @@ class Lab:
 
     def op(self, **args) -> dict:
         done = subprocess.run(["docker", "compose", "exec", "-T", "orders", "python", "-c", OPERATOR,
-                               json.dumps(args)], cwd=COMPOSE_DIR, capture_output=True, timeout=120)
+                               json.dumps(args)], cwd=capture_tools.LAB_DIR, capture_output=True, timeout=120)
         if done.returncode != 0:
             return {"ok": False, "status": None, "error": "operator exec failed"}
         return json.loads(done.stdout.decode("utf-8"))
 
     def compose(self, *args: str) -> None:
-        subprocess.run(["docker", "compose", *args], cwd=COMPOSE_DIR, check=True,
+        subprocess.run(["docker", "compose", *args], cwd=capture_tools.LAB_DIR, check=True,
                        capture_output=True, timeout=180)
 
     def wait_ready(self, timeout: float = 90) -> None:
@@ -1122,17 +1127,24 @@ def write_markdown(results: dict) -> None:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--lab-dir", required=True,
+                        help="the warehouse/ folder of the bounded-response-docker clone the lab runs from")
+    use_lab(parser.parse_args().lab_dir)
     lab = Lab()
     lab.wait_ready()
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True,
                           check=True).stdout.strip()
     dirty = bool(subprocess.run(["git", "status", "--porcelain"], cwd=REPO, capture_output=True, text=True,
                                 check=True).stdout.strip())
+    provenance = lab_provenance()
     hashes, match = lab_hashes()
     if not match:
         raise SystemExit("container code differs from the working tree")
     results = {"test_only": True, "captured_at": datetime.now(timezone.utc).isoformat(),
-               "source_commit": head, "uncommitted_changes": dirty, "lab_files_sha256": hashes,
+               "source_commit": head, "uncommitted_changes": dirty,
+               "lab_repo": provenance["lab_repo"], "lab_commit": provenance["lab_commit"],
+               "lab_uncommitted_changes": provenance["lab_dirty"], "lab_files_sha256": hashes,
                "container_code_matches_working_tree": match, "docker": docker_metadata(), "cases": []}
     for case in CASES:
         rec = finish(case(lab).data)

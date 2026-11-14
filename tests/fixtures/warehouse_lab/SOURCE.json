@@ -1,0 +1,10 @@
+{
+  "repository": "andrewhe6/bounded-response-docker",
+  "path": "warehouse/",
+  "tag": "warehouse-v2.2.0",
+  "tag_status": "pending: the repository owner creates this tag on the commit below",
+  "commit": "09bec322fa0aa8c7b89189449af646c07bfb3a2a",
+  "sha256_lf": {
+    "service.py": "106de8384178f1b7bca785f37f5e30c67c3037597ad87525adbb2bddbbf8f535"
+  }
+}

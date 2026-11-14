@@ -76,18 +76,29 @@ def test_choice_audited_and_only_block_approval_gets_grant(review, action, choic
     before_ref = ref.read_bytes()
     response = browser.post("/api/decision/review", json=request)
     assert response.status_code == 200, response.text
-    assert response.json()["operator_choice"] == choice
-    assert "Warehouse" in response.json()["message"] or "warehouse" in response.json()["message"]
+    # A rejected containment is answered with the next less disruptive eligible response.
+    followed = choice == "reject" and action == "block_one_destination"
+    if followed:
+        answer = response.json()["proposal"]
+        assert response.json()["operator_choice"] is None and response.json()["status"] == "completed"
+        assert answer["action"] == "restrict_network_flow" and answer["after_rejection"] == "less_disruptive"
+        assert answer["replaces_proposal_id"] == proposal["proposal_id"]
+    else:
+        assert response.json()["operator_choice"] == choice
+        assert "Warehouse" in response.json()["message"] or "warehouse" in response.json()["message"]
     assert '"grant_id"' not in json.dumps(response.json())
     assert '"executor_grant"' not in json.dumps(response.json())
     assert browser.post("/api/decision/review", json=request).status_code == 409
     executable = choice == "approve" and action == "block_one_destination"
     if not executable:
         assert browser.post("/api/executor/start", json={k: request[k] for k in request if k != "choice"}).status_code == 409
-    assert browser.get("/api/executor").json()["status"] == ("ready" if executable else "blocked")
+    assert browser.get("/api/executor").json()["status"] == (
+        "ready" if executable else "idle" if followed else "blocked")
     assert server._executor_authority._grants == {}
     assert len(app.state.warehouse_grants._grants) == int(choice == "approve" and action == "block_one_destination")
     records = audit(journal)
+    if followed:
+        assert records.pop()["event_type"] == "warehouse_followup_proposed"
     assert len(records) == 2
     expected = "rejected" if choice == "reject" else "acknowledged" if action == "continue_monitoring" else "approved"
     assert records[-1]["event_type"] == "warehouse_decision_" + expected
@@ -102,9 +113,9 @@ def test_choice_audited_and_only_block_approval_gets_grant(review, action, choic
         "grant_expires_at": (next(iter(app.state.warehouse_grants._grants.values()))["expires_at"]
                              if choice == "approve" and action == "block_one_destination" else None)}
     assert ref.read_bytes() == before_ref
-    assert set(reads.paths) == {"/events?limit=100&after=0", "/health", "/rules"}
+    assert set(reads.paths) == {"/events?limit=100&after=0", "/health", "/rules", "/controls"}
     html = browser.get("/").text
-    assert "server-held grant" in html and "Approve and execute block" in html
+    assert "server-held grant" in html and "Approve and execute: " in html and "less_disruptive_eligible" in html
 
 
 def current_grant_evidence(review):
@@ -184,7 +195,7 @@ def test_grant_claim_fails_closed_and_consumes_on_mismatch(review, fault):
         app.state.warehouse_grants._grants[grant_id]["expires_at"] = "2000-01-01T00:00:00+00:00"
     elif fault == "events": reads.events["latest_sequence"] += 1
     elif fault == "health": reads.health["order_service"]["available"] = False
-    else: ref.write_text(ref.read_text().replace("0.3.1-reviewed", "0.4.0-test"))
+    else: ref.write_text(ref.read_text().replace("0.5.0-reviewed", "9.9.9-test"))
     assert asyncio.run(app.state.warehouse_grants.consume(grant_id, proposal, report, evidence)) is False
     assert asyncio.run(app.state.warehouse_grants.consume(grant_id, app.state.decision_state["proposal"],
                                                      app.state.monitor_state["report"], evidence)) is False
@@ -216,7 +227,7 @@ def test_stale_incomplete_unavailable_and_cross_mode_reviews_denied(review, monk
     elif fault == "captured_event": reads.events["events"][0]["detail"]["accepted"] = False
     elif fault == "health": reads.health["order_service"]["available"] = False
     elif fault == "rules": reads.rules["blocked"] = True
-    elif fault == "policy": ref.write_text(ref.read_text().replace("0.3.1-reviewed", "0.4.0-test"))
+    elif fault == "policy": ref.write_text(ref.read_text().replace("0.5.0-reviewed", "9.9.9-test"))
     elif fault == "unavailable_policy": ref.write_text("{}")
     elif fault == "unavailable_reads":
         def unavailable(*_): raise OSError("Unavailable")
@@ -258,7 +269,8 @@ def test_approve_execute_never_executes_monitoring_or_rejection(review, action, 
     request = {**propose(review, action), "choice": choice, "execute": True}
     assert browser.post("/api/decision/review", json=request).status_code == 200
     assert app.state.warehouse_grants._grants == {}
-    assert app.state.executor_state["status"] == "blocked"
+    # A rejected block is answered with a new proposal, which again waits for an approval.
+    assert app.state.executor_state["status"] == ("idle" if action == "block_one_destination" else "blocked")
     assert not hasattr(app.state, "executor_task")
 
 

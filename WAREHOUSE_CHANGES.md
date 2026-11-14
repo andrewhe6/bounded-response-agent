@@ -1,11 +1,14 @@
 # Warehouse evidence package: what changed
 
-**Status:** Evidence proposal merged for joint review. Every change in the original package was in
-files that package added; it did not change agent, policy, MCP or lab files.
+**Status:** Evidence proposal merged; its baseline questions were answered on 2026-11-12 (P2.2b).
+Every change in the original package was in files that package added; it did not change agent,
+policy, MCP or lab files. The agent has since grown to the six response alternatives (plan tasks
+C4–C7, against lab `warehouse-v2.1.0`); this page describes only the evidence package.
 
 **Active reference.** Warehouse runs load `reference/warehouse_reference.json` (schema v1,
-`0.3.1-reviewed`). Its policy, `POL-WH-RESPONSE`, was reviewed for this demo on 2026-11-04. Its
-baseline, `BASE-WH-ORDERS`, is still provisional. This package's schema v2 reference and lab patches
+`0.4.0-reviewed`). Its policy, `POL-WH-RESPONSE`, was reviewed for this demo on 2026-11-04 and
+extended on 2026-11-13 (plan task C4b) to the six response alternatives and their reversals. Its
+baseline, `BASE-WH-ORDERS`, was reviewed on 2026-11-12 (P2.2b) and keeps its provisional wording. This package's schema v2 reference and lab patches
 are optional drafts.
 
 ## What was implemented
@@ -34,7 +37,7 @@ are optional drafts.
 | `warehouse/evidence/` | Captured API responses (W01–W09), a manifest with hashes, and short notes for each run |
 | `warehouse/baseline/warehouse_baseline_proposal.md` | Baseline rules, the event fields behind each one, ambiguities, and open questions |
 | `warehouse/baseline/warehouse_reference.proposed.json` | Optional schema v2 draft of the reference data. Nothing loads it. Its draft policy is superseded by the reviewed `POL-WH-RESPONSE`. |
-| `tests/warehouse_evaluation/` | Scenario map, test matrix (Markdown and JSON), capture script and command transcript. Also the response verification contract, its reference implementation and recorded lab results, the approval and grant examples, and the optional lab patch drafts (`lab_patch/`). |
+| `tests/warehouse_evaluation/` | Scenario map, test matrix (Markdown and JSON), capture script and command transcript. Also the response verification contract, its reference implementation and recorded lab results, and the approval and grant examples. The optional lab patch drafts (`lab_patch/`) were removed in P1.3g: lab contract version 2 adopted them in bounded-response-docker. |
 | `tests/test_warehouse_evidence.py` | Offline checks for the package |
 | `tests/test_response_contract.py` | Offline checks for the contract's reference implementation |
 
@@ -67,7 +70,8 @@ Agent, policy and MCP files, the Docker lab, `reference/reference_data.json`, an
 
 ## Next step
 
-Review the provisional `BASE-WH-ORDERS` against this proposal. Still open: questions 1–3,
-6 and 7 in section 8 of the baseline proposal (4 and 5 are answered), and whether to adopt the
-optional lab patches. Warehouse grant issuance and the Executor are implemented against the approval,
-grant and response-verification examples.
+None for the package. Questions 1–7 of the baseline proposal are answered (4 and 5 by the
+reviewed reference, the rest in its section 9), and lab contract version 2 adopted the G1, G2 and
+G4 patches. `BASE-WH-ORDERS` keeps its provisional wording. Warehouse grant issuance and the
+Executor are implemented against the approval, grant and response-verification examples, now for
+all six alternatives.

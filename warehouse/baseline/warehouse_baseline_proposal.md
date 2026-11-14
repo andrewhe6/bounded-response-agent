@@ -1,14 +1,15 @@
 # Warehouse baseline proposal
 
-Version `0.1.0-proposal` · reviewed_on: **pending joint review** · Status: baseline proposal for
-joint review. Nothing here is loaded by `ReferenceStore`, Monitor, Decision, MCP or the
-lab.
+Version `0.1.0-proposal` · reviewed_on: **2026-11-12 (plan task P2.2b; see section 9)** · Status:
+baseline proposal, with the review's answers to its open questions recorded in section 9. Nothing
+here is loaded by `ReferenceStore`, Monitor, Decision, MCP or the lab.
 
 **Active reference.** Warehouse runs load
 [reference/warehouse_reference.json](../../reference/warehouse_reference.json) (schema v1, version
-`0.3.1-reviewed`). Its response policy, `POL-WH-RESPONSE`, was reviewed for this synthetic demo on
-2026-11-04. Its baseline, `BASE-WH-ORDERS`, is still provisional, and this proposal is input to
-refining it. The matching reference data here,
+`0.4.0-reviewed`). Its response policy, `POL-WH-RESPONSE`, was reviewed for this synthetic demo on
+2026-11-04, and plan task C4b extended it on 2026-11-13 to six response alternatives and their
+reversals, with mission-dependency records. Its baseline, `BASE-WH-ORDERS`, keeps its provisional
+wording (section 9), and this proposal is input to refining it. The matching reference data here,
 [warehouse_reference.proposed.json](warehouse_reference.proposed.json), is an optional schema v2
 draft. Its draft policy, `POL-WH-RESPONSE-01`, is superseded by `POL-WH-RESPONSE`.
 
@@ -160,25 +161,53 @@ draft's `server_time` lab change is not assumed; it stays open as Q1.
 
 ## 8. Open questions for joint review
 
-1. **Read timestamps.** Should `/health` and `/rules` (and `/events`) carry a coordinator
-   `server_time`, so readers can tie point-in-time state to the event timeline?
-2. **Step events.** Should the lab emit an explicit step event (`step_started` / `step_completed`,
-   with outcome) rather than leaving steps to be inferred from `order_id`?
-3. **Change records.** Should the change record carry an approver, a validity window, and a
-   definition of `max_requests` (completed requests or receipts)?
+Questions 1–3, 6 and 7 were answered on 2026-11-12; section 9 holds the answers.
+
+1. **Read timestamps.** *Answered (2026-11-12): no.* Should `/health` and `/rules` (and `/events`)
+   carry a coordinator `server_time`, so readers can tie point-in-time state to the event timeline?
+2. **Step events.** *Answered (2026-11-12): no; `event_sequence` covers the need.* Should the lab
+   emit an explicit step event (`step_started` / `step_completed`, with outcome) rather than leaving
+   steps to be inferred from `order_id`?
+3. **Change records.** *Answered (2026-11-12): the record stays as it is.* Should the change record
+   carry an approver, a validity window, and a definition of `max_requests` (completed requests or
+   receipts)?
 4. **Schema v2.** *Answered for now (2026-11-04).* The active reference keeps warehouse facts inside
    v1 by generalizing the baseline count (`expected_orders_per_step`, section 6). Adopting the v2
    shape later stays optional.
 5. **Policy.** *Answered (2026-11-04).* Neither replace nor extend: warehouse runs use their own
    reviewed policy, `POL-WH-RESPONSE`, in a separate reference file. `POL-RESPONSE-01` stays the
    reporting demo's policy. The draft `POL-WH-RESPONSE-01` is optional and not loaded.
-6. **Probe steps.** Is the trusted-harness probe step after a control part of the Executor
-   verification contract? The lab README says yes. The evidence shows a probe is the only way to
-   observe a fresh denial. The response verification contract adopts this as a default (its §7
-   item 1); joint review can still override it.
-7. **Isolation authorization.** Order processing depends on workstation-07 (section 4), so isolation
-   halts it. `POL-WH-RESPONSE` settles the MVP: it doesn't allow isolation and denies it as an agent
-   response. A non-empty `mission_impact` in an approval describes the cost; it does not authorize
-   it. Still open: should a future version of `POL-WH-RESPONSE` authorize that disruption? If so,
-   which explicit field records it, and what mission requirement applies while the workstation is
-   isolated?
+6. **Probe steps.** *Answered (2026-11-12): yes.* Is the trusted-harness probe step after a control
+   part of the Executor verification contract? The lab README says yes. The evidence shows a probe is
+   the only way to observe a fresh denial. The response verification contract adopts this as a
+   default (its §7 item 1); joint review can still override it.
+7. **Isolation authorization.** *Answered (2026-11-12): never by a policy field; only after order
+   intake has moved to the backup.* Order processing depends on workstation-07 (section 4), so
+   isolation halts it. `POL-WH-RESPONSE` settles the MVP: it doesn't allow isolation and denies it as
+   an agent response. A non-empty `mission_impact` in an approval describes the cost; it does not
+   authorize it. Still open: should a future version of `POL-WH-RESPONSE` authorize that disruption?
+   If so, which explicit field records it, and what mission requirement applies while the
+   workstation is isolated?
+
+## 9. Review record (2026-11-12, plan task P2.2b)
+
+**Who decided.** Person A recorded these answers while carrying out both people's plan tasks on
+the `andrew-changes` branch. They are revision 4's proposals, adopted unchanged. Person B confirms
+them by approving that branch's pull request; until then they stand as A's decision, like
+decisions D5–D7 in the plan.
+
+**`BASE-WH-ORDERS`.** Reviewed against W01–W05 (section 2) and accepted without a change to its
+rules: two order updates per step, `order-service` as the only routine destination, and
+`fulfillment-client` as the only routine process. It keeps its "provisional" wording in
+model-visible text on purpose. It describes one small fixed lab, and that wording keeps a model
+from treating a departure from it as proof of anything. Plan task C4b repointed its one limitation
+that named the lab's retired README at its old location in this repository, and adds the mission-dependency
+records that section 4 calls for.
+
+| # | Question | Answer | What it changes |
+|---|---|---|---|
+| Q1 | Read timestamps | **No.** `/health`, `/rules` and the new `/controls` stay without a server time. | Nothing in the lab. The agent keeps tying state to the timeline the way it already does: it reads `/events`, then the state routes, then `/events` again, refuses a capture whose two event reads differ, and binds all of it into one evidence digest (`WarehouseEvidence.capture` and `is_current`). A missing `health_condition` event is still not evidence of health (A11). |
+| Q2 | Step events | **No explicit step event.** Lab contract version 2 closed the Executor's side of this (gap G2): a step or control response carries `event_sequence`, the exact range of events it produced, and the Executor judges a probe only by that range. | Monitor and Decision still infer steps from `order_id` and `completed_steps`. `processed_orders = 2 × completed_steps` holds only while the active intake station can submit and no order fault is active (A12). |
+| Q3 | Change records | **The record stays as it is**: the single fixed record, with no approver and no validity window. `max_requests` bounds both counts: neither the archive requests nor the receipts in the run may exceed it. | Nothing in the lab. That stricter reading is what `warehouse_decision.comparison` already checks (`request_bound`). The policy keeps saying that a record is work evidence, not independently authenticated approval, and A8's limits stay. |
+| Q6 | Probe steps | **Yes.** A bounded probe step after every control is part of the Executor verification contract. The Executor may send only the `helper`, `orders` and (lab 2.1.0) `reconcile` activities, only under the grant and through the trusted control path, and never `bulk`. | A control is refused before it starts unless the run has enough step budget left for its probes and its rollback. |
+| Q7 | Isolation authorization | **No policy field ever authorizes halting order intake.** Isolation may be approved only while order intake is on the backup station (`/controls.order_intake.active` is `backup-station-01`), so the mission requirement still applies in full and is verified after the isolation: two orders accepted, from the backup, with health true. While intake is on `workstation-07`, isolation is refused under contract rule C12, whatever an approval's `mission_impact` says. | Decides plan task C5f: isolation becomes executable only behind that precondition (C4e, C5f). Section 4's "isolation costs more than a block" stays true: the backup must be activated, approved and verified first. |

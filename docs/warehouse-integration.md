@@ -4,22 +4,26 @@ The warehouse lab lives in the `warehouse/` folder of
 [bounded-response-docker](https://github.com/andrewhe6/bounded-response-docker),
 the repository that holds both applications; it was split out of
 `environments/docker_demo/` in P1.2. Its `warehouse/contract/` folder specifies
-the lab's API (warehouse API v1). This page holds the notes for agent developers
+the lab's API (warehouse API version 2). This page holds the notes for agent developers
 that used to sit in the lab's README: what the agent may call, how it handles
 the credential and the run ID, and how the Executor verifies a response.
 
-Until P1.3, the agent still loads the lab code from `environments/docker_demo/`.
-That folder is frozen: change the lab only in bounded-response-docker.
+The agent repo holds no lab code. P1.3g removed its frozen copy, `environments/docker_demo/`;
+the offline tests load the vendored `tests/fixtures/warehouse_lab/service.py`. Change the lab
+only in bounded-response-docker.
 
 Start the lab from the `warehouse/` folder of a bounded-response-docker
-checkout, as the README's Quick start says, not from `environments/docker_demo/`.
-The agent's R1 control transport still runs `docker compose exec` from
-`environments/docker_demo/`, but both compose files declare the project name
-`warehouse-demo`, so it reaches the lab you started from the other repository.
-That was checked on 2026-11-10: block, probe, unblock and probe all succeeded
-against a lab started from the `warehouse/` folder of a bounded-response-docker
-clone. P1.3 replaces this with a configured `lab_dir`, the clone's `warehouse/`
-folder.
+checkout, as the README's Quick start says.
+The agent finds it through the private `~/.bounded-response-conf/integrations.toml`
+(template: `config/integrations.example.toml`, loader: `integration_settings.py`):
+
+- `read_url` is the lab's read listener, loopback only, default
+  `http://127.0.0.1:8765`. Every agent read uses it.
+- `lab_dir` is the clone's `warehouse/` folder. The control transport runs
+  `docker compose exec` from it, and refuses to run if it is unset or its
+  `compose.yaml` doesn't declare `name: warehouse-demo`. The Executor checks
+  this before it spends a grant.
+- `contract` names the lab contract MAJOR this agent build speaks.
 
 ## Provenance
 
@@ -27,31 +31,64 @@ folder.
 | --- | --- |
 | Lab repository | `andrewhe6/bounded-response-docker`, folder `warehouse/` |
 | Lab commit for agent commit `cb27139` | `6ac60dbb3f6874ac07ce03c7d19bbae5f470d985`, the subtree split of `environments/docker_demo` at agent `main` `2e5776f`; its files then moved from the repository root into `warehouse/` |
-| Releases | `warehouse-v1.0.0` (lab commit `0256c2b`, 2026-11-10), with lab code byte-identical to `cb27139`; `warehouse-v1.0.1` (lab commit `af45c40`) adds only the `verify.py --local` fix |
-| Contract | The lab's `warehouse/contract/`; the agent's copy is [contracts/warehouse-v1](contracts/warehouse-v1/README.md) until P1.3 vendors the released one |
+| Releases | `warehouse-v1.0.0` (lab commit `0256c2b`, 2026-11-10), with lab code byte-identical to `cb27139`; `warehouse-v1.0.1` (lab commit `af45c40`) adds only the `verify.py --local` fix; `warehouse-v2.0.0` (lab merge commit `0980d1a`, lab #6, 2026-11-12; tagged and released 2026-11-13) adopts lab gaps G1, G2 and G4 as contract version 2; `warehouse-v2.1.0` (lab commit `7adb097` on the lab's `andrew-changes` branch, 2026-11-13) adds the six response controls, `GET /controls` and the `reconcile` step as contract 2.1.0. Its tag is also still to be created, on the commit that merges that branch |
+| Contract | The lab's `warehouse/contract/`, vendored at [integrations/warehouse/contract](../integrations/warehouse/contract/README.md) with its `SOURCE.json`. The agent's earlier copy, [contracts/warehouse-v1](contracts/warehouse-v1/README.md), is superseded |
+| Test fixture | The lab's `warehouse/service.py`, vendored at `tests/fixtures/warehouse_lab/` from the same commit; offline tests run it in process. No application module imports it |
 
 **Line endings.** The lab repo pins LF line endings, and its contract lists LF
-SHA-256 values with git blob IDs. The SHA-256 table in this repo's copy of the
-contract, and the W01–W09 manifest, hold the values of a Windows checkout with
-`core.autocrlf=true` (CRLF bytes) of the same blobs. When P1.3 vendors lab files
-and pins their hashes, pin LF bytes and mark the vendored files `eol=lf` in
-`.gitattributes`, or the hash-match test fails on such a checkout.
+SHA-256 values with git blob IDs. The vendored copies (C2a, C5a) pin LF bytes in
+their `SOURCE.json` and are marked `eol=lf` in `.gitattributes`, so the hash-match
+test holds on a Windows checkout with `core.autocrlf=true`. The W01–W09 manifest
+still holds the CRLF values of such a checkout.
 
 ## What the agent may call
 
-The contract's "What the agent may call" table is the rule:
+The contract's "What the agent may call" table (contract 2.2) is the rule:
 
 - Monitor and Decision, through read-only tools: `GET /events?limit=100&after=0`,
-  `/health` and `/rules`.
+  `/health`, `/rules` and `/controls`.
+- The automatic watch, every 5 seconds while the dashboard is open:
+  `GET /ready`, `/health`, `/controls` and `/events?limit=100&after=0` only,
+  through the same read-only adapter. The setup checker (`tools/check_setup.py`)
+  reads the same routes once, plus `/rules`.
 - The Executor: those reads, with the `run_id` guard on `/events`, plus `/ready`.
-  Under a grant only: `POST /control` with `block_one_destination` or
-  `unblock_one_destination` and target `archive.example.test`, and
-  `POST /operator/step` with `helper` or `orders` as a verification probe.
+  Under a grant only, `POST /control` with one of the registry's ten pairs, each
+  with its one exact target:
 
-Everything else is refused before sending: reset, authorize, fault, `bulk`,
-isolation, reconnection and `/internal/*`. The lab's internal peer routes are
-never agent tools, and must never be exposed through MCP or the dashboard.
-Operator actions (scenario, reset, fault) stay in the lab's own CLI.
+  | Control | Reversal | Target |
+  | --- | --- | --- |
+  | `restrict_network_flow` | `allow_network_flow` | `workstation-07/warehouse-helper>archive.example.test` |
+  | `block_one_destination` | `unblock_one_destination` | `archive.example.test` |
+  | `disable_account` | `enable_account` | `svc-warehouse-helper` |
+  | `activate_backup` | `restore_primary` | `order-intake` |
+  | `isolate_workstation` | `reconnect_workstation` | `workstation-07` |
+
+  and `POST /operator/step` with `helper`, `reconcile` or `orders` as a
+  verification probe.
+
+Everything else is refused before sending: reset, authorize, fault, `bulk` and
+`/internal/*`. The lab's internal peer routes are never agent tools, and must never
+be exposed through MCP or the dashboard. Operator actions (scenario, reset, fault)
+stay in the lab's own CLI.
+
+## The agent's MCP tools
+
+The dashboard's MCP server (`/mcp` on the dashboard port, loopback only) offers the
+course description's tools. Monitor and Decision get only the read tools, through a
+capture-bound client; no model ever holds a control tool or a grant.
+
+- **Read** (`warehouse_mcp.py`, each bound to a server-held capture ID where it
+  reads evidence): the `get_warehouse_*` evidence and reference reads,
+  `get_response_policy`, `get_investigation_findings`, `get_mission_dependencies`,
+  `verify_system_state`, `analyze_mission_impact`, `simulate_response` and
+  `get_audit_log`.
+- **Approval** (`warehouse_mcp_control.py`): `request_operator_approval` records a
+  pending request for the current proposal and never grants anything.
+- **Control** (`warehouse_mcp_control.py`): `block_network_flow` (`scope`
+  `destination` or `flow`), `disable_account`, `isolate_endpoint`,
+  `activate_backup_system` and `rollback_action`. Only the server's trusted code
+  calls them, with the one-use grant it holds; without the matching grant a call
+  is `denied` and changes nothing.
 
 ## The credential
 
@@ -80,12 +117,19 @@ means the approval is void for this run.
 A `200` from `/control` shows rule state, not a verified outcome. The Executor
 checks fresh observations instead:
 
-- Compare run IDs across `/health`, `/health.workstation` and `/rules`, because
-  `/ready` stays `200` after a peer restart (contract gap G1).
-- After a block, run one bounded probe step, then confirm that the new request
-  to the target was denied and logged, that no new receiver receipt appeared,
-  and that orders still advance with mission health healthy. The probe goes
-  through the trusted control path; agent reads stay read-only.
+- Refuse to act unless `/ready` reports contract version 2.x and every run ID in
+  `/ready.peers` equals the approval-bound run (G1, closed in contract v2). Also
+  compare run IDs across `/health`, `/health.workstation` and `/rules`.
+- Judge a control or a probe only by the events its response's `event_sequence`
+  names (G2). The range must start at the fresh read taken just before the call
+  and end at the read taken just after it; anything else is other activity, and
+  the outcome is never verified.
+- After a control, run its bounded probe steps, then confirm its own effect (for
+  the block, the new request to the target was denied and logged and no new
+  receiver receipt appeared) and, separately, that orders still advance with
+  mission health healthy. Each action's checks are in the
+  [action catalog](action-catalog.md). The probes go through the trusted control
+  path; agent reads stay read-only.
 - Verify a reversal's restored request path separately from mission health. If
   an unrelated fault persists, report that condition and leave it for the
   operator's fault clear or reset. Never claim that a rollback restored mission

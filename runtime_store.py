@@ -10,6 +10,8 @@ from typing import Any
 
 RUNTIME_DIR = Path(__file__).with_name("runtime")
 MAX_RECORD_BYTES = 8192
+# An audit entry's JSON details; an approval naming the flow target with every binding needs ~520.
+MAX_DETAILS_CHARS = 1000
 SCHEMAS = {
     "reports": ({"report_id", "created_at", "run_id", "window_minutes", "window_start",
                  "window_end", "reference_version", "reference_sha256", "model",
@@ -47,7 +49,7 @@ class RuntimeJournal:
             elif key == "decision_review":
                 if type(value) is not bool:
                     raise ValueError("Invalid journal review flag.")
-            elif type(value) is not str or len(value) > 500:
+            elif type(value) is not str or len(value) > (MAX_DETAILS_CHARS if key == "details" else 500):
                 raise ValueError(f"Invalid journal field: {key}.")
         encoded = json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         if len(encoded) > MAX_RECORD_BYTES:
@@ -55,3 +57,32 @@ class RuntimeJournal:
         self.directory.mkdir(parents=True, exist_ok=True)
         with (self.directory / f"{kind}.jsonl").open("ab") as destination:
             destination.write(encoded + b"\n")
+
+    def tail(self, kind: str, limit: int) -> list[dict[str, Any]]:
+        """The newest well-formed records, newest first; reads at most the file's last 256 KiB."""
+        if kind not in SCHEMAS or type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("Invalid journal read.")
+        path = self.directory / f"{kind}.jsonl"
+        try:
+            with path.open("rb") as source:
+                source.seek(0, 2)
+                size = source.tell()
+                source.seek(max(0, size - 256 * 1024))
+                raw = source.read()
+        except FileNotFoundError:
+            return []
+        lines = raw.split(b"\n")
+        if size > 256 * 1024:
+            lines = lines[1:]  # the first line may be cut off
+        fields, _ = SCHEMAS[kind]
+        records: list[dict[str, Any]] = []
+        for line in reversed(lines):
+            if len(records) == limit:
+                break
+            try:
+                record = json.loads(line)
+            except (ValueError, UnicodeError):
+                continue
+            if type(record) is dict and fields <= set(record) and len(line) <= MAX_RECORD_BYTES:
+                records.append(record)
+        return records

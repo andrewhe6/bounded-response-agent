@@ -7,7 +7,8 @@ import json
 import re
 import secrets
 import tomllib
-from dataclasses import dataclass
+from contextvars import ContextVar
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -32,6 +33,66 @@ def model_refused(response: Any) -> bool:
     return any(getattr(part, "type", None) == "refusal"
                for item in getattr(response, "output", [])
                for part in getattr(item, "content", []))
+
+
+# A tighter per-stage round limit for the automatic watch (it sets this for its own analysis
+# task only). None keeps the private configuration's max_api_rounds.
+ROUND_CAP: ContextVar[int | None] = ContextVar("round_cap", default=None)
+
+
+def capped(settings: "MonitorSettings") -> "MonitorSettings":
+    cap = ROUND_CAP.get()
+    return settings if cap is None else replace(settings, max_api_rounds=min(settings.max_api_rounds, cap))
+
+
+# Decision 0002's model budget for one analysis run, Monitor and Decision together (plan task P2.4d).
+RUN_CALLS, RUN_TOKENS = 8, 150_000
+FIRST_CALL_ESTIMATE = 20_000  # 0002: the reservation for a run's first call
+UNKNOWN_USAGE = 25_000        # 0002: a call without usage data counts this much, as an accounting gap
+BUDGET_MESSAGE = ("The analysis reached its model budget (decision 0002: 8 calls and 150,000 tokens per "
+                  "analysis), so it stopped without a proposal.")
+
+
+class RunBudget:
+    """The model calls and tokens one analysis run may still spend.
+
+    Before each call the runner reserves an estimate: 20,000 tokens for the run's first call, then
+    `max_output_tokens` plus the previous call's input tokens. A call that would pass either cap is
+    refused. After the call, the usage the API reports is recorded; a call without usage data (or
+    one that failed) counts as 25,000 tokens and is flagged as an accounting gap.
+    """
+
+    def __init__(self, calls: int = RUN_CALLS, tokens: int = RUN_TOKENS) -> None:
+        self.call_limit, self.token_limit = calls, tokens
+        self.calls = self.tokens = self.gaps = 0
+        self.last_input: int | None = None
+
+    def reserve(self, max_output_tokens: int) -> bool:
+        estimate = (FIRST_CALL_ESTIMATE if self.calls == 0 else
+                    max_output_tokens + (self.last_input if self.last_input is not None else FIRST_CALL_ESTIMATE))
+        if self.calls + 1 > self.call_limit or self.tokens + estimate > self.token_limit:
+            return False
+        self.calls += 1
+        return True
+
+    def record(self, response: Any) -> None:
+        usage = getattr(response, "usage", None)
+        used = (getattr(usage, "input_tokens", None), getattr(usage, "output_tokens", None))
+        if all(type(value) is int and value >= 0 for value in used):
+            self.tokens += used[0] + used[1]
+            self.last_input = used[0]
+        else:
+            self.tokens += UNKNOWN_USAGE
+            self.gaps += 1
+            self.last_input = None
+
+    def view(self) -> dict[str, int]:
+        return {"calls": self.calls, "call_limit": self.call_limit, "tokens": self.tokens,
+                "token_limit": self.token_limit, "accounting_gaps": self.gaps}
+
+
+# The budget of the analysis run this task belongs to; None outside a warehouse analysis.
+RUN_BUDGET: ContextVar[RunBudget | None] = ContextVar("run_budget", default=None)
 
 
 MONITOR_TOOL_NAMES = (
@@ -132,8 +193,12 @@ def load_settings(path: Path = CONFIG_PATH) -> MonitorSettings:
     path = Path(path)
     try:
         with path.open("rb") as source:
-            data = tomllib.load(source)
-    except (OSError, tomllib.TOMLDecodeError) as error:
+            raw = source.read(64 * 1024 + 1)
+        if len(raw) > 64 * 1024:
+            raise ValueError("Monitor configuration exceeds its size limit.")
+        # utf-8-sig: Windows PowerShell 5.1 and some editors write a byte-order mark.
+        data = tomllib.loads(raw.decode("utf-8-sig"))
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError) as error:
         raise ValueError(f"Monitor configuration unavailable ({type(error).__name__}).") from None
     expected = {"model", "base_url", "api_key_file", "mcp_server_url",
                 "trace_directory", "max_tool_calls", "max_api_rounds", "max_output_tokens"}
@@ -170,7 +235,7 @@ def load_api_key(path: Path) -> str:
     if not raw or len(raw) > 4096:
         raise ValueError("The configured API key file is empty or oversized.")
     try:
-        key = raw.decode("utf-8").strip()
+        key = raw.decode("utf-8-sig").strip()  # tolerate a byte-order mark from Windows editors
     except UnicodeError:
         raise ValueError("The configured API key file is invalid.") from None
     if not key or any(character.isspace() for character in key):
@@ -315,9 +380,25 @@ class MonitorRunner:
             reference_ids: set[str] = set()
             window = events_result
             window_args = {"minutes": minutes, "limit": 100}
-            prompt = json.dumps({"task": "Assess this synthetic replay without a scenario answer key.",
-                                 "run_id": run_id, "events": events_result, "reference_catalog": catalog},
-                                ensure_ascii=False)
+            # Warehouse mode reads every reviewed reference record and the environment up front,
+            # without a model round, so the model can usually report in its first call.
+            preloaded = getattr(self.mcp_client, "mode", None) == "warehouse"
+            context: dict[str, Any] = {"task": "Assess this synthetic replay without a scenario answer key.",
+                                       "run_id": run_id, "events": events_result, "reference_catalog": catalog}
+            if preloaded:
+                records = []
+                for name, category in REFERENCE_TOOL_CATEGORIES.items():
+                    argument = next(iter(MONITOR_TOOLS[name]["parameters"]["properties"]))
+                    for identifier in catalog["ids"].get(category, [])[:20]:
+                        record = await self._call(name, {argument: identifier}, "monitor_preflight")
+                        if record.get("status") == "ok" and type(record.get("record")) is dict:
+                            records.append(record["record"])
+                            reference_ids.add(record["record"]["id"])
+                environment = await self._call("get_it_environment", {}, "monitor_preflight")
+                if environment.get("run_id") not in {None, run_id}:
+                    return self._result("stale_run", "The simulation changed before monitoring began.")
+                context.update({"reference_records": records, "environment": environment})
+            prompt = json.dumps(context, ensure_ascii=False)
             next_input: Any = prompt
             previous_id: str | None = None
             seen_call_ids: set[str] = set()
@@ -325,22 +406,38 @@ class MonitorRunner:
             while api_rounds < self.settings.max_api_rounds:
                 instructions = INSTRUCTIONS
                 if getattr(self.mcp_client, "mode", None) == "warehouse":
-                    instructions = INSTRUCTIONS.replace("reporting-workstation", "warehouse") + (
-                        " This is investigation only. Decision is proposal only; approval and Executor are unavailable. "
-                        "The captured review window cannot be widened; use its fixed end. "
-                        "Check warehouse mission health and rules using get_it_environment when relevant.")
+                    instructions = INSTRUCTIONS.replace("reporting-workstation", "warehouse").replace(
+                        "Use only the available read-only MCP functions. First choose and read a relevant "
+                        "reference record yourself; the catalog lists IDs but does not contain the records. ",
+                        "The application already read the evidence through read-only MCP tools: the events, "
+                        "the environment and every reviewed reference record are already included as opened "
+                        "records, so report now from them. ") + (
+                        " This is investigation only. Decision proposes; only an operator approval lets the "
+                        "deterministic Executor apply a control. "
+                        "The captured review window cannot be widened; use its fixed end.")
+                first_round = api_rounds == 0 and not preloaded
                 request: dict[str, Any] = {"model": self.settings.model, "instructions": instructions,
-                    "input": next_input, "tools": first_tools if api_rounds == 0 else list(MONITOR_TOOLS.values()),
-                    "tool_choice": "required" if api_rounds == 0 else "auto",
-                    "parallel_tool_calls": False, "max_output_tokens": self.settings.max_output_tokens,
+                    "input": next_input, "max_output_tokens": self.settings.max_output_tokens,
                     "text": {"format": {"type": "json_schema", "name": "monitor_report",
                                         "schema": REPORT_SCHEMA, "strict": True}}}
+                # With everything preloaded (warehouse), a model-selected read would only repeat what the
+                # prompt holds and cost a model call, so no tool is offered: the model reports at once.
+                if not preloaded:
+                    request.update({"tools": first_tools if first_round else list(MONITOR_TOOLS.values()),
+                                    "tool_choice": "required" if first_round else "auto",
+                                    "parallel_tool_calls": False})
                 if previous_id is not None:
                     request["previous_response_id"] = previous_id
                 if self.settings.model.startswith(("gpt-4.1", "gpt-4o")):
                     request["temperature"] = 0
+                budget = RUN_BUDGET.get()
+                if budget is not None and not budget.reserve(self.settings.max_output_tokens):
+                    self._record({"stage": "budget_exhausted", **budget.view()})
+                    return self._result("budget_exhausted", BUDGET_MESSAGE, retryable=False,
+                                        api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                 api_rounds += 1
                 self._record({"stage": "model_request", "round": api_rounds, "model": self.settings.model})
+                response = None
                 try:
                     response = await asyncio.wait_for(self.model_client.responses.create(**request),
                                                       MODEL_TIMEOUT_SECONDS)
@@ -348,6 +445,9 @@ class MonitorRunner:
                     return self._result("model_unavailable", "The model request failed or timed out.",
                                         retryable=model_error_retryable(error),
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
+                finally:
+                    if budget is not None:
+                        budget.record(response)
                 if model_refused(response):
                     return self._result("model_refused", "The model refused the assessment.",
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
@@ -355,7 +455,7 @@ class MonitorRunner:
                     return self._result("model_output_invalid", "The model response was incomplete.",
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                 calls = [item for item in response.output if getattr(item, "type", None) == "function_call"]
-                if api_rounds == 1 and not calls:
+                if api_rounds == 1 and not calls and not preloaded:
                     reason = "The model finalized before reading a reference record."
                     self._record({"stage": "report_rejected", "reason": reason})
                     return self._result("model_output_invalid", reason,
@@ -371,7 +471,7 @@ class MonitorRunner:
                                             api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                     seen_call_ids.add(call.call_id)
                     try:
-                        if call.name not in {tool["name"] for tool in request["tools"]}:
+                        if call.name not in {tool["name"] for tool in request.get("tools", [])}:
                             raise ValueError("The model requested a tool not offered in this round.")
                         args = _arguments(call.name, call.arguments)
                         result = await self._call(call.name, args, "model")
@@ -412,11 +512,14 @@ class MonitorRunner:
                             "validation_feedback": reason,
                             "allowed_event_ids": sorted(evidence_events),
                             "opened_reference_ids": sorted(reference_ids),
-                            "instruction": "Correct the citations in your own report, or call another read-only "
-                                           "reference tool before citing its record. Catalog IDs alone are not "
-                                           "evidence you opened. Do not invent event or reference IDs. Return a "
-                                           "complete assessment of the observed activity, not a report about "
-                                           "citation validity."})
+                            # With everything preloaded (warehouse), no tool is offered to open another record.
+                            "instruction": ("Correct the citations in your own report, citing only the allowed "
+                                            "event IDs and the opened reference IDs. " if preloaded else
+                                            "Correct the citations in your own report, or call another read-only "
+                                            "reference tool before citing its record. Catalog IDs alone are not "
+                                            "evidence you opened. ") +
+                                           "Do not invent event or reference IDs. Return a complete assessment of "
+                                           "the observed activity, not a report about citation validity."})
                         continue
                     return self._result("model_output_invalid", f"The model report was rejected: {reason}",
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
@@ -457,7 +560,7 @@ class MonitorRunner:
 
 async def run_live_monitor(mcp_client: Any, run_id: str, minutes: int,
                            progress: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
-    settings = load_settings()
+    settings = capped(load_settings())
     key = load_api_key(settings.api_key_file)
     async with AsyncOpenAI(api_key=key, base_url=settings.base_url, max_retries=0,
                            timeout=MODEL_TIMEOUT_SECONDS) as model_client:

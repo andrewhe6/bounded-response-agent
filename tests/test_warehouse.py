@@ -44,15 +44,29 @@ class DockerReads:
                                        "connected": True, "completed_steps": 1},
                        "telemetry": {"healthy": True, "retained_events": len(details), "dropped_events": 0}}
         self.rules = {"run_id": RUN, "destination": "archive.example.test", "blocked": False}
+        # The lab's default control state (contract 2.1 /controls); recorded W01-W09 predate it.
+        self.controls = default_controls(RUN)
+        self.ready = {"ready": True, "service": "orders", "run_id": RUN, "contract_version": "2.2.0",
+                      "peers": {"workstation": RUN, "gateway": RUN, "external": RUN}}
 
     def __call__(self, path):
         self.paths.append(path)
-        return deepcopy(self.events if path.startswith("/events") else self.health if path == "/health" else self.rules)
+        return deepcopy(self.events if path.startswith("/events") else self.health if path == "/health"
+                        else self.controls if path == "/controls" else self.ready if path == "/ready"
+                        else self.rules)
+
+
+def default_controls(run_id):
+    return {"run_id": run_id, "destination": {"name": "archive.example.test", "blocked": False},
+            "flow": {"id": "workstation-07/warehouse-helper>archive.example.test", "restricted": False},
+            "account": {"id": "svc-warehouse-helper", "enabled": True},
+            "workstation": {"id": "workstation-07", "connected": True},
+            "order_intake": {"active": "workstation-07"}}
 
 
 def model_for(**changes):
-    return FakeModel(tool_call("get_reference_baseline", {"baseline_id": "BASE-WH-ORDERS"}),
-                     final_report(event_ids=["evt-000001"], reference_ids=["BASE-WH-ORDERS"], **changes))
+    """A warehouse Monitor model: every reference record is preloaded, so it reports in one call."""
+    return FakeModel(final_report(event_ids=["evt-000001"], reference_ids=["BASE-WH-ORDERS"], **changes))
 
 
 @pytest.mark.parametrize("kind", ["normal", "suspicious", "benign"])
@@ -71,8 +85,30 @@ def test_mapping_and_citations(kind, tmp_path):
         RuntimeJournal(tmp_path).append("reports", report["report"])
         assert "reporting-workstation" not in model.requests[0]["instructions"]
         assert "BASE-REPORT-01" not in str(report) + str(model.requests)
-        assert set(reads.paths) == {"/events?limit=100&after=0", "/health", "/rules"}
+        assert set(reads.paths) == {"/events?limit=100&after=0", "/health", "/rules", "/controls"}
         assert "scenario" not in str(result) and "fault" not in str(result)
+    asyncio.run(check())
+
+
+def test_model_visible_text_matches_capability():
+    # P2.2a: approved warehouse controls do execute, so no model-visible text may say otherwise.
+    from warehouse_decision import WarehouseDecisionEvidence, comparison
+    async def check():
+        reads = DockerReads("suspicious")
+        client = await warehouse.WarehouseEvidence(reads).capture(5)
+        model = model_for()
+        assert (await MonitorRunner(model, client, settings()).run(run_id=RUN))["status"] == "completed"
+        decision = await WarehouseDecisionEvidence(reads).capture(5)
+        baseline = decision.references.lookup("baselines", "BASE-WH-ORDERS")["record"]
+        checked = comparison(reads.events["events"], baseline, {
+            "latest_sequence": reads.events["latest_sequence"], "run_id": RUN,
+            "health": reads.health, "rules": reads.rules, "controls": reads.controls})
+        text = json.dumps([model.requests[0]["instructions"],
+                           (await client.call_tool("get_it_environment", {})).structured_content["limitations"],
+                           (await decision.call_tool("get_it_environment", {})).structured_content["limitations"],
+                           checked["candidates"]])
+        assert "unavailable" not in text.lower() and "none is available" not in text
+        assert "operator approv" in text and "Executor" in text
     asyncio.run(check())
 
 
@@ -154,6 +190,29 @@ def test_http_boundary_and_response_limits(monkeypatch):
         with pytest.raises(ValueError): warehouse.read_docker("/health")
 
 
+def test_configured_read_url_and_invalid_settings(monkeypatch, tmp_path):
+    import integration_settings
+    import warehouse_control
+    opened = []
+    def opener(*_handlers):
+        return SimpleNamespace(open=lambda url, timeout: opened.append(url) or BytesIO(b'{"run_id": null}'))
+    monkeypatch.setattr(warehouse, "build_opener", opener)
+    monkeypatch.setattr(warehouse_control, "build_opener", opener)
+    path = tmp_path / "integrations.toml"
+    monkeypatch.setattr(integration_settings, "INTEGRATIONS_PATH", path)
+    path.write_text(f'[warehouse]\nread_url = "http://localhost:9765"\n'
+                    f'contract = "{integration_settings.SUPPORTED_CONTRACT}"\n')
+    warehouse.read_docker("/rules")
+    warehouse_control.WarehouseControl().read("ready", RUN)
+    assert opened == ["http://localhost:9765/rules", "http://localhost:9765/ready"]
+    path.write_text('[warehouse]\nread_url = "http://192.0.2.1:8765"\ncontract = "2"\n')
+    with pytest.raises(ValueError, match="settings invalid"):
+        warehouse.read_docker("/rules")
+    with pytest.raises(ValueError, match="read_unavailable"):
+        warehouse_control.WarehouseControl().read("ready", RUN)
+    assert len(opened) == 2
+
+
 @pytest.mark.parametrize("change", ["reset", "new_event", "references"])
 def test_changes_during_model_reject_report(change, tmp_path):
     ref = tmp_path / "reference.json"
@@ -164,7 +223,7 @@ def test_changes_during_model_reject_report(change, tmp_path):
         class ChangingModel(FakeModel):
             async def create(self, **request):
                 response = await super().create(**request)
-                if len(self.requests) == 2:
+                if len(self.requests) == 1:  # the lab changes while the model writes its report
                     if change == "reset": reads.events.update(run_id="b" * 24, events=[], latest_sequence=0)
                     elif change == "new_event": reads.events["latest_sequence"] += 1
                     else: ref.write_text(ref.read_text() + " ")
@@ -181,8 +240,12 @@ def test_reporting_citations_cannot_enter_warehouse():
         assert (await client.call_tool("get_reference_baseline", {"baseline_id": "BASE-REPORT-01"})).structured_content["status"] == "not_found"
         with pytest.raises(ValueError): await client.call_tool("execute_approved_response", {})
         bad = final_report(event_ids=["it-0003"], reference_ids=["BASE-WH-ORDERS"])
-        result = await MonitorRunner(FakeModel(tool_call("get_reference_baseline", {"baseline_id": "BASE-WH-ORDERS"}), bad, bad), client, settings()).run(run_id=RUN)
+        result = await MonitorRunner(FakeModel(bad, bad), client, settings()).run(run_id=RUN)
         assert result["status"] == "model_output_invalid"
+        # No tool is offered in warehouse mode, so a model-selected read is refused, not answered.
+        lookup = tool_call("get_reference_baseline", {"baseline_id": "BASE-WH-ORDERS"})
+        refused = await MonitorRunner(FakeModel(lookup), client, settings()).run(run_id=RUN)
+        assert refused["status"] == "model_output_invalid" and refused["model_tool_calls"] == 0
     asyncio.run(check())
 
 
@@ -198,7 +261,7 @@ def test_dashboard_warehouse_run_and_response_boundary(monkeypatch):
     app = server.create_app()
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
-        assert "Docker warehouse: approved block" in browser.get("/").text
+        assert "Lab status" in browser.get("/").text
         assert browser.post("/api/monitor/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 202
         # Waiting on the task avoids sleeps and proves the actual dashboard worker path.
         browser.portal.call(lambda: app.state.monitor_task)

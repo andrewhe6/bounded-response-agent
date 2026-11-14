@@ -1,0 +1,565 @@
+"""The automatic watch through the dashboard server, on the vendored lab, with fake models."""
+
+import asyncio
+import json
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from starlette.testclient import TestClient
+
+import monitor
+import server
+import warehouse_mcp
+import warehouse_watch
+from decision import DecisionRunner
+from monitor import MonitorRunner
+from reference_store import ReferenceStore
+from test_decision import FakeModel, final, settings
+from test_warehouse import model_for
+from test_warehouse_decision import selection
+from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
+from warehouse_adapter import WarehouseEvidence
+from warehouse_decision import WarehouseDecisionEvidence
+from warehouse_executor import WarehouseExecutor
+from warehouse_grant import WarehouseGrantAuthority
+
+
+@pytest.fixture
+def watched(lab, monkeypatch):
+    """The dashboard app wired to the in-process lab; the watch ticks only when a test says so."""
+    lab.refs.write_bytes(Path("reference/warehouse_reference.json").read_bytes())
+    refs = ReferenceStore(lab.refs)
+    grants = WarehouseGrantAuthority()
+    monkeypatch.setattr(server, "WarehouseEvidence", lambda: WarehouseEvidence(lab.transport.reader, refs))
+    monkeypatch.setattr(server, "WarehouseDecisionEvidence",
+                        lambda: WarehouseDecisionEvidence(lab.transport.reader, refs))
+    monkeypatch.setattr(server, "WarehouseGrantAuthority", lambda: grants)
+    monkeypatch.setattr(server, "WarehouseExecutor", lambda *a, **k: WarehouseExecutor(grants, lab.transport, lab.journal))
+    monkeypatch.setattr(server, "RuntimeJournal", lambda: lab.journal)
+    monkeypatch.setattr(server, "load_settings", settings)
+    caps, choices = [], []
+
+    async def fake_monitor(client, run_id, minutes, progress):
+        effective = monitor.capped(replace(settings(), max_api_rounds=8))
+        caps.append(("monitor", effective.max_api_rounds, minutes))
+        return await MonitorRunner(model_for(), client, effective, progress).run(run_id=run_id, minutes=minutes)
+
+    async def fake_decision(client, report, digest, progress):
+        effective = monitor.capped(replace(settings(), max_api_rounds=8))
+        caps.append(("decision", effective.max_api_rounds, None))
+        helper = [e["event_id"] for e in client.data["events"] if e["source_asset"] == "gateway"
+                  and e["detail"].get("process") == "warehouse-helper" and e["outcome"] == "observed"]
+        action = choices.pop(0) if choices else "restrict_network_flow"
+        model = FakeModel(final(selection(action, event_ids=helper[-1:] or ["evt-000001"])))
+        return await DecisionRunner(model, client, effective, progress).run(report=report, evidence_digest=digest)
+
+    monkeypatch.setattr(server, "run_live_monitor", fake_monitor)
+    monkeypatch.setattr(server, "run_live_decision", fake_decision)
+    app = server.create_app(watch_loop=False)
+    app.state.watch.reader = lab.transport.reader
+    warehouse_mcp.captures.clear()
+    with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
+        browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
+        yield browser, app, caps, choices
+    warehouse_mcp.captures.clear()
+
+
+def tick(browser, app):
+    view = browser.get("/api/watch").json()  # the dashboard polls: the watch may scan
+    browser.portal.call(app.state.watch.tick)
+    task = getattr(app.state, "analysis_task", None)
+    if task is not None and not task.done():
+        browser.portal.call(lambda: task)
+    return view
+
+
+def log(browser, kind=None):
+    return [entry["text"] for entry in browser.get("/api/watch").json()["log"]
+            if kind is None or entry["kind"] == kind]
+
+
+def test_watch_endpoints_need_the_token_and_validate():
+    app = server.create_app(watch_loop=False)
+    with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
+        assert browser.get("/api/watch").status_code == 403
+        browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
+        view = browser.get("/api/watch").json()
+        assert view["enabled"] is True and view["interval_seconds"] == 5 and view["budget"]["limit"] == 10
+        assert app.state.watch_task is None  # the loop is off in tests
+        for body in ({"enabled": "yes"}, {"enabled": True, "x": 1}, {}):
+            assert browser.post("/api/watch", json=body).status_code == 400
+        off = browser.post("/api/watch", json={"enabled": False}).json()
+        assert off["enabled"] is False and off["status"] == "off"
+        assert browser.post("/api/watch", json={"enabled": True}).json()["enabled"] is True
+
+
+def test_flagged_activity_runs_one_capped_analysis_and_waits_for_approval(lab, watched):
+    browser, app, caps, _ = watched
+    tick(browser, app)  # the fixture's three helper steps are new: flagged, then settling
+    assert app.state.watch.status == "settling" and len(log(browser, "alert")) == 6
+    # The evidence panel's facts (P2.5a) come from the same model-free scan.
+    scan = browser.get("/api/watch").json()["last_scan"]
+    assert scan["complete"] is True and scan["healthy"] is True and scan["sequence"] > 0
+    assert scan["controls"]["flow"] == {"id": "workstation-07/warehouse-helper>archive.example.test",
+                                        "restricted": False} and "run_id" not in scan["controls"]
+    tick(browser, app)  # quiet: the automatic analysis starts and finishes
+    assert caps == [("monitor", 2, 60), ("decision", 2, None)]  # one attempt each, 2 rounds at most
+    decision = browser.get("/api/decision").json()
+    assert decision["status"] == "completed" and decision["proposal"]["action"] == "restrict_network_flow"
+    tick(browser, app)
+    assert "awaiting your approval" in log(browser, "alert")[-1]
+    view = browser.get("/api/watch").json()
+    assert view["budget"]["used"] == 2  # one model call each for Monitor and Decision
+    # Nothing was approved or executed: that stays the operator's.
+    assert lab.transport.sent == [] and browser.get("/api/executor").json()["status"] == "idle"
+    tick(browser, app)
+    assert len(caps) == 2  # no new activity, no new analysis
+
+
+def test_after_an_approved_execution_the_probes_are_not_alerts(lab, watched):
+    browser, app, caps, _ = watched
+    tick(browser, app)
+    tick(browser, app)
+    proposal = browser.get("/api/decision").json()["proposal"]
+    exact = {k: proposal[k] for k in ("proposal_id", "action", "target")}
+    assert browser.post("/api/decision/review", json={**exact, "choice": "approve", "execute": True}).status_code == 200
+    browser.portal.call(lambda: app.state.executor_task)
+    assert browser.get("/api/executor").json()["status"] == "verified"
+    alerts = len(log(browser, "alert"))
+    tick(browser, app)  # the helper and reconcile probes ran in between
+    assert len(log(browser, "alert")) == alerts and len(caps) == 2
+    # Approved before the watch's next scan: the analysis's outcome was still logged as it ended.
+    assert any("awaiting your approval [2 model calls]" in text for text in log(browser, "alert"))
+    assert not any("stopped" in text for text in log(browser, "agent"))
+    assert any(text.startswith("executor: verified") for text in log(browser, "agent"))
+    assert any("probe events were not scanned" in text for text in log(browser, "info"))
+    # The operator's next attack is flagged, but the agent's own verified restriction stopped it:
+    # the process start and the denied upload need no model call.
+    lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "helper"})
+    tick(browser, app)
+    assert len(log(browser, "alert")) == alerts + 2
+    tick(browser, app)
+    assert len(caps) == 2 and app.state.watch.pending == []
+    assert "stopped by the agent's own verified restrict_network_flow" in log(browser, "agent")[-1]
+    # Undoing the restriction from the lab CLI is a control changed outside the agent: analyzed.
+    lab.orders.operator("/control", {"run_id": lab.run, "action": "allow_network_flow",
+                                     "target": proposal["target"]})
+    tick(browser, app)
+    tick(browser, app)
+    assert len(caps) == 4
+
+
+def test_an_outcome_outlives_an_analysis_started_right_after_it(lab, watched):
+    browser, app, caps, _ = watched
+    tick(browser, app)
+    tick(browser, app)
+    lab.orders.operator("/operator/fault", {"run_id": lab.run, "operation": "arm_after_action"})
+    proposal = browser.get("/api/decision").json()["proposal"]
+    exact = {k: proposal[k] for k in ("proposal_id", "action", "target")}
+    assert browser.post("/api/decision/review", json={**exact, "choice": "approve", "execute": True}).status_code == 200
+    browser.portal.call(lambda: app.state.executor_task)
+    assert browser.get("/api/executor").json()["status"] == "rolled_back"
+    # The operator analyzes again before the watch's next scan; the analysis clears the Outcome panel ...
+    assert browser.post("/api/analysis/start", json={"minutes": 60, "mode": "warehouse"}).status_code == 202
+    browser.portal.call(lambda: app.state.analysis_task)
+    assert browser.get("/api/executor").json()["result"] is None
+    tick(browser, app)
+    tick(browser, app)
+    # ... but not the log, and the mission failure the Executor reported starts no analysis of its own.
+    agent = log(browser, "agent")
+    assert any(text.startswith("executor: rolled_back") for text in agent)
+    assert any("as the Executor reported" in text for text in agent)
+    assert len(caps) == 4 and "lab /health reports the mission unhealthy" not in log(browser, "alert")
+
+
+def test_a_disabled_account_echo_needs_no_model_call(lab, watched):
+    browser, app, caps, choices = watched
+    choices.append("disable_account")
+    tick(browser, app)
+    tick(browser, app)
+    proposal = browser.get("/api/decision").json()["proposal"]
+    assert proposal["action"] == "disable_account"
+    exact = {k: proposal[k] for k in ("proposal_id", "action", "target")}
+    assert browser.post("/api/decision/review", json={**exact, "choice": "approve", "execute": True}).status_code == 200
+    browser.portal.call(lambda: app.state.executor_task)
+    assert browser.get("/api/executor").json()["status"] == "verified"
+    tick(browser, app)  # past the Executor's own probe events
+    lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "helper"})  # refused: account disabled
+    tick(browser, app)
+    tick(browser, app)
+    assert len(caps) == 2 and "verified disable_account" in log(browser, "agent")[-1]
+    # After an approved rollback the account is enabled again, so the next attempt is analyzed.
+    proposed = browser.post("/api/rollback/request", json={k: browser.get("/api/rollback").json()["source"][k] for k in ("key", "action", "target")}).json()["proposal"]
+    review = {k: proposed[k] for k in ("rollback_id", "action", "target")}
+    assert browser.post("/api/rollback/review", json={**review, "choice": "approve"}).status_code == 202
+    browser.portal.call(lambda: app.state.rollback_task)
+    assert browser.get("/api/rollback").json()["status"] == "restored"
+    tick(browser, app)
+    lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "helper"})
+    tick(browser, app)
+    tick(browser, app)
+    assert len(caps) == 4
+
+
+def test_rollback_stays_requestable_after_a_later_automatic_analysis(lab, watched):
+    browser, app, caps, _ = watched
+    tick(browser, app)
+    tick(browser, app)
+    proposal = browser.get("/api/decision").json()["proposal"]
+    exact = {k: proposal[k] for k in ("proposal_id", "action", "target")}
+    assert browser.post("/api/decision/review", json={**exact, "choice": "approve", "execute": True}).status_code == 200
+    browser.portal.call(lambda: app.state.executor_task)
+    source = browser.get("/api/rollback").json()["source"]
+    assert source["proposal_id"] == exact["proposal_id"] and source["origin"] == "agent"
+    assert source["reverses"] == exact["action"] and source["action"] == "allow_network_flow"
+    tick(browser, app)  # the scan that moves past the Executor's own probe events
+    # Reconciliation still reaches the archive under the restriction: flagged, and not an echo.
+    lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "reconcile"})
+    tick(browser, app)
+    tick(browser, app)  # its automatic analysis clears the Executor's result ...
+    assert len(caps) == 4 and browser.get("/api/executor").json()["result"] is None
+    state = browser.get("/api/rollback").json()  # ... but not what a rollback would reverse
+    assert state["available"] is True and state["source"] == source
+    proposed = browser.post("/api/rollback/request", json={k: source[k] for k in ("key", "action", "target")})
+    assert proposed.status_code == 200 and proposed.json()["status"] == "proposed"
+
+
+def test_a_failed_capture_keeps_the_flags_and_retries(lab, watched, monkeypatch):
+    browser, app, caps, _ = watched
+    real = server.WarehouseEvidence
+    captures = []
+
+    class FailingCapture:
+        async def capture(self, minutes):
+            captures.append(minutes)
+            raise ValueError("Warehouse evidence changed while capturing; rerun Monitor.")
+    monkeypatch.setattr(server, "WarehouseEvidence", FailingCapture)
+    watch = app.state.watch
+    tick(browser, app)  # flagged
+    tick(browser, app)  # settled: the capture fails, so nothing starts
+    assert captures == [60] and caps == [] and watch.status == "blocked" and watch.pending
+    assert sum("could not be captured" in text for text in log(browser, "warn")) == 1
+    assert not any("changed while capturing" in text for text in log(browser))  # a fixed message only
+    monkeypatch.setattr(server, "WarehouseEvidence", real)
+    tick(browser, app)  # within the pause: no new attempt
+    assert caps == [] and watch.status == "blocked"
+    watch.retry_at = watch.clock()  # the 30 seconds have passed
+    tick(browser, app)
+    assert caps == [("monitor", 2, 60), ("decision", 2, None)] and watch.pending == []
+
+
+def test_the_watch_pauses_without_the_dashboard_and_resets_on_a_new_run(lab, watched):
+    browser, app, caps, _ = watched
+    watch = app.state.watch
+    watch.last_seen = None
+    browser.portal.call(watch.tick)
+    assert watch.status == "paused" and caps == []
+    tick(browser, app)
+    lab.run = lab.orders.reset()["run_id"]  # a new scenario from the lab CLI
+    lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "orders"})
+    tick(browser, app)
+    assert any(text.startswith("watching lab run") for text in log(browser, "info"))
+    assert watch.pending == [] and watch.status == "watching"
+
+
+def exact(proposal):
+    return {key: proposal[key] for key in ("proposal_id", "action", "target")}
+
+
+def analyzed(browser, app):
+    """Two ticks: the fixture's helper steps are flagged, then analyzed. Returns the proposal."""
+    tick(browser, app)
+    tick(browser, app)
+    return browser.get("/api/decision").json()["proposal"]
+
+
+def reject(browser, proposal):
+    response = browser.post("/api/decision/review", json={**exact(proposal), "choice": "reject"})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_a_rejection_steps_down_then_suggests_again_then_stands_down(lab, watched):
+    browser, app, caps, choices = watched
+    choices.append("block_one_destination")
+    first = analyzed(browser, app)
+    assert first["action"] == "block_one_destination" and first["less_disruptive_eligible"] == ["restrict_network_flow"]
+    # Rejected: the next less disruptive response that would still stop the activity, with no model call.
+    state = reject(browser, first)
+    second = state["proposal"]
+    assert state["status"] == "completed" and state["operator_choice"] is None
+    assert second["action"] == "restrict_network_flow" and second["after_rejection"] == "less_disruptive"
+    assert second["selected_by"] == "application" and second["rejected_actions"] == ["block_one_destination"]
+    assert second["replaces_proposal_id"] == first["proposal_id"] and second["approval_required"] is True
+    assert second["expires_at"] == first["expires_at"] and second["evidence_digest"] == first["evidence_digest"]
+    assert second["observed_comparison"] == first["observed_comparison"] and "block_one_destination" in second["reason"]
+    assert "less disruptive restrict_network_flow" in log(browser, "agent")[-1]
+    # Nothing below it would stop the activity: the same proposal once more.
+    state = reject(browser, second)
+    third = state["proposal"]
+    assert third["action"] == "restrict_network_flow" and third["after_rejection"] == "resuggested"
+    assert third["proposal_id"] != second["proposal_id"] and third["reason"] == second["reason"]
+    assert third["rejected_actions"] == ["block_one_destination", "restrict_network_flow"]
+    assert "once more" in third["agent_note"] and "once more" in log(browser, "agent")[-1]
+    assert browser.get("/api/watch").json()["activity"]["text"] == "waiting for your approval: restrict_network_flow"
+    # Rejected again: the agent stands down, and nothing ran.
+    state = reject(browser, third)
+    assert state["status"] == "reviewed" and state["operator_choice"] == "reject"
+    assert "stands down" in state["message"] and "stands down" in log(browser, "agent")[-1]
+    assert lab.transport.sent == [] and len(caps) == 2  # no control, and no model call beyond the analysis
+    events = [entry["event_type"] for entry in lab.journal.tail("audit", 15)]
+    assert events.count("warehouse_decision_rejected") == 3 and events.count("warehouse_followup_proposed") == 2
+    for _ in range(3):
+        tick(browser, app)
+    assert len(caps) == 2  # monitoring continues; no new activity, no new analysis
+
+
+def test_a_follow_up_proposal_is_approved_and_executed_like_any_other(lab, watched):
+    browser, app, caps, choices = watched
+    choices.append("block_one_destination")
+    answer = reject(browser, analyzed(browser, app))["proposal"]
+    assert answer["after_rejection"] == "less_disruptive"
+    again = reject(browser, answer)["proposal"]
+    approved = browser.post("/api/decision/review", json={**exact(again), "choice": "approve", "execute": True})
+    assert approved.status_code == 200, approved.text
+    browser.portal.call(lambda: app.state.executor_task)
+    result = browser.get("/api/executor").json()
+    assert result["status"] == "verified" and result["result"]["action"] == "restrict_network_flow"
+    assert any(text == "operator approved restrict_network_flow; Executor started" for text in log(browser, "agent"))
+
+
+def test_the_operators_own_choice_is_not_suggested_back(lab, watched):
+    browser, app, caps, _ = watched
+    proposal = analyzed(browser, app)  # the model proposes the least disruptive: restrict_network_flow
+    candidate = next(item for item in proposal["observed_comparison"]["candidates"]
+                     if item["action"] == "disable_account")
+    chosen = browser.post("/api/decision/choose", json={"proposal_id": proposal["proposal_id"],
+                          "action": "disable_account", "target": candidate["target"]}).json()["proposal"]
+    assert chosen["selected_by"] == "operator" and "after_rejection" not in chosen
+    # Rejecting the operator's own pick steps down to the less disruptive ones, most disruptive first ...
+    block = reject(browser, chosen)["proposal"]
+    assert block["action"] == "block_one_destination" and block["after_rejection"] == "less_disruptive"
+    restrict = reject(browser, block)["proposal"]
+    assert restrict["action"] == "restrict_network_flow" and restrict["after_rejection"] == "less_disruptive"
+    assert restrict["rejected_actions"] == ["disable_account", "block_one_destination"]
+    # ... and picking an action again after rejecting it never loops: its rejection is final.
+    again = browser.post("/api/decision/choose", json={"proposal_id": restrict["proposal_id"],
+                         "action": "block_one_destination", "target": block["target"]}).json()["proposal"]
+    assert again["selected_by"] == "operator" and again["rejected_actions"] == ["disable_account",
+                                                                               "block_one_destination"]
+    state = reject(browser, again)
+    assert state["proposal"]["action"] == "restrict_network_flow"  # still unrejected, and less disruptive
+    state = reject(browser, state["proposal"])
+    assert state["proposal"]["after_rejection"] == "resuggested"
+    assert reject(browser, state["proposal"])["operator_choice"] == "reject"
+    assert lab.transport.sent == [] and len(caps) == 2
+
+
+def test_the_agent_proposes_the_undo_after_a_quiet_period_and_the_lab_returns_to_normal(lab, watched, monkeypatch):
+    browser, app, caps, _ = watched
+    proposal = analyzed(browser, app)
+    assert browser.post("/api/decision/review", json={**exact(proposal), "choice": "approve",
+                                                      "execute": True}).status_code == 200
+    browser.portal.call(lambda: app.state.executor_task)
+    assert browser.get("/api/watch").json()["last_scan"]["applied"] == []  # scanned before the control
+    tick(browser, app)  # past the Executor's own probes
+    assert browser.get("/api/watch").json()["last_scan"]["applied"] == ["restrict_network_flow"]
+    tick(browser, app)
+    assert browser.get("/api/rollback").json()["status"] == "available"  # not quiet for long enough yet
+    app.state.watch.quiet_since -= warehouse_watch.UNDO_QUIET
+    tick(browser, app)
+    undo = browser.get("/api/rollback").json()
+    assert undo["status"] == "proposed" and undo["proposal"]["proposed_by"] == "agent"
+    assert undo["proposal"]["action"] == "allow_network_flow" and undo["proposal"]["reverses"] == "restrict_network_flow"
+    assert "proposes its undo" in log(browser, "agent")[-1]
+    assert browser.get("/api/watch").json()["activity"]["text"] == (
+        "waiting for your approval of the undo: allow_network_flow")
+    writes = len(lab.transport.sent)  # proposing changed nothing
+    tick(browser, app)
+    assert len(lab.transport.sent) == writes
+    review = {key: undo["proposal"][key] for key in ("rollback_id", "action", "target")}
+    assert browser.post("/api/rollback/review", json={**review, "choice": "approve"}).status_code == 202
+    browser.portal.call(lambda: app.state.rollback_task)
+    assert browser.get("/api/rollback").json()["status"] == "restored"
+    tick(browser, app)
+    scan = browser.get("/api/watch").json()["last_scan"]
+    assert scan["healthy"] is True and scan["applied"] == [] and scan["controls"]["flow"]["restricted"] is False
+    audit = lab.journal.tail("audit", 15)
+    proposed = next(entry for entry in audit if entry["event_type"] == "warehouse_rollback_proposed")
+    assert '"proposed_by":"agent"' in proposed["details"]
+    assert len(caps) == 2  # the undo needed no model call
+
+
+def test_a_rejected_undo_keeps_the_control_and_stays_requestable(lab, watched):
+    browser, app, caps, _ = watched
+    proposal = analyzed(browser, app)
+    browser.post("/api/decision/review", json={**exact(proposal), "choice": "approve", "execute": True})
+    browser.portal.call(lambda: app.state.executor_task)
+    tick(browser, app)
+    app.state.watch.quiet_since -= warehouse_watch.UNDO_QUIET
+    tick(browser, app)
+    undo = browser.get("/api/rollback").json()["proposal"]
+    review = {key: undo[key] for key in ("rollback_id", "action", "target")}
+    assert browser.post("/api/rollback/review", json={**review, "choice": "reject"}).json()["status"] == "rejected"
+    assert log(browser, "agent")[-1] == "operator rejected the undo; restrict_network_flow stays in effect"
+    app.state.watch.quiet_since -= warehouse_watch.UNDO_QUIET
+    for _ in range(3):
+        tick(browser, app)
+    state = browser.get("/api/rollback").json()
+    assert state["status"] == "rejected" and state["available"] is True  # not proposed again by the agent
+    assert browser.get("/api/watch").json()["last_scan"]["applied"] == ["restrict_network_flow"]
+    requested = browser.post("/api/rollback/request",
+                             json={k: state["source"][k] for k in ("key", "action", "target")}).json()
+    assert requested["status"] == "proposed" and requested["proposal"]["proposed_by"] == "operator"
+
+
+def test_a_proposal_the_lab_changed_under_is_analyzed_again(lab, watched):
+    browser, app, caps, _ = watched
+    analyzed(browser, app)
+    lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "orders"})  # routine: nothing flagged
+    stale = browser.get("/api/decision").json()
+    assert stale["status"] == "stale_evidence" and stale["stale_reason"] == "evidence_changed"
+    tick(browser, app)  # the watch sees the lapsed proposal and the new routine events
+    tick(browser, app)  # settled: one more analysis, on the current evidence
+    assert len(caps) == 4 and any("analyzes the run again" in text for text in log(browser, "warn"))
+    assert browser.get("/api/decision").json()["proposal"]["action"] == "restrict_network_flow"
+
+
+def test_analyze_now_covers_the_flags_and_logs_its_outcome_outside_the_hourly_budget(lab, watched):
+    browser, app, caps, _ = watched
+    watch = app.state.watch
+    watch.budget.record(watch.clock(), 8)  # 8 of 10 hourly calls used: the watch can't start one
+    tick(browser, app)
+    tick(browser, app)
+    assert watch.status == "budget" and watch.pending and caps == []
+    assert browser.post("/api/analysis/start", json={"minutes": 60, "mode": "warehouse"}).status_code == 202
+    assert watch.pending == []
+    assert log(browser, "agent")[-1] == "you started an analysis: Monitor, then Decision; it covers the 6 flagged event(s)"
+    browser.portal.call(lambda: app.state.analysis_task)
+    assert "awaiting your approval" in log(browser, "alert")[-1]
+    assert watch.view()["budget"]["used"] == 8  # its calls count against its own budget, not the hour's
+    tick(browser, app)
+    assert len(caps) == 2 and not any(text.startswith("manual analysis") for text in log(browser, "agent"))
+    assert watch.view()["activity"]["kind"] == "wait"
+
+
+def restore(browser, app, choice="approve"):
+    """Approve or reject the pending undo or repair; wait for it to run."""
+    pending = browser.get("/api/rollback").json()["proposal"]
+    review = {key: pending[key] for key in ("rollback_id", "action", "target")}
+    response = browser.post("/api/rollback/review", json={**review, "choice": choice})
+    assert response.status_code in (200, 202), response.text
+    if choice == "approve":
+        browser.portal.call(lambda: app.state.rollback_task)
+    return browser.get("/api/rollback").json()
+
+
+def quiet(app):
+    app.state.watch.quiet_since -= warehouse_watch.UNDO_QUIET
+
+
+def test_a_stack_of_controls_is_undone_newest_first_and_the_lab_returns_to_normal(lab, watched):
+    browser, app, caps, choices = watched
+    choices.append("activate_backup")
+    proposal = analyzed(browser, app)
+    assert browser.post("/api/decision/review", json={**exact(proposal), "choice": "approve",
+                                                      "execute": True}).status_code == 200
+    browser.portal.call(lambda: app.state.executor_task)
+    # The backup was verified; now the operator also isolates the workstation.
+    assert browser.post("/api/analysis/start", json={"minutes": 60, "mode": "warehouse"}).status_code == 202
+    browser.portal.call(lambda: app.state.analysis_task)
+    proposal = browser.get("/api/decision").json()["proposal"]
+    candidate = next(item for item in proposal["observed_comparison"]["candidates"]
+                     if item["action"] == "isolate_workstation")
+    chosen = browser.post("/api/decision/choose", json={"proposal_id": proposal["proposal_id"],
+                          "action": "isolate_workstation", "target": candidate["target"]}).json()["proposal"]
+    assert browser.post("/api/decision/review", json={**exact(chosen), "choice": "approve",
+                                                      "execute": True}).status_code == 200
+    browser.portal.call(lambda: app.state.executor_task)
+    assert browser.get("/api/executor").json()["status"] == "verified"
+    tick(browser, app)  # past the probes
+    assert browser.get("/api/watch").json()["last_scan"]["applied"] == ["activate_backup", "isolate_workstation"]
+    # Newest first: the isolation, then the backup; each proposed by the agent after a quiet period.
+    for reverses, reversal in (("isolate_workstation", "reconnect_workstation"), ("activate_backup", "restore_primary")):
+        quiet(app)
+        tick(browser, app)
+        pending = browser.get("/api/rollback").json()["proposal"]
+        assert (pending["action"], pending["reverses"], pending["origin"]) == (reversal, reverses, "agent")
+        assert restore(browser, app)["status"] == "restored"
+        tick(browser, app)  # past the undo's probes
+    scan = browser.get("/api/watch").json()["last_scan"]
+    assert scan["healthy"] is True and scan["applied"] == [] and scan["outside"] == []
+    assert browser.get("/api/rollback").json()["available"] is False
+
+
+def test_a_control_applied_outside_the_agent_can_be_lifted_after_approval(lab, watched):
+    browser, app, caps, _ = watched
+    tick(browser, app)
+    lab.orders.operator("/control", {"run_id": lab.run, "action": "block_one_destination",
+                                     "target": "archive.example.test"})
+    tick(browser, app)
+    scan = browser.get("/api/watch").json()["last_scan"]
+    assert scan["outside"] == ["block_one_destination"] and scan["outside_events"]["block_one_destination"]
+    source = browser.get("/api/rollback").json()["source"]
+    assert (source["kind"], source["origin"], source["action"]) == ("rollback", "outside", "unblock_one_destination")
+    requested = browser.post("/api/rollback/request", json={k: source[k] for k in ("key", "action", "target")})
+    assert requested.status_code == 200 and requested.json()["proposal"]["source_proposal_id"] is None
+    assert restore(browser, app)["status"] == "restored"
+    assert lab.labs["gateway"].blocked is False
+    details = [json.loads(e["details"]) for e in lab.journal.tail("audit", 15)
+               if e["event_type"] == "warehouse_rollback_approved"]
+    assert details and details[0]["origin"] == "outside" and details[0]["reverses"] == "block_one_destination"
+
+
+def test_a_failed_order_service_is_repaired_after_approval(lab, watched):
+    browser, app, caps, _ = watched
+    lab.orders.operator("/operator/fault", {"run_id": lab.run, "operation": "arm_after_action"})
+    proposal = analyzed(browser, app)
+    assert browser.post("/api/decision/review", json={**exact(proposal), "choice": "approve",
+                                                      "execute": True}).status_code == 200
+    browser.portal.call(lambda: app.state.executor_task)
+    assert browser.get("/api/executor").json()["status"] == "rolled_back"  # control undone, mission not
+    tick(browser, app)
+    # The repair is proposed at once, with no model call; nothing is analyzed while the lab is down.
+    pending = browser.get("/api/rollback").json()["proposal"]
+    assert (pending["kind"], pending["action"], pending["target"]) == ("repair", "restart_order_service",
+                                                                       "order-service")
+    assert pending["rollback_id"].startswith("RPR-") and pending["proposed_by"] == "agent"
+    assert "proposes restarting it" in log(browser, "agent")[-1]
+    assert browser.get("/api/watch").json()["activity"]["text"] == (
+        "waiting for your approval of the repair: restart_order_service")
+    # Rejecting keeps it down; the operator can request it again.
+    assert restore(browser, app, "reject")["status"] == "rejected"
+    tick(browser, app)
+    source = browser.get("/api/rollback").json()["source"]
+    assert source["kind"] == "repair"
+    browser.post("/api/rollback/request", json={k: source[k] for k in ("key", "action", "target")})
+    result = restore(browser, app)
+    assert result["status"] == "restored" and result["result"]["path_restored"] is True
+    assert result["result"]["mission_requirements_met"] is True
+    tick(browser, app)
+    scan = browser.get("/api/watch").json()["last_scan"]
+    assert scan["healthy"] is True and scan["service_down_event"] is None
+    assert len(caps) == 2  # the repair took no model call
+    assert any(text.startswith("repair: restored: Order service restarted") for text in log(browser, "agent"))
+    assert not any(text.startswith("rollback: restored: Order service") for text in log(browser, "agent"))
+    events = [e["event_type"] for e in lab.journal.tail("audit", 30)]
+    assert {"warehouse_repair_proposed", "warehouse_repair_rejected", "warehouse_rollback_approved"} <= set(events)
+
+
+def test_a_repair_grant_runs_nothing_else(lab, watched):
+    browser, app, caps, _ = watched
+    grants = app.state.warehouse_grants
+    refs = server.WarehouseEvidence().references
+    repair = {"rollback_id": "RPR-ABC", "mode": "warehouse", "kind": "repair", "action": "restart_order_service",
+              "target": "order-service", "run_id": lab.run, "origin": "agent",
+              "expires_at": "2099-01-01T00:00:00+00:00"}
+    assert grants.issue_repair({**repair, "action": "allow_network_flow"}, refs) is None
+    assert grants.issue_repair({**repair, "rollback_id": "RBK-ABC"}, refs) is None
+    grant = grants.issue_repair(repair, refs)
+    assert grant and not browser.portal.call(grants.consume_rollback, grant, {**repair, "kind": "rollback"})
+    grant = grants.issue_repair(repair, refs)
+    outcome = browser.portal.call(WarehouseExecutor(grants, lab.transport, lab.journal).repair, grant, repair)
+    assert outcome["status"] == "denied" and outcome["reason"] == "denied_not_failed"  # it's running
+    assert lab.transport.sent == []

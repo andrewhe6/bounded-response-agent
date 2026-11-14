@@ -1,0 +1,4 @@
+# Vendored lab files keep the lab's LF bytes on every checkout, so their SOURCE.json
+# SHA-256 values hold on Windows with core.autocrlf=true too.
+tests/fixtures/warehouse_lab/** text eol=lf
+integrations/warehouse/contract/** text eol=lf

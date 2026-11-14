@@ -12,6 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.request import ProxyHandler, HTTPRedirectHandler, build_opener
 
+from integration_settings import load_warehouse_settings
 from monitor import MONITOR_TOOL_NAMES
 from reference_store import ReferenceStore
 
@@ -21,13 +22,65 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+TAIL = "/events?limit=100&after=0"
+PAGE = re.compile(r"/events\?limit=100&after=(0|[1-9][0-9]{0,6})&order=oldest")
+RETENTION_LIMITS = (256, 1024)  # lab contract 2.1, and 2.2 on
+MAX_PAGES = 11                  # 1,024 retained events, 100 a page
+
+
+def events_path(after: int | None) -> str:
+    """The newest-100 tail, or the oldest page after a sequence (lab contract 2.2)."""
+    return TAIL if after is None else f"/events?limit=100&after={after}&order=oldest"
+
+
+def read_run_events(fetch) -> dict:
+    """The run's whole retained history, as one /events envelope.
+
+    `fetch(None)` reads the newest-100 tail, and `fetch(after)` the oldest 100 events after a
+    sequence. When the tail holds everything, as in most runs, that one read is the answer.
+    Otherwise every page is read from the start and joined, each checked to continue the last.
+    When the pages can't complete the run (events already dropped, a page that doesn't follow,
+    a lab without paging), the answer is the tail itself, still marked truncated: every reader
+    treats that as incomplete evidence, never as the whole run. A run change while paging is an
+    error.
+    """
+    tail = validate_events(fetch(None))
+    if not tail["truncated"] or tail["dropped_events"]:
+        return tail
+    events, after = [], 0
+    try:
+        for _ in range(MAX_PAGES):
+            page = validate_events(fetch(after))
+            if page["run_id"] != tail["run_id"] or page["latest_sequence"] < tail["latest_sequence"]:
+                raise LookupError
+            if [int(e["event_id"][4:]) for e in page["events"]] != list(
+                    range(after + 1, after + 1 + len(page["events"]))) or page["dropped_events"]:
+                return tail
+            events += page["events"]
+            if not page["truncated"]:
+                return {**page, "events": events}
+            if not page["events"]:
+                return tail
+            after = int(page["events"][-1]["event_id"][4:])
+    except LookupError:
+        raise ValueError("Warehouse run changed while reading its events.") from None
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        if str(error) == "run_changed":
+            raise
+    return tail
+
+
 def read_docker(path: str) -> dict:
-    """Only fixed GET routes, with no proxies, redirects, or unbounded bodies."""
-    if path not in {"/events?limit=100&after=0", "/health", "/rules"}:
+    """Only fixed GET routes on the configured loopback read URL, with no proxies,
+    redirects, or unbounded bodies."""
+    if path not in {TAIL, "/health", "/rules", "/controls", "/ready"} and not PAGE.fullmatch(path):
         raise ValueError("Unsupported warehouse read.")
     try:
-        with build_opener(ProxyHandler({}), NoRedirect()).open(
-                "http://127.0.0.1:8765" + path, timeout=2) as response:
+        base = load_warehouse_settings().read_url
+    except ValueError as error:
+        raise ValueError(f"Warehouse settings invalid: {error}") from None
+    try:
+        with build_opener(ProxyHandler({}), NoRedirect()).open(base + path, timeout=2) as response:
             raw = response.read(64 * 1024 + 1)
         if len(raw) > 64 * 1024:
             raise ValueError
@@ -36,7 +89,7 @@ def read_docker(path: str) -> dict:
             raise ValueError
         return result
     except (OSError, ValueError, RecursionError) as error:
-        raise ValueError("Warehouse read unavailable or malformed on 127.0.0.1:8765.") from error
+        raise ValueError(f"Warehouse read unavailable or malformed on {base}.") from error
 
 
 def timestamp(value):
@@ -66,6 +119,9 @@ def reject_private_metadata(value, depth=0):
 
 def validate_events(data):
     reject_private_metadata(data)
+    if type(data) is dict and "run_id" in data and data["run_id"] is None:
+        raise ValueError("The lab has no active run, as after a restart. Run `demo.py reset`, a scenario, "
+                         "or any `demo.py attack` (it starts a run itself).")
     if (set(data) != {"run_id", "events", "latest_sequence", "dropped_events", "truncated", "retention_limit"}
             or type(data["run_id"]) is not str or not re.fullmatch(r"[a-f0-9]{24}", data["run_id"])
             or type(data["events"]) is not list or len(data["events"]) > 100
@@ -74,7 +130,7 @@ def validate_events(data):
     for key in ("latest_sequence", "dropped_events", "retention_limit"):
         if type(data[key]) is not int or data[key] < 0:
             raise ValueError("Invalid warehouse retention metadata.")
-    if data["retention_limit"] != 256 or data["dropped_events"] > data["latest_sequence"]:
+    if data["retention_limit"] not in RETENTION_LIMITS or data["dropped_events"] > data["latest_sequence"]:
         raise ValueError("Invalid warehouse retention counts.")
     previous = 0
     for event in data["events"]:
@@ -117,6 +173,30 @@ def validate_state(health, rules, run_id):
             raise ValueError("Malformed warehouse health.")
 
 
+CONTROL_PARTS = {"destination": ({"name", "blocked"}, "name", "archive.example.test", "blocked"),
+                 "flow": ({"id", "restricted"}, "id", "workstation-07/warehouse-helper>archive.example.test",
+                          "restricted"),
+                 "account": ({"id", "enabled"}, "id", "svc-warehouse-helper", "enabled"),
+                 "workstation": ({"id", "connected"}, "id", "workstation-07", "connected")}
+
+
+def validate_controls(controls, run_id):
+    """Lab contract 2.1 GET /controls: the exact key set, on the bound run."""
+    if (type(controls) is not dict
+            or set(controls) != {"run_id", *CONTROL_PARTS, "order_intake"} or controls["run_id"] != run_id):
+        raise ValueError("Warehouse control state is malformed or from another run.")
+    for part, (keys, identity, expected, flag) in CONTROL_PARTS.items():
+        item = controls[part]
+        if (type(item) is not dict or set(item) != keys or item[identity] != expected
+                or type(item[flag]) is not bool):
+            raise ValueError("Warehouse control state is malformed.")
+    intake = controls["order_intake"]
+    if (type(intake) is not dict or set(intake) != {"active"}
+            or intake["active"] not in ("workstation-07", "backup-station-01")):
+        raise ValueError("Warehouse order-intake state is malformed.")
+    return controls
+
+
 class WarehouseEvidence:
     mode = "warehouse"
 
@@ -129,7 +209,7 @@ class WarehouseEvidence:
         if type(minutes) is not int or not 1 <= minutes <= 60:
             raise ValueError("Monitor window must be 1-60 minutes.")
         # Sequence before and after the multi-endpoint read closes the capture race.
-        self.data = validate_events(await asyncio.to_thread(self.reader, "/events?limit=100&after=0"))
+        self.data = await self.read_events()
         self.end = timestamp(end) if end is not None else datetime.now(timezone.utc)
         if self.end > datetime.now(timezone.utc):
             raise ValueError("Warehouse window cannot end in the future.")
@@ -138,6 +218,7 @@ class WarehouseEvidence:
         self.health = await asyncio.to_thread(self.reader, "/health")
         self.rules = await asyncio.to_thread(self.reader, "/rules")
         validate_state(self.health, self.rules, self.run_id)
+        self.controls = validate_controls(await asyncio.to_thread(self.reader, "/controls"), self.run_id)
         self.catalog = self.references.catalog()
         if self.catalog.get("status") != "ok":
             raise ValueError("Warehouse references unavailable.")
@@ -145,21 +226,26 @@ class WarehouseEvidence:
             raise ValueError("Warehouse evidence changed while capturing; rerun Monitor.")
         return self
 
+    async def read_events(self):
+        return await asyncio.to_thread(read_run_events, lambda after: self.reader(events_path(after)))
+
     async def is_current(self):
-        current = validate_events(await asyncio.to_thread(self.reader, "/events?limit=100&after=0"))
+        current = await self.read_events()
         health = await asyncio.to_thread(self.reader, "/health")
         rules = await asyncio.to_thread(self.reader, "/rules")
         validate_state(health, rules, self.run_id)
-        after = validate_events(await asyncio.to_thread(self.reader, "/events?limit=100&after=0"))
+        controls = validate_controls(await asyncio.to_thread(self.reader, "/controls"), self.run_id)
+        after = await self.read_events()
         return (current == self.data
                 and after == current
-                and health == self.health and rules == self.rules
+                and health == self.health and rules == self.rules and controls == self.controls
                 and self.references.catalog().get("sha256") == self.catalog["sha256"])
 
     def digest(self):
-        """Bind events, fixed window, state and warehouse references together."""
+        """Bind events, fixed window, state, control state and warehouse references together."""
         return hashlib.sha256(json.dumps({"mode": self.mode, "events": self.data,
-            "health": self.health, "rules": self.rules, "window_end": self.end.isoformat(),
+            "health": self.health, "rules": self.rules, "controls": self.controls,
+            "window_end": self.end.isoformat(),
             "minutes": self.minutes, "references": self.catalog["sha256"]},
             sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -196,7 +282,9 @@ class WarehouseEvidence:
         elif name == "get_it_environment":
             result = {"status": "ok", "mode": self.mode, "run_id": self.run_id,
                       "captured_at": self.end.isoformat(), "health": self.health, "rules": self.rules,
-                      "limitations": ["Read-only evidence; warehouse Decision cannot approve or execute; Docker Executor is unavailable."]}
+                      "controls": self.controls,
+                      "limitations": ["Read-only evidence. Decision only proposes; a control runs only after an "
+                                      "operator approves the exact proposal and the deterministic Executor rechecks it."]}
         elif name == "get_reference_catalog":
             result = self.references.catalog()
         else:

@@ -1,13 +1,20 @@
-# Copy this file to ~/.bounded-response-conf/overrides.toml outside the repository.
-# Never put the API key itself in this file.
+# Copy this file to ~/.bounded-response-conf/overrides.toml, outside the repository.
+# Every key is required. Never put the API key itself in this file.
+
+# The model name and the base URL of an OpenAI-compatible gateway that implements the
+# Responses API (POST <base_url>/responses) with function tools and strict JSON-schema output.
+# A remote gateway must use HTTPS.
 model = "gpt-4.1-nano"
 base_url = "https://your-gateway.example/v1"
-# Relative paths resolve beside this private configuration file.
+# The file that holds the API key on one line. Relative paths resolve beside this file.
 api_key_file = "llm_gateway_key.txt"
 
+# Must be a loopback /mcp URL. The dashboard connects to its own MCP server in process.
 mcp_server_url = "http://127.0.0.1:8000/mcp"
 trace_directory = "runtime/traces"
 
+# Limits for each stage (Monitor, then Decision). Monitor often reads several reference
+# records, one per round, so fewer than 8 rounds can stop it before it writes a report.
 max_tool_calls = 12
-max_api_rounds = 6
-max_output_tokens = 800
+max_api_rounds = 8
+max_output_tokens = 4000

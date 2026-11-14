@@ -1,0 +1,753 @@
+"""The automatic warehouse watch: a deterministic scan every few seconds, with no model call.
+
+Each tick reads `/ready`, `/health`, `/controls` and the event tail through the read-only adapter,
+and flags new events that match fixed review rules. A flag means "worth an analysis", never proof
+of intent. When flagged activity has settled, the watch starts one automatic Monitor and Decision
+analysis, within decision 0002's monitoring-loop budget of 10 model calls per rolling hour. It
+never approves or executes anything: a proposal still waits for the operator.
+
+Every tick logs one line that names what the agent is doing: a health check, an analysis, an
+execution, or waiting for the operator. `Watch.activity` gives the same answer between ticks.
+
+The watch also asks the server for what would bring the lab back to normal, and nothing changes
+until the operator approves it:
+
+- While the mission is unhealthy, flagged activity waits (no containment is eligible then), and
+  the watch at once asks for the repair of a failed order service, or the undo of the control
+  that broke the mission.
+- When nothing has been flagged for a quiet period, it asks for the undo of the agent's newest
+  verified control, then of each control applied outside the agent.
+
+Each of those is proposed automatically once.
+
+Two cases need no model, so the watch logs them and analyzes nothing: every flagged event is a
+helper attempt that a control this agent applied and verified has already stopped (a containment
+echo), or the mission turned unhealthy as the execution or rollback that just finished reported.
+
+The watch runs only while it is switched on, the dashboard is open (it polled recently) and the
+lab answers. Everything here is server memory; nothing is persisted.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+from collections import deque
+from datetime import datetime, timedelta, timezone
+from time import monotonic
+from typing import Any, Awaitable, Callable
+from urllib.error import HTTPError
+
+import warehouse_actions as actions
+from warehouse_adapter import events_path, read_docker, read_run_events, validate_controls
+from warehouse_impact import EFFECTS
+
+SCAN_SECONDS = 5
+DASHBOARD_TIMEOUT = timedelta(seconds=15)  # the dashboard polls every second
+HOURLY_CALLS = 10                          # decision 0002: the monitoring loop's calls per rolling hour
+AUTO_ROUNDS = 2                            # model rounds per stage in an automatic analysis
+RESERVE = 2 * AUTO_ROUNDS                  # the most an automatic analysis can spend
+AUTO_MINUTES = 60                          # the widest window, so the whole run is reviewed
+LOG_LIMIT = 500  # with a SCAN line every 5 seconds: about 40 minutes of history
+RETRY_REFUSED = timedelta(seconds=30)      # a refused automatic analysis keeps its flags and retries
+UNDO_QUIET = timedelta(seconds=30)         # no flagged activity for this long: propose the control's undo
+LAB_DOWN = {"unreachable", "no_run", "between_runs", "incompatible", "settings", "invalid", "retrying"}
+STALE = {"stale_evidence", "stale_run"}    # the lab changed under an analysis: worth one more try
+UNHEALTHY = ("the lab is unhealthy: orders are not being processed, and the agent has nothing more it may "
+             "propose; "
+             "recover it in the lab (`demo.py fault clear`, or `demo.py reset` for a fresh run)")
+BLOCKED = "Flagged activity can't be analyzed automatically yet; retrying every 30 seconds. See the log."
+FINISHED = {"executor": {"verified", "rolled_back", "failed", "denied"},
+            "rollback": {"restored", "path_restored_mission_not_restored", "service_restored_mission_not_restored",
+                         "failed", "denied"}}
+ARCHIVE = "archive.example.test"
+
+
+def now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _text(value: Any, limit: int = 60) -> str:
+    return str(value)[:limit] if value is not None else "?"
+
+
+def classify(event: dict[str, Any]) -> tuple[str, str] | None:
+    """The fixed review rule an event matches, as (kind, summary), or None.
+
+    `alert` events are worth an analysis; `info` events are context. These are string rules over
+    modeled telemetry: a match is never proof of malicious intent.
+    """
+    kind, detail, source = event["event_type"], event["detail"], event["source_asset"]
+    eid = event["event_id"]
+    if kind == "process_start" and detail.get("approved_status") == "unknown":
+        return "alert", f"{eid} process {_text(detail.get('process'))} started on {_text(source)} with unknown approval"
+    if kind == "network_connection" and detail.get("destination") == ARCHIVE and source == "gateway":
+        outcome = {"observed": "completed", "denied": "denied at the gateway"}.get(event["outcome"], "failed")
+        return "alert", f"{eid} {_text(detail.get('process'))} upload to {ARCHIVE} {outcome}"
+    if kind == "control_denial":
+        return "alert", f"{eid} {_text(source)} refused activity: {_text(detail.get('reason'))}"
+    if kind == "control_changed":
+        return "alert", (f"{eid} control {_text(detail.get('action'))} on {_text(detail.get('target'), 80)} "
+                         "changed outside the agent")
+    if kind == "health_condition" and detail.get("available") is False:
+        return "alert", f"{eid} order service reported unavailable"
+    if kind == "change_record" and detail.get("status") == "approved":
+        return "info", (f"{eid} approved change {_text(detail.get('change_id'))} recorded for "
+                        f"{_text(detail.get('process'))}: {_text(detail.get('purpose'), 80)}")
+    return None
+
+
+# The controls whose effect shows up as a stopped attempt by the unapproved helper: a denied
+# upload, or a refused activity. Their reversals and effects come from the registries.
+ECHO_CONTROLS = ("restrict_network_flow", "block_one_destination", "disable_account", "isolate_workstation")
+HELPER = "warehouse-helper"
+
+
+def _in_effect(action: str, controls: dict[str, Any]) -> bool:
+    """Whether /controls shows this forward control applied now."""
+    part, field, value = EFFECTS[action]
+    return controls[part][field] == value
+
+
+def applied_controls(controls: dict[str, Any]) -> list[str]:
+    """The registered forward controls /controls shows applied now, least disruptive first."""
+    return [entry.name for entry in actions.FORWARD if entry.name in EFFECTS and _in_effect(entry.name, controls)]
+
+
+def _sequence(event_id: str) -> int:
+    return int(event_id[4:])
+
+
+def own_controls(agent: dict[str, dict[str, str]], scan: dict[str, Any],
+                 names: tuple[str, ...] = ECHO_CONTROLS) -> dict[str, int]:
+    """The agent's verified controls still in effect, each with its own control event's sequence.
+
+    `agent` maps a forward action to the run and the agent's own control event. A control counts
+    only if /controls shows it applied now, the event tail still shows everything since the
+    agent's control event, and no later `control_changed` touched the same control (an operator
+    could have undone it and applied it again from the lab CLI). `names` limits the answer; by
+    default, to the controls that can stop a helper attempt.
+    """
+    events, active = scan["events"], {}
+    first = _sequence(events[0]["event_id"]) if events else scan["latest_sequence"] + 1
+    for action, record in agent.items():
+        if (action not in names or record.get("run_id") != scan["run_id"]
+                or not _in_effect(action, scan["controls"])):
+            continue
+        mark = _sequence(record["control_event_id"])
+        pair = (action, actions.REGISTRY[action].reversal)
+        if first > mark + 1 or any(
+                e["event_type"] == "control_changed" and _sequence(e["event_id"]) > mark
+                and e["detail"].get("action") in pair for e in events):
+            continue
+        active[action] = mark
+    return active
+
+
+def _stopped_by(event: dict[str, Any], active: dict[str, int]) -> str | None:
+    """The agent control that stopped this helper attempt after the control was applied, or None.
+
+    Only the unapproved helper's attempts count: a block that also denies the approved
+    reconciler is a disruption worth an analysis, not a contained attack.
+    """
+    kind, detail = event["event_type"], event["detail"]
+    sequence = _sequence(event["event_id"])
+    if event["outcome"] != "denied":
+        return None
+    if (kind == "network_connection" and event["source_asset"] == "gateway"
+            and detail.get("destination") == ARCHIVE and detail.get("process") == HELPER):
+        candidates = ("restrict_network_flow", "block_one_destination")
+    elif kind == "control_denial":
+        candidates = {"account disabled": ("disable_account",),
+                      "workstation isolated": ("isolate_workstation",)}.get(detail.get("reason"), ())
+    else:
+        return None
+    return next((name for name in candidates if name in active and sequence > active[name]), None)
+
+
+def contained(flagged: list[dict[str, Any]], active: dict[str, int]) -> list[str] | None:
+    """The agent controls that stopped every flagged attempt, or None if any flag needs an analysis.
+
+    A denied helper upload, or a refused activity, counts when one of the agent's own active
+    controls was applied before it and explains it. The helper's process start counts too, but
+    only when the same batch holds a helper upload such a control denied, and it started after
+    that control. Anything else (a completed upload, a denied approved process, a control changed
+    outside the agent, an unhealthy mission) needs an analysis.
+    """
+    if not flagged or not active or any(item["event"] is None for item in flagged):
+        return None
+    stopped = {item["id"]: _stopped_by(item["event"], active) for item in flagged}
+    upload_marks = [active[stopped[item["id"]]] for item in flagged
+                    if stopped[item["id"]] and item["event"]["event_type"] == "network_connection"]
+    for item in flagged:
+        event = item["event"]
+        if stopped[item["id"]] or (
+                upload_marks and event["event_type"] == "process_start"
+                and event["detail"].get("process") == HELPER and event["detail"].get("approved_status") == "unknown"
+                and _sequence(event["event_id"]) > min(upload_marks)):
+            continue
+        return None
+    return sorted({control for control in stopped.values() if control})
+
+
+LAB_DIR_HINT = "from the lab's warehouse folder"
+PROBLEMS = {
+    "unreachable": ("The lab isn't answering at read_url. Start Docker Desktop, then run "
+                    f"`docker compose up -d --wait` {LAB_DIR_HINT}."),
+    "no_run": ("The lab is up but has no active run, as after a restart. Run `demo.py reset`, a scenario, "
+               "or any `demo.py attack` (it starts a run itself)."),
+    "between_runs": "The lab is between runs or mid-reset; retrying.",
+    "invalid": "The lab's reads are malformed; retrying. If this persists, rebuild the lab at its pinned tag.",
+}
+# Kinds that can clear up on their own: reported only after two failed scans in a row.
+TRANSIENT = {"unreachable", "between_runs", "invalid"}
+
+
+class LabProblem(ValueError):
+    """Why a scan failed, as a kind the dashboard shows and a message that says how to fix it."""
+
+    def __init__(self, kind: str, message: str | None = None) -> None:
+        super().__init__(message or PROBLEMS[kind])
+        self.kind = kind
+
+
+def read_problem(error: Exception) -> LabProblem:
+    """Classify a failed read. The adapter wraps the original error as its cause."""
+    if isinstance(error, LabProblem):
+        return error
+    if str(error).startswith("Warehouse settings invalid"):
+        return LabProblem("settings", f"{str(error)[:200]} Fix ~/.bounded-response-conf/integrations.toml.")
+    cause = error.__cause__ or error
+    if isinstance(cause, HTTPError):
+        return LabProblem("between_runs" if cause.code == 409 else "invalid")
+    if isinstance(cause, OSError):  # refused, reset, timed out, no route
+        return LabProblem("unreachable")
+    return LabProblem("invalid")
+
+
+def check_ready(ready: Any) -> str:
+    """The run the lab's coordinator and every peer agree on, or the problem that stops the scan."""
+    if type(ready) is not dict or ready.get("ready") is not True:
+        raise LabProblem("invalid")
+    version = ready.get("contract_version")
+    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", version) if type(version) is str else None
+    if not match or int(match[1]) != 2 or int(match[2]) < 2:
+        raise LabProblem("incompatible", f"The lab reports contract {str(version)[:20]}, but this agent needs "
+                         "2.2 or later. Clone the lab at the README's pinned tag and rebuild it "
+                         "(`docker compose up -d --build --wait`).")
+    run = ready.get("run_id")
+    peers = ready.get("peers")
+    if run is None or type(peers) is not dict or any(peer != run for peer in peers.values()):
+        raise LabProblem("no_run")
+    return run
+
+
+class Scanner:
+    """The event cursor: which run and sequence the watch has already looked at."""
+
+    def __init__(self) -> None:
+        self.run_id: str | None = None
+        self.sequence = 0
+
+    def scan(self, reader: Callable[[str], dict]) -> dict[str, Any]:
+        try:
+            ready_run = check_ready(reader("/ready"))
+            health = reader("/health")
+            data = read_run_events(lambda after: reader(events_path(after)))
+            run_id = data["run_id"]
+            if (type(health) is not dict or health.get("run_id") != run_id or run_id != ready_run
+                    or type(health.get("healthy")) is not bool or type(health.get("order_service")) is not dict
+                    or type(health.get("telemetry")) is not dict):
+                raise LabProblem("between_runs")
+            controls = reader("/controls")
+            if type(controls) is dict and controls.get("run_id") != run_id:
+                raise LabProblem("between_runs")
+            controls = validate_controls(controls, run_id)
+        except (ValueError, OSError, KeyError, TypeError) as error:
+            raise read_problem(error) from None
+        changed = run_id != self.run_id or data["latest_sequence"] < self.sequence
+        start = 0 if changed else self.sequence
+        events = data["events"]
+        new = [e for e in events if _sequence(e["event_id"]) > start]
+        first = _sequence(events[0]["event_id"]) if events else data["latest_sequence"] + 1
+        gap = first > start + 1 and data["latest_sequence"] > start
+        self.run_id, self.sequence = run_id, data["latest_sequence"]
+        # The whole run is readable: what Decision needs before any containment (complete_run_history).
+        # Each forward control's latest change in the readable history: the event that applied it,
+        # or None once its reversal came later. A failed order service: its latest failure event.
+        changes: dict[str, str | None] = {}
+        down = None
+        for event in events:
+            action = event["detail"].get("action")
+            if event["event_type"] == "control_changed" and type(action) is str:
+                entry = actions.REGISTRY.get(action)
+                if actions.forward(action) is not None:
+                    changes[action] = event["event_id"]
+                elif entry is not None and entry.reverses:
+                    changes[entry.reverses] = None
+            elif event["event_type"] == "health_condition" and event["detail"].get("available") is False:
+                down = event["event_id"]
+        available = health["order_service"].get("available") is not False
+        complete = (not data["truncated"] and data["dropped_events"] == 0
+                    and health["telemetry"].get("dropped_events") == 0 and len(events) == data["latest_sequence"])
+        return {"run_id": run_id, "run_changed": changed, "latest_sequence": data["latest_sequence"],
+                "healthy": health["healthy"], "orders": health["order_service"].get("processed_orders"),
+                "new": new, "gap": gap, "events": events, "controls": controls, "complete": complete,
+                "control_events": changes, "service_down_event": None if available else down}
+
+
+class CallBudget:
+    """Model calls the watch spent in a rolling window (decision 0002's monitoring-loop cap)."""
+
+    def __init__(self, limit: int = HOURLY_CALLS, window: timedelta = timedelta(hours=1)) -> None:
+        self.limit, self.window = limit, window
+        self.entries: deque[tuple[datetime, int]] = deque()
+
+    def used(self, now: datetime) -> int:
+        while self.entries and now - self.entries[0][0] >= self.window:
+            self.entries.popleft()
+        return sum(calls for _, calls in self.entries)
+
+    def allows(self, now: datetime, reserve: int = RESERVE) -> bool:
+        return self.used(now) + reserve <= self.limit
+
+    def record(self, now: datetime, calls: int) -> None:
+        if calls > 0:
+            self.entries.append((now, calls))
+
+    def free_at(self, now: datetime, reserve: int = RESERVE) -> datetime | None:
+        """When enough calls age out of the window for one more automatic analysis."""
+        if self.allows(now, reserve):
+            return now
+        used = self.used(now)
+        for at, calls in self.entries:
+            used -= calls
+            if used + reserve <= self.limit:
+                return at + self.window
+        return None
+
+
+class Watch:
+    """The tick logic. The server supplies the stage snapshot and the analysis starter."""
+
+    def __init__(self, *, stages: Callable[[], dict[str, Any]],
+                 start_analysis: Callable[[], Awaitable[bool | str]],
+                 propose_undo: Callable[[], Awaitable[str | None]] | None = None,
+                 reader: Callable[[str], dict] = read_docker,
+                 clock: Callable[[], datetime] = now_utc) -> None:
+        self.stages, self.start_analysis, self.reader, self.clock = stages, start_analysis, reader, clock
+        self.propose_undo = propose_undo      # asks the server for an undo proposal; None, or why not
+        self.scanner = Scanner()
+        self.budget = CallBudget()
+        self.enabled = True
+        self.last_seen: datetime | None = None
+        self.status, self.message = "starting", "Waiting for the first scan."
+        self.last_scan: dict[str, Any] | None = None
+        self.log: deque[dict[str, str]] = deque(maxlen=LOG_LIMIT)
+        # Flagged activity not yet analyzed: {"id", "event"}; an unhealthy-mission flag has no event.
+        self.pending: list[dict[str, Any]] = []
+        self.agent_controls: dict[str, dict[str, str]] = {}  # from the server: its verified controls
+        self.analysis_inflight = False        # an automatic analysis this watch started
+        self.manual_seen = False
+        self.generation: int | None = None    # the server's execution counter at the last tick
+        self.resync = False
+        self.budget_noted = False
+        self.refusal: str | None = None
+        self.retry_at: datetime | None = None  # after a refusal, when to try the analysis again
+        self.problem: str | None = None       # the lab problem currently shown, if any
+        self.failures = 0                     # failed scans in a row
+        self.healthy: bool | None = None
+        self.logged: dict[str, str | None] = {"executor": None, "rollback": None}
+        self.retrying = False                 # the analysis in flight is itself a retry
+        self.awaiting: str | None = None      # the proposal that was waiting for the operator
+        self.quiet_since: datetime | None = None  # the last flagged activity or control change
+        self.offered: set[str] = set()        # restore candidates already proposed automatically, by key
+
+    # ----- state the dashboard reads -----
+
+    def seen(self) -> None:
+        """The dashboard polled; the watch may scan."""
+        self.last_seen = self.clock()
+
+    def note(self, kind: str, text: str) -> None:
+        self.log.append({"time": self.clock().isoformat(), "kind": kind, "text": text[:300]})
+
+    def view(self) -> dict[str, Any]:
+        now = self.clock()
+        return {"enabled": self.enabled, "status": self.status, "message": self.message,
+                "activity": self.activity(self.stages()),
+                "interval_seconds": SCAN_SECONDS, "last_scan": self.last_scan,
+                "pending_alerts": len(self.pending), "log": list(self.log),
+                "budget": {"used": self.budget.used(now), "limit": self.budget.limit,
+                           "window_minutes": int(self.budget.window.total_seconds() // 60),
+                           "per_analysis": RESERVE}}
+
+    def activity(self, snap: dict[str, Any]) -> dict[str, Any]:
+        """What the agent is doing now, as {"kind", "text"}; a wait also carries "expires_at".
+
+        The kinds are `scan` (health checks, nothing else going on), `busy` (a stage or the settling
+        of flagged activity), `wait` (the operator's turn), `down` (the lab can't be read, or its
+        mission is unhealthy) and `off`.
+        """
+        if not self.enabled:
+            return {"kind": "off", "text": "the watch is off"}
+        executor, rollback, decision = snap["executor"], snap["rollback"], snap["decision"]
+        if executor["status"] == "running":
+            return {"kind": "busy", "text": f"Executor is applying and verifying {_text(decision.get('action'))}"}
+        if rollback["status"] == "running":
+            return {"kind": "busy", "text": "Executor is restarting the order service" if rollback.get("kind") == "repair"
+                    else f"Executor is applying the undo {_text(rollback.get('action'))}"}
+        if decision["status"] == "running":
+            return {"kind": "busy", "text": "Decision is choosing the least disruptive response"}
+        if snap["analysis_running"] or snap["monitor"]["status"] == "running":
+            return {"kind": "busy", "text": "Monitor is assessing the evidence"}
+        if self.status in LAB_DOWN:
+            return {"kind": "down", "text": self.message}
+        if decision.get("awaiting"):
+            return {"kind": "wait", "text": f"waiting for your approval: {_text(decision.get('action'))}",
+                    "expires_at": decision.get("expires_at")}
+        if rollback["status"] == "proposed":
+            what = "the repair" if rollback.get("kind") == "repair" else "the undo"
+            return {"kind": "wait", "text": f"waiting for your approval of {what}: {_text(rollback.get('action'))}",
+                    "expires_at": rollback.get("expires_at")}
+        if self.status == "unhealthy":
+            return {"kind": "down", "text": UNHEALTHY}
+        if self.pending:
+            return {"kind": "busy", "text": {
+                "budget": "flagged activity waits for the hourly model budget",
+                "blocked": "flagged activity can't be analyzed yet; retrying every 30 seconds",
+            }.get(self.status, f"{len(self.pending)} flagged event(s); waiting for the activity to settle")}
+        if self.last_scan is None:
+            return {"kind": "scan", "text": "starting the first health check"}
+        if self.last_scan["healthy"] is False:
+            return {"kind": "down", "text": UNHEALTHY}
+        return {"kind": "scan", "text": f"health check every {SCAN_SECONDS} seconds; nothing needs a response"}
+
+    def record_outcome(self, stage: str, outcome: dict[str, Any]) -> None:
+        """Log a finished execution or rollback once. The server calls this as soon as one ends, so
+        an analysis started right after it can't hide the outcome; ticks also check, as a fallback."""
+        if outcome["id"] and outcome["status"] in FINISHED[stage] and self.logged[stage] != outcome["id"]:
+            self.logged[stage] = outcome["id"]
+            self.note("agent", f"{outcome.get('label') or stage}: {outcome['status']}: {outcome['message']}")
+
+    def set_enabled(self, enabled: bool) -> None:
+        if enabled != self.enabled:
+            self.enabled = enabled
+            self.note("info", "watch switched on" if enabled else "watch switched off")
+            if not enabled:
+                self.status, self.message = "off", "The automatic watch is off."
+
+    # ----- one tick -----
+
+    def _set(self, status: str, message: str) -> None:
+        self.status, self.message = status, message
+
+    def _observe(self, snap: dict[str, Any], now: datetime) -> None:
+        """Log what the agent's stages did since the last tick."""
+        generation = snap["generation"]
+        if self.generation is not None and generation != self.generation:
+            self.resync = True  # an execution or rollback ran: its probe events are the agent's own
+        self.generation = generation
+        self.agent_controls = snap.get("agent_controls") or {}
+        for stage in ("executor", "rollback"):
+            self.record_outcome(stage, snap[stage])
+        self._lapsed(snap["decision"])
+        if snap["analysis_running"]:
+            if not self.analysis_inflight and not self.manual_seen:
+                self.manual_seen = True
+                covered = len(self.pending)
+                self.pending.clear()  # a manual analysis covers what was flagged
+                self.note("agent", f"manual analysis running; it covers the {covered} flagged event(s)"
+                                   if covered else "manual analysis running")
+            return
+        self.manual_seen = False
+        self.analysis_finished(snap, now)
+
+    def _lapsed(self, decision: dict[str, Any]) -> None:
+        """A proposal that waited for the operator and lapsed without a decision.
+
+        If the lab changed under it, the flagged activity is still unanswered, so the run is
+        analyzed once more. If it only expired, the operator let it pass: monitoring continues.
+        """
+        waited, self.awaiting = self.awaiting, decision.get("proposal_id") if decision.get("awaiting") else None
+        if waited is None or self.awaiting is not None or decision["status"] not in STALE:
+            return
+        if decision.get("stale_reason") == "evidence_changed":
+            self.note("warn", f"the lab changed before {waited} was decided, so it no longer applies; "
+                              "the agent analyzes the run again")
+            self.pending.append({"id": f"lapsed-{waited}", "event": None})
+        else:
+            self.note("info", f"{waited} expired without a decision; monitoring continues")
+
+    def analysis_finished(self, snap: dict[str, Any], now: datetime | None = None) -> None:
+        """Count the automatic analysis's model calls and log its outcome, once.
+
+        The server calls this when the analysis task ends, before an approval or a new analysis can
+        change the stages it reports; a tick also calls it, as a fallback.
+
+        An analysis that a model error or a change in the lab cut short is tried once more after a
+        pause, because nothing else would answer the flagged activity. A retry is never retried.
+        """
+        if not self.analysis_inflight:
+            return
+        self.analysis_inflight = False
+        now = now or self.clock()
+        calls, stopped = self._outcome(snap)
+        self.budget.record(now, calls)
+        retry, self.retrying = self.retrying, False
+        if stopped is not None and not retry and (stopped.get("retryable") or stopped["status"] in STALE):
+            self.pending.append({"id": f"retry-{now.isoformat()}", "event": None})
+            self.retry_at = now + RETRY_REFUSED
+            self.note("warn", "the analysis did not finish; the agent tries it once more in "
+                              f"{int(RETRY_REFUSED.total_seconds())} seconds")
+
+    def manual_started(self) -> None:
+        """The operator clicked Analyze now: it covers what was flagged, and the log says so at once."""
+        covered = len(self.pending)
+        self.pending.clear()
+        self.manual_seen = True  # so the next tick doesn't announce it again
+        self.retry_at = self.refusal = None
+        self.budget_noted = False
+        self.note("agent", "you started an analysis: Monitor, then Decision"
+                           + (f"; it covers the {covered} flagged event(s)" if covered else ""))
+
+    def manual_finished(self, snap: dict[str, Any]) -> None:
+        """Log the outcome of an analysis the operator started.
+
+        Its model calls count against that analysis's own budget (decision 0002's 8 calls and
+        150,000 tokens), not the monitoring loop's hourly one, and it is never retried: the
+        operator can click again.
+        """
+        self._outcome(snap)
+
+    def _outcome(self, snap: dict[str, Any]) -> tuple[int, dict[str, Any] | None]:
+        """Log how an analysis ended. Returns its model calls, and the stage that stopped it, if any."""
+        monitor, decision = snap["monitor"], snap["decision"]
+        calls = int(monitor.get("api_rounds") or 0) + int(decision.get("api_rounds") or 0)
+        stopped = None
+        if monitor["status"] != "completed":
+            stopped = monitor
+            self.note("agent", f"Monitor stopped ({monitor['status']}): {monitor['message']} [{calls} model calls]")
+        elif decision["status"] == "completed" and decision.get("action"):
+            if decision["action"] == "continue_monitoring":
+                self.note("agent", f"Monitor {monitor.get('risk_level')}; Decision {decision['proposal_id']}: "
+                                   f"continue monitoring, no action needed [{calls} model calls]")
+            else:
+                self.note("alert", f"Decision {decision['proposal_id']} proposes {decision['action']} -> "
+                                   f"{decision['target']}: awaiting your approval [{calls} model calls]")
+                self.awaiting = decision["proposal_id"]  # known at once, should it lapse before a tick
+        else:
+            stopped = decision
+            self.note("agent", f"Decision stopped ({decision['status']}): {decision['message']} "
+                               f"[{calls} model calls]")
+        return calls, stopped
+
+    async def tick(self) -> None:
+        now = self.clock()
+        if not self.enabled:
+            self._set("off", "The automatic watch is off.")
+            return
+        if self.last_seen is None or now - self.last_seen > DASHBOARD_TIMEOUT:
+            self._set("paused", "Paused while the dashboard is closed.")
+            return
+        snap = self.stages()
+        self._observe(snap, now)
+        executing = snap["executor"]["status"] == "running"
+        if executing or snap["rollback"]["status"] == "running":
+            self.resync = True
+            activity = "the Executor" if executing else "rollback"
+            self.note("busy", f"{self.activity(snap)['text']}; health checks paused")
+            self._set("waiting", f"Scanning resumes when {activity} finishes.")
+            return
+        try:
+            scan = await asyncio.to_thread(self.scanner.scan, self.reader)
+        except Exception as error:
+            self.failures += 1
+            # Classify known read errors and keep unexpected diagnostics private.
+            problem = read_problem(error) if isinstance(error, (ValueError, OSError, KeyError, TypeError)) else None
+            if problem is None or (problem.kind in TRANSIENT and self.failures < 2):
+                message = "Lab read failed. Retrying on the next scan."
+                self.note("scan", message)
+                self._set("retrying", message)
+                return
+            self.note("scan", f"lab read failed ({problem.kind.replace('_', ' ')})")
+            if problem.kind != self.problem:
+                self.problem = problem.kind
+                self.note("warn", f"{str(problem)} No analysis until the lab is ready.")
+            self._set(problem.kind, str(problem))
+            return
+        self.failures = 0
+        if self.problem is not None:
+            self.note("info", "lab ready again")
+            self.problem = None
+        if self.status in LAB_DOWN:
+            self._set("watching", "The lab answers again.")
+        new = scan["new"]
+        if self.quiet_since is None:
+            self.quiet_since = now
+        if scan["run_changed"]:
+            self.pending.clear()
+            self.offered.clear()  # restore keys are event IDs, which a new run reuses
+            self.resync = False
+            self.quiet_since = now
+            self.note("info", f"watching lab run {scan['run_id'][:8]}… ({scan['latest_sequence']} events)")
+        elif self.resync:
+            self.resync = False
+            self.quiet_since = now  # a control just changed: the quiet period starts over
+            self.note("info", f"resumed at event {scan['latest_sequence']}; the Executor's own probe events "
+                              "were not scanned")
+            new = []
+            if scan["healthy"] is False and snap.get("mission_failed"):
+                # The execution or rollback that just finished reported this; an analysis can't restore it.
+                if self.healthy is not False:
+                    self.note("agent", "the mission is unhealthy after the agent's own control, as the Executor "
+                                       "reported; nothing is analyzed while it is down (0 model calls)")
+                self.healthy = False
+        if scan["gap"] and new:
+            self.note("warn", "some events left the lab's 100-event tail before this scan")
+        matches = [(event, classify(event)) for event in new]
+        alerts = sum(1 for _, match in matches if match and match[0] == "alert")
+        # One line per tick: the health check, under what the agent was doing when it ran.
+        applied = applied_controls(scan["controls"])
+        # Applied controls this agent did not apply and verify itself: it can't propose their undo.
+        outside = [name for name in applied if name not in own_controls(self.agent_controls, scan, tuple(applied))]
+        outside_events = {name: scan["control_events"].get(name) for name in outside}
+        health = f"lab {'healthy' if scan['healthy'] else 'UNHEALTHY'}"
+        doing = self.activity(snap)
+        if doing["kind"] in {"busy", "wait"}:
+            self.note(doing["kind"], f"{doing['text']} · {health}")
+        else:
+            self.note("scan" if scan["healthy"] else "down",
+                      f"{health} · {_text(scan['orders'])} orders · controls: "
+                      f"{', '.join(applied) or 'none'} · {len(new)} new event{'' if len(new) == 1 else 's'}"
+                      + (f", {alerts} flagged" if alerts else ""))
+        if alerts:
+            self.quiet_since = now
+        for event, match in matches:
+            if match is None:
+                continue
+            kind, text = match
+            self.note(kind, text)
+            # A service failure is answered by the repair, not by an analysis (no containment fits).
+            if kind == "alert" and event["event_type"] != "health_condition":
+                self.pending.append({"id": event["event_id"], "event": event})
+        if self.healthy is not False and scan["healthy"] is False:
+            # Not analyzed: with the mission down no containment is eligible. The restore below answers it.
+            self.note("alert", "lab /health reports the mission unhealthy")
+        elif self.healthy is False and scan["healthy"]:
+            self.note("info", "lab /health reports the mission healthy again")
+        self.healthy = scan["healthy"]
+        self.last_scan = {"time": now.isoformat(), "run_id": scan["run_id"], "sequence": scan["latest_sequence"],
+                          "healthy": scan["healthy"], "orders": scan["orders"], "new_events": len(new),
+                          "alerts": alerts, "complete": scan["complete"], "applied": applied, "outside": outside,
+                          "outside_events": outside_events, "service_down_event": scan["service_down_event"],
+                          "controls": {key: value for key, value in scan["controls"].items() if key != "run_id"}}
+        busy = (snap["analysis_running"] or snap["monitor"]["status"] == "running"
+                or snap["decision"]["status"] == "running")
+        if scan["healthy"] is False:
+            # No containment is eligible while the mission is down, so flagged activity waits and
+            # the watch asks at once for what would restore the lab.
+            if not busy:
+                await self._offer_restore(now, urgent=True)
+            self._set("unhealthy", "The lab is unhealthy: orders are not being processed."
+                      + (f" {len(self.pending)} flagged event(s) wait until it recovers." if self.pending else ""))
+            return
+        if not self.pending:
+            self._set("watching", "No new suspicious activity." if not busy else "Analysis running.")
+            if not busy:
+                await self._offer_restore(now, urgent=False)
+            return
+        if new or busy:
+            self._set("settling", f"{len(self.pending)} flagged event(s); waiting for the activity to settle.")
+            return
+        stopped = contained(self.pending, own_controls(self.agent_controls, scan))
+        if stopped:
+            self.note("agent", f"contained: {len(self.pending)} flagged event(s) were stopped by the agent's own "
+                               f"verified {', '.join(stopped)}; no analysis needed (0 model calls)")
+            self.pending.clear()
+            self._set("watching", "The latest flagged activity was stopped by the agent's own verified control.")
+            return
+        if not self.budget.allows(now):
+            free = self.budget.free_at(now)
+            minutes = max(1, -(-int((free - now).total_seconds()) // 60)) if free else 60
+            used = f"{self.budget.used(now)} of {self.budget.limit} model calls used this hour"
+            if not self.budget_noted:
+                self.budget_noted = True
+                self.note("warn", f"{used}, and an analysis may need {RESERVE}: the flagged activity is analyzed "
+                                  f"in about {minutes} minute(s)")
+            self._set("budget", f"{used}. The flagged activity is analyzed in about {minutes} minute(s).")
+            return
+        self.budget_noted = False
+        if self.retry_at is not None and now < self.retry_at:
+            self._set("blocked", BLOCKED)
+            return
+        count = len(self.pending)
+        # Only the agent's own second look (a retry, or a proposal the lab changed under): no new flag.
+        again = all(item["id"].startswith(("retry-", "lapsed-")) for item in self.pending)
+        started = await self.start_analysis()
+        if started is True:
+            self.analysis_inflight = True
+            self.retrying = again and any(item["id"].startswith("retry-") for item in self.pending)
+            self.refusal = self.retry_at = None
+            self.pending.clear()
+            self.note("agent", "automatic analysis started again: Monitor, then Decision" if again else
+                               f"automatic analysis started for {count} flagged event(s): Monitor, then Decision")
+            self._set("analyzing", "Automatic analysis running.")
+        elif isinstance(started, str):
+            # e.g. missing model settings, or a failed evidence capture: say so once, keep the flags,
+            # and try again after a pause rather than on every scan.
+            if started != self.refusal:
+                self.refusal = started
+                self.note("warn", f"automatic analysis refused: {started[:200]}")
+            self.retry_at = now + RETRY_REFUSED
+            self._set("blocked", BLOCKED)
+        else:
+            self._set("settling", "Another agent stage is busy; the analysis starts when it finishes.")
+
+    async def _offer_restore(self, now: datetime, *, urgent: bool) -> None:
+        """Ask the server to propose the first restore candidate not yet proposed automatically.
+
+        A repair is asked for at once. An undo waits for the quiet period, unless the mission is
+        down (`urgent`). Each candidate is proposed automatically once; nothing changes until the
+        operator approves, and the operator can still request it later.
+        """
+        snap = self.stages()  # after this tick's scan, which the candidates come from
+        rollback = snap["rollback"]
+        if (self.propose_undo is None or rollback["status"] in {"proposed", "running"}
+                or snap["decision"].get("awaiting")):
+            return
+        candidate = next((item for item in rollback.get("candidates") or [] if item["key"] not in self.offered), None)
+        if candidate is None:
+            return
+        quiet = int((now - self.quiet_since).total_seconds()) if self.quiet_since else 0
+        if candidate["kind"] != "repair" and not urgent and quiet < UNDO_QUIET.total_seconds():
+            return
+        self.offered.add(candidate["key"])
+        refusal = await self.propose_undo(candidate["key"])
+        reverses = _text(candidate.get("reverses"))
+        what = ("the restart of the order service" if candidate["kind"] == "repair" else
+                f"the undo of {reverses}")
+        if refusal is not None:
+            self.note("warn", f"{what} can't be proposed: {refusal[:200]}")
+        elif candidate["kind"] == "repair":
+            self.note("agent", "the order service has failed: the agent proposes restarting it, for your approval")
+        elif urgent:
+            self.note("agent", f"the mission is down while {reverses} is in effect: the agent proposes its undo, "
+                               "for your approval")
+        elif candidate["origin"] == "outside":
+            self.note("agent", f"{reverses} was applied outside the agent, and nothing has been flagged for "
+                               f"{quiet} seconds: the agent proposes lifting it, for your approval")
+        else:
+            self.note("agent", f"nothing flagged for {quiet} seconds since {reverses} was verified: the agent "
+                               "proposes its undo, for your approval")
+
+
+async def run_forever(watch: Watch, interval: float = SCAN_SECONDS) -> None:
+    """Space tick starts by the interval, with at most one tick in flight."""
+    while True:
+        started = monotonic()
+        try:
+            await watch.tick()
+        except Exception:  # never relay exception text into the dashboard
+            watch.note("warn", "scan failed; retrying")
+        await asyncio.sleep(max(0, interval - (monotonic() - started)))

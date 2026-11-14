@@ -97,7 +97,9 @@ refusal.
   `warehouse_grant.py`.
 - The digest is SHA-256 of the record as canonical JSON: `json.dumps(record, sort_keys=True,
   separators=(",", ":"), ensure_ascii=False)` encoded as UTF-8. Recomputing it for today's
-  `POL-WH-RESPONSE` gives the pinned `051aabf383d6…a758f9`.
+  `POL-WH-RESPONSE` (reference version `0.5.0-reviewed`) gives the pinned
+  `5e78807bc9db…ad45ab`; the versions before it were `0.4.0-reviewed` (C4b),
+  `1a78432b1159…a79282`, and `0.3.1-reviewed`, `051aabf383d6…a758f9`.
 - The digest is checked at startup, at every gate decision, and at grant issue and consume. On a
   mismatch the integration runs observe-only, pending authority is revoked (P5.7), and the
   dashboard shows "policy not reviewed".
@@ -183,7 +185,8 @@ P5.2 commits this record and pins its digest after review.
 | `PRE-ORD-EPISODE-UNRETRIED` | `episode_attempts` is 0 |
 | `PRE-ORD-NOT-CLAIMED` | No worker holds a lease |
 | `PRE-ORD-INTEGRATION-STATE` | The state equals `expected_state` |
-| `PRE-REVERSES-OWN-VERIFIED` | The reversal cites this agent's verified operation in the same deployment, with no foreign control since |
+| `PRE-REVERSES-OWN-VERIFIED` | The reversal cites the `control_changed` event of a control in effect in the same deployment: this agent's verified operation, or (since `0.5.0-reviewed`) one applied outside the agent. No later change to that same control follows the event. Changes to other controls don't count, so a stack of controls is reversed newest first |
+| `PRE-WH-SERVICE-FAILED` | `/health` reports the order service unavailable (since `0.5.0-reviewed`) |
 
 Verification IDs:
 
@@ -195,15 +198,36 @@ Verification IDs:
 
 ## Warehouse
 
-`POL-WH-RESPONSE` stays in reference schema v1 (version `0.3.1-reviewed`, pinned `051aabf3…`) until
-P4.2 and P5.2 migrate it. In `bounded-policy/1` terms it is:
+`POL-WH-RESPONSE` stays in reference schema v1 (version `0.5.0-reviewed`, pinned `5e78807b…`) until
+P4.2 and P5.2 migrate it. Plan task C4b (2026-11-13) extended it from two actions to the course
+description's six alternatives and their five reversals. On 2026-11-14 version `0.5.0-reviewed`
+added the order-service repair and let a reversal lift a control applied outside the agent (lab
+contract 2.2); Person A made that change at the user's request, and Person B confirms it by
+approving the pull request. The [action catalog](../action-catalog.md) is the human-readable
+source. In `bounded-policy/1` terms it is:
 
 | Action | Tier | Checks | Verification |
 | --- | --- | --- | --- |
 | `continue_monitoring` | Observe | — | — |
-| `block_one_destination` | Approval required; target type `destination` | `PRE-WH-RUN-BOUND`, `PRE-WH-READY`, `PRE-WH-COMPLETE-HISTORY`, `PRE-WH-PROBE-BUDGET`, `PRE-WH-MISSION-HEALTHY`, `PRE-WH-COMPLETED-REQUEST`, `PRE-WH-NO-COVERING-CHANGE`, `PRE-WH-NOT-ALREADY-IN-STATE` | `VER-WH-BLOCK` (contract §2.2) |
-| `unblock_one_destination` | Approval required; `reverses` the block. **Needs a policy change in P2.6**, because today's record doesn't list it | `PRE-WH-RUN-BOUND`, `PRE-WH-COMPLETE-HISTORY`, `PRE-WH-PROBE-BUDGET`, `PRE-REVERSES-OWN-VERIFIED` | `VER-WH-UNBLOCK` (contract §2.2, reverse) |
-| `isolate_workstation` | Forbidden (rule C12) | — | — |
+| `restrict_network_flow` | Approval required; target type `flow` | The common warehouse checks, `PRE-WH-COMPLETED-REQUEST`, `PRE-WH-NO-COVERING-CHANGE` | `VER-WH-RESTRICT`: `helper` probe denied at the gateway, `reconcile` probe delivered |
+| `block_one_destination` | Approval required; target type `destination` | The common warehouse checks, `PRE-WH-COMPLETED-REQUEST`, `PRE-WH-NO-COVERING-CHANGE` | `VER-WH-BLOCK` (contract §2.2) |
+| `disable_account` | Approval required; target type `account` | The common warehouse checks, `PRE-WH-COMPLETED-REQUEST`, `PRE-WH-NO-COVERING-CHANGE` | `VER-WH-DISABLE`: one `account disabled` denial, no gateway request |
+| `activate_backup` | Approval required; target type `function` | The common warehouse checks | `VER-WH-BACKUP`: `orders` probe from `backup-station-01` |
+| `isolate_workstation` | Approval required; target type `workstation` | The common warehouse checks, `PRE-WH-COMPLETED-REQUEST`, `PRE-WH-NO-COVERING-CHANGE`, `PRE-WH-INTAKE-ON-BACKUP` (rule C12) | `VER-WH-ISOLATE`: one `workstation isolated` denial, orders from the backup |
+| `allow_network_flow`, `unblock_one_destination`, `enable_account`, `restore_primary`, `reconnect_workstation` | Approval required; each `reverses` its action | `PRE-WH-RUN-BOUND`, `PRE-WH-COMPLETE-HISTORY`, `PRE-WH-PROBE-BUDGET`, `PRE-REVERSES-OWN-VERIFIED` | The reversal's probe is delivered; mission health is reported separately |
+| `restart_order_service` (repair, since `0.5.0-reviewed`) | Approval required; target type `service`; no reversal | `PRE-WH-RUN-BOUND`, `PRE-WH-COMPLETE-HISTORY`, `PRE-WH-PROBE-BUDGET`, `PRE-WH-SERVICE-FAILED` | `VER-WH-REPAIR`: `/health` shows the service available, its own `control_changed` event, then an `orders` probe with two accepted orders; mission health is reported separately |
+
+Only trusted code proposes a reversal or the repair, never a model: the watch after a quiet period
+(or at once while the mission is down), or the operator's request. Each still needs the operator's
+exact approval and a one-use grant of its own kind: a forward grant can't run a reversal or a
+repair, and a repair grant can't run anything else.
+
+The common warehouse checks are `PRE-WH-RUN-BOUND`, `PRE-WH-READY` (contract 2.x, every peer on the
+run), `PRE-WH-COMPLETE-HISTORY`, `PRE-WH-PROBE-BUDGET`, `PRE-WH-MISSION-HEALTHY` and
+`PRE-WH-NOT-ALREADY-IN-STATE`. `PRE-WH-INTAKE-ON-BACKUP` passes only while `/controls` shows order
+intake on `backup-station-01`: no policy field authorizes halting order intake (baseline question
+Q7). A reversal runs as the automatic rollback of a failed verification, or as an operator-approved
+rollback (P2.6).
 
 No warehouse action is autonomous.
 
@@ -234,7 +258,16 @@ the hourly cap.
   `budget_ledger`.
 - An exhausted budget never becomes an approvable bypass.
 
+**Implemented so far (2026-11-13).** The run cap is enforced for every warehouse analysis, manual or
+automatic, with the reservation and accounting rules above. Monitor and Decision share one budget
+(`monitor.RunBudget`), and a refused call stops the analysis with `budget_exhausted` and no proposal
+(the per-run half of P2.4d). The automatic warehouse watch enforces the monitoring loop's 10 calls
+per rolling hour (a P5.6 precursor). The month cap, the usage ledger and the scorecard cap aren't
+implemented yet, and the reporting demo's separate Monitor and Decision runs are limited only by
+`max_api_rounds`. None of this changes a cap: it enforces this decision's numbers.
+
 **Private config.** Today's private config allows 6 rounds each for Monitor and Decision. Set
-`max_api_rounds = 4` so both fit the 8-call run cap; the run counter enforces 8 either way. The API key stays in
+`max_api_rounds = 4` so both fit the 8-call run cap; the run counter enforces 8 either way (for
+warehouse analyses since 2026-11-13, where each stage usually needs one call). The API key stays in
 `~/.bounded-response-conf`, read through `api_key_file`. It never enters the repo, environment
 files, traces, logs or model input.

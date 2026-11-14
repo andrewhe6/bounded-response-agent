@@ -285,3 +285,26 @@ def test_reference_and_event_change_during_run_rejects_report(monkeypatch) -> No
 
     result = asyncio.run(check())
     assert result["status"] == "stale_evidence" and result["report"] is None
+
+
+def test_private_files_may_carry_a_byte_order_mark(tmp_path) -> None:
+    # Windows PowerShell 5.1's Set-Content -Encoding utf8 writes one; the loaders accept it.
+    from monitor import load_api_key
+    config = tmp_path / "overrides.toml"
+    config.write_text('\n'.join([
+        'model = "synthetic-test-model"', 'base_url = "https://gateway.example.test/v1"',
+        'api_key_file = "key.txt"', 'mcp_server_url = "http://127.0.0.1:8000/mcp"',
+        'trace_directory = "runtime/traces"', 'max_tool_calls = 3',
+        'max_api_rounds = 4', 'max_output_tokens = 4000']), encoding="utf-8-sig")
+    loaded = load_settings(config)
+    (tmp_path / "key.txt").write_text("synthetic-key-value\r\n", encoding="utf-8-sig")
+    assert load_api_key(loaded.api_key_file) == "synthetic-key-value"
+    config.write_bytes(b"#" * (64 * 1024 + 1))
+    with pytest.raises(ValueError):
+        load_settings(config)
+
+
+def test_example_settings_file_is_valid() -> None:
+    example = Path(__file__).resolve().parents[1] / "config" / "overrides.example.toml"
+    loaded = load_settings(example)
+    assert loaded.max_api_rounds >= 8 and loaded.max_output_tokens >= 4000

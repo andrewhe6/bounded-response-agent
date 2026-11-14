@@ -27,7 +27,8 @@ def test_dashboard_command_is_visible_to_mcp(monkeypatch) -> None:
     async def read() -> None:
         async with Client(server.mcp) as client:
             tools = (await client.list_tools()).tools
-            assert {tool.name for tool in tools} == {
+            # The reporting tools; the warehouse tools are checked in test_warehouse_mcp.py.
+            assert {tool.name for tool in tools} >= {
                 "get_it_environment", "get_it_recent_events", "get_reference_catalog",
                 "get_reference_asset", "get_reference_baseline", "get_behavior_guide",
                 "get_response_policy", "execute_approved_response"}
@@ -81,7 +82,8 @@ def test_stepwise_dashboard_events_match_mcp_without_scenario_label(monkeypatch)
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
         page = browser.get("/")
         assert page.status_code == 200
-        assert 'id="start-step"' in page.text and 'id="next-step"' in page.text
+        # The reporting demo is no longer on the page; its routes still serve the stepwise replay.
+        assert 'id="start-step"' not in page.text
         initial_run = browser.get("/api/state").json()["run_id"]
         start = browser.post("/api/command", json={"command": "scenario start incomplete"})
         assert start.status_code == 200

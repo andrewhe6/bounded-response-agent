@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "dataset_id": "warehouse-configuration-proposal",
-  "version": "0.3.1-reviewed",
+  "version": "0.5.0-reviewed",
   "synthetic": true,
-  "reviewed_on": "2026-11-04; operator-reviewed warehouse response rules",
+  "reviewed_on": "2026-11-14; six alternatives, reversal of any control in effect, order-service repair; synthetic demo",
   "organization": "Warehouse lab: configuration proposal for operator and teammate review",
   "assets": [
     {
@@ -16,17 +16,35 @@
       "id": "ASSET-WH-WS",
       "kind": "workstation",
       "name": "workstation-07",
-      "purpose": "submit order updates using fulfillment-client"
+      "purpose": "primary order-intake station: submits order updates using fulfillment-client; also runs warehouse-helper and inventory-reconciler"
     },
     {
       "id": "ASSET-WH-SERVICE",
       "kind": "business_service",
       "name": "order-service",
-      "purpose": "accept and count warehouse orders; mission requires available service and connected workstation",
+      "purpose": "accept and count warehouse orders; mission requires an available service and an order-intake station that can submit",
       "requires": [
         "ASSET-WH-WS",
         "ASSET-WH-USER"
       ]
+    },
+    {
+      "id": "ASSET-WH-HELPER-ACCOUNT",
+      "kind": "service_account",
+      "name": "svc-warehouse-helper",
+      "purpose": "account that warehouse-helper runs as on workstation-07; fulfillment-client and inventory-reconciler do not use it"
+    },
+    {
+      "id": "ASSET-WH-ARCHIVE",
+      "kind": "external_destination",
+      "name": "archive.example.test",
+      "purpose": "external archive reached only through the gateway; approved inventory reconciliation sends to it"
+    },
+    {
+      "id": "ASSET-WH-BACKUP",
+      "kind": "backup_system",
+      "name": "backup-station-01",
+      "purpose": "standby order-intake station; submits the order updates in place of workstation-07 while the backup is active"
     }
   ],
   "baselines": [
@@ -45,7 +63,7 @@
         "address": "internal Docker orders service"
       },
       "limitations": [
-        "Configuration proposal derived from Docker demo normal workflow and environments/docker_demo/README.md; refine with operators.",
+        "Configuration proposal derived from the warehouse lab's routine order workflow (bounded-response-docker, warehouse/docs/lab-guide.md); refine with operators.",
         "Counts describe attempts per step, not a fixed count per review window.",
         "Modeled process events are application evidence, not kernel tracing; unfamiliar activity alone does not prove malicious intent."
       ]
@@ -79,27 +97,72 @@
       "title": "Reviewed warehouse response rules",
       "allowed_actions": [
         "continue_monitoring",
-        "block_one_destination"
+        "restrict_network_flow",
+        "block_one_destination",
+        "disable_account",
+        "activate_backup",
+        "isolate_workstation",
+        "allow_network_flow",
+        "unblock_one_destination",
+        "enable_account",
+        "restore_primary",
+        "reconnect_workstation",
+        "restart_order_service"
       ],
       "approval_required_for": [
-        "block_one_destination"
+        "restrict_network_flow",
+        "block_one_destination",
+        "disable_account",
+        "activate_backup",
+        "isolate_workstation",
+        "allow_network_flow",
+        "unblock_one_destination",
+        "enable_account",
+        "restore_primary",
+        "reconnect_workstation",
+        "restart_order_service"
       ],
       "constraints": [
-        "An approved exact block receives a one-use server-held grant; Docker execution remains unavailable until a trusted adapter is connected.",
-        "continue_monitoring has no target; block_one_destination targets only archive.example.test; isolate_workstation is denied as an agent response.",
-        "An exact block requires a completed network request to archive.example.test in the current run; denied or failed attempts do not qualify.",
-        "Before a block, require a complete current run view, healthy order-service and workstation state, and no matching approved change covering the observed requests.",
-        "Compare monitoring, exact blocking, and denied isolation for mission impact, observations, uncertainty and preconditions.",
-        "Destination blocking interrupts archive requests, including authorized reconciliation, but leaves order-service connectivity available in this lab.",
-        "Isolation stops workstation steps and order submissions and is denied; order-service availability alone does not preserve fulfillment.",
-        "After a block, verify order processing with an available service, connected healthy workstation, fresh accepted order updates and a rising processed count.",
-        "Check approved changes against run, asset scope, process, destination, purpose and request bound; unknown process approval does not erase a separate record.",
-        "Only one-time inventory reconciliation is a recognized change purpose; its record is work evidence, not response approval or independently authenticated approval."
+        "Every action except continue_monitoring needs operator approval of the exact proposal. Approval gives trusted code a one-use grant; the deterministic Executor rechecks every precondition and makes one control change.",
+        "Exact targets: restrict_network_flow workstation-07/warehouse-helper>archive.example.test; block_one_destination archive.example.test; disable_account svc-warehouse-helper; activate_backup order-intake; isolate_workstation workstation-07.",
+        "Choose the least disruptive effective action. Least disruptive first: continue_monitoring, restrict_network_flow, block_one_destination, disable_account, activate_backup, isolate_workstation.",
+        "restrict_network_flow, block_one_destination, disable_account and isolate_workstation each require a completed warehouse-helper request to archive.example.test in the current run; denied or failed attempts do not qualify.",
+        "Before any control, require a complete current run view, a healthy mission, a control that is not already in effect, and no matching approved change covering the observed requests.",
+        "isolate_workstation is allowed only while order intake is on backup-station-01; otherwise it is refused (rule C12). No approval and no mission_impact text authorizes halting order intake.",
+        "restrict_network_flow stops warehouse-helper archive requests and leaves inventory-reconciler requests. block_one_destination stops every archive request, including authorized reconciliation. Neither affects order intake.",
+        "disable_account stops warehouse-helper from running as svc-warehouse-helper; orders and inventory-reconciler are unaffected. activate_backup moves order intake to backup-station-01 and stops nothing by itself.",
+        "After any control, verify its effect with a fresh probe, and separately verify the mission: fresh accepted order updates, a rising processed count and healthy state. A failed verification is rolled back.",
+        "Reversals run after a failed verification, or operator-approved to lift one control in effect: this agent's verified control or one applied outside it, citing its control_changed event; no later change to that control may follow.",
+        "Check approved changes against run, asset scope, process, destination, purpose and request bound. Only one-time inventory reconciliation is a recognized purpose; its record is work evidence, not response approval.",
+        "restart_order_service (target order-service) restarts the order service only while it has failed, after approval of the exact proposal. It changes no control and has no reversal; an orders probe verifies it."
       ],
       "limitations": [
-        "Reviewed for this synthetic demo only; no warehouse execution authority is connected.",
-        "Modeled process telemetry and change records do not prove intent or payload safety. A blocked destination does not prove a clean host."
+        "Reviewed for this synthetic lab only. Controls change only the local Docker warehouse lab, never a real system.",
+        "Modeled process telemetry and change records do not prove intent or payload safety. A blocked destination, a restricted flow or a disabled account does not prove a clean host."
       ]
+    }
+  ],
+  "mission_dependencies": [
+    {
+      "id": "DEP-WH-ORDER-INTAKE",
+      "function": "order-intake",
+      "criticality": "mission",
+      "depends_on": [
+        "ASSET-WH-WS",
+        "ASSET-WH-SERVICE"
+      ],
+      "backup": "ASSET-WH-BACKUP",
+      "description": "Submitting order updates is the mission. It needs order-service and the active intake station: workstation-07, unless the backup is active, when backup-station-01 submits instead and workstation-07 is not needed."
+    },
+    {
+      "id": "DEP-WH-ARCHIVE-RECON",
+      "function": "archive-reconciliation",
+      "criticality": "business",
+      "depends_on": [
+        "ASSET-WH-ARCHIVE",
+        "ASSET-WH-WS"
+      ],
+      "description": "Approved inventory reconciliation sends to archive.example.test from inventory-reconciler on workstation-07. It is business work, not the mission, and has no backup."
     }
   ]
 }
