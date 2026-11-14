@@ -1,0 +1,246 @@
+"""Check this computer's setup for the bounded response agent, without printing any secret.
+
+Plan task P2.1a. Run it from the repository root, in the agent window:
+
+    .venv\\Scripts\\python.exe tools\\check_setup.py            # everything, once the lab is up
+    .venv\\Scripts\\python.exe tools\\check_setup.py --no-lab   # before the lab is started
+
+Each check prints OK, WARN or FAIL, and every failure says how to fix it. The exit code is 1 if
+any check failed. It reads the two private files in ~/.bounded-response-conf, checks that the
+API key file holds a key without printing it, and reads the lab only through its fixed read-only
+routes. It never calls a model, never writes to the lab and never changes a file.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import shutil
+import socket
+import subprocess
+import sys
+from importlib import metadata
+from pathlib import Path
+from typing import Callable, NamedTuple
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+PYTHON = (3, 14)
+DASHBOARD_PORT, LAB_PORTS = 8000, (8765, 8766)
+CONFIG_HINT = "~/.bounded-response-conf"
+
+
+class Result(NamedTuple):
+    status: str  # "OK", "WARN" or "FAIL"
+    name: str
+    detail: str
+    fix: str = ""
+
+
+def run(command: list[str], timeout: float = 60) -> subprocess.CompletedProcess:
+    """One fixed local command, with its output captured (never a shell)."""
+    return subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
+
+
+def listening(port: int) -> bool:
+    """Whether something accepts connections on this loopback port."""
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
+def check_python() -> Result:
+    version = sys.version_info
+    text = f"Python {version.major}.{version.minor}.{version.micro}"
+    if version[:2] == PYTHON:
+        return Result("OK", "Python", text)
+    if version[:2] > PYTHON:
+        return Result("WARN", "Python", f"{text}; this project is tested on 3.14",
+                      "Use Python 3.14 if anything below fails: py -3.14 -m venv .venv")
+    return Result("FAIL", "Python", f"{text}; this project needs 3.14",
+                  "Create the virtual environment with Python 3.14: py -3.14 -m venv .venv")
+
+
+def pinned_requirements() -> dict[str, str]:
+    pins = {}
+    for line in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines():
+        match = re.fullmatch(r"\s*([A-Za-z0-9_.-]+)==([A-Za-z0-9_.+-]+)\s*", line.split("#")[0])
+        if match:
+            pins[match[1]] = match[2]
+    return pins
+
+
+def check_requirements() -> Result:
+    fix = r"Install them: .venv\Scripts\python.exe -m pip install -r requirements.txt"
+    try:
+        pins = pinned_requirements()
+    except OSError:
+        return Result("FAIL", "Requirements", "requirements.txt is unreadable", "Run this from a clone of the agent.")
+    wrong = []
+    for name, version in pins.items():
+        try:
+            installed = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            wrong.append(f"{name} is missing")
+            continue
+        if installed != version:
+            wrong.append(f"{name} {installed} instead of {version}")
+    if wrong:
+        return Result("FAIL", "Requirements", "; ".join(wrong), fix)
+    try:
+        checked = run([sys.executable, "-m", "pip", "check"])
+    except (OSError, subprocess.SubprocessError):
+        return Result("WARN", "Requirements", f"{len(pins)} pins installed; pip check could not run")
+    if checked.returncode != 0:
+        first = (checked.stdout or checked.stderr).strip().splitlines()[:1]
+        return Result("FAIL", "Requirements", f"pip check: {first[0] if first else 'failed'}", fix)
+    return Result("OK", "Requirements", f"{len(pins)} pinned packages installed; pip check passes")
+
+
+def check_model_settings() -> list[Result]:
+    """overrides.toml, strictly validated, and the key file it names, never printed."""
+    try:
+        import monitor
+        settings = monitor.load_settings(monitor.CONFIG_PATH)
+    except ImportError:
+        return [Result("FAIL", "Model settings", "the agent's modules can't be imported",
+                       "Install the requirements first (see above).")]
+    except ValueError as error:
+        return [Result("FAIL", "Model settings", f"overrides.toml: {error}",
+                       f"Copy config/overrides.example.toml to {CONFIG_HINT}/overrides.toml, then set model and "
+                       "base_url (README step 3).")]
+    results = [Result("OK", "Model settings", f"overrides.toml is valid; model {settings.model}, "
+                      f"up to {settings.max_api_rounds} model calls per stage"),
+               Result("OK", "MCP URL", "mcp_server_url is a loopback /mcp URL")]
+    try:
+        monitor.load_api_key(settings.api_key_file)
+        results.append(Result("OK", "API key", f"{settings.api_key_file.name} holds one key (not shown)"))
+    except ValueError as error:
+        results.append(Result("FAIL", "API key", f"{settings.api_key_file.name}: {error}",
+                              f"Put the gateway key on the first line of {settings.api_key_file.name} in "
+                              f"{CONFIG_HINT}, with nothing else in the file."))
+    return results
+
+
+def check_lab_settings() -> Result:
+    """integrations.toml, strictly validated, and the lab folder it names."""
+    fix = (f"Rerun the first block of README step 3, or edit {CONFIG_HINT}/integrations.toml so lab_dir is "
+           "the lab clone's warehouse folder.")
+    try:
+        import integration_settings
+        import warehouse_control
+        settings = integration_settings.load_warehouse_settings()
+    except ImportError:
+        return Result("FAIL", "Lab settings", "the agent's modules can't be imported",
+                      "Install the requirements first (see above).")
+    except ValueError as error:
+        return Result("FAIL", "Lab settings", f"integrations.toml: {error}", fix)
+    try:
+        folder = warehouse_control.compose_dir(settings)
+    except ValueError as error:
+        reason = ("lab_dir is not set, so approved controls would be refused" if str(error) == "lab_dir_unset" else
+                  "lab_dir isn't a warehouse folder whose compose.yaml names the warehouse-demo project")
+        return Result("FAIL", "Lab settings", f"integrations.toml: {reason}", fix)
+    return Result("OK", "Lab settings", f"read_url {settings.read_url}; lab_dir {folder}")
+
+
+def check_docker() -> Result:
+    fix = "Install Docker Desktop, start it, and wait until it says it is running (Linux containers)."
+    if shutil.which("docker") is None:
+        return Result("FAIL", "Docker", "the docker CLI isn't on PATH", fix)
+    try:
+        info = run(["docker", "info", "--format", "{{.OSType}}"], timeout=30)
+        compose = run(["docker", "compose", "version", "--short"], timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return Result("FAIL", "Docker", "docker didn't answer", fix)
+    if info.returncode != 0 or info.stdout.strip() != "linux":
+        return Result("FAIL", "Docker", "Docker Desktop isn't running Linux containers", fix)
+    if compose.returncode != 0:
+        return Result("FAIL", "Docker", "docker compose isn't available", "Update Docker Desktop.")
+    return Result("OK", "Docker", f"Linux containers; Compose {compose.stdout.strip()}")
+
+
+def check_lab(read: Callable[[str], dict] | None = None) -> tuple[Result, bool]:
+    """The lab answers on read_url with contract 2.1 or later, and its reads match the contract.
+
+    Also returns whether the lab answered at all, which the ports check needs.
+    """
+    try:
+        import warehouse_adapter
+        import warehouse_watch
+    except ImportError:
+        return Result("FAIL", "Lab", "the agent's modules can't be imported", "Install the requirements first."), False
+    read = read or warehouse_adapter.read_docker
+    answered = False
+    try:
+        ready = read("/ready")
+        answered = True
+        run_id = warehouse_watch.check_ready(ready)
+        data = warehouse_adapter.validate_events(read("/events?limit=100&after=0"))
+        health, rules = read("/health"), read("/rules")
+        warehouse_adapter.validate_state(health, rules, run_id)
+        warehouse_adapter.validate_controls(read("/controls"), run_id)
+        if data["run_id"] != run_id:
+            raise warehouse_watch.LabProblem("between_runs")
+    except (ValueError, OSError, KeyError, TypeError) as error:
+        problem = warehouse_watch.read_problem(error)
+        # An HTTP error on /ready still came from the lab; a refused or settings error did not.
+        answered = answered or problem.kind in {"between_runs", "invalid"}
+        status = "WARN" if problem.kind in {"no_run", "between_runs"} else "FAIL"
+        return Result(status, "Lab", f"{problem.kind.replace('_', ' ')}", str(problem)), answered
+    return Result("OK", "Lab", f"contract 2.1+, run {run_id[:8]}..., {data['latest_sequence']} events, "
+                  f"mission {'healthy' if health['healthy'] else 'unhealthy'}"), True
+
+
+def check_ports(lab_answers: bool | None) -> list[Result]:
+    """Port 8000 for the dashboard; 8765 and 8766 for the lab. `None`: the lab wasn't checked."""
+    results = []
+    if listening(DASHBOARD_PORT):
+        results.append(Result("WARN", "Port 8000", "in use: is the dashboard already running?",
+                              r"If it isn't, start the dashboard on another port: "
+                              r".venv\Scripts\python.exe server.py --port 8001"))
+    else:
+        results.append(Result("OK", "Port 8000", "free for the dashboard"))
+    busy = ", ".join(str(port) for port in LAB_PORTS if listening(port))
+    if lab_answers:
+        results.append(Result("OK", "Ports 8765, 8766", "held by the running lab"))
+    elif not busy:
+        results.append(Result("OK", "Ports 8765, 8766", "free for the lab"))
+    elif lab_answers is None:
+        results.append(Result("WARN", "Ports 8765, 8766", f"{busy} in use: is the lab already running?",
+                              "Run this again without --no-lab to check the lab."))
+    else:
+        results.append(Result("FAIL", "Ports 8765, 8766", f"{busy} in use, but the lab doesn't answer",
+                              "Stop whatever holds them, then start the lab (README step 4)."))
+    return results
+
+
+def checks(*, lab: bool = True) -> list[Result]:
+    results = [check_python(), check_requirements(), *check_model_settings(), check_lab_settings(), check_docker()]
+    lab_answers = None
+    if lab:
+        reach, lab_answers = check_lab()
+        results.append(reach)
+    return results + check_ports(lab_answers)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Check this computer's setup; prints no secret.")
+    parser.add_argument("--no-lab", action="store_true", help="skip the lab check, before the lab is started")
+    args = parser.parse_args(argv)
+    results = checks(lab=not args.no_lab)
+    for result in results:
+        print(f"[{result.status:^4}] {result.name}: {result.detail}")
+        if result.fix and result.status != "OK":
+            print(f"       Fix: {result.fix}")
+    failed = sum(result.status == "FAIL" for result in results)
+    print("Setup OK." if not failed else f"{failed} check(s) failed; fix them and run this again.")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
