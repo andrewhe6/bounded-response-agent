@@ -165,13 +165,16 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
     executor_state: dict[str, Any] = {"status": "idle", "message": "Approve a Decision proposal first.",
                                       "trace": [], "result": None}
     app.state.executor_state = executor_state
-    # Operator-approved rollback of this agent's own verified warehouse action (P2.6). `source`
-    # names that action (proposal ID, action, target) for the dashboard's Request rollback: a later
-    # analysis clears the Executor's result, but not what a rollback would reverse.
-    rollback_state: dict[str, Any] = {"status": "idle", "message": "No verified warehouse action to roll back.",
-                                      "available": False, "proposal": None, "result": None, "source": None}
+    # Restoring the lab (P2.6, extended): the operator-approved undo of a control in effect, or the
+    # repair of a failed order service (lab contract 2.2). `source` is the first thing that could be
+    # restored, for the dashboard's request button; `candidates` lists them all, most urgent first.
+    rollback_state: dict[str, Any] = {"status": "idle", "message": "Nothing to restore.",
+                                      "available": False, "proposal": None, "result": None, "source": None,
+                                      "candidates": []}
     app.state.rollback_state = rollback_state
-    last_execution: dict[str, Any] | None = None  # server-held; never sent to the browser as is
+    # The agent's verified controls still in effect, oldest first: an undo reverses the newest.
+    # Server-held; never sent to the browser as is.
+    executions: list[dict[str, Any]] = []
     control_runs = {"execution": 0, "rollback": 0}  # lab writes started; the watch skips their probes
     # Controls this agent applied and verified, by forward action: the run and the agent's own control
     # event. A restored rollback removes one. The watch uses them to recognize attempts they stopped.
@@ -184,7 +187,9 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
     def record_finished(stage: str, state: dict[str, Any], count: int) -> None:
         finished["last"] = {"id": f"{'execution' if stage == 'executor' else 'rollback'}-{count}",
                             "status": state["status"], "message": state.get("message", ""),
-                            "mission_failed": (state.get("result") or {}).get("mission_requirements_met") is False}
+                            "mission_failed": (state.get("result") or {}).get("mission_requirements_met") is False,
+                            # What the log calls it: a repair shares the rollback stage.
+                            "label": "repair" if (state.get("proposal") or {}).get("kind") == "repair" else stage}
         watch.record_outcome(stage, finished["last"])
 
     def analysis_running() -> bool:
@@ -921,7 +926,7 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
 
     # C7b: the approved control runs through its MCP control tool. The server holds the grant and
     # the approved context; the tool's handler below runs the Executor only for that exact match.
-    held: dict[str, Any] = {"execution": None, "rollback": None}
+    held: dict[str, Any] = {"execution": None, "rollback": None, "repair": None}
 
     async def execute_held(grant_id: str, proposal_id: str, action: str, target: str) -> dict[str, Any]:
         context = held["execution"]
@@ -943,7 +948,17 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
         return await WarehouseExecutor(warehouse_grants, journal=RuntimeJournal()).rollback(
             grant_id, context["rollback"])
 
-    warehouse_mcp_control.desk.bind(execute=execute_held, rollback=rollback_held)
+    async def repair_held(grant_id: str, repair_id: str, target: str) -> dict[str, Any]:
+        context = held["repair"]
+        if (context is None or not secrets.compare_digest(grant_id, context["grant"])
+                or context["repair"].get("rollback_id") != repair_id
+                or context["repair"].get("target") != target):
+            return warehouse_mcp_control.denied()
+        held["repair"] = None
+        return await WarehouseExecutor(warehouse_grants, journal=RuntimeJournal()).repair(
+            grant_id, context["repair"])
+
+    warehouse_mcp_control.desk.bind(execute=execute_held, rollback=rollback_held, repair=repair_held)
 
     async def call_control_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
         async with Client(mcp) as mcp_client:
@@ -953,7 +968,6 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
         return response.structured_content
 
     async def run_warehouse_executor(grant, proposal, report, evidence):
-        nonlocal last_execution
         try:
             held["execution"] = {"grant": grant, "proposal": proposal, "report": report, "evidence": evidence}
             name, args = warehouse_mcp_control.tool_call(proposal["action"], grant, proposal["proposal_id"],
@@ -965,15 +979,13 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
                 entry = warehouse_actions.forward(result["action"])
                 agent_controls[entry.name] = {"run_id": result["run_id"],
                                               "control_event_id": result["control_event_id"]}
-                last_execution = {"proposal_id": result["proposal_id"], "run_id": result["run_id"],
-                                  "action": entry.name, "target": entry.target, "reversal": entry.reversal,
-                                  "control_event_id": result["control_event_id"],
-                                  "references": evidence.references}
-                rollback_state.update({"status": "available", "available": True, "proposal": None,
-                                       "result": None, "message": f"Verified {entry.name} can be rolled back "
-                                       f"with {entry.reversal} after an exact operator approval.",
-                                       "source": {key: last_execution[key]
-                                                  for key in ("proposal_id", "action", "target")}})
+                executions.append({"proposal_id": result["proposal_id"], "run_id": result["run_id"],
+                                   "action": entry.name, "target": entry.target, "reversal": entry.reversal,
+                                   "control_event_id": result["control_event_id"],
+                                   "references": evidence.references})
+                rollback_state.update({"status": "idle", "proposal": None, "result": None,
+                                       "message": f"Verified {entry.name} can be undone with {entry.reversal} "
+                                                  "after an exact operator approval."})
         except Exception:
             # No exception text, credentials or control responses enter dashboard traces.
             executor_state.update({"status": "failed", "message": "Warehouse outcome unknown; inspect the lab.",
@@ -986,12 +998,10 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
 
     def start_warehouse_execution(proposal: dict[str, Any]) -> None:
         """Called under review_lock after an exact warehouse approval is established."""
-        nonlocal warehouse_grant, last_execution
+        nonlocal warehouse_grant
         grant, warehouse_grant = warehouse_grant, None
-        # A new execution replaces the record an earlier rollback would have been built from.
-        last_execution = None
-        rollback_state.update({"status": "idle", "available": False, "proposal": None, "result": None,
-                               "source": None, "message": "No verified warehouse action to roll back."})
+        # A pending undo or repair proposal no longer describes the lab once a new control runs.
+        rollback_state.update({"status": "idle", "proposal": None, "result": None, "message": "Nothing to restore."})
         executor_state.update({"status": "running", "message": "Checking warehouse approval and readiness.",
                                "trace": [], "result": None})
         control_runs["execution"] += 1
@@ -1040,10 +1050,12 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
             "audit_id": "AUD-" + secrets.token_hex(6).upper(),
             "created_at": datetime.now(timezone.utc).isoformat(),
             "event_type": event_type, "subject_id": rollback["rollback_id"],
-            "details": json.dumps({"run": rollback["run_id"], "action": rollback["action"],
-                                   "target": rollback["target"], "reverses": rollback["reverses"],
-                                   "source_proposal": rollback["source_proposal_id"],
-                                   "control_event": rollback["control_event_id"], **details},
+            "details": json.dumps({"run": rollback["run_id"], "kind": rollback["kind"],
+                                   "action": rollback["action"], "target": rollback["target"],
+                                   "reverses": rollback.get("reverses"), "origin": rollback.get("origin"),
+                                   "source_proposal": rollback.get("source_proposal_id"),
+                                   "control_event": rollback.get("control_event_id"),
+                                   "failure_event": rollback.get("failure_event_id"), **details},
                                   separators=(",", ":"))})
 
     def rollback_busy() -> bool:
@@ -1051,68 +1063,122 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
                 or analysis_running() or monitor_state["status"] == "running"
                 or decision_state["status"] == "running")
 
+    def restore_candidates() -> list[dict[str, Any]]:
+        """What would bring the lab back to normal, most urgent first; trusted code, no model.
+
+        From the watch's latest scan and the agent's verified controls: the repair of a failed
+        order service, then the undo of the agent's newest verified control, then the undo of each
+        control applied outside the agent. Each has a stable key: the event it answers. Proposing
+        one still rechecks it against a fresh read of the lab.
+        """
+        scan = watch.last_scan or {}
+        run, applied = scan.get("run_id"), scan.get("applied") or []
+        # A record stops counting once a scan after its control event shows the control gone (an
+        # undo from the lab CLI, or a reset): the scan must have seen the event to judge it.
+        executions[:] = [record for record in executions if not scan or (
+            record["run_id"] == run and (record["action"] in applied
+                                         or scan["sequence"] < int(record["control_event_id"][4:])))]
+        found = []
+        if scan.get("service_down_event"):
+            entry = warehouse_actions.REGISTRY[warehouse_actions.REPAIR]
+            found.append({"key": scan["service_down_event"], "kind": "repair", "origin": "agent",
+                          "action": entry.name, "target": entry.target, "reverses": None,
+                          "run_id": run, "proposal_id": None})
+        if executions:
+            top = executions[-1]
+            found.append({"key": top["control_event_id"], "kind": "rollback", "origin": "agent",
+                          "action": top["reversal"], "target": top["target"], "reverses": top["action"],
+                          "run_id": top["run_id"], "proposal_id": top["proposal_id"]})
+        mine = {record["action"] for record in executions}
+        for name, event_id in (scan.get("outside_events") or {}).items():
+            entry = warehouse_actions.forward(name)
+            if event_id and entry is not None and name not in mine:
+                found.append({"key": event_id, "kind": "rollback", "origin": "outside",
+                              "action": entry.reversal, "target": entry.target, "reverses": name,
+                              "run_id": run, "proposal_id": None})
+        return found
+
+    def sync_restore() -> None:
+        """Refresh what the dashboard and the watch see could be restored."""
+        found = restore_candidates()
+        rollback_state["candidates"] = found
+        rollback_state["available"] = bool(found) and rollback_state["status"] not in {"proposed", "running"}
+        rollback_state["source"] = found[0] if rollback_state["available"] else None
+        if rollback_state["status"] in {"idle", "available"}:
+            rollback_state["status"] = "available" if rollback_state["available"] else "idle"
+
     async def rollback_status(request: Request) -> Any:
         if not authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        sync_restore()
         return JSONResponse(deepcopy(rollback_state), headers={"Cache-Control": "no-store"})
 
     async def rollback_request(request: Request) -> Any:
-        """P2.6a: trusted code builds the reversal proposal from the execution record; no model."""
+        """The operator asks for one restore candidate's proposal; trusted code builds it, no model."""
         if not authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
         async with review_lock:
             try:
                 data = await read_body(request)
-                if (type(data) is not dict or set(data) != {"proposal_id", "action", "target"}
+                if (type(data) is not dict or set(data) != {"key", "action", "target"}
                         or any(type(value) is not str for value in data.values())):
                     raise ValueError
             except (ValueError, TypeError, UnicodeError):
                 return JSONResponse({"error": "Invalid rollback request."}, status_code=400)
-            record = last_execution
-            if record is None or any(data[key] != record[key] for key in data):
-                return JSONResponse({"error": "No matching verified warehouse action can be rolled back."},
-                                    status_code=409)
-            status, error = await propose_rollback("operator")
+            candidate = next((item for item in restore_candidates() if item["key"] == data["key"]), None)
+            if candidate is None or any(data[key] != candidate[key] for key in ("action", "target")):
+                return JSONResponse({"error": "Nothing matching can be restored now."}, status_code=409)
+            status, error = await propose_rollback("operator", candidate["key"])
             if error:
                 return JSONResponse({"error": error}, status_code=status)
-            watch.note("agent", f"operator requested the undo of {record['action']}: awaiting your approval")
+            watch.note("agent", f"operator requested {candidate['action']}: awaiting your approval")
+            sync_restore()
             return JSONResponse(deepcopy(rollback_state), headers={"Cache-Control": "no-store"})
 
-    async def propose_rollback(proposed_by: str) -> tuple[int, str | None]:
-        """Build the reversal proposal of the last verified action, under review_lock; no model.
+    async def propose_rollback(proposed_by: str, key: str | None = None) -> tuple[int, str | None]:
+        """Build the proposal for one restore candidate, under review_lock; no model.
 
-        The operator asks for it, or the watch does after a quiet period. Either way it only
-        proposes: the reversal runs after an exact approval. Returns (HTTP status, error or None).
+        The operator asks for it, or the watch does. Either way it only proposes: the undo or the
+        repair runs after an exact approval. Returns (HTTP status, error or None).
         """
-        record = last_execution
-        if (record is None or rollback_busy()
-                or rollback_state["status"] not in {"available", "rejected", "denied"}):
-            return 409, "No matching verified warehouse action can be rolled back."
+        if rollback_busy() or rollback_state["status"] in {"proposed", "running"}:
+            return 409, "Another undo or repair is pending or running."
+        candidate = next((item for item in restore_candidates() if key is None or item["key"] == key), None)
+        if candidate is None:
+            return 409, "Nothing matching can be restored now."
         created = datetime.now(timezone.utc)
-        rollback = {"rollback_id": "RBK-" + secrets.token_hex(6).upper(), "mode": "warehouse",
-                    "kind": "rollback", "action": record["reversal"], "target": record["target"],
-                    "reverses": record["action"], "run_id": record["run_id"],
-                    "source_proposal_id": record["proposal_id"],
-                    "control_event_id": record["control_event_id"],
-                    "created_at": created.isoformat(),
-                    "expires_at": (created + timedelta(minutes=15)).isoformat(),
-                    "approval_required": True, "proposed_by": proposed_by}
-        refusal = await WarehouseExecutor(warehouse_grants, journal=RuntimeJournal()).check_rollback(rollback)
+        common = {"mode": "warehouse", "kind": candidate["kind"], "action": candidate["action"],
+                  "target": candidate["target"], "run_id": candidate["run_id"], "origin": candidate["origin"],
+                  "created_at": created.isoformat(), "expires_at": (created + timedelta(minutes=15)).isoformat(),
+                  "approval_required": True, "proposed_by": proposed_by}
+        executor = WarehouseExecutor(warehouse_grants, journal=RuntimeJournal())
+        if candidate["kind"] == "repair":
+            proposal = {"rollback_id": "RPR-" + secrets.token_hex(6).upper(), **common,
+                        "reverses": None, "failure_event_id": candidate["key"]}
+            refusal = await executor.check_repair(proposal)
+        else:
+            proposal = {"rollback_id": "RBK-" + secrets.token_hex(6).upper(), **common,
+                        "reverses": candidate["reverses"], "source_proposal_id": candidate["proposal_id"],
+                        "control_event_id": candidate["key"]}
+            refusal = await executor.check_rollback(proposal)
+        noun = "Repair" if candidate["kind"] == "repair" else "Rollback"
         if refusal:
             rollback_state.update({"status": "denied", "proposal": None,
-                                   "message": f"Rollback unavailable: {refusal}."})
-            return 409, f"Rollback unavailable: {refusal}."
+                                   "message": f"{noun} unavailable: {refusal}."})
+            return 409, f"{noun} unavailable: {refusal}."
         try:
-            audit_rollback("warehouse_rollback_proposed", rollback, proposed_by=proposed_by)
+            audit_rollback("warehouse_repair_proposed" if candidate["kind"] == "repair"
+                           else "warehouse_rollback_proposed", proposal, proposed_by=proposed_by)
         except (OSError, ValueError):
-            return 503, "Rollback request could not be recorded."
-        rollback_state.update({"status": "proposed", "proposal": rollback, "result": None,
-                               "message": f"Approve the exact {rollback['action']} to roll back "
-                                          f"{rollback['reverses']}."})
+            return 503, f"{noun} request could not be recorded."
+        rollback_state.update({"status": "proposed", "proposal": proposal, "result": None,
+                               "message": f"Approve the exact {proposal['action']} to restart the order service."
+                               if candidate["kind"] == "repair" else
+                               f"Approve the exact {proposal['action']} to undo {proposal['reverses']}."})
+        sync_restore()
         return 200, None
 
     async def run_rollback(grant: str, rollback: dict[str, Any]) -> None:
-        nonlocal last_execution
         try:
             held["rollback"] = {"grant": grant, "rollback": rollback}
             result = await call_control_tool("rollback_action", {
@@ -1123,15 +1189,33 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
         finally:
             held["rollback"] = None
             warehouse_grants.clear()
-        rollback_state.update({"status": result["status"], "message": result["message"], "result": result,
-                               "available": result["status"] == "denied"})
+        rollback_state.update({"status": result["status"], "message": result["message"], "result": result})
         record_finished("rollback", rollback_state, control_runs["rollback"])
         if result["status"] in {"restored", "path_restored_mission_not_restored"}:
             agent_controls.pop(rollback["reverses"], None)  # the path is restored: no longer in effect
         if result["status"] != "denied":
-            last_execution = None
-            rollback_state["source"] = None
+            # Undone, or in an unknown state: either way the record no longer describes the lab.
+            executions[:] = [record for record in executions
+                             if record["control_event_id"] != rollback.get("control_event_id")]
             monitor_state.update({"status": "stale_evidence", "message": "Warehouse rollback ended. Rerun Monitor."})
+        sync_restore()
+
+    async def run_repair(grant: str, repair: dict[str, Any]) -> None:
+        try:
+            held["repair"] = {"grant": grant, "repair": repair}
+            result = await call_control_tool("restart_service", {
+                "grant_id": grant, "proposal_id": repair["rollback_id"], "target": repair["target"]})
+        except Exception:
+            result = {"status": "failed", "message": "Repair outcome unknown; inspect the lab.",
+                      "reason": "inconclusive_execution_error"}
+        finally:
+            held["repair"] = None
+            warehouse_grants.clear()
+        rollback_state.update({"status": result["status"], "message": result["message"], "result": result})
+        record_finished("rollback", rollback_state, control_runs["rollback"])
+        if result["status"] != "denied":
+            monitor_state.update({"status": "stale_evidence", "message": "Warehouse repair ended. Rerun Monitor."})
+        sync_restore()
 
     async def rollback_review(request: Request) -> Any:
         """P2.6b: an exact operator approval issues a one-use rollback grant and runs it."""
@@ -1148,19 +1232,28 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
                 return JSONResponse({"error": "Invalid rollback review."}, status_code=400)
             rollback = rollback_state["proposal"]
             if (rollback is None or rollback_state["status"] != "proposed" or rollback_busy()
-                    or last_execution is None
                     or any(data[key] != rollback[key] for key in ("rollback_id", "action", "target"))):
                 return JSONResponse({"error": "No matching rollback proposal is pending."}, status_code=409)
+            repair = rollback["kind"] == "repair"
             if data["choice"] == "reject":
                 try:
-                    audit_rollback("warehouse_rollback_rejected", rollback, grant_issued=False)
+                    audit_rollback("warehouse_repair_rejected" if repair else "warehouse_rollback_rejected",
+                                   rollback, grant_issued=False)
                 except (OSError, ValueError):
                     return JSONResponse({"error": "Rollback review could not be recorded."}, status_code=503)
                 rollback_state.update({"status": "rejected", "proposal": None,
-                                       "message": "Operator rejected the rollback. No control changed."})
-                watch.note("agent", f"operator rejected the undo; {rollback['reverses']} stays in effect")
+                                       "message": "Operator rejected the repair. Nothing changed." if repair else
+                                                  "Operator rejected the rollback. No control changed."})
+                watch.note("agent", "operator rejected the repair; the order service stays down" if repair else
+                                    f"operator rejected the undo; {rollback['reverses']} stays in effect")
+                sync_restore()
                 return JSONResponse(deepcopy(rollback_state), headers={"Cache-Control": "no-store"})
-            grant = warehouse_grants.issue_rollback(rollback, last_execution["references"])
+            # The references the agent's own control was checked against, or the current ones.
+            record = next((item for item in executions
+                           if item["control_event_id"] == rollback.get("control_event_id")), None)
+            references = record["references"] if record else WarehouseEvidence().references
+            grant = (warehouse_grants.issue_repair(rollback, references) if repair
+                     else warehouse_grants.issue_rollback(rollback, references))
             if grant is None:
                 rollback_state.update({"status": "denied", "proposal": None,
                                        "message": "Rollback proposal expired or policy changed."})
@@ -1174,8 +1267,11 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
             rollback_state.update({"status": "running", "result": None,
                                    "message": f"Exact {rollback['action']} approved; Executor is applying it."})
             control_runs["rollback"] += 1
-            watch.note("agent", f"operator approved the undo {rollback['action']}; Executor started")
-            app.state.rollback_task = asyncio.create_task(run_rollback(grant, deepcopy(rollback)))
+            watch.note("agent", f"operator approved {'the repair' if repair else 'the undo'} "
+                                f"{rollback['action']}; Executor started")
+            app.state.rollback_task = asyncio.create_task(
+                (run_repair if repair else run_rollback)(grant, deepcopy(rollback)))
+            sync_restore()
             return JSONResponse(deepcopy(rollback_state), status_code=202, headers={"Cache-Control": "no-store"})
 
     async def executor_start(request: Request) -> Any:
@@ -1235,8 +1331,8 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
     def watch_stages() -> dict[str, Any]:
         report = monitor_state.get("report") or {}
         proposal = decision_state.get("proposal") or {}
+        sync_restore()
         undo = rollback_state.get("proposal") or {}
-        source = rollback_state.get("source") or {}
         return {"analysis_running": analysis_running(),
                 "generation": control_runs["execution"] + control_runs["rollback"],
                 "monitor": {"status": monitor_state["status"], "message": monitor_state.get("message", ""),
@@ -1258,10 +1354,12 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
                              "id": f"execution-{control_runs['execution']}" if control_runs["execution"] else None},
                 "rollback": {"status": rollback_state["status"], "message": rollback_state.get("message", ""),
                              "id": f"rollback-{control_runs['rollback']}" if control_runs["rollback"] else None,
-                             "action": undo.get("action") or (last_execution or {}).get("reversal"),
-                             "expires_at": undo.get("expires_at"),
-                             # The verified action a rollback would reverse, and its proposal.
-                             "reverses": source.get("action"), "source": source.get("proposal_id")},
+                             "label": "repair" if undo.get("kind") == "repair" else "rollback",
+                             "action": undo.get("action"), "kind": undo.get("kind"),
+                             "reverses": undo.get("reverses"), "expires_at": undo.get("expires_at"),
+                             # What could be proposed next, most urgent first (see restore_candidates).
+                             "candidates": [{key: item[key] for key in ("key", "kind", "origin", "action", "reverses")}
+                                            for item in rollback_state["candidates"]]},
                 # The execution or rollback that finished last reported the mission requirement unmet.
                 "mission_failed": bool((finished["last"] or {}).get("mission_failed")),
                 "agent_controls": deepcopy(agent_controls)}
@@ -1291,10 +1389,10 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
             app.state.analysis_task.add_done_callback(lambda _task: watch.analysis_finished(watch_stages()))
             return True
 
-    async def watch_propose_undo() -> str | None:
-        """The watch's request for an undo proposal after a quiet period: None, or why not."""
+    async def watch_propose_undo(key: str) -> str | None:
+        """The watch's request for one restore candidate's proposal: None, or why not."""
         async with review_lock:
-            return (await propose_rollback("agent"))[1]
+            return (await propose_rollback("agent", key))[1]
 
     watch = warehouse_watch.Watch(stages=watch_stages, start_analysis=watch_start_analysis,
                                   propose_undo=watch_propose_undo)

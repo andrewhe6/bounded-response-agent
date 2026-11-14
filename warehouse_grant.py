@@ -16,8 +16,8 @@ from warehouse_decision import BASELINE_ID, POLICY_ID, comparison, mission_depen
 from warehouse_impact import BACKUP, EFFECTS
 
 # Updating the active policy requires deliberate review and a new pinned digest.
-REVIEWED_POLICY_SHA256 = "1a78432b1159580c62d151acd204c0ebcced5eaf5cfb88636639264ca9a79282"
-REVIEWED_REFERENCE_VERSION = "0.4.0-reviewed"
+REVIEWED_POLICY_SHA256 = "5e78807bc9dbaff974ed5b4870e1ce817ead1d2fb17767794786cb4097ad45ab"
+REVIEWED_REFERENCE_VERSION = "0.5.0-reviewed"
 GRANT_LIFETIME = timedelta(minutes=5)
 # Containment that needs the helper evidence: a completed warehouse-helper archive request,
 # cited by the proposal, that no approved change covers.
@@ -182,6 +182,50 @@ class WarehouseGrantAuthority:
             return (datetime.now(timezone.utc) < timestamp(grant["expires_at"])
                     and grant["rollback"] == rollback
                     and self._rollback_current(rollback, grant["references"]))
+        except (KeyError, TypeError, ValueError):
+            return False
+
+    # Repair (lab contract 2.2): a one-use grant for one exact repair proposal that trusted code
+    # built; it runs neither a forward action nor a rollback, and their grants can't run it.
+
+    def _repair_current(self, repair: dict, references) -> bool:
+        try:
+            entry = actions.repair(repair.get("action"))
+            catalog = references.catalog()
+            policy = references.lookup("response_policies", POLICY_ID)
+            return (repair.get("mode") == "warehouse" and repair.get("kind") == "repair"
+                    and entry is not None and entry.executable and repair.get("target") == entry.target
+                    and type(repair.get("rollback_id")) is str and repair["rollback_id"].startswith("RPR-")
+                    and catalog.get("status") == "ok" and policy.get("status") == "ok"
+                    and _digest(policy["record"]) == REVIEWED_POLICY_SHA256
+                    and catalog["version"] == REVIEWED_REFERENCE_VERSION
+                    and policy_covers(policy["record"])
+                    and entry.name in policy["record"]["allowed_actions"]
+                    and entry.name in policy["record"]["approval_required_for"]
+                    and datetime.now(timezone.utc) < timestamp(repair["expires_at"]))
+        except (KeyError, TypeError, ValueError, OSError, AttributeError):
+            return False
+
+    def issue_repair(self, repair: dict, references) -> str | None:
+        if not self._repair_current(repair, references):
+            return None
+        expires = min(timestamp(repair["expires_at"]), datetime.now(timezone.utc) + GRANT_LIFETIME)
+        grant_id = secrets.token_urlsafe(32)
+        with self._lock:
+            self._grants.clear()
+            self._grants[grant_id] = {"repair": deepcopy(repair), "references": references,
+                                      "expires_at": expires.isoformat()}
+        return grant_id
+
+    async def consume_repair(self, grant_id: str, repair: dict) -> bool:
+        with self._lock:
+            grant = self._grants.pop(grant_id, None)
+        if grant is None or "repair" not in grant:
+            return False
+        try:
+            return (datetime.now(timezone.utc) < timestamp(grant["expires_at"])
+                    and grant["repair"] == repair
+                    and self._repair_current(repair, grant["references"]))
         except (KeyError, TypeError, ValueError):
             return False
 

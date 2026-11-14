@@ -99,22 +99,26 @@ def simulate_response(action: Any, state: Any, target: Any = None) -> dict[str, 
     if controls is None:
         return _limitation(action, entry.target, "The control state is incomplete or malformed.")
     available = state["order_service_available"]
+    # A repair restarts a failed order service and changes no control (lab contract 2.2).
+    available_after = True if entry.repair else available
     after = deepcopy(controls)
     if action in EFFECTS:
         part, field, value = EFFECTS[action]
         after[part][field] = value
     before_probes = {name: probe(name, controls, available) for name in PROBES}
-    after_probes = {name: probe(name, after, available) for name in PROBES}
+    after_probes = {name: probe(name, after, available_after) for name in PROBES}
     limitations = ["A prediction from the lab contract, not an observation; the Executor verifies with fresh probes."]
-    if not available:
-        limitations.append("The order service is unavailable before the action; no action restores it.")
+    if not available and not entry.repair:
+        limitations.append(f"The order service is unavailable before the action; no containment restores it, "
+                           f"only {actions.REPAIR}.")
     return {"status": "ok", "action": action, "target": entry.target,
-            "already_in_effect": action != actions.MONITOR and after == controls,
+            "already_in_effect": (action != actions.MONITOR and after == controls
+                                  and (not entry.repair or available)),
             "controls_before": controls, "controls_after": after,
             "probes_before": before_probes, "probes_after": after_probes,
             "stops_helper_archive_requests": (before_probes["helper"]["requests"] == ["observed"]
                                               and after_probes["helper"]["requests"] != ["observed"]),
-            "mission_requirement_met": mission_met(after, available),
+            "mission_requirement_met": mission_met(after, available_after),
             "limitations": limitations}
 
 

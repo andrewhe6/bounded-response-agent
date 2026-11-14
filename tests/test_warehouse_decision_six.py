@@ -30,7 +30,8 @@ def switch_on(monkeypatch, *names):
         if registry[name].reversal:
             registry[registry[name].reversal] = replace(registry[registry[name].reversal], executable=True)
     monkeypatch.setattr(actions, "REGISTRY", registry)
-    monkeypatch.setattr(actions, "FORWARD", tuple(e for e in registry.values() if e.reverses is None))
+    monkeypatch.setattr(actions, "FORWARD", tuple(e for e in registry.values()
+                                                  if e.reverses is None and not e.repair))
 
 
 async def decide(reads, action, references=None):

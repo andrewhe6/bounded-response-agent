@@ -165,7 +165,7 @@ def check_docker() -> Result:
 
 
 def check_lab(read: Callable[[str], dict] | None = None) -> tuple[Result, bool]:
-    """The lab answers on read_url with contract 2.1 or later, and its reads match the contract.
+    """The lab answers on read_url with contract 2.2 or later, and its reads match the contract.
 
     Also returns whether the lab answered at all, which the ports check needs.
     """
@@ -192,7 +192,7 @@ def check_lab(read: Callable[[str], dict] | None = None) -> tuple[Result, bool]:
         answered = answered or problem.kind in {"between_runs", "invalid"}
         status = "WARN" if problem.kind in {"no_run", "between_runs"} else "FAIL"
         return Result(status, "Lab", f"{problem.kind.replace('_', ' ')}", str(problem)), answered
-    return Result("OK", "Lab", f"contract 2.1+, run {run_id[:8]}..., {data['latest_sequence']} events, "
+    return Result("OK", "Lab", f"contract 2.2+, run {run_id[:8]}..., {data['latest_sequence']} events, "
                   f"mission {'healthy' if health['healthy'] else 'unhealthy'}"), True
 
 

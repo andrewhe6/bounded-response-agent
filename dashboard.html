@@ -266,7 +266,7 @@
     activate_backup:'Activate backup intake', isolate_workstation:'Isolate workstation',
     allow_network_flow:'Allow network flow', unblock_one_destination:'Unblock destination',
     enable_account:'Enable account', restore_primary:'Restore primary intake',
-    reconnect_workstation:'Reconnect workstation'};
+    reconnect_workstation:'Reconnect workstation', restart_order_service:'Restart order service'};
   const actionLabel = action => ACTIONS[action] || humanize(action || 'Action');
   const RISK = {routine:'Routine', needs_review:'Needs review', insufficient_evidence:'Insufficient evidence'};
   const PRECONDITIONS = {complete_run_history:'run history incomplete', mission_healthy:'mission not healthy',
@@ -276,11 +276,13 @@
   const TONES = {idle:'todo', blocked:'todo', running:'active', ready:'active', completed:'done', reviewed:'done',
     verified:'done', rolled_back:'warn', stale_evidence:'warn', stale_run:'warn', insufficient_evidence:'warn',
     available:'active', proposed:'warn', restored:'done', rejected:'todo', pending:'active', approved:'done',
-    path_restored_mission_not_restored:'warn', budget_exhausted:'warn', api_round_limit_reached:'warn'};
+    path_restored_mission_not_restored:'warn', service_restored_mission_not_restored:'warn',
+    budget_exhausted:'warn', api_round_limit_reached:'warn'};
   const LABELS = {idle:'Not started', blocked:'Not run', running:'Running', ready:'Ready', completed:'Done',
     reviewed:'Reviewed', verified:'Verified', rolled_back:'Rolled back', denied:'Denied', failed:'Failed',
     available:'Available', proposed:'Awaiting approval', restored:'Restored', rejected:'Rejected',
     pending:'Pending', approved:'Approved', path_restored_mission_not_restored:'Mission not restored',
+    service_restored_mission_not_restored:'Mission not restored',
     budget_exhausted:'Budget reached', api_round_limit_reached:'Round limit', model_unavailable:'Model unavailable',
     model_output_invalid:'Output rejected', stale_evidence:'Evidence changed', unavailable:'Unavailable'};
   const ROLLBACKS = {restored:'Path and mission restored', path_restored_mission_not_restored:'Path restored, mission not restored',
@@ -374,8 +376,8 @@
   const canReview = () => canChoose() && proposal().action !== 'continue_monitoring';
 
   const OUTCOMES = new Set(['running', 'verified', 'rolled_back', 'failed', 'denied']);
-  const UNHEALTHY = 'orders are not being processed. The agent cannot repair the lab; recover it there '
-    + '(demo.py fault clear, or demo.py reset for a fresh run).';
+  const UNHEALTHY = 'orders are not being processed, and the agent has nothing more it may propose. Recover '
+    + 'the lab there (demo.py fault clear, or demo.py reset for a fresh run).';
   const UNDOING = new Set(['proposed', 'running', 'restored', 'path_restored_mission_not_restored']);
   function updateControls() {
     const review = canReview(), choose = canChoose();
@@ -387,11 +389,14 @@
     byId('rollback-box').dataset.needsReview = String(rollbackData?.status === 'proposed' && !undoBusy);
     byId('executor-panel').hidden = !OUTCOMES.has(executorData?.status) || UNDOING.has(rollbackData?.status);
     let tone = 'done', label = 'Nothing to decide', text = 'The agent is watching the lab. A proposal appears here when it wants to act.';
-    if (rollbackData?.available) text = 'A control is in effect. After 30 quiet seconds the agent proposes its undo; you can also request it now.';
+    const next = rollbackData?.available ? rollbackData.source : null;
+    if (next?.kind === 'repair') text = 'The order service has failed. The agent proposes restarting it; you can also request it now.';
+    else if (next) text = `${actionLabel(next.reverses)} is in effect${next.origin === 'outside' ? ', applied outside the agent' : ''}. `
+      + 'After 30 quiet seconds the agent proposes lifting it; you can also request it now.';
     if (labBlocked()) { tone = 'fail'; label = 'Lab not ready'; text = 'Approvals wait until the lab is ready. See the message above.'; }
     else if (executing()) { tone = 'active'; label = 'Executing'; text = 'The Executor is applying and verifying the approved action.'; }
     else if (review) { tone = 'warn'; label = 'Your decision'; text = 'The agent proposes a response. Approve or reject it.'; }
-    else if (rollbackData?.status === 'proposed') { tone = 'warn'; label = 'Your decision'; text = 'An undo waits for your approval.'; }
+    else if (rollbackData?.status === 'proposed') { tone = 'warn'; label = 'Your decision'; text = rollbackData.proposal?.kind === 'repair' ? 'A repair waits for your approval.' : 'An undo waits for your approval.'; }
     else if (analyzing()) { tone = 'active'; label = 'Analyzing'; text = 'The agent is analyzing flagged activity. Nothing to decide yet.'; }
     // Flagged activity the agent can't analyze yet: the hourly model budget, or a refused start.
     else if (watchData?.status === 'budget' || watchData?.status === 'blocked') { tone = 'warn'; label = 'Analysis waiting'; text = watchData.message; }
@@ -679,14 +684,23 @@
     if (signature === lastRollbackSignature) return;
     lastRollbackSignature = signature;
     rollbackData = data;
+    // One card for restoring the lab: the undo of a control in effect, or the repair of a failed service.
     const r = data.status === 'proposed' ? data.proposal : null;
+    const shown = r || data.proposal || data.source;
+    const repair = shown?.kind === 'repair';
     byId('rollback-box').hidden = data.status === 'idle';
-    byId('rollback-kicker').textContent = !r ? 'Undo' : r.proposed_by === 'agent' ? 'Undo proposed by the agent' : 'Undo you requested';
+    byId('rollback-kicker').textContent = (repair ? 'Repair' : shown?.origin === 'outside' ? 'Lift an outside control' : 'Undo')
+      + (!r ? '' : r.proposed_by === 'agent' ? ' proposed by the agent' : ' you requested');
     setChip(byId('rollback-chip'), data.status);
-    byId('rollback-status').textContent = r?.proposed_by === 'agent'
-      ? 'Nothing suspicious has been flagged since the control was verified, so the agent proposes to lift it. Reject to keep the control.'
-      : data.message;
+    byId('rollback-status').textContent = !r ? data.message
+      : repair ? 'The order service has failed and orders are not being processed. The agent proposes restarting it.'
+      : r.proposed_by !== 'agent' ? data.message
+      : r.origin === 'outside' ? 'This control was applied outside the agent. Nothing suspicious has been flagged for a while, '
+        + 'so the agent proposes lifting it. Reject to keep it.'
+      : 'Nothing suspicious has been flagged since the control was verified, so the agent proposes to lift it. Reject to keep the control.';
     byId('rollback-request').hidden = !data.available || !!r;
+    if (data.available && data.source) byId('rollback-request').textContent = data.source.kind === 'repair'
+      ? 'Request repair: restart order service' : `Request undo: ${actionLabel(data.source.action)}`;
     byId('rollback-approve').hidden = byId('rollback-reject').hidden = !r;
     byId('rollback-buttons').hidden = !r && !data.available;
     const box = byId('rollback-proposal'); box.replaceChildren();
@@ -695,14 +709,18 @@
       ids.append(el('code', r.action), ' → ', codeText(r.target));
       const expiry = el('span'); expiry.dataset.expires = r.expires_at;
       box.append(el('p', actionLabel(r.action), 'action'), ids, kv([
-        ['Reverses', actionLabel(r.reverses)], ['Expires', expiry]]),
-        el('p', `${r.rollback_id} · reverses control event ${r.control_event_id} of ${r.source_proposal_id} · no model was called`, 'small muted'));
+        ...(repair ? [['Fixes', 'The failed order service; no control changes']] : [['Reverses', actionLabel(r.reverses)]]),
+        ['Expires', expiry]]),
+        el('p', repair ? `${r.rollback_id} · answers failure event ${r.failure_event_id} · no model was called`
+          : `${r.rollback_id} · reverses control event ${r.control_event_id}`
+            + (r.source_proposal_id ? ` of ${r.source_proposal_id}` : ', applied outside the agent') + ' · no model was called',
+          'small muted'));
       byId('rollback-approve').textContent = `Approve and execute: ${actionLabel(r.action)}`;
-      byId('rollback-reject').textContent = 'Reject: keep the control';
+      byId('rollback-reject').textContent = repair ? 'Reject: leave it down' : 'Reject: keep the control';
     }
     const result = byId('rollback-result'); result.replaceChildren();
     if (data.result) result.append(kv([
-      ['Path restored', yesNo(data.result.path_restored)],
+      [repair ? 'Order service restarted' : 'Path restored', yesNo(data.result.path_restored)],
       ['Orders still processing', yesNo(data.result.mission_requirements_met)],
       ...(data.result.reason !== data.status ? [['Reason', el('code', data.result.reason)]] : [])]));
     updateControls();
@@ -713,12 +731,12 @@
     catch (_error) { lastRollbackSignature = ''; }
   }
   async function requestRollback() {
-    // The verified action the server would reverse; a later analysis clears the Executor's result.
+    // The first thing the server says could be restored: a repair, or the undo of a control in effect.
     const source = rollbackData?.source;
     if (!source || busyNow() || labBlocked()) return;
     setPending(true);
     try {
-      renderRollback(await post('/api/rollback/request', {proposal_id:source.proposal_id, action:source.action, target:source.target}));
+      renderRollback(await post('/api/rollback/request', {key:source.key, action:source.action, target:source.target}));
       showError('');
     } catch (error) { showError(error.message); }
     finally { lastRollbackSignature = ''; setPending(false); await refreshRollback(); }
@@ -726,7 +744,9 @@
   async function reviewRollback(choice) {
     const r = rollbackData?.proposal;
     if (!r || busyNow()) return;
-    if (choice === 'approve' && !window.confirm(`Approve and execute ${actionLabel(r.action).toLowerCase()}?\n\nAction: ${r.action}\nTarget: ${r.target}\nReverses: ${r.reverses}\nRollback: ${r.rollback_id}\n\nThe Executor starts immediately and changes the Docker lab.`)) return;
+    if (choice === 'approve' && !window.confirm(`Approve and execute ${actionLabel(r.action).toLowerCase()}?\n\nAction: ${r.action}\nTarget: ${r.target}\n`
+      + (r.kind === 'repair' ? 'Restarts the failed order service' : `Reverses: ${r.reverses}`)
+      + `\nProposal: ${r.rollback_id}\n\nThe Executor starts immediately and changes the Docker lab.`)) return;
     setPending(true);
     try {
       renderRollback(await post('/api/rollback/review', {rollback_id:r.rollback_id, action:r.action, target:r.target, choice}));

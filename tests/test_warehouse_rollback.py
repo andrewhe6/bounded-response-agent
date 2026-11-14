@@ -87,9 +87,10 @@ def test_a_failed_mission_is_reported_apart_from_the_restored_path(lab):
     ("changed_after_grant", "denied_grant")])
 def test_refusals_change_nothing(lab, case, reason):
     def change(lab, executor, rollback):
-        if case == "foreign_control":
-            lab.orders.operator("/control", {"run_id": lab.run, "action": "disable_account",
-                                             "target": actions.ACCOUNT})
+        if case == "foreign_control":  # undone and applied again from the lab CLI
+            for action in ("unblock_one_destination", "block_one_destination"):
+                lab.orders.operator("/control", {"run_id": lab.run, "action": action,
+                                                 "target": actions.DESTINATION})
         elif case == "not_in_effect":
             lab.labs["gateway"].blocked = False  # changed outside any control
         elif case == "other_event":
@@ -145,7 +146,7 @@ def test_a_changed_policy_gets_no_rollback_grant(lab, tmp_path):
         executor, result, _ = await verified(lab, "block_one_destination")
         changed = tmp_path / "changed.json"
         changed.write_text(Path("reference/warehouse_reference.json").read_text(encoding="utf-8")
-                           .replace("0.4.0-reviewed", "9.9.9-test"), encoding="utf-8")
+                           .replace("0.5.0-reviewed", "9.9.9-test"), encoding="utf-8")
         assert executor.grants.issue_rollback(rollback_for(result), ReferenceStore(changed)) is None
     asyncio.run(run())
 
@@ -173,6 +174,9 @@ def dashboard(lab, monkeypatch):
         assert browser.post("/api/decision/review", json={**exact, "choice": "approve", "execute": True}).status_code == 200
         browser.portal.call(lambda: app.state.executor_task)
         assert browser.get("/api/executor").json()["status"] == "verified"
+        # What Request rollback sends: the undo candidate's key, action and target.
+        app.state.undo_request = {k: browser.get("/api/rollback").json()["source"][k]
+                                  for k in ("key", "action", "target")}
         yield browser, app, exact
 
 
@@ -184,9 +188,9 @@ def test_dashboard_rollback_needs_an_exact_operator_approval(lab, dashboard):
     browser, app, exact = dashboard
     state = browser.get("/api/rollback").json()
     assert state["status"] == "available" and state["available"] is True
-    assert browser.post("/api/rollback/request", json={**exact, "action": "isolate_workstation"}).status_code == 409
-    assert browser.post("/api/rollback/request", json={**exact, "extra": 1}).status_code == 400
-    proposed = browser.post("/api/rollback/request", json=exact)
+    assert browser.post("/api/rollback/request", json={**app.state.undo_request, "action": "isolate_workstation"}).status_code == 409
+    assert browser.post("/api/rollback/request", json={**app.state.undo_request, "extra": 1}).status_code == 400
+    proposed = browser.post("/api/rollback/request", json=app.state.undo_request)
     assert proposed.status_code == 200, proposed.text
     rollback = proposed.json()["proposal"]
     assert rollback["action"] == "unblock_one_destination" and rollback["reverses"] == "block_one_destination"
@@ -205,27 +209,28 @@ def test_dashboard_rollback_needs_an_exact_operator_approval(lab, dashboard):
     assert app.state.monitor_state["status"] == "stale_evidence"
     # One use: nothing is left to roll back or approve.
     assert browser.post("/api/rollback/review", json={**review, "choice": "approve"}).status_code == 409
-    assert browser.post("/api/rollback/request", json=exact).status_code == 409
+    assert browser.post("/api/rollback/request", json=app.state.undo_request).status_code == 409
     types = audit_types(lab)
     assert types.count("warehouse_rollback_proposed") == types.count("warehouse_rollback_approved") == 1
 
 
 def test_dashboard_rejection_changes_nothing(lab, dashboard):
     browser, app, exact = dashboard
-    rollback = browser.post("/api/rollback/request", json=exact).json()["proposal"]
+    rollback = browser.post("/api/rollback/request", json=app.state.undo_request).json()["proposal"]
     review = {k: rollback[k] for k in ("rollback_id", "action", "target")}
     assert browser.post("/api/rollback/review", json={**review, "choice": "reject"}).json()["status"] == "rejected"
     assert app.state.warehouse_grants._grants == {}
     assert sent_controls(lab) == ["block_one_destination"] and lab.labs["gateway"].blocked
     assert "warehouse_rollback_rejected" in audit_types(lab)
     # The operator may ask again later.
-    assert browser.post("/api/rollback/request", json=exact).status_code == 200
+    assert browser.post("/api/rollback/request", json=app.state.undo_request).status_code == 200
 
 
 def test_dashboard_refuses_a_rollback_after_a_foreign_control(lab, dashboard):
     browser, app, exact = dashboard
-    lab.orders.operator("/control", {"run_id": lab.run, "action": "disable_account", "target": actions.ACCOUNT})
-    refused = browser.post("/api/rollback/request", json=exact)
+    for action in ("unblock_one_destination", "block_one_destination"):  # the same control, outside the agent
+        lab.orders.operator("/control", {"run_id": lab.run, "action": action, "target": actions.DESTINATION})
+    refused = browser.post("/api/rollback/request", json=app.state.undo_request)
     assert refused.status_code == 409 and "denied_foreign_control" in refused.json()["error"]
     assert sent_controls(lab) == ["block_one_destination"]
 
@@ -240,7 +245,7 @@ def test_nothing_else_starts_while_a_rollback_runs(lab, dashboard, monkeypatch):
             await asyncio.sleep(0.01)
         return await original(*args)
     monkeypatch.setattr(executor, "rollback", paused)
-    rollback = browser.post("/api/rollback/request", json=exact).json()["proposal"]
+    rollback = browser.post("/api/rollback/request", json=app.state.undo_request).json()["proposal"]
     review = {k: rollback[k] for k in ("rollback_id", "action", "target")}
     assert browser.post("/api/rollback/review", json={**review, "choice": "approve"}).status_code == 202
     assert browser.get("/api/rollback").json()["status"] == "running"
@@ -248,7 +253,7 @@ def test_nothing_else_starts_while_a_rollback_runs(lab, dashboard, monkeypatch):
     assert browser.post("/api/monitor/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 409
     assert browser.post("/api/decision/start").status_code == 409
     assert browser.post("/api/decision/review", json={**exact, "choice": "approve"}).status_code == 409
-    assert browser.post("/api/rollback/request", json=exact).status_code == 409
+    assert browser.post("/api/rollback/request", json=app.state.undo_request).status_code == 409
     release.append(True)
     browser.portal.call(lambda: app.state.rollback_task)
     assert browser.get("/api/rollback").json()["status"] == "restored"

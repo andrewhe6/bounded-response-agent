@@ -22,10 +22,58 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+TAIL = "/events?limit=100&after=0"
+PAGE = re.compile(r"/events\?limit=100&after=(0|[1-9][0-9]{0,6})&order=oldest")
+RETENTION_LIMITS = (256, 1024)  # lab contract 2.1, and 2.2 on
+MAX_PAGES = 11                  # 1,024 retained events, 100 a page
+
+
+def events_path(after: int | None) -> str:
+    """The newest-100 tail, or the oldest page after a sequence (lab contract 2.2)."""
+    return TAIL if after is None else f"/events?limit=100&after={after}&order=oldest"
+
+
+def read_run_events(fetch) -> dict:
+    """The run's whole retained history, as one /events envelope.
+
+    `fetch(None)` reads the newest-100 tail, and `fetch(after)` the oldest 100 events after a
+    sequence. When the tail holds everything, as in most runs, that one read is the answer.
+    Otherwise every page is read from the start and joined, each checked to continue the last.
+    When the pages can't complete the run (events already dropped, a page that doesn't follow,
+    a lab without paging), the answer is the tail itself, still marked truncated: every reader
+    treats that as incomplete evidence, never as the whole run. A run change while paging is an
+    error.
+    """
+    tail = validate_events(fetch(None))
+    if not tail["truncated"] or tail["dropped_events"]:
+        return tail
+    events, after = [], 0
+    try:
+        for _ in range(MAX_PAGES):
+            page = validate_events(fetch(after))
+            if page["run_id"] != tail["run_id"] or page["latest_sequence"] < tail["latest_sequence"]:
+                raise LookupError
+            if [int(e["event_id"][4:]) for e in page["events"]] != list(
+                    range(after + 1, after + 1 + len(page["events"]))) or page["dropped_events"]:
+                return tail
+            events += page["events"]
+            if not page["truncated"]:
+                return {**page, "events": events}
+            if not page["events"]:
+                return tail
+            after = int(page["events"][-1]["event_id"][4:])
+    except LookupError:
+        raise ValueError("Warehouse run changed while reading its events.") from None
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        if str(error) == "run_changed":
+            raise
+    return tail
+
+
 def read_docker(path: str) -> dict:
     """Only fixed GET routes on the configured loopback read URL, with no proxies,
     redirects, or unbounded bodies."""
-    if path not in {"/events?limit=100&after=0", "/health", "/rules", "/controls", "/ready"}:
+    if path not in {TAIL, "/health", "/rules", "/controls", "/ready"} and not PAGE.fullmatch(path):
         raise ValueError("Unsupported warehouse read.")
     try:
         base = load_warehouse_settings().read_url
@@ -82,7 +130,7 @@ def validate_events(data):
     for key in ("latest_sequence", "dropped_events", "retention_limit"):
         if type(data[key]) is not int or data[key] < 0:
             raise ValueError("Invalid warehouse retention metadata.")
-    if data["retention_limit"] != 256 or data["dropped_events"] > data["latest_sequence"]:
+    if data["retention_limit"] not in RETENTION_LIMITS or data["dropped_events"] > data["latest_sequence"]:
         raise ValueError("Invalid warehouse retention counts.")
     previous = 0
     for event in data["events"]:
@@ -161,7 +209,7 @@ class WarehouseEvidence:
         if type(minutes) is not int or not 1 <= minutes <= 60:
             raise ValueError("Monitor window must be 1-60 minutes.")
         # Sequence before and after the multi-endpoint read closes the capture race.
-        self.data = validate_events(await asyncio.to_thread(self.reader, "/events?limit=100&after=0"))
+        self.data = await self.read_events()
         self.end = timestamp(end) if end is not None else datetime.now(timezone.utc)
         if self.end > datetime.now(timezone.utc):
             raise ValueError("Warehouse window cannot end in the future.")
@@ -178,13 +226,16 @@ class WarehouseEvidence:
             raise ValueError("Warehouse evidence changed while capturing; rerun Monitor.")
         return self
 
+    async def read_events(self):
+        return await asyncio.to_thread(read_run_events, lambda after: self.reader(events_path(after)))
+
     async def is_current(self):
-        current = validate_events(await asyncio.to_thread(self.reader, "/events?limit=100&after=0"))
+        current = await self.read_events()
         health = await asyncio.to_thread(self.reader, "/health")
         rules = await asyncio.to_thread(self.reader, "/rules")
         validate_state(health, rules, self.run_id)
         controls = validate_controls(await asyncio.to_thread(self.reader, "/controls"), self.run_id)
-        after = validate_events(await asyncio.to_thread(self.reader, "/events?limit=100&after=0"))
+        after = await self.read_events()
         return (current == self.data
                 and after == current
                 and health == self.health and rules == self.rules and controls == self.controls

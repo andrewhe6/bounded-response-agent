@@ -122,7 +122,7 @@ def test_an_old_lab_and_a_missing_docker_fail(setup, capsys, monkeypatch):
     monkeypatch.setattr(checker.shutil, "which", lambda name: None)
     assert checker.main([]) == 1
     output = capsys.readouterr().out
-    assert "[FAIL] Lab: incompatible" in output and "2.1 or later" in output
+    assert "[FAIL] Lab: incompatible" in output and "2.2 or later" in output
     assert "[FAIL] Docker: the docker CLI isn't on PATH" in output
 
 

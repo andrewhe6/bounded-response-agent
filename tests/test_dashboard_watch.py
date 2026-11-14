@@ -1,6 +1,7 @@
 """The automatic watch through the dashboard server, on the vendored lab, with fake models."""
 
 import asyncio
+import json
 from dataclasses import replace
 from pathlib import Path
 
@@ -189,8 +190,7 @@ def test_a_disabled_account_echo_needs_no_model_call(lab, watched):
     tick(browser, app)
     assert len(caps) == 2 and "verified disable_account" in log(browser, "agent")[-1]
     # After an approved rollback the account is enabled again, so the next attempt is analyzed.
-    rollback = browser.get("/api/rollback").json()["source"]
-    proposed = browser.post("/api/rollback/request", json=rollback).json()["proposal"]
+    proposed = browser.post("/api/rollback/request", json={k: browser.get("/api/rollback").json()["source"][k] for k in ("key", "action", "target")}).json()["proposal"]
     review = {k: proposed[k] for k in ("rollback_id", "action", "target")}
     assert browser.post("/api/rollback/review", json={**review, "choice": "approve"}).status_code == 202
     browser.portal.call(lambda: app.state.rollback_task)
@@ -210,7 +210,9 @@ def test_rollback_stays_requestable_after_a_later_automatic_analysis(lab, watche
     exact = {k: proposal[k] for k in ("proposal_id", "action", "target")}
     assert browser.post("/api/decision/review", json={**exact, "choice": "approve", "execute": True}).status_code == 200
     browser.portal.call(lambda: app.state.executor_task)
-    assert browser.get("/api/rollback").json()["source"] == exact
+    source = browser.get("/api/rollback").json()["source"]
+    assert source["proposal_id"] == exact["proposal_id"] and source["origin"] == "agent"
+    assert source["reverses"] == exact["action"] and source["action"] == "allow_network_flow"
     tick(browser, app)  # the scan that moves past the Executor's own probe events
     # Reconciliation still reaches the archive under the restriction: flagged, and not an echo.
     lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "reconcile"})
@@ -218,8 +220,8 @@ def test_rollback_stays_requestable_after_a_later_automatic_analysis(lab, watche
     tick(browser, app)  # its automatic analysis clears the Executor's result ...
     assert len(caps) == 4 and browser.get("/api/executor").json()["result"] is None
     state = browser.get("/api/rollback").json()  # ... but not what a rollback would reverse
-    assert state["available"] is True and state["source"] == exact
-    proposed = browser.post("/api/rollback/request", json=state["source"])
+    assert state["available"] is True and state["source"] == source
+    proposed = browser.post("/api/rollback/request", json={k: source[k] for k in ("key", "action", "target")})
     assert proposed.status_code == 200 and proposed.json()["status"] == "proposed"
 
 
@@ -407,7 +409,8 @@ def test_a_rejected_undo_keeps_the_control_and_stays_requestable(lab, watched):
     state = browser.get("/api/rollback").json()
     assert state["status"] == "rejected" and state["available"] is True  # not proposed again by the agent
     assert browser.get("/api/watch").json()["last_scan"]["applied"] == ["restrict_network_flow"]
-    requested = browser.post("/api/rollback/request", json=state["source"]).json()
+    requested = browser.post("/api/rollback/request",
+                             json={k: state["source"][k] for k in ("key", "action", "target")}).json()
     assert requested["status"] == "proposed" and requested["proposal"]["proposed_by"] == "operator"
 
 
@@ -439,3 +442,124 @@ def test_analyze_now_covers_the_flags_and_logs_its_outcome_outside_the_hourly_bu
     tick(browser, app)
     assert len(caps) == 2 and not any(text.startswith("manual analysis") for text in log(browser, "agent"))
     assert watch.view()["activity"]["kind"] == "wait"
+
+
+def restore(browser, app, choice="approve"):
+    """Approve or reject the pending undo or repair; wait for it to run."""
+    pending = browser.get("/api/rollback").json()["proposal"]
+    review = {key: pending[key] for key in ("rollback_id", "action", "target")}
+    response = browser.post("/api/rollback/review", json={**review, "choice": choice})
+    assert response.status_code in (200, 202), response.text
+    if choice == "approve":
+        browser.portal.call(lambda: app.state.rollback_task)
+    return browser.get("/api/rollback").json()
+
+
+def quiet(app):
+    app.state.watch.quiet_since -= warehouse_watch.UNDO_QUIET
+
+
+def test_a_stack_of_controls_is_undone_newest_first_and_the_lab_returns_to_normal(lab, watched):
+    browser, app, caps, choices = watched
+    choices.append("activate_backup")
+    proposal = analyzed(browser, app)
+    assert browser.post("/api/decision/review", json={**exact(proposal), "choice": "approve",
+                                                      "execute": True}).status_code == 200
+    browser.portal.call(lambda: app.state.executor_task)
+    # The backup was verified; now the operator also isolates the workstation.
+    assert browser.post("/api/analysis/start", json={"minutes": 60, "mode": "warehouse"}).status_code == 202
+    browser.portal.call(lambda: app.state.analysis_task)
+    proposal = browser.get("/api/decision").json()["proposal"]
+    candidate = next(item for item in proposal["observed_comparison"]["candidates"]
+                     if item["action"] == "isolate_workstation")
+    chosen = browser.post("/api/decision/choose", json={"proposal_id": proposal["proposal_id"],
+                          "action": "isolate_workstation", "target": candidate["target"]}).json()["proposal"]
+    assert browser.post("/api/decision/review", json={**exact(chosen), "choice": "approve",
+                                                      "execute": True}).status_code == 200
+    browser.portal.call(lambda: app.state.executor_task)
+    assert browser.get("/api/executor").json()["status"] == "verified"
+    tick(browser, app)  # past the probes
+    assert browser.get("/api/watch").json()["last_scan"]["applied"] == ["activate_backup", "isolate_workstation"]
+    # Newest first: the isolation, then the backup; each proposed by the agent after a quiet period.
+    for reverses, reversal in (("isolate_workstation", "reconnect_workstation"), ("activate_backup", "restore_primary")):
+        quiet(app)
+        tick(browser, app)
+        pending = browser.get("/api/rollback").json()["proposal"]
+        assert (pending["action"], pending["reverses"], pending["origin"]) == (reversal, reverses, "agent")
+        assert restore(browser, app)["status"] == "restored"
+        tick(browser, app)  # past the undo's probes
+    scan = browser.get("/api/watch").json()["last_scan"]
+    assert scan["healthy"] is True and scan["applied"] == [] and scan["outside"] == []
+    assert browser.get("/api/rollback").json()["available"] is False
+
+
+def test_a_control_applied_outside_the_agent_can_be_lifted_after_approval(lab, watched):
+    browser, app, caps, _ = watched
+    tick(browser, app)
+    lab.orders.operator("/control", {"run_id": lab.run, "action": "block_one_destination",
+                                     "target": "archive.example.test"})
+    tick(browser, app)
+    scan = browser.get("/api/watch").json()["last_scan"]
+    assert scan["outside"] == ["block_one_destination"] and scan["outside_events"]["block_one_destination"]
+    source = browser.get("/api/rollback").json()["source"]
+    assert (source["kind"], source["origin"], source["action"]) == ("rollback", "outside", "unblock_one_destination")
+    requested = browser.post("/api/rollback/request", json={k: source[k] for k in ("key", "action", "target")})
+    assert requested.status_code == 200 and requested.json()["proposal"]["source_proposal_id"] is None
+    assert restore(browser, app)["status"] == "restored"
+    assert lab.labs["gateway"].blocked is False
+    details = [json.loads(e["details"]) for e in lab.journal.tail("audit", 15)
+               if e["event_type"] == "warehouse_rollback_approved"]
+    assert details and details[0]["origin"] == "outside" and details[0]["reverses"] == "block_one_destination"
+
+
+def test_a_failed_order_service_is_repaired_after_approval(lab, watched):
+    browser, app, caps, _ = watched
+    lab.orders.operator("/operator/fault", {"run_id": lab.run, "operation": "arm_after_action"})
+    proposal = analyzed(browser, app)
+    assert browser.post("/api/decision/review", json={**exact(proposal), "choice": "approve",
+                                                      "execute": True}).status_code == 200
+    browser.portal.call(lambda: app.state.executor_task)
+    assert browser.get("/api/executor").json()["status"] == "rolled_back"  # control undone, mission not
+    tick(browser, app)
+    # The repair is proposed at once, with no model call; nothing is analyzed while the lab is down.
+    pending = browser.get("/api/rollback").json()["proposal"]
+    assert (pending["kind"], pending["action"], pending["target"]) == ("repair", "restart_order_service",
+                                                                       "order-service")
+    assert pending["rollback_id"].startswith("RPR-") and pending["proposed_by"] == "agent"
+    assert "proposes restarting it" in log(browser, "agent")[-1]
+    assert browser.get("/api/watch").json()["activity"]["text"] == (
+        "waiting for your approval of the repair: restart_order_service")
+    # Rejecting keeps it down; the operator can request it again.
+    assert restore(browser, app, "reject")["status"] == "rejected"
+    tick(browser, app)
+    source = browser.get("/api/rollback").json()["source"]
+    assert source["kind"] == "repair"
+    browser.post("/api/rollback/request", json={k: source[k] for k in ("key", "action", "target")})
+    result = restore(browser, app)
+    assert result["status"] == "restored" and result["result"]["path_restored"] is True
+    assert result["result"]["mission_requirements_met"] is True
+    tick(browser, app)
+    scan = browser.get("/api/watch").json()["last_scan"]
+    assert scan["healthy"] is True and scan["service_down_event"] is None
+    assert len(caps) == 2  # the repair took no model call
+    assert any(text.startswith("repair: restored: Order service restarted") for text in log(browser, "agent"))
+    assert not any(text.startswith("rollback: restored: Order service") for text in log(browser, "agent"))
+    events = [e["event_type"] for e in lab.journal.tail("audit", 30)]
+    assert {"warehouse_repair_proposed", "warehouse_repair_rejected", "warehouse_rollback_approved"} <= set(events)
+
+
+def test_a_repair_grant_runs_nothing_else(lab, watched):
+    browser, app, caps, _ = watched
+    grants = app.state.warehouse_grants
+    refs = server.WarehouseEvidence().references
+    repair = {"rollback_id": "RPR-ABC", "mode": "warehouse", "kind": "repair", "action": "restart_order_service",
+              "target": "order-service", "run_id": lab.run, "origin": "agent",
+              "expires_at": "2099-01-01T00:00:00+00:00"}
+    assert grants.issue_repair({**repair, "action": "allow_network_flow"}, refs) is None
+    assert grants.issue_repair({**repair, "rollback_id": "RBK-ABC"}, refs) is None
+    grant = grants.issue_repair(repair, refs)
+    assert grant and not browser.portal.call(grants.consume_rollback, grant, {**repair, "kind": "rollback"})
+    grant = grants.issue_repair(repair, refs)
+    outcome = browser.portal.call(WarehouseExecutor(grants, lab.transport, lab.journal).repair, grant, repair)
+    assert outcome["status"] == "denied" and outcome["reason"] == "denied_not_failed"  # it's running
+    assert lab.transport.sent == []

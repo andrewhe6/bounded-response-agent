@@ -134,7 +134,7 @@ def test_mission_impact_text_is_not_authorization() -> None:
     # order intake is on the backup station, so the C12 gate still has no authorized disruption.
     policy = ReferenceStore(REPO / "reference" / "warehouse_reference.json").lookup(
         "response_policies", "POL-WH-RESPONSE")
-    assert policy["status"] == "ok" and policy["version"] == "0.4.0-reviewed"
+    assert policy["status"] == "ok" and policy["version"] == "0.5.0-reviewed"
     assert "isolate_workstation" in policy["record"]["approval_required_for"]
     gate = next(rule for rule in policy["record"]["constraints"] if "rule C12" in rule)
     assert "only while order intake is on backup-station-01" in gate
@@ -273,9 +273,10 @@ def test_after_cannot_page_back_to_truncated_history(tmp_path, monkeypatch) -> N
 
 def test_dropped_history_is_never_complete(tmp_path, monkeypatch) -> None:
     lab = _service(tmp_path, monkeypatch)
-    for index in range(300):
+    retained = lab.events.maxlen
+    for index in range(retained + 44):
         lab.emit("order-service", "order_update", {"order_id": f"order-{index}", "accepted": True})
-    for after in (0, 44, 200, 299):
+    for after in (0, 44, 200, retained + 43):
         body = _read(lab, after)
         assert body["dropped_events"] == 44 and not contract.evidence_complete(body, after)
 

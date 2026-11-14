@@ -1,6 +1,6 @@
 """The warehouse action registry: plain data and pure checks. No I/O and no authority.
 
-One entry per response action and per reversal. Trusted code (Decision's validation, the grant
+One entry per response action, per reversal, and per repair. Trusted code (Decision's validation, the grant
 authority, the Executor) reads it; a model never does. An action's tier comes from the reviewed
 policy, never from this file: the registry only says what exists, what exact target it has, how
 the lab applies and verifies it, and whether this build can execute it.
@@ -15,7 +15,9 @@ FLOW = "workstation-07/warehouse-helper>archive.example.test"
 ACCOUNT = "svc-warehouse-helper"
 WORKSTATION = "workstation-07"
 ORDER_INTAKE = "order-intake"
+ORDER_SERVICE = "order-service"
 MONITOR = "continue_monitoring"
+REPAIR = "restart_order_service"
 
 
 @dataclass(frozen=True)
@@ -28,6 +30,9 @@ class Action:
     probes: tuple[str, ...]     # lab step activities that verify it
     rank: int | None            # disruption rank among forward actions, least disruptive first
     executable: bool            # whether this build may execute it (a reversal follows its action)
+    # A repair (lab contract 2.2) brings a failed service back. It is not one of the six
+    # containment alternatives, has no reversal, and only trusted code proposes it.
+    repair: bool = False
 
 
 def _forward(name, target, reversal, probes, rank, executable=False):
@@ -38,7 +43,11 @@ def _reversal(name, target, reverses, probes, executable=False):
     return Action(name, target, name, None, reverses, probes, None, executable)
 
 
-# The description's six alternatives, least disruptive first, then their five reversals.
+def _repair(name, target, probes, executable=False):
+    return Action(name, target, name, None, None, probes, None, executable, repair=True)
+
+
+# The description's six alternatives, least disruptive first, their five reversals, and one repair.
 _ENTRIES = (
     _forward(MONITOR, "", None, (), 0, executable=True),
     _forward("restrict_network_flow", FLOW, "allow_network_flow", ("helper", "reconcile"), 1, executable=True),
@@ -51,16 +60,23 @@ _ENTRIES = (
     _reversal("enable_account", ACCOUNT, "disable_account", ("helper",), executable=True),
     _reversal("restore_primary", ORDER_INTAKE, "activate_backup", ("orders",), executable=True),
     _reversal("reconnect_workstation", WORKSTATION, "isolate_workstation", ("helper",), executable=True),
+    _repair(REPAIR, ORDER_SERVICE, ("orders",), executable=True),
 )
 REGISTRY: dict[str, Action] = {entry.name: entry for entry in _ENTRIES}
-FORWARD: tuple[Action, ...] = tuple(entry for entry in _ENTRIES if entry.reverses is None)
+FORWARD: tuple[Action, ...] = tuple(entry for entry in _ENTRIES if entry.reverses is None and not entry.repair)
 PROBES = frozenset(probe for entry in _ENTRIES for probe in entry.probes)
 
 
 def forward(name) -> Action | None:
-    """The registered forward action of that name, or None. A reversal is never a forward action."""
+    """The registered forward action of that name, or None. A reversal or a repair never is one."""
     entry = REGISTRY.get(name) if type(name) is str else None
-    return entry if entry is not None and entry.reverses is None else None
+    return entry if entry is not None and entry.reverses is None and not entry.repair else None
+
+
+def repair(name) -> Action | None:
+    """The registered repair of that name, or None."""
+    entry = REGISTRY.get(name) if type(name) is str else None
+    return entry if entry is not None and entry.repair else None
 
 
 def _names(value) -> list[str] | None:

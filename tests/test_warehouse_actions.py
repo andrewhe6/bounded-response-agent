@@ -27,8 +27,9 @@ def test_every_policy_action_is_registered_and_the_policy_is_covered():
     assert actions.policy_covers(POLICY)
 
 
-def test_reviewed_policy_lists_the_six_actions_and_five_reversals():
-    # C4b: every alternative and every reversal is in the policy, and all but monitoring need approval.
+def test_reviewed_policy_lists_the_six_actions_five_reversals_and_the_repair():
+    # C4b: every alternative, every reversal and the repair are in the policy, and all but monitoring
+    # need approval.
     assert POLICY["allowed_actions"] == [entry.name for entry in actions.REGISTRY.values()]
     assert POLICY["approval_required_for"] == [name for name in actions.REGISTRY if name != actions.MONITOR]
     text = json.dumps(POLICY).lower()
@@ -48,7 +49,7 @@ def test_pinned_policy_digest_and_version_are_recomputed_from_the_file():
 
 
 # The smallest policy the registry accepts: monitoring and every executable action, nothing else.
-_EXECUTABLE = [entry.name for entry in actions.FORWARD if entry.executable]
+_EXECUTABLE = [entry.name for entry in actions.FORWARD if entry.executable] + [actions.REPAIR]
 NARROW = {"allowed_actions": _EXECUTABLE, "approval_required_for": _EXECUTABLE[1:]}
 # A hand-made policy for selection reasons, independent of what this build executes.
 SMALL = {"allowed_actions": ["continue_monitoring", "block_one_destination"],
@@ -64,7 +65,7 @@ def test_six_alternatives_in_disruption_order_with_exact_targets():
         ("activate_backup", "order-intake"),
         ("isolate_workstation", "workstation-07")]
     assert [entry.rank for entry in actions.FORWARD] == list(range(6))
-    assert len(actions.REGISTRY) == 11
+    assert len(actions.REGISTRY) == 12
     assert actions.PROBES == {"helper", "orders", "reconcile"}  # never bulk
 
 
@@ -82,6 +83,21 @@ def test_every_reversal_pairs_back():
     assert len(reversals) == 5
     assert all(actions.REGISTRY[entry.reverses].reversal == entry.name for entry in reversals)
     assert all(actions.forward(entry.name) is None for entry in reversals)
+
+
+def test_the_repair_is_no_alternative_and_has_no_reversal():
+    entry = actions.REGISTRY[actions.REPAIR]
+    assert entry.repair and entry.executable and entry.target == "order-service"
+    assert entry.control == entry.name and entry.reversal is None and entry.reverses is None
+    assert entry.rank is None and entry.probes == ("orders",)
+    assert entry not in actions.FORWARD and actions.forward(actions.REPAIR) is None
+    assert actions.repair(actions.REPAIR) is entry and actions.repair("block_one_destination") is None
+    # Decision can neither select nor get a grant for it; only trusted code proposes it.
+    assert "not policy-allowed" in actions.selectable(actions.REPAIR, POLICY)
+    assert not actions.grantable(actions.REPAIR, "order-service", POLICY)
+    # A policy that leaves it out doesn't cover this build, which can execute it.
+    without = [name for name in POLICY["allowed_actions"] if name != actions.REPAIR]
+    assert not actions.policy_covers({"allowed_actions": without, "approval_required_for": without[1:]})
 
 
 def test_registry_is_plain_data_without_io():
@@ -150,7 +166,8 @@ def switched_off(monkeypatch, name):
     registry = dict(actions.REGISTRY)
     registry[name] = replace(registry[name], executable=False)
     monkeypatch.setattr(actions, "REGISTRY", registry)
-    monkeypatch.setattr(actions, "FORWARD", tuple(e for e in registry.values() if e.reverses is None))
+    monkeypatch.setattr(actions, "FORWARD", tuple(e for e in registry.values()
+                                                  if e.reverses is None and not e.repair))
 
 
 def test_decision_rejects_a_non_executable_action_without_a_retry(monkeypatch):

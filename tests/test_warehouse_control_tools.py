@@ -23,7 +23,8 @@ DESCRIPTION_TOOLS = {
     "get_investigation_findings", "get_mission_dependencies", "get_response_policy", "verify_system_state",
     "analyze_mission_impact", "simulate_response", "request_operator_approval", "get_audit_log",
     "block_network_flow", "disable_account", "isolate_endpoint", "activate_backup_system", "rollback_action"}
-CONTROLS = {"block_network_flow", "disable_account", "isolate_endpoint", "activate_backup_system", "rollback_action"}
+CONTROLS = {"block_network_flow", "disable_account", "isolate_endpoint", "activate_backup_system", "rollback_action",
+            "restart_service"}
 
 
 def tools():
@@ -40,9 +41,10 @@ def test_every_tool_the_description_names_is_registered():
     for name in CONTROLS:
         assert registered[name].annotations.read_only_hint is False
         assert registered[name].annotations.destructive_hint is True
-    # Every executable forward action has exactly one control tool call.
+    # Every executable forward action has exactly one control tool call; the repair has its own.
     executable = {entry.name for entry in actions.FORWARD if entry.executable and entry.control}
     assert set(control_tools.CONTROL_TOOLS) == executable
+    assert "restart_service" in control_tools.TOOL_NAMES
 
 
 def test_no_control_tool_is_offered_to_monitor_or_decision():
@@ -134,7 +136,7 @@ def test_dashboard_approval_and_rollback_run_through_the_control_tools(lab, monk
         exact, state = approve_and_execute(browser, app, proposal)
         assert state["status"] == "verified", state
         assert calls == [("execute", (proposal["proposal_id"], action, proposal["target"]))]
-        rollback = browser.post("/api/rollback/request", json=exact).json()["proposal"]
+        rollback = browser.post("/api/rollback/request", json={k: browser.get("/api/rollback").json()["source"][k] for k in ("key", "action", "target")}).json()["proposal"]
         review = {k: rollback[k] for k in ("rollback_id", "action", "target")}
         assert browser.post("/api/rollback/review", json={**review, "choice": "approve"}).status_code == 202
         browser.portal.call(lambda: app.state.rollback_task)

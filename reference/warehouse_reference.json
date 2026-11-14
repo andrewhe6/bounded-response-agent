@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "dataset_id": "warehouse-configuration-proposal",
-  "version": "0.4.0-reviewed",
+  "version": "0.5.0-reviewed",
   "synthetic": true,
-  "reviewed_on": "2026-11-13; warehouse response rules for the six alternatives, reviewed for this synthetic demo",
+  "reviewed_on": "2026-11-14; six alternatives, reversal of any control in effect, order-service repair; synthetic demo",
   "organization": "Warehouse lab: configuration proposal for operator and teammate review",
   "assets": [
     {
@@ -106,7 +106,8 @@
         "unblock_one_destination",
         "enable_account",
         "restore_primary",
-        "reconnect_workstation"
+        "reconnect_workstation",
+        "restart_order_service"
       ],
       "approval_required_for": [
         "restrict_network_flow",
@@ -118,7 +119,8 @@
         "unblock_one_destination",
         "enable_account",
         "restore_primary",
-        "reconnect_workstation"
+        "reconnect_workstation",
+        "restart_order_service"
       ],
       "constraints": [
         "Every action except continue_monitoring needs operator approval of the exact proposal. Approval gives trusted code a one-use grant; the deterministic Executor rechecks every precondition and makes one control change.",
@@ -130,9 +132,9 @@
         "restrict_network_flow stops warehouse-helper archive requests and leaves inventory-reconciler requests. block_one_destination stops every archive request, including authorized reconciliation. Neither affects order intake.",
         "disable_account stops warehouse-helper from running as svc-warehouse-helper; orders and inventory-reconciler are unaffected. activate_backup moves order intake to backup-station-01 and stops nothing by itself.",
         "After any control, verify its effect with a fresh probe, and separately verify the mission: fresh accepted order updates, a rising processed count and healthy state. A failed verification is rolled back.",
-        "The reversals allow_network_flow, unblock_one_destination, enable_account, restore_primary and reconnect_workstation run only as the rollback of this agent's own action: after a failed verification, or operator-approved.",
-        "Check approved changes against run, asset scope, process, destination, purpose and request bound; unknown process approval does not erase a separate record.",
-        "Only one-time inventory reconciliation is a recognized change purpose; its record is work evidence, not response approval or independently authenticated approval."
+        "Reversals run after a failed verification, or operator-approved to lift one control in effect: this agent's verified control or one applied outside it, citing its control_changed event; no later change to that control may follow.",
+        "Check approved changes against run, asset scope, process, destination, purpose and request bound. Only one-time inventory reconciliation is a recognized purpose; its record is work evidence, not response approval.",
+        "restart_order_service (target order-service) restarts the order service only while it has failed, after approval of the exact proposal. It changes no control and has no reversal; an orders probe verifies it."
       ],
       "limitations": [
         "Reviewed for this synthetic lab only. Controls change only the local Docker warehouse lab, never a real system.",

@@ -65,7 +65,8 @@ def _validate(data: Any) -> None:
                 if key in {"workflow", "limitations", "signals", "benign_explanations",
                            "additional_evidence", "allowed_actions", "approval_required_for",
                            "constraints", "requires", "depends_on"}:
-                    if not _strings(value):
+                    # A policy's action lists name every registered action, with room to grow.
+                    if not _strings(value, maximum=16 if key in {"allowed_actions", "approval_required_for"} else 12):
                         raise ValueError(f"Invalid reference field: {key}.")
                 elif key in {"usual_report_count", "expected_orders_per_step"}:
                     if type(value) is not int or not 1 <= value <= 1000:

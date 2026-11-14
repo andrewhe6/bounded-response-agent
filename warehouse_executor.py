@@ -18,20 +18,22 @@ from typing import Callable
 
 import warehouse_actions as actions
 from runtime_store import RuntimeJournal
-from warehouse_adapter import timestamp, validate_controls, validate_events, validate_state
+from warehouse_adapter import read_run_events, timestamp, validate_controls, validate_state
 from warehouse_control import BLOCK, UNBLOCK, DESTINATION, WarehouseControl, probe_operation, valid_run
 from warehouse_impact import BACKUP, EFFECTS, WORKSTATION
 
-# Lab contract version 2 (integrations/warehouse/contract/): any 2.x release is supported.
-CONTRACT_VERSION = r"2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
+# Lab contract version 2 (integrations/warehouse/contract/): 2.2 or any later 2.x release, for the
+# repair control, the 60-step run and event paging.
+CONTRACT_VERSION = r"2\.([2-9]|[1-9][0-9]+)\.(0|[1-9][0-9]*)"
 READY_KEYS = {"ready", "service", "run_id", "contract_version", "peers"}
 PEERS = ("workstation", "gateway", "external")
-MAX_STEPS = 12
+MAX_STEPS = 60
 # Controls the gateway applies; the workstation service applies the rest (lab contract 2.1).
 GATEWAY_CONTROLS = {"block_one_destination", "unblock_one_destination",
                     "restrict_network_flow", "allow_network_flow"}
 PEER_STATE = {"block_one_destination": "rules", "unblock_one_destination": "rules",
-              "isolate_workstation": "workstation", "reconnect_workstation": "workstation"}
+              "isolate_workstation": "workstation", "reconnect_workstation": "workstation",
+              actions.REPAIR: "service"}
 
 
 class Stopped(Exception):
@@ -49,6 +51,19 @@ def mission_healthy(health, controls):
 def in_effect(action, controls):
     part, field, value = EFFECTS[action]
     return controls[part][field] == value
+
+
+def holds(action, snapshot):
+    """Whether an action's effect shows: a control in /controls, the repair in /health."""
+    if action == actions.REPAIR:
+        return snapshot["health"]["order_service"]["available"] is True
+    return in_effect(action, snapshot["controls"])
+
+
+def control_source(action):
+    """The lab service that applies a control and records its control_changed event."""
+    return ("gateway" if action in GATEWAY_CONTROLS else "order-service" if action == actions.REPAIR
+            else "workstation")
 
 
 def completed(event, process="warehouse-helper"):
@@ -142,7 +157,7 @@ def ready_for(ready, run):
 def own_control(events, action):
     controls = [e for e in events if e["event_type"] == "control_changed"]
     return (len(controls) == 1
-            and controls[0]["source_asset"] == ("gateway" if action in GATEWAY_CONTROLS else "workstation")
+            and controls[0]["source_asset"] == control_source(action)
             and controls[0]["outcome"] == "observed"
             and controls[0]["detail"] == {"action": action, "target": actions.REGISTRY[action].target})
 
@@ -228,10 +243,21 @@ class WarehouseExecutor:
             except (OSError, ValueError) as error:
                 raise Stopped("inconclusive_run_changed" if str(error) == "run_changed"
                               else "inconclusive_read_unavailable") from None
+        async def events():
+            # The whole run: one tail read, or every page when the run is longer (contract 2.2).
+            def fetch(after):
+                return (self.transport.read("events", run) if after is None
+                        else self.transport.read("events", run, after=after))
+            try:
+                return await asyncio.to_thread(read_run_events, fetch)
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                raise Stopped("inconclusive_run_changed" if str(error) == "run_changed" else
+                              "inconclusive_read_unavailable" if str(error) == "read_unavailable" else
+                              "inconclusive_evidence_incomplete") from None
         ready = await read("ready")
-        data = await read("events")
+        data = await events()
         health, rules, controls = await read("health"), await read("rules"), await read("controls")
-        after = await read("events")
+        after = await events()
         if (any(type(value) is not dict for value in (ready, data, health, rules, controls, after))
                 or type(health.get("workstation")) is not dict):
             raise Stopped("inconclusive_evidence_incomplete")
@@ -241,8 +267,6 @@ class WarehouseExecutor:
             raise Stopped("inconclusive_run_changed")
         ready_for(ready, run)
         try:
-            validate_events(data)
-            validate_events(after)
             validate_state(health, rules, run)
             validate_controls(controls, run)
         except (ValueError, KeyError, TypeError):
@@ -278,7 +302,7 @@ class WarehouseExecutor:
         response = await self.write(proposal, action)
         after = await self.snapshot(proposal["run_id"])
         events = since(before, after)
-        changed = in_effect(action, after["controls"])
+        changed = holds(action, after)
         controls = [e for e in events if e["event_type"] == "control_changed"]
         if controls and not own_control(events, action):
             raise Stopped("foreign_control")
@@ -289,7 +313,9 @@ class WarehouseExecutor:
         bound = own_control(events, action) and changed
         piece = PEER_STATE.get(action)
         state = (lambda snap: snap["rules"] if piece == "rules" else
-                 snap["health"]["workstation"] if piece == "workstation" else snap["controls"])
+                 snap["health"]["workstation"] if piece == "workstation" else
+                 {"run_id": snap["health"]["run_id"], **snap["health"]["order_service"]}
+                 if piece == "service" else snap["controls"])
         # A missing response is reconciled by the event AND the state read-back, never retried.
         accepted = response.get("status") is None or (response.get("status") == 200
             and body.get("run_id") == proposal["run_id"]
@@ -308,8 +334,9 @@ class WarehouseExecutor:
         events = since(before, after)
         if any(e["event_type"] == "control_changed" for e in events):
             raise Stopped("foreign_control")
-        if not in_effect(expect, after["controls"]):
-            raise Stopped("containment_failed" if actions.REGISTRY[expect].reverses is None
+        if not holds(expect, after):
+            raise Stopped("service_not_restored" if actions.REGISTRY[expect].repair else
+                          "containment_failed" if actions.REGISTRY[expect].reverses is None
                           else "path_not_restored")
         if reply.get("status") != 200 or reply.get("result", {}).get("run_id") != proposal["run_id"]:
             raise Stopped("inconclusive_probe_unavailable")
@@ -452,8 +479,12 @@ class WarehouseExecutor:
         if (len(own) != 1 or own[0]["event_type"] != "control_changed" or own[0]["outcome"] != "observed"
                 or own[0]["detail"] != {"action": forward.name, "target": forward.target}):
             return "denied_not_own_control"
+        # Any later change to this same control, by anyone, means the record no longer describes
+        # it (PRE-REVERSES-OWN-VERIFIED). A change to another control doesn't: that is how a stack
+        # of controls is undone newest first.
         later = [e for e in events if int(e["event_id"][4:]) > int(own[0]["event_id"][4:])
-                 and e["event_type"] == "control_changed"]
+                 and e["event_type"] == "control_changed"
+                 and e["detail"].get("action") in (forward.name, reversal.name)]
         if later:
             return "denied_foreign_control"
         if not in_effect(forward.name, snapshot["controls"]):
@@ -520,3 +551,75 @@ class WarehouseExecutor:
                 "action": rollback.get("action"), "target": rollback.get("target"),
                 "reverses": rollback.get("reverses"), "path_restored": path,
                 "mission_requirements_met": mission, "audit_persisted": not self.audit_failed}
+
+
+    # Repair (lab contract 2.2): restart a failed order service after an exact operator approval.
+
+    def repairable(self, repair, snapshot):
+        """Why the repair can't run now (None if it can), from a fresh snapshot."""
+        entry = actions.repair(repair.get("action"))
+        if entry is None or not entry.executable or repair.get("target") != entry.target:
+            return "denied_precondition"
+        if snapshot["health"]["order_service"]["available"]:
+            return "denied_not_failed"
+        if snapshot["health"]["workstation"]["completed_steps"] + len(entry.probes) > MAX_STEPS:
+            return "denied_precondition"
+        return None
+
+    async def check_repair(self, repair):
+        """A fresh read and the repair's preconditions; used before a repair proposal is offered."""
+        try:
+            valid_run(repair.get("run_id"))
+            return self.repairable(repair, await self.snapshot(repair["run_id"]))
+        except Exception as error:
+            return str(error) if isinstance(error, Stopped) else "denied_precondition"
+
+    async def repair(self, grant_id, repair):
+        """Apply one approved repair once, then verify the service and the mission separately."""
+        record = {"proposal_id": repair.get("rollback_id"), "run_id": repair.get("run_id"),
+                  "expires_at": repair.get("expires_at")}
+        attempted = False
+        service = mission = None
+        reason = "denied_precondition"
+        try:
+            valid_run(repair.get("run_id"))
+            current = await self.snapshot(repair["run_id"])
+            refusal = self.repairable(repair, current)
+            if refusal:
+                raise Stopped(refusal)
+            entry = actions.REGISTRY[repair["action"]]
+            if not getattr(self.transport, "writable", lambda: True)():
+                raise Stopped("denied_transport_unavailable")
+            if not self.audit(record, "repair_execution_started", action=entry.name):
+                raise Stopped("denied_audit_unavailable")
+            expires_at = self.grants.expiry(grant_id)
+            if not await self.grants.consume_repair(grant_id, repair):
+                raise Stopped("denied_grant")
+            if expires_at is None or datetime.now(timezone.utc) >= timestamp(expires_at):
+                raise Stopped("denied_grant_expired")
+            attempted = True
+            applied = await self.control(record, entry.name, current, expires_at=expires_at)
+            service = True  # control() verified the restart in /health and by its own event
+            results, _ = await self.probes(record, entry, applied, applied, expect=entry.name)
+            mission = all(result["mission"] for result in results.values())
+            reason = "restored" if mission else "service_restored_mission_not_restored"
+        except Exception as error:
+            reason = str(error) if isinstance(error, Stopped) else "inconclusive_execution_error"
+            if not attempted and not reason.startswith("denied"):
+                reason = "denied_precondition"
+        status = ("denied" if reason.startswith("denied") else reason
+                  if reason in {"restored", "service_restored_mission_not_restored"} else "failed")
+        message = ("Order service restarted; orders are processing again." if status == "restored" else
+                   "Order service restarted, but the mission is not restored. Check the order intake."
+                   if status == "service_restored_mission_not_restored" else
+                   "No warehouse write authorized." if status == "denied" else
+                   "Repair outcome unverified. Inspect the lab before further action.")
+        self.audit(record, "repair_outcome", reason=reason, status=status,
+                   service_restored=service, mission_requirements_met=mission)
+        if self.audit_failed:
+            status = "failed"
+            message += " Audit persistence failed."
+        return {"status": status, "message": message, "reason": reason,
+                "action": repair.get("action"), "target": repair.get("target"), "reverses": None,
+                "path_restored": service, "mission_requirements_met": mission,
+                "audit_persisted": not self.audit_failed}

@@ -33,6 +33,7 @@ CONTROL = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempoten
                           open_world_hint=False)
 ProposalId = Annotated[str, Field(min_length=5, max_length=48, pattern=r"^DEC-[A-Z0-9-]+$")]
 RollbackId = Annotated[str, Field(min_length=5, max_length=48, pattern=r"^RBK-[A-Z0-9-]+$")]
+RepairId = Annotated[str, Field(min_length=5, max_length=48, pattern=r"^RPR-[A-Z0-9-]+$")]
 GrantId = Annotated[str, Field(min_length=32, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")]
 Target = Annotated[str, Field(min_length=1, max_length=100)]
 STATUSES = ("pending", "approved", "rejected", "expired", "not_found")
@@ -45,7 +46,7 @@ CONTROL_TOOLS = {
     "isolate_workstation": ("isolate_endpoint", {}),
     "activate_backup": ("activate_backup_system", {}),
 }
-TOOL_NAMES = frozenset({name for name, _ in CONTROL_TOOLS.values()} | {"rollback_action"})
+TOOL_NAMES = frozenset({name for name, _ in CONTROL_TOOLS.values()} | {"rollback_action", "restart_service"})
 
 
 def denied(message: str = "No matching unspent approval exists; nothing changed.") -> dict[str, Any]:
@@ -63,9 +64,10 @@ class ControlDesk:
     def __init__(self) -> None:
         self.execute: Callable[..., Awaitable[dict[str, Any]]] | None = None
         self.rollback: Callable[..., Awaitable[dict[str, Any]]] | None = None
+        self.repair: Callable[..., Awaitable[dict[str, Any]]] | None = None
 
-    def bind(self, *, execute, rollback) -> None:
-        self.execute, self.rollback = execute, rollback
+    def bind(self, *, execute, rollback, repair=None) -> None:
+        self.execute, self.rollback, self.repair = execute, rollback, repair
 
 
 desk = ControlDesk()
@@ -188,8 +190,20 @@ def register_tools(mcp: Any) -> None:
         return await _run_forward("activate_backup", grant_id, proposal_id, target)
 
     @mcp.tool(annotations=CONTROL)
+    async def restart_service(grant_id: GrantId, proposal_id: RepairId, target: Target) -> dict[str, Any]:
+        """Repair: restart the failed order service (lab contract 2.2). Refused while it runs."""
+        if desk.repair is None:
+            return denied()
+        try:
+            return await desk.repair(grant_id, proposal_id, target)
+        except Exception:
+            return {"status": "failed", "message": "Repair outcome unknown; inspect the lab.",
+                    "reason": "inconclusive_execution_error", "path_restored": None,
+                    "mission_requirements_met": None}
+
+    @mcp.tool(annotations=CONTROL)
     async def rollback_action(grant_id: GrantId, proposal_id: RollbackId, target: Target) -> dict[str, Any]:
-        """Rollback: apply the registered reversal of this agent's own verified action."""
+        """Rollback: apply the registered reversal of a verified control in effect."""
         if desk.rollback is None:
             return denied()
         try:

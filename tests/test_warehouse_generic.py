@@ -55,8 +55,9 @@ def view(**changes):
 
 RULE = {"run_id": RUN, "destination": "archive.example.test", "blocked": False}
 STATION = {"run_id": RUN, "source_asset": "workstation-07", "healthy": True, "connected": True, "completed_steps": 3}
+SERVICE = {"run_id": RUN, "available": True, "processed_orders": 6}
 SHAPES = {"block_one_destination": RULE, "unblock_one_destination": RULE,
-          "isolate_workstation": STATION, "reconnect_workstation": STATION}
+          "isolate_workstation": STATION, "reconnect_workstation": STATION, "restart_order_service": SERVICE}
 
 
 @pytest.mark.parametrize("operation", sorted(control.PAIRS))

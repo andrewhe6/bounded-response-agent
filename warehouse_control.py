@@ -23,15 +23,16 @@ MAX_COMPOSE_BYTES = 64 * 1024
 # The checks every reply must pass, as constant source. The in-container program runs them
 # before anything leaves the container, and the host runs the same source again on what
 # arrives. PAIRS is the registry's control table (tests pin it to warehouse_actions), and
-# each pair's reply shape is the lab contract 2.1 one: two gateway rules, two workstation
-# states, or two /controls views.
+# each pair's reply shape is the lab contract 2.2 one: two gateway rules, two workstation
+# states, two /controls views, or two order-service states for the repair.
 CHECKS = r"""
 PAIRS = {"block_one_destination": "archive.example.test", "unblock_one_destination": "archive.example.test",
     "restrict_network_flow": "workstation-07/warehouse-helper>archive.example.test",
     "allow_network_flow": "workstation-07/warehouse-helper>archive.example.test",
     "disable_account": "svc-warehouse-helper", "enable_account": "svc-warehouse-helper",
     "activate_backup": "order-intake", "restore_primary": "order-intake",
-    "isolate_workstation": "workstation-07", "reconnect_workstation": "workstation-07"}
+    "isolate_workstation": "workstation-07", "reconnect_workstation": "workstation-07",
+    "restart_order_service": "order-service"}
 PROBES = {"probe:helper": "helper", "probe:reconcile": "reconcile", "probe:orders": "orders"}
 def is_bool(value):
     return type(value) is bool
@@ -42,7 +43,11 @@ def station(value, run):
     return (type(value) is dict and set(value) == {"run_id", "source_asset", "healthy", "connected", "completed_steps"}
         and value["run_id"] == run and value["source_asset"] == "workstation-07"
         and is_bool(value["healthy"]) and is_bool(value["connected"])
-        and type(value["completed_steps"]) is int and 0 <= value["completed_steps"] <= 12)
+        and type(value["completed_steps"]) is int and 0 <= value["completed_steps"] <= 60)
+def service(value, run):
+    return (type(value) is dict and set(value) == {"run_id", "available", "processed_orders"}
+        and value["run_id"] == run and is_bool(value["available"])
+        and type(value["processed_orders"]) is int and 0 <= value["processed_orders"] <= 120)
 def part(value, keys, name, expected, flag):
     return (type(value) is dict and set(value) == keys and value[name] == expected and is_bool(value[flag]))
 def view(value, run):
@@ -68,7 +73,8 @@ def valid_reply(operation, body, run):
     if operation not in PAIRS or set(body) != {"run_id", "before", "after", "event_sequence"}:
         return False
     shape = (rule if operation in ("block_one_destination", "unblock_one_destination") else
-             station if operation in ("isolate_workstation", "reconnect_workstation") else view)
+             station if operation in ("isolate_workstation", "reconnect_workstation") else
+             service if operation == "restart_order_service" else view)
     return shape(body["before"], run) and shape(body["after"], run) and sequence(body["event_sequence"])
 """
 
@@ -185,11 +191,16 @@ class WarehouseControl:
         except ValueError:
             return False
 
-    def read(self, route: str, run_id: str) -> dict:
+    def read(self, route: str, run_id: str, after: int | None = None) -> dict:
+        """One fixed read. For events, `after` asks for the page after that sequence, oldest
+        first (lab contract 2.2); without it the read is the newest 100."""
         valid_run(run_id)
         if route not in {"ready", "events", "health", "rules", "controls"}:
             raise ValueError("Unsupported warehouse read.")
-        path = (f"/events?limit=100&after=0&run_id={run_id}" if route == "events" else "/" + route)
+        if after is not None and (route != "events" or type(after) is not int or not 0 <= after < 10 ** 7):
+            raise ValueError("Unsupported warehouse read.")
+        path = ("/" + route if route != "events" else f"/events?limit=100&after=0&run_id={run_id}"
+                if after is None else f"/events?limit=100&after={after}&order=oldest&run_id={run_id}")
         try:
             base = self._settings().read_url
         except ValueError:

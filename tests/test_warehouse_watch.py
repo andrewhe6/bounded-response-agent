@@ -57,6 +57,7 @@ class Server:
         self.mission_failed = False
         self.undo_requests = 0
         self.undo_refusal = None
+        self.proposed = []
 
     def stages(self):
         return deepcopy({"analysis_running": self.analysis_running, "generation": self.generation,
@@ -78,18 +79,27 @@ class Server:
                              api_rounds=decision_rounds, awaiting=action != "continue_monitoring",
                              expires_at=(T0 + timedelta(minutes=15)).isoformat())
 
-    async def propose_undo(self):
+    async def propose_undo(self, key):
         self.undo_requests += 1
+        self.proposed.append(key)
         if self.undo_refusal is None:
-            self.rollback.update(status="proposed", action="allow_network_flow")
+            candidate = next(item for item in self.rollback["candidates"] if item["key"] == key)
+            self.rollback.update(status="proposed", action=candidate["action"], kind=candidate["kind"])
         return self.undo_refusal
+
+    def candidate(self, key, kind="rollback", origin="agent", action="allow_network_flow",
+                  reverses="restrict_network_flow"):
+        """One thing the server says could be restored (see server.restore_candidates)."""
+        self.rollback.setdefault("candidates", []).append(
+            {"key": key, "kind": kind, "origin": origin, "action": action, "reverses": reverses})
 
     def verified(self, action="restrict_network_flow"):
         """The operator approved the proposal and the Executor verified it."""
         self.generation += 1
         self.decision.update(status="reviewed", awaiting=False)
         self.executor.update(status="verified", message="Exact control verified.", id=f"exec-{self.generation}")
-        self.rollback.update(status="available", reverses=action, source="DEC-ABC")
+        self.rollback.update(status="available")
+        self.candidate("evt-000008", reverses=action)
 
 
 def make(kind="normal"):
@@ -208,6 +218,12 @@ def test_anything_the_agents_control_does_not_explain_is_analyzed(case):
         reads.health["healthy"] = False
     tick(watch, clock)
     tick(watch, clock)
+    if case == "unhealthy":  # held while the mission is down: no containment is eligible then
+        assert server.started == 0 and watch.status == "unhealthy" and watch.pending
+        reads.health["healthy"] = True
+        tick(watch, clock)  # healthy again: the held attempts were the restriction's echo after all
+        assert server.started == 0 and "stopped by the agent's own" in texts(watch, "agent")[-1]
+        return
     assert server.started == 1 and not any("stopped by" in text for text in texts(watch, "agent"))
 
 
@@ -357,7 +373,8 @@ def test_an_unhealthy_mission_the_executor_reported_is_not_analyzed(reported):
     reads.health["healthy"] = False
     tick(watch, clock)
     tick(watch, clock)
-    assert server.started == (0 if reported else 1)
+    assert server.started == 0  # nothing is analyzed while the mission is down
+    assert watch.status == "unhealthy" and watch.view()["activity"]["kind"] == "down"
     assert any("as the Executor reported" in text for text in texts(watch, "agent")) is reported
     assert ("lab /health reports the mission unhealthy" in texts(watch, "alert")) is not reported
 
@@ -415,10 +432,10 @@ def test_an_unhealthy_mission_is_an_alert_once():
     tick(watch, clock)
     tick(watch, clock)
     assert texts(watch, "alert") == ["lab /health reports the mission unhealthy"]
-    assert server.started == 1
+    assert server.started == 0 and watch.pending == []  # the failure itself is never sent for analysis
     reads.health["healthy"] = True
     tick(watch, clock)
-    assert "healthy again" in texts(watch, "info")[-1]
+    assert "healthy again" in texts(watch, "info")[-1] and server.started == 0
 
 
 def test_the_log_is_bounded_and_the_loop_survives_a_failed_tick(monkeypatch):
@@ -503,12 +520,12 @@ def test_a_peer_on_another_run_is_no_run():
     assert watch.status == "no_run"
 
 
-@pytest.mark.parametrize("version", ["2.0.0", "1.0.1", "3.0.0", None, "two"])
+@pytest.mark.parametrize("version", ["2.1.0", "2.0.0", "1.0.1", "3.0.0", None, "two"])
 def test_an_older_or_unknown_lab_version_is_named(version):
     reads, server, clock, watch = make()
     reads.ready["contract_version"] = version
     tick(watch, clock)
-    assert watch.status == "incompatible" and "2.1 or later" in watch.message
+    assert watch.status == "incompatible" and "2.2 or later" in watch.message
     assert server.started == 0
 
 
@@ -850,3 +867,114 @@ def test_a_backup_the_agent_activated_is_not_called_an_outside_control():
     server.agent_controls = {"activate_backup": {"run_id": RUN, "control_event_id": "evt-000001"}}
     tick(watch, clock)
     assert watch.last_scan["applied"] == ["activate_backup"] and watch.last_scan["outside"] == []
+
+
+def failed_service(reads, server):
+    """The order service fails: /health and the event that says so, and the server's repair candidate."""
+    sequence = reads.events["latest_sequence"] + 1
+    reads.events["events"].append(event(sequence, "health_condition", {"available": False}, "order-service"))
+    reads.events["latest_sequence"] = sequence
+    reads.health["telemetry"]["retained_events"] = sequence
+    reads.health["healthy"] = False
+    reads.health["order_service"]["available"] = False
+    server.candidate(f"evt-{sequence:06d}", kind="repair", action="restart_order_service", reverses=None)
+    return f"evt-{sequence:06d}"
+
+
+def test_a_failed_order_service_gets_a_repair_proposal_at_once_and_flags_wait():
+    reads, server, clock, watch = make()
+    tick(watch, clock)
+    helper_step(reads)
+    key = failed_service(reads, server)
+    tick(watch, clock)
+    assert watch.last_scan["service_down_event"] == key
+    assert server.proposed == [key] and server.started == 0  # no quiet period, and no analysis
+    assert texts(watch, "agent")[-1] == "the order service has failed: the agent proposes restarting it, for your approval"
+    assert watch.view()["activity"] == {"kind": "wait", "text": "waiting for your approval of the repair: "
+                                        "restart_order_service", "expires_at": None}
+    for _ in range(3):
+        tick(watch, clock)
+    assert server.proposed == [key] and server.started == 0 and len(watch.pending) == 2
+    # The repair ran: the lab is healthy again, and the held flags are analyzed now.
+    server.generation += 1
+    server.rollback.update(status="restored", candidates=[])
+    reads.health["healthy"] = True
+    reads.health["order_service"]["available"] = True
+    tick(watch, clock)
+    tick(watch, clock)
+    assert watch.last_scan["service_down_event"] is None and server.started == 1
+
+
+def test_a_rejected_repair_is_not_proposed_again_and_the_lab_is_named_down():
+    reads, server, clock, watch = make()
+    tick(watch, clock)
+    failed_service(reads, server)
+    tick(watch, clock)
+    server.rollback["status"] = "rejected"
+    for _ in range(4):
+        tick(watch, clock)
+    assert server.undo_requests == 1
+    activity = watch.view()["activity"]
+    assert activity["kind"] == "down" and "nothing more it may propose" in activity["text"]
+
+
+def test_an_outside_control_is_found_and_its_undo_offered_after_the_quiet_period():
+    reads, server, clock, watch = make()
+    tick(watch, clock)
+    sequence = reads.events["latest_sequence"] + 1
+    reads.events["events"].append(event(sequence, "control_changed", {
+        "action": "block_one_destination", "target": "archive.example.test"}, "gateway"))
+    reads.events["latest_sequence"] = sequence
+    reads.health["telemetry"]["retained_events"] = sequence
+    reads.controls["destination"]["blocked"] = True
+    tick(watch, clock)
+    key = f"evt-{sequence:06d}"
+    assert watch.last_scan["outside"] == ["block_one_destination"]
+    assert watch.last_scan["outside_events"] == {"block_one_destination": key}
+    server.candidate(key, origin="outside", action="unblock_one_destination", reverses="block_one_destination")
+    watch.pending.clear()  # the outside change was flagged; here its analysis isn't the point
+    for _ in range(5):
+        tick(watch, clock)
+    assert server.proposed == []  # 25 quiet seconds
+    tick(watch, clock)
+    assert server.proposed == [key]
+    assert texts(watch, "agent")[-1] == ("block_one_destination was applied outside the agent, and nothing has "
+                                         "been flagged for 30 seconds: the agent proposes lifting it, for your approval")
+    # Undone from the lab CLI later: no event applies it any more.
+    sequence += 1
+    reads.events["events"].append(event(sequence, "control_changed", {
+        "action": "unblock_one_destination", "target": "archive.example.test"}, "gateway"))
+    reads.events["latest_sequence"] = sequence
+    reads.controls["destination"]["blocked"] = False
+    tick(watch, clock)
+    assert watch.last_scan["outside_events"] == {}
+
+
+def test_a_control_that_broke_the_mission_gets_its_undo_at_once():
+    reads, server, clock, watch = make()
+    tick(watch, clock)
+    reads.health["healthy"] = False  # e.g. the workstation isolated with order intake still on it
+    server.candidate("evt-000009", origin="outside", action="reconnect_workstation", reverses="isolate_workstation")
+    tick(watch, clock)
+    assert server.proposed == ["evt-000009"]
+    assert texts(watch, "agent")[-1] == ("the mission is down while isolate_workstation is in effect: the agent "
+                                         "proposes its undo, for your approval")
+
+
+def test_restore_keys_are_forgotten_on_a_new_run():
+    reads, server, clock, watch = make()
+    tick(watch, clock)
+    failed_service(reads, server)
+    tick(watch, clock)
+    assert watch.offered == {"evt-000002"}
+    other = DockerReads("normal")
+    for item in (other.events, other.health, other.ready, other.controls):
+        item["run_id"] = "b" * 24
+    other.ready["peers"] = {peer: "b" * 24 for peer in other.ready["peers"]}
+    other.events["events"][0]["run_id"] = "b" * 24
+    other.health["workstation"]["run_id"] = "b" * 24
+    watch.reader = other
+    server.rollback.update(status="idle", candidates=[])
+    tick(watch, clock)
+    assert watch.offered == set()
+
