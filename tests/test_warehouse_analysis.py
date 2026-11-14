@@ -313,6 +313,7 @@ def test_progress_and_overlap_guard(analysis, stage):
         assert start(browser).status_code == 409
         assert browser.post("/api/monitor/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 409
         assert browser.post("/api/decision/start").status_code == 409
+        assert "usage.calls" in browser.get("/").text  # the page shows the analysis's model use
     finally:
         browser.portal.call(control.gate.set)
     decision = finish(browser, app)

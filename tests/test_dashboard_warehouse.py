@@ -26,6 +26,21 @@ def test_page_has_the_six_way_table_rollback_and_audit(review):
     assert "grant_id" not in html
 
 
+def test_page_is_simplified_and_shows_the_lab_status(review):
+    browser, *_ = review
+    html = browser.get("/").text
+    # Warehouse first; the reporting demo stays behind the mode switch.
+    assert html.index('<option value="warehouse">') < html.index('<option value="reporting">')
+    for marker in ('id="lab-strip"', 'id="lab-banner"', 'id="evidence-warning"', 'id="show-scans"',
+                   "entry.kind !== 'scan'", "LAB_DOWN", "full_run_in_window", "s.complete",
+                   "minutes: wh ? 60", "data.usage.calls", "selected_by === 'application'"):
+        assert marker in html, marker
+    # P2.5c: lab commands are copyable text; the page has no route that runs one.
+    assert html.count("data-copy=") >= 6 and "demo.py attack exfil" in html and "/api/lab" not in html
+    # The Content-Security-Policy allows nonce'd style blocks only: no inline style attributes.
+    assert ' style="' not in html
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_page_script_parses(tmp_path):
     html = server.Path(server.__file__).with_name("dashboard.html").read_text(encoding="utf-8")
