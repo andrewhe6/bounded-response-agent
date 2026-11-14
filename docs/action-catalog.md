@@ -16,7 +16,7 @@ Decided here:
 - **The six warehouse alternatives (C4b, 2026-11-13):** the tiers, targets and reversals below are
   plan revision 4's proposal, adopted unchanged, with baseline question Q7's answer for isolation.
   Person A recorded them while carrying out both people's tasks; Person B confirms by approving the
-  pull request. They are enforced by `POL-WH-RESPONSE` version `0.4.0-reviewed` and the registry in
+  pull request. They are enforced by `POL-WH-RESPONSE` version `0.5.0-reviewed` and the registry in
   `warehouse_actions.py`.
 
 ## Tiers
@@ -35,7 +35,7 @@ capabilities never set or raise a tier. Anything not listed below is forbidden.
 
 Integration `warehouse`, lab API version 2
 ([vendored contract](../integrations/warehouse/contract/README.md)), policy `POL-WH-RESPONSE`
-(reference version `0.4.0-reviewed`). The deployment identity is the lab's `run_id`. The registry in
+(reference version `0.5.0-reviewed`). The deployment identity is the lab's `run_id`. The registry in
 `warehouse_actions.py` holds one entry per action and reversal: its exact target, lab control,
 reversal, probes, disruption rank and an `executable` switch.
 
@@ -87,12 +87,23 @@ enough step budget left for the probes and the rollback, and a control that isn'
 A reversal is verified in two separate answers too: the restored path (the rollback column's probe)
 and mission health. Its verdicts are `restored`, `path_restored_mission_not_restored`,
 `path_unverified` and `path_not_restored`. An operator-approved rollback needs a one-use human
-grant, and applies only to an action this agent applied and verified: same run, its own
-`control_changed` present, no foreign control since, and the control still in effect.
+grant, and lifts one control in effect in the same run: one this agent applied and verified, or
+(since `0.5.0-reviewed`) one applied outside the agent. The rollback cites that control's
+`control_changed` event; no later change to the same control may follow it, and the control must
+still be in effect. A change to another control doesn't count, so stacked controls are reversed
+newest first.
+
+**The repair** (since `0.5.0-reviewed`, lab contract 2.2): `restart_order_service` on
+`order-service` restarts a failed order service. It is not one of the six alternatives: Decision
+never selects it, and it has no reversal. It is approval-required, proposed only by trusted code
+while `/health` shows the service unavailable, and verified by the service's own `control_changed`
+event, `/health` showing it available, and an `orders` probe with two accepted orders. The lab
+refuses it while the service runs. It changes no control and doesn't show what made the service
+fail.
 
 The **probe** isn't an action. It is a verification capability used only inside an authorized
 execution: one `POST /operator/step` with `helper`, `orders` or `reconcile`, never `bulk`, counted
-against the run's 12-step budget.
+against the run's 60-step budget (12 before lab contract 2.2).
 
 **Executable today.** The registry's `executable` switch says whether this build can run an action.
 C4b switched on only `continue_monitoring` and `block_one_destination`; C5c–C5f switched on the other

@@ -193,3 +193,26 @@ Known limits, unchanged by this work:
   or four fit in an hour. **Analyze now** (added after this check, tested offline only) appears
   while flagged activity waits, and runs on the analysis's own budget.
 - The agent can undo only its most recent verified action, and never a control applied outside it.
+
+## Addendum: the lab returns to normal without a reset (2026-11-14)
+
+At the user's request the agent may now lift any control in effect, its own (newest first) or one
+applied outside it, and restart a failed order service, each after the operator's exact approval.
+Lab contract 2.2.0 adds the repair control, event paging and a longer run; policy
+`0.5.0-reviewed` allows the new reversals and the repair.
+
+**Offline:** `python -m pytest -q -p no:cacheprovider` passed with 839 tests, nothing deselected.
+The lab's `verify.py --in-process` passed, and so did `verify.py` inside the rebuilt Docker lab.
+
+**Live, with no model call:** the dashboard server ran with automatic analysis refused, against the
+rebuilt Docker lab, and a script played the operator. 0 model calls.
+
+| Step | Result |
+| --- | --- |
+| 22 `bulk` steps | 220 events, read whole by paging; the watch reported the history complete |
+| `fault arm_after_action`, then `control block_one_destination` from the lab CLI | The fault fired. Within a second of the scan, the agent proposed **Restart order service** |
+| Approve the repair | **Restored**: orders processing again; Lab status **Healthy** |
+| Request and approve the undo of the outside block | **Restored**: path and mission; Lab status **Healthy** with no controls |
+
+Not run live: a stack of the agent's own controls and the rejection paths, because both start
+from a model proposal. The offline tests cover them on the vendored lab.

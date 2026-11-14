@@ -39,11 +39,10 @@ first decides whether a model is needed at all:
   and reapplied it from the lab CLI). A completed upload, the approved
   reconciler's denied upload, a control changed outside the agent or an
   unhealthy mission is always analyzed.
-- **A failure the Executor reported needs none.** When the mission turns
-  unhealthy because the agent's own control failed verification, and the
-  execution or rollback that just finished reported "mission not restored", the
-  watch logs that trusted operator recovery is needed instead of analyzing it
-  again.
+- **Nothing is analyzed while the mission is down.** No containment is
+  eligible then (`mission_healthy`), so flagged activity waits until the lab
+  recovers, and a service-failure event is never queued for analysis. The
+  watch asks for a restore proposal instead (below).
 - Otherwise it starts one automatic analysis (`POST /api/analysis/start` runs
   the same path), with at most 2 model calls per stage (`monitor.ROUND_CAP`).
 
@@ -76,13 +75,25 @@ the operator lapses because the lab changed under it (`stale_reason:
 evidence_changed`), it analyzes the run again; a proposal that only expired is
 logged and left. Both spend from the same hourly budget.
 
-**The undo is proposed, never applied.** When a control this agent applied and
-verified has seen nothing flagged for 30 seconds (`UNDO_QUIET`), and no other
-proposal waits, the watch asks the server for the rollback proposal of P2.6,
-once per verified action. It is the same proposal **Request rollback** builds,
-marked `proposed_by: agent`, and it changes nothing until the operator approves
-it. A flagged event, including an attempt the control stopped, starts the quiet
-period over.
+**Restores are proposed, never applied.** The server lists what could bring the
+lab back to normal (`restore_candidates`), most urgent first, each keyed by the
+event it answers:
+
+1. The repair `restart_order_service`, when the scan shows the order service
+   down, keyed by its latest failure event.
+2. The undo of the agent's newest verified control still in effect. The
+   server keeps a stack of them, so several controls are undone newest first.
+3. The undo of each control applied outside the agent, keyed by the
+   `control_changed` event that applied it.
+
+The watch asks for the first candidate it hasn't proposed yet, once per key. A
+repair is asked for at once. An undo waits until nothing has been flagged for
+30 seconds (`UNDO_QUIET`), unless the mission is down, when it is asked for at
+once too. No restore is asked for while another proposal waits. A flagged
+event, including an attempt a control stopped, starts the quiet period over.
+The proposal is built by trusted code from a fresh read, marked `proposed_by:
+agent`, audited, and changes nothing until the operator approves it. The
+dashboard's request button asks for the same candidate.
 
 **One line per tick.** Every tick logs one line that names what the agent was
 doing when it ran: a health check (`scan`, or `down` when the mission is
@@ -180,7 +191,11 @@ identifies the Executor's own control. The reporting demo retains its approval
 and execution workflow on the server; the dashboard no longer shows it.
 
 `warehouse_adapter.py` uses fixed GET routes on `127.0.0.1:8765` for events,
-health, gateway rules and the control state (`/controls`, contract 2.1). Reads
+health, gateway rules and the control state (`/controls`, contract 2.1). The whole run's events
+come from one 100-event tail read when that holds them all, and otherwise from
+`order=oldest` pages (contract 2.2), each checked to continue the last. Pages
+that can't complete the run leave the history marked truncated, so it counts as
+incomplete evidence. The model still sees at most the newest 100 events. Reads
 have a two-second timeout, 64 KiB body limit, no proxy and no redirects. The
 adapter never reads the Docker control credential, calls port 8766, uses a Docker
 socket or starts/advances scenarios. Monitor and Decision read a server-held
@@ -201,7 +216,7 @@ and rejection categories are sanitized; raw subprocess output and diagnostics
 never enter dashboard traces. See [warehouse-integration.md](warehouse-integration.md)
 for how the agent connects to the lab repository.
 
-The separate `reference/warehouse_reference.json` (`0.4.0-reviewed`) contains
+The separate `reference/warehouse_reference.json` (`0.5.0-reviewed`) contains
 warehouse assets, the mission dependencies, `BASE-WH-ORDERS`, `BEH-WH-HELPER` and
 `POL-WH-RESPONSE`. The baseline remains provisional. The response policy was
 reviewed for this synthetic demo; it is not a production operational policy. The
@@ -307,13 +322,13 @@ independent order fault persists after unblock; Executor cannot clear it. Scenar
 names and expected answers stay in operator/test material, outside model evidence.
 Do not reset a run whose evidence you still need. A verified control remains active
 until you approve its rollback in the control panel (the agent proposes it after
-30 quiet seconds), or a trusted operator undoes it from the lab CLI. Only the
-most recent verified action can be rolled back (`PRE-REVERSES-OWN-VERIFIED`
-allows no control change since it), so after two controls the lab returns to
-its starting state with `demo.py reset`.
+30 quiet seconds), or a trusted operator undoes it from the lab CLI. Stacked
+controls are undone newest first; `PRE-REVERSES-OWN-VERIFIED` refuses a rollback
+only when the same control changed after its event. A failed order service gets
+a repair proposal instead, so the lab returns to normal without `demo.py reset`.
 
-Limitations: the read API returns a 100-event tail from 256 retained events and
-is not paginated. Process telemetry is modeled; fixed windows can omit change
+Limitations: the lab retains the newest 1,024 events of a run and allows 60
+steps; older events can't be read. Process telemetry is modeled; fixed windows can omit change
 records. Reads are bounded snapshots, not continuous monitoring or atomic
 cross-service transactions. `/ready` checks listeners but cannot prove every peer
 retained its run after a restart. The dashboard revalidates on polling; an already

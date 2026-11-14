@@ -45,7 +45,7 @@ In a PowerShell window, go to the folder that should hold both clones, then:
 
 ```powershell
 git clone https://github.com/andrewhe6/bounded-response-agent.git
-git clone --branch warehouse-v2.1.0 https://github.com/andrewhe6/bounded-response-docker.git
+git clone --branch warehouse-v2.2.0 https://github.com/andrewhe6/bounded-response-docker.git
 Set-Location bounded-response-agent
 ```
 
@@ -204,11 +204,22 @@ call each, about 20 seconds in all.
      - If none would, it suggests the same response once more and says so.
      - Reject that too and it stands down. It keeps monitoring and proposes
        again only when new suspicious activity appears.
-3. After a verified action the control stays in effect. Once nothing has been
-   flagged for 30 seconds, the agent proposes the undo (**Undo proposed by the
-   agent**). Approve it and the Executor reverses the control and verifies the
-   result, which leaves the lab healthy with no controls. Reject it to keep the
-   control; **Request rollback** stays available for later.
+3. The agent brings the lab back to normal, one proposal at a time, each needing
+   your approval. None of these needs a model call or `demo.py reset`:
+   - **A control in effect.** After a verified action the control stays in
+     effect. Once nothing has been flagged for 30 seconds, the agent proposes
+     its undo (**Undo proposed by the agent**). With several controls in
+     effect, it undoes the newest first. A control applied outside the agent,
+     from the lab CLI, is offered the same way (**Lift an outside control**).
+   - **A failed order service.** The agent proposes **Restart order service**
+     at once. While orders are down it analyzes nothing, because no containment
+     can help then.
+   - **A control that broke the mission**, such as an isolated workstation
+     still taking orders. The agent proposes its undo at once.
+
+   Approve, and the Executor applies it and verifies the result. Reject to keep
+   things as they are; the request button (**Request undo** or **Request
+   repair**) stays available for later.
 4. Trigger more activity at any time. An attack adds one suspicious activity to
    the current run. Lab window:
 
@@ -219,8 +230,8 @@ call each, about 20 seconds in all.
    See [Attacks](#attacks) and [Scenarios](#scenarios) for the others.
 
 The agent calls the model only when that can add something. Its answers to a
-rejection and its undo proposals come from checks it already made, with no model
-call. A later attack that the agent's own verified control already stopped is
+rejection, its undo proposals and its repairs come from checks it already made,
+with no model call. A later attack that the agent's own verified control already stopped is
 logged as **contained**, with no analysis. When Monitor finds the activity
 routine and the application's own checks agree, Decision records monitoring
 without a model call. Each analysis may spend at most 8 model calls and 150,000
@@ -267,9 +278,8 @@ docker compose exec -T orders python demo.py attack covered-burst
 
 **`tamper`**: `archive.example.test` is blocked from the lab CLI, outside the
 agent. The watch flags a control changed outside the agent, and Lab status
-marks it **applied outside the agent**. The agent can undo only its own verified
-action, so lift this one yourself; see
-[Undo a control from the lab](#undo-a-control-from-the-lab).
+marks it **applied outside the agent**. Once nothing has been flagged for 30
+seconds, the agent proposes lifting it; approve to unblock.
 
 ```powershell
 docker compose exec -T orders python demo.py attack tamper
@@ -315,13 +325,11 @@ docker compose exec -T orders python demo.py scenario benign_bulk
 **`verification_failure`**: like `suspicious`, but an order-service fault fires
 on the first control. Approve the containment: **Rolled back**. The Executor
 undoes its control by itself, but orders still fail, so Lab status turns
-**Unhealthy** and the control panel says the lab needs your recovery. The agent
-can't repair the order service; clear the fault with the second command, and
-Lab status returns to **Healthy**.
+**Unhealthy**. The agent at once proposes **Restart order service**; approve it
+and Lab status returns to **Healthy**.
 
 ```powershell
 docker compose exec -T orders python demo.py scenario verification_failure
-docker compose exec -T orders python demo.py fault clear
 ```
 
 **Backup first, then isolation.** Run `suspicious`. Under **Or pick another
@@ -330,9 +338,8 @@ eligible response**, click **Activate backup intake** and approve it
 Then run `attack exfil`: the new activity is analyzed, and **Isolate
 workstation** is now offered. Pick it and approve it: orders continue from
 `backup-station-01`. Isolation is refused while orders still depend on
-`workstation-07`. The agent can undo only its most recent verified action, so
-it can reconnect the workstation but not then restore the primary intake;
-`demo.py reset` starts a fresh run with every control cleared.
+`workstation-07`. Afterwards the agent proposes undoing both, newest first:
+reconnect the workstation, then restore the primary intake.
 
 ## Your private settings
 
@@ -374,7 +381,7 @@ notepad "$HOME\.bounded-response-conf\integrations.toml"
 ## Connect the warehouse lab
 
 The agent works with one release of the warehouse lab, pinned here:
-**`warehouse-v2.1.0`**. Clone the lab at that tag, as the Quick start does. The
+**`warehouse-v2.2.0`**. Clone the lab at that tag, as the Quick start does. The
 lab's `main` branch can be ahead of the agent: a lab release that changes the
 contract needs a matching agent change before the pin moves. The lab's own
 README, in its `warehouse\` folder, explains its CLI and its `verify.py`
@@ -422,17 +429,19 @@ spends model calls. An automatic analysis is capped at 2 model calls per stage.
 **The health checks stop.** The agent scans only while the dashboard is open.
 Keep the page open.
 
-**Lab status says Unhealthy.** Orders are not being processed. Nothing the agent
-may do repairs the lab, so it proposes nothing. Clear the fault, or start a
-fresh run. Lab window:
+**Lab status says Unhealthy.** Orders are not being processed. The agent
+proposes what would fix it: **Restart order service** for a failed service, or
+the undo of a control that stopped order intake. If you rejected that, use the
+request button in the control panel. If the agent has nothing to propose, clear
+the fault, or start a fresh run. Lab window:
 
 ```powershell
 docker compose exec -T orders python demo.py fault clear
 ```
 
-**A yellow note says the run's history is incomplete.** The lab's readable event
-tail no longer covers the whole run, so every containment would be refused.
-Start a fresh run in the lab window (`demo.py reset` or a scenario).
+**A yellow note says the run's history is incomplete.** The lab keeps the newest
+1,024 events, and this run has dropped older ones, so every containment would
+be refused. Start a fresh run in the lab window (`demo.py reset` or a scenario).
 
 **Lab status says Unreachable.** The lab isn't answering, for example
 after Docker Desktop stopped. Start Docker Desktop, then, in the lab window:
@@ -450,16 +459,16 @@ docker compose exec -T orders python demo.py reset
 ```
 
 **Lab status says Wrong lab version.** The running lab is older than this agent
-needs (contract 2.1). Check out the pinned tag and rebuild. Lab window:
+needs (contract 2.2). Check out the pinned tag and rebuild. Lab window:
 
 ```powershell
 git fetch --tags
-git checkout warehouse-v2.1.0
+git checkout warehouse-v2.2.0
 docker compose up -d --build --wait
 ```
 
 **A `demo.py` command prints an `error` with a `hint`.** Do what the hint says.
-When the run is stale or its 12 steps are used, it says to reset (the command
+When the run is stale or its 60 steps are used, it says to reset (the command
 above). If it says `service "orders" is not running`, start the lab as in
 step 4.
 
@@ -569,8 +578,10 @@ command per control:
    activity settles, the watch starts one automatic analysis, capped at 2 model
    calls per stage and 10 model calls per hour (decision 0002). It analyzes
    nothing when every flag is an attempt the agent's own verified control
-   already stopped, or a mission failure the Executor already reported. It
-   skips the events the Executor's own verification probes produce.
+   already stopped, or while the mission is down. It skips the events the
+   Executor's own verification probes produce. It also asks for restore
+   proposals: a repair or an undo, each built by trusted code and approved by
+   you.
 2. **Monitor** reads the current run's evidence and every reviewed reference
    record through read-only MCP tools before any model call, then writes a
    report in one call. The application rejects invented citations, stale
@@ -634,8 +645,9 @@ with the grant it holds.
 
 - Model conclusions are opinions. The application enforces policy, scope and
   evidence, and no rule here proves malicious intent.
-- The lab's read API returns a 100-event tail of 256 retained events, and its
-  process telemetry is modeled.
+- The lab keeps the newest 1,024 events of a run and allows 60 steps. The agent
+  reads a longer run page by page, and the model sees at most the newest 100
+  events. Process telemetry is modeled.
 - Proposals, grants and traces live in server memory. A crash can interrupt
   verification, so inspect the lab before acting again.
 - Decision 0002's budgets are enforced for warehouse analyses: 8 model calls and
@@ -649,6 +661,9 @@ with the grant it holds.
   scanned, because the watch skips the Executor's own probe events then. Flags
   are fixed rule matches on modeled telemetry, not proof of intent, and a
   containment echo is recognized only for this agent's own verified controls.
+- Undoing a control or restarting the service reopens what it closed. The agent
+  proposes an undo only after 30 quiet seconds, and you approve each one; a
+  restart doesn't show what made the service fail.
 
 ## More documentation
 

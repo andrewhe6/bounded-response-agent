@@ -43,7 +43,7 @@ still holds the CRLF values of such a checkout.
 
 ## What the agent may call
 
-The contract's "What the agent may call" table (contract 2.1) is the rule:
+The contract's "What the agent may call" table (contract 2.2) is the rule:
 
 - Monitor and Decision, through read-only tools: `GET /events?limit=100&after=0`,
   `/health`, `/rules` and `/controls`.
