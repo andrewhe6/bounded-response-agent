@@ -18,7 +18,7 @@ You use two PowerShell windows:
 - The **agent window**, in the `bounded-response-agent` folder, for setup and
   the dashboard.
 - The **lab window**, in the lab's `bounded-response-docker\warehouse` folder,
-  for every lab command. Step 4 opens it.
+  for every lab command. Step 4 sets it up.
 
 ### What you need
 
@@ -110,27 +110,36 @@ every failure says how to fix it. It ends with `Setup OK.` when nothing failed.
 
 ### 4. Start the warehouse lab
 
-Start Docker Desktop and wait until it says it is running. Then open the lab
-window from the agent window:
+Start Docker Desktop and wait until it says it is running. Then open a second
+PowerShell window in the agent folder. In VS Code, use **Terminal > New
+Terminal**; otherwise, run this in the agent window:
 
 ```powershell
-Start-Process powershell -WorkingDirectory (Resolve-Path ..\bounded-response-docker\warehouse).Path
+Start-Process powershell -WorkingDirectory $PWD
 ```
 
-Lab window: build and start the lab, then run a scenario:
+In the new window, go to the lab's `warehouse` folder. This is the lab window,
+and every lab command runs in it; anywhere else, `docker compose` reports
+`no configuration file provided`:
+
+```powershell
+Set-Location ..\bounded-response-docker\warehouse
+```
+
+Lab window: build and start the lab:
 
 ```powershell
 docker compose up -d --build --wait --wait-timeout 90
-docker compose exec -T orders python demo.py scenario suspicious
 ```
 
-The first build takes a minute or two. A scenario starts a new lab run and
-performs three steps of one kind; see [Scenarios](#scenarios).
+The first build takes a minute or two. The lab starts with no run; step 6
+starts one.
 
 ### 5. Start the dashboard
 
 Agent window. First check the whole setup now that the lab is up; this time it
-also reads the lab's contract version and run:
+also reads the lab's contract version. Until step 6 starts a run, it warns
+`Lab: no run`, which is expected:
 
 ```powershell
 .venv\Scripts\python.exe tools\check_setup.py
@@ -142,35 +151,43 @@ Then start the dashboard:
 .venv\Scripts\python.exe server.py
 ```
 
-Open <http://127.0.0.1:8000>. Leave this window running.
+Open <http://127.0.0.1:8000> and leave this window running. The dashboard
+opens in **Docker warehouse: six alternatives** mode:
 
-### 6. Watch, then respond
+- A strip across the top shows the lab's run, whether its whole history is
+  readable, mission health, the controls in effect and the model calls used
+  this hour.
+- The left column shows what happened (**Activity**, **Assessment**,
+  **Alternatives**); the right column shows what to do (**Decision**,
+  **Outcome**, **Audit log**). Details such as citations, checks and model
+  traces sit in collapsed sections.
+- The **Activity** card scans the lab every 5 seconds, with no model call. It
+  lists alerts and the agent's steps; tick **Show scans** to see every scan.
+  **Lab commands**, under the log, holds the lab commands to copy.
 
-The dashboard opens in **Docker warehouse: six alternatives** mode. A strip
-across the top shows the lab's run, whether its whole history is readable,
-mission health, the controls in effect and the model calls used this hour. The
-left column shows what happened (**Activity**, **Assessment**, **Alternatives**);
-the right column shows what to do (**Decision**, **Outcome**, **Audit log**).
-Details such as citations, checks and model traces sit in collapsed sections.
+Until step 6 starts a run, a note says the lab has no run.
 
-1. The **Activity** card scans the lab every 5 seconds, with no model call. It
-   lists alerts and the agent's steps; tick **Show scans** to see every scan.
-   **Lab commands**, under the log, holds the commands below to copy.
-2. Trigger suspicious activity. Lab window:
+### 6. Run a scenario
 
-   ```powershell
-   docker compose exec -T orders python demo.py attack exfil
-   ```
+Lab window:
 
-   Within a few seconds the Activity log prints a timestamped **ALERT** for each
-   flagged event. Once the activity settles, it starts Monitor and Decision
-   automatically: usually one model call each, about 20 seconds in all. The
-   scenario from step 4 counts as activity too, so the first analysis may
-   already be running when the page opens.
-3. Read the proposal on the right. **Alternatives** on the left shows the six
+```powershell
+docker compose exec -T orders python demo.py scenario suspicious
+```
+
+The scenario starts a new lab run and performs three steps in which an
+unapproved `warehouse-helper` uploads to `archive.example.test`; see
+[Scenarios](#scenarios) for the others. Within a few seconds the Activity log
+prints a timestamped **ALERT** for each flagged event. Once the activity
+settles, the watch starts Monitor and Decision automatically: usually one model
+call each, about 20 seconds in all.
+
+### 7. Respond
+
+1. Read the proposal on the right. **Alternatives** on the left shows the six
    alternatives, least disruptive first: whether each would stop the activity,
    what it would disrupt, and whether it is eligible now (and if not, why).
-4. Respond in one of three ways. The agent never approves or executes on its
+2. Respond in one of three ways. The agent never approves or executes on its
    own:
    - Click **Approve and execute: …** (the button names the action) and confirm.
      The Executor applies the exact control, then **Outcome** shows separately
@@ -178,12 +195,19 @@ Details such as citations, checks and model traces sit in collapsed sections.
      requirement.
    - Click **Choose** on another eligible row, then approve that.
    - Click **Reject proposal**. Nothing changes.
-5. After a verified action, **Outcome** offers **Request rollback**. Check the
+3. After a verified action, **Outcome** offers **Request rollback**. Check the
    exact reversal, then approve it; the Executor reverses the action and
    verifies the result again.
-6. Trigger more activity at any time; see [Attacks](#attacks) and
-   [Scenarios](#scenarios). **Analyze current run** starts an analysis by hand,
-   and **Pause watch** stops the automatic scans.
+4. Trigger more activity at any time. An attack adds one suspicious activity to
+   the current run. Lab window:
+
+   ```powershell
+   docker compose exec -T orders python demo.py attack exfil
+   ```
+
+   See [Attacks](#attacks) and [Scenarios](#scenarios) for the others.
+   **Analyze current run** starts an analysis by hand, and **Pause watch** stops
+   the automatic scans.
 
 The agent calls the model only when that can add something. A later attack that
 the agent's own verified control already stopped is logged as **contained**,
@@ -192,7 +216,7 @@ own checks agree, Decision records monitoring without a model call, and you can
 still choose an alternative. Each analysis may spend at most 8 model calls and
 150,000 tokens; the Decision card shows what it used.
 
-### 7. Stop
+### 8. Stop
 
 Press Ctrl+C in the agent window to stop the dashboard. Then stop the lab and
 delete its state. Lab window:
@@ -391,9 +415,9 @@ after Docker Desktop stopped. Start Docker Desktop, then, in the lab window:
 docker compose up -d --wait
 ```
 
-**The Activity card says No lab run.** The lab is up but restarted, so it has no
-active run. Run any attack (it starts a run itself), a scenario, or a reset. Lab
-window:
+**The Activity card says No lab run.** The lab is up but has no active run, as
+right after it starts (before step 6) or restarts. Run a scenario (step 6), any
+attack (it starts a run itself), or a reset. Lab window:
 
 ```powershell
 docker compose exec -T orders python demo.py reset
