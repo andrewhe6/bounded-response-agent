@@ -233,7 +233,7 @@ def test_analysis_keeps_dashboard_auth_and_warehouse_scope(analysis):
 @pytest.mark.parametrize("stage", ["monitor", "decision"])
 @pytest.mark.parametrize("failure", ["timeout", "invalid", "incomplete", "server_error"])
 def test_a_failed_stage_is_not_retried(analysis, stage, failure):
-    # Every retry would spend model calls: the analysis stops and says how to try again.
+    # Every retry would spend model calls: the analysis stops. Only the watch may start another.
     browser, app, reads, journal, control = analysis
     control.outcomes[stage] = [failure]
     before = deepcopy((reads.events, reads.health, reads.rules))
@@ -243,7 +243,7 @@ def test_a_failed_stage_is_not_retried(analysis, stage, failure):
     assert control.calls == (["monitor"] if stage == "monitor" else ["monitor", "decision"])
     state = monitor if stage == "monitor" else decision
     assert state["status"] == ("model_unavailable" if failure in {"timeout", "server_error"} else "model_output_invalid")
-    assert "Click Analyze current run to try again" in state["message"]
+    assert state["message"].endswith("No proposal.") and state["retryable"] is True
     assert "attempt" not in state
     assert decision["proposal"] is None
     assert not (journal.directory / "audit.jsonl").exists()

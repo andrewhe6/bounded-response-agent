@@ -92,6 +92,15 @@ def test_dashboard_review_resolves_the_request_and_monitoring_requests_nothing(r
     assert browser.portal.call(ask)["status"] == "pending"
     assert [e["event_type"] for e in audit(journal)][-1] == "warehouse_approval_requested"
     assert app.state.warehouse_grants._grants == {}  # a request alone grants nothing
-    assert browser.post("/api/decision/review", json={**request, "choice": "reject"}).status_code == 200
-    assert warehouse_mcp_control.approvals.status(proposal_id)["status"] == "rejected"
+    # Rejecting the block is answered with the less disruptive restriction, then with that
+    # restriction once more; each answer is the one current proposal, offered but not yet requested.
+    for expected in ("less_disruptive", "resuggested"):
+        answer = browser.post("/api/decision/review", json={**request, "choice": "reject"}).json()["proposal"]
+        assert answer["after_rejection"] == expected and answer["action"] == "restrict_network_flow"
+        assert warehouse_mcp_control.approvals.status(request["proposal_id"])["status"] == "not_found"
+        assert warehouse_mcp_control.approvals.status(answer["proposal_id"])["status"] == "pending"
+        request = {key: answer[key] for key in ("proposal_id", "action", "target")}
+    final = browser.post("/api/decision/review", json={**request, "choice": "reject"}).json()
+    assert final["operator_choice"] == "reject" and final["status"] == "reviewed"
+    assert warehouse_mcp_control.approvals.status(request["proposal_id"])["status"] == "rejected"
     assert app.state.warehouse_grants._grants == {}

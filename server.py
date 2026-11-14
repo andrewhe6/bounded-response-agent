@@ -123,6 +123,9 @@ def execute_approved_response(grant_id: Annotated[str, Field(min_length=32, max_
     return _executor_authority.execute(grant_id, proposal_id, action, target)
 
 
+FOLLOW_UP_FIELDS = ("selected_by", "replaces_selected_by", "after_rejection", "agent_note", "rejected_actions")
+
+
 def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
     """Add a token-protected local UI to the same HTTP server as MCP.
 
@@ -198,7 +201,7 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
         executor_state.update({"status": "idle", "message": "Approve a Decision proposal first.",
                                "trace": [], "result": None})
         decision_state.update({"status": "idle", "message": message, "trace": [],
-                               "retryable": False,
+                               "retryable": False, "stale_reason": None, "stale_awaiting": False,
                                "proposal": None, "operator_choice": None, "approval_request": None,
                                "api_rounds": 0, "model_tool_calls": 0, "model": None})
 
@@ -255,6 +258,14 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
                 and catalog.get("status") == "ok"
                 and catalog["sha256"] == proposal["policy_sha256"]
                 and datetime.now(timezone.utc) < datetime.fromisoformat(proposal["expires_at"]))
+
+    def stale_reason(proposal: dict[str, Any] | None) -> str:
+        """Why a proposal stopped being current: its time ran out, or the evidence under it changed."""
+        try:
+            expired = datetime.now(timezone.utc) >= datetime.fromisoformat(proposal["expires_at"])
+        except (KeyError, TypeError, ValueError):
+            expired = False
+        return "expired" if expired else "evidence_changed"
 
     def authorized(request: Request, *, require_token: bool = True) -> bool:
         return (request.headers.get("host") in allowed_hosts
@@ -351,7 +362,7 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
     def no_retry(state: dict[str, Any]) -> None:
         """An analysis makes one attempt per stage; a transient failure says how to try again."""
         if state.get("retryable"):
-            state["message"] = f"{state['message']} No proposal. Click Analyze current run to try again."
+            state["message"] = f"{state['message']} No proposal."
 
     async def run_analysis_worker(run_id: str, minutes: int, warehouse) -> None:
         """Monitor, then Decision, once each, within the run's model budget (decision 0002).
@@ -490,10 +501,18 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
     async def decision_status(request: Request) -> Any:
         if not authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
-        if decision_state["status"] == "completed" and not await proposal_is_current():
+        proposal = decision_state["proposal"]
+        # The check reads the lab, so a review or a choice can replace the proposal meanwhile: only
+        # the proposal that was checked may be marked stale, never its successor.
+        if (decision_state["status"] == "completed" and not await proposal_is_current()
+                and decision_state["proposal"] is proposal and decision_state["status"] == "completed"):
             decision_state.update({"status": "stale_evidence",
-                                   "proposal": None,
-                                   "message": "Proposal expired or its evidence changed. Run Decision again."})
+                                   "proposal": None, "stale_reason": stale_reason(proposal),
+                                   # Whether the operator still owed it an answer; a lapsed monitoring
+                                   # recommendation needs no notice.
+                                   "stale_awaiting": bool(proposal.get("approval_required")),
+                                   "message": "This proposal expired or the lab changed under it, so it no "
+                                              "longer applies."})
         return JSONResponse(deepcopy(decision_state), headers={"Cache-Control": "no-store"})
 
     async def run_decision_worker(report: dict[str, Any], digest: str, warehouse=None) -> None:
@@ -602,6 +621,74 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
         async with review_lock:
             return await record_decision_review(request)
 
+    def alternative_proposal(proposal: dict[str, Any], candidate: dict[str, Any], reason: str,
+                             **fields: Any) -> dict[str, Any]:
+        """A proposal for another candidate of the same checked comparison; trusted code, no model.
+
+        It keeps the replaced proposal's report, evidence digest, policy, comparison and expiry, so
+        the grant authority checks it exactly as it checks a model's proposal.
+        """
+        comparison = proposal["observed_comparison"]
+        others = [item for item in comparison["candidates"] if item["action"] != candidate["action"]]
+        affected = "; ".join(f"{item['function']}: {item['effect']}" for item in candidate["affected_functions"])
+        kept = {key: value for key, value in proposal.items() if key not in FOLLOW_UP_FIELDS}
+        return {**kept, "proposal_id": "DEC-" + secrets.token_hex(6).upper(),
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "action": candidate["action"], "target": candidate["target"],
+                "reason": reason[:2000],
+                "mission_impact": f"{candidate['mission_disruption']} Affected functions: {affected or 'none'}."[:1000],
+                "alternatives": [{"action": item["action"], "tradeoff": item["mission_disruption"][:300]}
+                                 for item in others],
+                "event_ids": (candidate["supporting_event_ids"] or proposal["event_ids"])[:12],
+                "preconditions": ["The fresh lab state still equals the approved capture.",
+                                  f"{candidate['action']} is not already in effect.",
+                                  "The Executor rechecks the policy, the grant and this action's own "
+                                  "preconditions before any write."],
+                "approval_required": True,
+                "replaces_proposal_id": proposal["proposal_id"],
+                "less_disruptive_eligible": warehouse_decision.less_disruptive_eligible(
+                    comparison, candidate["action"]),
+                **fields}
+
+    def after_rejection(proposal: dict[str, Any]) -> dict[str, Any] | None:
+        """What the agent proposes when the operator rejects a containment, or None to stand down.
+
+        First the next less disruptive candidate that the application's checks find eligible and
+        able to stop the observed activity, skipping what this operator already rejected. When
+        there is none, the agent's own recommendation once more; rejecting that ends it. An action
+        the operator chose themselves is never suggested back to them. No model is called.
+        """
+        if (proposal.get("mode") != "warehouse" or proposal["action"] == warehouse_actions.MONITOR
+                or proposal.get("after_rejection") == "resuggested" or warehouse_proposal_evidence is None):
+            return None
+        comparison = proposal["observed_comparison"]
+        rejected = [*proposal.get("rejected_actions", []), proposal["action"]]
+        policy = warehouse_proposal_evidence.references.lookup("response_policies", "POL-WH-RESPONSE")
+        if policy.get("status") != "ok":
+            return None
+        lesser = set(warehouse_decision.less_disruptive_eligible(comparison, proposal["action"])) - set(rejected)
+        eligible = [item for item in comparison["candidates"] if item["action"] in lesser
+                    and warehouse_actions.selectable(item["action"], policy["record"]) is None]
+        if eligible:
+            candidate = max(eligible, key=lambda item: item["disruption_rank"])
+            return alternative_proposal(
+                proposal, candidate,
+                f"The operator rejected {proposal['action']} ({proposal['proposal_id']}). {candidate['action']} is "
+                "the next less disruptive response that the application's checks find eligible and able to stop "
+                f"the observed activity. {candidate['could_stop']}",
+                selected_by="application", after_rejection="less_disruptive", rejected_actions=rejected,
+                agent_note=f"You rejected {proposal['action']}. This is the next less disruptive response that "
+                           "would still stop the observed activity.")
+        if proposal.get("selected_by") == "operator":
+            return None
+        return {**proposal, "proposal_id": "DEC-" + secrets.token_hex(6).upper(),
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "replaces_proposal_id": proposal["proposal_id"],
+                "after_rejection": "resuggested", "rejected_actions": rejected,
+                "agent_note": f"You rejected {proposal['action']}. The checks find no less disruptive response "
+                              "that would stop the observed activity, so the agent suggests it once more. "
+                              "Rejecting it again ends this response; monitoring continues."}
+
     async def decision_choose(request: Request) -> Any:
         """C6c: the operator picks another checked candidate; trusted code builds its proposal.
 
@@ -636,29 +723,16 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
                 return JSONResponse({"error": "That alternative is not eligible now."}, status_code=409)
             if not await proposal_is_current():
                 return JSONResponse({"error": "Proposal expired or evidence changed."}, status_code=409)
-            others = [item for item in comparison["candidates"] if item["action"] != data["action"]]
-            affected = "; ".join(f"{item['function']}: {item['effect']}" for item in candidate["affected_functions"])
-            chosen = {**proposal, "proposal_id": "DEC-" + secrets.token_hex(6).upper(),
-                      "created_at": datetime.now(timezone.utc).isoformat(),
-                      "action": data["action"], "target": candidate["target"],
-                      "reason": (f"Operator selected {data['action']} from the application-checked comparison "
-                                 f"instead of the proposed {proposal['action']} ({proposal['proposal_id']}). "
-                                 f"{candidate['could_stop']}")[:2000],
-                      "mission_impact": f"{candidate['mission_disruption']} Affected functions: {affected or 'none'}."[:1000],
-                      "alternatives": [{"action": item["action"], "tradeoff": item["mission_disruption"][:300]}
-                                       for item in others],
-                      "event_ids": (candidate["supporting_event_ids"] or proposal["event_ids"])[:12],
-                      "preconditions": ["The fresh lab state still equals the approved capture.",
-                                        f"{data['action']} is not already in effect.",
-                                        "The Executor rechecks the policy, the grant and this action's own "
-                                        "preconditions before any write."],
-                      "approval_required": True, "selected_by": "operator",
-                      # What the operator chose instead of: a model's proposal, or the application's
-                      # monitoring when Monitor found routine activity.
-                      "replaces_proposal_id": proposal["proposal_id"],
-                      "replaces_selected_by": proposal.get("selected_by") or "model",
-                      "less_disruptive_eligible": warehouse_decision.less_disruptive_eligible(
-                          comparison, data["action"])}
+            chosen = alternative_proposal(
+                proposal, candidate,
+                f"Operator selected {data['action']} from the application-checked comparison "
+                f"instead of the proposed {proposal['action']} ({proposal['proposal_id']}). "
+                f"{candidate['could_stop']}",
+                selected_by="operator",
+                # What the operator chose instead of: a model's proposal, or the application's
+                # monitoring when Monitor found routine activity.
+                replaces_selected_by=proposal.get("selected_by") or "model",
+                **({"rejected_actions": proposal["rejected_actions"]} if proposal.get("rejected_actions") else {}))
             try:
                 RuntimeJournal().append("audit", {
                     "audit_id": "AUD-" + secrets.token_hex(6).upper(),
@@ -676,6 +750,8 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
             decision_state.update({"proposal": chosen, "approval_request": None,
                                    "message": f"Operator selected {chosen['action']}. Approve it to execute, "
                                               "or reject it."})
+            watch.note("agent", f"operator chose {chosen['action']} instead of {proposal['action']}: "
+                                "awaiting your approval")
             return JSONResponse(deepcopy(decision_state), headers={"Cache-Control": "no-store"})
 
     async def record_decision_review(request: Request) -> Any:
@@ -708,7 +784,8 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
             return JSONResponse({"error": "Operator decision does not match this proposal."}, status_code=409)
         if not await proposal_is_current():
             if decision_state["proposal"] is proposal:
-                decision_state.update({"status": "stale_evidence", "message": "Proposal expired or evidence changed."})
+                decision_state.update({"status": "stale_evidence", "stale_reason": stale_reason(proposal),
+                                       "message": "Proposal expired or evidence changed."})
             return JSONResponse({"error": "Proposal expired or evidence changed."}, status_code=409)
         choice = data["choice"]
         warehouse_review = proposal.get("mode") == "warehouse"
@@ -772,11 +849,49 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
                 decision_state["message"] = (
                     f"Exact warehouse {proposal['action']} approved and Executor started. "
                     "See Outcome for its checks and result.")
+                watch.note("agent", f"operator approved {proposal['action']}; Executor started")
+            elif choice == "reject":
+                answer_rejection(proposal)
         elif choice == "approve":
             executor_grant = authority.issue(proposal)
             executor_state.update({"status": "ready", "message": "Approved proposal is ready for Executor.",
                                    "trace": [], "result": None})
         return JSONResponse(deepcopy(decision_state), headers={"Cache-Control": "no-store"})
+
+    def answer_rejection(proposal: dict[str, Any]) -> None:
+        """Offer the agent's follow-up to a rejected warehouse proposal, under review_lock."""
+        if proposal["action"] == warehouse_actions.MONITOR:
+            return  # nothing was proposed to change, so there is nothing to step down from
+        followup = after_rejection(proposal)
+        if followup is not None:
+            again = followup["after_rejection"] == "resuggested"
+            try:
+                RuntimeJournal().append("audit", {
+                    "audit_id": "AUD-" + secrets.token_hex(6).upper(),
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                    "event_type": "warehouse_followup_proposed", "subject_id": followup["proposal_id"],
+                    "details": json.dumps({"after_rejection": followup["after_rejection"],
+                                           "action": followup["action"], "target": followup["target"],
+                                           "rejected_proposal": proposal["proposal_id"],
+                                           "rejected_action": proposal["action"],
+                                           "run": followup["run_id"], "evidence": followup["evidence_digest"],
+                                           "model_called": False}, separators=(",", ":"))})
+            except (OSError, ValueError):
+                followup = None  # unrecorded, so not offered: the rejection stands as final
+        if followup is None:
+            decision_state["message"] = ("Rejected. No control changed. The agent stands down and keeps "
+                                         "monitoring; it proposes again only if new suspicious activity appears.")
+            watch.note("agent", f"operator rejected {proposal['action']}; the agent stands down and keeps monitoring")
+            return
+        warehouse_mcp_control.approvals.offer(followup, RuntimeJournal())
+        decision_state.update({"status": "completed", "operator_choice": None, "proposal": followup,
+                               "approval_request": None, "message": followup["agent_note"]})
+        executor_state.update({"status": "idle", "message": "Approve a Decision proposal first.",
+                               "trace": [], "result": None})
+        watch.note("agent", f"operator rejected {proposal['action']}; " + (
+            f"nothing less disruptive would stop the activity, so the agent suggests {followup['action']} "
+            "once more: awaiting your approval" if again else
+            f"the agent proposes the less disruptive {followup['action']}: awaiting your approval"))
 
     async def executor_status(request: Request) -> Any:
         nonlocal warehouse_grant
@@ -947,33 +1062,47 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
             except (ValueError, TypeError, UnicodeError):
                 return JSONResponse({"error": "Invalid rollback request."}, status_code=400)
             record = last_execution
-            if (record is None or rollback_busy()
-                    or rollback_state["status"] not in {"available", "rejected", "denied"}
-                    or any(data[key] != record[key] for key in data)):
+            if record is None or any(data[key] != record[key] for key in data):
                 return JSONResponse({"error": "No matching verified warehouse action can be rolled back."},
                                     status_code=409)
-            created = datetime.now(timezone.utc)
-            rollback = {"rollback_id": "RBK-" + secrets.token_hex(6).upper(), "mode": "warehouse",
-                        "kind": "rollback", "action": record["reversal"], "target": record["target"],
-                        "reverses": record["action"], "run_id": record["run_id"],
-                        "source_proposal_id": record["proposal_id"],
-                        "control_event_id": record["control_event_id"],
-                        "created_at": created.isoformat(),
-                        "expires_at": (created + timedelta(minutes=15)).isoformat(),
-                        "approval_required": True}
-            refusal = await WarehouseExecutor(warehouse_grants, journal=RuntimeJournal()).check_rollback(rollback)
-            if refusal:
-                rollback_state.update({"status": "denied", "proposal": None,
-                                       "message": f"Rollback unavailable: {refusal}."})
-                return JSONResponse({"error": f"Rollback unavailable: {refusal}."}, status_code=409)
-            try:
-                audit_rollback("warehouse_rollback_proposed", rollback)
-            except (OSError, ValueError):
-                return JSONResponse({"error": "Rollback request could not be recorded."}, status_code=503)
-            rollback_state.update({"status": "proposed", "proposal": rollback, "result": None,
-                                   "message": f"Approve the exact {rollback['action']} to roll back "
-                                              f"{rollback['reverses']}."})
+            status, error = await propose_rollback("operator")
+            if error:
+                return JSONResponse({"error": error}, status_code=status)
+            watch.note("agent", f"operator requested the undo of {record['action']}: awaiting your approval")
             return JSONResponse(deepcopy(rollback_state), headers={"Cache-Control": "no-store"})
+
+    async def propose_rollback(proposed_by: str) -> tuple[int, str | None]:
+        """Build the reversal proposal of the last verified action, under review_lock; no model.
+
+        The operator asks for it, or the watch does after a quiet period. Either way it only
+        proposes: the reversal runs after an exact approval. Returns (HTTP status, error or None).
+        """
+        record = last_execution
+        if (record is None or rollback_busy()
+                or rollback_state["status"] not in {"available", "rejected", "denied"}):
+            return 409, "No matching verified warehouse action can be rolled back."
+        created = datetime.now(timezone.utc)
+        rollback = {"rollback_id": "RBK-" + secrets.token_hex(6).upper(), "mode": "warehouse",
+                    "kind": "rollback", "action": record["reversal"], "target": record["target"],
+                    "reverses": record["action"], "run_id": record["run_id"],
+                    "source_proposal_id": record["proposal_id"],
+                    "control_event_id": record["control_event_id"],
+                    "created_at": created.isoformat(),
+                    "expires_at": (created + timedelta(minutes=15)).isoformat(),
+                    "approval_required": True, "proposed_by": proposed_by}
+        refusal = await WarehouseExecutor(warehouse_grants, journal=RuntimeJournal()).check_rollback(rollback)
+        if refusal:
+            rollback_state.update({"status": "denied", "proposal": None,
+                                   "message": f"Rollback unavailable: {refusal}."})
+            return 409, f"Rollback unavailable: {refusal}."
+        try:
+            audit_rollback("warehouse_rollback_proposed", rollback, proposed_by=proposed_by)
+        except (OSError, ValueError):
+            return 503, "Rollback request could not be recorded."
+        rollback_state.update({"status": "proposed", "proposal": rollback, "result": None,
+                               "message": f"Approve the exact {rollback['action']} to roll back "
+                                          f"{rollback['reverses']}."})
+        return 200, None
 
     async def run_rollback(grant: str, rollback: dict[str, Any]) -> None:
         nonlocal last_execution
@@ -1022,6 +1151,7 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
                     return JSONResponse({"error": "Rollback review could not be recorded."}, status_code=503)
                 rollback_state.update({"status": "rejected", "proposal": None,
                                        "message": "Operator rejected the rollback. No control changed."})
+                watch.note("agent", f"operator rejected the undo; {rollback['reverses']} stays in effect")
                 return JSONResponse(deepcopy(rollback_state), headers={"Cache-Control": "no-store"})
             grant = warehouse_grants.issue_rollback(rollback, last_execution["references"])
             if grant is None:
@@ -1037,6 +1167,7 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
             rollback_state.update({"status": "running", "result": None,
                                    "message": f"Exact {rollback['action']} approved; Executor is applying it."})
             control_runs["rollback"] += 1
+            watch.note("agent", f"operator approved the undo {rollback['action']}; Executor started")
             app.state.rollback_task = asyncio.create_task(run_rollback(grant, deepcopy(rollback)))
             return JSONResponse(deepcopy(rollback_state), status_code=202, headers={"Cache-Control": "no-store"})
 
@@ -1097,18 +1228,33 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
     def watch_stages() -> dict[str, Any]:
         report = monitor_state.get("report") or {}
         proposal = decision_state.get("proposal") or {}
+        undo = rollback_state.get("proposal") or {}
+        source = rollback_state.get("source") or {}
         return {"analysis_running": analysis_running(),
                 "generation": control_runs["execution"] + control_runs["rollback"],
                 "monitor": {"status": monitor_state["status"], "message": monitor_state.get("message", ""),
-                            "risk_level": report.get("risk_level"), "api_rounds": monitor_state.get("api_rounds", 0)},
+                            "risk_level": report.get("risk_level"), "api_rounds": monitor_state.get("api_rounds", 0),
+                            "retryable": bool(monitor_state.get("retryable"))},
                 "decision": {"status": decision_state["status"], "message": decision_state.get("message", ""),
                              "action": proposal.get("action"), "target": proposal.get("target"),
                              "proposal_id": proposal.get("proposal_id"),
-                             "api_rounds": decision_state.get("api_rounds", 0)},
+                             "api_rounds": decision_state.get("api_rounds", 0),
+                             "retryable": bool(decision_state.get("retryable")),
+                             "stale_reason": decision_state.get("stale_reason"),
+                             "expires_at": proposal.get("expires_at"),
+                             # A warehouse control the operator has not decided on yet.
+                             "awaiting": (decision_state["status"] == "completed"
+                                          and decision_state["operator_choice"] is None
+                                          and proposal.get("mode") == "warehouse"
+                                          and proposal.get("approval_required") is True)},
                 "executor": {"status": executor_state["status"], "message": executor_state.get("message", ""),
                              "id": f"execution-{control_runs['execution']}" if control_runs["execution"] else None},
                 "rollback": {"status": rollback_state["status"], "message": rollback_state.get("message", ""),
-                             "id": f"rollback-{control_runs['rollback']}" if control_runs["rollback"] else None},
+                             "id": f"rollback-{control_runs['rollback']}" if control_runs["rollback"] else None,
+                             "action": undo.get("action") or (last_execution or {}).get("reversal"),
+                             "expires_at": undo.get("expires_at"),
+                             # The verified action a rollback would reverse, and its proposal.
+                             "reverses": source.get("action"), "source": source.get("proposal_id")},
                 # The execution or rollback that finished last reported the mission requirement unmet.
                 "mission_failed": bool((finished["last"] or {}).get("mission_failed")),
                 "agent_controls": deepcopy(agent_controls)}
@@ -1138,7 +1284,13 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
             app.state.analysis_task.add_done_callback(lambda _task: watch.analysis_finished(watch_stages()))
             return True
 
-    watch = warehouse_watch.Watch(stages=watch_stages, start_analysis=watch_start_analysis)
+    async def watch_propose_undo() -> str | None:
+        """The watch's request for an undo proposal after a quiet period: None, or why not."""
+        async with review_lock:
+            return (await propose_rollback("agent"))[1]
+
+    watch = warehouse_watch.Watch(stages=watch_stages, start_analysis=watch_start_analysis,
+                                  propose_undo=watch_propose_undo)
     app.state.watch = watch
     app.state.watch_task = None
 

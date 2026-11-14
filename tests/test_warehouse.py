@@ -261,7 +261,7 @@ def test_dashboard_warehouse_run_and_response_boundary(monkeypatch):
     app = server.create_app()
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
-        assert "Docker warehouse: six alternatives" in browser.get("/").text
+        assert "Lab status" in browser.get("/").text
         assert browser.post("/api/monitor/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 202
         # Waiting on the task avoids sleeps and proves the actual dashboard worker path.
         browser.portal.call(lambda: app.state.monitor_task)

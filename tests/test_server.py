@@ -82,7 +82,8 @@ def test_stepwise_dashboard_events_match_mcp_without_scenario_label(monkeypatch)
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
         page = browser.get("/")
         assert page.status_code == 200
-        assert 'id="start-step"' in page.text and 'id="next-step"' in page.text
+        # The reporting demo is no longer on the page; its routes still serve the stepwise replay.
+        assert 'id="start-step"' not in page.text
         initial_run = browser.get("/api/state").json()["run_id"]
         start = browser.post("/api/command", json={"command": "scenario start incomplete"})
         assert start.status_code == 200

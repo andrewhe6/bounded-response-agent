@@ -55,6 +55,8 @@ class Server:
         self.rollback = {"status": "idle", "message": "", "id": None}
         self.agent_controls = {}
         self.mission_failed = False
+        self.undo_requests = 0
+        self.undo_refusal = None
 
     def stages(self):
         return deepcopy({"analysis_running": self.analysis_running, "generation": self.generation,
@@ -73,12 +75,27 @@ class Server:
         self.analysis_running = False
         self.monitor.update(status="completed", risk_level="needs_review", api_rounds=monitor_rounds)
         self.decision.update(status="completed", action=action, target="t", proposal_id="DEC-ABC",
-                             api_rounds=decision_rounds)
+                             api_rounds=decision_rounds, awaiting=action != "continue_monitoring",
+                             expires_at=(T0 + timedelta(minutes=15)).isoformat())
+
+    async def propose_undo(self):
+        self.undo_requests += 1
+        if self.undo_refusal is None:
+            self.rollback.update(status="proposed", action="allow_network_flow")
+        return self.undo_refusal
+
+    def verified(self, action="restrict_network_flow"):
+        """The operator approved the proposal and the Executor verified it."""
+        self.generation += 1
+        self.decision.update(status="reviewed", awaiting=False)
+        self.executor.update(status="verified", message="Exact control verified.", id=f"exec-{self.generation}")
+        self.rollback.update(status="available", reverses=action, source="DEC-ABC")
 
 
 def make(kind="normal"):
     reads, server, clock = DockerReads(kind), Server(), Clock()
-    watch = Watch(stages=server.stages, start_analysis=server.start, reader=reads, clock=clock)
+    watch = Watch(stages=server.stages, start_analysis=server.start, propose_undo=server.propose_undo,
+                  reader=reads, clock=clock)
     watch.seen()
     return reads, server, clock, watch
 
@@ -286,7 +303,11 @@ def test_hourly_budget_holds_flagged_activity_until_calls_age_out():
     tick(watch, clock)
     tick(watch, clock)
     assert server.started == 0 and watch.status == "budget" and watch.pending
-    assert sum("model budget" in text for text in texts(watch, "warn")) == 1  # noted once
+    assert texts(watch, "warn") == ["8 of 10 model calls used this hour, and an analysis may need 4: the flagged "
+                                    "activity is analyzed in about 60 minute(s)"]  # noted once
+    assert watch.message == ("8 of 10 model calls used this hour. The flagged activity is analyzed in about "
+                             "60 minute(s).")
+    assert watch.view()["activity"] == {"kind": "busy", "text": "flagged activity waits for the hourly model budget"}
     assert watch.view()["budget"] == {"used": 8, "limit": 10, "window_minutes": 60, "per_analysis": 4}
     tick(watch, clock, seconds=3600)
     assert server.started == 1
@@ -546,15 +567,17 @@ def test_every_scan_is_logged_once():
     tick(watch, clock)
     scans = [entry for entry in watch.view()["log"] if entry["kind"] == "scan"]
     assert [entry["text"] for entry in scans] == [
-        f"run {RUN[:8]}… · event 1 · mission healthy · 1 new, 0 flagged",
-        f"run {RUN[:8]}… · event 1 · mission healthy · 0 new, 0 flagged",
-        f"run {RUN[:8]}… · event 1 · mission healthy · 0 new, 0 flagged",
-        f"run {RUN[:8]}… · event 4 · mission healthy · 3 new, 2 flagged",
-        f"run {RUN[:8]}… · event 4 · mission unhealthy · 0 new, 0 flagged",
+        "lab healthy · 1 orders · controls: none · 1 new event",
+        "lab healthy · 1 orders · controls: none · 0 new events",
+        "lab healthy · 1 orders · controls: none · 0 new events",
+        "lab healthy · 1 orders · controls: none · 3 new events, 2 flagged",
     ]
     assert [entry["time"] for entry in scans] == [
-        (T0 + timedelta(seconds=seconds)).isoformat() for seconds in (5, 10, 15, 20, 25)
+        (T0 + timedelta(seconds=seconds)).isoformat() for seconds in (5, 10, 15, 20)
     ]
+    # The fifth tick ran its health check while flagged activity was settling, and says so.
+    assert texts(watch, "busy") == ["2 flagged event(s); waiting for the activity to settle · lab UNHEALTHY"]
+    assert watch.log[-2]["time"] == (T0 + timedelta(seconds=25)).isoformat()
 
 
 @pytest.mark.parametrize("stage, activity", [("executor", "the Executor"), ("rollback", "rollback")])
@@ -562,8 +585,11 @@ def test_skipped_scan_names_the_active_stage(stage, activity):
     reads, server, clock, watch = make()
     getattr(server, stage)["status"] = "running"
     tick(watch, clock)
-    assert texts(watch, "scan") == [f"skipped while {activity} is running"]
+    assert texts(watch, "scan") == [] and len(texts(watch, "busy")) == 1
+    assert texts(watch, "busy")[0].endswith("; health checks paused")
+    assert ("undo" in texts(watch, "busy")[0]) is (stage == "rollback")
     assert reads.paths == [] and watch.status == "waiting"
+    assert watch.view()["activity"]["kind"] == "busy"
 
 
 def test_unexpected_read_failure_is_logged_without_exception_details():
@@ -606,3 +632,221 @@ def test_loop_counts_scan_time_towards_the_five_second_interval(monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(watch_module.run_forever(watch))
     assert starts == [0, 5] and delays == [3, 0]
+
+
+def test_every_tick_names_what_the_agent_is_doing():
+    reads, server, clock, watch = make()
+    assert watch.view()["activity"] == {"kind": "scan", "text": "starting the first health check"}
+    tick(watch, clock)
+    assert watch.view()["activity"] == {"kind": "scan",
+                                        "text": "health check every 5 seconds; nothing needs a response"}
+    helper_step(reads)
+    tick(watch, clock)  # flagged
+    tick(watch, clock)  # settled: the analysis starts
+    assert texts(watch, "busy") == ["2 flagged event(s); waiting for the activity to settle · lab healthy"]
+    assert watch.view()["activity"] == {"kind": "busy", "text": "Monitor is assessing the evidence"}
+    server.monitor["status"], server.decision["status"] = "completed", "running"
+    tick(watch, clock)
+    assert texts(watch, "busy")[-1] == "Decision is choosing the least disruptive response · lab healthy"
+    server.finish()
+    tick(watch, clock)
+    tick(watch, clock)
+    assert texts(watch, "wait") == ["waiting for your approval: restrict_network_flow · lab healthy"] * 2
+    assert watch.view()["activity"] == {"kind": "wait", "text": "waiting for your approval: restrict_network_flow",
+                                        "expires_at": (T0 + timedelta(minutes=15)).isoformat()}
+    # One line per tick says what the agent was doing, so the log moves at least every five seconds.
+    beats = [entry["time"] for entry in watch.log if entry["kind"] in {"scan", "busy", "wait"}]
+    assert beats == [(T0 + timedelta(seconds=5 * n)).isoformat() for n in range(1, 7)]
+    reads.controls["flow"]["restricted"] = True
+    server.decision["awaiting"] = False
+    tick(watch, clock)
+    assert texts(watch, "scan")[-1].endswith("controls: restrict_network_flow · 0 new events")
+    # The lab shows the restriction, but this agent never applied it: an outside control.
+    assert watch.last_scan["applied"] == watch.last_scan["outside"] == ["restrict_network_flow"]
+    server.agent_controls = agent_restriction(reads)
+    tick(watch, clock)
+    assert watch.last_scan["applied"] == ["restrict_network_flow"] and watch.last_scan["outside"] == []
+
+
+def test_the_activity_names_a_lab_that_cannot_be_read_and_a_watch_that_is_off():
+    reads, server, clock, watch = make()
+
+    def down(path):
+        raise OSError("private diagnostic")
+    watch.reader = down
+    tick(watch, clock)
+    tick(watch, clock)
+    activity = watch.view()["activity"]
+    assert activity["kind"] == "down" and "isn't answering" in activity["text"]
+    watch.reader = reads
+    tick(watch, clock)
+    assert watch.view()["activity"]["kind"] == "scan" and texts(watch, "scan")[-1].startswith("lab healthy")
+    watch.set_enabled(False)
+    assert watch.view()["activity"] == {"kind": "off", "text": "the watch is off"}
+
+
+def verified_restriction(reads, server, clock, watch):
+    """An attack, its proposal, the operator's approval and the verified control."""
+    tick(watch, clock)
+    helper_step(reads)
+    tick(watch, clock)
+    tick(watch, clock)
+    server.finish()
+    tick(watch, clock)
+    server.verified()
+    reads.controls["flow"]["restricted"] = True
+    tick(watch, clock)  # past the Executor's own probes: the quiet period starts here
+
+
+def test_the_undo_is_proposed_once_after_a_quiet_period():
+    reads, server, clock, watch = make()
+    verified_restriction(reads, server, clock, watch)
+    for _ in range(5):
+        tick(watch, clock)
+    assert server.undo_requests == 0  # 25 quiet seconds: not yet
+    tick(watch, clock)
+    assert server.undo_requests == 1
+    assert texts(watch, "agent")[-1] == ("nothing flagged for 30 seconds since restrict_network_flow was verified: "
+                                         "the agent proposes its undo, for your approval")
+    assert watch.view()["activity"]["text"] == "waiting for your approval of the undo: allow_network_flow"
+    tick(watch, clock)
+    assert texts(watch, "wait")[-1] == "waiting for your approval of the undo: allow_network_flow · lab healthy"
+    server.rollback["status"] = "rejected"  # the operator keeps the control: the agent doesn't ask again
+    for _ in range(12):
+        tick(watch, clock)
+    assert server.undo_requests == 1 and server.started == 1
+
+
+def test_flagged_activity_restarts_the_quiet_period_and_a_pending_proposal_holds_the_undo():
+    reads, server, clock, watch = make()
+    verified_restriction(reads, server, clock, watch)
+    for _ in range(4):
+        tick(watch, clock)
+    server.agent_controls = agent_restriction(reads, mark=reads.events["latest_sequence"])
+    denied_attempt(reads)  # the helper tries again and the agent's restriction stops it
+    tick(watch, clock)
+    tick(watch, clock)
+    assert "stopped by the agent's own verified restrict_network_flow" in texts(watch, "agent")[-1]
+    for _ in range(4):
+        tick(watch, clock)
+    assert server.undo_requests == 0  # 25 seconds since the attempt
+    server.decision["awaiting"] = True  # another proposal waits: one decision at a time
+    tick(watch, clock)
+    assert server.undo_requests == 0
+    server.decision["awaiting"] = False
+    tick(watch, clock)
+    assert server.undo_requests == 1
+
+
+def test_an_undo_that_cannot_be_proposed_is_said_once():
+    reads, server, clock, watch = make()
+    server.undo_refusal = "Rollback unavailable: denied_foreign_control."
+    verified_restriction(reads, server, clock, watch)
+    for _ in range(10):
+        tick(watch, clock)
+    assert server.undo_requests == 1
+    assert texts(watch, "warn") == ["the undo of restrict_network_flow can't be proposed: "
+                                    "Rollback unavailable: denied_foreign_control."]
+
+
+def test_without_an_undo_hook_nothing_is_proposed():
+    reads, server, clock, watch = make()
+    watch.propose_undo = None
+    verified_restriction(reads, server, clock, watch)
+    for _ in range(10):
+        tick(watch, clock)
+    assert server.undo_requests == 0
+
+
+@pytest.mark.parametrize("stage", ["monitor", "decision"])
+def test_an_analysis_cut_short_is_tried_once_more(stage):
+    reads, server, clock, watch = make()
+    tick(watch, clock)
+    helper_step(reads)
+    tick(watch, clock)
+    tick(watch, clock)
+    assert server.started == 1
+
+    def fail():
+        server.analysis_running = False
+        server.monitor.update(status="completed", api_rounds=1)
+        getattr(server, stage).update(status="model_unavailable", message="The model did not answer.",
+                                      retryable=True, api_rounds=1)
+    fail()
+    tick(watch, clock)
+    assert texts(watch, "warn")[-1] == "the analysis did not finish; the agent tries it once more in 30 seconds"
+    assert watch.status == "blocked" and server.started == 1
+    for _ in range(5):
+        tick(watch, clock)
+    assert server.started == 1  # still within the pause
+    tick(watch, clock)
+    assert server.started == 2 and texts(watch, "agent")[-1].startswith("automatic analysis started again")
+    fail()
+    for _ in range(10):
+        tick(watch, clock)
+    assert server.started == 2 and watch.pending == []  # a retry is never retried
+    assert sum("tries it once more" in text for text in texts(watch, "warn")) == 1
+
+
+def test_a_stage_that_gave_a_final_answer_is_not_retried():
+    reads, server, clock, watch = make()
+    tick(watch, clock)
+    helper_step(reads)
+    tick(watch, clock)
+    tick(watch, clock)
+    server.analysis_running = False
+    server.monitor.update(status="budget_exhausted", message="The run's model budget is used.", retryable=False)
+    for _ in range(10):
+        tick(watch, clock)
+    assert server.started == 1 and watch.pending == [] and texts(watch, "warn") == []
+
+
+@pytest.mark.parametrize("reason, analyzed", [("evidence_changed", True), ("expired", False)])
+def test_a_proposal_that_lapsed_is_analyzed_again_only_if_the_lab_changed(reason, analyzed):
+    reads, server, clock, watch = make()
+    tick(watch, clock)
+    helper_step(reads)
+    tick(watch, clock)
+    tick(watch, clock)
+    server.finish()
+    tick(watch, clock)
+    server.decision.update(status="stale_evidence", action=None, proposal_id=None, awaiting=False,
+                           stale_reason=reason)
+    for _ in range(3):
+        tick(watch, clock)
+    assert server.started == (2 if analyzed else 1)
+    if analyzed:
+        assert "DEC-ABC" in texts(watch, "warn")[-1] and "analyzes the run again" in texts(watch, "warn")[-1]
+    else:
+        assert texts(watch, "info")[-1] == "DEC-ABC expired without a decision; monitoring continues"
+    assert sum("DEC-ABC" in text for text in texts(watch, "warn") + texts(watch, "info")) == 1
+
+
+def test_an_unhealthy_lab_is_named_as_the_operators_to_recover():
+    reads, server, clock, watch = make()
+    tick(watch, clock)
+    server.generation += 1  # the agent's control failed the mission; the Executor undid it and said so
+    server.executor.update(status="rolled_back", id="exec-1", message="Path restored, mission not restored.")
+    server.mission_failed = True
+    reads.health["healthy"] = False
+    tick(watch, clock)
+    tick(watch, clock)
+    activity = watch.view()["activity"]
+    assert activity["kind"] == "down" and "demo.py fault clear" in activity["text"]
+    assert texts(watch, "down")[-1] == "lab UNHEALTHY · 1 orders · controls: none · 0 new events"
+    assert server.started == 0  # nothing an analysis could restore
+    reads.health["healthy"] = True
+    tick(watch, clock)
+    tick(watch, clock)
+    assert watch.view()["activity"]["kind"] == "scan" and texts(watch, "scan")[-1].startswith("lab healthy")
+
+
+def test_a_backup_the_agent_activated_is_not_called_an_outside_control():
+    reads, server, clock, watch = make()
+    tick(watch, clock)
+    reads.controls["order_intake"]["active"] = "backup-station-01"
+    tick(watch, clock)
+    assert watch.last_scan["applied"] == watch.last_scan["outside"] == ["activate_backup"]
+    server.agent_controls = {"activate_backup": {"run_id": RUN, "control_event_id": "evt-000001"}}
+    tick(watch, clock)
+    assert watch.last_scan["applied"] == ["activate_backup"] and watch.last_scan["outside"] == []

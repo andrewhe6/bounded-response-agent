@@ -1,5 +1,6 @@
-"""C6b: the dashboard shows the six alternatives, names the approved action, offers rollback and
-lists the newest audit entries. The page's script is checked offline; no browser runs here."""
+"""C6b: the dashboard shows the lab's status, the monitor's terminal and a control panel that
+names the proposed action, offers the alternatives and the undo, and lists the newest audit
+entries. The page's script is checked offline; no browser runs here."""
 
 import json
 import re
@@ -20,23 +21,39 @@ def test_page_has_the_six_way_table_rollback_and_audit(review):
                    "/api/rollback/request", "/api/rollback/review", "failed_preconditions",
                    "disruption_rank", "would_stop_observed_activity", "affected_functions",
                    "less_disruptive_eligible", "recent_audit", "approval_request",
-                   'id="watch-panel"', 'id="watch-log"', 'id="watch-toggle"', "/api/watch", "last_scan"):
+                   'id="watch-panel"', 'id="watch-log"', "/api/watch", "last_scan"):
         assert marker in html, marker
     # The page never handles a grant; it only names proposals, actions and targets.
     assert "grant_id" not in html
 
 
-def test_page_is_simplified_and_shows_the_lab_status(review):
+def test_page_is_the_lab_status_the_terminal_and_the_control_panel(review):
     browser, *_ = review
     html = browser.get("/").text
-    # Warehouse first; the reporting demo stays behind the mode switch.
-    assert html.index('<option value="warehouse">') < html.index('<option value="reporting">')
-    for marker in ('id="lab-strip"', 'id="lab-banner"', 'id="evidence-warning"', 'id="show-scans"',
-                   "entry.kind !== 'scan'", "LAB_DOWN", "full_run_in_window", "s.complete",
-                   "minutes: wh ? 60", "data.usage.calls", "selected_by === 'application'"):
+    # The lab's status across the top, then the monitor's terminal beside the control panel.
+    order = [html.index(marker) for marker in ('id="lab-strip"', 'id="watch-log"', 'id="watch-now"',
+                                               'id="control-panel"', 'id="decision-approve"',
+                                               'id="decision-reject"')]
+    assert order == sorted(order)
+    for marker in ('id="lab-health"', 'id="lab-orders"', 'id="lab-controls"', 'id="lab-banner"',
+                   'id="evidence-warning"', "LAB_DOWN", "full_run_in_window", "s.complete",
+                   "data.usage.calls", "selected_by === 'application'",
+                   # Every log line shows, with a tag for what the agent was doing; the current action is pinned.
+                   "scan:'HEALTH'", "wait:'WAIT  '", "busy:'AGENT '", "data.activity.text", "expires_at",
+                   # The control panel: why, impact, expiry, another eligible option, and the agent's
+                   # answer to a rejection.
+                   "p.reason", "p.mission_impact", "dataset.expires", 'id="other-options"',
+                   "/api/decision/choose", "p.agent_note", "after_rejection === 'resuggested'",
+                   "proposed_by === 'agent'", "window.confirm"):
         assert marker in html, marker
-    # P2.5c: lab commands are copyable text; the page has no route that runs one.
-    assert html.count("data-copy=") >= 6 and "demo.py attack exfil" in html and "/api/lab" not in html
+    # Removed for a simpler page: the reporting demo, the lab command list, and the manual
+    # Analyze, Pause and scan-filter controls. The page has no route that runs a lab command.
+    for gone in ('id="monitor-mode"', "reporting-workstation", "/api/command", "/api/state", "data-copy=",
+                 "demo.py attack", 'id="run-monitor"', "/api/analysis/start", "/api/monitor/start",
+                 'id="watch-toggle"', 'id="show-scans"', "/api/lab"):
+        assert gone not in html, gone
+    # The page only reads the watch; it cannot switch it off.
+    assert "method:'POST'" in html and "post('/api/watch'" not in html
     # The Content-Security-Policy allows nonce'd style blocks only: no inline style attributes.
     assert ' style="' not in html
 

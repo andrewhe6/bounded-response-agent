@@ -76,18 +76,29 @@ def test_choice_audited_and_only_block_approval_gets_grant(review, action, choic
     before_ref = ref.read_bytes()
     response = browser.post("/api/decision/review", json=request)
     assert response.status_code == 200, response.text
-    assert response.json()["operator_choice"] == choice
-    assert "Warehouse" in response.json()["message"] or "warehouse" in response.json()["message"]
+    # A rejected containment is answered with the next less disruptive eligible response.
+    followed = choice == "reject" and action == "block_one_destination"
+    if followed:
+        answer = response.json()["proposal"]
+        assert response.json()["operator_choice"] is None and response.json()["status"] == "completed"
+        assert answer["action"] == "restrict_network_flow" and answer["after_rejection"] == "less_disruptive"
+        assert answer["replaces_proposal_id"] == proposal["proposal_id"]
+    else:
+        assert response.json()["operator_choice"] == choice
+        assert "Warehouse" in response.json()["message"] or "warehouse" in response.json()["message"]
     assert '"grant_id"' not in json.dumps(response.json())
     assert '"executor_grant"' not in json.dumps(response.json())
     assert browser.post("/api/decision/review", json=request).status_code == 409
     executable = choice == "approve" and action == "block_one_destination"
     if not executable:
         assert browser.post("/api/executor/start", json={k: request[k] for k in request if k != "choice"}).status_code == 409
-    assert browser.get("/api/executor").json()["status"] == ("ready" if executable else "blocked")
+    assert browser.get("/api/executor").json()["status"] == (
+        "ready" if executable else "idle" if followed else "blocked")
     assert server._executor_authority._grants == {}
     assert len(app.state.warehouse_grants._grants) == int(choice == "approve" and action == "block_one_destination")
     records = audit(journal)
+    if followed:
+        assert records.pop()["event_type"] == "warehouse_followup_proposed"
     assert len(records) == 2
     expected = "rejected" if choice == "reject" else "acknowledged" if action == "continue_monitoring" else "approved"
     assert records[-1]["event_type"] == "warehouse_decision_" + expected
@@ -258,7 +269,8 @@ def test_approve_execute_never_executes_monitoring_or_rejection(review, action, 
     request = {**propose(review, action), "choice": choice, "execute": True}
     assert browser.post("/api/decision/review", json=request).status_code == 200
     assert app.state.warehouse_grants._grants == {}
-    assert app.state.executor_state["status"] == "blocked"
+    # A rejected block is answered with a new proposal, which again waits for an approval.
+    assert app.state.executor_state["status"] == ("idle" if action == "block_one_destination" else "blocked")
     assert not hasattr(app.state, "executor_task")
 
 
