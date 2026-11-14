@@ -196,6 +196,11 @@
       <section id="control-panel" class="panel" aria-labelledby="control-title">
         <div class="panel-head"><h2 id="control-title">Control panel</h2><span id="control-chip" class="chip">Loading</span></div>
         <p id="control-status" role="status">Loading.</p>
+        <div id="analyze-box" class="row" hidden>
+          <button class="primary" id="analyze-now" type="button">Analyze now</button>
+          <span class="small muted">Runs Monitor and Decision on the whole run now. It has its own limit of
+            8 model calls and doesn't wait for the hourly budget.</span>
+        </div>
         <p id="decision-status" class="small muted" role="status" hidden></p>
 
         <div id="review-card" class="review" hidden>
@@ -393,6 +398,9 @@
     // The mission failed: nothing the agent may do repairs it, so say who can.
     else if (watchData?.last_scan?.healthy === false) { tone = 'fail'; label = 'Lab unhealthy'; text = humanize(UNHEALTHY); }
     byId('control-chip').dataset.tone = tone; byId('control-chip').textContent = label;
+    // Analyze now: only while flagged activity waits that the agent can't analyze by itself yet.
+    byId('analyze-box').hidden = !(label === 'Analysis waiting');
+    byId('analyze-now').disabled = busyNow() || labBlocked();
     byId('control-status').textContent = text;
   }
   function setPending(value) { pending = value; updateControls(); }
@@ -806,6 +814,17 @@
     catch (_error) { /* the monitor refresh reports an unreachable server */ }
   }
 
+  async function analyzeNow() {
+    if (busyNow() || labBlocked()) return;
+    setPending(true);
+    try {
+      const result = await post('/api/analysis/start', {minutes:60, mode:'warehouse'});
+      renderMonitor(result);
+      showError(result.status === 'unavailable' ? result.message : '');
+    } catch (error) { showError(error.message); }
+    finally { lastMonitorSignature = ''; setPending(false); await refreshMonitor(); }
+  }
+  byId('analyze-now').addEventListener('click', analyzeNow);
   byId('decision-approve').addEventListener('click', () => reviewDecision('approve'));
   byId('decision-reject').addEventListener('click', () => reviewDecision('reject'));
   byId('rollback-request').addEventListener('click', requestRollback);

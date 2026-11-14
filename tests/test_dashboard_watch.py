@@ -421,3 +421,21 @@ def test_a_proposal_the_lab_changed_under_is_analyzed_again(lab, watched):
     tick(browser, app)  # settled: one more analysis, on the current evidence
     assert len(caps) == 4 and any("analyzes the run again" in text for text in log(browser, "warn"))
     assert browser.get("/api/decision").json()["proposal"]["action"] == "restrict_network_flow"
+
+
+def test_analyze_now_covers_the_flags_and_logs_its_outcome_outside_the_hourly_budget(lab, watched):
+    browser, app, caps, _ = watched
+    watch = app.state.watch
+    watch.budget.record(watch.clock(), 8)  # 8 of 10 hourly calls used: the watch can't start one
+    tick(browser, app)
+    tick(browser, app)
+    assert watch.status == "budget" and watch.pending and caps == []
+    assert browser.post("/api/analysis/start", json={"minutes": 60, "mode": "warehouse"}).status_code == 202
+    assert watch.pending == []
+    assert log(browser, "agent")[-1] == "you started an analysis: Monitor, then Decision; it covers the 6 flagged event(s)"
+    browser.portal.call(lambda: app.state.analysis_task)
+    assert "awaiting your approval" in log(browser, "alert")[-1]
+    assert watch.view()["budget"]["used"] == 8  # its calls count against its own budget, not the hour's
+    tick(browser, app)
+    assert len(caps) == 2 and not any(text.startswith("manual analysis") for text in log(browser, "agent"))
+    assert watch.view()["activity"]["kind"] == "wait"

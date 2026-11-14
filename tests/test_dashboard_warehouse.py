@@ -44,12 +44,14 @@ def test_page_is_the_lab_status_the_terminal_and_the_control_panel(review):
                    # answer to a rejection.
                    "p.reason", "p.mission_impact", "dataset.expires", 'id="other-options"',
                    "/api/decision/choose", "p.agent_note", "after_rejection === 'resuggested'",
-                   "proposed_by === 'agent'", "window.confirm"):
+                   "proposed_by === 'agent'", "window.confirm",
+                   # Analyze now, shown only while flagged activity waits for the hourly budget.
+                   'id="analyze-now"', "/api/analysis/start", "label === 'Analysis waiting'"):
         assert marker in html, marker
-    # Removed for a simpler page: the reporting demo, the lab command list, and the manual
-    # Analyze, Pause and scan-filter controls. The page has no route that runs a lab command.
+    # Removed for a simpler page: the reporting demo, the lab command list, and the Pause and
+    # scan-filter controls. The page has no route that runs a lab command.
     for gone in ('id="monitor-mode"', "reporting-workstation", "/api/command", "/api/state", "data-copy=",
-                 "demo.py attack", 'id="run-monitor"', "/api/analysis/start", "/api/monitor/start",
+                 "demo.py attack", 'id="run-monitor"', "/api/monitor/start",
                  'id="watch-toggle"', 'id="show-scans"', "/api/lab"):
         assert gone not in html, gone
     # The page only reads the watch; it cannot switch it off.

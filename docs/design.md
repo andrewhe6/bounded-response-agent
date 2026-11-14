@@ -61,9 +61,15 @@ flags. The server reports each finished analysis, execution and rollback to the
 watch as it ends, so the log keeps them even when the operator acts before the
 next scan.
 
-**A second look, at most once.** The dashboard has no Analyze button, so the
-watch itself answers the two cases where flagged activity would otherwise stay
-unanswered. When a model error or a change in the lab cuts an automatic analysis
+**Analyze now.** The control panel shows this button only while flagged activity
+waits that the watch can't analyze yet: the hourly budget is used, or a start
+was refused. It calls `POST /api/analysis/start`, which covers the pending
+flags. That analysis spends from its own per-analysis budget (8 calls and
+150,000 tokens), not the monitoring loop's hourly one, and isn't retried; the
+watch logs its start and outcome.
+
+**A second look, at most once.** The watch itself answers the two cases where
+flagged activity would otherwise stay unanswered. When a model error or a change in the lab cuts an automatic analysis
 short (`retryable`, `stale_evidence` or `stale_run`), it analyzes once more
 after 30 seconds; that retry is never retried. When a proposal that waited for
 the operator lapses because the lab changed under it (`stale_reason:

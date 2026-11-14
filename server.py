@@ -413,7 +413,14 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
         return await start_monitor(request)
 
     async def analysis_start(request: Request) -> Any:
-        return await start_monitor(request, analyze=True)
+        """Analyze now: Monitor, then Decision, on the operator's click. The watch logs it."""
+        response = await start_monitor(request, analyze=True)
+        task = getattr(app.state, "analysis_task", None)
+        if (response.status_code == 202 and task is not None and not task.done()
+                and monitor_state["status"] != "unavailable"):
+            watch.manual_started()
+            task.add_done_callback(lambda _task: watch.manual_finished(watch_stages()))
+        return response
 
     async def start_monitor(request: Request, *, analyze: bool = False) -> Any:
         if not authorized(request):

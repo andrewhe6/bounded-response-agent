@@ -463,9 +463,38 @@ class Watch:
             return
         self.analysis_inflight = False
         now = now or self.clock()
+        calls, stopped = self._outcome(snap)
+        self.budget.record(now, calls)
+        retry, self.retrying = self.retrying, False
+        if stopped is not None and not retry and (stopped.get("retryable") or stopped["status"] in STALE):
+            self.pending.append({"id": f"retry-{now.isoformat()}", "event": None})
+            self.retry_at = now + RETRY_REFUSED
+            self.note("warn", "the analysis did not finish; the agent tries it once more in "
+                              f"{int(RETRY_REFUSED.total_seconds())} seconds")
+
+    def manual_started(self) -> None:
+        """The operator clicked Analyze now: it covers what was flagged, and the log says so at once."""
+        covered = len(self.pending)
+        self.pending.clear()
+        self.manual_seen = True  # so the next tick doesn't announce it again
+        self.retry_at = self.refusal = None
+        self.budget_noted = False
+        self.note("agent", "you started an analysis: Monitor, then Decision"
+                           + (f"; it covers the {covered} flagged event(s)" if covered else ""))
+
+    def manual_finished(self, snap: dict[str, Any]) -> None:
+        """Log the outcome of an analysis the operator started.
+
+        Its model calls count against that analysis's own budget (decision 0002's 8 calls and
+        150,000 tokens), not the monitoring loop's hourly one, and it is never retried: the
+        operator can click again.
+        """
+        self._outcome(snap)
+
+    def _outcome(self, snap: dict[str, Any]) -> tuple[int, dict[str, Any] | None]:
+        """Log how an analysis ended. Returns its model calls, and the stage that stopped it, if any."""
         monitor, decision = snap["monitor"], snap["decision"]
         calls = int(monitor.get("api_rounds") or 0) + int(decision.get("api_rounds") or 0)
-        self.budget.record(now, calls)
         stopped = None
         if monitor["status"] != "completed":
             stopped = monitor
@@ -482,12 +511,7 @@ class Watch:
             stopped = decision
             self.note("agent", f"Decision stopped ({decision['status']}): {decision['message']} "
                                f"[{calls} model calls]")
-        retry, self.retrying = self.retrying, False
-        if stopped is not None and not retry and (stopped.get("retryable") or stopped["status"] in STALE):
-            self.pending.append({"id": f"retry-{now.isoformat()}", "event": None})
-            self.retry_at = now + RETRY_REFUSED
-            self.note("warn", "the analysis did not finish; the agent tries it once more in "
-                              f"{int(RETRY_REFUSED.total_seconds())} seconds")
+        return calls, stopped
 
     async def tick(self) -> None:
         now = self.clock()

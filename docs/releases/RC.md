@@ -190,5 +190,6 @@ Known limits, unchanged by this work:
   history, including the agent's own earlier controls and probes (2 of the calls above). Start a
   fresh run with `demo.py reset`.
 - Automatic analyses share 10 model calls an hour and one starts only while 4 are left, so three
-  or four fit in an hour. The page no longer has an Analyze button to go around that.
+  or four fit in an hour. **Analyze now** (added after this check, tested offline only) appears
+  while flagged activity waits, and runs on the analysis's own budget.
 - The agent can undo only its most recent verified action, and never a control applied outside it.

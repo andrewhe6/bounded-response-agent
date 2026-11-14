@@ -225,7 +225,8 @@ logged as **contained**, with no analysis. When Monitor finds the activity
 routine and the application's own checks agree, Decision records monitoring
 without a model call. Each analysis may spend at most 8 model calls and 150,000
 tokens; **Assessment**, under Details, shows what it used. Automatic analyses
-share 10 model calls an hour, which is three or four analyses.
+share 10 model calls an hour, which is three or four analyses; when that runs
+out, the control panel offers **Analyze now**.
 
 ### 8. Stop
 
@@ -464,9 +465,10 @@ step 4.
 
 **The control panel says Analysis waiting.** Automatic analyses may use 10 model
 calls an hour (decision 0002), and one is only started while 4 are left, so
-about three or four fit in an hour. The flagged activity is analyzed when enough
-calls age out; the message says in how many minutes. Restarting the dashboard
-also starts a fresh hour.
+about three or four fit in an hour. Click **Analyze now** to analyze the flagged
+activity at once: it has its own limit of 8 model calls and 150,000 tokens and
+doesn't wait for the hourly budget. Otherwise the activity is analyzed when
+enough calls age out; the message says in how many minutes.
 
 **Last outcome says No warehouse write authorized, with
 `denied_transport_unavailable`.** Set `lab_dir` in `integrations.toml` to the
