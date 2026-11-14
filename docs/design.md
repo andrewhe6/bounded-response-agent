@@ -11,9 +11,9 @@ reference for how each part behaves and what it checks.
 `warehouse_watch.py` scans the lab every 5 seconds (`SCAN_SECONDS`). It runs
 only while it is switched on, the dashboard has polled `/api/watch` in the last
 15 seconds in warehouse mode, and the lab answers. A scan makes no model call:
-it reads `/health` and the 100-event tail through the read-only adapter, and
-keeps a run and sequence cursor so it looks only at new events. Fixed rules
-flag:
+it reads `/ready`, `/health`, `/controls` and the 100-event tail through the
+read-only adapter, and keeps a run and sequence cursor so it looks only at new
+events. Fixed rules flag:
 
 - a process with unknown approval;
 - an upload to `archive.example.test`, whether completed, denied or failed;
@@ -25,39 +25,96 @@ An approved change record is logged as context. A flag means "worth an
 analysis", never proof of intent.
 
 When flagged activity has settled (one scan with no new events), the watch
-starts one automatic analysis through the same path as **Analyze current run**,
-with these differences:
+first decides whether a model is needed at all:
 
-- one attempt per stage instead of three;
-- a 60-minute window, so the whole run is reviewed;
-- at most 2 model rounds per stage (`monitor.ROUND_CAP`).
+- **A containment echo needs none.** If every flagged event is a helper attempt
+  that a control this agent applied and verified has already stopped, the watch
+  logs `contained` and analyzes nothing. That covers the helper's upload denied
+  under the agent's flow restriction or destination block, a refused activity
+  under its account disable or isolation, and the helper's process start when the
+  same batch holds its denied upload. Each must come after the agent's own
+  control event. The control must still be in effect on `/controls`, the event
+  tail must still reach back to that control event, and no later
+  `control_changed` may have touched the control (an operator could have undone
+  and reapplied it from the lab CLI). A completed upload, the approved
+  reconciler's denied upload, a control changed outside the agent or an
+  unhealthy mission is always analyzed.
+- **A failure the Executor reported needs none.** When the mission turns
+  unhealthy because the agent's own control failed verification, and the
+  execution or rollback that just finished reported "mission not restored", the
+  watch logs that trusted operator recovery is needed instead of analyzing it
+  again.
+- Otherwise it starts one automatic analysis through the same path as **Analyze
+  current run**, with at most 2 model calls per stage (`monitor.ROUND_CAP`).
 
 It reserves 4 calls against decision 0002's monitoring-loop budget of 10 model
-calls per rolling hour and records what the analysis used. It never approves
-or executes: a proposal waits for the operator as before. If the analysis
-can't start, for example because the model settings are invalid or the
+calls per rolling hour and records what the analysis used when it ends. It
+never approves or executes: a proposal waits for the operator as before. If the
+analysis can't start, for example because the model settings are invalid or the
 evidence capture failed, the watch logs why once, keeps the flags and tries
 again every 30 seconds.
 
 After an execution or rollback, the watch moves its cursor past the events
 written meanwhile, because the Executor's verification probes produce helper
-activity of their own. A manual Analyze covers pending flags.
+activity of their own. A manual Analyze covers pending flags. The server
+reports each finished analysis, execution and rollback to the watch as it ends,
+so the log keeps them even when the operator acts before the next scan.
 
-The dashboard's **Live watch** card shows the log as a terminal of timestamped
-lines and offers **Pause watch** (`POST /api/watch`). The cursor, the log and
-the budget ledger live in server memory.
+The dashboard's **Activity** card shows the log as a terminal of timestamped
+alerts and agent steps. **Show scans** adds the per-scan lines, and **Pause
+watch** (`POST /api/watch`) stops scanning. The latest scan also feeds the lab
+status strip above both columns (P2.5a): the run, its event count, whether the
+lab's readable history still covers the whole run, mission health and the
+controls in effect. When the history no longer covers the run, the dashboard
+warns before Analyze that every containment would be refused (P2.5b). When the
+warehouse settings are invalid or the lab is too old, a banner names the fix
+and analysis and approvals are off (P1.3d). The cursor, the log and the budget
+ledger live in server memory.
 
-In warehouse mode, Monitor and Decision read every reviewed reference record
-(and the environment) in their preflight, without a model round. The model can
-usually answer in its first call, and may still call a read tool for anything
-else.
+### Model calls
+
+A warehouse analysis, manual or automatic, makes one attempt per stage and
+spends from one budget that Monitor and Decision share: decision 0002's 8 calls
+and 150,000 tokens per analysis (P2.4d, `monitor.RunBudget`). Before each call
+the runner reserves 20,000 tokens for the analysis's first call, then
+`max_output_tokens` plus the previous call's input tokens. A call that would
+pass either cap is refused, and the analysis stops with `budget_exhausted` and
+no proposal. The usage the gateway reports is recorded; a call without usage
+data counts as 25,000 tokens. The dashboard shows the analysis's use under the
+Decision status. A failed stage isn't retried, since every retry would spend
+calls: its message says to click **Analyze current run** again.
+
+In their preflight, with no model call, Monitor and Decision read the events,
+the environment and every reviewed reference record through the capture-bound
+read-only MCP tools, and Decision also reads the impact analysis and simulation
+of all six alternatives. The prompt then holds everything a tool could return,
+so no tool is offered to the model in warehouse mode: each stage answers in one
+call, plus at most one bounded citation correction. A tool call the model makes
+anyway is refused.
+
+When Monitor reports routine activity (and so asks for no Decision review),
+Decision first runs its preflight and the checked comparison. If no eligible,
+executable containment would stop observed activity, the application agrees with
+Monitor, and Decision calls no model: trusted code records `continue_monitoring`
+from that comparison, with `selected_by: application`, and nothing needs
+approval. The operator can still choose another eligible alternative from the
+table (C6c) and approve it; the audit then records what it replaced, with
+`replaced_selected_by: application`. If the checks find such containment, Monitor
+and the checks disagree (a Monitor misled by event text, for example), so
+Decision's model reviews the evidence independently. An insufficient-evidence
+report always goes to Decision's model.
+
+The reporting demo is unchanged: its Monitor and Decision buttons each run once,
+limited by `max_api_rounds`, and its model may call read tools.
 
 ### Approval-driven flow
 
-Choose **Docker warehouse: six alternatives** in the dashboard. **Analyze current run**
-runs Monitor, then Decision independently captures current Docker read evidence
-and compares the six alternatives (C4e). The model chooses and explains one
-proposal; the application checks its scope, evidence and eligibility. An
+The dashboard opens in **Docker warehouse: six alternatives** mode. **Analyze
+current run** reviews the whole run (a 60-minute window) and runs Monitor, then
+Decision independently captures current Docker read evidence and compares the
+six alternatives (C4e). The model chooses and explains one proposal, or, when
+Monitor found routine activity and the checks agree, trusted code records
+monitoring; the application checks its scope, evidence and eligibility. An
 approval-required proposal is put to the operator through the
 `request_operator_approval` MCP tool (C6a), which records the request and grants
 nothing. Approving with **Approve and execute: …**, confirmed in a browser prompt
@@ -182,10 +239,11 @@ docker compose exec -T orders python demo.py scenario suspicious
 Invoke-RestMethod 'http://127.0.0.1:8765/health' -TimeoutSec 3 | ConvertTo-Json -Depth 6
 ```
 
-Open `http://127.0.0.1:8000`, select warehouse mode and a window containing the
-current run, then click **Analyze current run** to run Monitor followed by Decision. Inspect
-alternatives, checked mission-impact comparison, change checks, uncertainties
-and original event/reference citations. If Decision proposes a control, click
+Open `http://127.0.0.1:8000`. It opens in warehouse mode, and the watch usually
+starts the analysis by itself; otherwise click **Analyze current run** to run
+Monitor followed by Decision over the whole run. Inspect the alternatives, and
+under their details the checked mission-impact comparison, change checks,
+uncertainties and original event/reference citations. If Decision proposes a control, click
 **Approve and execute: …**, or choose another eligible alternative first. Approval
 records the choice, issues a one-use server-held grant, and starts Executor
 immediately. Executor rechecks policy and evidence before applying the exact control. Execution runs in the
@@ -201,7 +259,7 @@ instead of `scenario suspicious` before running the same dashboard flow. Its
 independent order fault persists after unblock; Executor cannot clear it. Scenario
 names and expected answers stay in operator/test material, outside model evidence.
 Do not reset a run whose evidence you still need. A verified control remains active
-until you approve its rollback in the Executor panel, or a trusted operator undoes
+until you approve its rollback in the Outcome panel, or a trusted operator undoes
 it from the lab CLI.
 
 Limitations: the read API returns a 100-event tail from 256 retained events and
@@ -353,7 +411,9 @@ missing. This lets an agent investigate instead of reading an answer key.
 
 ## Monitor boundaries
 
-The Monitor sees only `get_it_environment`, `get_it_recent_events`,
+This section and the next describe the reporting demo; warehouse mode differs as
+described under [Model calls](#model-calls). In the reporting demo, the Monitor
+sees only `get_it_environment`, `get_it_recent_events`,
 `get_reference_catalog`, `get_reference_asset`, `get_reference_baseline`, and
 `get_behavior_guide`. After an event and catalog preflight, the model
 must choose and read one relevant reference record before it can write a report;

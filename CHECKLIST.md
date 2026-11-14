@@ -267,11 +267,12 @@ Revision 4's decisions (2026-11-10). Person A made them.
     - [ ] CI is green.
     - [x] `warehouse-v1.0.0` is published.
 
-- [ ] **P1.3 Decouple the agent repo from the lab**. **RC**, except P1.3d. Owner B, reviewer A (required for `warehouse_control.py`), repo agent. Depends on P1.2.
+- [x] **P1.3 Decouple the agent repo from the lab**. **RC**, except P1.3d. Owner B, reviewer A (required for `warehouse_control.py`), repo agent. Depends on P1.2.
   - [x] **P1.3a Private integration settings.** Depends on P1.2a. Add a private `~/.bounded-response-conf/integrations.toml` with its own strict loader; `overrides.toml` and `monitor.load_settings` stay unchanged. Fields under `[warehouse]`: `read_url` (loopback only, default `http://127.0.0.1:8765`), `lab_dir` (the `warehouse/` folder of a bounded-response-docker clone), `contract = "1"` (C2a makes it `"2"`). Behavior doesn't change yet.
   - [x] **P1.3b Configured read URL.** Depends on P1.3a. Replace the hard-coded `127.0.0.1:8765` (`warehouse_adapter.py:30`, `warehouse_control.py:105`) with `read_url`.
   - [x] **P1.3c Compose transport from `lab_dir`.** Depends on P1.3a. Replace `COMPOSE_DIR` (`warehouse_control.py:17`): the R1 `docker compose exec` transport runs from `lab_dir` and refuses to run if `lab_dir` is unset or its `compose.yaml` doesn't declare `name: warehouse-demo`. Until C2a vendors the fixture, `tests/test_warehouse_executor.py:37` finds the frozen `environments/docker_demo/service.py` by its repository path, not through `COMPOSE_DIR`.
-  - [ ] **P1.3d Warehouse status in the dashboard** *(stretch)*. Depends on P1.3a. When warehouse settings are missing or the envelope is incompatible, the dashboard disables warehouse mode and shows a clear status.
+  - [x] **P1.3d Warehouse status in the dashboard** *(stretch)*. Depends on P1.3a. When warehouse settings are missing or the envelope is incompatible, the dashboard disables warehouse mode and shows a clear status.
+    - Done 2026-11-13: when the watch reports invalid settings or an incompatible lab, a red banner names the fix and turns off Analyze, Choose, approvals and rollback requests. An unreachable lab, or one with no run, gets an amber banner and the same lock. The reporting demo stays available.
   - [x] **P1.3e Vendored lab fixture.** Moved to C2a in revision 4 (owner A). The fixture is vendored at `warehouse-v2.0.0`, in the pull request that moves the control transport to contract v2, because the two must agree. Tick this when C2a merges.
   - [x] **P1.3f Capture tools and provenance.** Depends on P1.2a.
     - [x] `capture_warehouse.py` and `verify_response_contract.py` take a required `--lab-dir` and read lab provenance from the lab repo's git.
@@ -460,15 +461,16 @@ Revision 4 marks each P2 task **RC** or *stretch*. RC needs P2.1d, P2.2, P2.3,
 P2.6 and P2.7. R1 needs all of P2.
 
 - [ ] **P2.1 Reproducible setup and configuration checker**. P2.1d is **RC**; the rest is *stretch*. Owner B, reviewer A, repo agent. Depends on P1.3.
-  - [ ] **P2.1a Configuration checker** *(stretch)*. Add `tools/check_setup.py`, which checks:
-    - [ ] The Python version and the pinned requirements (`pip check`).
-    - [ ] Both private config files, validated strictly.
-    - [ ] That the API key file exists and isn't empty, without printing it.
-    - [ ] That the MCP URL is loopback.
-    - [ ] That the lab is reachable and its envelope is valid.
-    - [ ] That the Docker CLI is present, for the R1 transport.
-    - [ ] That the required ports are free.
-    - [ ] On failure, a non-zero exit with a message that says how to fix it.
+  - [x] **P2.1a Configuration checker** *(stretch)*. Add `tools/check_setup.py`, which checks:
+    - [x] The Python version and the pinned requirements (`pip check`).
+    - [x] Both private config files, validated strictly.
+    - [x] That the API key file exists and isn't empty, without printing it.
+    - [x] That the MCP URL is loopback.
+    - [x] That the lab is reachable and its envelope is valid.
+    - [x] That the Docker CLI is present, for the R1 transport.
+    - [x] That the required ports are free.
+    - [x] On failure, a non-zero exit with a message that says how to fix it.
+    - Done 2026-11-13. `--no-lab` skips the lab before it is started; the README's steps 3 and 5 run the checker, and `tests/test_check_setup.py` covers it offline. A lab with no run is a warning, and lab ports already in use are fine when the lab answers on them.
   - [ ] **P2.1b Split the requirements** *(stretch)*. Depends on nothing. `requirements.txt` keeps the runtime requirements, and `requirements-dev.txt` adds pytest.
   - [ ] **P2.1c README quick start.** Depends on nothing.
     - [x] Rewrite the README quick start: remove the personal paths at `README.md:98` and `:173`, and fix the "Run it" folder name. Done early, with P1.2: the README now opens with a Quick start.
@@ -500,19 +502,21 @@ P2.6 and P2.7. R1 needs all of P2.
   - [ ] **P2.4c Label-leak test.** Depends on P2.4a. No label or scenario word reaches model input or traces, reusing `LABEL_WORDS`.
   - [ ] **P2.4d Budget caps.** Depends on P2.4a. Apply the P0.6 per-run and per-scorecard caps, and abort when a cap is reached.
     - Observed 2026-11-10: one dashboard Analyze run made 14 model calls (Monitor 6, Decision 8, at its round limit), above the 8-call per-run cap. Decide how the cap is split between Monitor and Decision before enforcing it.
+    - Per-run half done 2026-11-13, at the user's request: the cap isn't split; Monitor and Decision share it. Every warehouse analysis, manual or automatic, spends from one `monitor.RunBudget` of 8 calls and 150,000 tokens, reserved and recorded as 0002 says, and stops with `budget_exhausted`. Each stage makes one attempt. The per-scorecard cap waits for the scorecard (P2.4b–P2.4f). The live check spent 20 calls on 11 analyses ([RC addendum](docs/releases/RC.md#addendum-fewer-model-calls-and-a-simpler-dashboard-2026-11-13)).
   - [ ] **P2.4e Offline mode in CI.** Depends on P2.4b–P2.4d. A fake model, run in CI.
   - [ ] **P2.4f Live scorecard.** Depends on P2.4e. Live mode, started manually and capped; its first scorecard goes in `docs/evaluation/`.
   - **Done when:**
     - [ ] Offline replay runs in CI.
     - [ ] One capped live scorecard is in `docs/evaluation/`.
 
-- [ ] **P2.5 Dashboard evidence panel and window warnings** *(stretch)*. Owner A, reviewer B, repo agent. Depends on P1.3. C6b makes the dashboard changes RC needs.
-  - [ ] **P2.5a Evidence panel.** Run ID, latest sequence, completeness flags, health, rules and change-record checks.
-  - [ ] **P2.5b Window warnings.** A warning before Analyze when `full_run_in_window = false` or the evidence is truncated.
-  - [ ] **P2.5c Lab commands as text.** No warehouse operator controls in the agent dashboard; show the lab CLI commands as text, with a link to bounded-response-docker `warehouse/`.
+- [x] **P2.5 Dashboard evidence panel and window warnings** *(stretch)*. Owner A, reviewer B, repo agent. Depends on P1.3. C6b makes the dashboard changes RC needs.
+  - Done 2026-11-13, with the dashboard simplified at the user's request to two columns with details on demand: what happened on the left, what to do on the right.
+  - [x] **P2.5a Evidence panel.** Run ID, latest sequence, completeness flags, health, rules and change-record checks. A status strip shows the latest model-free scan's run, event count, whether the whole run is readable, mission health and the controls in effect (the gateway rule included). Each proposal names its evidence (whole run or part, mission, change records), and the change-record checks sit under the alternatives.
+  - [x] **P2.5b Window warnings.** A warning before Analyze when `full_run_in_window = false` or the evidence is truncated. Warehouse Analyze always reviews the whole run, so the warning appears when the lab's readable history no longer covers it; a proposal from a partial run carries the same warning.
+  - [x] **P2.5c Lab commands as text.** No warehouse operator controls in the agent dashboard; show the lab CLI commands as text, with a link to bounded-response-docker `warehouse/`. **Lab commands**, under the Activity log, lists the attacks, scenarios, reset and start commands with copy buttons.
   - **Done when:**
-    - [ ] Reviewers can see completeness and uncertainty before approving.
-    - [ ] The agent holds no operator credential.
+    - [x] Reviewers can see completeness and uncertainty before approving.
+    - [x] The agent holds no operator credential.
 
 - [x] **P2.6 Operator-approved rollback (can be cut)**. **RC**. Owner A, reviewer B, repo agent. Depends on C5b. Revision 3 called it "Approved warehouse undo", covered only the block and depended on P2.5. It is what the `rollback_action` tool (C7b) runs.
   - [x] **P2.6a Rollback as an approval-required action.** Files: `warehouse_executor.py`, `warehouse_grant.py`, `server.py`, tests. The registry's reversal of any action this agent applied and verified (`unblock_one_destination`, `allow_network_flow`, `enable_account`, `restore_primary`, `reconnect_workstation`), and only when the run is the same, the agent's own control event is present, no foreign control has happened since, and the control is still in effect. Trusted code builds the reversal proposal from the execution record; no model is called.
@@ -727,6 +731,7 @@ All P3 tasks: owner A, reviewer B, repo bounded-response-docker, folder `orders/
 
 - [ ] **P5.6 Monitoring loop**. Owner B, reviewer A, repo agent. Depends on P5.3, P4.4.
   - Warehouse precursor (2026-11-13, at the user's request, on `andrew-changes`): `warehouse_watch.py` scans the warehouse lab every 5 seconds without a model call, while the dashboard is open. It flags with fixed rules, and starts one automatic Monitor and Decision analysis per settled batch of flags, within 0002's 10 calls per hour. Approval stays the operator's. Its cursor isn't persisted, and its deduplication is per run and sequence, not P5.6b's key. P5.6 itself stays open.
+    - Later that day it analyzes nothing in two cases: when the agent's own verified control already stopped every flagged attempt, and when the Executor already reported the mission failure. An analysis it starts usually takes one model call per stage.
   - [ ] **P5.6a Polling.** Poll every 15 seconds without calling the model, and persist the cursors.
   - [ ] **P5.6b Incident detection.** Depends on P5.6a. Deterministic, deduplicated on `(integration, deployment, job, episode)`.
   - [ ] **P5.6c Model analysis.** Depends on P5.6b. Only for new or materially changed incidents, one at a time, after reserving budget.

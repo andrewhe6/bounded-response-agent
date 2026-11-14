@@ -48,8 +48,9 @@ The contract's "What the agent may call" table (contract 2.1) is the rule:
 - Monitor and Decision, through read-only tools: `GET /events?limit=100&after=0`,
   `/health`, `/rules` and `/controls`.
 - The automatic watch, every 5 seconds while the dashboard is open:
-  `GET /health` and `/events?limit=100&after=0` only, through the same
-  read-only adapter.
+  `GET /ready`, `/health`, `/controls` and `/events?limit=100&after=0` only,
+  through the same read-only adapter. The setup checker (`tools/check_setup.py`)
+  reads the same routes once, plus `/rules`.
 - The Executor: those reads, with the `run_id` guard on `/events`, plus `/ready`.
   Under a grant only, `POST /control` with one of the registry's ten pairs, each
   with its one exact target:

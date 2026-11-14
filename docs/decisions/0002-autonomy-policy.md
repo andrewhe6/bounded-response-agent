@@ -247,7 +247,16 @@ the hourly cap.
   `budget_ledger`.
 - An exhausted budget never becomes an approvable bypass.
 
+**Implemented so far (2026-11-13).** The run cap is enforced for every warehouse analysis, manual or
+automatic, with the reservation and accounting rules above. Monitor and Decision share one budget
+(`monitor.RunBudget`), and a refused call stops the analysis with `budget_exhausted` and no proposal
+(the per-run half of P2.4d). The automatic warehouse watch enforces the monitoring loop's 10 calls
+per rolling hour (a P5.6 precursor). The month cap, the usage ledger and the scorecard cap aren't
+implemented yet, and the reporting demo's separate Monitor and Decision runs are limited only by
+`max_api_rounds`. None of this changes a cap: it enforces this decision's numbers.
+
 **Private config.** Today's private config allows 6 rounds each for Monitor and Decision. Set
-`max_api_rounds = 4` so both fit the 8-call run cap; the run counter enforces 8 either way. The API key stays in
+`max_api_rounds = 4` so both fit the 8-call run cap; the run counter enforces 8 either way (for
+warehouse analyses since 2026-11-13, where each stage usually needs one call). The API key stays in
 `~/.bounded-response-conf`, read through `api_key_file`. It never enters the repo, environment
 files, traces, logs or model input.

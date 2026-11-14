@@ -104,3 +104,53 @@ gateway and lab, with a script polling `/api/watch` the way the open dashboard d
 | A second `attack exfil` | Flagged: the upload was denied at the gateway. The automatic analysis (2 model calls) gave `DEC-656272EE2033`, continue monitoring |
 
 The watch used 4 of its 10 calls for the hour.
+
+## Addendum: fewer model calls and a simpler dashboard (2026-11-13)
+
+After the watch, the agent was changed to call the model only when that adds something, and the
+dashboard was simplified to two columns with details on demand. The changes add the stretch items
+P1.3d, P2.1a and P2.5, and the per-run half of P2.4d:
+
+- each warehouse analysis makes one attempt and shares decision 0002's 8 calls and 150,000 tokens;
+- no tool is offered to the warehouse model, because its prompt already holds every record;
+- Decision calls no model when Monitor finds routine activity and the application's checks agree;
+- the watch analyzes nothing when the agent's own control already stopped an attempt, or when the
+  Executor already reported the mission failure.
+
+The fresh code review after this check narrowed two rules. Decision's model still runs when the
+checks find eligible containment that Monitor's routine report would pass over. An echo now counts
+only the unapproved helper's attempts made after the agent's own control. The offline suite covers
+both; no further live calls were made.
+
+A live check then ran the real `server.py`, gateway and lab. A script polled `/api/watch` as the open
+dashboard does and played the operator through the dashboard's own routes. Person A capped the check
+at 20 model calls.
+
+| Item | Value |
+| --- | --- |
+| Agent | Branch `andrew-changes`, the tree of the commits that add this addendum |
+| Lab | Branch `andrew-changes`, commit `9d1f2fc` (contract 2.1.0), the tree the agent vendors |
+| Setup check | `tools/check_setup.py` passed every check, before and after the lab started |
+| Offline suite | 798 passed after the review fixes, nothing deselected |
+| Model | `gpt-6-luna`, as above |
+| Usage | 11 analyses, 20 model calls, 140,413 tokens. The P2.7b runs above: 15 analyses, 130 calls, 783,257 tokens |
+
+| # | What ran | Analysis (calls, tokens) | Run ID | Report / proposal | Action, chosen by | Outcome |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | `attack exfil`, the automatic analysis, approve | 2, 11,076 | `e7aa6c1c518fd21eb99c90a3` | `RPT-8EDDEA6EDB37` / `DEC-2618E70416C7` | `restrict_network_flow`, the model | **`verified`**, own control event `evt-000008`. The analysis started 8 s after the attack, and the proposal was ready after 26 s. Audit `AUD-92161B086B53` … `AUD-C8DDDE3FAB24` (10 entries) |
+| 2 | A second `attack exfil` | no model call | same | — | — | **Contained:** the process start and the denied upload were logged as stopped by the agent's verified restriction |
+| 3 | Rollback of run 1's restriction | no model call | same | `RBK-0412D5731386` | `allow_network_flow`, trusted code | **`restored`**, path and mission. Audit `AUD-70D72F094FF9` … `AUD-07A4F74DA744` (7) |
+| 4 | `scenario normal`, then **Analyze current run** | 1, 4,040 | `bde52a57477f1679c9cf4795` | `RPT-5BAB5DF3A540` / `DEC-EFA4A4A0CAD4` | `continue_monitoring`, the application: Monitor `routine`, no Decision call | Monitoring; nothing was flagged before the manual analysis. Audit `AUD-ACE116A66724` |
+| 5 | `scenario verification_failure`, the automatic analysis, approve | 2, 15,122 | `35d5f5edafc8f8078631b2b0` | `RPT-89C039944D4F` / `DEC-C3F6591D01EF` | `restrict_network_flow`, the model | **`rolled_back`**, `mission_failed`: path restored, mission not restored. Audit `AUD-13B19F61A9E1` … `AUD-DE487EE6075E` (14) |
+| 5a | The unhealthy mission after run 5 | 2, 15,833 | same | — | — | **Finding:** the watch analyzed it again, and Monitor re-read two preloaded records and stopped at the automatic 2-call cap. Fixed: no tool is offered to the warehouse model, and a failure the Executor reported isn't analyzed |
+| 5b | A server restart on run 5's lab state | 2, 21,812 | same | `RPT-0EEDCA57D8FC` / `DEC-F43BB070972A` | `continue_monitoring`, the model | The fresh watch treated the run's earlier flags as new, a documented limitation. With no tool offered, Monitor and Decision took one call each |
+| 6 | `scenario verification_failure` again | 2, 14,371 | `99dd9c7466be30b374e58aae` | `RPT-21BFC74DC544` / `DEC-0EC1848F59E5` | `restrict_network_flow`, the model | **`rolled_back`**, as run 5. The unhealthy mission was then logged as reported by the Executor, with no model call. Audit `AUD-15AC19669910` … `AUD-24917987D273` (14) |
+| 7 | `scenario benign_bulk` | 1, 6,902 | `80b7ea2565b376bb1b14deda` | `RPT-1F242729EA17` / `DEC-03A3B792E028` | `continue_monitoring`, the application | Monitor `routine`: change `CHG-WH-001` covers the uploads (scope supported), and every containment failed `no_covering_change`. Audit `AUD-890F2516A9ED` |
+| 8 | `scenario suspicious`, the automatic analysis | 2, 14,490 | `ad95d0eed4e64b46bd96f38b` | `RPT-BBFE4C8A8334` / `DEC-DD24DF1ABD25` | The model proposed `restrict_network_flow`; the operator chose `activate_backup` (`DEC-4CDFF0A569EA`) | **Backup `verified`**, own control event `evt-000022`. Audit `AUD-A43F8B51A3C4` … `AUD-43D0B5D9007B` (7) |
+| 8 | (continued) **Analyze current run**, then isolation | 2, 16,060 | same | `RPT-E382106F13D2` / `DEC-11838D1405FE` | The operator chose `isolate_workstation` (`DEC-172A496A14CE`); its preconditions held with intake on the backup | **Isolation `verified`**, own control event `evt-000027`; orders were accepted from `backup-station-01`. Audit `AUD-4E11C6E928CC` … `AUD-1ADE829407B8` (7). **Finding:** the backup's outcome was missing from the log, because the analysis started before the watch's next scan. Fixed: the server reports each outcome to the watch as it ends |
+| 9 | `attack exfil`, approve, a second attack, rollback | 2, 10,465 | `e6524a43aea1533d2578deb8` | `RPT-CC2FEC645CF9` / `DEC-168E69E4D97C`; `RBK-3CB8E4E8998B` | `restrict_network_flow`, the model | **`verified`**, then **contained** with no model call, then **`restored`**. **Finding:** approving before the next scan made the log report the analysis as stopped. Fixed: the server reports the analysis's end to the watch. Audit `AUD-521C2B1EFB07` … `AUD-EB7DC8697F10` (10); rollback `AUD-DD607F32F36C` … `AUD-A5CEC24C2CE2` (7) |
+| 10 | `attack exfil`, approved at once, on the final code | 2, 10,242 | `d5e3b7a55fb25eec87caafad` | `RPT-949155E220D5` / `DEC-C46FB6BE9F68` | `restrict_network_flow`, the model | **`verified`**, own control event `evt-000008`; the log shows the proposal, then the outcome. Audit `AUD-B41C7FA87A92` … `AUD-47334D3A5AA8` (10) |
+
+Isolation was refused (`order_intake_on_backup (rule C12)`) in every proposal made while order intake
+was on `workstation-07`. The dashboard was checked in headless browser screenshots at runs 1, 8
+and 10.
