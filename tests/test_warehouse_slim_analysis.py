@@ -1,4 +1,5 @@
-"""Warehouse Monitor and Decision get the reviewed references up front, so one model call can do."""
+"""Warehouse Monitor and Decision get the reviewed references up front, so one model call does: no
+tool is offered to the model there, because every record a tool could return is in the prompt."""
 
 import asyncio
 import json
@@ -26,7 +27,7 @@ def test_warehouse_monitor_reports_in_one_call_with_references_preloaded():
         assert result["status"] == "completed", result["message"]
         assert result["api_rounds"] == 1 and result["model_tool_calls"] == 0
         request = model.requests[0]
-        assert request["tool_choice"] == "auto" and len(request["tools"]) == len(monitor.MONITOR_TOOLS)
+        assert "tools" not in request and "tool_choice" not in request
         prompt = json.loads(request["input"])
         records = {record["id"] for record in prompt["reference_records"]}
         assert ALL_REFERENCES <= records and any(r.startswith("ASSET-WH-") for r in records)
@@ -63,6 +64,19 @@ def test_warehouse_decision_proposes_in_one_call_and_may_cite_preloaded_assets()
         prompt = json.loads(model.requests[0]["input"])
         assert {"BEH-WH-HELPER", "ASSET-WH-WS"} <= {r["id"] for r in prompt["reference_records"]}
         assert "already included" in model.requests[0]["instructions"]
+        assert "tools" not in model.requests[0]
+    asyncio.run(check())
+
+
+def test_a_warehouse_decision_tool_call_is_refused_not_answered():
+    from test_decision import tool_call
+
+    async def check():
+        report, evidence = await capture(DockerReads("suspicious"))
+        model = FakeModel(tool_call("get_behavior_guide", {"guide_id": "BEH-WH-HELPER"}))
+        result = await DecisionRunner(model, evidence, settings()).run(report=report, evidence_digest=evidence.digest())
+        assert result["status"] == "model_output_invalid" and result["model_tool_calls"] == 0
+        assert len(model.requests) == 1 and result["proposal"] is None
     asyncio.run(check())
 
 

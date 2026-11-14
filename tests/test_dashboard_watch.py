@@ -96,6 +96,11 @@ def test_flagged_activity_runs_one_capped_analysis_and_waits_for_approval(lab, w
     browser, app, caps, _ = watched
     tick(browser, app)  # the fixture's three helper steps are new: flagged, then settling
     assert app.state.watch.status == "settling" and len(log(browser, "alert")) == 6
+    # The evidence panel's facts (P2.5a) come from the same model-free scan.
+    scan = browser.get("/api/watch").json()["last_scan"]
+    assert scan["complete"] is True and scan["healthy"] is True and scan["sequence"] > 0
+    assert scan["controls"]["flow"] == {"id": "workstation-07/warehouse-helper>archive.example.test",
+                                        "restricted": False} and "run_id" not in scan["controls"]
     tick(browser, app)  # quiet: the automatic analysis starts and finishes
     assert caps == [("monitor", 2, 60), ("decision", 2, None)]  # one attempt each, 2 rounds at most
     decision = browser.get("/api/decision").json()
@@ -103,7 +108,7 @@ def test_flagged_activity_runs_one_capped_analysis_and_waits_for_approval(lab, w
     tick(browser, app)
     assert "awaiting your approval" in log(browser, "alert")[-1]
     view = browser.get("/api/watch").json()
-    assert view["budget"]["used"] == 3  # Monitor's 2 fake rounds and Decision's 1
+    assert view["budget"]["used"] == 2  # one model call each for Monitor and Decision
     # Nothing was approved or executed: that stays the operator's.
     assert lab.transport.sent == [] and browser.get("/api/executor").json()["status"] == "idle"
     tick(browser, app)
@@ -122,12 +127,76 @@ def test_after_an_approved_execution_the_probes_are_not_alerts(lab, watched):
     alerts = len(log(browser, "alert"))
     tick(browser, app)  # the helper and reconcile probes ran in between
     assert len(log(browser, "alert")) == alerts and len(caps) == 2
+    # Approved before the watch's next scan: the analysis's outcome was still logged as it ended.
+    assert any("awaiting your approval [2 model calls]" in text for text in log(browser, "alert"))
+    assert not any("stopped" in text for text in log(browser, "agent"))
     assert any(text.startswith("executor: verified") for text in log(browser, "agent"))
     assert any("probe events were not scanned" in text for text in log(browser, "info"))
-    # The operator's next attack is the watch's again: flagged, settled, analyzed.
+    # The operator's next attack is flagged, but the agent's own verified restriction stopped it:
+    # the process start and the denied upload need no model call.
     lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "helper"})
     tick(browser, app)
-    assert len(log(browser, "alert")) > alerts
+    assert len(log(browser, "alert")) == alerts + 2
+    tick(browser, app)
+    assert len(caps) == 2 and app.state.watch.pending == []
+    assert "stopped by the agent's own verified restrict_network_flow" in log(browser, "agent")[-1]
+    # Undoing the restriction from the lab CLI is a control changed outside the agent: analyzed.
+    lab.orders.operator("/control", {"run_id": lab.run, "action": "allow_network_flow",
+                                     "target": proposal["target"]})
+    tick(browser, app)
+    tick(browser, app)
+    assert len(caps) == 4
+
+
+def test_an_outcome_outlives_an_analysis_started_right_after_it(lab, watched):
+    browser, app, caps, _ = watched
+    tick(browser, app)
+    tick(browser, app)
+    lab.orders.operator("/operator/fault", {"run_id": lab.run, "operation": "arm_after_action"})
+    proposal = browser.get("/api/decision").json()["proposal"]
+    exact = {k: proposal[k] for k in ("proposal_id", "action", "target")}
+    assert browser.post("/api/decision/review", json={**exact, "choice": "approve", "execute": True}).status_code == 200
+    browser.portal.call(lambda: app.state.executor_task)
+    assert browser.get("/api/executor").json()["status"] == "rolled_back"
+    # The operator analyzes again before the watch's next scan; the analysis clears the Outcome panel ...
+    assert browser.post("/api/analysis/start", json={"minutes": 60, "mode": "warehouse"}).status_code == 202
+    browser.portal.call(lambda: app.state.analysis_task)
+    assert browser.get("/api/executor").json()["result"] is None
+    tick(browser, app)
+    tick(browser, app)
+    # ... but not the log, and the mission failure the Executor reported starts no analysis of its own.
+    agent = log(browser, "agent")
+    assert any(text.startswith("executor: rolled_back") for text in agent)
+    assert any("as the Executor reported" in text for text in agent)
+    assert len(caps) == 4 and "lab /health reports the mission unhealthy" not in log(browser, "alert")
+
+
+def test_a_disabled_account_echo_needs_no_model_call(lab, watched):
+    browser, app, caps, choices = watched
+    choices.append("disable_account")
+    tick(browser, app)
+    tick(browser, app)
+    proposal = browser.get("/api/decision").json()["proposal"]
+    assert proposal["action"] == "disable_account"
+    exact = {k: proposal[k] for k in ("proposal_id", "action", "target")}
+    assert browser.post("/api/decision/review", json={**exact, "choice": "approve", "execute": True}).status_code == 200
+    browser.portal.call(lambda: app.state.executor_task)
+    assert browser.get("/api/executor").json()["status"] == "verified"
+    tick(browser, app)  # past the Executor's own probe events
+    lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "helper"})  # refused: account disabled
+    tick(browser, app)
+    tick(browser, app)
+    assert len(caps) == 2 and "verified disable_account" in log(browser, "agent")[-1]
+    # After an approved rollback the account is enabled again, so the next attempt is analyzed.
+    rollback = browser.get("/api/rollback").json()["source"]
+    proposed = browser.post("/api/rollback/request", json=rollback).json()["proposal"]
+    review = {k: proposed[k] for k in ("rollback_id", "action", "target")}
+    assert browser.post("/api/rollback/review", json={**review, "choice": "approve"}).status_code == 202
+    browser.portal.call(lambda: app.state.rollback_task)
+    assert browser.get("/api/rollback").json()["status"] == "restored"
+    tick(browser, app)
+    lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "helper"})
+    tick(browser, app)
     tick(browser, app)
     assert len(caps) == 4
 
@@ -142,7 +211,8 @@ def test_rollback_stays_requestable_after_a_later_automatic_analysis(lab, watche
     browser.portal.call(lambda: app.state.executor_task)
     assert browser.get("/api/rollback").json()["source"] == exact
     tick(browser, app)  # the scan that moves past the Executor's own probe events
-    lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "helper"})  # the next attack
+    # Reconciliation still reaches the archive under the restriction: flagged, and not an echo.
+    lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "reconcile"})
     tick(browser, app)
     tick(browser, app)  # its automatic analysis clears the Executor's result ...
     assert len(caps) == 4 and browser.get("/api/executor").json()["result"] is None

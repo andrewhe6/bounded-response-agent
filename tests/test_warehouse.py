@@ -65,8 +65,8 @@ def default_controls(run_id):
 
 
 def model_for(**changes):
-    return FakeModel(tool_call("get_reference_baseline", {"baseline_id": "BASE-WH-ORDERS"}),
-                     final_report(event_ids=["evt-000001"], reference_ids=["BASE-WH-ORDERS"], **changes))
+    """A warehouse Monitor model: every reference record is preloaded, so it reports in one call."""
+    return FakeModel(final_report(event_ids=["evt-000001"], reference_ids=["BASE-WH-ORDERS"], **changes))
 
 
 @pytest.mark.parametrize("kind", ["normal", "suspicious", "benign"])
@@ -223,7 +223,7 @@ def test_changes_during_model_reject_report(change, tmp_path):
         class ChangingModel(FakeModel):
             async def create(self, **request):
                 response = await super().create(**request)
-                if len(self.requests) == 2:
+                if len(self.requests) == 1:  # the lab changes while the model writes its report
                     if change == "reset": reads.events.update(run_id="b" * 24, events=[], latest_sequence=0)
                     elif change == "new_event": reads.events["latest_sequence"] += 1
                     else: ref.write_text(ref.read_text() + " ")
@@ -240,8 +240,12 @@ def test_reporting_citations_cannot_enter_warehouse():
         assert (await client.call_tool("get_reference_baseline", {"baseline_id": "BASE-REPORT-01"})).structured_content["status"] == "not_found"
         with pytest.raises(ValueError): await client.call_tool("execute_approved_response", {})
         bad = final_report(event_ids=["it-0003"], reference_ids=["BASE-WH-ORDERS"])
-        result = await MonitorRunner(FakeModel(tool_call("get_reference_baseline", {"baseline_id": "BASE-WH-ORDERS"}), bad, bad), client, settings()).run(run_id=RUN)
+        result = await MonitorRunner(FakeModel(bad, bad), client, settings()).run(run_id=RUN)
         assert result["status"] == "model_output_invalid"
+        # No tool is offered in warehouse mode, so a model-selected read is refused, not answered.
+        lookup = tool_call("get_reference_baseline", {"baseline_id": "BASE-WH-ORDERS"})
+        refused = await MonitorRunner(FakeModel(lookup), client, settings()).run(run_id=RUN)
+        assert refused["status"] == "model_output_invalid" and refused["model_tool_calls"] == 0
     asyncio.run(check())
 
 

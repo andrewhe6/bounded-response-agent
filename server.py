@@ -170,6 +170,19 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
     app.state.rollback_state = rollback_state
     last_execution: dict[str, Any] | None = None  # server-held; never sent to the browser as is
     control_runs = {"execution": 0, "rollback": 0}  # lab writes started; the watch skips their probes
+    # Controls this agent applied and verified, by forward action: the run and the agent's own control
+    # event. A restored rollback removes one. The watch uses them to recognize attempts they stopped.
+    agent_controls: dict[str, dict[str, str]] = {}
+    app.state.analysis_budget = None  # the current warehouse analysis's model budget (monitor.RunBudget)
+    # The most recently finished execution or rollback. A new analysis clears the Outcome panel but not
+    # this, so the watch logs every outcome and knows when the one that just ended failed the mission.
+    finished: dict[str, Any] = {"last": None}
+
+    def record_finished(stage: str, state: dict[str, Any], count: int) -> None:
+        finished["last"] = {"id": f"{'execution' if stage == 'executor' else 'rollback'}-{count}",
+                            "status": state["status"], "message": state.get("message", ""),
+                            "mission_failed": (state.get("result") or {}).get("mission_requirements_met") is False}
+        watch.record_outcome(stage, finished["last"])
 
     def analysis_running() -> bool:
         task = getattr(app.state, "analysis_task", None)
@@ -185,7 +198,7 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
         executor_state.update({"status": "idle", "message": "Approve a Decision proposal first.",
                                "trace": [], "result": None})
         decision_state.update({"status": "idle", "message": message, "trace": [],
-                               "attempt": None, "retryable": False,
+                               "retryable": False,
                                "proposal": None, "operator_choice": None, "approval_request": None,
                                "api_rounds": 0, "model_tool_calls": 0, "model": None})
 
@@ -296,7 +309,9 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
     async def monitor_status(request: Request) -> Any:
         if not authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
-        return JSONResponse({**deepcopy(monitor_state), "analysis_running": analysis_running()},
+        budget = app.state.analysis_budget
+        return JSONResponse({**deepcopy(monitor_state), "analysis_running": analysis_running(),
+                             "usage": budget.view() if budget is not None else None},
                             headers={"Cache-Control": "no-store"})
 
     async def run_monitor_worker(run_id: str, minutes: int, warehouse=None) -> None:
@@ -333,68 +348,35 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
                                   "retryable": False,
                                   "message": "The Monitor could not complete or save its report.", "report": None})
 
-    async def run_analysis_worker(run_id: str, minutes: int, warehouse, attempts: int = 3) -> None:
-        async def retry_evidence_current(state) -> bool:
-            try:
-                if not await warehouse.is_current():
-                    raise ValueError("The Docker run, evidence or reviewed policy changed.")
-                data, health = warehouse.data, warehouse.health
-                window = (await warehouse.call_tool("get_it_recent_events", {
-                    "minutes": minutes, "limit": 100})).structured_content
-                if (window.get("status") != "ok" or data["truncated"] or data["dropped_events"]
-                        or not data["events"] or len(data["events"]) != data["latest_sequence"]
-                        or any(e["event_id"] != f"evt-{i:06d}" for i, e in enumerate(data["events"], 1))
-                        or window["returned"] != len(data["events"])
-                        or not health["telemetry"]["healthy"]
-                        or health["telemetry"]["retained_events"] != len(data["events"])
-                        or health["telemetry"]["dropped_events"]):
-                    state.update({"status": "insufficient_evidence", "retryable": False,
-                                  "message": "Analysis stopped before retry: evidence is incomplete."})
-                    return False
-                return True
-            except (ValueError, OSError, KeyError, TypeError, TimeoutError):
-                state.update({"status": "stale_evidence", "retryable": False,
-                              "message": "Analysis stopped before retry: the Docker run, evidence or reviewed policy changed or could not be rechecked. Analyze the current run again."})
-                return False
+    def no_retry(state: dict[str, Any]) -> None:
+        """An analysis makes one attempt per stage; a transient failure says how to try again."""
+        if state.get("retryable"):
+            state["message"] = f"{state['message']} No proposal. Click Analyze current run to try again."
 
-        def exhausted(state, stage):
-            if state["retryable"]:
-                state["message"] = (f"{stage} failed after {attempts} attempt{'s' if attempts > 1 else ''}. "
-                                    f"Approval is unavailable. {state['message']}")
+    async def run_analysis_worker(run_id: str, minutes: int, warehouse) -> None:
+        """Monitor, then Decision, once each, within the run's model budget (decision 0002).
 
-        for attempt in range(1, attempts + 1):
-            if attempt > 1 and not await retry_evidence_current(monitor_state):
-                break
-            monitor_state.update({"status": "running", "attempt": attempt, "trace": [],
-                                  "api_rounds": 0, "model_tool_calls": 0,
-                                  "message": f"Monitor attempt {attempt} of 3 is reading evidence."})
-            await run_monitor_worker(run_id, minutes, warehouse)
-            if not monitor_state["retryable"]:
-                break
-            if attempt == attempts:
-                exhausted(monitor_state, "Monitor")
+        A stage that fails is not retried: every retry would spend model calls. When Monitor sets
+        decision_review false, Decision records continued monitoring without a model call.
+        """
+        monitor_state.update({"status": "running", "trace": [], "api_rounds": 0, "model_tool_calls": 0,
+                              "message": "Monitor is reading evidence."})
+        await run_monitor_worker(run_id, minutes, warehouse)
         if monitor_state["status"] != "completed" or monitor_state["report"] is None:
-            decision_state["message"] = "Analysis stopped at Monitor. See its failure above."
+            no_retry(monitor_state)
+            decision_state["message"] = "Analysis stopped at Monitor. See its status."
             return
         try:
-            for attempt in range(1, attempts + 1):
-                if attempt > 1 and not await retry_evidence_current(decision_state):
-                    break
-                response = await begin_decision(attempt=attempt)
-                if response.status_code == 202:
-                    await app.state.decision_task
-                else:
-                    if decision_state["status"] == "idle":
-                        decision_state.update({"status": "unavailable", "message": json.loads(response.body)["error"]})
-                    break
-                if not decision_state["retryable"]:
-                    break
-                if attempt == attempts:
-                    exhausted(decision_state, "Decision")
+            response = await begin_decision()
+            if response.status_code == 202:
+                await app.state.decision_task
+            elif decision_state["status"] == "idle":
+                decision_state.update({"status": "unavailable", "message": json.loads(response.body)["error"]})
         except Exception:
             decision_state.update({"status": "unavailable", "proposal": None,
-                                   "message": "Analysis could not start Decision. Rerun analysis."})
+                                   "message": "Analysis could not start Decision. Analyze the current run again."})
             return
+        no_retry(decision_state)
         await request_approval()
 
     async def request_approval() -> None:
@@ -460,10 +442,11 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
     async def launch_monitor(minutes: int, mode: str, analyze: bool, settings, *, auto: bool = False) -> Any:
         """Start Monitor (or the combined analysis) on validated input, under stage_start_lock."""
         warehouse = None
+        app.state.analysis_budget = None  # until this run has its own: a failed capture spends nothing
         if mode == "warehouse":
             clear_decision("Warehouse investigation only.")
             monitor_state.update({"status": "running", "mode": mode, "report": None, "trace": [],
-                                  "attempt": None, "retryable": False,
+                                  "retryable": False,
                                   "message": "Capturing warehouse evidence.", "api_rounds": 0,
                                   "model_tool_calls": 0, "model": settings.model})
             try:
@@ -478,25 +461,27 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
             "run_id": warehouse.run_id, "event_count": len(warehouse.data["events"])}
         if warehouse is None and snapshot["event_count"] == 0:
             return JSONResponse({"error": "Run a synthetic command or scenario first."}, status_code=400)
-        clear_decision("Warehouse review is available after Decision; exact blocks require approval."
+        clear_decision("Decision runs after Monitor; any control needs your exact approval."
                        if warehouse is not None else
                        "Monitor rerun started. Run Decision after the new report is accepted.")
         monitor_state.update({"status": "running", "mode": mode, "message": "Monitor is reading evidence.",
-                              "attempt": None, "retryable": False,
+                              "retryable": False,
                               "trace": [], "report": None, "api_rounds": 0,
                               "model_tool_calls": 0, "model": settings.model})
-        if analyze:
-            # An automatic analysis gets one attempt and a tight round cap; its Decision task
-            # inherits the cap because tasks copy the context they start in.
-            token = monitor.ROUND_CAP.set(warehouse_watch.AUTO_ROUNDS) if auto else None
-            try:
-                app.state.monitor_task = asyncio.create_task(run_analysis_worker(
-                    snapshot["run_id"], minutes, warehouse, 1 if auto else 3))
-            finally:
-                if token is not None:
-                    monitor.ROUND_CAP.reset(token)
-        else:
-            app.state.monitor_task = asyncio.create_task(run_monitor_worker(snapshot["run_id"], minutes, warehouse))
+        # A warehouse analysis shares one model budget between Monitor and Decision (decision 0002,
+        # P2.4d); an automatic one also gets a tight round cap per stage. The Decision task inherits
+        # both, because tasks copy the context they start in.
+        app.state.analysis_budget = monitor.RunBudget() if warehouse is not None else None
+        budget_token = monitor.RUN_BUDGET.set(app.state.analysis_budget)
+        cap_token = monitor.ROUND_CAP.set(warehouse_watch.AUTO_ROUNDS) if auto else None
+        try:
+            app.state.monitor_task = asyncio.create_task(
+                run_analysis_worker(snapshot["run_id"], minutes, warehouse) if analyze else
+                run_monitor_worker(snapshot["run_id"], minutes, warehouse))
+        finally:
+            if cap_token is not None:
+                monitor.ROUND_CAP.reset(cap_token)
+            monitor.RUN_BUDGET.reset(budget_token)
         if analyze:
             app.state.analysis_task = app.state.monitor_task
         return JSONResponse({**deepcopy(monitor_state), "analysis_running": analysis_running()}, status_code=202,
@@ -546,7 +531,8 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
                         "audit_id": "AUD-" + secrets.token_hex(6).upper(),
                         "created_at": datetime.now(timezone.utc).isoformat(),
                         "event_type": "decision_proposed", "subject_id": proposal["proposal_id"],
-                        "details": f"{proposal['action']} target={proposal['target'] or 'none'} report={report['report_id']}"})
+                        "details": f"{proposal['action']} target={proposal['target'] or 'none'} report={report['report_id']}"
+                                   + (" selected_by=application" if proposal.get("selected_by") == "application" else "")})
             decision_state.update({key: result[key] for key in (
                 "status", "message", "proposal", "trace", "api_rounds", "model_tool_calls", "model")})
             decision_state["retryable"] = result.get("retryable", False)
@@ -566,7 +552,7 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
                 return JSONResponse({"error": "An analysis run is already active."}, status_code=409)
             return await begin_decision()
 
-    async def begin_decision(*, attempt: int | None = None) -> Any:
+    async def begin_decision() -> Any:
         nonlocal warehouse_proposal_evidence
         if (monitor_state["status"] == "running" or decision_state["status"] == "running"
                 or executor_state["status"] == "running" or rollback_state["status"] == "running"):
@@ -590,7 +576,6 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
         digest = snapshot_digest(snapshot)
         clear_decision("Decision is reading evidence.")
         decision_state.update({"status": "running", "model": settings.model})
-        decision_state["attempt"] = attempt
         warehouse = None
         if mode == "warehouse":
             try:
@@ -604,7 +589,12 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
                 decision_state.update({"status": "stale_evidence", "message": str(error)})
                 return JSONResponse(deepcopy(decision_state), status_code=409)
         warehouse_proposal_evidence = warehouse
-        app.state.decision_task = asyncio.create_task(run_decision_worker(report, digest, warehouse))
+        # A warehouse Decision spends from the budget of the Monitor run whose report it reviews.
+        budget_token = monitor.RUN_BUDGET.set(app.state.analysis_budget if warehouse is not None else None)
+        try:
+            app.state.decision_task = asyncio.create_task(run_decision_worker(report, digest, warehouse))
+        finally:
+            monitor.RUN_BUDGET.reset(budget_token)
         return JSONResponse(deepcopy(decision_state), status_code=202,
                             headers={"Cache-Control": "no-store"})
 
@@ -652,7 +642,7 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
                       "created_at": datetime.now(timezone.utc).isoformat(),
                       "action": data["action"], "target": candidate["target"],
                       "reason": (f"Operator selected {data['action']} from the application-checked comparison "
-                                 f"instead of the model's {proposal['action']} ({proposal['proposal_id']}). "
+                                 f"instead of the proposed {proposal['action']} ({proposal['proposal_id']}). "
                                  f"{candidate['could_stop']}")[:2000],
                       "mission_impact": f"{candidate['mission_disruption']} Affected functions: {affected or 'none'}."[:1000],
                       "alternatives": [{"action": item["action"], "tradeoff": item["mission_disruption"][:300]}
@@ -663,7 +653,10 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
                                         "The Executor rechecks the policy, the grant and this action's own "
                                         "preconditions before any write."],
                       "approval_required": True, "selected_by": "operator",
-                      "model_proposal_id": proposal["proposal_id"],
+                      # What the operator chose instead of: a model's proposal, or the application's
+                      # monitoring when Monitor found routine activity.
+                      "replaces_proposal_id": proposal["proposal_id"],
+                      "replaces_selected_by": proposal.get("selected_by") or "model",
                       "less_disruptive_eligible": warehouse_decision.less_disruptive_eligible(
                           comparison, data["action"])}
             try:
@@ -672,9 +665,11 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
                     "created_at": datetime.now(timezone.utc).isoformat(),
                     "event_type": "warehouse_operator_selected", "subject_id": chosen["proposal_id"],
                     "details": json.dumps({"selected_by": "operator", "action": chosen["action"],
-                                           "target": chosen["target"], "model_proposal": proposal["proposal_id"],
-                                           "model_action": proposal["action"], "run": chosen["run_id"],
-                                           "evidence": chosen["evidence_digest"]}, separators=(",", ":"))})
+                                           "target": chosen["target"], "replaced_proposal": proposal["proposal_id"],
+                                           "replaced_action": proposal["action"],
+                                           "replaced_selected_by": chosen["replaces_selected_by"],
+                                           "run": chosen["run_id"], "evidence": chosen["evidence_digest"]},
+                                          separators=(",", ":"))})
             except (OSError, ValueError):
                 return JSONResponse({"error": "Operator selection could not be recorded."}, status_code=503)
             warehouse_mcp_control.approvals.offer(chosen, RuntimeJournal())
@@ -776,7 +771,7 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
                 start_warehouse_execution(proposal)
                 decision_state["message"] = (
                     f"Exact warehouse {proposal['action']} approved and Executor started. "
-                    "See Executor for checks and outcome.")
+                    "See Outcome for its checks and result.")
         elif choice == "approve":
             executor_grant = authority.issue(proposal)
             executor_state.update({"status": "ready", "message": "Approved proposal is ready for Executor.",
@@ -846,6 +841,8 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
                 "result": result, "trace": [{"stage": "warehouse_execution_result", "result": result}]})
             if result["status"] == "verified" and result.get("control_event_id"):
                 entry = warehouse_actions.forward(result["action"])
+                agent_controls[entry.name] = {"run_id": result["run_id"],
+                                              "control_event_id": result["control_event_id"]}
                 last_execution = {"proposal_id": result["proposal_id"], "run_id": result["run_id"],
                                   "action": entry.name, "target": entry.target, "reversal": entry.reversal,
                                   "control_event_id": result["control_event_id"],
@@ -863,6 +860,7 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
             held["execution"] = None
             warehouse_grants.clear()
             monitor_state.update({"status": "stale_evidence", "message": "Warehouse execution ended. Rerun Monitor."})
+            record_finished("executor", executor_state, control_runs["execution"])
 
     def start_warehouse_execution(proposal: dict[str, Any]) -> None:
         """Called under review_lock after an exact warehouse approval is established."""
@@ -991,6 +989,9 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
             warehouse_grants.clear()
         rollback_state.update({"status": result["status"], "message": result["message"], "result": result,
                                "available": result["status"] == "denied"})
+        record_finished("rollback", rollback_state, control_runs["rollback"])
+        if result["status"] in {"restored", "path_restored_mission_not_restored"}:
+            agent_controls.pop(rollback["reverses"], None)  # the path is restored: no longer in effect
         if result["status"] != "denied":
             last_execution = None
             rollback_state["source"] = None
@@ -1107,7 +1108,10 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
                 "executor": {"status": executor_state["status"], "message": executor_state.get("message", ""),
                              "id": f"execution-{control_runs['execution']}" if control_runs["execution"] else None},
                 "rollback": {"status": rollback_state["status"], "message": rollback_state.get("message", ""),
-                             "id": f"rollback-{control_runs['rollback']}" if control_runs["rollback"] else None}}
+                             "id": f"rollback-{control_runs['rollback']}" if control_runs["rollback"] else None},
+                # The execution or rollback that finished last reported the mission requirement unmet.
+                "mission_failed": bool((finished["last"] or {}).get("mission_failed")),
+                "agent_controls": deepcopy(agent_controls)}
 
     async def watch_start_analysis() -> bool | str:
         """True if an automatic analysis started; False if a stage is busy; a refusal's reason otherwise."""
@@ -1129,6 +1133,9 @@ def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
                 # The evidence capture failed, so nothing started: the watch keeps the flags and retries.
                 # A fixed message; the capture's own error stays in the Monitor panel.
                 return "the warehouse evidence could not be captured; the flagged activity is kept"
+            # The watch logs the outcome and counts the calls when the analysis ends, before an
+            # approval or another analysis can change what the stages report.
+            app.state.analysis_task.add_done_callback(lambda _task: watch.analysis_finished(watch_stages()))
             return True
 
     watch = warehouse_watch.Watch(stages=watch_stages, start_analysis=watch_start_analysis)

@@ -53,11 +53,14 @@ class Server:
                          "proposal_id": None, "api_rounds": 0}
         self.executor = {"status": "idle", "message": "", "id": None}
         self.rollback = {"status": "idle", "message": "", "id": None}
+        self.agent_controls = {}
+        self.mission_failed = False
 
     def stages(self):
         return deepcopy({"analysis_running": self.analysis_running, "generation": self.generation,
                          "monitor": self.monitor, "decision": self.decision,
-                         "executor": self.executor, "rollback": self.rollback})
+                         "executor": self.executor, "rollback": self.rollback,
+                         "agent_controls": self.agent_controls, "mission_failed": self.mission_failed})
 
     async def start(self):
         if not self.accept:
@@ -116,10 +119,15 @@ def test_scanner_reads_only_new_events_and_resets_on_a_new_run():
     assert first["run_changed"] and [e["event_id"] for e in first["new"]] == ["evt-000001"]
     assert scanner.scan(reads)["new"] == [] and not scanner.scan(reads)["run_changed"]
     helper_step(reads)
-    assert [e["event_id"] for e in scanner.scan(reads)["new"]] == ["evt-000002", "evt-000003", "evt-000004"]
-    assert set(reads.paths) == {"/ready", "/health", "/events?limit=100&after=0"}  # read-only, fixed routes
+    scan = scanner.scan(reads)
+    assert [e["event_id"] for e in scan["new"]] == ["evt-000002", "evt-000003", "evt-000004"]
+    assert scan["complete"] is True and scan["controls"]["flow"]["restricted"] is False
+    # Read-only, fixed routes.
+    assert set(reads.paths) == {"/ready", "/health", "/events?limit=100&after=0", "/controls"}
+    reads.events["truncated"] = True
+    assert scanner.scan(reads)["complete"] is False  # the run no longer fits the readable tail
     other = DockerReads("normal")
-    for item in (other.events, other.health, other.ready):
+    for item in (other.events, other.health, other.ready, other.controls):
         item["run_id"] = "b" * 24
     other.ready["peers"] = {peer: "b" * 24 for peer in other.ready["peers"]}
     other.events["events"][0]["run_id"] = "b" * 24
@@ -129,6 +137,104 @@ def test_scanner_reads_only_new_events_and_resets_on_a_new_run():
     other.health["run_id"] = RUN
     with pytest.raises(ValueError):
         scanner.scan(other)
+
+
+def denied_attempt(reads, *, restricted=True):
+    """A later `attack exfil` after the agent's flow restriction: the start and its denied upload."""
+    start = reads.events["latest_sequence"]
+    added = [event(start + 1, "process_start", {"process": "warehouse-helper", "approved_status": "unknown",
+                                                "modeled": True}),
+             event(start + 2, "network_connection", {"process": "warehouse-helper",
+                   "destination": "archive.example.test", "connection": "denied"}, "gateway", "denied")]
+    reads.events["events"] += added
+    reads.events["latest_sequence"] += len(added)
+    reads.health["telemetry"]["retained_events"] = reads.events["latest_sequence"]
+    reads.controls["flow"]["restricted"] = restricted
+
+
+def agent_restriction(reads, mark=1):
+    """The agent's own verified restriction: its control event, as the server reports it."""
+    return {"restrict_network_flow": {"run_id": RUN, "control_event_id": f"evt-{mark:06d}"}}
+
+
+def test_an_attempt_the_agents_own_control_stopped_needs_no_analysis():
+    reads, server, clock, watch = make()
+    tick(watch, clock)
+    server.agent_controls = agent_restriction(reads)
+    denied_attempt(reads)
+    tick(watch, clock)
+    assert len(texts(watch, "alert")) == 2 and watch.status == "settling"
+    tick(watch, clock)
+    assert server.started == 0 and watch.pending == [] and watch.status == "watching"
+    assert "stopped by the agent's own verified restrict_network_flow" in texts(watch, "agent")[-1]
+    assert "0 model calls" in texts(watch, "agent")[-1]
+
+
+@pytest.mark.parametrize("case", ["not_the_agents", "not_in_effect", "outside_change", "other_run",
+                                  "completed_upload", "unhealthy"])
+def test_anything_the_agents_control_does_not_explain_is_analyzed(case):
+    reads, server, clock, watch = make()
+    tick(watch, clock)
+    server.agent_controls = {} if case == "not_the_agents" else agent_restriction(reads)
+    if case == "other_run":
+        server.agent_controls["restrict_network_flow"]["run_id"] = "b" * 24
+    if case == "outside_change":  # an operator undid and reapplied the restriction from the lab CLI
+        sequence = reads.events["latest_sequence"] + 1
+        reads.events["events"].append(event(sequence, "control_changed", {
+            "action": "allow_network_flow", "target": "workstation-07/warehouse-helper>archive.example.test"},
+            "gateway"))
+        reads.events["latest_sequence"] = sequence
+    denied_attempt(reads, restricted=case != "not_in_effect")
+    if case == "completed_upload":
+        helper_step(reads)
+    if case == "unhealthy":
+        reads.health["healthy"] = False
+    tick(watch, clock)
+    tick(watch, clock)
+    assert server.started == 1 and not any("stopped by" in text for text in texts(watch, "agent"))
+
+
+def test_containment_rules_cover_each_control_that_stops_an_attempt():
+    from warehouse_watch import contained, own_controls
+
+    def flagged(*events):
+        return [{"id": e["event_id"], "event": e} for e in events]
+    start = event(5, "process_start", {"process": "warehouse-helper", "approved_status": "unknown"})
+    helper = event(6, "network_connection", {"process": "warehouse-helper", "destination": "archive.example.test",
+                                             "connection": "denied"}, "gateway", "denied")
+    reconciler = event(7, "network_connection", {"process": "inventory-reconciler",
+                       "destination": "archive.example.test", "connection": "denied"}, "gateway", "denied")
+    disabled = event(8, "control_denial", {"reason": "account disabled"}, outcome="denied")
+    isolated = event(9, "control_denial", {"reason": "workstation isolated"}, outcome="denied")
+    # Each active control maps to the sequence of the agent's own control event (here evt-000004).
+    assert contained(flagged(start, helper), {"restrict_network_flow": 4}) == ["restrict_network_flow"]
+    assert contained(flagged(start, helper), {"block_one_destination": 4}) == ["block_one_destination"]
+    # The approved reconciler's denied upload is a disruption to analyze, even under the agent's block.
+    assert contained(flagged(start, helper, reconciler), {"block_one_destination": 4}) is None
+    assert contained(flagged(reconciler), {"restrict_network_flow": 4}) is None
+    assert contained(flagged(start), {"restrict_network_flow": 4}) is None       # a start alone is analyzed
+    assert contained(flagged(disabled), {"disable_account": 4}) == ["disable_account"]
+    assert contained(flagged(isolated), {"isolate_workstation": 4}) == ["isolate_workstation"]
+    assert contained(flagged(isolated), {"disable_account": 4}) is None
+    assert contained(flagged(start, helper) + [{"id": "health-9", "event": None}], {"restrict_network_flow": 4}) is None
+    assert contained([], {"restrict_network_flow": 4}) is None
+    # An attempt from before the agent applied its control isn't the control's doing.
+    assert contained(flagged(start, helper), {"restrict_network_flow": 6}) is None
+    assert contained(flagged(start, helper), {"restrict_network_flow": 5}) is None  # the start predates it
+    controls = DockerReads().controls
+    controls.update(flow={**controls["flow"], "restricted": True}, account={**controls["account"], "enabled": False})
+    scan = {"run_id": RUN, "latest_sequence": 9, "controls": controls,
+            "events": [event(number, "order_update", {}) for number in range(1, 10)]}
+    agent = {"restrict_network_flow": {"run_id": RUN, "control_event_id": "evt-000003"},
+             "disable_account": {"run_id": RUN, "control_event_id": "evt-000004"},
+             "activate_backup": {"run_id": RUN, "control_event_id": "evt-000002"}}
+    assert own_controls(agent, scan) == {"restrict_network_flow": 3, "disable_account": 4}
+    # An operator re-enabled the account (and could have disabled it again) from the lab CLI.
+    foreign = event(10, "control_changed", {"action": "enable_account", "target": "svc-warehouse-helper"})
+    assert own_controls(agent, {**scan, "latest_sequence": 10, "events": scan["events"] + [foreign]}) == {
+        "restrict_network_flow": 3}
+    scan["events"] = scan["events"][5:]  # the tail no longer reaches back to the agent's control events
+    assert own_controls(agent, scan) == {}
 
 
 def test_flagged_activity_is_analyzed_once_after_it_settles():
@@ -217,6 +323,22 @@ def test_the_executors_own_probe_events_are_skipped():
     helper_step(reads)
     tick(watch, clock)
     assert len(texts(watch, "alert")) == 2  # later activity is the operator's again
+
+
+@pytest.mark.parametrize("reported", [True, False])
+def test_an_unhealthy_mission_the_executor_reported_is_not_analyzed(reported):
+    reads, server, clock, watch = make()
+    tick(watch, clock)
+    server.generation += 1  # an approved execution ran; the lab's armed fault failed the mission
+    server.executor.update(status="rolled_back", id="exec-1",
+                           message="Path restored, mission not restored. Trusted operator recovery required.")
+    server.mission_failed = reported  # what the outcome that just finished said
+    reads.health["healthy"] = False
+    tick(watch, clock)
+    tick(watch, clock)
+    assert server.started == (0 if reported else 1)
+    assert any("as the Executor reported" in text for text in texts(watch, "agent")) is reported
+    assert ("lab /health reports the mission unhealthy" in texts(watch, "alert")) is not reported
 
 
 def test_paused_off_unreachable_and_manual_analysis():

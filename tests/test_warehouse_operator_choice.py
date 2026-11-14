@@ -27,7 +27,8 @@ def test_operator_choice_builds_a_proposal_from_the_same_evidence(review):
     response = choose(browser, model, "restrict_network_flow")
     assert response.status_code == 200, response.text
     chosen = response.json()["proposal"]
-    assert chosen["proposal_id"] != model["proposal_id"] and chosen["model_proposal_id"] == model["proposal_id"]
+    assert chosen["proposal_id"] != model["proposal_id"] and chosen["replaces_proposal_id"] == model["proposal_id"]
+    assert chosen["replaces_selected_by"] == "model"
     assert chosen["action"] == "restrict_network_flow" and chosen["target"] == actions.FLOW
     assert chosen["selected_by"] == "operator" and chosen["approval_required"] is True
     for key in ("run_id", "report_id", "evidence_digest", "policy_sha256", "policy_version", "event_sequence",

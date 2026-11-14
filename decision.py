@@ -12,8 +12,8 @@ from typing import Any, Callable
 
 from openai import AsyncOpenAI, OpenAIError
 
-from monitor import (MAX_MODEL_JSON_BYTES, MAX_TOOL_RESULT_BYTES, MODEL_TIMEOUT_SECONDS,
-                     MONITOR_TOOLS, TOOL_TIMEOUT_SECONDS, MonitorSettings, _arguments,
+from monitor import (BUDGET_MESSAGE, MAX_MODEL_JSON_BYTES, MAX_TOOL_RESULT_BYTES, MODEL_TIMEOUT_SECONDS,
+                     MONITOR_TOOLS, RUN_BUDGET, TOOL_TIMEOUT_SECONDS, MonitorSettings, _arguments,
                      _json_object, _tool, capped, load_api_key, load_settings, model_error_retryable,
                      model_refused)
 import warehouse_actions
@@ -88,6 +88,57 @@ INSTRUCTIONS = (
     "for isolation. Include the two actions not chosen as alternatives. Keep reason within "
     "2000 characters and mission_impact within 1000 characters; both must be nonempty."
 )
+
+
+ROUTINE_REASON = ("Monitor found routine activity and asked for no Decision review, and the application's "
+                  "own checks found no eligible containment that would stop observed activity, so the "
+                  "Decision model was not called. Trusted code proposes continued monitoring, the least "
+                  "disruptive of the six checked alternatives; an operator may still choose another "
+                  "eligible one. Monitor's assessment: ")
+
+
+def model_free(report: dict[str, Any]) -> bool:
+    """A warehouse report of routine activity, with no Decision review asked for, may skip the model.
+
+    Decision still checks the evidence itself first: see `contested`.
+    """
+    return (report.get("mode") == "warehouse" and report.get("risk_level") == "routine"
+            and report.get("decision_review") is False)
+
+
+def contested(comparison: dict[str, Any]) -> list[str]:
+    """Containment the application's checks find eligible and able to stop observed activity.
+
+    When Monitor calls the activity routine but this list isn't empty, the two disagree, and
+    Decision's model reviews the evidence independently instead of trusted code recording monitoring.
+    """
+    return [item["action"] for item in comparison["candidates"]
+            if item["action"] != warehouse_actions.MONITOR and item["preconditions_hold"]
+            and item["executable"] and item["would_stop_observed_activity"]]
+
+
+def routine_selection(report: dict[str, Any], comparison: dict[str, Any],
+                      events: list[dict[str, Any]]) -> dict[str, Any]:
+    """Continued monitoring, built by trusted code from the checked comparison; no model is called."""
+    others = [item for item in comparison["candidates"] if item["action"] != warehouse_actions.MONITOR]
+    alternatives = []
+    for item in others:
+        eligibility = ("Its preconditions hold now." if item["preconditions_hold"] else
+                       "Not eligible now: " + ", ".join(item["failed_preconditions"]) + ".")
+        alternatives.append({"action": item["action"],
+                             "tradeoff": f"{item['mission_disruption']} {eligibility}"[:300]})
+    mission = comparison["mission"]
+    return {"action": warehouse_actions.MONITOR, "target": "",
+            "reason": (ROUTINE_REASON + report["assessment"])[:REASON_MAX_CHARS],
+            "alternatives": alternatives,
+            "mission_impact": (f"No control changes. Order intake stays on {mission['order_intake']}; "
+                               f"the mission is {'supported' if mission['mission_supported'] else 'not supported'} "
+                               "now, and monitoring neither helps nor harms it.")[:MISSION_IMPACT_MAX_CHARS],
+            "uncertainties": list(dict.fromkeys(comparison["uncertainties"]))[:12],
+            "preconditions": ["New activity starts a new analysis; any containment needs its own proposal "
+                              "and an exact operator approval."],
+            "event_ids": list(report["event_ids"][:12]) or [events[-1]["event_id"]],
+            "reference_ids": sorted({warehouse.POLICY_ID, warehouse.BASELINE_ID})}
 
 
 class DecisionCitationError(ValueError):
@@ -280,6 +331,10 @@ class DecisionRunner:
             if (report.get("mode", "reporting") not in {"reporting", "warehouse"}
                     or (report.get("mode", "reporting") == "warehouse") != is_warehouse):
                 return self._result("stale_evidence", "Monitor and Decision modes do not match.")
+            # Without a model client, only a warehouse report that needs no Decision review is handled.
+            application = self.model_client is None
+            if application and not model_free(report):
+                return self._result("unavailable", "This report needs the Decision model.", retryable=False)
             policy_id = warehouse.POLICY_ID if is_warehouse else POLICY_ID
             baseline_id = warehouse.BASELINE_ID if is_warehouse else BASELINE_ID
             listing = await asyncio.wait_for(self.mcp_client.list_tools(), TOOL_TIMEOUT_SECONDS)
@@ -362,6 +417,65 @@ class DecisionRunner:
             if (policy["id"] != policy_id or not covered
                     or baseline_result["record"]["id"] != baseline_id):
                 return self._result("insufficient_evidence", "The response policy does not cover this demonstration.")
+
+            async def finish(selection: dict[str, Any]) -> dict[str, Any]:
+                """Recheck the evidence after the selection, then record the proposal."""
+                current = await self._call("get_it_recent_events", {"minutes": minutes, "limit": 100},
+                                           "decision_verification")
+                latest = await self._call("get_reference_catalog", {}, "decision_verification")
+                latest_context = await self._call("get_it_environment", {}, "decision_verification")
+                if is_warehouse:
+                    latest_context["latest_sequence"] = current.get("latest_sequence")
+                if (current != events_result or latest.get("sha256") != source_sha
+                        or latest_context != context
+                        or (is_warehouse and not await self.mcp_client.is_current())):
+                    return self._result("stale_evidence", "Evidence changed during Decision review.",
+                                        api_rounds=api_rounds, model_tool_calls=model_tool_calls)
+                created = datetime.now(timezone.utc)
+                proposal = {"proposal_id": "DEC-" + secrets.token_hex(6).upper(),
+                            "created_at": created.isoformat(),
+                            "expires_at": (created + timedelta(minutes=15)).isoformat(),
+                            "report_id": report["report_id"], "run_id": report["run_id"],
+                            "evidence_digest": evidence_digest,
+                            "policy_sha256": source_sha, "policy_version": catalog["version"],
+                            **selection, "observed_comparison": comparison,
+                            "checked_reference_ids": sorted({policy_id, baseline_id}),
+                            "approval_required": selection["action"] in policy["approval_required_for"]}
+                if is_warehouse:
+                    proposal.update({"mode": "warehouse", "proposal_only": True,
+                                     # A warning for the operator, not a rejection (C4e).
+                                     "less_disruptive_eligible": warehouse.less_disruptive_eligible(
+                                         comparison, selection["action"]),
+                                     "event_sequence": str(events_result["latest_sequence"]),
+                                     "window_start": events_result["window_start"],
+                                     "window_end": events_result["window_end"]})
+                if application:
+                    proposal["selected_by"] = "application"
+                self._record({"stage": "proposal_accepted", "proposal_id": proposal["proposal_id"],
+                              "action": proposal["action"], "target": proposal["target"],
+                              **({"selected_by": "application"} if application else {})})
+                return self._result("completed", "Monitoring recorded; Monitor found nothing for Decision to "
+                                    "review, so no model was called." if application else
+                                    "Decision proposal ready for operator review.",
+                                    proposal=proposal, api_rounds=api_rounds,
+                                    model_tool_calls=model_tool_calls)
+
+            if application:
+                disputed = contested(comparison)
+                if disputed:
+                    self._record({"stage": "model_needed", "contested": disputed})
+                    return self._result("needs_model", "The application's checks find eligible containment that "
+                                        "would stop observed activity, so Decision's model must review it.",
+                                        retryable=False)
+                try:
+                    selection = _validate_proposal(json.dumps(routine_selection(report, comparison, events)),
+                                                   events=events, references=references, context=context,
+                                                   policy=policy, comparison=comparison)
+                except ValueError:
+                    return self._result("unavailable", "Continued monitoring could not be recorded.",
+                                        retryable=False)
+                self._record({"stage": "model_skipped", "reason": "decision_review is false"})
+                return await finish(selection)
             prompt = json.dumps({"task": "Independently review the Monitor and propose one bounded action.",
                                  "monitor_report": report, "environment": context,
                                  "events": events_result, "policy": policy_result,
@@ -382,17 +496,26 @@ class DecisionRunner:
             while api_rounds < self.settings.max_api_rounds:
                 request: dict[str, Any] = {"model": self.settings.model,
                     "instructions": warehouse.INSTRUCTIONS if is_warehouse else INSTRUCTIONS,
-                    "input": next_input, "tools": list(DECISION_MODEL_TOOLS.values()),
-                    "parallel_tool_calls": False, "max_output_tokens": self.settings.max_output_tokens,
+                    "input": next_input, "max_output_tokens": self.settings.max_output_tokens,
                     "text": {"format": {"type": "json_schema", "name": "decision_proposal",
                                         "schema": WAREHOUSE_DECISION_SCHEMA if is_warehouse else DECISION_SCHEMA,
                                         "strict": True}}}
+                # The warehouse prompt already holds every record a tool could return, so a model-selected
+                # read would only cost a model call: no tool is offered there.
+                if not is_warehouse:
+                    request.update({"tools": list(DECISION_MODEL_TOOLS.values()), "parallel_tool_calls": False})
                 if previous_id is not None:
                     request["previous_response_id"] = previous_id
                 if self.settings.model.startswith(("gpt-4.1", "gpt-4o")):
                     request["temperature"] = 0
+                budget = RUN_BUDGET.get()
+                if budget is not None and not budget.reserve(self.settings.max_output_tokens):
+                    self._record({"stage": "budget_exhausted", **budget.view()})
+                    return self._result("budget_exhausted", BUDGET_MESSAGE, retryable=False,
+                                        api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                 api_rounds += 1
                 self._record({"stage": "model_request", "round": api_rounds, "model": self.settings.model})
+                response = None
                 try:
                     response = await asyncio.wait_for(self.model_client.responses.create(**request),
                                                       MODEL_TIMEOUT_SECONDS)
@@ -400,6 +523,9 @@ class DecisionRunner:
                     return self._result("model_unavailable", "The Decision model request failed or timed out.",
                                         retryable=model_error_retryable(error),
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
+                finally:
+                    if budget is not None:
+                        budget.record(response)
                 if model_refused(response):
                     return self._result("model_refused", "The Decision model refused the review.",
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
@@ -418,7 +544,7 @@ class DecisionRunner:
                                             api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                     seen_call_ids.add(call.call_id)
                     try:
-                        if call.name not in DECISION_MODEL_TOOLS:
+                        if call.name not in {tool["name"] for tool in request.get("tools", [])}:
                             raise ValueError("The model requested a tool not offered in this round.")
                         args = _decision_arguments(call.name, call.arguments)
                         result = await self._call(call.name, args, "model")
@@ -466,40 +592,7 @@ class DecisionRunner:
                     return self._result("model_output_invalid", f"Decision proposal rejected: {reason}",
                                         retryable=not isinstance(error, DecisionPolicyError),
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
-                current = await self._call("get_it_recent_events", {"minutes": minutes, "limit": 100},
-                                           "decision_verification")
-                latest = await self._call("get_reference_catalog", {}, "decision_verification")
-                latest_context = await self._call("get_it_environment", {}, "decision_verification")
-                if is_warehouse:
-                    latest_context["latest_sequence"] = current.get("latest_sequence")
-                if (current != events_result or latest.get("sha256") != source_sha
-                        or latest_context != context
-                        or (is_warehouse and not await self.mcp_client.is_current())):
-                    return self._result("stale_evidence", "Evidence changed during Decision review.",
-                                        api_rounds=api_rounds, model_tool_calls=model_tool_calls)
-                created = datetime.now(timezone.utc)
-                proposal = {"proposal_id": "DEC-" + secrets.token_hex(6).upper(),
-                            "created_at": created.isoformat(),
-                            "expires_at": (created + timedelta(minutes=15)).isoformat(),
-                            "report_id": report["report_id"], "run_id": report["run_id"],
-                            "evidence_digest": evidence_digest,
-                            "policy_sha256": source_sha, "policy_version": catalog["version"],
-                            **selection, "observed_comparison": comparison,
-                            "checked_reference_ids": sorted({policy_id, baseline_id}),
-                            "approval_required": selection["action"] in policy["approval_required_for"]}
-                if is_warehouse:
-                    proposal.update({"mode": "warehouse", "proposal_only": True,
-                                     # A warning for the operator, not a rejection (C4e).
-                                     "less_disruptive_eligible": warehouse.less_disruptive_eligible(
-                                         comparison, selection["action"]),
-                                     "event_sequence": str(events_result["latest_sequence"]),
-                                     "window_start": events_result["window_start"],
-                                     "window_end": events_result["window_end"]})
-                self._record({"stage": "proposal_accepted", "proposal_id": proposal["proposal_id"],
-                              "action": proposal["action"], "target": proposal["target"]})
-                return self._result("completed", "Decision proposal ready for operator review.",
-                                    proposal=proposal, api_rounds=api_rounds,
-                                    model_tool_calls=model_tool_calls)
+                return await finish(selection)
             return self._result("api_round_limit_reached", "The Decision model-round limit was reached.",
                                 api_rounds=api_rounds, model_tool_calls=model_tool_calls)
         except (ValueError, TimeoutError, OSError, KeyError, TypeError, AttributeError):
@@ -510,6 +603,13 @@ class DecisionRunner:
 async def run_live_decision(mcp_client: Any, report: dict[str, Any], evidence_digest: str,
                             progress: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
     settings = capped(load_settings())
+    if model_free(report):
+        # Monitor found routine activity: unless the application's own checks disagree, no key is read
+        # and no model is called. On a disagreement, the model run below rereads the evidence itself.
+        result = await DecisionRunner(None, mcp_client, settings).run(
+            report=report, evidence_digest=evidence_digest)
+        if result["status"] != "needs_model":
+            return result
     key = load_api_key(settings.api_key_file)
     async with AsyncOpenAI(api_key=key, base_url=settings.base_url, max_retries=0,
                            timeout=MODEL_TIMEOUT_SECONDS) as model_client:

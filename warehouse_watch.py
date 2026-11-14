@@ -1,10 +1,14 @@
 """The automatic warehouse watch: a deterministic scan every few seconds, with no model call.
 
-Each tick reads `/health` and the event tail through the read-only adapter, and flags new events
-that match fixed review rules. A flag means "worth an analysis", never proof of intent. When
-flagged activity has settled, the watch starts one automatic Monitor and Decision analysis, within
-decision 0002's monitoring-loop budget of 10 model calls per rolling hour. It never approves or
-executes anything: a proposal still waits for the operator.
+Each tick reads `/ready`, `/health`, `/controls` and the event tail through the read-only adapter,
+and flags new events that match fixed review rules. A flag means "worth an analysis", never proof
+of intent. When flagged activity has settled, the watch starts one automatic Monitor and Decision
+analysis, within decision 0002's monitoring-loop budget of 10 model calls per rolling hour. It
+never approves or executes anything: a proposal still waits for the operator.
+
+Two cases need no model, so the watch logs them and analyzes nothing: every flagged event is a
+helper attempt that a control this agent applied and verified has already stopped (a containment
+echo), or the mission turned unhealthy as the execution or rollback that just finished reported.
 
 The watch runs only while it is switched on, the dashboard is open (it polled recently) and the
 lab answers. Everything here is server memory; nothing is persisted.
@@ -20,7 +24,9 @@ from time import monotonic
 from typing import Any, Awaitable, Callable
 from urllib.error import HTTPError
 
-from warehouse_adapter import read_docker, validate_events
+import warehouse_actions as actions
+from warehouse_adapter import read_docker, validate_controls, validate_events
+from warehouse_impact import EFFECTS
 
 SCAN_SECONDS = 5
 DASHBOARD_TIMEOUT = timedelta(seconds=15)  # the dashboard polls every second
@@ -68,6 +74,92 @@ def classify(event: dict[str, Any]) -> tuple[str, str] | None:
         return "info", (f"{eid} approved change {_text(detail.get('change_id'))} recorded for "
                         f"{_text(detail.get('process'))}: {_text(detail.get('purpose'), 80)}")
     return None
+
+
+# The controls whose effect shows up as a stopped attempt by the unapproved helper: a denied
+# upload, or a refused activity. Their reversals and effects come from the registries.
+ECHO_CONTROLS = ("restrict_network_flow", "block_one_destination", "disable_account", "isolate_workstation")
+HELPER = "warehouse-helper"
+
+
+def _in_effect(action: str, controls: dict[str, Any]) -> bool:
+    """Whether /controls shows this forward control applied now."""
+    part, field, value = EFFECTS[action]
+    return controls[part][field] == value
+
+
+def _sequence(event_id: str) -> int:
+    return int(event_id[4:])
+
+
+def own_controls(agent: dict[str, dict[str, str]], scan: dict[str, Any]) -> dict[str, int]:
+    """The agent's verified controls still in effect, each with its own control event's sequence.
+
+    `agent` maps a forward action to the run and the agent's own control event. A control counts
+    only if /controls shows it applied now, the event tail still shows everything since the
+    agent's control event, and no later `control_changed` touched the same control (an operator
+    could have undone it and applied it again from the lab CLI).
+    """
+    events, active = scan["events"], {}
+    first = _sequence(events[0]["event_id"]) if events else scan["latest_sequence"] + 1
+    for action, record in agent.items():
+        if (action not in ECHO_CONTROLS or record.get("run_id") != scan["run_id"]
+                or not _in_effect(action, scan["controls"])):
+            continue
+        mark = _sequence(record["control_event_id"])
+        pair = (action, actions.REGISTRY[action].reversal)
+        if first > mark + 1 or any(
+                e["event_type"] == "control_changed" and _sequence(e["event_id"]) > mark
+                and e["detail"].get("action") in pair for e in events):
+            continue
+        active[action] = mark
+    return active
+
+
+def _stopped_by(event: dict[str, Any], active: dict[str, int]) -> str | None:
+    """The agent control that stopped this helper attempt after the control was applied, or None.
+
+    Only the unapproved helper's attempts count: a block that also denies the approved
+    reconciler is a disruption worth an analysis, not a contained attack.
+    """
+    kind, detail = event["event_type"], event["detail"]
+    sequence = _sequence(event["event_id"])
+    if event["outcome"] != "denied":
+        return None
+    if (kind == "network_connection" and event["source_asset"] == "gateway"
+            and detail.get("destination") == ARCHIVE and detail.get("process") == HELPER):
+        candidates = ("restrict_network_flow", "block_one_destination")
+    elif kind == "control_denial":
+        candidates = {"account disabled": ("disable_account",),
+                      "workstation isolated": ("isolate_workstation",)}.get(detail.get("reason"), ())
+    else:
+        return None
+    return next((name for name in candidates if name in active and sequence > active[name]), None)
+
+
+def contained(flagged: list[dict[str, Any]], active: dict[str, int]) -> list[str] | None:
+    """The agent controls that stopped every flagged attempt, or None if any flag needs an analysis.
+
+    A denied helper upload, or a refused activity, counts when one of the agent's own active
+    controls was applied before it and explains it. The helper's process start counts too, but
+    only when the same batch holds a helper upload such a control denied, and it started after
+    that control. Anything else (a completed upload, a denied approved process, a control changed
+    outside the agent, an unhealthy mission) needs an analysis.
+    """
+    if not flagged or not active or any(item["event"] is None for item in flagged):
+        return None
+    stopped = {item["id"]: _stopped_by(item["event"], active) for item in flagged}
+    upload_marks = [active[stopped[item["id"]]] for item in flagged
+                    if stopped[item["id"]] and item["event"]["event_type"] == "network_connection"]
+    for item in flagged:
+        event = item["event"]
+        if stopped[item["id"]] or (
+                upload_marks and event["event_type"] == "process_start"
+                and event["detail"].get("process") == HELPER and event["detail"].get("approved_status") == "unknown"
+                and _sequence(event["event_id"]) > min(upload_marks)):
+            continue
+        return None
+    return sorted({control for control in stopped.values() if control})
 
 
 LAB_DIR_HINT = "from the lab's warehouse folder"
@@ -134,21 +226,30 @@ class Scanner:
             ready_run = check_ready(reader("/ready"))
             health = reader("/health")
             data = validate_events(reader("/events?limit=100&after=0"))
+            run_id = data["run_id"]
+            if (type(health) is not dict or health.get("run_id") != run_id or run_id != ready_run
+                    or type(health.get("healthy")) is not bool or type(health.get("order_service")) is not dict
+                    or type(health.get("telemetry")) is not dict):
+                raise LabProblem("between_runs")
+            controls = reader("/controls")
+            if type(controls) is dict and controls.get("run_id") != run_id:
+                raise LabProblem("between_runs")
+            controls = validate_controls(controls, run_id)
         except (ValueError, OSError, KeyError, TypeError) as error:
             raise read_problem(error) from None
-        run_id = data["run_id"]
-        if (type(health) is not dict or health.get("run_id") != run_id or run_id != ready_run
-                or type(health.get("healthy")) is not bool or type(health.get("order_service")) is not dict):
-            raise LabProblem("between_runs")
         changed = run_id != self.run_id or data["latest_sequence"] < self.sequence
         start = 0 if changed else self.sequence
-        new = [e for e in data["events"] if int(e["event_id"][4:]) > start]
-        first = int(data["events"][0]["event_id"][4:]) if data["events"] else data["latest_sequence"] + 1
+        events = data["events"]
+        new = [e for e in events if _sequence(e["event_id"]) > start]
+        first = _sequence(events[0]["event_id"]) if events else data["latest_sequence"] + 1
         gap = first > start + 1 and data["latest_sequence"] > start
         self.run_id, self.sequence = run_id, data["latest_sequence"]
+        # The whole run is readable: what Decision needs before any containment (complete_run_history).
+        complete = (not data["truncated"] and data["dropped_events"] == 0
+                    and health["telemetry"].get("dropped_events") == 0 and len(events) == data["latest_sequence"])
         return {"run_id": run_id, "run_changed": changed, "latest_sequence": data["latest_sequence"],
                 "healthy": health["healthy"], "orders": health["order_service"].get("processed_orders"),
-                "new": new, "gap": gap}
+                "new": new, "gap": gap, "events": events, "controls": controls, "complete": complete}
 
 
 class CallBudget:
@@ -197,7 +298,9 @@ class Watch:
         self.status, self.message = "starting", "Waiting for the first scan."
         self.last_scan: dict[str, Any] | None = None
         self.log: deque[dict[str, str]] = deque(maxlen=LOG_LIMIT)
-        self.pending: list[str] = []          # flagged event IDs not yet analyzed
+        # Flagged activity not yet analyzed: {"id", "event"}; an unhealthy-mission flag has no event.
+        self.pending: list[dict[str, Any]] = []
+        self.agent_controls: dict[str, dict[str, str]] = {}  # from the server: its verified controls
         self.analysis_inflight = False        # an automatic analysis this watch started
         self.manual_seen = False
         self.generation: int | None = None    # the server's execution counter at the last tick
@@ -228,6 +331,13 @@ class Watch:
                            "window_minutes": int(self.budget.window.total_seconds() // 60),
                            "per_analysis": RESERVE}}
 
+    def record_outcome(self, stage: str, outcome: dict[str, Any]) -> None:
+        """Log a finished execution or rollback once. The server calls this as soon as one ends, so
+        an analysis started right after it can't hide the outcome; ticks also check, as a fallback."""
+        if outcome["id"] and outcome["status"] in FINISHED[stage] and self.logged[stage] != outcome["id"]:
+            self.logged[stage] = outcome["id"]
+            self.note("agent", f"{stage}: {outcome['status']}: {outcome['message']}")
+
     def set_enabled(self, enabled: bool) -> None:
         if enabled != self.enabled:
             self.enabled = enabled
@@ -246,22 +356,30 @@ class Watch:
         if self.generation is not None and generation != self.generation:
             self.resync = True  # an execution or rollback ran: its probe events are the agent's own
         self.generation = generation
+        self.agent_controls = snap.get("agent_controls") or {}
         for stage in ("executor", "rollback"):
-            outcome = snap[stage]
-            if (outcome["id"] and outcome["status"] in FINISHED[stage]
-                    and self.logged[stage] != outcome["id"]):
-                self.logged[stage] = outcome["id"]
-                self.note("agent", f"{stage}: {outcome['status']}: {outcome['message']}")
+            self.record_outcome(stage, snap[stage])
         if snap["analysis_running"]:
             if not self.analysis_inflight and not self.manual_seen:
                 self.manual_seen = True
+                covered = len(self.pending)
                 self.pending.clear()  # a manual analysis covers what was flagged
-                self.note("agent", "manual analysis running; it covers the flagged activity")
+                self.note("agent", f"manual analysis running; it covers the {covered} flagged event(s)"
+                                   if covered else "manual analysis running")
             return
         self.manual_seen = False
+        self.analysis_finished(snap, now)
+
+    def analysis_finished(self, snap: dict[str, Any], now: datetime | None = None) -> None:
+        """Count the automatic analysis's model calls and log its outcome, once.
+
+        The server calls this when the analysis task ends, before an approval or a new analysis can
+        change the stages it reports; a tick also calls it, as a fallback.
+        """
         if not self.analysis_inflight:
             return
         self.analysis_inflight = False
+        now = now or self.clock()
         monitor, decision = snap["monitor"], snap["decision"]
         calls = int(monitor.get("api_rounds") or 0) + int(decision.get("api_rounds") or 0)
         self.budget.record(now, calls)
@@ -326,6 +444,13 @@ class Watch:
             self.note("info", f"resumed at event {scan['latest_sequence']}; the Executor's own probe events "
                               "were not scanned")
             new = []
+            if scan["healthy"] is False and snap.get("mission_failed"):
+                # The execution or rollback that just finished reported this; an analysis can't restore it.
+                if self.healthy is not False:
+                    self.note("agent", "the mission is unhealthy after the agent's own control, as the Executor "
+                                       "reported; it needs trusted operator recovery, so nothing is analyzed "
+                                       "(0 model calls)")
+                self.healthy = False
         if scan["gap"] and new:
             self.note("warn", "some events left the lab's 100-event tail before this scan")
         matches = [(event, classify(event)) for event in new]
@@ -339,16 +464,17 @@ class Watch:
             kind, text = match
             self.note(kind, text)
             if kind == "alert":
-                self.pending.append(event["event_id"])
+                self.pending.append({"id": event["event_id"], "event": event})
         if self.healthy is not False and scan["healthy"] is False:
             self.note("alert", "lab /health reports the mission unhealthy")
-            self.pending.append(f"health-{scan['latest_sequence']}")
+            self.pending.append({"id": f"health-{scan['latest_sequence']}", "event": None})
         elif self.healthy is False and scan["healthy"]:
             self.note("info", "lab /health reports the mission healthy again")
         self.healthy = scan["healthy"]
         self.last_scan = {"time": now.isoformat(), "run_id": scan["run_id"], "sequence": scan["latest_sequence"],
                           "healthy": scan["healthy"], "orders": scan["orders"], "new_events": len(new),
-                          "alerts": alerts}
+                          "alerts": alerts, "complete": scan["complete"],
+                          "controls": {key: value for key, value in scan["controls"].items() if key != "run_id"}}
         busy = (snap["analysis_running"] or snap["monitor"]["status"] == "running"
                 or snap["decision"]["status"] == "running")
         if not self.pending:
@@ -356,6 +482,13 @@ class Watch:
             return
         if new or busy:
             self._set("settling", f"{len(self.pending)} flagged event(s); waiting for the activity to settle.")
+            return
+        stopped = contained(self.pending, own_controls(self.agent_controls, scan))
+        if stopped:
+            self.note("agent", f"contained: {len(self.pending)} flagged event(s) were stopped by the agent's own "
+                               f"verified {', '.join(stopped)}; no analysis needed (0 model calls)")
+            self.pending.clear()
+            self._set("watching", "The latest flagged activity was stopped by the agent's own verified control.")
             return
         if not self.budget.allows(now):
             free = self.budget.free_at(now)

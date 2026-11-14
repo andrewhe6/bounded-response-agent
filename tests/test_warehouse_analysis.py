@@ -29,8 +29,7 @@ def analysis(monkeypatch, tmp_path):
     refs = ReferenceStore(reference)
     journal = RuntimeJournal(tmp_path / "runtime")
     control = SimpleNamespace(action="continue_monitoring", fault=None, calls=[], gate=None,
-                              entered=None, reference=reference, outcomes={}, change=None,
-                              pause_attempt=None)
+                              entered=None, reference=reference, outcomes={}, pause_attempt=None)
     monkeypatch.setattr(server, "WarehouseEvidence", lambda: WarehouseEvidence(reads, refs))
     monkeypatch.setattr(server, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads, refs))
     monkeypatch.setattr(server, "load_settings", settings)
@@ -64,19 +63,6 @@ def analysis(monkeypatch, tmp_path):
             return FakeModel(final({}))
         return success_model if outcome == "success" else FailingModel(outcome)
 
-    def change_after_failure(result):
-        if result["retryable"] and control.change:
-            if control.change == "events":
-                reads.events["latest_sequence"] += 1
-            elif control.change == "run":
-                reads.events["run_id"] = "b" * 24
-            elif control.change == "policy":
-                reference.write_text(reference.read_text() + " ")
-            elif control.change == "health":
-                reads.health["order_service"]["available"] = False
-            else:
-                reads.rules["blocked"] = True
-
     async def monitor(client, run_id, minutes, progress):
         control.calls.append("monitor")
         if control.gate and control.fault == "pause_monitor":
@@ -86,9 +72,7 @@ def analysis(monkeypatch, tmp_path):
             raise ValueError("Monitor unavailable")
         model = FakeModel(final({})) if control.fault == "monitor_invalid" else model_for()
         model = await model_attempt("monitor", model)
-        result = await MonitorRunner(model, client, settings(), progress).run(run_id=run_id, minutes=minutes)
-        change_after_failure(result)
-        return result
+        return await MonitorRunner(model, client, settings(), progress).run(run_id=run_id, minutes=minutes)
 
     class DecisionEvidence(WarehouseDecisionEvidence):
         async def capture(self, *args, **kwargs):
@@ -118,7 +102,6 @@ def analysis(monkeypatch, tmp_path):
         model = await model_attempt("decision", FakeModel(final(data)))
         result = await DecisionRunner(model, client, settings(), progress).run(
             report=report, evidence_digest=digest)
-        change_after_failure(result)
         if control.fault == "during_decision":
             reads.rules["blocked"] = True
         return result
@@ -203,8 +186,7 @@ def test_analysis_stops_on_failure_and_clears_previous_results(analysis, fault, 
     state = finish(browser, app)
     assert state["status"] == status, state
     assert state["proposal"] is None and state["operator_choice"] is None
-    assert control.calls == (["monitor", "decision"] if decision_called else
-                             ["monitor"] * (3 if fault == "monitor_invalid" else 1))
+    assert control.calls == (["monitor", "decision"] if decision_called else ["monitor"])
     if fault.startswith("monitor"):
         assert app.state.monitor_state["report"] is None
         assert app.state.monitor_state["status"] != "completed"
@@ -250,53 +232,29 @@ def test_analysis_keeps_dashboard_auth_and_warehouse_scope(analysis):
 
 @pytest.mark.parametrize("stage", ["monitor", "decision"])
 @pytest.mark.parametrize("failure", ["timeout", "invalid", "incomplete", "server_error"])
-@pytest.mark.parametrize("failures", [1, 2, 3])
-def test_analysis_retries_only_failed_stage_with_three_attempt_limit(analysis, stage, failure, failures):
+def test_a_failed_stage_is_not_retried(analysis, stage, failure):
+    # Every retry would spend model calls: the analysis stops and says how to try again.
     browser, app, reads, journal, control = analysis
-    control.outcomes[stage] = [failure] * failures
+    control.outcomes[stage] = [failure]
     before = deepcopy((reads.events, reads.health, reads.rules))
     assert start(browser).status_code == 202
     decision = finish(browser, app)
     monitor = browser.get("/api/monitor").json()
-    attempts = min(failures + 1, 3)
-    expected = (["monitor"] * attempts + (["decision"] if failures < 3 else [])
-                if stage == "monitor" else ["monitor"] + ["decision"] * attempts)
-    assert control.calls == expected
+    assert control.calls == (["monitor"] if stage == "monitor" else ["monitor", "decision"])
     state = monitor if stage == "monitor" else decision
-    assert state["attempt"] == attempts
-    if failures < 3:
-        assert monitor["status"] == decision["status"] == "completed"
-        assert decision["proposal"]["report_id"] == monitor["report"]["report_id"]
-        assert len((journal.directory / "reports.jsonl").read_text().splitlines()) == 1
-        assert len((journal.directory / "audit.jsonl").read_text().splitlines()) == 1
-    else:
-        assert state["status"] == ("model_unavailable" if failure in {"timeout", "server_error"} else "model_output_invalid")
-        assert "failed after 3 attempts" in state["message"]
-        assert "Approval is unavailable" in state["message"]
-        assert decision["proposal"] is None
-        assert not (journal.directory / "audit.jsonl").exists()
-        assert browser.post("/api/decision/review", json={"proposal_id": "none", "action": "block_one_destination",
-            "target": "archive.example.test", "choice": "approve", "execute": True}).status_code == 409
+    assert state["status"] == ("model_unavailable" if failure in {"timeout", "server_error"} else "model_output_invalid")
+    assert "Click Analyze current run to try again" in state["message"]
+    assert "attempt" not in state
+    assert decision["proposal"] is None
+    assert not (journal.directory / "audit.jsonl").exists()
+    assert browser.post("/api/decision/review", json={"proposal_id": "none", "action": "block_one_destination",
+        "target": "archive.example.test", "choice": "approve", "execute": True}).status_code == 409
     assert app.state.warehouse_grants._grants == {}
     assert browser.get("/api/executor").json()["status"] == "idle"
     assert (reads.events, reads.health, reads.rules) == before
     assert set(reads.paths) <= {"/events?limit=100&after=0", "/health", "/rules", "/controls"}
-
-
-@pytest.mark.parametrize("stage", ["monitor", "decision"])
-@pytest.mark.parametrize("change", ["events", "run", "policy", "health", "rules"])
-def test_analysis_stops_if_evidence_changes_before_retry(analysis, stage, change):
-    browser, app, _, _, control = analysis
-    control.outcomes[stage] = ["timeout"]
-    control.change = change
-    assert start(browser).status_code == 202
-    decision = finish(browser, app)
-    state = browser.get("/api/monitor").json() if stage == "monitor" else decision
-    assert state["status"] == "stale_evidence"
-    assert "stopped before retry" in state["message"]
-    assert control.calls == (["monitor"] if stage == "monitor" else ["monitor", "decision"])
-    assert decision["proposal"] is None
-    assert app.state.warehouse_grants._grants == {}
+    # The calls made count against the analysis's model budget (decision 0002: 8 per analysis).
+    assert 1 <= monitor["usage"]["calls"] <= monitor["usage"]["call_limit"] == 8
 
 
 @pytest.mark.parametrize("stage", ["monitor", "decision"])
@@ -324,25 +282,24 @@ def test_analysis_does_not_retry_policy_denial(analysis):
     assert state["proposal"] is None
 
 
-def test_analysis_does_not_retry_incomplete_evidence(analysis):
+def test_incomplete_history_stops_decision_before_any_model_call(analysis):
     browser, app, reads, _, control = analysis
     reads.events["truncated"] = True
-    control.outcomes["monitor"] = ["timeout"]
     assert start(browser).status_code == 202
     state = finish(browser, app)
-    assert browser.get("/api/monitor").json()["status"] == "insufficient_evidence"
-    assert control.calls == ["monitor"]
+    assert browser.get("/api/monitor").json()["status"] == "completed"
+    assert state["status"] == "insufficient_evidence" and state["api_rounds"] == 0
+    assert control.calls == ["monitor", "decision"]
     assert state["proposal"] is None
 
 
 @pytest.mark.parametrize("stage", ["monitor", "decision"])
-def test_retry_progress_and_overlap_guard(analysis, stage):
+def test_progress_and_overlap_guard(analysis, stage):
     browser, app, reads, _, control = analysis
     source = DockerReads("suspicious")
     reads.events, reads.health = source.events, source.health
     control.action = "block_one_destination"
-    control.outcomes[stage] = ["timeout"]
-    control.pause_attempt = (stage, 2)
+    control.pause_attempt = (stage, 1)
 
     async def prepare():
         control.gate, control.entered = asyncio.Event(), asyncio.Event()
@@ -352,12 +309,10 @@ def test_retry_progress_and_overlap_guard(analysis, stage):
     browser.portal.call(control.entered.wait)
     try:
         state = browser.get(f"/api/{stage}").json()
-        assert state["status"] == "running" and state["attempt"] == 2
+        assert state["status"] == "running"
         assert start(browser).status_code == 409
         assert browser.post("/api/monitor/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 409
         assert browser.post("/api/decision/start").status_code == 409
-        html = browser.get("/").text
-        assert f"{stage.title()} attempt ${{data.attempt}} of 3" in html
     finally:
         browser.portal.call(control.gate.set)
     decision = finish(browser, app)

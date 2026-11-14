@@ -258,7 +258,7 @@ def test_dashboard_warehouse_runs_use_mcp_tool_calls(monkeypatch, change):
     class ChangingModel(FakeModel):
         async def create(self, **request):
             response = await super().create(**request)
-            if change == "during_monitor" and len(self.requests) == 2:
+            if change == "during_monitor" and len(self.requests) == 1:  # while the model writes its report
                 reads.events["latest_sequence"] += 1
             return response
 
@@ -308,7 +308,7 @@ def test_changed_evidence_is_stale_over_mcp():
         class ChangingModel(FakeModel):
             async def create(self, **request):
                 response = await super().create(**request)
-                if len(self.requests) == 2:
+                if len(self.requests) == 1:  # while the model writes its report
                     reads.events["latest_sequence"] += 1
                 return response
         result = await MonitorRunner(ChangingModel(*model_for().queue), client, settings()).run(run_id=RUN)
