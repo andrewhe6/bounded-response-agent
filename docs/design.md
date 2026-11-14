@@ -44,8 +44,8 @@ first decides whether a model is needed at all:
   execution or rollback that just finished reported "mission not restored", the
   watch logs that trusted operator recovery is needed instead of analyzing it
   again.
-- Otherwise it starts one automatic analysis through the same path as **Analyze
-  current run**, with at most 2 model calls per stage (`monitor.ROUND_CAP`).
+- Otherwise it starts one automatic analysis (`POST /api/analysis/start` runs
+  the same path), with at most 2 model calls per stage (`monitor.ROUND_CAP`).
 
 It reserves 4 calls against decision 0002's monitoring-loop budget of 10 model
 calls per rolling hour and records what the analysis used when it ends. It
@@ -56,20 +56,44 @@ again every 30 seconds.
 
 After an execution or rollback, the watch moves its cursor past the events
 written meanwhile, because the Executor's verification probes produce helper
-activity of their own. A manual Analyze covers pending flags. The server
-reports each finished analysis, execution and rollback to the watch as it ends,
-so the log keeps them even when the operator acts before the next scan.
+activity of their own. An analysis started through the API covers pending
+flags. The server reports each finished analysis, execution and rollback to the
+watch as it ends, so the log keeps them even when the operator acts before the
+next scan.
 
-The dashboard's **Activity** card shows the log as a terminal of timestamped
-alerts and agent steps. **Show scans** adds the per-scan lines, and **Pause
-watch** (`POST /api/watch`) stops scanning. The latest scan also feeds the lab
-status strip above both columns (P2.5a): the run, its event count, whether the
-lab's readable history still covers the whole run, mission health and the
-controls in effect. When the history no longer covers the run, the dashboard
-warns before Analyze that every containment would be refused (P2.5b). When the
-warehouse settings are invalid or the lab is too old, a banner names the fix
-and analysis and approvals are off (P1.3d). The cursor, the log and the budget
-ledger live in server memory.
+**A second look, at most once.** The dashboard has no Analyze button, so the
+watch itself answers the two cases where flagged activity would otherwise stay
+unanswered. When a model error or a change in the lab cuts an automatic analysis
+short (`retryable`, `stale_evidence` or `stale_run`), it analyzes once more
+after 30 seconds; that retry is never retried. When a proposal that waited for
+the operator lapses because the lab changed under it (`stale_reason:
+evidence_changed`), it analyzes the run again; a proposal that only expired is
+logged and left. Both spend from the same hourly budget.
+
+**The undo is proposed, never applied.** When a control this agent applied and
+verified has seen nothing flagged for 30 seconds (`UNDO_QUIET`), and no other
+proposal waits, the watch asks the server for the rollback proposal of P2.6,
+once per verified action. It is the same proposal **Request rollback** builds,
+marked `proposed_by: agent`, and it changes nothing until the operator approves
+it. A flagged event, including an attempt the control stopped, starts the quiet
+period over.
+
+**One line per tick.** Every tick logs one line that names what the agent was
+doing when it ran: a health check (`scan`, or `down` when the mission is
+unhealthy), a stage or settling activity (`busy`), or waiting for the operator
+(`wait`). `Watch.activity` gives the same answer between ticks, and
+`GET /api/watch` returns it as `activity`.
+
+The dashboard's **Monitor** panel shows the whole log as a terminal and pins
+the current action under it. The latest scan also feeds the lab status bar
+across the top (P2.5a): whether the lab can be read, mission health, the orders
+processed and the controls in effect, marked when this agent did not apply
+them. When the lab's readable history no longer covers the run, a banner warns
+that every containment would be refused (P2.5b). When the warehouse settings
+are invalid or the lab is too old, a banner names the fix and approvals are off
+(P1.3d). The page only reads the watch; `POST /api/watch` can still switch it
+off. The cursor, the log and the budget ledger live in server memory, so a
+restarted server reviews the current run's whole history as new.
 
 ### Model calls
 
@@ -80,9 +104,9 @@ the runner reserves 20,000 tokens for the analysis's first call, then
 `max_output_tokens` plus the previous call's input tokens. A call that would
 pass either cap is refused, and the analysis stops with `budget_exhausted` and
 no proposal. The usage the gateway reports is recorded; a call without usage
-data counts as 25,000 tokens. The dashboard shows the analysis's use under the
-Decision status. A failed stage isn't retried, since every retry would spend
-calls: its message says to click **Analyze current run** again.
+data counts as 25,000 tokens. The dashboard shows the analysis's use under
+**Assessment**. A stage isn't retried within an analysis, since every retry
+would spend calls; the watch may start one more analysis, as described above.
 
 In their preflight, with no model call, Monitor and Decision read the events,
 the environment and every reviewed reference record through the capture-bound
@@ -104,13 +128,13 @@ and the checks disagree (a Monitor misled by event text, for example), so
 Decision's model reviews the evidence independently. An insufficient-evidence
 report always goes to Decision's model.
 
-The reporting demo is unchanged: its Monitor and Decision buttons each run once,
-limited by `max_api_rounds`, and its model may call read tools.
+The reporting demo is unchanged on the server: its Monitor and Decision routes
+each run once, limited by `max_api_rounds`, and its model may call read tools.
 
 ### Approval-driven flow
 
-The dashboard opens in **Docker warehouse: six alternatives** mode. **Analyze
-current run** reviews the whole run (a 60-minute window) and runs Monitor, then
+The dashboard shows the Docker warehouse lab only. An analysis reviews the
+whole run (a 60-minute window) and runs Monitor, then
 Decision independently captures current Docker read evidence and compares the
 six alternatives (C4e). The model chooses and explains one proposal, or, when
 Monitor found routine activity and the checks agree, trusted code records
@@ -123,13 +147,31 @@ grant after fresh evidence and reviewed-policy checks. The operator may instead
 choose another eligible alternative from the comparison table (C6c); trusted code
 then builds that proposal from the same evidence, digest and policy, records
 `selected_by: operator`, and it still needs the same approval. Rejection and
-monitoring issue no control grant. The Executor starts immediately, through the
+monitoring issue no control grant.
+
+A rejected containment gets the agent's answer, built by trusted code from the
+same checked comparison, with no model call (`after_rejection` in `server.py`):
+
+- The next less disruptive candidate that is eligible, executable and would stop
+  the observed activity, skipping what the operator already rejected. The
+  proposal carries `after_rejection: less_disruptive` and `selected_by:
+  application`.
+- When there is none, the agent's own recommendation once more, as a new
+  proposal with `after_rejection: resuggested`. An action the operator chose
+  themselves is never suggested back.
+- Rejecting a re-suggested proposal is final: the agent stands down and keeps
+  monitoring.
+
+Each answer keeps the rejected proposal's report, evidence digest, policy,
+comparison and expiry, is audited as `warehouse_followup_proposed`, and needs
+the same exact approval as any proposal.
+
+After an approval the Executor starts immediately, through the
 action's MCP control tool (C7b), applies only the approved exact control, and
 verifies the control's effect and order processing separately. Failed
 verification triggers at most one automatic reversal when fresh evidence still
 identifies the Executor's own control. The reporting demo retains its approval
-and execution workflow. The workstation console always belongs to the separate
-reporting demo and is hidden in warehouse mode.
+and execution workflow on the server; the dashboard no longer shows it.
 
 `warehouse_adapter.py` uses fixed GET routes on `127.0.0.1:8765` for events,
 health, gateway rules and the control state (`/controls`, contract 2.1). Reads
@@ -239,18 +281,17 @@ docker compose exec -T orders python demo.py scenario suspicious
 Invoke-RestMethod 'http://127.0.0.1:8765/health' -TimeoutSec 3 | ConvertTo-Json -Depth 6
 ```
 
-Open `http://127.0.0.1:8000`. It opens in warehouse mode, and the watch usually
-starts the analysis by itself; otherwise click **Analyze current run** to run
-Monitor followed by Decision over the whole run. Inspect the alternatives, and
+Open `http://127.0.0.1:8000`. The watch starts the analysis by itself: Monitor
+followed by Decision over the whole run. Inspect the alternatives, and
 under their details the checked mission-impact comparison, change checks,
 uncertainties and original event/reference citations. If Decision proposes a control, click
 **Approve and execute: …**, or choose another eligible alternative first. Approval
 records the choice, issues a one-use server-held grant, and starts Executor
 immediately. Executor rechecks policy and evidence before applying the exact control. Execution runs in the
 background; poll the dashboard for the outcome instead of resending a timed-out
-request. Pause operator activity during review and execution; after any state
-change click **Analyze current run** again. Monitoring recommendations need no
-approval or execution. Reporting demo still uses a separate **Run Executor** action.
+request. Pause operator activity during review and execution; if the lab
+changes under a waiting proposal, the watch analyzes the run again. Monitoring
+recommendations need no approval or execution.
 To prepare new comparable runs yourself,
 follow the warehouse lab's README in bounded-response-docker for trusted `normal`, `suspicious`
 and `benign_bulk` scenario commands. Scenario preparation is separate from the
@@ -259,8 +300,11 @@ instead of `scenario suspicious` before running the same dashboard flow. Its
 independent order fault persists after unblock; Executor cannot clear it. Scenario
 names and expected answers stay in operator/test material, outside model evidence.
 Do not reset a run whose evidence you still need. A verified control remains active
-until you approve its rollback in the Outcome panel, or a trusted operator undoes
-it from the lab CLI.
+until you approve its rollback in the control panel (the agent proposes it after
+30 quiet seconds), or a trusted operator undoes it from the lab CLI. Only the
+most recent verified action can be rolled back (`PRE-REVERSES-OWN-VERIFIED`
+allows no control change since it), so after two controls the lab returns to
+its starting state with `demo.py reset`.
 
 Limitations: the read API returns a 100-event tail from 256 retained events and
 is not paginated. Process telemetry is modeled; fixed windows can omit change

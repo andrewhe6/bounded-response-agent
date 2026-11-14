@@ -154,3 +154,41 @@ at 20 model calls.
 Isolation was refused (`order_intake_on_backup (rule C12)`) in every proposal made while order intake
 was on `workstation-07`. The dashboard was checked in headless browser screenshots at runs 1, 8
 and 10.
+
+## Addendum: rejection answers, proposed undo and the three-part dashboard (2026-11-13)
+
+At the user's request the agent now answers a rejection, proposes the undo of its own verified
+control after a quiet period, and shows its work in a terminal that moves every 5 seconds. The
+dashboard became a lab status bar, the monitor's terminal and a control panel.
+
+**Offline:** `python -m pytest -q -p no:cacheprovider` passed with 817 tests, nothing deselected.
+
+**Live:** the lab at `9d1f2fc` (contract 2.1.0) in Docker, the real model through the gateway, and
+a script that played the dashboard: it polled the five status routes every second and posted the
+operator's choices. Headless screenshots checked the page. 15 model calls in all, against a cap of
+20 for this check.
+
+| # | Lab command | Model calls | What happened |
+| --- | --- | --- | --- |
+| 1 | `attack exfil` | 2 | Flagged in 5 s; `restrict_network_flow` proposed. Rejected: suggested once more, with no model call. Approved: **Verified**. After 30 quiet seconds the agent proposed `allow_network_flow`; approved: **Restored**, lab healthy with no controls. Run three times as the code changed; the calls are counted below |
+| 2 | `attack burst` | 2 | `restrict_network_flow` proposed. The operator picked `block_one_destination` and rejected it: the agent proposed the less disruptive `restrict_network_flow`. Rejected: suggested once more. Rejected: the agent stood down. No control was sent; lab healthy |
+| 3 | `attack covered-burst` | 1 | Monitor found the approved change covers the uploads; monitoring recorded with no Decision call and nothing to approve |
+| 4 | `attack tamper` | 2 | With 7 of 10 hourly calls used, the analysis waited and the page said so. After a dashboard restart: `continue_monitoring`. The block stays until the operator lifts it from the lab CLI; Lab status marks it as applied outside the agent |
+| 5 | `scenario verification_failure` | 2 | `restrict_network_flow` approved: **Rolled back**, path restored, mission not restored. Lab status showed **Unhealthy** and nothing was analyzed. `fault clear` returned it to **Healthy** |
+| | Repeats of row 1, and one analysis after a restart | 6 | See below |
+
+Found and fixed during the check:
+
+- A status poll that overlapped a rejection could mark the agent's new proposal stale, because the
+  poll had checked the proposal it replaced. `decision_status` now marks only the proposal it checked.
+- With the lab unhealthy, the page said nothing needed a response. The current action and the
+  control panel now say the lab needs the operator's recovery.
+
+Known limits, unchanged by this work:
+
+- A restarted dashboard remembers nothing about the current run, so it reviews the run's whole
+  history, including the agent's own earlier controls and probes (2 of the calls above). Start a
+  fresh run with `demo.py reset`.
+- Automatic analyses share 10 model calls an hour and one starts only while 4 are left, so three
+  or four fit in an hour. The page no longer has an Analyze button to go around that.
+- The agent can undo only its most recent verified action, and never a control applied outside it.

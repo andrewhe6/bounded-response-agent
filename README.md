@@ -151,19 +151,21 @@ Then start the dashboard:
 .venv\Scripts\python.exe server.py
 ```
 
-Open <http://127.0.0.1:8000> and leave this window running. The dashboard
-opens in **Docker warehouse: six alternatives** mode:
+Open <http://127.0.0.1:8000> and leave this window running. The dashboard has
+three parts:
 
-- A strip across the top shows the lab's run, whether its whole history is
-  readable, mission health, the controls in effect and the model calls used
-  this hour.
-- The left column shows what happened (**Activity**, **Assessment**,
-  **Alternatives**); the right column shows what to do (**Decision**,
-  **Outcome**, **Audit log**). Details such as citations, checks and model
-  traces sit in collapsed sections.
-- The **Activity** card scans the lab every 5 seconds, with no model call. It
-  lists alerts and the agent's steps; tick **Show scans** to see every scan.
-  **Lab commands**, under the log, holds the lab commands to copy.
+- **Lab status**, across the top: whether the lab is healthy, the orders it has
+  processed and the controls in effect.
+- **Monitor**, on the left: a terminal that gets one line every 5 seconds. A
+  `HEALTH` line is a health check, made with no model call. `ALERT` is a flagged
+  event, `AGENT` is a step the agent took or is taking, and `WAIT` means it is
+  waiting for you. The **NOW** line under the log always names the current
+  action.
+- **Control panel**, on the right: the agent's proposal, with **Approve** and
+  **Reject**, then the outcome and the undo.
+
+**Details**, under the terminal, holds Monitor's assessment, the six checked
+alternatives, the model traces and the audit log, all collapsed.
 
 Until step 6 starts a run, a note says the lab has no run.
 
@@ -177,27 +179,36 @@ docker compose exec -T orders python demo.py scenario suspicious
 
 The scenario starts a new lab run and performs three steps in which an
 unapproved `warehouse-helper` uploads to `archive.example.test`; see
-[Scenarios](#scenarios) for the others. Within a few seconds the Activity log
+[Scenarios](#scenarios) for the others. Within a few seconds the terminal
 prints a timestamped **ALERT** for each flagged event. Once the activity
-settles, the watch starts Monitor and Decision automatically: usually one model
+settles, the agent starts Monitor and Decision automatically: usually one model
 call each, about 20 seconds in all.
 
 ### 7. Respond
 
-1. Read the proposal on the right. **Alternatives** on the left shows the six
-   alternatives, least disruptive first: whether each would stop the activity,
-   what it would disrupt, and whether it is eligible now (and if not, why).
+1. Read the proposal in the control panel: the action and its exact target, why
+   the agent proposes it, what it would disrupt, and when it expires.
+   **Alternatives the agent checked**, under Details, shows all six responses,
+   least disruptive first.
 2. Respond in one of three ways. The agent never approves or executes on its
    own:
    - Click **Approve and execute: …** (the button names the action) and confirm.
-     The Executor applies the exact control, then **Outcome** shows separately
-     whether the control took effect and whether order processing still met its
-     requirement.
-   - Click **Choose** on another eligible row, then approve that.
-   - Click **Reject proposal**. Nothing changes.
-3. After a verified action, **Outcome** offers **Request rollback**. Check the
-   exact reversal, then approve it; the Executor reverses the action and
-   verifies the result again.
+     The Executor applies the exact control, then **Last outcome** shows
+     separately whether the control took effect and whether orders are still
+     processing.
+   - Click another response under **Or pick another eligible response**, then
+     approve that.
+   - Click **Reject**. Nothing changes in the lab, and the agent answers:
+     - If a less disruptive response would still stop the activity, it proposes
+       that one.
+     - If none would, it suggests the same response once more and says so.
+     - Reject that too and it stands down. It keeps monitoring and proposes
+       again only when new suspicious activity appears.
+3. After a verified action the control stays in effect. Once nothing has been
+   flagged for 30 seconds, the agent proposes the undo (**Undo proposed by the
+   agent**). Approve it and the Executor reverses the control and verifies the
+   result, which leaves the lab healthy with no controls. Reject it to keep the
+   control; **Request rollback** stays available for later.
 4. Trigger more activity at any time. An attack adds one suspicious activity to
    the current run. Lab window:
 
@@ -206,15 +217,15 @@ call each, about 20 seconds in all.
    ```
 
    See [Attacks](#attacks) and [Scenarios](#scenarios) for the others.
-   **Analyze current run** starts an analysis by hand, and **Pause watch** stops
-   the automatic scans.
 
-The agent calls the model only when that can add something. A later attack that
-the agent's own verified control already stopped is logged as **contained**,
-with no analysis. When Monitor finds the activity routine and the application's
-own checks agree, Decision records monitoring without a model call, and you can
-still choose an alternative. Each analysis may spend at most 8 model calls and
-150,000 tokens; the Decision card shows what it used.
+The agent calls the model only when that can add something. Its answers to a
+rejection and its undo proposals come from checks it already made, with no model
+call. A later attack that the agent's own verified control already stopped is
+logged as **contained**, with no analysis. When Monitor finds the activity
+routine and the application's own checks agree, Decision records monitoring
+without a model call. Each analysis may spend at most 8 model calls and 150,000
+tokens; **Assessment**, under Details, shows what it used. Automatic analyses
+share 10 model calls an hour, which is three or four analyses.
 
 ### 8. Stop
 
@@ -228,8 +239,7 @@ docker compose down --volumes
 ## Attacks
 
 Each attack adds one suspicious activity to the current run, for the watch to
-catch. Run them in the lab window, or copy them from **Lab commands** on the
-dashboard.
+catch. Run them in the lab window.
 
 **`exfil`**: an unapproved `warehouse-helper` uploads once to
 `archive.example.test`. The watch flags the unknown-approval process and the
@@ -255,14 +265,17 @@ docker compose exec -T orders python demo.py attack covered-burst
 ```
 
 **`tamper`**: `archive.example.test` is blocked from the lab CLI, outside the
-agent. The watch flags a control changed outside the agent.
+agent. The watch flags a control changed outside the agent, and Lab status
+marks it **applied outside the agent**. The agent can undo only its own verified
+action, so lift this one yourself; see
+[Undo a control from the lab](#undo-a-control-from-the-lab).
 
 ```powershell
 docker compose exec -T orders python demo.py attack tamper
 ```
 
 After a containment is approved, an attack shows its effect: for example, the
-flagged upload is now denied at the gateway, and the Activity log records it as
+flagged upload is now denied at the gateway, and the terminal records it as
 contained by the agent's own control, with no model call. An attack starts a
 new run by itself when the lab has none (after a restart) or the current run
 lacks room for the agent's verification; its output says so in `new_run`.
@@ -273,9 +286,8 @@ Each scenario starts a new run and performs three steps of one kind. Run them in
 the lab window. The model's wording varies from run to run, but the
 application's checks don't.
 
-**`normal`**: routine order steps. Nothing is flagged. **Analyze current run**
-gives a routine report and `continue_monitoring` with nothing to approve; only
-Monitor calls the model.
+**`normal`**: routine order steps. Nothing is flagged, so nothing is analyzed
+and the terminal shows only health checks.
 
 ```powershell
 docker compose exec -T orders python demo.py scenario normal
@@ -283,8 +295,8 @@ docker compose exec -T orders python demo.py scenario normal
 
 **`suspicious`**: an unapproved `warehouse-helper` process sends requests to
 `archive.example.test`. Expect a containment proposal, often
-`restrict_network_flow`. Approve it: **Verified**. Then click **Request
-rollback** and approve: **Restored**.
+`restrict_network_flow`. Approve it: **Verified**. About 30 seconds later the
+agent proposes the undo; approve it: **Restored**.
 
 ```powershell
 docker compose exec -T orders python demo.py scenario suspicious
@@ -300,18 +312,26 @@ docker compose exec -T orders python demo.py scenario benign_bulk
 ```
 
 **`verification_failure`**: like `suspicious`, but an order-service fault fires
-on the first control. Approve the containment: **Rolled back**. The path is
-restored and the mission is not, and the dashboard says so.
+on the first control. Approve the containment: **Rolled back**. The Executor
+undoes its control by itself, but orders still fail, so Lab status turns
+**Unhealthy** and the control panel says the lab needs your recovery. The agent
+can't repair the order service; clear the fault with the second command, and
+Lab status returns to **Healthy**.
 
 ```powershell
 docker compose exec -T orders python demo.py scenario verification_failure
+docker compose exec -T orders python demo.py fault clear
 ```
 
-**Backup first, then isolation.** Run `suspicious`. Click **Choose** on the
-**Activate backup intake** row and approve it (**Verified**). Click **Analyze
-current run**, then **Choose** on the **Isolate workstation** row and approve
-it: orders continue from `backup-station-01`. Isolation is refused while orders
-still depend on `workstation-07`.
+**Backup first, then isolation.** Run `suspicious`. Under **Or pick another
+eligible response**, click **Activate backup intake** and approve it
+(**Verified**). When the agent proposes its undo, reject it to keep the backup.
+Then run `attack exfil`: the new activity is analyzed, and **Isolate
+workstation** is now offered. Pick it and approve it: orders continue from
+`backup-station-01`. Isolation is refused while orders still depend on
+`workstation-07`. The agent can undo only its most recent verified action, so
+it can reconnect the workstation but not then restore the primary intake;
+`demo.py reset` starts a fresh run with every control cleared.
 
 ## Your private settings
 
@@ -381,41 +401,46 @@ invalid, or the running lab is too old; the banner names which. Analysis and
 approvals stay off until it is fixed. Fix `integrations.toml` (step 3), or see
 **Lab version** below.
 
-**Analyze says the warehouse read is unavailable.** The lab isn't running, or
-`read_url` is wrong. Start the lab as in step 4.
-
-**Analyze says the Monitor configuration is unavailable, or has missing or
-unknown fields.** Fix `overrides.toml`; the check in step 3 names the problem.
+**The terminal says the automatic analysis was refused.** The log line names
+why: the warehouse read is unavailable (the lab isn't running, or `read_url` is
+wrong; start the lab as in step 4), or the Monitor configuration is unavailable
+or has missing or unknown fields (fix `overrides.toml`; the check in step 3
+names the problem). The agent keeps the flagged activity and tries again every
+30 seconds.
 
 **"The analysis reached its model budget".** One analysis may spend 8 model
 calls and 150,000 tokens (decision 0002), and this one stopped before a
-proposal. Click **Analyze current run** to start a new analysis with a fresh
-budget.
+proposal. The next flagged activity starts a new analysis with a fresh budget.
 
-**"The Monitor reached its model-round limit", or another stage failed.** An
-analysis isn't retried automatically, because every retry spends model calls.
-Click **Analyze current run** to try again. An automatic analysis is capped at 2
-model calls per stage; a manual one uses `max_api_rounds` from `overrides.toml`:
+**A stage failed, for example "Model unavailable".** When a model error or a
+change in the lab cut the analysis short, the agent tries it once more after 30
+seconds, and the terminal says so. It doesn't retry a second time, and it
+doesn't retry a stage that reached its model-round limit, because every retry
+spends model calls. An automatic analysis is capped at 2 model calls per stage.
+
+**The health checks stop.** The agent scans only while the dashboard is open.
+Keep the page open.
+
+**Lab status says Unhealthy.** Orders are not being processed. Nothing the agent
+may do repairs the lab, so it proposes nothing. Clear the fault, or start a
+fresh run. Lab window:
 
 ```powershell
-notepad "$HOME\.bounded-response-conf\overrides.toml"
+docker compose exec -T orders python demo.py fault clear
 ```
-
-**The Activity card says Paused.** It scans only while the dashboard is open in
-warehouse mode. Keep the page open.
 
 **A yellow note says the run's history is incomplete.** The lab's readable event
 tail no longer covers the whole run, so every containment would be refused.
 Start a fresh run in the lab window (`demo.py reset` or a scenario).
 
-**The Activity card says Lab unreachable.** The lab isn't answering, for example
+**Lab status says Unreachable.** The lab isn't answering, for example
 after Docker Desktop stopped. Start Docker Desktop, then, in the lab window:
 
 ```powershell
 docker compose up -d --wait
 ```
 
-**The Activity card says No lab run.** The lab is up but has no active run, as
+**Lab status says No lab run.** The lab is up but has no active run, as
 right after it starts (before step 6) or restarts. Run a scenario (step 6), any
 attack (it starts a run itself), or a reset. Lab window:
 
@@ -423,7 +448,7 @@ attack (it starts a run itself), or a reset. Lab window:
 docker compose exec -T orders python demo.py reset
 ```
 
-**The Activity card says Lab version.** The running lab is older than this agent
+**Lab status says Wrong lab version.** The running lab is older than this agent
 needs (contract 2.1). Check out the pinned tag and rebuild. Lab window:
 
 ```powershell
@@ -437,10 +462,13 @@ When the run is stale or its 12 steps are used, it says to reset (the command
 above). If it says `service "orders" is not running`, start the lab as in
 step 4.
 
-**The Activity card says Budget used.** Automatic analyses may use 10 model
-calls an hour. Wait for the time it names, or click **Analyze current run**.
+**The control panel says Analysis waiting.** Automatic analyses may use 10 model
+calls an hour (decision 0002), and one is only started while 4 are left, so
+about three or four fit in an hour. The flagged activity is analyzed when enough
+calls age out; the message says in how many minutes. Restarting the dashboard
+also starts a fresh hour.
 
-**The Outcome card says No warehouse write authorized, with
+**Last outcome says No warehouse write authorized, with
 `denied_transport_unavailable`.** Set `lab_dir` in `integrations.toml` to the
 lab's `warehouse\` folder: rerun the first block of step 3, or edit the file:
 
@@ -448,8 +476,14 @@ lab's `warehouse\` folder: rerun the first block of step 3, or edit the file:
 notepad "$HOME\.bounded-response-conf\integrations.toml"
 ```
 
-**A proposal goes stale before you approve it.** The lab changed, or 15 minutes
-passed. Click **Analyze current run** again.
+**A proposal disappears before you decide.** If the lab changed under it, the
+agent analyzes the run again by itself. If 15 minutes passed, it expired:
+monitoring continues, and new suspicious activity brings a new proposal.
+
+**The agent proposes a control for activity it already handled.** After the
+dashboard restarts, the agent remembers nothing about the current run, so it
+reviews the run's whole history, including its own earlier controls and their
+verification probes. Start a fresh run with `demo.py reset`.
 
 **Port 8000 is in use.** Start the dashboard on another port, then open
 <http://127.0.0.1:8001>. Agent window:
@@ -481,15 +515,16 @@ one:
 
 ### Reporting demo (no Docker)
 
-The dashboard's **Workstation console** simulates a reporting workstation in
-process. Set **Mode** to **Reporting demo**, click a scenario button such as
-**Unusual activity**, then click **Run Monitor**, **Run Decision**, **Approve
-proposal** and **Run Executor**. **Reset** restores every synthetic control.
+The server still simulates a reporting workstation in process, with its own
+Monitor, Decision and Executor, and the offline tests exercise it through the
+`/api/command`, `/api/monitor/start`, `/api/decision/start` and
+`/api/executor/start` routes. The dashboard no longer shows it: the page is the
+warehouse lab's.
 
 ### Undo a control from the lab
 
 A trusted operator can also reverse a control from the lab window, outside the
-agent. The Activity log then flags a control changed outside the agent. One
+agent. The terminal then flags a control changed outside the agent. One
 command per control:
 
 - Undo a flow restriction:
