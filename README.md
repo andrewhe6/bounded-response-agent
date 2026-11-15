@@ -511,9 +511,8 @@ Agent window:
 .venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-The tests are offline: no model calls, no Docker, and no private settings. CI
-runs the same suite on the team's self-hosted runner only; see
-[docs/ci-runner.md](docs/ci-runner.md).
+The tests are offline: no model calls, no Docker, and no private settings.
+There is no CI, so run them before every commit.
 
 If Windows reports an inaccessible pytest temp directory, give pytest a fresh
 one:

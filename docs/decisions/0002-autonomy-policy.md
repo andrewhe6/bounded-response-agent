@@ -103,7 +103,9 @@ refusal.
 - The digest is checked at startup, at every gate decision, and at grant issue and consume. On a
   mismatch the integration runs observe-only, pending authority is revoked (P5.7), and the
   dashboard shows "policy not reviewed".
-- An offline test recomputes the digest from the file, so an unreviewed edit fails CI (as in P2.2).
+- An offline test recomputes the digest from the file, so an unreviewed edit fails the offline
+  suite (as in P2.2). *Since 2026-11-15 there is no CI (decision D12); the suite runs locally
+  before every commit.*
 
 ### Changing a policy
 

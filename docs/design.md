@@ -529,9 +529,8 @@ outcome; an audit or verification failure after mutation attempts rollback.
 ## Verification scope
 
 Verification includes focused warehouse execution/grant checks, the reporting
-Decision/Executor tests, and the full offline suite. CI runs the same suite with
-Python 3.14 on the team's self-hosted Windows runner, never on a GitHub-hosted
-runner (see [ci-runner.md](ci-runner.md)). The execution tests use the
+Decision/Executor tests, and the full offline suite. There is no CI (decision
+D12): the suite runs locally with Python 3.14 before every commit. The execution tests use the
 lab's real service state machine in process, including successful containment
 and a rollback that restores delivery without repairing the independent order
 fault. Transport tests check the fixed arguments, routes and credential

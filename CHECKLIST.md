@@ -58,22 +58,23 @@ sub-tasks. Existing task IDs stay valid.
 | bounded-response-docker | `andrewhe6/bounded-response-docker` | The two applications, one folder each: `warehouse/`, the warehouse lab split out of `environments/docker_demo` in P1.2; and `orders/`, the orders platform started in P1.4 (stretch) |
 
 The two app folders share no code. Each has its own Compose project, image,
-contract, `CHANGELOG.md`, `<app>-vX.Y.Z` tags and path-filtered CI workflow, and
-their host ports never overlap. Revision 2's third repository, orders-platform,
+contract, `CHANGELOG.md` and `<app>-vX.Y.Z` tags (and had a path-filtered CI
+workflow until D12), and their host ports never overlap. Revision 2's third repository, orders-platform,
 is not created.
 
-**CI rule (2026-11-10).** No CI in either repo may involve billing. Every
-workflow job runs only on a self-hosted runner (`runs-on: [self-hosted,
-bounded-response]`), never on a GitHub-hosted runner. Wherever this checklist
-says CI, it means that runner. See [docs/ci-runner.md](docs/ci-runner.md).
+**CI rule (2026-11-10), superseded by D12 (2026-11-15).** The 2026-11-10 rule
+allowed CI only on a self-hosted runner. Since D12 neither repository has CI:
+every box below that asks for green CI is cut, and wherever a stretch task still
+says CI, read it as the local checks (the offline suite, `verify.py` in its
+three modes, and live checks).
 
-- [ ] **CI without billing**
+- [ ] ~~**CI without billing**~~ *Cut by D12 (no CI, 2026-11-15).* The workflows, the billing guard and the runner doc are gone; `tests/test_ci_workflows.py` now fails if any workflow exists.
   - [x] Agent repo: self-hosted runner `person-a-laptop` registered; workflow runs only on it.
   - [x] Agent repo: `tests/test_ci_workflows.py` rejects any job that could run on a GitHub-hosted runner.
-  - [ ] Account Actions budget set to $0, stopping usage at the limit (backstop; repo owner, in GitHub billing settings).
-  - [ ] Agent runner starts automatically at logon (optional; see the runner doc).
+  - [ ] ~~Account Actions budget set to $0, stopping usage at the limit (backstop; repo owner, in GitHub billing settings).~~ Not needed: Actions is disabled in both repositories.
+  - [ ] ~~Agent runner starts automatically at logon (optional; see the runner doc).~~ *Cut by D12 (no CI, 2026-11-15).* The runner's registration was removed.
   - [x] bounded-response-docker: billing guard (`tests/test_ci_workflows.py`, standard library only), run by `repo.yml` on every push (P1.2e).
-  - [ ] bounded-response-docker: one self-hosted runner registered, serving both apps' workflows (P1.2e; see that repo's `CI_SETUP.md`).
+  - [ ] ~~bounded-response-docker: one self-hosted runner registered, serving both apps' workflows (P1.2e; see that repo's `CI_SETUP.md`).~~ *Cut by D12 (no CI, 2026-11-15).*
 
 ## Course description coverage
 
@@ -213,7 +214,7 @@ commit that completes it.
   - [x] **M0b Lab releases.** `warehouse-v2.1.0` on `7adb097` and `warehouse-v2.2.0` on lab merge `2704baf`, each with a GitHub Release, after fresh clones passed `verify.py` in Docker, with `--local` and with `--in-process`. Lab PR #7 had already merged.
   - [x] **M0c Agent pins and RC ticks.** Both `SOURCE.json` files name the published tag; C3e, C3, P2.1d's RC line, RC's fresh-clone line and RC are ticked; [RC.md](docs/releases/RC.md#releases) records the releases.
   - [x] **M0d Revision 5.** D8–D13, this section, and `AGENTS.md`'s change control, lab-console boundary and autonomy rule.
-  - [ ] **M0e Remove CI (D12).** In both repositories: the workflows and runner docs deleted, a test that `.github/workflows/` holds no workflow, and the CI text rewritten. Actions disabled and the `person-a-laptop` runner registration removed.
+  - [x] **M0e Remove CI (D12).** In both repositories: the workflows and runner docs deleted, a test that `.github/workflows/` holds no workflow, and the CI text rewritten. Actions disabled and the `person-a-laptop` runner registration removed. The lab's port rule, which only its orders workflow checked, is now its root `tests/test_host_ports.py`.
 - [ ] **M1 Agent foundation.** Repo agent. Behavior is unchanged except for the removal.
   - [ ] **M1a Remove the reporting demo:** its modules, scenarios, MCP tools, routes and tests. The warehouse MCP tools still cover every row of the course's tools table.
   - [ ] **M1b Split `server.py`** into `webapp/`: state, MCP tools, analysis, review, execution, restore, watch wiring and routes. `server.py` keeps `main()` and re-exports `create_app` and `mcp`.
@@ -336,8 +337,8 @@ commit that completes it.
     - [x] Billing guard (`tests/test_ci_workflows.py`) and `repo.yml`, which runs it on every push.
     - [x] `warehouse.yml` Docker job, run when `warehouse/` changes: `compose config --quiet`, `build`, `up -d --wait`, `exec orders python demo.py ready` then `reset`, `exec orders python verify.py`, `down --volumes`. It uses its own Compose project and refuses to start if ports 8765/8766 are busy. All three jobs' steps passed locally from the new layout on 2026-11-10.
     - [x] `warehouse.yml` no-Docker job: `verify.py --in-process`.
-    - [ ] Register the repo's self-hosted runner, following its `CI_SETUP.md` (A does this).
-    - [ ] CI is green on a pull request. Blocked: in both repos every Actions run ends in `startup_failure` before any workflow file is read (run path `BuildFailed`), which points to an account-level setting; the run's page names the cause.
+    - [ ] ~~Register the repo's self-hosted runner, following its `CI_SETUP.md` (A does this).~~ *Cut by D12 (no CI, 2026-11-15).*
+    - [ ] ~~CI is green on a pull request.~~ *Cut by D12 (no CI, 2026-11-15).* It had been blocked: in both repos every Actions run ends in `startup_failure` before any workflow file is read (run path `BuildFailed`), which points to an account-level setting; the run's page names the cause.
   - [x] **P1.2f Release `warehouse-v1.0.0`.** Depends on P1.2a–P1.2e. Annotated tag on lab merge commit `0256c2b` plus a GitHub Release, 2026-11-10, with lab code byte-identical to `cb27139`. Released before P1.2e's CI could run.
   - [x] **P1.2g `warehouse-v1.0.1`: the `verify.py --local` fix.** Depends on P1.2f. Landed `fix_verify_local_mode.patch` in its own PR, lab #3 (merge `af45c40`), and released `warehouse-v1.0.1`. Only `verify.py` changed; `--local` now passes.
   - [x] **P1.2h Optional lab proposals.** Depends on P1.2a. Pushed as branches; they open no pull request until adopted.
@@ -347,7 +348,7 @@ commit that completes it.
     - [x] A fresh clone builds, starts and passes `verify.py` on both laptops.
       - [x] A's laptop, 2026-11-10: fresh clones from GitHub at `warehouse-v1.0.0` (Docker) and `warehouse-v1.0.1` (Docker, `--local` and `--in-process`) pass.
       - [x] B's laptop. On the user's instruction, acting as both people: this laptop's run stands in for B's: on 2026-11-13 fresh clones at `warehouse-v2.0.0` (all three modes) and at lab `7adb097` (Docker) passed.
-    - [ ] CI is green.
+    - [ ] ~~CI is green.~~ *Cut by D12 (no CI, 2026-11-15).*
     - [x] `warehouse-v1.0.0` is published.
 
 - [x] **P1.3 Decouple the agent repo from the lab**. **RC**, except P1.3d. Owner B, reviewer A (required for `warehouse_control.py`), repo agent. Depends on P1.2.
@@ -379,7 +380,7 @@ commit that completes it.
     - [x] `docker compose up --wait` is healthy on both laptops.
       - [x] A's laptop, 2026-11-11: healthy in about 30 s, and `/healthz` returns `{"status":"ok","database":"ok"}` (lab #5).
       - [x] B's laptop. On the user's instruction, acting as both people: this laptop's run stands in for B's: on 2026-11-13, from a fresh clone at lab `7adb097`, healthy in 12 s with the same `/healthz` reply.
-    - [ ] CI is green. Blocked: every Actions run ends in `startup_failure`, and the repo has no runner registered yet (P1.2e).
+    - [ ] ~~CI is green.~~ *Cut by D12 (no CI, 2026-11-15).* It had been blocked: every Actions run ended in `startup_failure`.
 
 - [ ] **P1 gate**
   - [x] Both repos exist, and bounded-response-docker holds `warehouse/`.
@@ -638,7 +639,7 @@ P2.6 and P2.7. R1 needs all of P2.
 
 - [ ] **P2 (R1) gate**. It comes after RC, and also needs the *stretch* parts of P2.
   - [x] Fresh clones reproduce the documented flow. 2026-11-13, at lab `7adb097`; see [docs/releases/RC.md](docs/releases/RC.md).
-  - [ ] CI is green in the agent and bounded-response-docker repos.
+  - [ ] ~~CI is green in the agent and bounded-response-docker repos.~~ *Cut by D12 (no CI, 2026-11-15).*
   - [x] The suite runs with nothing deselected.
   - [ ] The replay harness and the scorecard exist.
   - [x] The live record exists: [docs/releases/RC.md](docs/releases/RC.md).
@@ -943,7 +944,7 @@ RC is the course deliverable. R1–R3 follow it and are stretch.
   - [x] `docs/releases/RC.md` records the live runs.
 - [ ] **R1 Verified warehouse foundation**
   - [x] The agent and bounded-response-docker repos are separate.
-  - [ ] CI is green in both.
+  - [ ] ~~CI is green in both.~~ *Cut by D12 (no CI, 2026-11-15).*
   - [x] The offline suite runs with no deselection.
   - [ ] Replay evaluation and a capped scorecard exist.
   - [x] A live walkthrough record exists.
@@ -965,7 +966,7 @@ The course deliverable is done when checkpoint RC is ticked. The list below is
 the definition of done for the stretch release, R2 and R3; it is revision 3's.
 
 - [ ] **Repositories.** Two repos: the agent, and bounded-response-docker with `warehouse/` and `orders/`.
-  - [ ] Each has green CI, on self-hosted runners only.
+  - [ ] ~~Each has green CI, on self-hosted runners only.~~ *Cut by D12 (no CI, 2026-11-15).* Each passes its local checks instead.
   - [ ] No code is imported across repos, or between the two app folders.
   - [ ] The agent consumes the apps only through pinned contracts and configuration.
 - [ ] **Independent app.** The orders platform runs on its own, with persistent state and ordinary workload, and keeps running when the product is stopped.
