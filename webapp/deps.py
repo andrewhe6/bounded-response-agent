@@ -6,6 +6,7 @@ replace one with `monkeypatch.setattr(deps, name, fake)`.
 
 from agent_store import AgentStore
 from decision import run_live_decision
+from integration_settings import load_watch_settings
 from monitor import load_settings, run_live_monitor
 from runtime_store import RuntimeJournal
 from warehouse_adapter import WarehouseEvidence
@@ -20,4 +21,5 @@ def open_store() -> AgentStore:
 
 
 __all__ = ["AgentStore", "RuntimeJournal", "WarehouseDecisionEvidence", "WarehouseEvidence", "WarehouseExecutor",
-           "WarehouseGrantAuthority", "load_settings", "open_store", "run_live_decision", "run_live_monitor"]
+           "WarehouseGrantAuthority", "load_settings", "load_watch_settings", "open_store", "run_live_decision",
+           "run_live_monitor"]

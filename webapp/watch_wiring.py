@@ -23,9 +23,13 @@ class WatchWiring:
     """`/api/watch`; the stage snapshot and the hooks the watch calls."""
 
     def build_watch(self) -> None:
+        try:
+            settings = deps.load_watch_settings()
+        except ValueError:
+            settings = None  # the defaults; the scans report the invalid settings file
         self.watch = warehouse_watch.Watch(stages=self.watch_stages, start_analysis=self.watch_start_analysis,
                                            propose_undo=self.watch_propose_undo, incidents=self.incidents,
-                                           store=self.store)
+                                           store=self.store, settings=settings)
         self.app.state.watch = self.watch
         self.app.state.watch_task = None
 

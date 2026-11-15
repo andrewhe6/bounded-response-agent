@@ -265,8 +265,15 @@ automatic, with the reservation and accounting rules above. Monitor and Decision
 (`monitor.RunBudget`), and a refused call stops the analysis with `budget_exhausted` and no proposal
 (the per-run half of P2.4d). The automatic warehouse watch enforces the monitoring loop's 10 calls
 per rolling hour (a P5.6 precursor). The month cap, the usage ledger and the scorecard cap aren't
-implemented yet, and the reporting demo's separate Monitor and Decision runs are limited only by
-`max_api_rounds`. None of this changes a cap: it enforces this decision's numbers.
+implemented yet. None of this changes a cap: it enforces this decision's numbers.
+
+**Amendment (2026-11-15, CHECKLIST D10, task M1f).** The monitoring loop's cap becomes a setting:
+the optional `[watch]` table of the private `integrations.toml` sets `hourly_model_calls` from 0 to
+30 (default 10), with `scan_seconds` (2–30, default 5) and `undo_quiet_seconds` (10–600, default
+30). Raising the cap above 10 is the operator's choice for a live check or demo; the per-run cap
+(8 calls, 150,000 tokens) is unchanged. A value below 4 leaves no room for an automatic analysis,
+which may need 4 calls; Analyze now still runs on its own per-run budget. The watch's spends are
+kept in the agent store's model ledger, so a restart doesn't reset the hour.
 
 **Private config.** Today's private config allows 6 rounds each for Monitor and Decision. Set
 `max_api_rounds = 4` so both fit the 8-call run cap; the run counter enforces 8 either way (for

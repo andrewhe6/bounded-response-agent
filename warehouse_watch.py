@@ -41,18 +41,20 @@ from typing import Any, Awaitable, Callable
 from urllib.error import HTTPError
 
 import warehouse_actions as actions
+from integration_settings import WatchSettings
 from warehouse_adapter import events_path, read_docker, read_run_events, validate_controls
 from warehouse_impact import EFFECTS
 
-SCAN_SECONDS = 5
+# The defaults; the private settings' [watch] table may change the three marked (M1f).
+SCAN_SECONDS = 5                           # [watch] scan_seconds
 DASHBOARD_TIMEOUT = timedelta(seconds=15)  # the dashboard polls every second
-HOURLY_CALLS = 10                          # decision 0002: the monitoring loop's calls per rolling hour
+HOURLY_CALLS = 10                          # [watch] hourly_model_calls; decision 0002's default
 AUTO_ROUNDS = 2                            # model rounds per stage in an automatic analysis
 RESERVE = 2 * AUTO_ROUNDS                  # the most an automatic analysis can spend
 AUTO_MINUTES = 60                          # the widest window, so the whole run is reviewed
 LOG_LIMIT = 500  # with a SCAN line every 5 seconds: about 40 minutes of history
 RETRY_REFUSED = timedelta(seconds=30)      # a refused automatic analysis keeps its flags and retries
-UNDO_QUIET = timedelta(seconds=30)         # no flagged activity for this long: propose the control's undo
+UNDO_QUIET = timedelta(seconds=30)         # [watch] undo_quiet_seconds: quiet this long, propose the undo
 LAB_DOWN = {"unreachable", "no_run", "between_runs", "incompatible", "settings", "invalid", "retrying"}
 STALE = {"stale_evidence", "stale_run"}    # the lab changed under an analysis: worth one more try
 UNHEALTHY = ("the lab is unhealthy: orders are not being processed, and the agent has nothing more it may "
@@ -345,13 +347,17 @@ class Watch:
                  start_analysis: Callable[[], Awaitable[bool | str]],
                  propose_undo: Callable[[], Awaitable[str | None]] | None = None,
                  reader: Callable[[str], dict] = read_docker,
-                 clock: Callable[[], datetime] = now_utc, incidents: Any = None, store: Any = None) -> None:
+                 clock: Callable[[], datetime] = now_utc, incidents: Any = None, store: Any = None,
+                 settings: WatchSettings | None = None) -> None:
         self.stages, self.start_analysis, self.reader, self.clock = stages, start_analysis, reader, clock
+        self.settings = settings or WatchSettings()
+        self.scan_seconds = self.settings.scan_seconds
+        self.undo_quiet = timedelta(seconds=self.settings.undo_quiet_seconds)
         self.incidents = incidents             # an incidents.IncidentLog, or None
         self.store = store                     # an agent_store.AgentStore, or None: nothing persists
         self.propose_undo = propose_undo      # asks the server for an undo proposal; None, or why not
         self.scanner = Scanner()
-        self.budget = CallBudget(store=store, now=clock())
+        self.budget = CallBudget(self.settings.hourly_model_calls, store=store, now=clock())
         self.enabled = True
         self.last_seen: datetime | None = None
         self.status, self.message = "starting", "Waiting for the first scan."
@@ -442,7 +448,8 @@ class Watch:
         now = self.clock()
         return {"enabled": self.enabled, "status": self.status, "message": self.message,
                 "activity": self.activity(self.stages()),
-                "interval_seconds": SCAN_SECONDS, "last_scan": self.last_scan,
+                "interval_seconds": self.scan_seconds, "last_scan": self.last_scan,
+                "undo_quiet_seconds": int(self.undo_quiet.total_seconds()),
                 "pending_alerts": len(self.pending), "log": list(self.log),
                 "budget": {"used": self.budget.used(now), "limit": self.budget.limit,
                            "window_minutes": int(self.budget.window.total_seconds() // 60),
@@ -487,7 +494,7 @@ class Watch:
             return {"kind": "scan", "text": "starting the first health check"}
         if self.last_scan["healthy"] is False:
             return {"kind": "down", "text": UNHEALTHY}
-        return {"kind": "scan", "text": f"health check every {SCAN_SECONDS} seconds; nothing needs a response"}
+        return {"kind": "scan", "text": f"health check every {self.scan_seconds} seconds; nothing needs a response"}
 
     def record_outcome(self, stage: str, outcome: dict[str, Any]) -> None:
         """Log a finished execution or rollback once. The server calls this as soon as one ends, so
@@ -761,6 +768,14 @@ class Watch:
             self.pending.clear()
             self._set("watching", "The latest flagged activity was stopped by the agent's own verified control.")
             return
+        if self.budget.limit < RESERVE:
+            # [watch] hourly_model_calls leaves no room for an automatic analysis; the operator can still start one.
+            if not self.budget_noted:
+                self.budget_noted = True
+                self.note("warn", f"automatic analysis is off ([watch] hourly_model_calls = {self.budget.limit}, "
+                                  f"and an analysis may need {RESERVE}): use Analyze now")
+            self._set("budget", "Automatic analysis is off in the settings. Use Analyze now.")
+            return
         if not self.budget.allows(now):
             free = self.budget.free_at(now)
             minutes = max(1, -(-int((free - now).total_seconds()) // 60)) if free else 60
@@ -816,7 +831,7 @@ class Watch:
         if candidate is None:
             return
         quiet = int((now - self.quiet_since).total_seconds()) if self.quiet_since else 0
-        if candidate["kind"] != "repair" and not urgent and quiet < UNDO_QUIET.total_seconds():
+        if candidate["kind"] != "repair" and not urgent and quiet < self.undo_quiet.total_seconds():
             return
         self.offered.add(candidate["key"])
         if self.store is not None and self.scanner.run_id:
@@ -840,8 +855,9 @@ class Watch:
                                "proposes its undo, for your approval")
 
 
-async def run_forever(watch: Watch, interval: float = SCAN_SECONDS) -> None:
-    """Space tick starts by the interval, with at most one tick in flight."""
+async def run_forever(watch: Watch, interval: float | None = None) -> None:
+    """Space tick starts by the interval (the watch's scan_seconds), with at most one tick in flight."""
+    interval = interval or watch.scan_seconds
     while True:
         started = monotonic()
         try:

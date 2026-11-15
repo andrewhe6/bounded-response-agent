@@ -564,3 +564,27 @@ def test_a_repair_grant_runs_nothing_else(lab, watched):
     outcome = browser.portal.call(WarehouseExecutor(grants, lab.transport, lab.journal).repair, grant, repair)
     assert outcome["status"] == "denied" and outcome["reason"] == "denied_not_failed"  # it's running
     assert lab.transport.sent == []
+
+
+def test_the_watch_follows_the_private_watch_limits(monkeypatch, tmp_path):
+    import integration_settings
+    private = tmp_path / "integrations.toml"
+    private.write_text('[warehouse]\ncontract = "2"\n[watch]\nscan_seconds = 2\nhourly_model_calls = 3\n'
+                       'undo_quiet_seconds = 45\n', encoding="utf-8")
+    monkeypatch.setattr(integration_settings, "INTEGRATIONS_PATH", private)
+    app = server.create_app(watch_loop=False)
+    watch = app.state.watch
+    assert (watch.scan_seconds, watch.budget.limit, watch.undo_quiet.total_seconds()) == (2, 3, 45)
+    with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
+        browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
+        view = browser.get("/api/watch").json()
+        assert view["interval_seconds"] == 2 and view["budget"]["limit"] == 3 and view["undo_quiet_seconds"] == 45
+
+
+def test_too_few_hourly_calls_turn_automatic_analysis_off(lab, watched):
+    browser, app, caps, _ = watched
+    app.state.watch.budget.limit = 3  # [watch] hourly_model_calls = 3: an analysis may need 4
+    tick(browser, app)
+    tick(browser, app)
+    assert caps == [] and app.state.watch.status == "budget"
+    assert any("automatic analysis is off" in text and "Analyze now" in text for text in log(browser, "warn"))

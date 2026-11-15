@@ -148,6 +148,27 @@ def check_lab_settings() -> Result:
     return Result("OK", "Lab settings", f"read_url {settings.read_url}; lab_dir {folder}")
 
 
+def check_watch_settings() -> Result:
+    """The optional [watch] table of integrations.toml: the watch's scan interval and limits."""
+    try:
+        import integration_settings
+        import warehouse_watch
+        watch = integration_settings.load_watch_settings()
+    except ImportError:
+        return Result("FAIL", "Watch settings", "the agent's modules can't be imported",
+                      "Install the requirements first (see above).")
+    except ValueError as error:
+        return Result("FAIL", "Watch settings", f"integrations.toml: {error}",
+                      f"Fix or remove the [watch] table in {CONFIG_HINT}/integrations.toml; "
+                      "config/integrations.example.toml shows the keys and their ranges.")
+    detail = (f"scan every {watch.scan_seconds} s; {watch.hourly_model_calls} model calls an hour for automatic "
+              f"analyses; undo proposed after {watch.undo_quiet_seconds} quiet s")
+    if watch.hourly_model_calls < warehouse_watch.RESERVE:
+        return Result("WARN", "Watch settings", detail + "; that leaves no room for an automatic analysis",
+                      f"Set [watch] hourly_model_calls to {warehouse_watch.RESERVE} or more, or use Analyze now.")
+    return Result("OK", "Watch settings", detail)
+
+
 def check_docker() -> Result:
     fix = "Install Docker Desktop, start it, and wait until it says it is running (Linux containers)."
     if shutil.which("docker") is None:
@@ -220,7 +241,8 @@ def check_ports(lab_answers: bool | None) -> list[Result]:
 
 
 def checks(*, lab: bool = True) -> list[Result]:
-    results = [check_python(), check_requirements(), *check_model_settings(), check_lab_settings(), check_docker()]
+    results = [check_python(), check_requirements(), *check_model_settings(), check_lab_settings(),
+               check_watch_settings(), check_docker()]
     lab_answers = None
     if lab:
         reach, lab_answers = check_lab()

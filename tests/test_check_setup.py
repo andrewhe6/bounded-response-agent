@@ -133,3 +133,17 @@ def test_requirements_are_compared_with_the_pins(setup, monkeypatch):
     assert result.status == "FAIL" and "mcp" in result.detail and "not-installed-package is missing" in result.detail
     assert "pip install -r requirements.txt" in result.fix
     assert set(load_checker().pinned_requirements()) >= {"mcp", "openai", "starlette", "uvicorn", "pytest"}
+
+
+def test_the_watch_limits_are_checked_and_shown(setup, capsys):
+    checker, conf, _, _ = setup
+    path = conf / "integrations.toml"
+    assert checker.main(["--no-lab"]) == 0
+    assert "[ OK ] Watch settings: scan every 5 s; 10 model calls an hour" in capsys.readouterr().out
+    path.write_text(path.read_text(encoding="utf-8") + "[watch]\nhourly_model_calls = 2\n", encoding="utf-8")
+    assert checker.main(["--no-lab"]) == 0
+    assert "[WARN] Watch settings" in capsys.readouterr().out
+    path.write_text(path.read_text(encoding="utf-8").replace("= 2", "= 99"), encoding="utf-8")
+    assert checker.main(["--no-lab"]) == 1
+    output = capsys.readouterr().out
+    assert "[FAIL] Watch settings: integrations.toml: [watch] hourly_model_calls" in output
