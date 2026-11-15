@@ -19,19 +19,21 @@ from test_warehouse_decision import capture, selection
 from warehouse_adapter import WarehouseEvidence
 from warehouse_decision import WarehouseDecisionEvidence
 from warehouse_grant import WarehouseGrantAuthority
+from pathlib import Path
+from webapp import deps
 
 
 @pytest.fixture
 def review(monkeypatch, tmp_path):
     reads = DockerReads("suspicious")
     ref = tmp_path / "warehouse.json"
-    ref.write_bytes(server.Path("reference/warehouse_reference.json").read_bytes())
+    ref.write_bytes(Path("reference/warehouse_reference.json").read_bytes())
     refs = ReferenceStore(ref)
-    monkeypatch.setattr(server, "WarehouseEvidence", lambda: WarehouseEvidence(reads, refs))
-    monkeypatch.setattr(server, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads, refs))
-    monkeypatch.setattr(server, "load_settings", settings)
+    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: WarehouseEvidence(reads, refs))
+    monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads, refs))
+    monkeypatch.setattr(deps, "load_settings", settings)
     journal = RuntimeJournal(tmp_path / "runtime")
-    monkeypatch.setattr(server, "RuntimeJournal", lambda: journal)
+    monkeypatch.setattr(deps, "RuntimeJournal", lambda: journal)
 
     async def monitor(client, run_id, minutes, progress):
         return await MonitorRunner(model_for(), client, settings(), progress).run(run_id=run_id, minutes=minutes)
@@ -40,8 +42,8 @@ def review(monkeypatch, tmp_path):
         return await DecisionRunner(FakeModel(final(selection(report.get("test_action", "block_one_destination")))),
             client, settings(), progress).run(report=report, evidence_digest=digest)
 
-    monkeypatch.setattr(server, "run_live_monitor", monitor)
-    monkeypatch.setattr(server, "run_live_decision", decision)
+    monkeypatch.setattr(deps, "run_live_monitor", monitor)
+    monkeypatch.setattr(deps, "run_live_decision", decision)
     app = server.create_app()
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
@@ -164,7 +166,7 @@ def test_new_monitor_clears_unspent_warehouse_grant(review):
 def test_new_proposal_under_modified_policy_cannot_get_grant(tmp_path):
     async def check():
         ref = tmp_path / "warehouse.json"
-        data = json.loads(server.Path("reference/warehouse_reference.json").read_text())
+        data = json.loads(Path("reference/warehouse_reference.json").read_text())
         data["response_policies"][0]["title"] += " changed"
         ref.write_text(json.dumps(data))
         report, evidence = await capture(DockerReads("suspicious"), ReferenceStore(ref))

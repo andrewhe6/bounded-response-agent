@@ -13,6 +13,7 @@ from fakes import settings
 from test_warehouse_approval import audit, propose, review  # noqa: F401 - shared dashboard fixture
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
 from warehouse_e2e import propose as lab_propose, sent_controls
+from webapp import deps
 
 
 def choose(browser, proposal, action):
@@ -105,15 +106,15 @@ def test_an_operator_chosen_backup_then_isolation_runs_on_the_vendored_lab(lab, 
         from warehouse_grant import WarehouseGrantAuthority
         grants = WarehouseGrantAuthority()
         executor = WarehouseExecutor(grants, lab.transport, lab.journal)
-        monkeypatch.setattr(server, "WarehouseGrantAuthority", lambda: grants)
-        monkeypatch.setattr(server, "WarehouseExecutor", lambda *a, **k: executor)
-        monkeypatch.setattr(server, "RuntimeJournal", lambda: lab.journal)
-        monkeypatch.setattr(server, "WarehouseDecisionEvidence", lambda: evidence)
-        monkeypatch.setattr(server, "load_settings", settings)
+        monkeypatch.setattr(deps, "WarehouseGrantAuthority", lambda: grants)
+        monkeypatch.setattr(deps, "WarehouseExecutor", lambda *a, **k: executor)
+        monkeypatch.setattr(deps, "RuntimeJournal", lambda: lab.journal)
+        monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: evidence)
+        monkeypatch.setattr(deps, "load_settings", settings)
         async def decision(*_):
             return {"status": "completed", "message": "Reviewed", "proposal": proposal, "trace": [],
                     "api_rounds": 1, "model_tool_calls": 0, "model": "test"}
-        monkeypatch.setattr(server, "run_live_decision", decision)
+        monkeypatch.setattr(deps, "run_live_decision", decision)
         app = server.create_app()
         app.state.monitor_state.update(status="completed", mode="warehouse", report=report)
         with TestClient(app, base_url="http://127.0.0.1:8000") as browser:

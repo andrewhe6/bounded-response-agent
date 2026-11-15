@@ -31,6 +31,7 @@ from warehouse_adapter import WarehouseEvidence
 from warehouse_decision import WarehouseDecisionEvidence
 from warehouse_executor import WarehouseExecutor
 from warehouse_grant import WarehouseGrantAuthority
+from webapp import deps
 
 
 PROBE = control.probe_operation("helper")
@@ -568,19 +569,19 @@ def test_dashboard_executes_server_held_grant_once(lab, monkeypatch, automatic, 
             lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "orders"})
         return await original_execute(*args)
     monkeypatch.setattr(executor, "execute", execute)
-    monkeypatch.setattr(server, "WarehouseGrantAuthority", lambda: executor.grants)
-    monkeypatch.setattr(server, "WarehouseExecutor", lambda *a, **k: executor)
-    monkeypatch.setattr(server, "RuntimeJournal", lambda: lab.journal)
+    monkeypatch.setattr(deps, "WarehouseGrantAuthority", lambda: executor.grants)
+    monkeypatch.setattr(deps, "WarehouseExecutor", lambda *a, **k: executor)
+    monkeypatch.setattr(deps, "RuntimeJournal", lambda: lab.journal)
     app = server.create_app()
     app.state.monitor_state.update(status="completed", mode="warehouse", report=report)
     app.state.decision_state.update(status="completed", proposal=proposal, operator_choice=None)
     # Populate the normal evidence handoff through the real dashboard Decision path.
-    monkeypatch.setattr(server, "WarehouseDecisionEvidence", lambda: evidence)
-    monkeypatch.setattr(server, "load_settings", settings)
+    monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: evidence)
+    monkeypatch.setattr(deps, "load_settings", settings)
     async def decision(*_):
         return {"status": "completed", "message": "Reviewed", "proposal": proposal, "trace": [],
                 "api_rounds": 1, "model_tool_calls": 0, "model": "test"}
-    monkeypatch.setattr(server, "run_live_decision", decision)
+    monkeypatch.setattr(deps, "run_live_decision", decision)
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
         assert browser.portal.call(app.state.decision_only).status_code == 202

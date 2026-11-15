@@ -16,6 +16,7 @@ from fakes import settings
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
 from test_warehouse_isolate import on_backup
 from warehouse_e2e import approve, sent_controls
+from webapp import deps
 
 FORWARD = ["restrict_network_flow", "block_one_destination", "disable_account", "activate_backup",
            "isolate_workstation"]
@@ -155,15 +156,15 @@ def test_a_changed_policy_gets_no_rollback_grant(lab, tmp_path):
 def dashboard(lab, monkeypatch):
     """A verified block through the dashboard, with the lab's Executor and journal."""
     executor, grant, proposal, report, evidence = asyncio.run(approve(lab, "block_one_destination"))
-    monkeypatch.setattr(server, "WarehouseGrantAuthority", lambda: executor.grants)
-    monkeypatch.setattr(server, "WarehouseExecutor", lambda *a, **k: executor)
-    monkeypatch.setattr(server, "RuntimeJournal", lambda: lab.journal)
-    monkeypatch.setattr(server, "WarehouseDecisionEvidence", lambda: evidence)
-    monkeypatch.setattr(server, "load_settings", settings)
+    monkeypatch.setattr(deps, "WarehouseGrantAuthority", lambda: executor.grants)
+    monkeypatch.setattr(deps, "WarehouseExecutor", lambda *a, **k: executor)
+    monkeypatch.setattr(deps, "RuntimeJournal", lambda: lab.journal)
+    monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: evidence)
+    monkeypatch.setattr(deps, "load_settings", settings)
     async def decision(*_):
         return {"status": "completed", "message": "Reviewed", "proposal": proposal, "trace": [],
                 "api_rounds": 1, "model_tool_calls": 0, "model": "test"}
-    monkeypatch.setattr(server, "run_live_decision", decision)
+    monkeypatch.setattr(deps, "run_live_decision", decision)
     app = server.create_app()
     app.state.monitor_state.update(status="completed", mode="warehouse", report=report)
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
@@ -238,7 +239,7 @@ def test_dashboard_refuses_a_rollback_after_a_foreign_control(lab, dashboard):
 def test_nothing_else_starts_while_a_rollback_runs(lab, dashboard, monkeypatch):
     # A running rollback holds the lab: no new analysis, review, choice or execution may start.
     browser, app, exact = dashboard
-    executor = server.WarehouseExecutor()
+    executor = deps.WarehouseExecutor()
     original, release = executor.rollback, []
     async def paused(*args):
         while not release:

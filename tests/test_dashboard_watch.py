@@ -23,6 +23,7 @@ from warehouse_adapter import WarehouseEvidence
 from warehouse_decision import WarehouseDecisionEvidence
 from warehouse_executor import WarehouseExecutor
 from warehouse_grant import WarehouseGrantAuthority
+from webapp import deps
 
 
 @pytest.fixture
@@ -31,13 +32,13 @@ def watched(lab, monkeypatch):
     lab.refs.write_bytes(Path("reference/warehouse_reference.json").read_bytes())
     refs = ReferenceStore(lab.refs)
     grants = WarehouseGrantAuthority()
-    monkeypatch.setattr(server, "WarehouseEvidence", lambda: WarehouseEvidence(lab.transport.reader, refs))
-    monkeypatch.setattr(server, "WarehouseDecisionEvidence",
+    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: WarehouseEvidence(lab.transport.reader, refs))
+    monkeypatch.setattr(deps, "WarehouseDecisionEvidence",
                         lambda: WarehouseDecisionEvidence(lab.transport.reader, refs))
-    monkeypatch.setattr(server, "WarehouseGrantAuthority", lambda: grants)
-    monkeypatch.setattr(server, "WarehouseExecutor", lambda *a, **k: WarehouseExecutor(grants, lab.transport, lab.journal))
-    monkeypatch.setattr(server, "RuntimeJournal", lambda: lab.journal)
-    monkeypatch.setattr(server, "load_settings", settings)
+    monkeypatch.setattr(deps, "WarehouseGrantAuthority", lambda: grants)
+    monkeypatch.setattr(deps, "WarehouseExecutor", lambda *a, **k: WarehouseExecutor(grants, lab.transport, lab.journal))
+    monkeypatch.setattr(deps, "RuntimeJournal", lambda: lab.journal)
+    monkeypatch.setattr(deps, "load_settings", settings)
     caps, choices = [], []
 
     async def fake_monitor(client, run_id, minutes, progress):
@@ -54,8 +55,8 @@ def watched(lab, monkeypatch):
         model = FakeModel(final(selection(action, event_ids=helper[-1:] or ["evt-000001"])))
         return await DecisionRunner(model, client, effective, progress).run(report=report, evidence_digest=digest)
 
-    monkeypatch.setattr(server, "run_live_monitor", fake_monitor)
-    monkeypatch.setattr(server, "run_live_decision", fake_decision)
+    monkeypatch.setattr(deps, "run_live_monitor", fake_monitor)
+    monkeypatch.setattr(deps, "run_live_decision", fake_decision)
     app = server.create_app(watch_loop=False)
     app.state.watch.reader = lab.transport.reader
     warehouse_mcp.captures.clear()
@@ -227,21 +228,21 @@ def test_rollback_stays_requestable_after_a_later_automatic_analysis(lab, watche
 
 def test_a_failed_capture_keeps_the_flags_and_retries(lab, watched, monkeypatch):
     browser, app, caps, _ = watched
-    real = server.WarehouseEvidence
+    real = deps.WarehouseEvidence
     captures = []
 
     class FailingCapture:
         async def capture(self, minutes):
             captures.append(minutes)
             raise ValueError("Warehouse evidence changed while capturing; rerun Monitor.")
-    monkeypatch.setattr(server, "WarehouseEvidence", FailingCapture)
+    monkeypatch.setattr(deps, "WarehouseEvidence", FailingCapture)
     watch = app.state.watch
     tick(browser, app)  # flagged
     tick(browser, app)  # settled: the capture fails, so nothing starts
     assert captures == [60] and caps == [] and watch.status == "blocked" and watch.pending
     assert sum("could not be captured" in text for text in log(browser, "warn")) == 1
     assert not any("changed while capturing" in text for text in log(browser))  # a fixed message only
-    monkeypatch.setattr(server, "WarehouseEvidence", real)
+    monkeypatch.setattr(deps, "WarehouseEvidence", real)
     tick(browser, app)  # within the pause: no new attempt
     assert caps == [] and watch.status == "blocked"
     watch.retry_at = watch.clock()  # the 30 seconds have passed
@@ -551,7 +552,7 @@ def test_a_failed_order_service_is_repaired_after_approval(lab, watched):
 def test_a_repair_grant_runs_nothing_else(lab, watched):
     browser, app, caps, _ = watched
     grants = app.state.warehouse_grants
-    refs = server.WarehouseEvidence().references
+    refs = deps.WarehouseEvidence().references
     repair = {"rollback_id": "RPR-ABC", "mode": "warehouse", "kind": "repair", "action": "restart_order_service",
               "target": "order-service", "run_id": lab.run, "origin": "agent",
               "expires_at": "2099-01-01T00:00:00+00:00"}

@@ -16,6 +16,7 @@ from monitor import MonitorRunner
 from reference_store import ReferenceStore
 from runtime_store import RuntimeJournal
 from fakes import FakeModel, final_report, monitor_settings as settings, monitor_tool_call as tool_call
+from webapp import deps
 
 
 RUN = "a" * 24
@@ -251,13 +252,13 @@ def test_reporting_citations_cannot_enter_warehouse():
 
 def test_dashboard_warehouse_run_and_response_boundary(monkeypatch):
     reads = DockerReads()
-    monkeypatch.setattr(server, "WarehouseEvidence", lambda: warehouse.WarehouseEvidence(reads))
-    monkeypatch.setattr(server, "load_settings", settings)
+    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: warehouse.WarehouseEvidence(reads))
+    monkeypatch.setattr(deps, "load_settings", settings)
     async def run(client, run_id, minutes, progress):
         assert run_id == RUN
         return await MonitorRunner(model_for(), client, settings(), progress).run(run_id=run_id, minutes=minutes)
-    monkeypatch.setattr(server, "run_live_monitor", run)
-    monkeypatch.setattr(server.RuntimeJournal, "append", lambda *args: None)
+    monkeypatch.setattr(deps, "run_live_monitor", run)
+    monkeypatch.setattr(deps.RuntimeJournal, "append", lambda *args: None)
     app = server.create_app()
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token

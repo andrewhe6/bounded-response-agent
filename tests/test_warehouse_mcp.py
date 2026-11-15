@@ -16,6 +16,7 @@ from test_warehouse import DockerReads, RUN, model_for
 from test_warehouse_decision import selection
 from warehouse_adapter import WarehouseEvidence
 from warehouse_decision import WarehouseDecisionEvidence
+from webapp import deps
 
 WRITE_TOOLS = {"request_operator_approval", "block_network_flow", "disable_account",
                "isolate_endpoint", "activate_backup_system", "rollback_action", "restart_service"}
@@ -248,10 +249,10 @@ def test_dashboard_warehouse_runs_use_mcp_tool_calls(monkeypatch, change):
     # and changed evidence is still stale_evidence.
     from starlette.testclient import TestClient
     reads = DockerReads("suspicious")
-    monkeypatch.setattr(server, "WarehouseEvidence", lambda: WarehouseEvidence(reads))
-    monkeypatch.setattr(server, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads))
-    monkeypatch.setattr(server, "load_settings", settings)
-    monkeypatch.setattr(server.RuntimeJournal, "append", lambda *args: None)
+    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: WarehouseEvidence(reads))
+    monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads))
+    monkeypatch.setattr(deps, "load_settings", settings)
+    monkeypatch.setattr(deps.RuntimeJournal, "append", lambda *args: None)
     clients = {}
 
     class ChangingModel(FakeModel):
@@ -271,8 +272,8 @@ def test_dashboard_warehouse_runs_use_mcp_tool_calls(monkeypatch, change):
         return await DecisionRunner(FakeModel(final(selection("block_one_destination"))), client, settings(),
                                     progress).run(report=report, evidence_digest=digest)
 
-    monkeypatch.setattr(server, "run_live_monitor", monitor)
-    monkeypatch.setattr(server, "run_live_decision", decision)
+    monkeypatch.setattr(deps, "run_live_monitor", monitor)
+    monkeypatch.setattr(deps, "run_live_decision", decision)
     app = server.create_app()
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token

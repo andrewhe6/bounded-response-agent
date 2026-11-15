@@ -11,6 +11,7 @@ import pytest
 
 import server
 from test_warehouse_approval import propose, review  # noqa: F401 - shared dashboard fixture
+from pathlib import Path
 
 
 def test_page_has_the_six_way_table_rollback_and_audit(review):
@@ -62,7 +63,7 @@ def test_page_is_the_lab_status_the_terminal_and_the_control_panel(review):
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_page_script_parses(tmp_path):
-    html = server.Path(server.__file__).with_name("dashboard.html").read_text(encoding="utf-8")
+    html = Path(server.__file__).with_name("dashboard.html").read_text(encoding="utf-8")
     script = re.search(r'<script nonce="__NONCE__">(.*)</script>', html, re.S).group(1)
     path = tmp_path / "dashboard.js"
     path.write_text(script.replace("__BOOTSTRAP__", "{}"), encoding="utf-8")

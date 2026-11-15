@@ -19,21 +19,23 @@ from test_warehouse import DockerReads, model_for
 from test_warehouse_decision import selection
 from warehouse_adapter import WarehouseEvidence
 from warehouse_decision import WarehouseDecisionEvidence
+from pathlib import Path
+from webapp import deps
 
 
 @pytest.fixture
 def analysis(monkeypatch, tmp_path):
     reads = DockerReads()
     reference = tmp_path / "warehouse.json"
-    reference.write_bytes(server.Path("reference/warehouse_reference.json").read_bytes())
+    reference.write_bytes(Path("reference/warehouse_reference.json").read_bytes())
     refs = ReferenceStore(reference)
     journal = RuntimeJournal(tmp_path / "runtime")
     control = SimpleNamespace(action="continue_monitoring", fault=None, calls=[], gate=None,
                               entered=None, reference=reference, outcomes={}, pause_attempt=None)
-    monkeypatch.setattr(server, "WarehouseEvidence", lambda: WarehouseEvidence(reads, refs))
-    monkeypatch.setattr(server, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads, refs))
-    monkeypatch.setattr(server, "load_settings", settings)
-    monkeypatch.setattr(server, "RuntimeJournal", lambda: journal)
+    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: WarehouseEvidence(reads, refs))
+    monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads, refs))
+    monkeypatch.setattr(deps, "load_settings", settings)
+    monkeypatch.setattr(deps, "RuntimeJournal", lambda: journal)
 
     class FailingModel:
         def __init__(self, outcome):
@@ -87,7 +89,7 @@ def analysis(monkeypatch, tmp_path):
                 raise OSError("Evidence unavailable")
             return await super().capture(*args, **kwargs)
 
-    monkeypatch.setattr(server, "WarehouseDecisionEvidence", lambda: DecisionEvidence(reads, refs))
+    monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: DecisionEvidence(reads, refs))
 
     async def decision(client, report, digest, progress):
         control.calls.append("decision")
@@ -106,8 +108,8 @@ def analysis(monkeypatch, tmp_path):
             reads.rules["blocked"] = True
         return result
 
-    monkeypatch.setattr(server, "run_live_monitor", monitor)
-    monkeypatch.setattr(server, "run_live_decision", decision)
+    monkeypatch.setattr(deps, "run_live_monitor", monitor)
+    monkeypatch.setattr(deps, "run_live_decision", decision)
     app = server.create_app()
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token

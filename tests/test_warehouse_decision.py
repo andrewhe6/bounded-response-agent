@@ -17,6 +17,8 @@ from fakes import FakeModel, final, proposal, settings
 from test_warehouse import DockerReads, RUN, model_for
 from warehouse_adapter import WarehouseEvidence
 from warehouse_decision import WarehouseDecisionEvidence
+from webapp import deps
+from pathlib import Path
 
 
 @pytest.mark.parametrize("kind,count,action", [("suspicious", 21, "block_one_destination"),
@@ -216,7 +218,7 @@ def test_attempt_does_not_support_completed_block(outcome, connection):
 def test_changes_during_decision_invalidate_proposal(change, tmp_path):
     async def check():
         ref = tmp_path / "warehouse.json"
-        ref.write_bytes(server.Path("reference/warehouse_reference.json").read_bytes())
+        ref.write_bytes(Path("reference/warehouse_reference.json").read_bytes())
         reads = DockerReads("suspicious")
         report, client = await capture(reads, ReferenceStore(ref))
         class ChangingModel(FakeModel):
@@ -256,7 +258,7 @@ def test_missing_or_stale_evidence_prevents_model(fault, tmp_path):
 def test_warehouse_policy_requires_only_monitoring_and_approved_block(tmp_path):
     async def check():
         ref = tmp_path / "warehouse.json"
-        original = json.loads(server.Path("reference/warehouse_reference.json").read_text())
+        original = json.loads(Path("reference/warehouse_reference.json").read_text())
         for field, action in (("allowed_actions", "block_one_destination"),
                               ("approval_required_for", "block_one_destination")):
             data = json.loads(json.dumps(original))
@@ -301,19 +303,19 @@ def test_contract_rejects_invalid_scope_citations_and_explanations(changes):
 def test_dashboard_warehouse_handoff_display_freshness_and_disabled_authority(change, monkeypatch, tmp_path):
     reads = DockerReads("suspicious")
     ref = tmp_path / "warehouse.json"
-    ref.write_bytes(server.Path("reference/warehouse_reference.json").read_bytes())
+    ref.write_bytes(Path("reference/warehouse_reference.json").read_bytes())
     refs = ReferenceStore(ref)
-    monkeypatch.setattr(server, "WarehouseEvidence", lambda: WarehouseEvidence(reads, refs))
-    monkeypatch.setattr(server, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads, refs))
-    monkeypatch.setattr(server, "load_settings", settings)
-    monkeypatch.setattr(server.RuntimeJournal, "append", lambda *args: None)
+    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: WarehouseEvidence(reads, refs))
+    monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads, refs))
+    monkeypatch.setattr(deps, "load_settings", settings)
+    monkeypatch.setattr(deps.RuntimeJournal, "append", lambda *args: None)
     async def monitor(client, run_id, minutes, progress):
         return await MonitorRunner(model_for(), client, settings(), progress).run(run_id=run_id, minutes=minutes)
     async def decision(client, report, digest, progress):
         return await DecisionRunner(FakeModel(final(selection("block_one_destination"))), client, settings(), progress).run(
             report=report, evidence_digest=digest)
-    monkeypatch.setattr(server, "run_live_monitor", monitor)
-    monkeypatch.setattr(server, "run_live_decision", decision)
+    monkeypatch.setattr(deps, "run_live_monitor", monitor)
+    monkeypatch.setattr(deps, "run_live_decision", decision)
     app = server.create_app()
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
