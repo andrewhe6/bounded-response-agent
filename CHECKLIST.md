@@ -346,7 +346,7 @@ loopback-only.
     - [x] The offline suite passes against the v2 fixture.
     - [x] The live walkthrough (suspicious → approve → verified) works against a lab at `warehouse-v2.0.0`. Checked 2026-11-12 on A's laptop against a fresh lab clone at `0980d1a`, with Monitor and Decision replies scripted (no model call) and the real grant, Executor and Compose transport: the block ended `verified`, and after `verification_failure` it ended `rolled_back` (path restored, mission not restored). The model-driven walkthrough is P2.7b's, at `warehouse-v2.1.0`.
 
-- [ ] **C3 Lab controls for the missing alternatives (D6)**. Owner A, reviewer B, repo bounded-response-docker, folder `warehouse/`. Depends on C1c.
+- [x] **C3 Lab controls for the missing alternatives (D6)**. Owner A, reviewer B, repo bounded-response-docker, folder `warehouse/`. Depends on C1c. Evidence: lab PR [#7](https://github.com/andrewhe6/bounded-response-docker/pull/7) (merge `2704baf`, 2026-11-14) and the release [`warehouse-v2.1.0`](https://github.com/andrewhe6/bounded-response-docker/releases/tag/warehouse-v2.1.0).
   - C3b–C3d each change `service.py`, `demo.py` (the CLI commands), `verify.py` (one new `PASS` group), the contract examples and `docs/lab-guide.md`. They run in order because they share those files.
   - The steps ticked below are done on the lab's `andrew-changes` branch, one commit per sub-task, in lab PR [#7](https://github.com/andrewhe6/bounded-response-docker/pull/7). C3a–C3d are ticked for that pull request's merge, whose review is both people's approval of the contract change. C3e also needs the tag and Release, which go on the merge commit.
   - [x] **C3a Contract v2.1.** A contract change: both people approve. Files: `warehouse/contract/` only. It specifies, before any code:
@@ -366,8 +366,9 @@ loopback-only.
     - [x] `/health.healthy` is true when the run is active, no order fault is active, and the active intake station can submit. The `/health` key set doesn't change.
     - [x] `restore_primary` is refused with `409` while `workstation-07` is isolated.
     - [x] A reset clears the three new controls. An armed fault fires on the first forward control of any kind except `activate_backup`.
-  - [ ] **C3e Release `warehouse-v2.1.0`.** Depends on C3d. `/ready` reports `"contract_version": "2.1.0"`. Then the changelog entry, an annotated tag and a GitHub Release.
-    - Done on the lab branch 2026-11-13 (commits C3a `4bd6199`, C3b `e102246`, C3c `b0bd192`, C3d `84654b1`, C3e `7adb097`): `/ready` reports `2.1.0`, the changelog entry and the contract's hash table and validation record are in. The annotated tag and GitHub Release wait for the repository owner, on the commit that merges the branch.
+  - [x] **C3e Release `warehouse-v2.1.0`.** Depends on C3d. `/ready` reports `"contract_version": "2.1.0"`. Then the changelog entry, an annotated tag and a GitHub Release.
+    - Done on the lab branch 2026-11-13 (commits C3a `4bd6199`, C3b `e102246`, C3c `b0bd192`, C3d `84654b1`, C3e `7adb097`): `/ready` reports `2.1.0`, the changelog entry and the contract's hash table and validation record are in.
+    - Tagged and released 2026-11-15 on `7adb097` itself, because the merge commit `2704baf` also carries contract 2.2.0, released the same day as [`warehouse-v2.2.0`](https://github.com/andrewhe6/bounded-response-docker/releases/tag/warehouse-v2.2.0). Fresh clones at both tags passed `verify.py` in Docker, with `--local` and with `--in-process`.
   - **Done when:**
     - [x] `verify.py` passes in Docker, with `--local` and with `--in-process`, including a `PASS` group for each new control and for `/controls`. Checked 2026-11-13 on A's laptop at lab commit `7adb097`.
     - [x] No scenario name, fault state or expected answer appears on a read route.
@@ -476,7 +477,7 @@ P2.6 and P2.7. R1 needs all of P2.
     - [x] Rewrite the README quick start: remove the personal paths at `README.md:98` and `:173`, and fix the "Run it" folder name. Done early, with P1.2: the README now opens with a Quick start.
   - [x] **P2.1d Connect-the-lab section.** **RC**. Depends on nothing; do it first. The README Quick start clones the lab at a pinned tag (`git clone --branch <tag>`), with a short "Connect the warehouse lab" note that names the tag. Pin `warehouse-v1.0.1` now: the Quick start clones the lab's `main`, which the agent no longer works with (see C2). C2a and C5a move the pin when they vendor a newer tag.
   - **Done when:**
-    - [ ] **RC:** a fresh clone and the README work on both laptops against the pinned lab tag. Tick once `warehouse-v2.1.0` is published on lab #7's merge commit: checked 2026-11-13 from fresh clones at lab `7adb097`, the tree that tag will name (see [docs/releases/RC.md](docs/releases/RC.md)).
+    - [x] **RC:** a fresh clone and the README work on both laptops against the pinned lab tag. Checked 2026-11-13 from fresh clones at lab `7adb097` (see [docs/releases/RC.md](docs/releases/RC.md)). On 2026-11-15 the pinned tag `warehouse-v2.2.0` was published on lab merge `2704baf`; the README's clone command checked it out, and the offline suite passed in a fresh agent clone.
     - [ ] A fresh clone, the README and the checker work on both laptops without outside help.
 
 - [x] **P2.2 Model-visible accuracy and reference review**. **RC**. Owner B, reviewer A, repo agent. Revision 3 made it depend on P1.3; P2.2a and P2.2b no longer do.
@@ -526,7 +527,7 @@ P2.6 and P2.7. R1 needs all of P2.
   - [x] **P2.6b Rollback grant and verification.** Depends on P2.6a. One-use human grant; verify the restored path (a fresh probe) separately from mission health; audit everything.
     - Added 2026-11-13 at the user's request: after 30 seconds with nothing flagged, the watch asks for the same rollback proposal (`proposed_by: agent`), once per verified action. It only proposes; the approval, the grant and the verification are P2.6b's. Request rollback stays. Only the most recent verified action can be rolled back (`PRE-REVERSES-OWN-VERIFIED`), so two stacked controls still need `demo.py reset`. Tests: `tests/test_dashboard_watch.py`, `tests/test_warehouse_watch.py`.
     - Added 2026-11-13 at the user's request: a rejected containment is answered by trusted code with the next less disruptive eligible response that would stop the activity, then with the same response once more, then the agent stands down (`after_rejection` in `server.py`; audit `warehouse_followup_proposed`; no model call). This changes what `POST /api/decision/review` returns after a rejection, so Person B should review it. Tests: `tests/test_dashboard_watch.py`, `tests/test_warehouse_approval.py`, `tests/test_warehouse_approval_requests.py`.
-    - Extended 2026-11-14 at the user's request ("expand on what the agent may do"), with lab contract 2.2.0 (lab commit `09bec32`, tag `warehouse-v2.2.0` pending) and policy `0.5.0-reviewed`. The lab returns to normal without `demo.py reset`. This changes policy, a contract and interfaces, so Person B must review it:
+    - Extended 2026-11-14 at the user's request ("expand on what the agent may do"), with lab contract 2.2.0 (lab commit `09bec32`, released 2026-11-15 as `warehouse-v2.2.0` on merge `2704baf`) and policy `0.5.0-reviewed`. The lab returns to normal without `demo.py reset`. This changes policy, a contract and interfaces, so Person B must review it:
       - Stacked controls are undone newest first: the server keeps a stack of verified executions, and `PRE-REVERSES-OWN-VERIFIED` refuses only a later change to the same control.
       - A control applied outside the agent can be lifted, by citing its `control_changed` event, after the same approval.
       - The new repair `restart_order_service` restarts a failed order service, with its own grant kind and MCP tool `restart_service`. It is proposed at once while the service is down, and nothing is analyzed while the mission is down.
@@ -849,13 +850,13 @@ Model is P6.3, Live is P6.4.
 
 RC is the course deliverable. R1–R3 follow it and are stretch.
 
-- [ ] **RC Course deliverable**: a basic working project that does what the description asks. It needs C1–C7, P1.3 (except P1.3d), P2.1d, P2.2, P2.3, P2.6 and P2.7.
+- [x] **RC Course deliverable**: a basic working project that does what the description asks. It needs C1–C7, P1.3 (except P1.3d), P2.1d, P2.2, P2.3, P2.6 and P2.7.
   - [x] Every warehouse Decision compares the six alternatives, and each executable one runs in the lab only after an exact human approval.
   - [x] Every control passes its preconditions, is verified with fresh evidence, and is rolled back when verification fails. Control effect and mission health are reported separately.
   - [x] An operator can approve the rollback of a verified action.
   - [x] The MCP server exposes every capability and tool in the description's lists, and Monitor and Decision hold read-only tools only.
   - [x] The offline suite passes with nothing deselected, including an end-to-end test for each executable alternative against the vendored lab. While Actions stays blocked, that means a local run on both laptops; green CI is R1's. 752 passed in a fresh clone on 2026-11-13; on the user's instruction, acting as both people: this laptop's run stands in for B's.
-  - [ ] Fresh clones of both repos at the pinned tags reproduce the README flow on both laptops. Tick once `warehouse-v2.1.0` is published on lab #7's merge commit: checked 2026-11-13 from fresh clones at lab `7adb097`, the tree that tag will name (see [docs/releases/RC.md](docs/releases/RC.md)).
+  - [x] Fresh clones of both repos at the pinned tags reproduce the README flow on both laptops. Checked 2026-11-13 from fresh clones at lab `7adb097`, now tagged `warehouse-v2.1.0` (see [docs/releases/RC.md](docs/releases/RC.md)); the README's pin, `warehouse-v2.2.0`, was published on 2026-11-15 and its clone command works.
   - [x] `docs/releases/RC.md` records the live runs.
 - [ ] **R1 Verified warehouse foundation**
   - [x] The agent and bounded-response-docker repos are separate.

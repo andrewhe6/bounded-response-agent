@@ -9,7 +9,7 @@ outcomes only: no model text, traces, credentials, gateway address or personal p
 | Item | Value |
 | --- | --- |
 | Agent | Fresh clones of branch `andrew-changes`: `b70f575` (P2.7a) for runs 1–3 and 5, and `e857cdb` for run 4's final attempt. In between, the review commits blocked new runs while a rollback runs, accepted byte-order marks in the private files and rewrote the README; none changes a control path |
-| Lab | Fresh clones of `andrewhe6/bounded-response-docker`, branch `andrew-changes`, commit `7adb097`: contract 2.1.0, the tree that `warehouse-v2.1.0` will name. The tag goes on the merge commit of lab PR #7, after it merges |
+| Lab | Fresh clones of `andrewhe6/bounded-response-docker`, branch `andrew-changes`, commit `7adb097`: contract 2.1.0, the commit `warehouse-v2.1.0` names (tagged 2026-11-15; see [Releases](#releases)) |
 | Lab check | `verify.py` in Docker passed every `PASS` group before the runs |
 | Offline suite | 748 passed in the first fresh agent clone and 752 in the second, nothing deselected |
 | Reference | `reference/warehouse_reference.json` version `0.4.0-reviewed`, catalog SHA-256 `b9f748d49edd9d1a4adf5ae85bd33a078b02931ab266c1141deffb563682f873` |
@@ -87,8 +87,15 @@ in that clone.
 
 - `warehouse-v2.0.0` was tagged and released on lab merge commit `0980d1a` on 2026-11-13, after a
   fresh clone at the tag passed `verify.py` in Docker, with `--local` and with `--in-process`.
-- `warehouse-v2.1.0` (C3e) waits for lab PR #7 to merge: the tag goes on its merge commit, whose
-  tree is the one recorded here. Until then the README's first clone command fails.
+- `warehouse-v2.1.0` (C3e) was tagged and released on 2026-11-15 on lab commit `7adb097`, the
+  tree the runs above used. Lab PR #7 had merged on 2026-11-14 as `2704baf`, which also carries the
+  later `demo.py attack` and contract 2.2.0 commits, so the tag names `7adb097` itself. A fresh
+  clone at the tag passed `verify.py` in Docker, with `--local` and with `--in-process`.
+- `warehouse-v2.2.0` was tagged and released on 2026-11-15 on lab merge commit `2704baf`, whose tree
+  equals `09bec32` (contract 2.2.0, the [last addendum](#addendum-the-lab-returns-to-normal-without-a-reset-2026-11-14)),
+  after a fresh clone passed `verify.py` in all three modes (13 `PASS` groups each). The README
+  pins this tag: in fresh clones on 2026-11-15, its first clone command (`git clone --branch
+  warehouse-v2.2.0 …`) checked out `2704baf`, and 839 tests passed in the agent clone at `5cb2af8`.
 
 ## Addendum: automatic watch (2026-11-13)
 

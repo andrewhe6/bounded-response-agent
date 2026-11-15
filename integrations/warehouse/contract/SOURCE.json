@@ -2,8 +2,8 @@
   "repository": "andrewhe6/bounded-response-docker",
   "path": "warehouse/",
   "tag": "warehouse-v2.2.0",
-  "tag_status": "pending: the repository owner creates this tag on the commit below",
-  "commit": "09bec322fa0aa8c7b89189449af646c07bfb3a2a",
+  "tag_status": "published 2026-11-15 on the commit below, the merge of lab pull request #7 (same tree as 09bec32)",
+  "commit": "2704bafd8afd3d8d167fcdc4ad934902ef66b1a1",
   "sha256_lf": {
     "README.md": "9ae171184b6cf716ec456a95709dfe59d9c18ff04bc64577db02271e4f20d4b0",
     "examples/control-backup-response.json": "967fccf4a56b483d489c3a80c560ba5d8cb64bf65370a68bbd3a9734a09e7d3d",
