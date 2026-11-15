@@ -19,6 +19,9 @@ class State:
 
     def __init__(self, app: Any, port: int, watch_loop: bool) -> None:
         self.app, self.port, self.watch_loop = app, port, watch_loop
+        # Durable state (M1c). Without a usable database the app still runs, with nothing persisted.
+        self.store = deps.open_store()
+        app.state.store = self.store
         self.warehouse_grants = deps.WarehouseGrantAuthority()
         self.warehouse_grant: str | None = None
         self.warehouse_proposal_evidence = None
