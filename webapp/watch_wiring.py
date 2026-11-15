@@ -24,7 +24,7 @@ class WatchWiring:
 
     def build_watch(self) -> None:
         self.watch = warehouse_watch.Watch(stages=self.watch_stages, start_analysis=self.watch_start_analysis,
-                                           propose_undo=self.watch_propose_undo)
+                                           propose_undo=self.watch_propose_undo, incidents=self.incidents)
         self.app.state.watch = self.watch
         self.app.state.watch_task = None
 

@@ -137,6 +137,7 @@ class Analysis:
         self.monitor_state.update({"status": "running", "trace": [], "api_rounds": 0, "model_tool_calls": 0,
                                    "message": "Monitor is reading evidence."})
         await self.run_monitor_worker(run_id, minutes, warehouse)
+        self.note_monitor_outcome()
         if self.monitor_state["status"] != "completed" or self.monitor_state["report"] is None:
             self.no_retry(self.monitor_state)
             self.decision_state["message"] = "Analysis stopped at Monitor. See its status."
@@ -152,7 +153,36 @@ class Analysis:
                                         "message": "Analysis could not start Decision. Analyze the current run again."})
             return
         self.no_retry(self.decision_state)
+        self.note_decision_outcome()
         await self.request_approval()
+
+    def note_monitor_outcome(self) -> None:
+        """Add Monitor's outcome to the open incident."""
+        report = self.monitor_state.get("report")
+        if self.monitor_state["status"] == "completed" and report:
+            self.incident("assessed", f"Monitor assessed the activity as {report['risk_level']} "
+                                      f"({report['confidence']} confidence): {report['assessment']}",
+                          stage="assessed", run_id=report["run_id"],
+                          refs={"reports": [report["report_id"]], "events": report["event_ids"]})
+        else:
+            self.incident("monitor_stopped", f"Monitor stopped ({self.monitor_state['status']}): "
+                                             f"{self.monitor_state.get('message', '')}")
+
+    def note_decision_outcome(self) -> None:
+        """Add Decision's outcome to the open incident; continued monitoring closes it."""
+        proposal = self.decision_state.get("proposal")
+        if self.decision_state["status"] != "completed" or not proposal:
+            self.incident("decision_stopped", f"Decision stopped ({self.decision_state['status']}): "
+                                              f"{self.decision_state.get('message', '')}")
+            return
+        refs = {"proposals": [proposal["proposal_id"]], "events": proposal["event_ids"]}
+        if proposal["action"] == warehouse_actions.MONITOR:
+            self.incident("proposed", f"Decision {proposal['proposal_id']}: continue monitoring; no control "
+                                      "changes", stage="proposed", refs=refs, action=proposal["action"])
+            self.close_incident("monitoring", "the agent keeps monitoring; nothing needed a response")
+            return
+        self.incident("proposed", f"Decision {proposal['proposal_id']} proposes {proposal['action']} -> "
+                                  f"{proposal['target']}", stage="proposed", refs=refs, action=proposal["action"])
 
     async def request_approval(self) -> None:
         """C6a: an approval-required warehouse proposal is put to the operator through MCP."""

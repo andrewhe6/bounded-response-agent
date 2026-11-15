@@ -116,6 +116,26 @@ class Execution:
             self.monitor_state.update({"status": "stale_evidence",
                                        "message": "Warehouse execution ended. Rerun Monitor."})
             self.record_finished("executor", self.executor_state, self.control_runs["execution"])
+            self.note_execution_outcome(proposal)
+
+    def note_execution_outcome(self, proposal: dict[str, Any]) -> None:
+        """Add the Executor's reported outcome to the open incident, as the Executor verified it."""
+        result = self.executor_state.get("result") or {}
+        status = self.executor_state["status"]
+        refs = {"proposals": [proposal["proposal_id"]],
+                "events": [result["control_event_id"]] if result.get("control_event_id") else []}
+        effect = {True: "took effect", False: "did not take effect"}.get(result.get("control_took_effect"), "unknown")
+        mission = {True: "met", False: "not met"}.get(result.get("mission_requirements_met"), "unknown")
+        if status == "verified":
+            self.incident("verified", f"{proposal['action']} verified: the control {effect}; the mission "
+                                      f"requirement is {mission}", stage="verified", refs=refs)
+        elif status == "rolled_back":
+            self.incident("rolled_back", f"{proposal['action']} was rolled back ({result.get('reason') or 'failed'}): "
+                                         f"the control {effect}; the mission requirement is {mission}",
+                          stage="rolled_back", refs=refs)
+        else:
+            self.incident("execution_" + status, f"Executor: {status}: {self.executor_state.get('message', '')}",
+                          refs=refs)
 
     def start_warehouse_execution(self, proposal: dict[str, Any]) -> None:
         """Called under review_lock after an exact warehouse approval is established."""
@@ -125,6 +145,8 @@ class Execution:
                                     "message": "Nothing to restore."})
         self.executor_state.update({"status": "running", "message": "Checking warehouse approval and readiness.",
                                     "trace": [], "result": None})
+        self.incident("executing", f"Executor is applying {proposal['action']} -> {proposal['target']} and "
+                                   "verifying it", stage="executing", refs={"proposals": [proposal["proposal_id"]]})
         self.control_runs["execution"] += 1
         self.app.state.executor_task = asyncio.create_task(self.run_warehouse_executor(
             grant, deepcopy(proposal), deepcopy(self.monitor_state["report"]), self.warehouse_proposal_evidence))

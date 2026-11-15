@@ -334,8 +334,9 @@ class Watch:
                  start_analysis: Callable[[], Awaitable[bool | str]],
                  propose_undo: Callable[[], Awaitable[str | None]] | None = None,
                  reader: Callable[[str], dict] = read_docker,
-                 clock: Callable[[], datetime] = now_utc) -> None:
+                 clock: Callable[[], datetime] = now_utc, incidents: Any = None) -> None:
         self.stages, self.start_analysis, self.reader, self.clock = stages, start_analysis, reader, clock
+        self.incidents = incidents             # an incidents.IncidentLog, or None
         self.propose_undo = propose_undo      # asks the server for an undo proposal; None, or why not
         self.scanner = Scanner()
         self.budget = CallBudget()
@@ -362,6 +363,23 @@ class Watch:
         self.awaiting: str | None = None      # the proposal that was waiting for the operator
         self.quiet_since: datetime | None = None  # the last flagged activity or control change
         self.offered: set[str] = set()        # restore candidates already proposed automatically, by key
+
+    # ----- incidents -----
+
+    def _incident(self, kind: str, text: str, **fields: Any) -> None:
+        """Record one step on the open incident; recording never stops the scan."""
+        if self.incidents is not None:
+            try:
+                self.incidents.record(kind, text, **fields)
+            except Exception:
+                pass
+
+    def _close_incident(self, outcome: str, text: str) -> None:
+        if self.incidents is not None:
+            try:
+                self.incidents.close(outcome, text)
+            except Exception:
+                pass
 
     # ----- state the dashboard reads -----
 
@@ -476,8 +494,12 @@ class Watch:
             self.note("warn", f"the lab changed before {waited} was decided, so it no longer applies; "
                               "the agent analyzes the run again")
             self.pending.append({"id": f"lapsed-{waited}", "event": None})
+            self._incident("lapsed", f"the lab changed before {waited} was decided; the agent analyzes again",
+                           refs={"proposals": [waited]})
         else:
             self.note("info", f"{waited} expired without a decision; monitoring continues")
+            self._incident("expired", f"{waited} expired without a decision; monitoring continues",
+                           refs={"proposals": [waited]})
 
     def analysis_finished(self, snap: dict[str, Any], now: datetime | None = None) -> None:
         """Count the automatic analysis's model calls and log its outcome, once.
@@ -510,6 +532,8 @@ class Watch:
         self.budget_noted = False
         self.note("agent", "you started an analysis: Monitor, then Decision"
                            + (f"; it covers the {covered} flagged event(s)" if covered else ""))
+        self._incident("analysis_started", "the operator started an analysis: Monitor, then Decision",
+                       open_as="activity", title="Analysis requested by the operator")
 
     def manual_finished(self, snap: dict[str, Any]) -> None:
         """Log the outcome of an analysis the operator started.
@@ -586,6 +610,9 @@ class Watch:
         if self.quiet_since is None:
             self.quiet_since = now
         if scan["run_changed"]:
+            open_run = (self.incidents.current or {}).get("run_id") if self.incidents is not None else None
+            if open_run not in (None, scan["run_id"]):
+                self._close_incident("run_changed", "the lab started a new run")
             self.pending.clear()
             self.offered.clear()  # restore keys are event IDs, which a new run reuses
             self.resync = False
@@ -631,9 +658,12 @@ class Watch:
             # A service failure is answered by the repair, not by an analysis (no containment fits).
             if kind == "alert" and event["event_type"] != "health_condition":
                 self.pending.append({"id": event["event_id"], "event": event})
+                self._incident("flagged", text, stage="detected", run_id=scan["run_id"], open_as="activity",
+                               title=f"Flagged: {text.split(' ', 1)[-1]}", refs={"events": [event["event_id"]]})
         if self.healthy is not False and scan["healthy"] is False:
             # Not analyzed: with the mission down no containment is eligible. The restore below answers it.
             self.note("alert", "lab /health reports the mission unhealthy")
+            self._incident("mission_unhealthy", "lab /health reports the mission unhealthy", run_id=scan["run_id"])
         elif self.healthy is False and scan["healthy"]:
             self.note("info", "lab /health reports the mission healthy again")
         self.healthy = scan["healthy"]
@@ -662,8 +692,12 @@ class Watch:
             return
         stopped = contained(self.pending, own_controls(self.agent_controls, scan))
         if stopped:
-            self.note("agent", f"contained: {len(self.pending)} flagged event(s) were stopped by the agent's own "
-                               f"verified {', '.join(stopped)}; no analysis needed (0 model calls)")
+            text = (f"contained: {len(self.pending)} flagged event(s) were stopped by the agent's own "
+                    f"verified {', '.join(stopped)}; no analysis needed (0 model calls)")
+            self.note("agent", text)
+            self._incident("echo", text, refs={"events": [item["id"] for item in self.pending]})
+            if self.incidents is not None and not self.incidents.stage_reached("verified"):
+                self._close_incident("contained", "the agent's own verified control stopped the attempts")
             self.pending.clear()
             self._set("watching", "The latest flagged activity was stopped by the agent's own verified control.")
             return
@@ -692,6 +726,8 @@ class Watch:
             self.pending.clear()
             self.note("agent", "automatic analysis started again: Monitor, then Decision" if again else
                                f"automatic analysis started for {count} flagged event(s): Monitor, then Decision")
+            self._incident("analysis_started", "automatic analysis started: Monitor, then Decision",
+                           open_as="activity", title="Analysis of flagged activity")
             self._set("analyzing", "Automatic analysis running.")
         elif isinstance(started, str):
             # e.g. missing model settings, or a failed evidence capture: say so once, keep the flags,

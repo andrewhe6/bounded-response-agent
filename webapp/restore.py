@@ -153,8 +153,24 @@ class Restore:
                                     "message": f"Approve the exact {proposal['action']} to restart the order service."
                                     if candidate["kind"] == "repair" else
                                     f"Approve the exact {proposal['action']} to undo {proposal['reverses']}."})
+        what = ("the restart of the failed order service" if candidate["kind"] == "repair" else
+                f"the undo of {proposal['reverses']}" + (" (applied outside the agent)"
+                                                         if candidate["origin"] == "outside" else ""))
+        self.incident("undo_proposed", f"{'the agent' if proposed_by == 'agent' else 'the operator'} asked for "
+                                       f"{what}: {proposal['action']}, awaiting approval", stage="undo_proposed",
+                      open_as="restore", run_id=candidate["run_id"], title=f"Restore the lab: {what}",
+                      refs={"proposals": [proposal["rollback_id"]], "events": [candidate["key"]]})
         self.sync_restore()
         return 200, None
+
+    def note_restore_outcome(self, kind: str, result: dict[str, Any]) -> None:
+        """Add an undo's or a repair's reported outcome to the open incident; a full restore closes it."""
+        status = result["status"]
+        if status == "restored":
+            self.incident("restored", f"{kind} restored the lab: {result.get('message', '')}", stage="restored")
+            self.close_incident("restored", "the lab is back to normal")
+        else:
+            self.incident(f"{kind}_{status}", f"{kind}: {status}: {result.get('message', '')}")
 
     async def run_rollback(self, grant: str, rollback: dict[str, Any]) -> None:
         try:
@@ -169,6 +185,7 @@ class Restore:
             self.warehouse_grants.clear()
         self.rollback_state.update({"status": result["status"], "message": result["message"], "result": result})
         self.record_finished("rollback", self.rollback_state, self.control_runs["rollback"])
+        self.note_restore_outcome("undo", result)
         if result["status"] in {"restored", "path_restored_mission_not_restored"}:
             self.agent_controls.pop(rollback["reverses"], None)  # the path is restored: no longer in effect
         if result["status"] != "denied":
@@ -192,8 +209,10 @@ class Restore:
             self.warehouse_grants.clear()
         self.rollback_state.update({"status": result["status"], "message": result["message"], "result": result})
         self.record_finished("rollback", self.rollback_state, self.control_runs["rollback"])
+        self.note_restore_outcome("repair", result)
         if result["status"] != "denied":
-            self.monitor_state.update({"status": "stale_evidence", "message": "Warehouse repair ended. Rerun Monitor."})
+            self.monitor_state.update({"status": "stale_evidence",
+                                       "message": "Warehouse repair ended. Rerun Monitor."})
         self.sync_restore()
 
     async def rollback_review(self, request: Request) -> Any:
@@ -224,7 +243,10 @@ class Restore:
                                             "message": "Operator rejected the repair. Nothing changed." if repair else
                                                   "Operator rejected the rollback. No control changed."})
                 self.watch.note("agent", "operator rejected the repair; the order service stays down" if repair else
-                                    f"operator rejected the undo; {rollback['reverses']} stays in effect")
+                                f"operator rejected the undo; {rollback['reverses']} stays in effect")
+                self.close_incident("repair_rejected" if repair else "undo_rejected",
+                                    "the operator rejected the repair; the order service stays down" if repair else
+                                    f"the operator kept {rollback['reverses']} in effect")
                 self.sync_restore()
                 return JSONResponse(deepcopy(self.rollback_state), headers={"Cache-Control": "no-store"})
             # The references the agent's own control was checked against, or the current ones.
@@ -247,7 +269,10 @@ class Restore:
                                         "message": f"Exact {rollback['action']} approved; Executor is applying it."})
             self.control_runs["rollback"] += 1
             self.watch.note("agent", f"operator approved {'the repair' if repair else 'the undo'} "
-                                f"{rollback['action']}; Executor started")
+                                     f"{rollback['action']}; Executor started")
+            self.incident("undo_approved", f"the operator approved {rollback['action']}; the Executor is applying "
+                                           "and verifying it", stage="approved",
+                          refs={"proposals": [rollback["rollback_id"]]})
             self.app.state.rollback_task = asyncio.create_task(
                 (self.run_repair if repair else self.run_rollback)(grant, deepcopy(rollback)))
             self.sync_restore()

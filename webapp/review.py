@@ -161,7 +161,9 @@ class Review:
                                         "message": f"Operator selected {chosen['action']}. Approve it to execute, "
                                               "or reject it."})
             self.watch.note("agent", f"operator chose {chosen['action']} instead of {proposal['action']}: "
-                                "awaiting your approval")
+                                     "awaiting your approval")
+            self.incident("operator_chose", f"the operator chose {chosen['action']} instead of {proposal['action']}",
+                          stage="proposed", refs={"proposals": [chosen["proposal_id"]]}, action=chosen["action"])
             return JSONResponse(deepcopy(self.decision_state), headers={"Cache-Control": "no-store"})
 
     async def record_decision_review(self, request: Request) -> Any:
@@ -218,9 +220,10 @@ class Review:
             "grant_expires_at": self.warehouse_grants.expiry(self.warehouse_grant) if warehouse_approval else None,
             **({"selected_by": "operator"} if proposal.get("selected_by") == "operator" else {})},
             separators=(",", ":"))
+        audit_id = "AUD-" + secrets.token_hex(6).upper()
         try:
             deps.RuntimeJournal().append("audit", {
-                "audit_id": "AUD-" + secrets.token_hex(6).upper(),
+                "audit_id": audit_id,
                 "created_at": datetime.now(timezone.utc).isoformat(),
                 "event_type": event_type, "subject_id": proposal["proposal_id"],
                 "details": details})
@@ -230,6 +233,14 @@ class Review:
                 self.warehouse_grants.clear()
             return JSONResponse({"error": "Operator decision could not be recorded."}, status_code=503)
         warehouse_mcp_control.approvals.resolve(proposal["proposal_id"], choice)
+        refs = {"proposals": [proposal["proposal_id"]], "audits": [audit_id]}
+        if warehouse_approval:
+            self.incident("approved", f"the operator approved {proposal['action']} -> {proposal['target']}; "
+                                      "a one-use grant is held by the server", stage="approved", refs=refs)
+        elif choice == "approve":
+            self.incident("acknowledged", "the operator acknowledged continued monitoring", refs=refs)
+        else:
+            self.incident("rejected", f"the operator rejected {proposal['action']}", refs=refs)
         if self.decision_state.get("approval_request"):
             self.decision_state["approval_request"] = warehouse_mcp_control.approvals.status(proposal["proposal_id"])
         self.decision_state.update({"status": "reviewed", "operator_choice": choice,
@@ -256,11 +267,12 @@ class Review:
         if proposal["action"] == warehouse_actions.MONITOR:
             return  # nothing was proposed to change, so there is nothing to step down from
         followup = self.after_rejection(proposal)
+        audit_id = "AUD-" + secrets.token_hex(6).upper()
         if followup is not None:
             again = followup["after_rejection"] == "resuggested"
             try:
                 deps.RuntimeJournal().append("audit", {
-                    "audit_id": "AUD-" + secrets.token_hex(6).upper(),
+                    "audit_id": audit_id,
                     "created_at": datetime.now(timezone.utc).isoformat(),
                     "event_type": "warehouse_followup_proposed", "subject_id": followup["proposal_id"],
                     "details": json.dumps({"after_rejection": followup["after_rejection"],
@@ -276,6 +288,7 @@ class Review:
                                               "monitoring; it proposes again only if new suspicious activity appears.")
             self.watch.note("agent", f"operator rejected {proposal['action']}; the agent stands down and "
                                      "keeps monitoring")
+            self.close_incident("stood_down", "the agent stands down and keeps monitoring")
             return
         warehouse_mcp_control.approvals.offer(followup, deps.RuntimeJournal())
         self.decision_state.update({"status": "completed", "operator_choice": None, "proposal": followup,
@@ -286,3 +299,5 @@ class Review:
             f"nothing less disruptive would stop the activity, so the agent suggests {followup['action']} "
             "once more: awaiting your approval" if again else
             f"the agent proposes the less disruptive {followup['action']}: awaiting your approval"))
+        self.incident("followup", followup["agent_note"], stage="proposed", action=followup["action"],
+                      refs={"proposals": [followup["proposal_id"]], "audits": [audit_id]})

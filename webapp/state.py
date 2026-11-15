@@ -11,6 +11,7 @@ import secrets
 from typing import Any
 
 import warehouse_mcp_control
+from incidents import IncidentLog
 from webapp import deps
 
 
@@ -22,6 +23,9 @@ class State:
         # Durable state (M1c). Without a usable database the app still runs, with nothing persisted.
         self.store = deps.open_store()
         app.state.store = self.store
+        # Each episode of flagged activity or restore need, with its timeline (M1d).
+        self.incidents = IncidentLog(self.store)
+        app.state.incidents = self.incidents
         self.warehouse_grants = deps.WarehouseGrantAuthority()
         self.warehouse_grant: str | None = None
         self.warehouse_proposal_evidence = None
@@ -89,3 +93,19 @@ class State:
                                     "retryable": False, "stale_reason": None, "stale_awaiting": False,
                                     "proposal": None, "operator_choice": None, "approval_request": None,
                                     "api_rounds": 0, "model_tool_calls": 0, "model": None})
+
+    def incident(self, kind: str, text: str, **fields: Any) -> None:
+        """Record one step on the open incident (see incidents.IncidentLog.record).
+
+        Recording describes what happened; a failure to record never stops the step itself.
+        """
+        try:
+            self.incidents.record(kind, text, **fields)
+        except Exception:
+            pass
+
+    def close_incident(self, outcome: str, text: str, **fields: Any) -> None:
+        try:
+            self.incidents.close(outcome, text, **fields)
+        except Exception:
+            pass
