@@ -37,7 +37,8 @@ MIGRATIONS = {
     1: [
         """CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)""",
         """CREATE TABLE watch_cursor (run_id TEXT PRIMARY KEY, sequence INTEGER NOT NULL,
-                                      pending TEXT NOT NULL, updated_at TEXT NOT NULL)""",
+                                      pending TEXT NOT NULL, resync INTEGER NOT NULL DEFAULT 0,
+                                      updated_at TEXT NOT NULL)""",
         """CREATE TABLE restore_offered (run_id TEXT NOT NULL, key TEXT NOT NULL, offered_at TEXT NOT NULL,
                                          PRIMARY KEY (run_id, key))""",
         """CREATE TABLE agent_controls (id INTEGER PRIMARY KEY CHECK (id = 1), controls TEXT NOT NULL,
@@ -184,20 +185,25 @@ class AgentStore:
     # ----- the watch -----
 
     def load_cursor(self) -> dict[str, Any] | None:
-        """The newest saved cursor: {run_id, sequence, pending}, or None."""
+        """The newest saved cursor: {run_id, sequence, pending, resync}, or None.
+
+        `resync` means the agent's own control or probe ran after `sequence`: the next scan skips
+        the events that came in between instead of flagging them.
+        """
         row = self._run(None, lambda db: db.execute(
-            "SELECT run_id, sequence, pending FROM watch_cursor ORDER BY updated_at DESC LIMIT 1").fetchone())
+            "SELECT run_id, sequence, pending, resync FROM watch_cursor ORDER BY updated_at DESC LIMIT 1"
+        ).fetchone())
         if row is None:
             return None
-        return {"run_id": row[0], "sequence": int(row[1]), "pending": _load(row[2], [])}
+        return {"run_id": row[0], "sequence": int(row[1]), "pending": _load(row[2], []), "resync": bool(row[3])}
 
-    def save_cursor(self, run_id: str, sequence: int, pending: list[dict[str, Any]]) -> bool:
+    def save_cursor(self, run_id: str, sequence: int, pending: list[dict[str, Any]], resync: bool = False) -> bool:
         def work(db):
             db.execute("DELETE FROM watch_cursor WHERE run_id != ?", (run_id,))
-            db.execute("INSERT INTO watch_cursor (run_id, sequence, pending, updated_at) VALUES (?, ?, ?, ?) "
-                       "ON CONFLICT(run_id) DO UPDATE SET sequence = excluded.sequence, "
-                       "pending = excluded.pending, updated_at = excluded.updated_at",
-                       (run_id, int(sequence), _dump(pending), _now()))
+            db.execute("INSERT INTO watch_cursor (run_id, sequence, pending, resync, updated_at) "
+                       "VALUES (?, ?, ?, ?, ?) ON CONFLICT(run_id) DO UPDATE SET sequence = excluded.sequence, "
+                       "pending = excluded.pending, resync = excluded.resync, updated_at = excluded.updated_at",
+                       (run_id, int(sequence), _dump(pending), int(bool(resync)), _now()))
             return True
         return self._run(False, work)
 

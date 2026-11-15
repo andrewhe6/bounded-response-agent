@@ -220,12 +220,12 @@ commit that completes it.
   - [x] **M1b Split `server.py`** into `webapp/`: state, MCP tools, analysis, review, execution, restore, watch wiring and routes. `server.py` keeps `main()` and re-exports `create_app` and `mcp`. Each module holds one class over the shared `State`; tests replace outside dependencies through `webapp/deps.py`.
   - [x] **M1c SQLite store** (`agent_store.py`): WAL, migrations by `PRAGMA user_version`, bounded pruning. Without a writable store the agent runs without persistence and with autonomy off, and says so. `runtime/agent.sqlite3`; grants are never stored; tests get an in-memory store (`tests/conftest.py`). Tests: `tests/test_agent_store.py`.
   - [x] **M1d Incidents** (`incidents.py`): opened by flagged activity or a restore need, with a timeline and references, and closed by monitoring, a containment echo, a restore, a rejected undo, a stand-down or a run change. Each keeps the time each pipeline stage was first reached. Tests: `tests/test_incidents.py`.
-  - [ ] **M1e Watch persistence.** The scan cursor, offered undos, the agent's own controls, the execution stack and the hourly ledger survive a restart, so a restarted server re-analyzes nothing.
+  - [x] **M1e Watch persistence.** The scan cursor, offered undos, the agent's own controls, the execution stack and the hourly ledger survive a restart, so a restarted server re-analyzes nothing. The cursor also keeps the flags not yet analyzed, and marks when the agent's own control or probe ran, so a restart never flags the agent's own probe events. Tests: `tests/test_restart.py`.
   - [ ] **M1f Configurable watch limits:** an optional `[watch]` table in `integrations.toml` with `scan_seconds` (2–30), `hourly_model_calls` (0–30) and `undo_quiet_seconds` (10–600).
   - [ ] **M1g Dashboard APIs:** `GET /api/overview`, `/api/incidents`, `/api/incidents/{id}` and `/api/evidence`. Proposal currency is cached per watch tick and always rechecked at approval.
   - **Done when:**
     - [ ] The offline suite passes with nothing deselected.
-    - [ ] An offline test restarts the server in the middle of a run, and nothing is analyzed again.
+    - [x] An offline test restarts the server in the middle of a run, and nothing is analyzed again (`tests/test_restart.py`).
 - [ ] **M2 Lab contract 3.0.0.** Repo bounded-response-docker, folder `warehouse/`. A MAJOR release: `/ready`'s `peers` gains services.
   - [ ] **M2a Contract 3.0.0**, written before the code: the new peers, `GET /components`, the new event variants and step activities, `/operator/traffic` and the new caps.
   - [ ] **M2b Structure:** `traffic.py`, `components.py`, `console.py` and `console.html`. Compose adds `inventory`, `reporting` and `workstation-08` with the same hardening, and publishes the console on `127.0.0.1:8767`.

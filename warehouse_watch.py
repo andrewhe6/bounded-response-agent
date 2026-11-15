@@ -25,7 +25,9 @@ helper attempt that a control this agent applied and verified has already stoppe
 echo), or the mission turned unhealthy as the execution or rollback that just finished reported.
 
 The watch runs only while it is switched on, the dashboard is open (it polled recently) and the
-lab answers. Everything here is server memory; nothing is persisted.
+lab answers. With the agent store (agent_store.py), its event cursor and unanalyzed flags, the
+restore candidates it already proposed and its hourly model ledger survive a restart: a restarted
+server resumes the same run where it left off and analyzes nothing again (M1e).
 """
 
 from __future__ import annotations
@@ -297,11 +299,18 @@ class Scanner:
 
 
 class CallBudget:
-    """Model calls the watch spent in a rolling window (decision 0002's monitoring-loop cap)."""
+    """Model calls the watch spent in a rolling window (decision 0002's monitoring-loop cap).
 
-    def __init__(self, limit: int = HOURLY_CALLS, window: timedelta = timedelta(hours=1)) -> None:
-        self.limit, self.window = limit, window
+    With a store, each spend is written to its model ledger, and a new budget starts from the
+    window's spends already recorded there.
+    """
+
+    def __init__(self, limit: int = HOURLY_CALLS, window: timedelta = timedelta(hours=1), *,
+                 store: Any = None, now: datetime | None = None) -> None:
+        self.limit, self.window, self.store = limit, window, store
         self.entries: deque[tuple[datetime, int]] = deque()
+        if store is not None:
+            self.entries.extend(store.calls_since((now or now_utc()) - window))
 
     def used(self, now: datetime) -> int:
         while self.entries and now - self.entries[0][0] >= self.window:
@@ -314,6 +323,8 @@ class CallBudget:
     def record(self, now: datetime, calls: int) -> None:
         if calls > 0:
             self.entries.append((now, calls))
+            if self.store is not None:
+                self.store.record_calls(now, calls)
 
     def free_at(self, now: datetime, reserve: int = RESERVE) -> datetime | None:
         """When enough calls age out of the window for one more automatic analysis."""
@@ -334,12 +345,13 @@ class Watch:
                  start_analysis: Callable[[], Awaitable[bool | str]],
                  propose_undo: Callable[[], Awaitable[str | None]] | None = None,
                  reader: Callable[[str], dict] = read_docker,
-                 clock: Callable[[], datetime] = now_utc, incidents: Any = None) -> None:
+                 clock: Callable[[], datetime] = now_utc, incidents: Any = None, store: Any = None) -> None:
         self.stages, self.start_analysis, self.reader, self.clock = stages, start_analysis, reader, clock
         self.incidents = incidents             # an incidents.IncidentLog, or None
+        self.store = store                     # an agent_store.AgentStore, or None: nothing persists
         self.propose_undo = propose_undo      # asks the server for an undo proposal; None, or why not
         self.scanner = Scanner()
-        self.budget = CallBudget()
+        self.budget = CallBudget(store=store, now=clock())
         self.enabled = True
         self.last_seen: datetime | None = None
         self.status, self.message = "starting", "Waiting for the first scan."
@@ -363,6 +375,42 @@ class Watch:
         self.awaiting: str | None = None      # the proposal that was waiting for the operator
         self.quiet_since: datetime | None = None  # the last flagged activity or control change
         self.offered: set[str] = set()        # restore candidates already proposed automatically, by key
+        self.resumed: dict[str, Any] | None = None  # the saved cursor this watch started from, until logged
+        self._saved: tuple | None = None
+        self._resume()
+
+    # ----- persistence (M1e) -----
+
+    def _resume(self) -> None:
+        """Start from the saved cursor: the run, the last event scanned and the flags not yet analyzed."""
+        cursor = self.store.load_cursor() if self.store is not None else None
+        if not cursor or type(cursor.get("run_id")) is not str or type(cursor.get("sequence")) is not int:
+            return
+        self.scanner.run_id, self.scanner.sequence = cursor["run_id"], max(0, cursor["sequence"])
+        self.pending = [item for item in cursor.get("pending") or []
+                        if type(item) is dict and type(item.get("id")) is str
+                        and (item.get("event") is None or type(item.get("event")) is dict)][:200]
+        self.offered = self.store.load_offered(cursor["run_id"])
+        self.resync = bool(cursor.get("resync"))
+        self.resumed = cursor
+        self._saved = self._cursor_key()
+
+    def _cursor_key(self) -> tuple:
+        return (self.scanner.run_id, self.scanner.sequence, tuple(item["id"] for item in self.pending), self.resync)
+
+    def _persist(self) -> None:
+        """Save the cursor and the unanalyzed flags when either changed."""
+        if self.store is None or self.scanner.run_id is None:
+            return
+        key = self._cursor_key()
+        if key != self._saved and self.store.save_cursor(self.scanner.run_id, self.scanner.sequence,
+                                                         self.pending, self.resync):
+            self._saved = key
+
+    def mark_resync(self) -> None:
+        """The agent is about to write to the lab: its probe events are its own, even across a restart."""
+        self.resync = True
+        self._persist()
 
     # ----- incidents -----
 
@@ -567,6 +615,12 @@ class Watch:
         return calls, stopped
 
     async def tick(self) -> None:
+        try:
+            await self._tick()
+        finally:
+            self._persist()
+
+    async def _tick(self) -> None:
         now = self.clock()
         if not self.enabled:
             self._set("off", "The automatic watch is off.")
@@ -609,6 +663,12 @@ class Watch:
         new = scan["new"]
         if self.quiet_since is None:
             self.quiet_since = now
+        if self.resumed is not None:
+            if not scan["run_changed"]:
+                self.note("info", f"resumed lab run {scan['run_id'][:8]}… after a restart, from event "
+                                  f"{self.resumed['sequence']}: what came before is not analyzed again"
+                                  + (f"; {len(self.pending)} flagged event(s) still wait" if self.pending else ""))
+            self.resumed = None
         if scan["run_changed"]:
             open_run = (self.incidents.current or {}).get("run_id") if self.incidents is not None else None
             if open_run not in (None, scan["run_id"]):
@@ -759,6 +819,8 @@ class Watch:
         if candidate["kind"] != "repair" and not urgent and quiet < UNDO_QUIET.total_seconds():
             return
         self.offered.add(candidate["key"])
+        if self.store is not None and self.scanner.run_id:
+            self.store.add_offered(self.scanner.run_id, candidate["key"])
         refusal = await self.propose_undo(candidate["key"])
         reverses = _text(candidate.get("reverses"))
         what = ("the restart of the order service" if candidate["kind"] == "repair" else

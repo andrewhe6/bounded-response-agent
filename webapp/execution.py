@@ -103,6 +103,7 @@ class Execution:
                                         "action": entry.name, "target": entry.target, "reversal": entry.reversal,
                                         "control_event_id": result["control_event_id"],
                                         "references": evidence.references})
+                self.persist_controls()
                 self.rollback_state.update({"status": "idle", "proposal": None, "result": None,
                                             "message": f"Verified {entry.name} can be undone with {entry.reversal} "
                                                   "after an exact operator approval."})
@@ -145,6 +146,7 @@ class Execution:
                                     "message": "Nothing to restore."})
         self.executor_state.update({"status": "running", "message": "Checking warehouse approval and readiness.",
                                     "trace": [], "result": None})
+        self.watch.mark_resync()
         self.incident("executing", f"Executor is applying {proposal['action']} -> {proposal['target']} and "
                                    "verifying it", stage="executing", refs={"proposals": [proposal["proposal_id"]]})
         self.control_runs["execution"] += 1

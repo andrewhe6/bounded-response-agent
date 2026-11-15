@@ -53,9 +53,12 @@ class Restore:
         run, applied = scan.get("run_id"), scan.get("applied") or []
         # A record stops counting once a scan after its control event shows the control gone (an
         # undo from the lab CLI, or a reset): the scan must have seen the event to judge it.
+        before = len(self.executions)
         self.executions[:] = [record for record in self.executions if not scan or (
             record["run_id"] == run and (record["action"] in applied
                                          or scan["sequence"] < int(record["control_event_id"][4:])))]
+        if len(self.executions) != before:
+            self.persist_controls()
         found = []
         if scan.get("service_down_event"):
             entry = warehouse_actions.REGISTRY[warehouse_actions.REPAIR]
@@ -194,6 +197,7 @@ class Restore:
                                   if record["control_event_id"] != rollback.get("control_event_id")]
             self.monitor_state.update({"status": "stale_evidence",
                                        "message": "Warehouse rollback ended. Rerun Monitor."})
+        self.persist_controls()
         self.sync_restore()
 
     async def run_repair(self, grant: str, repair: dict[str, Any]) -> None:
@@ -252,7 +256,7 @@ class Restore:
             # The references the agent's own control was checked against, or the current ones.
             record = next((item for item in self.executions
                            if item["control_event_id"] == rollback.get("control_event_id")), None)
-            references = record["references"] if record else deps.WarehouseEvidence().references
+            references = (record or {}).get("references") or deps.WarehouseEvidence().references
             grant = (self.warehouse_grants.issue_repair(rollback, references) if repair
                      else self.warehouse_grants.issue_rollback(rollback, references))
             if grant is None:
@@ -268,6 +272,7 @@ class Restore:
             self.rollback_state.update({"status": "running", "result": None,
                                         "message": f"Exact {rollback['action']} approved; Executor is applying it."})
             self.control_runs["rollback"] += 1
+            self.watch.mark_resync()
             self.watch.note("agent", f"operator approved {'the repair' if repair else 'the undo'} "
                                      f"{rollback['action']}; Executor started")
             self.incident("undo_approved", f"the operator approved {rollback['action']}; the Executor is applying "

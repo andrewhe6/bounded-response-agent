@@ -14,6 +14,9 @@ import warehouse_mcp_control
 from incidents import IncidentLog
 from webapp import deps
 
+# What a saved execution record holds (State.persist_controls).
+EXECUTION_KEYS = ("proposal_id", "run_id", "action", "target", "reversal", "control_event_id")
+
 
 class State:
     """The state every stage of one dashboard app shares; the other modules' classes add behavior."""
@@ -70,6 +73,7 @@ class State:
         # C7b: the approved control runs through its MCP control tool. The server holds the grant and
         # the approved context; the tool's handler runs the Executor only for that exact match.
         self.held: dict[str, Any] = {"execution": None, "rollback": None, "repair": None}
+        self.restore_controls()
 
     def record_finished(self, stage: str, state: dict[str, Any], count: int) -> None:
         self.finished["last"] = {"id": f"{'execution' if stage == 'executor' else 'rollback'}-{count}",
@@ -93,6 +97,26 @@ class State:
                                     "retryable": False, "stale_reason": None, "stale_awaiting": False,
                                     "proposal": None, "operator_choice": None, "approval_request": None,
                                     "api_rounds": 0, "model_tool_calls": 0, "model": None})
+
+    def restore_controls(self) -> None:
+        """After a restart, the agent's own verified controls and execution stack, as last saved (M1e).
+
+        They count again only once the watch's next scan shows them on the same run and still in
+        effect (warehouse_watch.own_controls and restore.restore_candidates check that). A restored
+        execution keeps no reference store; its undo is checked against the current reviewed one.
+        """
+        controls, executions = self.store.load_controls()
+        self.agent_controls.update({name: record for name, record in controls.items()
+                                    if type(record) is dict and set(record) == {"run_id", "control_event_id"}
+                                    and all(type(value) is str for value in record.values())})
+        self.executions.extend({**{key: record[key] for key in EXECUTION_KEYS}, "references": None}
+                               for record in executions
+                               if type(record) is dict and set(EXECUTION_KEYS) <= set(record))
+
+    def persist_controls(self) -> None:
+        """Save the agent's verified controls and execution stack; never a grant or a reference store."""
+        self.store.save_controls(self.agent_controls,
+                                 [{key: record[key] for key in EXECUTION_KEYS} for record in self.executions])
 
     def incident(self, kind: str, text: str, **fields: Any) -> None:
         """Record one step on the open incident (see incidents.IncidentLog.record).

@@ -28,8 +28,9 @@ def test_a_new_database_is_migrated_and_reopened_with_its_data(tmp_path):
     assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == agent_store.SCHEMA_VERSION
     assert again.get_setting("autonomy_mode") == "approval_only"
     assert again.get_setting("missing", "default") == "default"
-    assert again.load_cursor() == {"run_id": "a" * 24, "sequence": 17,
+    assert again.load_cursor() == {"run_id": "a" * 24, "sequence": 17, "resync": False,
                                    "pending": [{"id": "evt-000017", "event": {"event_id": "evt-000017"}}]}
+    assert again.save_cursor("a" * 24, 18, [], resync=True) and again.load_cursor()["resync"] is True
     assert again.load_offered("a" * 24) == {"evt-000020"} and again.load_offered("b" * 24) == set()
     controls, executions = again.load_controls()
     assert controls["restrict_network_flow"]["control_event_id"] == "evt-000022"
