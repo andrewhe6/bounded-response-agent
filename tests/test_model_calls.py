@@ -15,8 +15,8 @@ from decision import DecisionRunner, run_live_decision
 from monitor import RUN_BUDGET, MonitorRunner, RunBudget
 from reference_store import ReferenceStore
 from runtime_store import RuntimeJournal
-from test_decision import FakeModel, final, settings
-from test_monitor import final_report
+from fakes import FakeModel, final, settings
+from fakes import final_report
 from test_warehouse import DockerReads, model_for
 from test_warehouse_decision import capture, selection
 from warehouse_adapter import WarehouseEvidence

@@ -12,7 +12,7 @@ import server
 import warehouse_actions as actions
 import warehouse_control as control
 from reference_store import ReferenceStore
-from test_decision import settings
+from fakes import settings
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
 from test_warehouse_isolate import on_backup
 from warehouse_e2e import approve, sent_controls
@@ -168,7 +168,7 @@ def dashboard(lab, monkeypatch):
     app.state.monitor_state.update(status="completed", mode="warehouse", report=report)
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
-        assert browser.post("/api/decision/start").status_code == 202
+        assert browser.portal.call(app.state.decision_only).status_code == 202
         browser.portal.call(lambda: app.state.decision_task)
         exact = {k: proposal[k] for k in ("proposal_id", "action", "target")}
         assert browser.post("/api/decision/review", json={**exact, "choice": "approve", "execute": True}).status_code == 200
@@ -250,8 +250,8 @@ def test_nothing_else_starts_while_a_rollback_runs(lab, dashboard, monkeypatch):
     assert browser.post("/api/rollback/review", json={**review, "choice": "approve"}).status_code == 202
     assert browser.get("/api/rollback").json()["status"] == "running"
     assert browser.post("/api/analysis/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 409
-    assert browser.post("/api/monitor/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 409
-    assert browser.post("/api/decision/start").status_code == 409
+    assert browser.portal.call(app.state.monitor_only, 5).status_code == 409
+    assert browser.portal.call(app.state.decision_only).status_code == 409
     assert browser.post("/api/decision/review", json={**exact, "choice": "approve"}).status_code == 409
     assert browser.post("/api/rollback/request", json=app.state.undo_request).status_code == 409
     release.append(True)

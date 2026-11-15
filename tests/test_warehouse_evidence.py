@@ -250,7 +250,8 @@ def test_proposed_reference_is_bounded_consistent_and_not_loaded() -> None:
         assert set(policy["approval_required_for"]) <= set(policy["allowed_actions"])
         assert set(policy["rollback_actions"]) <= set(policy["approval_required_for"])
         assert not set(policy["rollback_actions"].values()) & set(policy["allowed_actions"])
-    assert REFERENCE_PATH.name == "reference_data.json"
+    # The running agent loads the reviewed reference, never this proposal.
+    assert REFERENCE_PATH.name == "warehouse_reference.json" != PROPOSED_REFERENCE.name
     assert ReferenceStore(PROPOSED_REFERENCE).catalog()["status"] == "unavailable"
 
 

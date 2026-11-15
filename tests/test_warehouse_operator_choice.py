@@ -9,7 +9,7 @@ from starlette.testclient import TestClient
 
 import server
 import warehouse_actions as actions
-from test_decision import settings
+from fakes import settings
 from test_warehouse_approval import audit, propose, review  # noqa: F401 - shared dashboard fixture
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
 from warehouse_e2e import propose as lab_propose, sent_controls
@@ -118,7 +118,7 @@ def test_an_operator_chosen_backup_then_isolation_runs_on_the_vendored_lab(lab, 
         app.state.monitor_state.update(status="completed", mode="warehouse", report=report)
         with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
             browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
-            assert browser.post("/api/decision/start").status_code == 202
+            assert browser.portal.call(app.state.decision_only).status_code == 202
             browser.portal.call(lambda: app.state.decision_task)
             chosen = choose(browser, proposal, action)
             assert chosen.status_code == 200, chosen.text

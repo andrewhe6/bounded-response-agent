@@ -11,7 +11,7 @@ import server
 import warehouse_actions as actions
 import warehouse_mcp
 import warehouse_mcp_control as control_tools
-from test_decision import settings
+from fakes import settings
 from test_warehouse import DockerReads
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
 from warehouse_adapter import WarehouseEvidence
@@ -120,7 +120,7 @@ def dashboard(lab, monkeypatch, action="block_one_destination"):
 
 
 def approve_and_execute(browser, app, proposal):
-    assert browser.post("/api/decision/start").status_code == 202
+    assert browser.portal.call(app.state.decision_only).status_code == 202
     browser.portal.call(lambda: app.state.decision_task)
     exact = {k: proposal[k] for k in ("proposal_id", "action", "target")}
     assert browser.post("/api/decision/review", json={**exact, "choice": "approve", "execute": True}).status_code == 200

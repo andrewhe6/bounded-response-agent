@@ -23,7 +23,7 @@ from integration_settings import WarehouseSettings
 from monitor import MonitorRunner
 from reference_store import ReferenceStore
 from runtime_store import RuntimeJournal
-from test_decision import FakeModel, final, settings
+from fakes import FakeModel, final, settings
 from test_warehouse import model_for
 from test_warehouse_approval import review  # noqa: F401 - shared dashboard fixture
 from test_warehouse_decision import selection
@@ -583,7 +583,7 @@ def test_dashboard_executes_server_held_grant_once(lab, monkeypatch, automatic, 
     monkeypatch.setattr(server, "run_live_decision", decision)
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
-        assert browser.post("/api/decision/start").status_code == 202
+        assert browser.portal.call(app.state.decision_only).status_code == 202
         browser.portal.call(lambda: app.state.decision_task)
         request = {k: proposal[k] for k in ("proposal_id", "action", "target")}
         if automatic:
@@ -616,7 +616,6 @@ def test_dashboard_executes_server_held_grant_once(lab, monkeypatch, automatic, 
             assert lab.transport.sent == [(control.BLOCK, lab.run), (PROBE, lab.run)]
         assert "grant_id" not in json.dumps(result) and lab.service.token() not in json.dumps(result)
         assert "private diagnostic" not in json.dumps(result)
-        assert server._executor_authority._grants == {}
         assert app.state.monitor_state["status"] == "stale_evidence"
         records = [json.loads(line) for line in (lab.journal.directory / "audit.jsonl").read_text().splitlines()]
         assert [r["event_type"] for r in records[:2]] == ["decision_proposed", "warehouse_decision_approved"]

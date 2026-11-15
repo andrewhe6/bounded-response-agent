@@ -14,7 +14,7 @@ from decision import DecisionRunner
 from monitor import MonitorRunner
 from reference_store import ReferenceStore
 from runtime_store import RuntimeJournal
-from test_decision import FakeModel, final, settings
+from fakes import FakeModel, final, settings
 from test_warehouse import DockerReads, model_for
 from test_warehouse_decision import selection
 from warehouse_adapter import WarehouseEvidence
@@ -208,9 +208,8 @@ def test_analysis_rejects_overlapping_starts_at_each_stage(analysis, fault):
     try:
         assert browser.get("/api/monitor").json()["analysis_running"] is True
         assert start(browser).status_code == 409
-        assert browser.post("/api/monitor/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 409
-        assert browser.post("/api/decision/start").status_code == 409
-        assert browser.post("/api/command", json={"command": "reset"}).status_code == 409
+        assert browser.portal.call(app.state.monitor_only, 5).status_code == 409
+        assert browser.portal.call(app.state.decision_only).status_code == 409
     finally:
         browser.portal.call(control.gate.set)
     assert finish(browser, app)["status"] == "completed"
@@ -311,8 +310,8 @@ def test_progress_and_overlap_guard(analysis, stage):
         state = browser.get(f"/api/{stage}").json()
         assert state["status"] == "running"
         assert start(browser).status_code == 409
-        assert browser.post("/api/monitor/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 409
-        assert browser.post("/api/decision/start").status_code == 409
+        assert browser.portal.call(app.state.monitor_only, 5).status_code == 409
+        assert browser.portal.call(app.state.decision_only).status_code == 409
         assert "usage.calls" in browser.get("/").text  # the page shows the analysis's model use
     finally:
         browser.portal.call(control.gate.set)

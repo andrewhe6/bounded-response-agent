@@ -9,11 +9,12 @@ from pathlib import Path
 from typing import Any
 
 
-REFERENCE_PATH = Path(__file__).with_name("reference") / "reference_data.json"
+# The reviewed warehouse reference: assets, baseline, behavior guides, policy and dependencies.
+REFERENCE_PATH = Path(__file__).with_name("reference") / "warehouse_reference.json"
 MAX_REFERENCE_BYTES = 64 * 1024
 COLLECTIONS = {"assets": "ASSET", "baselines": "BASE", "behavior_guides": "BEH",
                "response_policies": "POL"}
-# A document may omit an optional collection; the reporting reference has none.
+# A document may omit an optional collection.
 OPTIONAL_COLLECTIONS = {"mission_dependencies": "DEP"}
 TOP_KEYS = {"schema_version", "dataset_id", "version", "synthetic", "reviewed_on",
             "organization", *COLLECTIONS}
@@ -138,29 +139,3 @@ class ReferenceStore:
                     "limitations": ["No matching reviewed reference was found."]}
         return {"status": "ok", "synthetic": True, "version": data["version"],
                 "sha256": digest, "record": record, "limitations": []}
-
-    def context(self) -> dict[str, Any]:
-        """Return the narrow static context used by the existing environment tool."""
-        try:
-            data, digest = self._load()
-        except ValueError as error:
-            return {"status": "unavailable", "limitations": [str(error)]}
-        assets = {item["kind"]: item for item in data["assets"]}
-        baseline = next((item for item in data["baselines"]
-                         if item["id"] == "BASE-REPORT-01"), None)
-        if baseline is None or baseline["scope"] != assets["workstation"]["id"]:
-            return {"status": "unavailable", "limitations": [
-                "Reporting workstation baseline is missing or mismatched."]}
-        service_requirements = assets["business_service"].get("requires", [])
-        return {"status": "ok", "organization": data["organization"],
-                "user": {"id": assets["user"]["name"], "role": assets["user"]["role"]},
-                "workstation": {"id": assets["workstation"]["name"],
-                                "purpose": assets["workstation"]["purpose"]},
-                "business_service": {"id": assets["business_service"]["name"],
-                                     "purpose": assets["business_service"]["purpose"],
-                                     "requires_account": assets["user"]["id"] in service_requirements,
-                                     "requires_workstation": assets["workstation"]["id"] in service_requirements},
-                "known_workflow": baseline["workflow"],
-                "known_destination": baseline["known_destination"],
-                "reference_version": data["version"], "reference_sha256": digest,
-                "limitations": baseline["limitations"]}

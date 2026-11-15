@@ -15,7 +15,7 @@ import warehouse_adapter as warehouse
 from monitor import MonitorRunner
 from reference_store import ReferenceStore
 from runtime_store import RuntimeJournal
-from test_monitor import FakeModel, final_report, settings, tool_call
+from fakes import FakeModel, final_report, monitor_settings as settings, monitor_tool_call as tool_call
 
 
 RUN = "a" * 24
@@ -262,7 +262,7 @@ def test_dashboard_warehouse_run_and_response_boundary(monkeypatch):
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
         assert "Lab status" in browser.get("/").text
-        assert browser.post("/api/monitor/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 202
+        assert browser.portal.call(app.state.monitor_only, 5).status_code == 202
         # Waiting on the task avoids sleeps and proves the actual dashboard worker path.
         browser.portal.call(lambda: app.state.monitor_task)
         report = browser.get("/api/monitor").json()

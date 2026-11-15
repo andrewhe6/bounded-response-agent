@@ -523,14 +523,6 @@ one:
 
 ## Other ways to use it
 
-### Reporting demo (no Docker)
-
-The server still simulates a reporting workstation in process, with its own
-Monitor, Decision and Executor, and the offline tests exercise it through the
-`/api/command`, `/api/monitor/start`, `/api/decision/start` and
-`/api/executor/start` routes. The dashboard no longer shows it: the page is the
-warehouse lab's.
-
 ### Undo a control from the lab
 
 A trusted operator can also reverse a control from the lab window, outside the

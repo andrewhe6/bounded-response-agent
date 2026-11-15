@@ -13,7 +13,7 @@ from decision import DecisionRunner
 from monitor import MonitorRunner
 from reference_store import ReferenceStore
 from runtime_store import RuntimeJournal
-from test_decision import FakeModel, final, settings
+from fakes import FakeModel, final, settings
 from test_warehouse import DockerReads, model_for
 from test_warehouse_decision import capture, selection
 from warehouse_adapter import WarehouseEvidence
@@ -43,12 +43,9 @@ def review(monkeypatch, tmp_path):
     monkeypatch.setattr(server, "run_live_monitor", monitor)
     monkeypatch.setattr(server, "run_live_decision", decision)
     app = server.create_app()
-    # Any attempt to issue a grant or mutate even the reporting environment is a failure.
-    monkeypatch.setattr(server._executor_authority, "issue", lambda *_: pytest.fail("Warehouse grant issued"))
-    monkeypatch.setattr(server.environment, "apply_control", lambda *_: pytest.fail("Control called"))
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
-        assert browser.post("/api/monitor/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 202
+        assert browser.portal.call(app.state.monitor_only, 5).status_code == 202
         browser.portal.call(lambda: app.state.monitor_task)
         yield browser, app, reads, ref, journal
 
@@ -56,7 +53,7 @@ def review(monkeypatch, tmp_path):
 def propose(review, action="block_one_destination"):
     browser, app, *_ = review
     app.state.monitor_state["report"]["test_action"] = action
-    assert browser.post("/api/decision/start").status_code == 202
+    assert browser.portal.call(app.state.decision_only).status_code == 202
     browser.portal.call(lambda: app.state.decision_task)
     state = browser.get("/api/decision").json()
     assert state["status"] == "completed", state
@@ -94,7 +91,6 @@ def test_choice_audited_and_only_block_approval_gets_grant(review, action, choic
         assert browser.post("/api/executor/start", json={k: request[k] for k in request if k != "choice"}).status_code == 409
     assert browser.get("/api/executor").json()["status"] == (
         "ready" if executable else "idle" if followed else "blocked")
-    assert server._executor_authority._grants == {}
     assert len(app.state.warehouse_grants._grants) == int(choice == "approve" and action == "block_one_destination")
     records = audit(journal)
     if followed:
@@ -160,7 +156,7 @@ def test_new_monitor_clears_unspent_warehouse_grant(review):
     browser, app, _, _, _ = review
     assert browser.post("/api/decision/review", json=propose(review)).status_code == 200
     assert len(app.state.warehouse_grants._grants) == 1
-    assert browser.post("/api/monitor/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 202
+    assert browser.portal.call(app.state.monitor_only, 5).status_code == 202
     assert app.state.warehouse_grants._grants == {}
     browser.portal.call(lambda: app.state.monitor_task)
 
@@ -243,7 +239,6 @@ def test_stale_incomplete_unavailable_and_cross_mode_reviews_denied(review, monk
     assert browser.post("/api/decision/review", json=request).status_code == 409
     assert app.state.decision_state["operator_choice"] is None
     assert len(audit(journal)) == 1
-    assert server._executor_authority._grants == {}
     assert app.state.warehouse_grants._grants == {}
 
 
@@ -256,7 +251,6 @@ def test_audit_failure_fails_closed(review, monkeypatch, execute):
     assert browser.post("/api/decision/review", json=request).status_code == 503
     assert app.state.decision_state["status"] == "completed"
     assert app.state.decision_state["operator_choice"] is None
-    assert server._executor_authority._grants == {}
     assert app.state.warehouse_grants._grants == {}
     assert browser.post("/api/executor/start", json={}).status_code == 409
     assert not hasattr(app.state, "executor_task")

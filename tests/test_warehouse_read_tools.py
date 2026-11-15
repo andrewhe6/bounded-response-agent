@@ -12,7 +12,7 @@ import warehouse_mcp
 from decision import DecisionRunner
 from monitor import MonitorRunner
 from runtime_store import RuntimeJournal
-from test_decision import FakeModel, final, settings
+from fakes import FakeModel, final, settings
 from test_warehouse import DockerReads, RUN, model_for
 from test_warehouse_decision import selection
 from warehouse_adapter import WarehouseEvidence

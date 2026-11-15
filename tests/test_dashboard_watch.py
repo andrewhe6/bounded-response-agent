@@ -15,7 +15,7 @@ import warehouse_watch
 from decision import DecisionRunner
 from monitor import MonitorRunner
 from reference_store import ReferenceStore
-from test_decision import FakeModel, final, settings
+from fakes import FakeModel, final, settings
 from test_warehouse import model_for
 from test_warehouse_decision import selection
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process

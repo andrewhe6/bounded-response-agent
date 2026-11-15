@@ -36,9 +36,8 @@ deploy anything.
 | Path | Contents |
 | --- | --- |
 | `server.py`, `dashboard.html` | Local dashboard and MCP server (Starlette/Uvicorn, loopback only) |
-| `monitor.py`, `decision.py`, `executor.py` | Reporting-demo Monitor, Decision and Executor |
-| `environment.py`, `scenario_store.py`, `scenarios/` | In-process synthetic reporting workstation |
-| `reference_store.py`, `reference/` | Reviewed reference data and policies (digests pinned in code) |
+| `monitor.py`, `decision.py` | Monitor and Decision: one bounded model call each over a warehouse capture |
+| `reference_store.py`, `reference/` | The reviewed warehouse reference and policy (digest pinned in code) |
 | `runtime_store.py` | JSONL runtime journal under ignored `runtime/` |
 | `warehouse_*.py` | Warehouse read adapter, Decision comparison, grant authority, control transport and Executor |
 | `integration_settings.py`, `config/integrations.example.toml` | Strict loader and template for the private `~/.bounded-response-conf/integrations.toml` (lab read URL, lab folder, contract) |

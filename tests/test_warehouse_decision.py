@@ -11,11 +11,9 @@ from starlette.testclient import TestClient
 
 import server
 from decision import DecisionRunner
-from environment import ITEnvironment
-from executor import ExecutorAuthority
 from monitor import MonitorRunner
 from reference_store import ReferenceStore
-from test_decision import FakeModel, final, proposal, settings
+from fakes import FakeModel, final, proposal, settings
 from test_warehouse import DockerReads, RUN, model_for
 from warehouse_adapter import WarehouseEvidence
 from warehouse_decision import WarehouseDecisionEvidence
@@ -273,16 +271,7 @@ def test_warehouse_policy_requires_only_monitoring_and_approved_block(tmp_path):
     asyncio.run(check())
 
 
-def test_warehouse_grant_and_execution_denied_even_at_authority_object():
-    authority = ExecutorAuthority(ITEnvironment(), server.references, None)
-    with pytest.raises(ValueError, match="cannot receive"):
-        authority.issue({"mode": "warehouse"})
-    authority._grants["forged"] = {"mode": "warehouse", "proposal_id": "DEC-WH",
-        "action": "continue_monitoring", "target": ""}
-    assert authority.execute("forged", "DEC-WH", "continue_monitoring", "")["status"] == "denied"
-
-
-def test_warehouse_report_cannot_enter_reporting_decision():
+def test_decision_refuses_a_client_without_a_warehouse_capture():
     from mcp import Client
     async def check():
         report, _ = await capture(DockerReads())
@@ -328,17 +317,15 @@ def test_dashboard_warehouse_handoff_display_freshness_and_disabled_authority(ch
     app = server.create_app()
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
-        assert browser.post("/api/monitor/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 202
-        browser.portal.call(lambda: app.state.monitor_task)
-        assert browser.post("/api/decision/start").status_code == 202
-        browser.portal.call(lambda: app.state.decision_task)
+        assert browser.post("/api/analysis/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 202
+        browser.portal.call(lambda: app.state.analysis_task)
         state = browser.get("/api/decision").json()
         assert state["status"] == "completed", state
         p = state["proposal"]
         assert p["proposal_only"] is True
         assert browser.post("/api/decision/review", json={}).status_code == 400
         assert browser.post("/api/executor/start", json={}).status_code == 409
-        assert server._executor_authority._grants == {}
+        assert app.state.warehouse_grants._grants == {}
         if change == "reset": reads.events.update(run_id="b" * 24, events=[], latest_sequence=0)
         elif change == "events": reads.events["latest_sequence"] += 1
         elif change == "health": reads.health["workstation"]["connected"] = False
@@ -347,7 +334,8 @@ def test_dashboard_warehouse_handoff_display_freshness_and_disabled_authority(ch
         else: return
         state = browser.get("/api/decision").json()
         assert state["status"] == "stale_evidence" and state["proposal"] is None
-        assert browser.post("/api/decision/start").status_code == 409
+        stale = {key: p[key] for key in ("proposal_id", "action", "target")}
+        assert browser.post("/api/decision/review", json={**stale, "choice": "approve"}).status_code == 409
 
 
 def test_run_wide_change_bound_not_confirmed_from_partial_window():

@@ -1,4 +1,4 @@
-"""The reference source, scenario scripts, and runtime journal stay separate."""
+"""The reviewed reference source and the runtime journal stay separate."""
 
 from __future__ import annotations
 
@@ -6,47 +6,35 @@ import json
 
 import pytest
 
-from environment import ITEnvironment
 from reference_store import REFERENCE_PATH, ReferenceStore
 from runtime_store import RuntimeJournal
-from scenario_store import load_scenario
 
 
 def test_reference_lookup_and_unknown_id() -> None:
     store = ReferenceStore()
     catalog = store.catalog()
     assert catalog["status"] == "ok"
-    assert catalog["version"] == "1.0.0"
-    assert store.lookup("baselines", "BASE-REPORT-01")["record"]["usual_report_count"] == 1
+    assert REFERENCE_PATH.name == "warehouse_reference.json"
+    assert store.lookup("baselines", "BASE-WH-ORDERS")["record"]["expected_orders_per_step"] == 2
     assert store.lookup("baselines", "BASE-UNKNOWN")["status"] == "not_found"
     assert store.lookup("baselines", "../unusual")["status"] == "not_found"
+    assert store.lookup("dependencies", "DEP-WH-ORDER-INTAKE")["status"] == "invalid_request"
 
 
 def test_missing_and_malformed_reference_fails_closed(tmp_path) -> None:
     missing = ReferenceStore(tmp_path / "missing.json")
     assert missing.catalog()["status"] == "unavailable"
-    environment = ITEnvironment(missing)
-    context = environment.context()
-    assert context["status"] == "unavailable"
-    assert "known_workflow" not in context
+    assert missing.lookup("assets", "ASSET-WH-WS")["status"] == "unavailable"
     malformed = tmp_path / "bad.json"
     malformed.write_text('{"schema_version":1}', encoding="utf-8")
     assert ReferenceStore(malformed).catalog()["status"] == "unavailable"
     duplicate = json.loads(REFERENCE_PATH.read_text(encoding="utf-8"))
     duplicate["assets"].append(duplicate["assets"][0])
     malformed.write_text(json.dumps(duplicate), encoding="utf-8")
-    assert ReferenceStore(malformed).lookup("assets", "ASSET-USER-01")["status"] == "unavailable"
+    assert ReferenceStore(malformed).lookup("assets", "ASSET-WH-WS")["status"] == "unavailable"
 
 
-WAREHOUSE_REFERENCE = REFERENCE_PATH.with_name("warehouse_reference.json")
-
-
-def test_reporting_reference_is_unchanged_by_the_optional_collection() -> None:
-    # C4b: mission_dependencies is optional, so the reporting reference stays valid as it is.
-    store = ReferenceStore()
-    assert set(store.catalog()["ids"]) == {"assets", "baselines", "behavior_guides", "response_policies"}
-    assert store.lookup("mission_dependencies", "DEP-WH-ORDER-INTAKE")["status"] == "not_found"
-    assert store.lookup("dependencies", "DEP-WH-ORDER-INTAKE")["status"] == "invalid_request"
+WAREHOUSE_REFERENCE = REFERENCE_PATH
 
 
 def test_warehouse_reference_models_the_mission_and_its_backup() -> None:
@@ -89,22 +77,9 @@ def test_invalid_mission_model_fails_closed(tmp_path, change) -> None:
     assert ReferenceStore(path).catalog()["status"] == "unavailable"
 
 
-def test_scenario_scripts_are_bounded_and_not_reference_answers(tmp_path) -> None:
-    assert load_scenario("normal")[-1]["command"] == "sync partner"
-    assert load_scenario("incomplete")[-1]["omit_process"] is True
-    assert load_scenario("incomplete")[-1]["delay_seconds"] == 300
-    assert "scenario" not in REFERENCE_PATH.read_text(encoding="utf-8").lower()
-    assert "expected" not in REFERENCE_PATH.read_text(encoding="utf-8").lower()
-    (tmp_path / "unusual.json").write_text(json.dumps({
-        "schema_version": 2, "steps": [{"command": "del C:\\", "delay_seconds": 0,
-                                         "omit_process": False}]}), encoding="utf-8")
-    with pytest.raises(ValueError, match="Scenario script"):
-        load_scenario("unusual", tmp_path)
-    (tmp_path / "unusual.json").write_text(json.dumps({
-        "schema_version": 2, "steps": [{"command": "whoami", "delay_seconds": 601,
-                                         "omit_process": False}]}), encoding="utf-8")
-    with pytest.raises(ValueError, match="Scenario script"):
-        load_scenario("unusual", tmp_path)
+def test_reference_holds_no_scenario_answers() -> None:
+    text = REFERENCE_PATH.read_text(encoding="utf-8").lower()
+    assert "scenario" not in text and "expected_outcome" not in text
 
 
 def test_journal_appends_separate_jsonl_and_rejects_bad_records(tmp_path) -> None:

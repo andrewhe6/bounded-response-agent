@@ -8,8 +8,8 @@ from dataclasses import replace
 import monitor
 from decision import DecisionRunner
 from monitor import MonitorRunner
-from test_decision import FakeModel, final, settings
-from test_monitor import final_report
+from fakes import FakeModel, final, settings
+from fakes import final_report
 from test_warehouse import DockerReads, RUN
 from test_warehouse_decision import capture, selection
 from warehouse_adapter import WarehouseEvidence
@@ -69,7 +69,7 @@ def test_warehouse_decision_proposes_in_one_call_and_may_cite_preloaded_assets()
 
 
 def test_a_warehouse_decision_tool_call_is_refused_not_answered():
-    from test_decision import tool_call
+    from fakes import tool_call
 
     async def check():
         report, evidence = await capture(DockerReads("suspicious"))
