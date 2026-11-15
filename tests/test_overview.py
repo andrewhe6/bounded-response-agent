@@ -1,0 +1,103 @@
+"""The operator console's read APIs: overview, incidents and evidence (M1g)."""
+
+from __future__ import annotations
+
+import pytest
+from starlette.testclient import TestClient
+
+import server
+from test_dashboard_watch import analyzed, exact, tick, watched  # noqa: F401 - the dashboard on the lab
+from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
+
+ROUTES = ("/api/overview", "/api/incidents", "/api/incidents/INC-1", "/api/evidence")
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_every_read_needs_the_token_and_the_loopback_host(route):
+    app = server.create_app(watch_loop=False)
+    with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
+        assert browser.get(route).status_code == 403
+        browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
+        assert browser.get(route, headers={"Origin": "https://foreign.example"}).status_code == 403
+    other = server.create_app(watch_loop=False)  # a TestClient runs an app once
+    with TestClient(other, base_url="http://evil.example:8000") as browser:
+        assert browser.get(route, headers={"X-Dashboard-Token": other.state.dashboard_token}).status_code == 403
+
+
+def test_the_overview_is_one_snapshot_with_new_log_lines_only(lab, watched):
+    browser, app, _, _ = watched
+    first = browser.get("/api/overview").json()
+    assert set(first) == {"server_time", "lab", "activity", "watch", "budgets", "incident", "analysis", "decision",
+                          "execution", "restore", "autonomy", "store", "log", "log_next"}
+    assert first["store"]["available"] is True and first["watch"]["interval_seconds"] == 5
+    assert first["budgets"]["hourly"] == {"used": 0, "limit": 10, "window_minutes": 60, "per_analysis": 4}
+    tick(browser, app)
+    seen = first["log_next"]
+    after = browser.get(f"/api/overview?log_after={seen}").json()
+    assert after["log"] and all(entry["seq"] > seen for entry in after["log"])
+    assert after["lab"]["last_scan"]["healthy"] is True and after["incident"]["stages"].keys() == {"detected"}
+    assert browser.get(f"/api/overview?log_after={after['log_next']}").json()["log"] == []
+    for bad in ("-1", "x", "1.5"):
+        assert browser.get(f"/api/overview?log_after={bad}").status_code == 400
+
+
+def test_currency_is_checked_once_per_scan_and_approval_still_rechecks(lab, watched):
+    browser, app, _, _ = watched
+    proposal = analyzed(browser, app)
+    dashboard = app.state.dashboard
+    real, checks = dashboard.proposal_is_current, []
+
+    async def counted():
+        checks.append(1)
+        return await real()
+    dashboard.proposal_is_current = counted
+    for _ in range(5):
+        state = browser.get("/api/overview").json()["decision"]
+        assert state["current"] is True and state["proposal"]["proposal_id"] == proposal["proposal_id"]
+    assert len(checks) == 1  # five polls, one lab read
+    # The lab changes. Until the next scan the overview still reports its cached answer, but an
+    # approval rechecks against a fresh read and is refused.
+    lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "orders"})
+    assert browser.get("/api/overview").json()["decision"]["current"] is True
+    response = browser.post("/api/decision/review", json={**exact(proposal), "choice": "approve"})
+    assert response.status_code == 409 and len(checks) == 2
+    assert app.state.warehouse_grants._grants == {}  # no grant was issued
+
+
+def test_a_new_scan_shows_a_proposal_the_lab_changed_under_as_stale(lab, watched):
+    browser, app, _, _ = watched
+    analyzed(browser, app)
+    assert browser.get("/api/overview").json()["decision"]["current"] is True
+    lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "orders"})
+    tick(browser, app)  # a new scan: the overview checks again
+    state = browser.get("/api/overview").json()["decision"]
+    assert state["status"] == "stale_evidence" and state["proposal"] is None
+    assert state["stale_reason"] == "evidence_changed" and state["stale_awaiting"] is True
+
+
+def test_incidents_are_listed_and_read_with_their_timeline(lab, watched):
+    browser, app, _, _ = watched
+    proposal = analyzed(browser, app)
+    listing = browser.get("/api/incidents").json()
+    assert len(listing["incidents"]) == 1 and listing["open"] == listing["incidents"][0]["incident_id"]
+    detail = browser.get(f"/api/incidents/{listing['open']}").json()
+    assert list(detail["stages"]) == ["detected", "assessed", "proposed"]
+    assert [entry["kind"] for entry in detail["timeline"]][-2:] == ["assessed", "proposed"]
+    assert proposal["proposal_id"] in detail["refs"]["proposals"]
+    assert browser.get("/api/incidents/INC-UNKNOWN").status_code == 404
+
+
+def test_evidence_marks_the_flagged_and_the_cited_events(lab, watched):
+    browser, app, _, _ = watched
+    proposal = analyzed(browser, app)
+    evidence = browser.get("/api/evidence").json()
+    assert evidence["complete"] is True and evidence["proposal_id"] == proposal["proposal_id"]
+    events = {event["event_id"]: event for event in evidence["events"]}
+    assert len(events) == evidence["sequence"]
+    flagged = [event for event in events.values() if event["flag"] == "alert"]
+    assert len(flagged) == 6 and all(event["rule"] for event in flagged)
+    assert all("proposal" in events[eid]["cited_by"] for eid in proposal["event_ids"])
+    orders = [event for event in events.values() if event["event_type"] == "order_update"]
+    assert orders and all(event["flag"] is None for event in orders)
+    report_cited = [event for event in events.values() if "report" in event["cited_by"]]
+    assert report_cited and evidence["report_id"]

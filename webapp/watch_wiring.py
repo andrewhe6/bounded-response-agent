@@ -22,6 +22,10 @@ from webapp import deps
 class WatchWiring:
     """`/api/watch`; the stage snapshot and the hooks the watch calls."""
 
+    def start_watch_loop(self) -> None:
+        """The watch's background loop; started by the dashboard's first poll, never in tests."""
+        self.app.state.watch_task = asyncio.create_task(warehouse_watch.run_forever(self.watch))
+
     def build_watch(self) -> None:
         try:
             settings = deps.load_watch_settings()
@@ -109,7 +113,7 @@ class WatchWiring:
         self.watch.seen()
         task = self.app.state.watch_task
         if self.watch_loop and (task is None or task.done()):
-            self.app.state.watch_task = asyncio.create_task(warehouse_watch.run_forever(self.watch))
+            self.start_watch_loop()
         return JSONResponse(self.watch.view(), headers={"Cache-Control": "no-store"})
 
     async def watch_toggle(self, request: Request) -> Any:

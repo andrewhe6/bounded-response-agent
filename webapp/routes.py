@@ -18,6 +18,7 @@ from starlette.routing import Route
 from webapp.analysis import Analysis
 from webapp.execution import Execution
 from webapp.mcp_tools import mcp
+from webapp.overview import Overview
 from webapp.restore import Restore
 from webapp.review import Review
 from webapp.state import State
@@ -26,7 +27,7 @@ from webapp.watch_wiring import WatchWiring
 PAGE = Path(__file__).resolve().parent.parent / "dashboard.html"
 
 
-class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring):
+class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, Overview):
     """One dashboard app: the shared state with every stage's behavior."""
 
     def __init__(self, app: Any, port: int, watch_loop: bool) -> None:
@@ -39,6 +40,10 @@ class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring):
 
     def routes(self) -> list[Route]:
         return [Route("/", self.home),
+                Route("/api/overview", self.overview),
+                Route("/api/incidents", self.incidents_list),
+                Route("/api/incidents/{incident_id}", self.incident_detail),
+                Route("/api/evidence", self.evidence),
                 Route("/api/monitor", self.monitor_status),
                 Route("/api/analysis/start", self.analysis_start, methods=["POST"]),
                 Route("/api/decision", self.decision_status),

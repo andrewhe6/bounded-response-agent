@@ -9,6 +9,7 @@ combines them over the shared state in `state.State`:
 - `execution`: the Executor, through the grant-bound MCP control tools.
 - `restore`: undo and repair proposals, their review and their runs.
 - `watch_wiring`: what the automatic watch reads and asks for.
+- `overview`: the read APIs for the operator console: one snapshot, incidents, evidence.
 - `routes`: authentication, the dashboard page and the route table.
 - `deps`: what the app reaches outside itself, in one place so tests can replace it.
 """

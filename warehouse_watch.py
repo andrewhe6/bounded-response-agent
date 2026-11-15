@@ -362,7 +362,9 @@ class Watch:
         self.last_seen: datetime | None = None
         self.status, self.message = "starting", "Waiting for the first scan."
         self.last_scan: dict[str, Any] | None = None
-        self.log: deque[dict[str, str]] = deque(maxlen=LOG_LIMIT)
+        self.log: deque[dict[str, Any]] = deque(maxlen=LOG_LIMIT)
+        self.log_seq = 0                      # the newest log entry's number; the overview reads after one
+        self.last_events: list[dict[str, Any]] = []  # the latest scan's run events, for the evidence view
         # Flagged activity not yet analyzed: {"id", "event"}; an unhealthy-mission flag has no event.
         self.pending: list[dict[str, Any]] = []
         self.agent_controls: dict[str, dict[str, str]] = {}  # from the server: its verified controls
@@ -442,7 +444,8 @@ class Watch:
         self.last_seen = self.clock()
 
     def note(self, kind: str, text: str) -> None:
-        self.log.append({"time": self.clock().isoformat(), "kind": kind, "text": text[:300]})
+        self.log_seq += 1
+        self.log.append({"seq": self.log_seq, "time": self.clock().isoformat(), "kind": kind, "text": text[:300]})
 
     def view(self) -> dict[str, Any]:
         now = self.clock()
@@ -734,6 +737,7 @@ class Watch:
         elif self.healthy is False and scan["healthy"]:
             self.note("info", "lab /health reports the mission healthy again")
         self.healthy = scan["healthy"]
+        self.last_events = scan["events"]
         self.last_scan = {"time": now.isoformat(), "run_id": scan["run_id"], "sequence": scan["latest_sequence"],
                           "healthy": scan["healthy"], "orders": scan["orders"], "new_events": len(new),
                           "alerts": alerts, "complete": scan["complete"], "applied": applied, "outside": outside,

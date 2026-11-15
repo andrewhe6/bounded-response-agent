@@ -1,0 +1,144 @@
+"""The dashboard's read APIs (M1g): one overview snapshot, the incidents, and the run's evidence.
+
+`GET /api/overview` replaces the page's per-stage polls with one read. It is cheap: it reads the
+watch's latest scan instead of the lab, and checks whether the waiting proposal is still current at
+most once per scan, so a page polling every second costs one full lab read per scan, not one per
+poll. Approval always rechecks the proposal against a fresh read, whatever the overview said.
+"""
+
+from __future__ import annotations
+
+from copy import deepcopy
+from typing import Any
+
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+
+import warehouse_watch
+
+NO_STORE = {"Cache-Control": "no-store"}
+LOG_DEFAULT = 200      # log lines in an overview without log_after
+EVIDENCE_LIMIT = 1024  # a run's retained events (lab contract 2.2)
+REPORT_FIELDS = ("report_id", "created_at", "run_id", "risk_level", "confidence", "assessment", "observations",
+                 "hypotheses", "missing_evidence", "event_ids", "reference_ids", "decision_review", "limitations",
+                 "window_start", "window_end", "event_sequence", "model")
+
+
+class Overview:
+    """`/api/overview`, `/api/incidents`, `/api/incidents/{id}` and `/api/evidence`."""
+
+    _currency: tuple[tuple[str, str | None], bool] | None = None
+
+    def mark_stale(self, proposal: dict[str, Any]) -> None:
+        """The waiting proposal no longer applies: its time ran out, or the lab changed under it."""
+        if self.decision_state["proposal"] is proposal and self.decision_state["status"] == "completed":
+            self.decision_state.update({"status": "stale_evidence",
+                                        "proposal": None, "stale_reason": self.stale_reason(proposal),
+                                        # Whether the operator still owed it an answer; a lapsed monitoring
+                                        # recommendation needs no notice.
+                                        "stale_awaiting": bool(proposal.get("approval_required")),
+                                        "message": "This proposal expired or the lab changed under it, so it no "
+                                                   "longer applies."})
+
+    async def proposal_currency(self) -> bool | None:
+        """Whether the waiting proposal is still current, checked at most once per watch scan."""
+        proposal = self.decision_state.get("proposal")
+        if self.decision_state["status"] != "completed" or proposal is None:
+            return None
+        key = (proposal["proposal_id"], (self.watch.last_scan or {}).get("time"))
+        if self._currency is not None and self._currency[0] == key:
+            return self._currency[1]
+        current = await self.proposal_is_current()
+        if not current:
+            self.mark_stale(proposal)
+        self._currency = (key, current)
+        return current
+
+    async def overview(self, request: Request) -> Any:
+        if not self.authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        raw = request.query_params.get("log_after")
+        try:
+            log_after = None if raw is None else int(raw)
+            if log_after is not None and not 0 <= log_after <= 10**12:
+                raise ValueError
+        except ValueError:
+            return JSONResponse({"error": "log_after must be a log sequence number."}, status_code=400)
+        self.watch.seen()  # the dashboard is open: the watch may scan
+        task = self.app.state.watch_task
+        if self.watch_loop and (task is None or task.done()):
+            self.start_watch_loop()
+        current = await self.proposal_currency()
+        snap = self.watch_stages()
+        watch, now = self.watch, self.watch.clock()
+        report = self.monitor_state.get("report") or None
+        budget = self.app.state.analysis_budget
+        log = [entry for entry in watch.log if log_after is None or entry["seq"] > log_after]
+        if log_after is None:
+            log = log[-LOG_DEFAULT:]
+        return JSONResponse({
+            "server_time": now.isoformat(),
+            "lab": {"status": watch.status, "message": watch.message, "problem": watch.problem,
+                    "last_scan": deepcopy(watch.last_scan), "components": None},
+            "activity": watch.activity(snap),
+            "watch": {"enabled": watch.enabled, "interval_seconds": watch.scan_seconds,
+                      "undo_quiet_seconds": int(watch.undo_quiet.total_seconds()),
+                      "pending_alerts": len(watch.pending)},
+            "budgets": {"hourly": {"used": watch.budget.used(now), "limit": watch.budget.limit,
+                                   "window_minutes": int(watch.budget.window.total_seconds() // 60),
+                                   "per_analysis": warehouse_watch.RESERVE},
+                        "analysis": budget.view() if budget is not None else None},
+            "incident": deepcopy(self.incidents.current),
+            "analysis": {"running": self.analysis_running(),
+                         "monitor": {"status": self.monitor_state["status"],
+                                     "message": self.monitor_state.get("message", ""),
+                                     "api_rounds": self.monitor_state.get("api_rounds", 0),
+                                     "report": {key: report.get(key) for key in REPORT_FIELDS} if report else None}},
+            "decision": {"status": self.decision_state["status"], "message": self.decision_state.get("message", ""),
+                         "proposal": deepcopy(self.decision_state.get("proposal")),
+                         "current": current, "stale_reason": self.decision_state.get("stale_reason"),
+                         "stale_awaiting": self.decision_state.get("stale_awaiting", False),
+                         "operator_choice": self.decision_state.get("operator_choice"),
+                         "approval_request": deepcopy(self.decision_state.get("approval_request")),
+                         "api_rounds": self.decision_state.get("api_rounds", 0)},
+            "execution": {"status": self.executor_state["status"], "message": self.executor_state.get("message", ""),
+                          "result": deepcopy(self.executor_state.get("result"))},
+            "restore": deepcopy(self.rollback_state),
+            "autonomy": None,
+            "store": self.store.status(),
+            "log": deepcopy(log), "log_next": watch.log_seq,
+        }, headers=NO_STORE)
+
+    async def incidents_list(self, request: Request) -> Any:
+        if not self.authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        return JSONResponse({"incidents": self.incidents.list(50),
+                             "open": (self.incidents.current or {}).get("incident_id")}, headers=NO_STORE)
+
+    async def incident_detail(self, request: Request) -> Any:
+        if not self.authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        incident = self.incidents.get(request.path_params.get("incident_id", ""))
+        if incident is None:
+            return JSONResponse({"error": "Unknown incident."}, status_code=404)
+        return JSONResponse(incident, headers=NO_STORE)
+
+    async def evidence(self, request: Request) -> Any:
+        """The run's events from the watch's latest scan, each with the rule it matched and its citations."""
+        if not self.authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        scan = self.watch.last_scan or {}
+        events = list(self.watch.last_events)[-EVIDENCE_LIMIT:]
+        report = self.monitor_state.get("report") or {}
+        proposal = self.decision_state.get("proposal") or {}
+        cited = {"report": set(report.get("event_ids") or []), "proposal": set(proposal.get("event_ids") or [])}
+        rows = []
+        for event in events:
+            match = warehouse_watch.classify(event)
+            rows.append({**deepcopy(event),
+                         "flag": match[0] if match else None, "rule": match[1] if match else None,
+                         "cited_by": [name for name, ids in cited.items() if event["event_id"] in ids]})
+        return JSONResponse({"run_id": scan.get("run_id"), "sequence": scan.get("sequence"),
+                             "complete": scan.get("complete"), "scanned_at": scan.get("time"),
+                             "report_id": report.get("report_id"), "proposal_id": proposal.get("proposal_id"),
+                             "events": rows}, headers=NO_STORE)
