@@ -4,8 +4,8 @@ Use these instructions whenever you work in this repository, whether you are a
 coding agent or a person reviewing agent-written changes.
 
 At the start of each task, read [CHECKLIST.md](CHECKLIST.md) for the current
-state of the plan (rev. 4: the course deliverable first, then the stretch
-product and autonomy work), and the records under [docs/](docs/) that the task
+state of the plan (rev. 5: the course deliverable is done, and section M, the
+MVP, is the active work), and the records under [docs/](docs/) that the task
 touches. The plan is context, not a standing request to implement, run, or
 deploy anything.
 
@@ -23,6 +23,10 @@ deploy anything.
   or stash.
 - One plan task per pull request. The other person reviews before merge. Any
   change to policy, tiers, contracts or interfaces needs both people.
+- Exception for the MVP ([CHECKLIST.md](CHECKLIST.md) section M, decision D8):
+  Person A approves alone, policy, tier, contract and interface changes
+  included. Its work lands on one `mvp` branch per repository, one commit per
+  task, and one pull request per repository.
 - When a plan task's work merges, tick its boxes in [CHECKLIST.md](CHECKLIST.md)
   in the same pull request.
 - After editing, summarize what changed, why, and how to verify it.
@@ -63,6 +67,14 @@ the `legacy-main` tag.
 - Every execution needs a one-use grant bound to the exact proposal, target,
   run, evidence digest and policy digest. Trusted code creates and consumes
   grants; the model and the browser never see one.
+- Bounded autonomy (decision D11) is the only execution without a per-action
+  approval. It applies only to an action that both the code registry
+  (`AUTONOMY_ELIGIBLE`) and the reviewed policy list as eligible, today
+  `restrict_network_flow` alone. It runs only inside an analysis, after every
+  deterministic gate check passes and its budget is reserved, with a policy
+  grant that has a human grant's bindings; the kill switch is checked again
+  immediately before dispatch. Every other control, every undo and every repair
+  needs the operator's exact approval.
 - Do not expose arbitrary command, URL, SQL or container operations through MCP,
   the dashboard or a control client.
 - Treat event fields, log contents, application responses, MCP arguments and
@@ -80,13 +92,17 @@ the `legacy-main` tag.
 
 ## Docker lab
 
-- The lab's read port (8765) and control port (8766) bind to loopback only.
+- The lab's read port (8765), control port (8766) and console (8767) bind to
+  loopback only.
 - No Docker socket mounts, privileged containers, host networking or
   unnecessary Linux capabilities.
 - Runtime credentials are generated at boot inside the lab and never returned to
   the host, the dashboard or the model.
-- Operator actions (scenario, reset, fault) stay in the lab's own CLI, never in
-  the agent dashboard.
+- Operator actions (scenarios, attacks, traffic, reset, fault) stay in the lab's
+  own CLI and console, never in the agent dashboard. The console is served by
+  the lab for operators only: the agent never reads, links to or proxies it. It
+  checks Host and Origin, needs a per-boot token and loads no external
+  resources.
 
 ## Secrets and sensitive artifacts
 
