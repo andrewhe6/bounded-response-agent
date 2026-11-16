@@ -227,15 +227,15 @@ commit that completes it.
     - [x] The offline suite passes with nothing deselected (815 tests on 2026-11-15).
     - [x] An offline test restarts the server in the middle of a run, and nothing is analyzed again (`tests/test_restart.py`).
 - [ ] **M2 Lab contract 3.0.0.** Repo bounded-response-docker, folder `warehouse/`. A MAJOR release: `/ready`'s `peers` gains services.
-  - [ ] **M2a Contract 3.0.0**, written before the code: the new peers, `GET /components`, the new event variants and step activities, `/operator/traffic` and the new caps.
-  - [ ] **M2b Structure:** `traffic.py`, `components.py`, `console.py` and `console.html`. Compose adds `inventory`, `reporting` and `workstation-08` with the same hardening, and publishes the console on `127.0.0.1:8767`.
-  - [ ] **M2c Auto-run and ambient traffic**, metered on `/components` only: never on `/events`, the `/health` counters or `/controls`.
-  - [ ] **M2d Attack activities** `stager`, `drop` and `compromise`; every `process_start` names its account.
-  - [ ] **M2e Lab console** with Host and Origin checks, a per-boot token, a CSP nonce and no external resources.
-  - [ ] **M2f `verify.py`** groups for the boot run, traffic, `/components`, each new activity, the controls' effect on ambient work, and the console's checks.
-  - [ ] **M2g Docs:** the READMEs, the lab guide and the 3.0.0 changelog entry.
+  - [x] **M2a Contract 3.0.0**, written before the code: the new peers, `GET /components`, the new event variants and step activities, `/operator/traffic` and the new caps.
+  - [x] **M2b Structure:** `traffic.py`, `components.py`, `console.py` and `console.html`. Compose adds `inventory`, `reporting` and `workstation-08` with the same hardening, and publishes the console on `127.0.0.1:8767`. `LAB_CONSOLE_PORT` names another console port where 8767 is taken; the coordinator holds the account state.
+  - [x] **M2c Auto-run and ambient traffic**, metered on `/components` only: never on `/events`, the `/health` counters or `/controls`. A run at boot; one tick every 3 seconds under the mutations lock (`TRAFFIC`, `TRAFFIC_INTERVAL`); `POST /operator/traffic`.
+  - [x] **M2d Attack activities** `stager`, `drop` and `compromise`; every `process_start` names its account.
+  - [x] **M2e Lab console** with Host and Origin checks, a per-boot token, a CSP nonce and no external resources. `demo.py console` prints the link, with the token in its fragment; the console journals the events each of its actions produced.
+  - [x] **M2f `verify.py`** groups for the boot run, traffic, `/components`, each new activity, the controls' effect on ambient work, and the console's checks. The groups landed with M2c–M2e; M2f recaptured every contract example from the 3.0.0 lab and validated it with `jsonschema` (36 files, 274 events in 33 variants).
+  - [x] **M2g Docs:** the READMEs, the lab guide and the 3.0.0 changelog entry.
   - **Done when:**
-    - [ ] `verify.py` passes in Docker, with `--local` and with `--in-process`.
+    - [x] `verify.py` passes in Docker, with `--local` and with `--in-process` (18 groups each, lab `mvp` at `dcedd75`, 2026-11-15).
     - [ ] `warehouse-v3.0.0` is tagged and released on the lab pull request's merge commit.
 - [ ] **M3 Agent on lab 3.0.0.** Repo agent.
   - [ ] **M3a Vendor the lab at contract 3**, with `/components` read and validated strictly.
