@@ -2,10 +2,10 @@
   "repository": "andrewhe6/bounded-response-docker",
   "path": "warehouse/",
   "tag": "warehouse-v3.0.0",
-  "tag_status": "not yet published: vendored from the lab's mvp branch at the commit below (draft lab pull request #8); warehouse-v3.0.0 is tagged on that pull request's merge commit, and this record moves to it",
-  "commit": "dcedd75a00ccf2a6c850b5d280941f6db53179a5",
+  "tag_status": "published 2026-11-16 on the commit below, the merge of lab pull request #8 (same tree as 686ebb6)",
+  "commit": "e764a3f45646bd12c6a281e8991550b926aa1db5",
   "sha256_lf": {
-    "README.md": "6eb5f99cbaa6e1f607d4956f146463876a75c105e5f7d7f92597cae90a494132",
+    "README.md": "19fbfae3fb68829bbd0b481ddc26b44d07efe641a3c3e1d3569ef998373334b7",
     "examples/components-controlled.json": "95f5438bc0965a532db35f94cfe72221e1794e748e88ab8eaac2f20d456befc3",
     "examples/components-w01-initial.json": "e43362b3faf56bfd1cc48ece6afc90e77540c7f1fa1bb496c8cf0b344dcd00a2",
     "examples/control-backup-response.json": "454cc5ed886169b6da5e2f5ce17c21d6ea891714d23de904c271f88e0d9c21e8",
