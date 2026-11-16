@@ -30,7 +30,7 @@ def test_the_overview_is_one_snapshot_with_new_log_lines_only(lab, watched):
     assert set(first) == {"server_time", "lab", "activity", "watch", "budgets", "incident", "analysis", "decision",
                           "execution", "restore", "autonomy", "store", "log", "log_next"}
     assert first["store"]["available"] is True and first["watch"]["interval_seconds"] == 5
-    assert first["budgets"]["hourly"] == {"used": 0, "limit": 10, "window_minutes": 60, "per_analysis": 4}
+    assert set(first["budgets"]) == {"analysis"}  # the per-analysis cap; there is no hourly one
     tick(browser, app)
     seen = first["log_next"]
     after = browser.get(f"/api/overview?log_after={seen}").json()
@@ -98,7 +98,7 @@ def test_evidence_marks_the_flagged_and_the_cited_events(lab, watched):
     flagged = [event for event in events.values() if event["flag"] == "alert"]
     # Three helper steps: each a process start (R1) and an upload outside the baseline (R2).
     assert len(flagged) == 6 and sorted(event["rule"] for event in flagged) == ["R1"] * 3 + ["R2"] * 3
-    assert all(event["summary"].startswith(event["event_id"]) for event in flagged)
+    assert all(event["summary"] and event["event_id"] not in event["summary"] for event in flagged)  # its own column
     detail = browser.get("/api/incidents").json()["incidents"][0]
     assert detail["refs"]["rules"] == ["R1", "R2"]
     assert all("proposal" in events[eid]["cited_by"] for eid in proposal["event_ids"])

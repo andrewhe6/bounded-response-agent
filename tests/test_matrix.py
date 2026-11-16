@@ -307,7 +307,8 @@ def test_mx08_an_outside_block_is_lifted_after_quiet_seconds_and_approval(m):
                                        "target": actions.DESTINATION})
     overview = analyze(m)
     assert [overview["decision"]["proposal"]["action"]] == row["decision"]["actions"] and sent(m) == []
-    assert any(text.startswith("R5 ") for text in log(m.browser, "alert"))
+    assert any(text.startswith("flagged: a control changed outside the agent") and " · R5, evt-" in text
+               for text in log(m.browser, "alert"))
     before = components(m)["reporting"]["uploads_denied"]
     ambient_tick(m.lab.labs, 5)
     assert components(m)["reporting"]["uploads_denied"] > before  # reports can't reach the archive

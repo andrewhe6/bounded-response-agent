@@ -95,10 +95,7 @@ class Overview:
             "watch": {"enabled": watch.enabled, "interval_seconds": watch.scan_seconds,
                       "undo_quiet_seconds": int(watch.undo_quiet.total_seconds()),
                       "pending_alerts": len(watch.pending)},
-            "budgets": {"hourly": {"used": watch.budget.used(now), "limit": watch.budget.limit,
-                                   "window_minutes": int(watch.budget.window.total_seconds() // 60),
-                                   "per_analysis": warehouse_watch.RESERVE},
-                        "analysis": budget.view() if budget is not None else None},
+            "budgets": {"analysis": budget.view() if budget is not None else None},
             "incident": deepcopy(self.incidents.current),
             "analysis": {"running": self.analysis_running(),
                          "monitor": {"status": self.monitor_state["status"],
@@ -124,9 +121,10 @@ class Overview:
         }, headers=NO_STORE)
 
     def flagged(self) -> list[dict[str, Any]]:
-        """The flagged events still waiting for an analysis, as the map highlights them."""
+        """The flagged events waiting for an analysis or covered by the running one, as the map
+        highlights them."""
         rows = []
-        for item in self.watch.pending[-20:]:
+        for item in (self.watch.analyzed + self.watch.pending)[-20:]:
             event = item.get("event")
             if event is None:
                 continue
@@ -198,18 +196,16 @@ class Overview:
         return JSONResponse({"entries": entries, "available": True}, headers=NO_STORE)
 
     async def model_use(self, request: Request) -> Any:
-        """Model calls: the current analysis's own budget, the watch's hourly ledger, and what bounded
-        autonomy did."""
+        """Model calls: the current analysis's own budget, the calls of the last hour (a record, not
+        a cap), and what bounded autonomy did."""
         if not self.authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
         watch, now = self.watch, self.watch.clock()
         budget = self.app.state.analysis_budget
-        used = watch.budget.used(now)  # also drops calls older than the window
+        used = watch.ledger.used(now)  # also drops calls older than the window
         return JSONResponse({
-            "hourly": {"used": used, "limit": watch.budget.limit,
-                       "window_minutes": int(watch.budget.window.total_seconds() // 60),
-                       "per_analysis": warehouse_watch.RESERVE,
-                       "entries": [{"at": at.isoformat(), "calls": calls} for at, calls in watch.budget.entries]},
+            "last_hour": {"used": used, "window_minutes": int(watch.ledger.window.total_seconds() // 60),
+                          "entries": [{"at": at.isoformat(), "calls": calls} for at, calls in watch.ledger.entries]},
             "analysis": {"usage": budget.view() if budget is not None else None,
                          "monitor_rounds": self.monitor_state.get("api_rounds", 0),
                          "decision_rounds": self.decision_state.get("api_rounds", 0),

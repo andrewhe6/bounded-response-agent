@@ -14,6 +14,7 @@ routes. It never calls a model, never writes to the lab, never opens the lab con
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -32,14 +33,28 @@ if str(ROOT) not in sys.path:
 
 PYTHON = (3, 14)
 DASHBOARD_PORT, LAB_PORTS = 8000, (8765, 8766)
-# The lab's operator console (lab contract 3.0.0): 8767, or LAB_CONSOLE_PORT where 8767 is taken.
+# The lab's operator console (lab contract 3.0.0): 8767, or LAB_CONSOLE_PORT, or the free port
+# `tools/demo.py up` chose and recorded in runtime/lab.json when 8767 was taken.
 CONSOLE_PORT = 8767
+LAB_FILE = ROOT / "runtime" / "lab.json"
 CONFIG_HINT = "~/.bounded-response-conf"
 
 
-def console_port() -> int | None:
-    """The console's host port: LAB_CONSOLE_PORT, else 8767. None if the variable is malformed."""
-    value = os.environ.get("LAB_CONSOLE_PORT", str(CONSOLE_PORT))
+def recorded_console_port() -> int | None:
+    """The console port the launcher started the lab with, if it recorded one."""
+    try:
+        port = json.loads(LAB_FILE.read_text(encoding="utf-8")).get("console_port")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return port if type(port) is int and 1024 <= port <= 65535 else None
+
+
+def console_port(lab_answers: bool | None = None) -> int | None:
+    """The console's host port: LAB_CONSOLE_PORT; else, while the lab runs, the port the launcher
+    recorded; else 8767. None if the variable is malformed."""
+    value = os.environ.get("LAB_CONSOLE_PORT")
+    if value is None:
+        return (recorded_console_port() if lab_answers else None) or CONSOLE_PORT
     return int(value) if value.isdigit() and 1024 <= int(value) <= 65535 else None
 
 
@@ -163,7 +178,6 @@ def check_watch_settings() -> Result:
     """The optional [watch] table of integrations.toml: the watch's scan interval and limits."""
     try:
         import integration_settings
-        import warehouse_watch
         watch = integration_settings.load_watch_settings()
     except ImportError:
         return Result("FAIL", "Watch settings", "the agent's modules can't be imported",
@@ -172,11 +186,10 @@ def check_watch_settings() -> Result:
         return Result("FAIL", "Watch settings", f"integrations.toml: {error}",
                       f"Fix or remove the [watch] table in {CONFIG_HINT}/integrations.toml; "
                       "config/integrations.example.toml shows the keys and their ranges.")
-    detail = (f"scan every {watch.scan_seconds} s; {watch.hourly_model_calls} model calls an hour for automatic "
-              f"analyses; undo proposed after {watch.undo_quiet_seconds} quiet s")
-    if watch.hourly_model_calls < warehouse_watch.RESERVE:
-        return Result("WARN", "Watch settings", detail + "; that leaves no room for an automatic analysis",
-                      f"Set [watch] hourly_model_calls to {warehouse_watch.RESERVE} or more, or use Analyze now.")
+    detail = f"scan every {watch.scan_seconds} s; undo proposed after {watch.undo_quiet_seconds} quiet s"
+    if watch.retired:
+        return Result("WARN", "Watch settings", detail + f"; [watch] {', '.join(watch.retired)} is no longer used",
+                      f"Remove it from {CONFIG_HINT}/integrations.toml; it is ignored.")
     return Result("OK", "Watch settings", detail)
 
 
@@ -257,7 +270,7 @@ def check_ports(lab_answers: bool | None) -> list[Result]:
 def check_console_port(lab_answers: bool | None) -> Result:
     """The lab console's host port. The checker never opens the console: it only sees whether the
     port is taken, and by the running lab or by something else."""
-    port = console_port()
+    port = console_port(lab_answers)
     if port is None:
         return Result("FAIL", "Console port", "LAB_CONSOLE_PORT is not a port number from 1024 to 65535",
                       "Set it to a free port, such as 8768, or unset it to use 8767.")
@@ -269,6 +282,10 @@ def check_console_port(lab_answers: bool | None) -> Result:
                       "Run this check with the LAB_CONSOLE_PORT the lab was started with.")
     if not listening(port):
         return Result("OK", name, "free for the lab's console")
+    if "LAB_CONSOLE_PORT" not in os.environ and lab_answers is not None:
+        return Result("WARN", name, "used by another program; tools/demo.py up picks the next free port for the "
+                      "console", "Nothing to do with the launcher. Starting the lab by hand with docker compose? "
+                      "Set LAB_CONSOLE_PORT to a free port first.")
     other = port + 1 if port < 65535 else 8768
     fix = (f"Something else uses {port}. Start the lab with another console port, for example "
            f"$env:LAB_CONSOLE_PORT = \"{other}\" (PowerShell) or LAB_CONSOLE_PORT={other} (bash), "

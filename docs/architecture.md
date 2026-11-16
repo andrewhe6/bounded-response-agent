@@ -71,7 +71,7 @@ sequenceDiagram
   participant Executor
   Watch->>Lab: GET /ready, /health, /controls, /events (every 5 s)
   Watch->>Watch: rules R1-R6 against the reviewed baseline
-  Note over Watch: activity settles; hourly model budget allows
+  Note over Watch: activity settles
   Watch->>Monitor: analyze the run
   Monitor->>Decision: report (cites events and references)
   Decision->>Decision: checked comparison: flows each action stops, business cost

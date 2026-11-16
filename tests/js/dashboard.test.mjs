@@ -5,8 +5,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { actionLabel, countdown, localTime, preconditionLabel, rate, shortId, zoneLabel } from '../../webapp/static/format.js';
+import { reviewDestination } from '../../webapp/static/header.js';
 import { mapModel } from '../../webapp/static/map.js';
-import { pipelineSteps } from '../../webapp/static/pipeline.js';
+import { nextStep, pipelineSteps } from '../../webapp/static/pipeline.js';
 
 const OPEN = {
   destination: { name: 'archive.example.test', blocked: false },
@@ -58,8 +59,8 @@ test('the pipeline marks each reached stage, the current one, and the alternativ
   const policy = pipelineSteps({ status: 'open', stages: {
     detected: '2026-11-15T12:00:00Z', assessed: '2026-11-15T12:00:05Z', proposed: '2026-11-15T12:00:09Z',
     authorized: '2026-11-15T12:00:09Z', executing: '2026-11-15T12:00:10Z', verified: '2026-11-15T12:00:20Z' } });
-  assert.deepEqual(policy.map((step) => step.label), ['Detected', 'Assessed', 'Proposed', 'Authorized by policy',
-    'Executing', 'Verified', 'Undo proposed', 'Restored']);
+  assert.deepEqual(policy.map((step) => step.label), ['Flagged', 'Analyzed', 'Proposed', 'Approved by policy',
+    'Applying', 'Verified', 'Undo offered', 'Undone']);
   assert.deepEqual(policy.filter((step) => step.current).map((step) => step.label), ['Verified']);
   const failed = pipelineSteps({ status: 'closed', stages: { detected: 'x', rolled_back: 'y' } });
   assert.equal(failed[5].label, 'Rolled back');
@@ -67,10 +68,48 @@ test('the pipeline marks each reached stage, the current one, and the alternativ
   assert.equal(pipelineSteps({ status: 'open', stages: { approved: 'x' } })[3].label, 'Approved');
 });
 
+test('one line says what happens next', () => {
+  assert.equal(nextStep(null), 'Nothing needs a response. The agent keeps watching.');
+  assert.match(nextStep({ status: 'open', stages: { detected: 'x' } }), /^Next: once the activity settles/);
+  assert.equal(nextStep({ status: 'open', stages: { detected: 'x', assessed: 'y', proposed: 'z' } }, { kind: 'wait' }),
+    'Your turn: approve or reject below.');
+  assert.match(nextStep({ status: 'open', stages: { detected: 'x', verified: 'y' } }), /^Done: the change holds/);
+  assert.equal(nextStep({ status: 'closed', outcome: 'contained', stages: { detected: 'x' } }),
+    'Closed: contained. The agent keeps watching.');
+});
+
+test('the incident summary follows the current activity even without an open incident', () => {
+  const closed = { status: 'closed', outcome: 'contained', stages: {} };
+  for (const incident of [null, closed]) {
+    assert.equal(nextStep(incident, { kind: 'wait' }), 'Your turn: approve or reject below.');
+    for (const kind of ['down', 'off', 'busy']) {
+      assert.equal(nextStep(incident, { kind, text: 'Current status' }), 'Current status');
+    }
+  }
+});
+
+test('the review shortcut follows the pending response, undo or repair and disappears otherwise', () => {
+  const decision = { status: 'completed', proposal: { approval_required: true }, operator_choice: null };
+  const restore = { status: 'proposed', proposal: { kind: 'undo' } };
+  const waiting = { activity: { kind: 'wait' }, decision, restore };
+  assert.deepEqual(reviewDestination(waiting), { id: 'decision-panel', label: 'Review response' });
+  for (const done of [{ ...decision, operator_choice: 'approve' }, { ...decision, operator_choice: 'policy' },
+    { ...decision, status: 'stale_evidence' }, { ...decision, proposal: { approval_required: false } }]) {
+    assert.deepEqual(reviewDestination({ ...waiting, decision: done }), { id: 'restore-panel', label: 'Review undo' });
+    assert.equal(reviewDestination({ ...waiting, decision: done, restore: {} }), null);
+  }
+  assert.deepEqual(reviewDestination({ activity: { kind: 'wait' }, restore: {
+    status: 'proposed', proposal: { kind: 'repair' } } }), { id: 'restore-panel', label: 'Review repair' });
+  for (const kind of ['scan', 'down', 'busy', 'off']) {
+    assert.equal(reviewDestination({ ...waiting, activity: { kind } }), null);
+  }
+  assert.equal(reviewDestination({}), null);
+});
+
 test('the map shows each control as an overlay', () => {
   const calm = mapModel(overview());
   assert.ok(edge(calm, 'lane-a').classes.includes('active') && edge(calm, 'lane-a-backup').classes.includes('idle'));
-  assert.match(calm.summary, /No control is in effect\. 40 orders per minute\./);
+  assert.equal(calm.summary, 'No control is in effect. Lane A orders come from workstation 07. 40 orders per minute.');
   const blocked = mapModel(overview({ destination: { name: 'archive.example.test', blocked: true } }));
   assert.deepEqual([edge(blocked, 'to-archive').classes, edge(blocked, 'to-archive').label], [['stopped'], 'blocked']);
   const restricted = mapModel(overview({ flow: { ...OPEN.flow, restricted: true } }));
@@ -82,7 +121,7 @@ test('the map shows each control as an overlay', () => {
   assert.ok(isolated.nodes['workstation-07'].classes.includes('isolated'));
   assert.ok(edge(isolated, 'lane-a').classes.includes('idle') && edge(isolated, 'lane-a-backup').classes.includes('active'));
   assert.ok(edge(isolated, 'uploads').classes.includes('stopped'));
-  assert.match(isolated.summary, /runs on the backup station/);
+  assert.match(isolated.summary, /workstation 07 is isolated\. Lane A orders come from the backup station\./);
   const down = mapModel(overview({}, { lab: { last_scan: { controls: OPEN, service_down_event: 'evt-000009' } } }));
   assert.ok(down.nodes['order-service'].classes.includes('down'));
 });
@@ -97,6 +136,7 @@ test('flagged hosts and paths come from the flags and the proposal flows', () =>
   assert.ok(model.nodes['drop.example.test'].classes.includes('flagged'));
   assert.ok(edge(model, 'to-drop').classes.includes('flagged') && edge(model, 'uploads').classes.includes('flagged'));
   assert.ok(!edge(model, 'to-archive').classes.includes('flagged'));
+  assert.match(model.summary, /^Flagged: Workstation 07, drop\.example\.test\./);
 });
 
 test('the effect of approval previews the simulated controls, and only what changes', () => {

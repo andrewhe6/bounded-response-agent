@@ -140,23 +140,29 @@ def test_the_watch_limits_are_checked_and_shown(setup, capsys):
     checker, conf, _, _ = setup
     path = conf / "integrations.toml"
     assert checker.main(["--no-lab"]) == 0
-    assert "[ OK ] Watch settings: scan every 5 s; 10 model calls an hour" in capsys.readouterr().out
+    assert "[ OK ] Watch settings: scan every 5 s; undo proposed after 30 quiet s" in capsys.readouterr().out
+    # The retired hourly cap is ignored, with a hint to remove it.
     path.write_text(path.read_text(encoding="utf-8") + "[watch]\nhourly_model_calls = 2\n", encoding="utf-8")
     assert checker.main(["--no-lab"]) == 0
-    assert "[WARN] Watch settings" in capsys.readouterr().out
-    path.write_text(path.read_text(encoding="utf-8").replace("= 2", "= 99"), encoding="utf-8")
+    assert "[WARN] Watch settings: scan every 5 s; undo proposed after 30 quiet s; [watch] hourly_model_calls " \
+           "is no longer used" in capsys.readouterr().out
+    path.write_text(path.read_text(encoding="utf-8").replace("hourly_model_calls = 2", "scan_seconds = 99"),
+                    encoding="utf-8")
     assert checker.main(["--no-lab"]) == 1
     output = capsys.readouterr().out
-    assert "[FAIL] Watch settings: integrations.toml: [watch] hourly_model_calls" in output
+    assert "[FAIL] Watch settings: integrations.toml: [watch] scan_seconds" in output
 
 
 @pytest.mark.parametrize("value,lab,taken,status", [
     (None, True, {8767}, "OK"), (None, True, set(), "WARN"), (None, False, set(), "OK"),
-    (None, False, {8767}, "FAIL"), (None, None, {8767}, "WARN"), ("8768", False, {8767}, "OK"),
+    (None, False, {8767}, "WARN"), (None, None, {8767}, "WARN"), ("8768", False, {8767}, "OK"),
+    ("8768", False, {8768}, "FAIL"),
     ("8768", True, {8768}, "OK"), ("80", True, set(), "FAIL"), ("port", None, set(), "FAIL")])
 def test_the_console_port_follows_lab_console_port(monkeypatch, value, lab, taken, status):
-    # M5: the lab console's host port, 8767 unless LAB_CONSOLE_PORT names another.
+    # M5: the lab console's host port, 8767 unless LAB_CONSOLE_PORT names another. Without the
+    # variable, a taken 8767 is only a warning: the launcher picks the next free port.
     checker = load_checker()
+    monkeypatch.setattr(checker, "LAB_FILE", Path("no-such-dir") / "lab.json")
     if value is None:
         monkeypatch.delenv("LAB_CONSOLE_PORT", raising=False)
     else:
@@ -166,6 +172,18 @@ def test_the_console_port_follows_lab_console_port(monkeypatch, value, lab, take
     assert result.status == status, result
     if status == "FAIL" and taken:
         assert "LAB_CONSOLE_PORT" in result.fix
+
+
+def test_the_console_port_the_launcher_chose_is_checked_while_the_lab_runs(monkeypatch, tmp_path):
+    checker = load_checker()
+    monkeypatch.delenv("LAB_CONSOLE_PORT", raising=False)
+    monkeypatch.setattr(checker, "LAB_FILE", tmp_path / "lab.json")
+    (tmp_path / "lab.json").write_text('{"console_port": 8768}', encoding="utf-8")
+    monkeypatch.setattr(checker, "listening", lambda port: port in {8767, 8768})  # 8767: another program
+    result = checker.check_console_port(True)
+    assert (result.status, result.name, result.detail) == ("OK", "Console port 8768", "held by the running lab")
+    # With the lab stopped, the record is stale: 8767 is checked again.
+    assert checker.check_console_port(False).name == "Console port 8767"
 
 
 def test_the_agent_store_is_checked_read_only(tmp_path):

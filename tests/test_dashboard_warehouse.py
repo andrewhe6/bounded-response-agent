@@ -32,14 +32,18 @@ def test_the_page_is_the_console_shell_with_a_strict_csp(review):
     assert f'<meta name="dashboard-token" content="{app.state.dashboard_token}">' in html
     assert re.findall(r"<script\b[^>]*>", html) == ['<script type="module" src="/static/app.js">']
     assert "<style" not in html and " style=" not in html and not re.search(r"\son[a-z]+=", html)
-    for marker in ('id="status-strip"', 'id="lab-health"', 'id="lab-rate"', 'id="lab-controls"', 'id="model-calls"',
+    for marker in ('id="status-strip"', 'id="lab-health"', 'id="lab-rate"', 'id="lab-controls"', 'id="incident-next"',
                    'id="autonomy-switch"', 'id="explain-toggle"', 'id="now-line"', 'id="analyze-now"',
+                   'id="review-action"', 'id="incident-steps"',
                    'id="pipeline"', 'id="map"', 'id="map-summary"', 'id="effect-toggle"', 'id="decision-body"',
                    'id="outcome-body"', 'id="restore-body"', 'id="tab-activity"', 'id="tab-incidents"',
                    'id="tab-evidence"', 'id="tab-audit"', 'id="tab-model"', 'id="confirm-dialog"',
                    'id="glossary-dialog"', 'class="explain"'):
         assert marker in html, marker
     assert browser.get("/", headers={"host": "evil.example:8000"}).status_code == 403
+    assert 'id="model-calls"' not in html  # no hourly cap to show
+    icon = browser.get("/favicon.ico")  # no icon: an empty answer, not a 404
+    assert icon.status_code == 204 and icon.content == b"" and icon.headers["content-security-policy"] == CSP
 
 
 def test_static_files_come_from_an_allowlist_with_the_same_headers(review):
@@ -124,11 +128,11 @@ def test_the_audit_tab_filters_by_proposal_and_by_incident(review):
     assert browser.get("/api/audit", headers={"x-dashboard-token": "wrong"}).status_code == 403
 
 
-def test_model_use_reports_the_analysis_the_hour_and_autonomy(review):
+def test_model_use_reports_the_analysis_the_last_hour_and_autonomy(review):
     browser, *_ = review
     data = browser.get("/api/model-use").json()
-    assert set(data) == {"hourly", "analysis", "autonomy"}
-    assert {"used", "limit", "window_minutes", "per_analysis", "entries"} <= set(data["hourly"])
+    assert set(data) == {"last_hour", "analysis", "autonomy"}
+    assert set(data["last_hour"]) == {"used", "window_minutes", "entries"}  # a record: no limit
     assert data["analysis"]["monitor_rounds"] == 1 and data["autonomy"]["mode"] == "bounded_autonomy"
     assert data["autonomy"]["ledger"] == [] and "grant" not in json.dumps(data)
 

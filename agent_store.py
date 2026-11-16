@@ -6,7 +6,7 @@ What it keeps, so a restarted server neither repeats work nor forgets what it di
 - `watch_cursor`: the watch's event cursor per run, with the flags it has not analyzed yet.
 - `restore_offered`: undo and repair candidates the watch already proposed, per run.
 - `agent_controls`: the agent's own verified controls and its stack of verified executions.
-- `model_ledger`: model calls the monitoring loop spent, for its rolling hourly cap.
+- `model_ledger`: model calls the agent's analyses spent, shown for the last hour (not a cap).
 - `autonomy_ledger`: what bounded autonomy did, for its budget and cooldown.
 - `incidents` and `incident_events`: each incident and its timeline.
 

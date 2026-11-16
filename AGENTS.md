@@ -35,7 +35,7 @@ deploy anything.
 
 | Path | Contents |
 | --- | --- |
-| `server.py`, `webapp/`, `webapp/static/` | Local dashboard and MCP server (Starlette/Uvicorn, loopback only): `server.py` starts it, `webapp/` holds one module per stage (analysis, review, execution, restore, watch wiring, autonomy, overview, routes) over shared state, and `webapp/static/` is the operator console: ES modules with no build step and no external resource, under a `script-src 'self'` CSP |
+| `server.py`, `webapp/`, `webapp/static/` | Local dashboard and MCP server (Starlette/Uvicorn, loopback only): `server.py` starts it, `webapp/` holds one module per stage (analysis, review, execution, restore, watch wiring, autonomy, overview, routes) over shared state, and `webapp/static/` is the agent dashboard: ES modules with no build step and no external resource, under a `script-src 'self'` CSP |
 | `monitor.py`, `decision.py` | Monitor and Decision: one bounded model call each over a warehouse capture |
 | `autonomy.py`, `agent_store.py`, `incidents.py` | Bounded autonomy's pure gate (D11); the SQLite agent store under ignored `runtime/` (settings, watch cursor, controls, model and autonomy ledgers, incidents; never a grant); incidents and their timelines |
 | `reference_store.py`, `reference/` | The reviewed warehouse reference and policy (digest pinned in code) |

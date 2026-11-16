@@ -140,13 +140,14 @@ export function mapModel(overview, { effect = false } = {}) {
 
 export function summarize(model, overview) {
   const st = model.state;
-  const parts = [`Order intake lane A runs on ${st.onBackup ? 'the backup station' : 'workstation 07'}.`];
+  const parts = [];
+  const flagged = Object.values(model.nodes).filter((node) => node.classes.includes('flagged')).map((node) => node.label);
+  if (flagged.length) parts.push(`Flagged: ${flagged.join(', ')}.`);
+  if (st.down) parts.push('The order service is down.');
   const controls = [st.restricted && "the helper's archive flow is restricted", st.blocked && 'archive.example.test is blocked',
     st.disabled && 'svc-warehouse-helper is disabled', st.isolated && 'workstation 07 is isolated'].filter(Boolean);
   parts.push(controls.length ? `In effect: ${controls.join('; ')}.` : 'No control is in effect.');
-  if (st.down) parts.push('The order service is unavailable.');
-  const flagged = Object.values(model.nodes).filter((node) => node.classes.includes('flagged')).map((node) => node.label);
-  if (flagged.length) parts.push(`Flagged: ${flagged.join(', ')}.`);
+  parts.push(`Lane A orders come from ${st.onBackup ? 'the backup station' : 'workstation 07'}.`);
   const orders = overview.lab && overview.lab.orders_per_minute;
   if (typeof orders === 'number') parts.push(`${rate(orders)} orders per minute.`);
   return parts.join(' ');

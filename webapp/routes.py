@@ -56,6 +56,7 @@ class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, Autono
 
     def routes(self) -> list[Route]:
         return [Route("/", self.home),
+                Route("/favicon.ico", self.favicon),
                 Route("/static/{path:path}", self.asset),
                 Route("/api/overview", self.overview),
                 Route("/api/incidents", self.incidents_list),
@@ -90,6 +91,10 @@ class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, Autono
         # The token is URL-safe base64, so it needs no escaping inside the attribute.
         html = (STATIC / "index.html").read_text(encoding="utf-8").replace("__TOKEN__", self.token)
         return HTMLResponse(html, headers=PAGE_HEADERS)
+
+    async def favicon(self, request: Request) -> Any:
+        """No icon: the browser's request gets an empty answer instead of a 404."""
+        return Response(status_code=204, headers=PAGE_HEADERS)
 
     async def asset(self, request: Request) -> Any:
         """One of the page's own modules, stylesheets or images; anything else is not found."""

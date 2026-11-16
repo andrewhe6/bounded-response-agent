@@ -18,8 +18,11 @@ DEFAULT_READ_URL = "http://127.0.0.1:8765"
 # The lab contract MAJOR this agent build speaks. The setting must name it exactly.
 SUPPORTED_CONTRACT = "3"
 WAREHOUSE_KEYS = {"read_url", "lab_dir", "contract"}
-# The watch's limits: (default, lowest, highest). Decision 0002 sets the hourly default.
-WATCH_LIMITS = {"scan_seconds": (5, 2, 30), "hourly_model_calls": (10, 0, 30), "undo_quiet_seconds": (30, 10, 600)}
+# The watch's limits: (default, lowest, highest).
+WATCH_LIMITS = {"scan_seconds": (5, 2, 30), "undo_quiet_seconds": (30, 10, 600)}
+# Keys an older template had, accepted and ignored so an existing file keeps working: the hourly
+# model-call cap was removed on 2026-11-16 (decision 0002's second amendment).
+RETIRED_WATCH_KEYS = {"hourly_model_calls"}
 MAX_SETTINGS_BYTES = 16 * 1024
 
 
@@ -32,11 +35,11 @@ class WarehouseSettings:
 
 @dataclass(frozen=True)
 class WatchSettings:
-    """How often the watch scans, how many model calls its analyses may spend in a rolling hour, and
-    how long nothing must be flagged before it proposes the undo of a control."""
+    """How often the watch scans, and how long nothing must be flagged before it proposes the undo
+    of a control. `retired` names the ignored keys the file still holds."""
     scan_seconds: int = WATCH_LIMITS["scan_seconds"][0]
-    hourly_model_calls: int = WATCH_LIMITS["hourly_model_calls"][0]
     undo_quiet_seconds: int = WATCH_LIMITS["undo_quiet_seconds"][0]
+    retired: tuple[str, ...] = ()
 
 
 def _read_url(value: object) -> str:
@@ -85,7 +88,7 @@ def _load(path: Path) -> dict[str, Any] | None:
 
 
 def _watch(table: dict[str, Any]) -> WatchSettings:
-    unknown = set(table) - set(WATCH_LIMITS)
+    unknown = set(table) - set(WATCH_LIMITS) - RETIRED_WATCH_KEYS
     if unknown:
         raise ValueError(f"[watch] has unknown keys: {', '.join(sorted(unknown))}.")
     values = {}
@@ -94,7 +97,7 @@ def _watch(table: dict[str, Any]) -> WatchSettings:
         if type(value) is not int or not lowest <= value <= highest:
             raise ValueError(f"[watch] {key} must be a whole number from {lowest} to {highest}.")
         values[key] = value
-    return WatchSettings(**values)
+    return WatchSettings(**values, retired=tuple(sorted(RETIRED_WATCH_KEYS & set(table))))
 
 
 def load_warehouse_settings(path: Path | None = None) -> WarehouseSettings:

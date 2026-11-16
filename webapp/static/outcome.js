@@ -27,7 +27,7 @@ export function renderOutcome(overview) {
     TONE[execution.status]);
   if (execution.status === 'running') {
     fill(body, h('p', null, execution.message || 'The Executor is applying the control and verifying it.'),
-      h('p', { class: 'muted' }, execution.authorized_by === 'policy' ? 'Authorized by policy (bounded autonomy).' : 'Approved by you.'));
+      h('p', { class: 'muted' }, execution.authorized_by === 'policy' ? 'Approved by policy (bounded autonomy).' : 'Approved by you.'));
     return;
   }
   if (!result) {
@@ -38,13 +38,17 @@ export function renderOutcome(overview) {
     h('p', { class: 'lead' }, `${actionLabel(result.action)}: ${EXECUTION[result.status] || humanize(result.status)}`),
     h('p', null, result.message),
     h('dl', { class: 'facts' },
-      h('dt', null, 'Authorized'), h('dd', null, execution.authorized_by === 'policy' ? 'by policy (bounded autonomy)' : 'by your approval'),
+      h('dt', null, 'Approved'), h('dd', null, execution.authorized_by === 'policy' ? 'by policy (bounded autonomy)' : 'by you'),
       h('dt', null, 'Control took effect'), h('dd', null, answer(result.control_took_effect, 'yes, shown by a fresh probe', 'no')),
-      h('dt', null, 'Mission still runs'), h('dd', null, answer(result.mission_requirements_met, 'yes, orders accepted', 'no')),
+      h('dt', null, 'Orders still flow'), h('dd', null, answer(result.mission_requirements_met, 'yes', 'no')),
       result.rollback ? h('dt', null, 'Rollback') : null,
-      result.rollback ? h('dd', null, humanize(result.rollback)) : null,
-      h('dt', null, 'Reason'), h('dd', { class: 'mono' }, result.reason || '–'),
-      h('dt', null, 'Audit'), h('dd', null, result.audit_persisted === false ? h('span', { class: 'health-bad' }, 'not recorded') : 'recorded')));
+      result.rollback ? h('dd', null, humanize(result.rollback)) : null),
+    result.audit_persisted === false ? h('p', { class: 'notice bad' }, 'The audit could not be recorded.') : null,
+    h('details', null, h('summary', null, 'Verification record'),
+      h('dl', { class: 'facts' },
+        h('dt', null, 'Reason'), h('dd', { class: 'mono' }, result.reason || '–'),
+        h('dt', null, 'Audit'), h('dd', null, result.audit_persisted === true ? 'recorded'
+          : result.audit_persisted === false ? 'not recorded' : 'unknown'))));
 }
 
 export function renderRestore(overview, act) {
@@ -56,17 +60,19 @@ export function renderRestore(overview, act) {
     const repair = proposal.kind === 'repair';
     fill(body,
       h('p', { class: 'lead' }, actionLabel(proposal.action)),
-      h('p', { class: 'target' }, 'Exact target ', h('code', null, proposal.target)),
+      h('p', { class: 'target' }, 'Target ', h('code', null, proposal.target)),
       h('p', null, repair ? 'The order service has failed. The agent proposes restarting it; no control changes.'
         : `It undoes ${actionLabel(proposal.reverses)}${proposal.origin === 'outside' ? ', applied outside the agent' : ''}.`),
-      h('dl', { class: 'facts' },
-        h('dt', null, 'Proposed by'), h('dd', null, proposal.proposed_by === 'agent' ? 'the agent' : 'you'),
-        h('dt', null, 'Expires'), h('dd', null, localTime(proposal.expires_at), ' ', countdownSpan(proposal.expires_at, 'in ')),
-        h('dt', null, 'Proposal'), h('dd', { class: 'mono' }, proposal.rollback_id)),
       h('div', { class: 'actions' },
         h('button', { type: 'button', id: 'restore-approve', onclick: () => act.restore(proposal, 'approve') },
           `Approve: ${actionLabel(proposal.action)}`),
-        h('button', { type: 'button', class: 'ghost', id: 'restore-reject', onclick: () => act.restore(proposal, 'reject') }, 'Reject')));
+        h('button', { type: 'button', class: 'ghost', id: 'restore-reject', onclick: () => act.restore(proposal, 'reject') }, 'Reject')),
+      h('p', { class: 'muted' }, 'Expires in ', countdownSpan(proposal.expires_at)),
+      h('details', null, h('summary', null, 'Proposal details'),
+        h('dl', { class: 'facts' },
+          h('dt', null, 'Proposed by'), h('dd', null, proposal.proposed_by === 'agent' ? 'the agent' : 'you'),
+          h('dt', null, 'Expires'), h('dd', null, localTime(proposal.expires_at)),
+          h('dt', null, 'Proposal'), h('dd', { class: 'mono' }, proposal.rollback_id))));
     return;
   }
   if (restore.status === 'running') {
@@ -79,7 +85,7 @@ export function renderRestore(overview, act) {
     result ? h('div', null, h('p', { class: 'lead' }, humanize(result.status)), h('p', null, result.message),
       h('dl', { class: 'facts' },
         h('dt', null, 'Path restored'), h('dd', null, answer(result.path_restored, 'yes', 'no')),
-        h('dt', null, 'Mission still runs'), h('dd', null, answer(result.mission_requirements_met, 'yes', 'no')))) : null,
+        h('dt', null, 'Orders still flow'), h('dd', null, answer(result.mission_requirements_met, 'yes', 'no')))) : null,
     !result && !source ? h('p', { class: 'muted' }, restore.message || 'Nothing to restore.') : null,
     source ? h('div', null,
       h('p', null, source.kind === 'repair' ? 'The order service has failed.'

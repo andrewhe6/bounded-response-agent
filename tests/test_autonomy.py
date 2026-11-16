@@ -292,7 +292,7 @@ def test_an_eligible_restriction_runs_by_policy_and_is_verified(lab, autonomous)
     # The incident's pipeline says who authorized it, and the log says so too.
     incident = browser.get(f"/api/incidents/{overview['incident']['incident_id']}").json()
     assert {"authorized", "executing", "verified"} <= set(incident["stages"]) and "approved" not in incident["stages"]
-    assert any("authorized by policy (bounded autonomy)" in text for text in log(browser, "alert"))
+    assert any("bounded autonomy authorized it by policy" in text for text in log(browser, "alert"))
     # Its undo still needs the operator: the restriction is an agent control the undo can name.
     assert RESTRICT in app.state.dashboard.agent_controls
 

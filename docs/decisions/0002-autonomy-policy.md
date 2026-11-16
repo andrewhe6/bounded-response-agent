@@ -270,7 +270,7 @@ lower them, but raising one needs a reviewed change to this decision.
 | Month (calendar month, UTC) | **20,000,000 tokens**, input plus output as the API reports them | No live model calls until the next month. Polling, verification and reconciliation continue, with a visible status. |
 | Analyze run (Monitor and Decision together) | **8 calls, 150,000 tokens** | The run stops with `budget_exhausted` and produces no proposal |
 | One call | `max_output_tokens` from the private config (the loader allows 300–8,000) | Enforced by the API request |
-| Monitoring loop (P5.6) | **10 calls per rolling hour**; polling itself makes no model calls | Model analysis is deferred; deterministic monitoring continues |
+| Monitoring loop (P5.6) | ~~10 calls per rolling hour~~ removed 2026-11-16 (second amendment below); polling itself makes no model calls | Not applicable: each analysis keeps the run cap |
 | Scorecard (P2.4) | **9 runs, 1,500,000 tokens** | The scorecard aborts and reports what finished |
 
 **Enforcement.** P2.4 implements the run and scorecard caps and the usage ledger; P5.6 implements
@@ -299,6 +299,20 @@ the optional `[watch]` table of the private `integrations.toml` sets `hourly_mod
 (8 calls, 150,000 tokens) is unchanged. A value below 4 leaves no room for an automatic analysis,
 which may need 4 calls; Analyze now still runs on its own per-run budget. The watch's spends are
 kept in the agent store's model ledger, so a restart doesn't reset the hour.
+
+**Second amendment (2026-11-16, at Person A's request under D8).** The monitoring loop's hourly cap
+is removed, to keep the demo flow simple: flagged activity is analyzed as soon as it settles, with
+no wait for calls to age out. The `[watch] hourly_model_calls` setting is retired (an existing file
+that still sets it loads with a warning from the setup checker, and the value is ignored), and the
+dashboard no longer shows a "model calls this hour" counter. What still bounds model use:
+
+- the run cap (8 calls, 150,000 tokens) on every analysis, manual or automatic;
+- the watch analyzes only flagged activity, once it settles, and only while the dashboard is open
+  and the lab answers; a refused or failed analysis is retried once, never in a loop;
+- routine activity and containment echoes need no model call.
+
+The agent store's model ledger still records every analysis's calls, and the dashboard's Model use
+tab shows the last hour's, as a record. The month cap is unchanged (still not implemented).
 
 **Private config.** Today's private config allows 6 rounds each for Monitor and Decision. Set
 `max_api_rounds = 4` so both fit the 8-call run cap; the run counter enforces 8 either way (for

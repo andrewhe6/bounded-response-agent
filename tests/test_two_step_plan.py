@@ -139,24 +139,22 @@ def test_without_a_plan_a_verified_backup_starts_no_analysis(lab, planned):
     assert not any(item["event_type"] == "plan_continued" for item in audits(lab))
 
 
-def test_the_plan_waits_for_the_hourly_budget_and_analyze_now_covers_it(lab, planned):
+def test_analyze_now_covers_the_plans_next_step(lab, planned):
     browser, app, calls, choices = planned
     choices += [PLAN, ("isolate_workstation", {})]
-    app.state.watch.budget.limit = 4  # room for one automatic analysis only
     tick(browser, app)
     tick(browser, app)
     _, outcome = approve(browser, app)
     assert outcome["status"] == "verified"
-    tick(browser, app)
     watch = app.state.watch
-    assert watch.status == "budget" and calls == ["monitor", "decision"]
-    assert [item["id"][:5] for item in watch.pending] == ["plan-"]
-    assert "Analyze now" in watch.message
+    assert calls == ["monitor", "decision"] and [item["id"][:5] for item in watch.pending] == ["plan-"]
     started = browser.post("/api/analysis/start", json={"minutes": 60, "mode": "warehouse"})
     assert started.status_code == 202, started.text
     browser.portal.call(lambda: app.state.analysis_task)
     assert calls == ["monitor", "decision"] * 2 and watch.pending == []
     assert browser.get("/api/decision").json()["proposal"]["action"] == "isolate_workstation"
+    tick(browser, app)
+    assert calls == ["monitor", "decision"] * 2  # the plan's next step is analyzed once
 
 
 def test_an_operator_chosen_alternative_takes_its_plan_from_the_comparison(lab, planned):

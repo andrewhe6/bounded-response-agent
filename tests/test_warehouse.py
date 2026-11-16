@@ -279,7 +279,7 @@ def test_dashboard_warehouse_run_and_response_boundary(monkeypatch):
     app = server.create_app()
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
-        assert "operator console" in browser.get("/").text
+        assert "agent dashboard" in browser.get("/").text
         assert browser.portal.call(app.state.monitor_only, 5).status_code == 202
         # Waiting on the task avoids sleeps and proves the actual dashboard worker path.
         browser.portal.call(lambda: app.state.monitor_task)

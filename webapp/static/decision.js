@@ -1,13 +1,14 @@
-// The decision card: what Decision proposes, why, what it costs, how it compares with the other five
-// actions, and the operator's choice. Approval goes through an in-page confirmation that names the
-// exact action and target; the server then holds the one-use grant.
+// The proposal card: what Decision proposes and the operator's buttons first, then why and what it
+// costs; Monitor's assessment, the comparison with the other five actions and the cited events fold
+// away under "Evidence and all six options". Approval goes through an in-page confirmation that names the exact action
+// and target; the server then holds the one-use grant.
 
 import { byId, fill, h, show } from './dom.js';
 import { FUNCTIONS, actionLabel, humanize, localTime, preconditionLabel, shortFlow, shortId } from './format.js';
 
 const STOPPED = {
-  stale_evidence: 'This proposal expired or the lab changed under it, so it no longer applies.',
-  model_output_invalid: 'Decision proposed something the checks refused.',
+  stale_evidence: 'This proposal expired, or the lab changed under it, so it no longer applies.',
+  model_output_invalid: 'Decision proposed something the checks refused, so nothing is proposed.',
   insufficient_evidence: 'The evidence was not enough for a proposal.',
   unavailable: 'Decision could not run.',
 };
@@ -48,21 +49,22 @@ function comparisonTable(proposal, act, choosable) {
     h('tbody', null, rows)));
 }
 
-function autonomyNotice(autonomy) {
+function autonomyNotice(autonomy, awaiting) {
   if (!autonomy) return null;
   if (autonomy.authorized) {
-    return h('div', { class: 'notice ok' }, `Authorized by policy (bounded autonomy): all ${autonomy.checks.length} checks passed.`,
-      h('details', null, h('summary', null, 'The checks'),
+    return h('div', { class: 'notice ok' }, 'Authorized by policy (bounded autonomy).',
+      h('details', null, h('summary', null, 'Authorization checks'),
         h('ul', { class: 'checks' }, autonomy.checks.map((item) => h('li', { class: item.passed ? 'pass' : 'fail' }, item.detail)))));
   }
-  return h('div', { class: 'notice' }, `Autonomy declined: ${autonomy.reason}.`,
-    h('details', null, h('summary', null, 'Every check'),
+  return h('div', { class: 'notice' }, awaiting ? 'Your approval is required for this response.'
+    : 'Bounded autonomy did not authorize this response.',
+    h('details', null, h('summary', null, 'Why autonomy did not apply'), h('p', null, humanize(autonomy.reason)),
       h('ul', { class: 'checks' }, (autonomy.checks || []).map((item) => h('li', { class: item.passed ? 'pass' : 'fail' }, item.detail)))));
 }
 
 function monitorView(report) {
   if (!report) return null;
-  return h('div', null, h('h3', null, "Monitor's assessment"),
+  return h('div', null, h('h4', null, "Monitor's assessment"),
     h('p', null, h('span', { class: 'chip' }, humanize(report.risk_level)), ' ', h('span', { class: 'muted' }, `${report.confidence} confidence`)),
     h('p', null, report.assessment),
     (report.observations || []).length ? h('details', null, h('summary', null, 'Observations'),
@@ -76,12 +78,12 @@ export function renderDecision(overview, act) {
   const body = byId('decision-body');
   if (decision.status === 'running') {
     chip('Deciding', 'info');
-    fill(body, h('p', null, 'Decision is comparing all six actions on the captured evidence…'), monitorView(report));
+    fill(body, h('p', null, 'Decision is comparing six possible responses…'), monitorView(report));
     return;
   }
   if (!proposal) {
     chip(STOPPED[decision.status] ? humanize(decision.status) : null, decision.status === 'stale_evidence' ? 'warn' : 'bad');
-    const text = STOPPED[decision.status] || (decision.status === 'idle' ? 'No proposal. The watch analyzes flagged activity when it settles.' : decision.message);
+    const text = STOPPED[decision.status] || (decision.status === 'idle' ? 'No proposal. Flagged activity is analyzed once it settles.' : decision.message);
     fill(body, h('p', { class: 'muted' }, text || 'No proposal yet.'),
       decision.status === 'stale_evidence' && decision.stale_awaiting
         ? h('p', { class: 'notice warn' }, 'It was waiting for your answer. The agent analyzes the run again if the lab changed under it.') : null,
@@ -91,49 +93,47 @@ export function renderDecision(overview, act) {
   const awaiting = decision.status === 'completed' && proposal.approval_required === true && !decision.operator_choice;
   const monitoring = proposal.action === 'continue_monitoring';
   const candidate = (proposal.observed_comparison.candidates || []).find((item) => item.action === proposal.action) || {};
-  if (decision.operator_choice === 'policy') chip('Authorized by policy', 'ok');
+  if (decision.operator_choice === 'policy') chip('Approved by policy', 'ok');
   else if (decision.operator_choice === 'approve') chip(monitoring ? 'Acknowledged' : 'Approved', 'ok');
   else if (decision.operator_choice === 'reject') chip('Rejected', 'bad');
   else if (awaiting) chip('Waiting for you', 'warn', proposal.expires_at);
   else chip(monitoring ? 'Monitoring' : humanize(decision.status), null);
   const eligible = (item) => item.action !== proposal.action && item.action !== 'continue_monitoring' && item.preconditions_hold
     && item.executable && decision.status === 'completed' && !decision.operator_choice;
-  const others = (proposal.observed_comparison.candidates || []).filter(eligible);
   fill(body,
     h('p', { class: 'lead' }, actionLabel(proposal.action)),
-    proposal.target ? h('p', { class: 'target' }, 'Exact target ', h('code', null, proposal.target)) : null,
+    proposal.target ? h('p', { class: 'target' }, 'Target ', h('code', null, proposal.target)) : null,
     proposal.selected_by === 'application' ? h('p', { class: 'notice' }, "No model call: Monitor found routine activity and the application's checks agree.") : null,
-    proposal.selected_by === 'operator' ? h('p', { class: 'notice' }, 'You chose this from the checked comparison.') : null,
+    proposal.selected_by === 'operator' ? h('p', { class: 'notice' }, 'You chose this from the comparison.') : null,
     proposal.agent_note ? h('p', { class: proposal.after_rejection === 'resuggested' ? 'notice warn' : 'notice' }, proposal.agent_note) : null,
-    autonomyNotice(monitoring ? null : decision.autonomy),
-    proposal.plan_next ? h('p', { class: 'notice info' }, `Step 1 of 2. Once this is verified, the agent analyzes the run again from fresh evidence and proposes ${actionLabel(proposal.plan_next)}: only the isolation stops every flow, and rule C12 allows it only after order intake has moved.`) : null,
+    autonomyNotice(monitoring ? null : decision.autonomy, awaiting),
+    proposal.plan_next ? h('p', { class: 'notice info' }, `Step 1 of 2. Once this is verified, the agent analyzes again and proposes ${actionLabel(proposal.plan_next)}, which rule C12 allows only after order intake has moved.`) : null,
     (proposal.less_disruptive_eligible || []).length ? h('p', { class: 'notice warn' },
       `A less disruptive option would also stop the activity: ${proposal.less_disruptive_eligible.map(actionLabel).join(', ')}.`) : null,
+    awaiting && !monitoring ? h('div', { class: 'actions' },
+      h('button', { type: 'button', id: 'decision-approve', onclick: () => act.approve(proposal) }, `Approve and execute: ${actionLabel(proposal.action)}`),
+      h('button', { type: 'button', class: 'ghost', id: 'decision-reject', onclick: () => act.reject(proposal) }, 'Reject'),
+      h('span', { class: 'muted' }, 'Expires in ', countdownSpan(proposal.expires_at))) : null,
     h('h3', null, 'Why'), h('p', null, proposal.reason),
     h('h3', null, 'Impact'), h('p', null, proposal.mission_impact),
     monitoring ? null : h('p', { class: 'muted' }, `Business cost: ${functions(candidate)}.`),
-    monitorView(report),
-    h('h3', null, 'Compared with the other five'), comparisonTable(proposal, act, eligible),
-    h('h3', null, 'Cited events'),
-    h('p', { class: 'cites' }, (proposal.event_ids || []).map((id) => h('button', { type: 'button', class: 'link', onclick: () => act.showEvents([id]) }, shortId(id)))),
-    h('dl', { class: 'facts' },
-      h('dt', null, 'Proposal'), h('dd', { class: 'mono' }, proposal.proposal_id),
-      h('dt', null, 'Expires'), h('dd', null, localTime(proposal.expires_at), awaiting ? [' ', countdownSpan(proposal.expires_at, 'in ')] : null),
-      h('dt', null, 'Policy'), h('dd', null, `${proposal.policy_version}`)),
-    awaiting && !monitoring ? h('div', { class: 'actions' },
-      h('button', { type: 'button', id: 'decision-approve', onclick: () => act.approve(proposal) }, `Approve and execute: ${actionLabel(proposal.action)}`),
-      h('button', { type: 'button', class: 'ghost', id: 'decision-reject', onclick: () => act.reject(proposal) }, 'Reject')) : null,
-    others.length ? h('div', null, h('h3', null, 'Other eligible options'),
-      h('div', { class: 'options' }, others.map((item) => h('button', { type: 'button', onclick: () => act.choose(proposal, item) },
-        `${actionLabel(item.action)}${item.would_stop_observed_activity ? '' : ' (partial)'}`)))) : null,
+    h('details', { class: 'more' }, h('summary', null, 'Evidence and all six options'),
+      monitorView(report),
+      h('h4', null, 'All six options'), comparisonTable(proposal, act, eligible),
+      h('h4', null, 'Cited events'),
+      h('p', { class: 'cites' }, (proposal.event_ids || []).map((id) => h('button', { type: 'button', class: 'link', onclick: () => act.showEvents([id]) }, shortId(id)))),
+      h('dl', { class: 'facts' },
+        h('dt', null, 'Proposal'), h('dd', { class: 'mono' }, proposal.proposal_id),
+        h('dt', null, 'Expires'), h('dd', null, localTime(proposal.expires_at)),
+        h('dt', null, 'Policy'), h('dd', null, `${proposal.policy_version}`))),
     decision.approval_request && decision.approval_request.status === 'pending' && awaiting
       ? h('p', { class: 'muted' }, 'The approval request is also open through MCP.') : null);
 }
 
 export function approvalBody(proposal) {
-  return [h('p', null, 'The Executor will apply exactly this control to the lab, then verify it with fresh probes:'),
+  return [h('p', null, 'Apply this control to the lab, then check that it took effect and orders still flow:'),
     h('p', { class: 'lead' }, actionLabel(proposal.action)),
     h('p', null, 'Target ', h('code', null, proposal.target)),
     h('p', { class: 'muted' }, proposal.mission_impact),
-    h('p', { class: 'muted' }, 'A one-use grant for this exact proposal is held by the server. You can undo it later; the undo needs your approval too.')];
+    h('p', { class: 'muted' }, 'This approval applies only to this action and target. You can request an undo later; it also needs your approval.')];
 }

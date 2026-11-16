@@ -14,8 +14,5 @@ contract = "3"
 [watch]
 # Seconds between the watch's model-free scans of the lab (2-30).
 scan_seconds = 5
-# Model calls the watch's automatic analyses may spend in a rolling hour (0-30). An analysis may
-# need 4, so a value below 4 turns automatic analysis off; Analyze now still works.
-hourly_model_calls = 10
 # Seconds with nothing flagged before the agent proposes the undo of its control (10-600).
 undo_quiet_seconds = 30

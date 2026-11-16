@@ -95,7 +95,7 @@ def test_a_restart_after_a_verified_control_analyzes_nothing_again_and_can_still
         tick(browser, app)
     assert calls == ["monitor", "decision"]  # nothing analyzed again
     assert any("resumed lab run" in text and "not analyzed again" in text for text in logged(browser))
-    assert app.state.watch.budget.used(app.state.watch.clock()) == 2  # the hourly ledger carried over
+    assert app.state.watch.ledger.used(app.state.watch.clock()) == 2  # the model-call ledger carried over
     assert app.state.incidents.current["incident_id"] == incident  # the same incident continues
     dashboard = app.state.dashboard
     assert list(dashboard.agent_controls) == ["restrict_network_flow"]

@@ -8,7 +8,7 @@ import pytest
 
 import warehouse_watch as watch_module
 from test_warehouse import LAB_PEERS, DockerReads, RUN
-from warehouse_watch import BaselineView, CallBudget, Scanner, Watch, classify, reviewed_baseline
+from warehouse_watch import BaselineView, CallLedger, Scanner, Watch, classify, reviewed_baseline
 
 T0 = datetime(2026, 11, 13, 20, 0, tzinfo=timezone.utc)
 
@@ -137,7 +137,7 @@ def test_rules_flag_review_signals_not_routine_work():
                     BASELINE) is None
     rule_id, kind, text = classify(event(4, "process_start", {"process": "warehouse-helper",
                                                               "approved_status": "unknown"}), BASELINE)
-    assert (rule_id, kind) == ("R1", "alert") and "unknown approval" in text and text.startswith("evt-000004")
+    assert (rule_id, kind) == ("R1", "alert") and "approval is unknown" in text and text.startswith("new process warehouse-helper")
     rule_id, kind, text = classify(event(5, "network_connection", {
         "process": "warehouse-helper", "destination": "archive.example.test", "connection": "denied"},
         "gateway", "denied"), BASELINE)
@@ -169,7 +169,7 @@ def test_the_baseline_decides_processes_flows_and_reads():
     assert "as svc-archive-sync" in text and "doesn't expect" in text
     _, _, text = classify(event(6, "process_start", {"process": "archive-sync", "approved_status": "unknown",
                                                      "account": "svc-archive-sync", "modeled": True}), BASELINE)
-    assert "archive-sync" in text and "unknown approval" in text
+    assert "archive-sync" in text and "approval is unknown" in text
     export = {"process": "archive-sync", "account": "svc-archive-sync", "host": "workstation-07", "table": "stock",
               "rows": 1200, "query": "bulk_export"}
     assert rule(event(7, "db_query", export, "inventory")) == ("R3", "alert")
@@ -371,9 +371,9 @@ def test_flagged_activity_is_analyzed_once_after_it_settles():
     assert server.started == 1  # still running: nothing new starts
     server.finish()
     tick(watch, clock)
-    assert "proposes restrict_network_flow" in texts(watch, "alert")[-1]
+    assert "proposes to restrict the helper's archive flow" in texts(watch, "alert")[-1]
     assert "awaiting your approval" in texts(watch, "alert")[-1]
-    assert watch.budget.used(clock.now) == 2 and server.started == 1
+    assert watch.ledger.used(clock.now) == 2 and server.started == 1
     tick(watch, clock)
     assert server.started == 1 and watch.status == "watching"
 
@@ -386,7 +386,7 @@ def test_monitoring_outcome_and_failures_are_logged():
     tick(watch, clock)
     server.finish(action="continue_monitoring")
     tick(watch, clock)
-    assert "continue monitoring, no action needed" in texts(watch, "agent")[-1]
+    assert "keep monitoring, no action needed" in texts(watch, "agent")[-1]
     helper_step(reads)
     tick(watch, clock)
     tick(watch, clock)
@@ -397,34 +397,25 @@ def test_monitoring_outcome_and_failures_are_logged():
     assert "Monitor stopped (api_round_limit_reached)" in texts(watch, "agent")[-1]
 
 
-def test_hourly_budget_holds_flagged_activity_until_calls_age_out():
+def test_no_hourly_cap_holds_flagged_activity_back():
     reads, server, clock, watch = make()
-    watch.budget.record(clock.now, 8)  # 8 of 10 used: an analysis may need 4
+    watch.ledger.record(clock.now, 40)  # far more than the old cap of 10: it is only a record now
     tick(watch, clock)
     helper_step(reads)
     tick(watch, clock)
     tick(watch, clock)
-    tick(watch, clock)
-    assert server.started == 0 and watch.status == "budget" and watch.pending
-    assert texts(watch, "warn") == ["8 of 10 model calls used this hour, and an analysis may need 4: the flagged "
-                                    "activity is analyzed in about 60 minute(s), or now with Analyze now"]  # noted once
-    assert watch.message == ("8 of 10 model calls used this hour. The flagged activity is analyzed in about "
-                             "60 minute(s), or use Analyze now.")
-    assert watch.view()["activity"] == {"kind": "busy", "text": "flagged activity waits for the hourly model budget"}
-    assert watch.view()["budget"] == {"used": 8, "limit": 10, "window_minutes": 60, "per_analysis": 4}
-    tick(watch, clock, seconds=3600)
-    assert server.started == 1
+    assert server.started == 1 and watch.status == "analyzing" and texts(watch, "warn") == []
+    assert watch.view()["model_calls"] == {"used": 40, "window_minutes": 60}
 
 
-def test_budget_window_and_free_time():
-    budget = CallBudget(limit=10)
-    budget.record(T0, 4)
-    budget.record(T0 + timedelta(minutes=30), 4)
-    assert budget.used(T0 + timedelta(minutes=31)) == 8 and not budget.allows(T0 + timedelta(minutes=31))
-    assert budget.free_at(T0 + timedelta(minutes=31)) == T0 + timedelta(hours=1)
-    assert budget.allows(T0 + timedelta(hours=1)) and budget.used(T0 + timedelta(hours=1)) == 4
-    budget.record(T0, 0)
-    assert len(budget.entries) == 1
+def test_the_ledger_keeps_the_last_hour():
+    ledger = CallLedger()
+    ledger.record(T0, 4)
+    ledger.record(T0 + timedelta(minutes=30), 4)
+    assert ledger.used(T0 + timedelta(minutes=31)) == 8
+    assert ledger.used(T0 + timedelta(hours=1)) == 4
+    ledger.record(T0, 0)
+    assert len(ledger.entries) == 1
 
 
 def test_the_executors_own_probe_events_are_skipped():
@@ -680,7 +671,7 @@ def test_every_scan_is_logged_once():
         (T0 + timedelta(seconds=seconds)).isoformat() for seconds in (5, 10, 15, 20)
     ]
     # The fifth tick ran its health check while flagged activity was settling, and says so.
-    assert texts(watch, "busy") == ["2 flagged event(s); waiting for the activity to settle · lab UNHEALTHY"]
+    assert texts(watch, "busy") == ["2 flagged event(s): the analysis starts when the activity settles · lab UNHEALTHY"]
     assert watch.log[-2]["time"] == (T0 + timedelta(seconds=25)).isoformat()
 
 
@@ -740,23 +731,24 @@ def test_loop_counts_scan_time_towards_the_five_second_interval(monkeypatch):
 
 def test_every_tick_names_what_the_agent_is_doing():
     reads, server, clock, watch = make()
-    assert watch.view()["activity"] == {"kind": "scan", "text": "starting the first health check"}
+    assert watch.view()["activity"] == {"kind": "scan", "text": "Starting the first health check"}
     tick(watch, clock)
     assert watch.view()["activity"] == {"kind": "scan",
-                                        "text": "health check every 5 seconds; nothing needs a response"}
+                                        "text": "Watching: a health check every 5 seconds, all quiet"}
     helper_step(reads)
     tick(watch, clock)  # flagged
     tick(watch, clock)  # settled: the analysis starts
-    assert texts(watch, "busy") == ["2 flagged event(s); waiting for the activity to settle · lab healthy"]
-    assert watch.view()["activity"] == {"kind": "busy", "text": "Monitor is assessing the evidence"}
+    assert texts(watch, "busy") == ["2 flagged event(s): the analysis starts when the activity settles · lab healthy"]
+    assert watch.view()["activity"] == {"kind": "busy", "text": "Monitor is reading the evidence"}
     server.monitor["status"], server.decision["status"] = "completed", "running"
     tick(watch, clock)
-    assert texts(watch, "busy")[-1] == "Decision is choosing the least disruptive response · lab healthy"
+    assert texts(watch, "busy")[-1] == "Decision is choosing a response · lab healthy"
     server.finish()
     tick(watch, clock)
     tick(watch, clock)
-    assert texts(watch, "wait") == ["waiting for your approval: restrict_network_flow · lab healthy"] * 2
-    assert watch.view()["activity"] == {"kind": "wait", "text": "waiting for your approval: restrict_network_flow",
+    proposal = "Your turn: approve or reject the proposal to restrict the helper's archive flow"
+    assert texts(watch, "wait") == [f"{proposal} · lab healthy"] * 2
+    assert watch.view()["activity"] == {"kind": "wait", "text": proposal,
                                         "expires_at": (T0 + timedelta(minutes=15)).isoformat()}
     # One line per tick says what the agent was doing, so the log moves at least every five seconds.
     beats = [entry["time"] for entry in watch.log if entry["kind"] in {"scan", "busy", "wait"}]
@@ -764,7 +756,7 @@ def test_every_tick_names_what_the_agent_is_doing():
     reads.controls["flow"]["restricted"] = True
     server.decision["awaiting"] = False
     tick(watch, clock)
-    assert texts(watch, "scan")[-1].endswith("controls: restrict_network_flow · 0 new events")
+    assert texts(watch, "scan")[-1].endswith("controls: restrict the helper's archive flow · 0 new events")
     # The lab shows the restriction, but this agent never applied it: an outside control.
     assert watch.last_scan["applied"] == watch.last_scan["outside"] == ["restrict_network_flow"]
     server.agent_controls = agent_restriction(reads)
@@ -786,7 +778,7 @@ def test_the_activity_names_a_lab_that_cannot_be_read_and_a_watch_that_is_off():
     tick(watch, clock)
     assert watch.view()["activity"]["kind"] == "scan" and texts(watch, "scan")[-1].startswith("lab healthy")
     watch.set_enabled(False)
-    assert watch.view()["activity"] == {"kind": "off", "text": "the watch is off"}
+    assert watch.view()["activity"] == {"kind": "off", "text": "The watch is off"}
 
 
 def verified_restriction(reads, server, clock, watch):
@@ -810,11 +802,12 @@ def test_the_undo_is_proposed_once_after_a_quiet_period():
     assert server.undo_requests == 0  # 25 quiet seconds: not yet
     tick(watch, clock)
     assert server.undo_requests == 1
-    assert texts(watch, "agent")[-1] == ("nothing flagged for 30 seconds since restrict_network_flow was verified: "
-                                         "the agent proposes its undo, for your approval")
-    assert watch.view()["activity"]["text"] == "waiting for your approval of the undo: allow_network_flow"
+    assert texts(watch, "agent")[-1] == ("nothing flagged for 30 seconds since \"restrict the helper's archive flow\" "
+                                         "was verified: the agent proposes its undo, for your approval")
+    undo = "Your turn: approve or reject the proposal to lift the flow restriction"
+    assert watch.view()["activity"]["text"] == undo
     tick(watch, clock)
-    assert texts(watch, "wait")[-1] == "waiting for your approval of the undo: allow_network_flow · lab healthy"
+    assert texts(watch, "wait")[-1] == f"{undo} · lab healthy"
     server.rollback["status"] = "rejected"  # the operator keeps the control: the agent doesn't ask again
     for _ in range(12):
         tick(watch, clock)
@@ -849,7 +842,7 @@ def test_an_undo_that_cannot_be_proposed_is_said_once():
     for _ in range(10):
         tick(watch, clock)
     assert server.undo_requests == 1
-    assert texts(watch, "warn") == ["the undo of restrict_network_flow can't be proposed: "
+    assert texts(watch, "warn") == ["the undo of \"restrict the helper's archive flow\" can't be proposed: "
                                     "Rollback unavailable: denied_foreign_control."]
 
 
@@ -977,8 +970,8 @@ def test_a_failed_order_service_gets_a_repair_proposal_at_once_and_flags_wait():
     assert watch.last_scan["service_down_event"] == key
     assert server.proposed == [key] and server.started == 0  # no quiet period, and no analysis
     assert texts(watch, "agent")[-1] == "the order service has failed: the agent proposes restarting it, for your approval"
-    assert watch.view()["activity"] == {"kind": "wait", "text": "waiting for your approval of the repair: "
-                                        "restart_order_service", "expires_at": None}
+    assert watch.view()["activity"] == {"kind": "wait", "text": "Your turn: approve or reject the proposal to "
+                                        "restart the order service", "expires_at": None}
     for _ in range(3):
         tick(watch, clock)
     assert server.proposed == [key] and server.started == 0 and len(watch.pending) == 2
@@ -1025,7 +1018,7 @@ def test_an_outside_control_is_found_and_its_undo_offered_after_the_quiet_period
     assert server.proposed == []  # 25 quiet seconds
     tick(watch, clock)
     assert server.proposed == [key]
-    assert texts(watch, "agent")[-1] == ("block_one_destination was applied outside the agent, and nothing has "
+    assert texts(watch, "agent")[-1] == ("\"block archive.example.test\" was applied outside the agent, and nothing has "
                                          "been flagged for 30 seconds: the agent proposes lifting it, for your approval")
     # Undone from the lab CLI later: no event applies it any more.
     sequence += 1
@@ -1044,7 +1037,7 @@ def test_a_control_that_broke_the_mission_gets_its_undo_at_once():
     server.candidate("evt-000009", origin="outside", action="reconnect_workstation", reverses="isolate_workstation")
     tick(watch, clock)
     assert server.proposed == ["evt-000009"]
-    assert texts(watch, "agent")[-1] == ("the mission is down while isolate_workstation is in effect: the agent "
+    assert texts(watch, "agent")[-1] == ("orders stopped while \"isolate workstation-07\" is in effect: the agent "
                                          "proposes its undo, for your approval")
 
 

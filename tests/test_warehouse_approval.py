@@ -113,7 +113,8 @@ def test_choice_audited_and_only_block_approval_gets_grant(review, action, choic
     assert ref.read_bytes() == before_ref
     assert set(reads.paths) == {"/events?limit=100&after=0", "/health", "/rules", "/controls"}
     card = browser.get("/static/decision.js").text  # the console's decision card
-    assert "held by the server" in card and "Approve and execute: " in card and "less_disruptive_eligible" in card
+    assert "This approval applies only to this action and target" in card
+    assert "Approve and execute: " in card and "less_disruptive_eligible" in card
 
 
 def current_grant_evidence(review):

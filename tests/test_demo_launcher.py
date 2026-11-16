@@ -3,6 +3,7 @@ is read or written."""
 
 import importlib.util
 import json
+import socket
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -33,15 +34,19 @@ def launcher(tmp_path, monkeypatch):
     monkeypatch.setattr(demo, "RUNTIME", tmp_path / "runtime")
     monkeypatch.setattr(demo, "PID_FILE", tmp_path / "runtime" / "dashboard.json")
     monkeypatch.setattr(demo, "LOG_FILE", tmp_path / "runtime" / "dashboard.log")
+    monkeypatch.setattr(demo, "LAB_FILE", tmp_path / "runtime" / "lab.json")
+    monkeypatch.delenv("LAB_CONSOLE_PORT", raising=False)
     settings = conf / "integrations.toml"
     monkeypatch.setattr(integration_settings, "INTEGRATIONS_PATH", settings)
-    commands, opened, started = [], [], []
+    commands, opened, started, envs = [], [], [], []
 
-    def run(command, *, cwd=None, timeout=600, capture=False):
+    def run(command, *, cwd=None, timeout=600, capture=False, env=None):
         commands.append((command, cwd))
+        envs.append(env)
         if command[:3] == ["docker", "compose", "up"]:
             state.lab_running = True
-        out = json.dumps({"console": f"http://127.0.0.1:8767/#token={TOKEN}"}) if "console" in command else ""
+            state.console_port = int(env["LAB_CONSOLE_PORT"])
+        out = json.dumps({"console": f"http://127.0.0.1:{state.console_port}/#token={TOKEN}"}) if "console" in command else ""
         return subprocess.CompletedProcess(command, 0, stdout=out, stderr="")
 
     class Process:
@@ -49,7 +54,8 @@ def launcher(tmp_path, monkeypatch):
             started.append((command, options))
             self.pid = 4242
 
-    state = SimpleNamespace(dashboard=False, run=RUN, lab_running=False)
+    state = SimpleNamespace(dashboard=False, run=RUN, lab_running=False, console_port=8767, taken=set())
+    monkeypatch.setattr(demo, "port_free", lambda port: port not in state.taken)
     monkeypatch.setattr(demo, "run", run)
     monkeypatch.setattr(demo.subprocess, "Popen", Process)
     monkeypatch.setattr(demo.webbrowser, "open", opened.append)
@@ -58,7 +64,7 @@ def launcher(tmp_path, monkeypatch):
     monkeypatch.setattr(demo, "lab_run", lambda url: state.run if state.lab_running else None)
     monkeypatch.setattr(demo, "wait", lambda condition, seconds: bool(condition()))
     return SimpleNamespace(demo=demo, conf=conf, lab=lab, settings=settings, commands=commands, opened=opened,
-                           started=started, state=state)
+                           started=started, state=state, envs=envs)
 
 
 def write_settings(env):
@@ -98,6 +104,90 @@ def test_up_starts_the_lab_then_the_dashboard_and_opens_both(launcher, capsys):
     # Only the lab's own read of its console link: no attack, scenario, reset or fault.
     assert not any(word in part for command in lab_commands for part in command
                    for word in ("attack", "scenario", "reset", "fault"))
+
+
+def test_up_picks_a_free_console_port_when_8767_is_taken(launcher, capsys, monkeypatch):
+    write_settings(launcher)
+    launcher.state.taken = {8767, 8768}  # e.g. another program holds 8767
+    assert launcher.demo.main(["up", "--no-browser"]) == 0
+    (index, (command, _)), = [(i, item) for i, item in enumerate(launcher.commands) if item[0][:3] == ["docker", "compose", "up"]]
+    assert launcher.envs[index]["LAB_CONSOLE_PORT"] == "8769"
+    assert json.loads(launcher.demo.LAB_FILE.read_text()) == {"console_port": 8769}
+    assert "The lab console uses port 8769 (8767 is taken)." in capsys.readouterr().out
+    assert launcher.demo.main(["status"]) == 0
+    assert "console on port 8769" in capsys.readouterr().out
+    assert launcher.demo.main(["down"]) == 0 and not launcher.demo.LAB_FILE.exists()
+
+
+def test_lab_console_port_overrides_the_choice_and_is_checked(launcher, capsys, monkeypatch):
+    write_settings(launcher)
+    monkeypatch.setenv("LAB_CONSOLE_PORT", "9001")
+    assert launcher.demo.main(["up", "--no-browser"]) == 0
+    assert [env["LAB_CONSOLE_PORT"] for env in launcher.envs if env] == ["9001"]
+    launcher.state.lab_running = False
+    launcher.state.taken = {9001}
+    launcher.commands.clear()
+    assert launcher.demo.main(["up", "--no-browser"]) == 1
+    assert "unset LAB_CONSOLE_PORT" in capsys.readouterr().out
+    assert launcher.commands == []  # refuse the exact, busy port before starting the lab
+    monkeypatch.setenv("LAB_CONSOLE_PORT", "80")
+    assert launcher.demo.main(["up", "--no-browser"]) == 1
+    assert "LAB_CONSOLE_PORT must be a port number" in capsys.readouterr().out
+
+
+def test_up_automatically_selects_both_ports_and_reuses_them(launcher, capsys):
+    write_settings(launcher)
+    launcher.state.taken = {8000, 8001, 8767, 8768}
+    assert launcher.demo.main(["up"]) == 0
+    assert launcher.started[0][0][-2:] == ["--port", "8002"]
+    assert json.loads(launcher.demo.PID_FILE.read_text())["port"] == 8002
+    assert json.loads(launcher.demo.LAB_FILE.read_text())["console_port"] == 8769
+    assert launcher.opened[0] == "http://127.0.0.1:8002/"
+    assert launcher.opened[1] == f"http://127.0.0.1:8769/#token={TOKEN}"
+    assert "8000 is unavailable" in capsys.readouterr().out
+    launcher.state.taken.add(8002)
+    assert launcher.demo.main(["up", "--no-browser"]) == 0
+    assert len(launcher.started) == 1
+    assert len([cmd for cmd, _ in launcher.commands if cmd[:3] == ["docker", "compose", "up"]]) == 1
+    assert launcher.demo.main(["status"]) == 0
+    output = capsys.readouterr().out
+    assert "http://127.0.0.1:8002/" in output and "console on port 8769" in output
+
+
+def test_explicit_dashboard_port_is_exact_and_busy_port_explains_automatic_choice(launcher, capsys):
+    write_settings(launcher)
+    launcher.state.taken = {8010}
+    assert launcher.demo.main(["up", "--port", "8010", "--no-browser"]) == 1
+    assert launcher.started == [] and launcher.opened == []
+    assert not launcher.demo.PID_FILE.exists()
+    assert "omit --port to choose a free one automatically" in capsys.readouterr().out
+
+
+def test_a_non_http_listener_is_busy_and_the_os_can_choose_a_fallback(monkeypatch):
+    demo = load_launcher()
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        busy = listener.getsockname()[1]
+        assert not demo.port_free(busy)
+        monkeypatch.setattr(demo, "DASHBOARD_PORTS", (busy,))
+        port, _ = demo.choose_dashboard_port(None)
+        assert port is not None and 1024 <= port <= 65535 and port != busy
+
+
+@pytest.mark.parametrize("kind", ["dashboard", "console"])
+def test_os_fallback_failure_stops_startup_cleanly(launcher, monkeypatch, capsys, kind):
+    write_settings(launcher)
+    launcher.state.lab_running = kind == "dashboard"
+    monkeypatch.setattr(launcher.demo, "port_free", lambda port: False)
+
+    def unavailable(*args):
+        raise OSError("no available socket")
+
+    monkeypatch.setattr(launcher.demo.socket, "socket", unavailable)
+    assert launcher.demo.main(["up"]) == 1
+    assert "no free loopback port is available" in capsys.readouterr().out
+    assert launcher.started == [] and launcher.opened == []
 
 
 def test_up_reuses_a_running_dashboard_and_stops_when_the_lab_has_no_run(launcher):

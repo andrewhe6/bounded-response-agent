@@ -1,4 +1,4 @@
-// The operator console: one /api/overview poll per second; tabs load when opened and refresh while
+// The agent dashboard: one /api/overview poll per second; tabs load when opened and refresh while
 // open. Every lab change goes through the server's exact-approval routes; the page holds no grant.
 
 import { get, post } from './api.js';
@@ -100,7 +100,8 @@ function tickCountdowns(now = new Date()) {
 
 function render() {
   renderHeader(overview);
-  once('pipeline', overview.incident, () => renderPipeline(overview.incident));
+  once('pipeline', [overview.incident, overview.activity],
+    () => renderPipeline(overview.incident, overview.activity));
   const decision = overview.decision || {};
   const previewable = Boolean(decision.effect && decision.status === 'completed' && !decision.operator_choice);
   show(byId('effect-toggle-label'), previewable);
@@ -182,6 +183,12 @@ function setupTabs() {
 function setupHeader() {
   byId('zone-label').textContent = `Times in ${zoneLabel()}`;
   byId('effect-toggle').addEventListener('change', () => overview && render());
+  byId('review-action').addEventListener('click', (event) => {
+    event.preventDefault();
+    const panel = byId(event.currentTarget.getAttribute('href').slice(1));
+    panel.focus({ preventScroll: true });
+    panel.scrollIntoView({ block: 'start' });
+  });
 
   byId('analyze-now').addEventListener('click', () => act(async () => {
     await post('/api/analysis/start', { minutes: 60, mode: 'warehouse' });
@@ -191,8 +198,8 @@ function setupHeader() {
     const ok = await confirmDialog({
       title: on ? 'Switch bounded autonomy off?' : 'Switch bounded autonomy on?', confirm: on ? 'Switch off' : 'Switch on',
       body: on ? [h('p', null, 'Every control will wait for your approval. A control already authorized by policy is stopped before it is applied.')]
-        : [h('p', null, "The agent may then restrict the helper's archive flow by itself, only when every deterministic check passes, "
-          + 'within the policy\'s budget and cooldown. Everything else, and every undo, still waits for you.')] });
+        : [h('p', null, "The agent may then restrict the helper's archive flow by itself, when every check passes "
+          + 'and within the policy\'s budget and cooldown. Everything else, and every undo, still waits for you.')] });
     if (!ok) return;
     await post('/api/autonomy', { mode: on ? 'approval_only' : 'bounded_autonomy' });
   }));

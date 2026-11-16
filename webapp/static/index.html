@@ -4,26 +4,27 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="dashboard-token" content="__TOKEN__">
-  <title>Bounded Response operator console</title>
+  <title>Bounded Response agent dashboard</title>
+  <link rel="icon" href="/favicon.ico">
   <link rel="stylesheet" href="/static/app.css">
   <script type="module" src="/static/app.js"></script>
 </head>
 <body>
-  <a class="skip" href="#decision-panel">Skip to the decision</a>
+  <a class="skip" href="#decision-panel">Skip to the proposed response</a>
   <header class="topbar">
     <div class="brand">
-      <h1>Bounded Response <span>operator console</span></h1>
+      <h1>Bounded Response <span>agent dashboard</span></h1>
       <p class="zone" id="zone-label">Times in your local zone</p>
     </div>
     <dl class="status-strip" id="status-strip" aria-label="Lab and agent status">
       <div class="stat" id="stat-lab"><dt>Lab</dt><dd id="lab-health">Connecting…</dd></div>
       <div class="stat"><dt>Orders per minute</dt><dd id="lab-rate">–</dd></div>
-      <div class="stat"><dt>Controls in effect</dt><dd id="lab-controls">–</dd></div>
-      <div class="stat"><dt>Model calls this hour</dt><dd id="model-calls">–</dd></div>
+      <div class="stat"><dt>Active controls</dt><dd id="lab-controls">–</dd></div>
       <div class="stat stat-autonomy">
         <dt>Bounded autonomy</dt>
-        <dd><button type="button" class="switch" id="autonomy-switch" aria-pressed="false">–</button>
-          <span class="sub" id="autonomy-budget"></span></dd>
+        <dd><button type="button" class="switch" id="autonomy-switch" aria-label="Bounded autonomy" aria-pressed="false">–</button>
+          <details class="scope"><summary>Scope and limits</summary>
+            <p class="sub" id="autonomy-budget"></p></details></dd>
       </div>
       <div class="stat stat-tools">
         <dt class="sr-only">View</dt>
@@ -32,75 +33,81 @@
       </div>
     </dl>
     <div class="now" id="now-bar">
-      <span class="now-tag" id="now-tag">NOW</span>
-      <p id="now-line" aria-live="polite">Waiting for the first scan.</p>
+      <span class="now-label">The agent now</span>
+      <span class="now-tag" id="now-tag">…</span>
+      <p id="now-line" aria-live="polite">Waiting for the first health check.</p>
+      <a class="button-link" id="review-action" href="#decision-panel" hidden>Review response</a>
       <button type="button" id="analyze-now" hidden>Analyze now</button>
     </div>
     <p class="banner" id="lab-banner" role="alert" hidden></p>
-    <p class="explain">The agent scans the lab every few seconds without any model call. It analyzes only flagged
-      activity, and only while this page is open. Each control waits for your approval, except the one action the
-      reviewed policy lets bounded autonomy run.</p>
+    <p class="explain">The agent checks the lab every few seconds without a model, and only while this page is open.
+      Flagged activity gets one analysis. Every change waits for you, except the one action bounded autonomy may
+      take.</p>
   </header>
 
   <main>
     <section class="panel" id="pipeline-panel" aria-labelledby="pipeline-title">
       <div class="panel-head">
-        <h2 id="pipeline-title">Incident</h2>
-        <p class="panel-note" id="incident-title">No open incident.</p>
+        <h2 id="pipeline-title">Current incident</h2>
+        <p class="panel-note" id="incident-title">None.</p>
       </div>
-      <ol class="pipeline" id="pipeline"></ol>
-      <p class="explain">Every flagged episode becomes an incident. Each stage lights up when it is reached, with
-        its time. A containment is approved by you, or authorized by policy under bounded autonomy.</p>
-    </section>
-
-    <section class="panel" id="map-panel" aria-labelledby="map-title">
-        <div class="panel-head">
-          <h2 id="map-title">Warehouse</h2>
-          <label class="check" id="effect-toggle-label" hidden>
-            <input type="checkbox" id="effect-toggle"> Show the effect of approval</label>
-        </div>
-        <div class="map" id="map" role="img" aria-labelledby="map-summary"></div>
-        <p class="sr-only" id="map-summary" aria-live="polite"></p>
-        <ul class="legend" id="map-legend">
-          <li><span class="key key-flow"></span>Business traffic</li>
-          <li><span class="key key-flagged"></span>Flagged</li>
-          <li><span class="key key-stopped"></span>Stopped by a control</li>
-          <li><span class="key key-preview"></span>Effect of approval</li>
-        </ul>
-        <p class="explain">The lab's services and the paths between them, with live counters from its business
-          traffic. Overlays show each control in effect. The preview applies the proposal's own simulation; it changes
-          nothing.</p>
+      <p class="next" id="incident-next" aria-live="polite"></p>
+      <details id="incident-steps">
+        <summary>Incident steps and times</summary>
+        <ol class="pipeline" id="pipeline"></ol>
+      </details>
+      <p class="explain">Flagged activity opens an incident. Open its steps to see what happened and when.</p>
     </section>
 
     <div class="columns">
       <section class="panel" id="decision-panel" aria-labelledby="decision-title" tabindex="-1">
         <div class="panel-head">
-          <h2 id="decision-title">Decision</h2>
+          <h2 id="decision-title">Proposed response</h2>
           <span class="chip" id="decision-chip" hidden></span>
         </div>
         <div id="decision-body"><p class="muted">No proposal yet.</p></div>
-        <p class="explain">Decision compares all six actions on the same evidence and proposes the least disruptive one
-          that stops every suspicious flow. Approving gives the server a one-use grant for that exact action and
-          target; the Executor rechecks everything before it changes the lab.</p>
+        <p class="explain">Decision compares six possible responses and proposes the least disruptive one that stops
+          the activity. Approving lets the Executor apply exactly that, once.</p>
       </section>
 
       <div class="stack">
       <section class="panel" id="outcome-panel" aria-labelledby="outcome-title">
-        <div class="panel-head"><h2 id="outcome-title">Outcome</h2><span class="chip" id="outcome-chip" hidden></span></div>
+        <div class="panel-head"><h2 id="outcome-title">Result</h2><span class="chip" id="outcome-chip" hidden></span></div>
         <div id="outcome-body"><p class="muted">Nothing has run yet.</p></div>
-        <p class="explain">The Executor reports two separate answers: whether the control took effect, from fresh probes,
-          and whether the mission still runs. A control that fails either is rolled back.</p>
+        <p class="explain">Two separate checks after a change: did it take effect, and do orders still flow? A
+          change that fails either is undone at once.</p>
       </section>
-      <section class="panel" id="restore-panel" aria-labelledby="restore-title">
+      <section class="panel" id="restore-panel" aria-labelledby="restore-title" tabindex="-1">
         <div class="panel-head"><h2 id="restore-title">Undo and repair</h2><span class="chip" id="restore-chip" hidden></span></div>
         <div id="restore-body"><p class="muted">Nothing to restore.</p></div>
-        <p class="explain">After a quiet period the agent proposes undoing its newest control, and it proposes restarting
-          a failed order service at once. Every undo and repair needs your approval.</p>
+        <p class="explain">After a quiet period the agent offers to undo its control; a failed order service gets a
+          restart offer at once. Both need your approval.</p>
       </section>
       </div>
     </div>
 
+    <section class="panel" id="map-panel" aria-labelledby="map-title">
+      <div class="panel-head">
+        <h2 id="map-title">Warehouse map</h2>
+        <label class="check" id="effect-toggle-label" hidden>
+          <input type="checkbox" id="effect-toggle"> Preview: if you approve</label>
+      </div>
+      <p class="map-summary" id="map-summary" aria-live="polite"></p>
+      <div class="map" id="map" role="img" aria-labelledby="map-summary"></div>
+      <ul class="legend" id="map-legend">
+        <li><span class="key key-flow"></span>Normal traffic</li>
+        <li><span class="key key-flagged"></span>Flagged</li>
+        <li><span class="key key-limited"></span>Restricted</li>
+        <li><span class="key key-stopped"></span>Stopped</li>
+        <li><span class="key key-preview"></span>Changes if you approve</li>
+      </ul>
+      <p class="explain">The lab's services and the paths between them, with live counts. The preview shows what
+        approving would change; it changes nothing.</p>
+    </section>
+
     <section class="panel" id="tabs-panel" aria-label="Details">
+      <div class="panel-head"><h2>Activity and details</h2>
+        <p class="panel-note">Explore the history, evidence and checks when you need them.</p></div>
       <div class="tabs" role="tablist" aria-label="Details">
         <button type="button" role="tab" id="tab-activity" aria-controls="pane-activity" aria-selected="true">Activity</button>
         <button type="button" role="tab" id="tab-incidents" aria-controls="pane-incidents" aria-selected="false" tabindex="-1">Incidents</button>
@@ -111,7 +118,8 @@
       <div class="pane" role="tabpanel" id="pane-activity" aria-labelledby="tab-activity">
         <div class="filters" id="log-filters" aria-label="Show these log lines"></div>
         <ol class="terminal" id="log"></ol>
-        <p class="explain">One line per scan, and one per thing the agent did. Tags say what it was doing then.</p>
+        <p class="explain">One line per health check and one per agent step. Health-check lines are hidden until
+          you tick HEALTH.</p>
       </div>
       <div class="pane" role="tabpanel" id="pane-incidents" aria-labelledby="tab-incidents" hidden>
         <div class="split">
@@ -143,8 +151,8 @@
       </div>
       <div class="pane" role="tabpanel" id="pane-model" aria-labelledby="tab-model" hidden>
         <div id="model-use"></div>
-        <p class="explain">Model calls are budgeted: each analysis has its own cap, the watch's automatic analyses share
-          an hourly cap, and bounded autonomy has its own per-window budget and cooldown.</p>
+        <p class="explain">Each analysis is capped at 8 model calls and 150,000 tokens. There is no hourly cap.
+          Bounded autonomy has its own budget and cooldown.</p>
       </div>
     </section>
   </main>

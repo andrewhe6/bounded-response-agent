@@ -86,7 +86,7 @@ def test_watch_endpoints_need_the_token_and_validate():
         assert browser.get("/api/watch").status_code == 403
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
         view = browser.get("/api/watch").json()
-        assert view["enabled"] is True and view["interval_seconds"] == 5 and view["budget"]["limit"] == 10
+        assert view["enabled"] is True and view["interval_seconds"] == 5 and view["model_calls"]["used"] == 0
         assert app.state.watch_task is None  # the loop is off in tests
         for body in ({"enabled": "yes"}, {"enabled": True, "x": 1}, {}):
             assert browser.post("/api/watch", json=body).status_code == 400
@@ -111,7 +111,7 @@ def test_flagged_activity_runs_one_capped_analysis_and_waits_for_approval(lab, w
     tick(browser, app)
     assert "awaiting your approval" in log(browser, "alert")[-1]
     view = browser.get("/api/watch").json()
-    assert view["budget"]["used"] == 2  # one model call each for Monitor and Decision
+    assert view["model_calls"]["used"] == 2  # one model call each for Monitor and Decision
     # Nothing was approved or executed: that stays the operator's.
     assert lab.transport.sent == [] and browser.get("/api/executor").json()["status"] == "idle"
     tick(browser, app)
@@ -131,7 +131,8 @@ def test_after_an_approved_execution_the_probes_are_not_alerts(lab, watched):
     tick(browser, app)  # the helper and reconcile probes ran in between
     assert len(log(browser, "alert")) == alerts and len(caps) == 2
     # Approved before the watch's next scan: the analysis's outcome was still logged as it ended.
-    assert any("awaiting your approval [2 model calls]" in text for text in log(browser, "alert"))
+    assert any("awaiting your approval · " in text and text.endswith(", 2 model calls")
+               for text in log(browser, "alert"))
     assert not any("stopped" in text for text in log(browser, "agent"))
     assert any(text.startswith("executor: verified") for text in log(browser, "agent"))
     assert any("probe events were not scanned" in text for text in log(browser, "info"))
@@ -303,7 +304,8 @@ def test_a_rejection_steps_down_then_suggests_again_then_stands_down(lab, watche
     assert third["proposal_id"] != second["proposal_id"] and third["reason"] == second["reason"]
     assert third["rejected_actions"] == ["block_one_destination", "restrict_network_flow"]
     assert "once more" in third["agent_note"] and "once more" in log(browser, "agent")[-1]
-    assert browser.get("/api/watch").json()["activity"]["text"] == "waiting for your approval: restrict_network_flow"
+    assert browser.get("/api/watch").json()["activity"]["text"] == (
+        "Your turn: approve or reject the proposal to restrict the helper's archive flow")
     # Rejected again: the agent stands down, and nothing ran.
     state = reject(browser, third)
     assert state["status"] == "reviewed" and state["operator_choice"] == "reject"
@@ -375,7 +377,7 @@ def test_the_agent_proposes_the_undo_after_a_quiet_period_and_the_lab_returns_to
     assert undo["proposal"]["action"] == "allow_network_flow" and undo["proposal"]["reverses"] == "restrict_network_flow"
     assert "proposes its undo" in log(browser, "agent")[-1]
     assert browser.get("/api/watch").json()["activity"]["text"] == (
-        "waiting for your approval of the undo: allow_network_flow")
+        "Your turn: approve or reject the proposal to lift the flow restriction")
     writes = len(lab.transport.sent)  # proposing changed nothing
     tick(browser, app)
     assert len(lab.transport.sent) == writes
@@ -427,19 +429,17 @@ def test_a_proposal_the_lab_changed_under_is_analyzed_again(lab, watched):
     assert browser.get("/api/decision").json()["proposal"]["action"] == "restrict_network_flow"
 
 
-def test_analyze_now_covers_the_flags_and_logs_its_outcome_outside_the_hourly_budget(lab, watched):
+def test_analyze_now_covers_the_flags_and_logs_its_outcome(lab, watched):
     browser, app, caps, _ = watched
     watch = app.state.watch
-    watch.budget.record(watch.clock(), 8)  # 8 of 10 hourly calls used: the watch can't start one
-    tick(browser, app)
-    tick(browser, app)
-    assert watch.status == "budget" and watch.pending and caps == []
+    tick(browser, app)  # flagged, still settling: the watch hasn't started an analysis
+    assert watch.status == "settling" and watch.pending and caps == []
     assert browser.post("/api/analysis/start", json={"minutes": 60, "mode": "warehouse"}).status_code == 202
     assert watch.pending == []
     assert log(browser, "agent")[-1] == "you started an analysis: Monitor, then Decision; it covers the 6 flagged event(s)"
     browser.portal.call(lambda: app.state.analysis_task)
     assert "awaiting your approval" in log(browser, "alert")[-1]
-    assert watch.view()["budget"]["used"] == 8  # its calls count against its own budget, not the hour's
+    assert watch.view()["model_calls"]["used"] == 2  # recorded, like an automatic analysis's
     tick(browser, app)
     assert len(caps) == 2 and not any(text.startswith("manual analysis") for text in log(browser, "agent"))
     assert watch.view()["activity"]["kind"] == "wait"
@@ -529,7 +529,7 @@ def test_a_failed_order_service_is_repaired_after_approval(lab, watched):
     assert pending["rollback_id"].startswith("RPR-") and pending["proposed_by"] == "agent"
     assert "proposes restarting it" in log(browser, "agent")[-1]
     assert browser.get("/api/watch").json()["activity"]["text"] == (
-        "waiting for your approval of the repair: restart_order_service")
+        "Your turn: approve or reject the proposal to restart the order service")
     # Rejecting keeps it down; the operator can request it again.
     assert restore(browser, app, "reject")["status"] == "rejected"
     tick(browser, app)
@@ -569,22 +569,13 @@ def test_a_repair_grant_runs_nothing_else(lab, watched):
 def test_the_watch_follows_the_private_watch_limits(monkeypatch, tmp_path):
     import integration_settings
     private = tmp_path / "integrations.toml"
-    private.write_text('[warehouse]\ncontract = "2"\n[watch]\nscan_seconds = 2\nhourly_model_calls = 3\n'
-                       'undo_quiet_seconds = 45\n', encoding="utf-8")
+    private.write_text('[warehouse]\ncontract = "2"\n[watch]\nscan_seconds = 2\nundo_quiet_seconds = 45\n',
+                       encoding="utf-8")
     monkeypatch.setattr(integration_settings, "INTEGRATIONS_PATH", private)
     app = server.create_app(watch_loop=False)
     watch = app.state.watch
-    assert (watch.scan_seconds, watch.budget.limit, watch.undo_quiet.total_seconds()) == (2, 3, 45)
+    assert (watch.scan_seconds, watch.undo_quiet.total_seconds()) == (2, 45)
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
         view = browser.get("/api/watch").json()
-        assert view["interval_seconds"] == 2 and view["budget"]["limit"] == 3 and view["undo_quiet_seconds"] == 45
-
-
-def test_too_few_hourly_calls_turn_automatic_analysis_off(lab, watched):
-    browser, app, caps, _ = watched
-    app.state.watch.budget.limit = 3  # [watch] hourly_model_calls = 3: an analysis may need 4
-    tick(browser, app)
-    tick(browser, app)
-    assert caps == [] and app.state.watch.status == "budget"
-    assert any("automatic analysis is off" in text and "Analyze now" in text for text in log(browser, "warn"))
+        assert view["interval_seconds"] == 2 and view["undo_quiet_seconds"] == 45

@@ -51,9 +51,10 @@ first decides whether a model is needed at all:
 - Otherwise it starts one automatic analysis (`POST /api/analysis/start` runs
   the same path), with at most 2 model calls per stage (`monitor.ROUND_CAP`).
 
-It reserves 4 calls against decision 0002's monitoring-loop budget of 10 model
-calls per rolling hour and records what the analysis used when it ends. It
-never approves or executes: a proposal waits for the operator as before. If the
+It records what the analysis used when it ends, in the agent store's model
+ledger; there is no hourly cap (decision 0002's second amendment), and every
+analysis keeps its own cap of 8 calls and 150,000 tokens. It never approves or
+executes: a proposal waits for the operator as before. If the
 analysis can't start, for example because the model settings are invalid or the
 evidence capture failed, the watch logs why once, keeps the flags and tries
 again every 30 seconds.
@@ -65,12 +66,11 @@ flags. The server reports each finished analysis, execution and rollback to the
 watch as it ends, so the log keeps them even when the operator acts before the
 next scan.
 
-**Analyze now.** The control panel shows this button only while flagged activity
-waits that the watch can't analyze yet: the hourly budget is used, or a start
-was refused. It calls `POST /api/analysis/start`, which covers the pending
-flags. That analysis spends from its own per-analysis budget (8 calls and
-150,000 tokens), not the monitoring loop's hourly one, and isn't retried; the
-watch logs its start and outcome.
+**Analyze now.** The dashboard shows this button only while flagged activity
+waits that the watch can't analyze yet because a start was refused. It calls
+`POST /api/analysis/start`, which covers the pending flags. That analysis
+spends from its own per-analysis budget (8 calls and 150,000 tokens) and isn't
+retried; the watch logs its start and outcome.
 
 **A second look, at most once.** The watch itself answers the two cases where
 flagged activity would otherwise stay unanswered. When a model error or a change in the lab cuts an automatic analysis
@@ -78,7 +78,7 @@ short (`retryable`, `stale_evidence` or `stale_run`), it analyzes once more
 after 30 seconds; that retry is never retried. When a proposal that waited for
 the operator lapses because the lab changed under it (`stale_reason:
 evidence_changed`), it analyzes the run again; a proposal that only expired is
-logged and left. Both spend from the same hourly budget.
+logged and left. Each is one more analysis with its own per-analysis cap.
 
 **Restores are proposed, never applied.** The server lists what could bring the
 lab back to normal (`restore_candidates`), most urgent first, each keyed by the

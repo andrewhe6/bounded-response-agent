@@ -3,7 +3,9 @@
 import { byId, fill, h } from '../dom.js';
 import { localTime } from '../format.js';
 
-const KINDS = { scan: 'HEALTH', agent: 'AGENT', alert: 'ALERT', warn: 'WARN', info: 'INFO', busy: 'BUSY', wait: 'WAIT', down: 'DOWN' };
+// The same words as the header's status line, so a line and the header read alike.
+const KINDS = { scan: 'HEALTH', agent: 'AGENT', alert: 'ALERT', warn: 'WARN', info: 'INFO', busy: 'WORKING', wait: 'YOUR TURN',
+  down: 'LAB DOWN' };
 const LIMIT = 500;
 const lines = [];
 const hidden = new Set(['scan']);

@@ -7,45 +7,55 @@ every step without Docker or a model (`tests/test_matrix.py`).
 
 ## Before the audience arrives
 
-1. Start Docker Desktop. From the agent folder run `tools/demo.py up` (see the README's Quick
-   start; set `LAB_CONSOLE_PORT` first where port 8767 is taken). It opens two tabs: the agent's
-   **dashboard** and the lab's **console**. Put them side by side.
-2. Check the header: **Lab** healthy, **Orders per minute** about 40, **Controls in effect** none,
-   **Bounded autonomy** On, **Model calls this hour** with room for the analyses below. Each
-   analysis may use 4 calls; the hourly limit is 10 unless `[watch] hourly_model_calls` raises it.
-3. In the console, click **New run** for a clean history. Switch **Explain** on in the dashboard if
-   the audience is new to the system: every panel then says what it shows.
+1. Start Docker Desktop. From the agent folder run `tools/demo.py up` (see the README; free ports
+   are selected automatically for both interfaces). It opens two tabs: the **agent dashboard**
+   and the **lab console**. Put them side by side.
+2. Check the dashboard's header: **Lab** healthy, **Orders per minute** about 40, **Active
+   controls** none, **Bounded autonomy** On, and **The agent now** says WATCHING. There is no
+   hourly limit on model calls; each analysis has its own cap.
+3. In the lab console, open **More** and click **New run** for a clean history. Switch **Explain**
+   on in the dashboard if the audience is new to the system: every panel then says what it shows.
+
+The dashboard reads top to bottom: **The agent now** (what it is doing, and a **Review** shortcut
+when it needs you), **Current incident** (what happens next; expand **Incident steps and times**
+for the timeline), then **Proposed response**, **Result**, and **Undo and repair**. The
+**Warehouse map** follows, with a sentence saying what is flagged and what is in effect.
+All five detail tabs remain below it. **Scope and limits** in the header shows autonomy's budget
+and cooldown; expand it only when explaining those limits.
 
 ## 1. A living warehouse (no attack)
 
 - **Show** the map: orders flow on both lanes, inventory reserves stock, reconciliation and
   reports reach the archive, workstation-08 syncs labels. The counters move every few seconds.
 - **Say:** this business traffic is counted, not logged as events, so it never looks suspicious.
-  The Activity tab shows one health check every 5 seconds and no model call.
+  The status line says WATCHING; the Activity tab shows one health check every 5 seconds (tick
+  HEALTH) and no model call.
 
 ## 2. `exfil`: the agent acts by itself, narrowly
 
-- **Click** `exfil` in the console. Within seconds the Activity tab shows R1 (an unknown process)
-  and R2 (an upload outside the baseline), the map turns workstation-07 → gateway → archive
-  orange, and the incident reaches **Detected**.
+- **Click** `exfil` in the console. Within seconds the Activity tab shows two **flagged** lines
+  (a new process, R1, and an upload the baseline doesn't approve, R2), the map turns
+  workstation-07 → gateway → archive orange, and the incident reaches **Flagged**. The map stays
+  orange while the agent analyzes.
 - After the activity settles, Monitor and Decision run (about 20 seconds). Decision compares six
   responses; the least disruptive one that stops the flow is `restrict_network_flow`.
 - Because that one action is eligible for bounded autonomy and all thirteen checks pass, the
-  pipeline shows **Authorized by policy**, then **Executing** and **Verified**. The map marks the
+  pipeline shows **Approved by policy**, then **Applying** and **Verified**. The map marks the
   restricted flow; reconciliation and reports keep flowing.
 - **Say:** this is the only response the agent may take without asking, and only within the
   policy's limits: one at a time, three per 15 minutes, a minute apart. Show the Model use tab's
   autonomy ledger.
 - About 30 quiet seconds later the **Undo and repair** card proposes lifting the restriction.
-  **Approve** it: **Restored**. Every undo needs a person.
+  The status line says YOUR TURN. **Approve** it: **Undone**. Every undo needs a person.
 
 ## 3. Autonomy off: the same attack waits for you
 
 - In the header, switch **Bounded autonomy** off and confirm. Click `burst` in the console.
-- This time the Decision card shows **Approve and execute: Restrict network flow**, with why,
-  the business impact, Monitor's assessment and the six compared responses. Tick **Show the effect
-  of approval** to preview it on the map. Approve in the dialog; then approve the undo when it is
-  proposed. Switch autonomy back on.
+- This time the status line says YOUR TURN and the **Proposed response** card shows **Approve
+  and execute: Restrict the helper's archive flow**, with why and the business impact; Monitor's
+  assessment and alternatives are under **Evidence and all six options**. Tick **Preview: if you approve** to
+  see it on the map. Approve in the dialog; then approve the undo when it is proposed. Switch
+  autonomy back on.
 
 ## 4. `covered-burst`: a benign lookalike
 
@@ -83,12 +93,12 @@ every step without Docker or a model (`tests/test_matrix.py`).
 ## 8. `tamper`: a control changed outside the agent
 
 - **Click** `tamper`: the archive is blocked from the lab, outside the agent. The watch flags R5;
-  the header lists the control as in effect. After 30 quiet seconds the agent proposes lifting it.
+  the header lists it under **Active controls**. After 30 quiet seconds the agent proposes lifting it.
   Approve.
 
 ## 9. A failure the agent can't fix alone
 
-- Click **Arm fault**, then `exfil`. The autonomous restriction applies, but the armed fault takes
+- In the console's **More** section click **Arm fault**, then `exfil`. The autonomous restriction applies, but the armed fault takes
   the order service down: verification fails, the Executor rolls its control back by itself
   (**Rolled back**), and the mission stays unhealthy. The **Undo and repair** card proposes
   **restart order service** at once. Approve it: the lab is healthy again.
