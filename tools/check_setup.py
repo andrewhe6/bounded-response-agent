@@ -8,17 +8,20 @@ Plan task P2.1a. Run it from the repository root, in the agent window:
 Each check prints OK, WARN or FAIL, and every failure says how to fix it. The exit code is 1 if
 any check failed. It reads the two private files in ~/.bounded-response-conf, checks that the
 API key file holds a key without printing it, and reads the lab only through its fixed read-only
-routes. It never calls a model, never writes to the lab and never changes a file.
+routes. It never calls a model, never writes to the lab, never opens the lab console and never changes a file.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
+import tempfile
 from importlib import metadata
 from pathlib import Path
 from typing import Callable, NamedTuple
@@ -29,7 +32,15 @@ if str(ROOT) not in sys.path:
 
 PYTHON = (3, 14)
 DASHBOARD_PORT, LAB_PORTS = 8000, (8765, 8766)
+# The lab's operator console (lab contract 3.0.0): 8767, or LAB_CONSOLE_PORT where 8767 is taken.
+CONSOLE_PORT = 8767
 CONFIG_HINT = "~/.bounded-response-conf"
+
+
+def console_port() -> int | None:
+    """The console's host port: LAB_CONSOLE_PORT, else 8767. None if the variable is malformed."""
+    value = os.environ.get("LAB_CONSOLE_PORT", str(CONSOLE_PORT))
+    return int(value) if value.isdigit() and 1024 <= int(value) <= 65535 else None
 
 
 class Result(NamedTuple):
@@ -239,12 +250,66 @@ def check_ports(lab_answers: bool | None) -> list[Result]:
     else:
         results.append(Result("FAIL", "Ports 8765, 8766", f"{busy} in use, but the lab doesn't answer",
                               "Stop whatever holds them, then start the lab (README step 4)."))
+    results.append(check_console_port(lab_answers))
     return results
+
+
+def check_console_port(lab_answers: bool | None) -> Result:
+    """The lab console's host port. The checker never opens the console: it only sees whether the
+    port is taken, and by the running lab or by something else."""
+    port = console_port()
+    if port is None:
+        return Result("FAIL", "Console port", "LAB_CONSOLE_PORT is not a port number from 1024 to 65535",
+                      "Set it to a free port, such as 8768, or unset it to use 8767.")
+    name = f"Console port {port}"
+    if lab_answers:
+        if listening(port):
+            return Result("OK", name, "held by the running lab")
+        return Result("WARN", name, "nothing answers there, though the lab runs",
+                      "Run this check with the LAB_CONSOLE_PORT the lab was started with.")
+    if not listening(port):
+        return Result("OK", name, "free for the lab's console")
+    other = port + 1 if port < 65535 else 8768
+    fix = (f"Something else uses {port}. Start the lab with another console port, for example "
+           f"$env:LAB_CONSOLE_PORT = \"{other}\" (PowerShell) or LAB_CONSOLE_PORT={other} (bash), "
+           "then run the launcher or docker compose up from the same window.")
+    if lab_answers is None:
+        return Result("WARN", name, "in use: is the lab already running?",
+                      "Run this again without --no-lab to check the lab. If the lab isn't running: " + fix)
+    return Result("FAIL", name, "in use, but the lab doesn't answer", fix)
+
+
+def check_store(path: Path | None = None) -> Result:
+    """The agent's SQLite store (M1c): its folder takes files, and an existing database opens read
+    only at a schema this build knows. Nothing is created or changed."""
+    import agent_store
+
+    path = Path(path or agent_store.DEFAULT_PATH)
+    folder = path.parent
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryFile(dir=folder):
+            pass
+    except OSError:
+        return Result("WARN", "Agent store", f"{folder.name}/ isn't writable: the agent runs without persistence, "
+                      "and bounded autonomy stays off", f"Make {folder} writable.")
+    if not path.exists():
+        return Result("OK", "Agent store", f"{folder.name}/{path.name} will be created at the first start")
+    try:
+        with sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, timeout=2) as db:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+    except sqlite3.Error as error:
+        return Result("WARN", "Agent store", f"{path.name} doesn't open ({type(error).__name__})",
+                      f"Stop the dashboard and move {path.name} aside; a new one is created at the next start.")
+    if version > agent_store.SCHEMA_VERSION:
+        return Result("FAIL", "Agent store", f"{path.name} is from a newer build (schema {version})",
+                      "Run the agent build that created it, or move the file aside.")
+    return Result("OK", "Agent store", f"{folder.name}/{path.name}, schema {version}")
 
 
 def checks(*, lab: bool = True) -> list[Result]:
     results = [check_python(), check_requirements(), *check_model_settings(), check_lab_settings(),
-               check_watch_settings(), check_docker()]
+               check_watch_settings(), check_docker(), check_store()]
     lab_answers = None
     if lab:
         reach, lab_answers = check_lab()

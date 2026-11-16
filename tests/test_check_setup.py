@@ -148,3 +148,40 @@ def test_the_watch_limits_are_checked_and_shown(setup, capsys):
     assert checker.main(["--no-lab"]) == 1
     output = capsys.readouterr().out
     assert "[FAIL] Watch settings: integrations.toml: [watch] hourly_model_calls" in output
+
+
+@pytest.mark.parametrize("value,lab,taken,status", [
+    (None, True, {8767}, "OK"), (None, True, set(), "WARN"), (None, False, set(), "OK"),
+    (None, False, {8767}, "FAIL"), (None, None, {8767}, "WARN"), ("8768", False, {8767}, "OK"),
+    ("8768", True, {8768}, "OK"), ("80", True, set(), "FAIL"), ("port", None, set(), "FAIL")])
+def test_the_console_port_follows_lab_console_port(monkeypatch, value, lab, taken, status):
+    # M5: the lab console's host port, 8767 unless LAB_CONSOLE_PORT names another.
+    checker = load_checker()
+    if value is None:
+        monkeypatch.delenv("LAB_CONSOLE_PORT", raising=False)
+    else:
+        monkeypatch.setenv("LAB_CONSOLE_PORT", value)
+    monkeypatch.setattr(checker, "listening", lambda port: port in taken)
+    result = checker.check_console_port(lab)
+    assert result.status == status, result
+    if status == "FAIL" and taken:
+        assert "LAB_CONSOLE_PORT" in result.fix
+
+
+def test_the_agent_store_is_checked_read_only(tmp_path):
+    checker = load_checker()
+    path = tmp_path / "runtime" / "agent.sqlite3"
+    assert checker.check_store(path).status == "OK" and not path.exists()  # nothing is created
+    import agent_store
+    agent_store.AgentStore(path).close()
+    before = path.read_bytes()
+    result = checker.check_store(path)
+    assert result.status == "OK" and "schema 1" in result.detail and path.read_bytes() == before
+    import sqlite3
+    with sqlite3.connect(path) as db:
+        db.execute("PRAGMA user_version = 99")
+    assert checker.check_store(path).status == "FAIL"
+    garbage = tmp_path / "other" / "agent.sqlite3"
+    garbage.parent.mkdir()
+    garbage.write_bytes(b"not a database")
+    assert checker.check_store(garbage).status == "WARN"
