@@ -34,15 +34,15 @@ def effects(result):
     return {item["function"]: item["effect"] for item in result["dependencies"]}
 
 
-@pytest.mark.parametrize("action,stops,met,intake,archive,rank", [
-    ("continue_monitoring", False, True, "none", "none", 0),
-    ("restrict_network_flow", True, True, "none", "none", 1),
-    ("block_one_destination", True, True, "none", "interrupted", 2),
-    ("disable_account", True, True, "none", "none", 3),
-    ("activate_backup", False, True, "moved_to_backup", "none", 4),
-    ("isolate_workstation", True, False, "interrupted", "interrupted", 5),
+@pytest.mark.parametrize("action,stops,met,intake,archive,reporting,labels,rank", [
+    ("continue_monitoring", False, True, "none", "none", "none", "none", 0),
+    ("restrict_network_flow", True, True, "none", "none", "none", "none", 1),
+    ("block_one_destination", True, True, "none", "interrupted", "interrupted", "none", 2),
+    ("disable_account", True, True, "none", "none", "none", "interrupted", 3),
+    ("activate_backup", False, True, "moved_to_backup", "none", "none", "none", 4),
+    ("isolate_workstation", True, False, "interrupted", "interrupted", "none", "none", 5),
 ])
-def test_the_six_alternatives_from_the_default_state(action, stops, met, intake, archive, rank):
+def test_the_six_alternatives_from_the_default_state(action, stops, met, intake, archive, reporting, labels, rank):
     prediction = simulate_response(action, state())
     assert prediction["status"] == "ok" and prediction["target"] == actions.REGISTRY[action].target
     assert prediction["stops_helper_archive_requests"] is stops
@@ -50,7 +50,8 @@ def test_the_six_alternatives_from_the_default_state(action, stops, met, intake,
     assert prediction["already_in_effect"] is False
     impact = analyze_mission_impact(action, state(), DEPENDENCIES)
     assert impact["disruption_rank"] == rank
-    assert effects(impact) == {"order-intake": intake, "archive-reconciliation": archive}
+    assert effects(impact) == {"order-intake": intake, "archive-reconciliation": archive,
+                               "reporting": reporting, "label-sync": labels}
     assert impact["limitations"]
 
 
@@ -78,7 +79,7 @@ def test_isolation_after_the_backup_keeps_the_mission():
         "orders_accepted": 2, "order_station": "backup-station-01", "requests": [], "receipts": 0,
         "denial": "workstation isolated"}
     assert effects(analyze_mission_impact("isolate_workstation", on_backup, DEPENDENCIES)) == {
-        "order-intake": "none", "archive-reconciliation": "interrupted"}
+        "order-intake": "none", "archive-reconciliation": "interrupted", "reporting": "none", "label-sync": "none"}
 
 
 def test_reversals_and_already_in_effect():

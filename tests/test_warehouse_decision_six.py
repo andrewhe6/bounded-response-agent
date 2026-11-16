@@ -53,7 +53,7 @@ def test_model_sees_six_actions_their_targets_and_the_candidates():
         assert [item["action"] for item in prompt["observed_comparison"]["candidates"]] == SIX
         assert "all six" in request["instructions"] and "rule C12" in request["instructions"]
         dependencies = prompt["environment"]["mission_dependencies"]
-        assert [item["id"] for item in dependencies] == ["DEP-WH-ORDER-INTAKE", "DEP-WH-ARCHIVE-RECON"]
+        assert [item["id"] for item in dependencies] == ["DEP-WH-ORDER-INTAKE", "DEP-WH-ARCHIVE-RECON", "DEP-WH-REPORTING", "DEP-WH-LABEL-SYNC"]
     asyncio.run(check())
 
 
@@ -70,7 +70,8 @@ def test_candidates_carry_target_effect_impact_rank_preconditions_and_executable
         assert [name for name in SIX if candidates[name]["preconditions_hold"]] == SIX[:5]
         assert candidates["isolate_workstation"]["failed_preconditions"] == ["order_intake_on_backup (rule C12)"]
         effects = {name: {f["function"]: f["effect"] for f in candidates[name]["affected_functions"]} for name in SIX}
-        assert effects["block_one_destination"] == {"archive-reconciliation": "interrupted"}
+        assert effects["block_one_destination"] == {"archive-reconciliation": "interrupted", "reporting": "interrupted"}
+        assert effects["disable_account"] == {"label-sync": "interrupted"}
         assert effects["restrict_network_flow"] == {}
         assert effects["activate_backup"] == {"order-intake": "moved_to_backup"}
         assert effects["isolate_workstation"] == {"order-intake": "interrupted", "archive-reconciliation": "interrupted"}

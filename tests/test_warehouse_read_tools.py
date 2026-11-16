@@ -74,8 +74,8 @@ def test_mission_dependencies_carry_the_reference_digest():
         _, evidence, capture_id = await captured()
         result = await call(session, "get_mission_dependencies", {"capture_id": capture_id})
         assert result["status"] == "ok" and result["reference_sha256"] == evidence.catalog["sha256"]
-        assert {record["function"] for record in result["dependencies"]} == {"order-intake",
-                                                                             "archive-reconciliation"}
+        assert {record["function"] for record in result["dependencies"]} == {
+            "order-intake", "archive-reconciliation", "reporting", "label-sync"}
         evidence.catalog = {**evidence.catalog, "sha256": "0" * 64}
         stale = await call(session, "get_mission_dependencies", {"capture_id": capture_id})
         assert stale["status"] == "stale_evidence" and "dependencies" not in stale

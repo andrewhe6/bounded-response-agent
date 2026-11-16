@@ -147,7 +147,7 @@ def test_a_changed_policy_gets_no_rollback_grant(lab, tmp_path):
         executor, result, _ = await verified(lab, "block_one_destination")
         changed = tmp_path / "changed.json"
         changed.write_text(Path("reference/warehouse_reference.json").read_text(encoding="utf-8")
-                           .replace("0.5.0-reviewed", "9.9.9-test"), encoding="utf-8")
+                           .replace("0.6.0-reviewed", "9.9.9-test"), encoding="utf-8")
         assert executor.grants.issue_rollback(rollback_for(result), ReferenceStore(changed)) is None
     asyncio.run(run())
 

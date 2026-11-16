@@ -227,7 +227,7 @@ def test_changes_during_decision_invalidate_proposal(change, tmp_path):
                 elif change == "events": reads.events["latest_sequence"] += 1
                 elif change == "health": reads.health["order_service"]["available"] = False
                 elif change == "rules": reads.rules["blocked"] = True
-                else: ref.write_text(ref.read_text().replace('0.5.0-reviewed', '9.9.9-test'))
+                else: ref.write_text(ref.read_text().replace('0.6.0-reviewed', '9.9.9-test'))
                 return await super().create(**request)
         result = await DecisionRunner(ChangingModel(final(selection())), client, settings()).run(
             report=report, evidence_digest=client.digest())

@@ -177,7 +177,7 @@ def test_preconditions_deny_before_control(lab, fault):
         elif fault == "target": proposal["target"] = "other.test"
         elif fault == "isolation": proposal["action"] = "isolate_workstation"
         elif fault == "expiry": executor.grants._grants[grant]["expires_at"] = "2000-01-01T00:00:00+00:00"
-        elif fault == "policy": lab.refs.write_text(lab.refs.read_text().replace("0.5.0-reviewed", "9.9.9-test"))
+        elif fault == "policy": lab.refs.write_text(lab.refs.read_text().replace("0.6.0-reviewed", "9.9.9-test"))
         elif fault == "report": report["report_id"] = "RPT-OTHER"
         elif fault == "evidence": lab.orders.emit("order-service", "health_condition", {"available": True})
         else: executor.grants.clear()
@@ -533,7 +533,7 @@ def test_dashboard_disables_stale_or_spent_grant(review, fault):
     grant = next(iter(app.state.warehouse_grants._grants.values()))
     if fault == "expired": grant["expires_at"] = "2000-01-01T00:00:00+00:00"
     elif fault == "events": reads.events["latest_sequence"] += 1
-    elif fault == "policy": ref.write_text(ref.read_text().replace("0.5.0-reviewed", "9.9.9-test"))
+    elif fault == "policy": ref.write_text(ref.read_text().replace("0.6.0-reviewed", "9.9.9-test"))
     else: app.state.warehouse_grants.clear()
     assert browser.get("/api/executor").json()["status"] == "denied"
     assert browser.post("/api/executor/start", json={k: request[k] for k in request if k != "choice"}).status_code == 409

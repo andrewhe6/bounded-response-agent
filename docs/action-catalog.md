@@ -16,8 +16,11 @@ Decided here:
 - **The six warehouse alternatives (C4b, 2026-11-13):** the tiers, targets and reversals below are
   plan revision 4's proposal, adopted unchanged, with baseline question Q7's answer for isolation.
   Person A recorded them while carrying out both people's tasks; Person B confirms by approving the
-  pull request. They are enforced by `POL-WH-RESPONSE` version `0.5.0-reviewed` and the registry in
-  `warehouse_actions.py`.
+  pull request. They are enforced by `POL-WH-RESPONSE` and the registry in `warehouse_actions.py`.
+- **Lab contract 3 and bounded autonomy (M3f, 2026-11-15, decisions D9 and D11):** `POL-WH-RESPONSE`
+  version `0.6.0-reviewed` judges suspicious flows instead of helper requests, adds the effects of
+  each control on reporting and label sync, the two-step plan for isolation, and bounded autonomy
+  for `restrict_network_flow` alone. Person A made it under D8.
 
 ## Tiers
 
@@ -33,9 +36,9 @@ capabilities never set or raise a tier. Anything not listed below is forbidden.
 
 ## Warehouse actions
 
-Integration `warehouse`, lab API version 2
+Integration `warehouse`, lab API version 3
 ([vendored contract](../integrations/warehouse/contract/README.md)), policy `POL-WH-RESPONSE`
-(reference version `0.5.0-reviewed`). The deployment identity is the lab's `run_id`. The registry in
+(reference version `0.6.0-reviewed`). The deployment identity is the lab's `run_id`. The registry in
 `warehouse_actions.py` holds one entry per action and reversal: its exact target, lab control,
 reversal, probes, disruption rank and an `executable` switch.
 
@@ -46,14 +49,25 @@ credentials, move the affected function to a backup system, and isolate the work
 | Action | Tier | Exact target | Business impact | Reversible | Duplicate-effect risk |
 | --- | --- | --- | --- | --- | --- |
 | `continue_monitoring` | Observe | None | None | n/a | None |
-| `restrict_network_flow` | Approval required | `workstation-07/warehouse-helper>archive.example.test` in the approved run | Stops `warehouse-helper`'s archive requests at the gateway. Approved reconciliation by `inventory-reconciler` still reaches the archive, and the order path is unaffected | Yes, by `allow_network_flow` | Low. State is idempotent, but a duplicate emits another `control_changed` (G3), so a control already in effect is denied before sending |
-| `block_one_destination` | Approval required | `archive.example.test` in the approved run | Stops every archive request through the gateway, including authorized reconciliation; the order path is unaffected | Yes, by `unblock_one_destination` | Low, as above |
-| `disable_account` | Approval required | `svc-warehouse-helper` in the approved run | `warehouse-helper` can no longer run: its helper and bulk activity is refused on the workstation. Orders and `inventory-reconciler` don't use the account and are unaffected | Yes, by `enable_account` | Low, as above |
-| `activate_backup` | Approval required | `order-intake` in the approved run | Moves order submissions to `backup-station-01`. It stops nothing by itself; it is what lets a later isolation leave the mission running | Yes, by `restore_primary`, which the lab refuses while `workstation-07` is isolated | Low, as above |
-| `isolate_workstation` | Approval required, and only while order intake is on the backup; refused otherwise (rule C12, baseline question Q7) | `workstation-07` in the approved run | Stops every `workstation-07` activity: helper requests, reconciliation and, were intake still on it, order submissions | Yes, by `reconnect_workstation` | Low, as above |
+| `restrict_network_flow` | Bounded autonomy when every gate check passes (D11, since `0.6.0-reviewed`); approval required otherwise | `workstation-07/warehouse-helper>archive.example.test` in the approved run | Stops `warehouse-helper`'s archive requests from `workstation-07` at the gateway, and nothing else: reconciliation, reports, label sync and the order path continue | Yes, by `allow_network_flow` | Low. State is idempotent, but a duplicate emits another `control_changed` (G3), so a control already in effect is denied before sending |
+| `block_one_destination` | Approval required | `archive.example.test` in the approved run | Stops every archive request through the gateway, including authorized reconciliation and report uploads; requests to `drop.example.test` and the order path are unaffected | Yes, by `unblock_one_destination` | Low, as above |
+| `disable_account` | Approval required | `svc-warehouse-helper` in the approved run | Every process running as the account stops: `warehouse-helper` is refused on `workstation-07`, to the archive and the drop site alike, and the legitimate label sync on `workstation-08` is refused too. Orders and processes running as other accounts are unaffected | Yes, by `enable_account` | Low, as above |
+| `activate_backup` | Approval required | `order-intake` in the approved run | Moves lane A's order submissions to `backup-station-01`. It stops nothing by itself; it is what lets a later isolation leave the mission running, so Decision proposes it with `plan_next: isolate_workstation` when only isolation would stop every suspicious flow | Yes, by `restore_primary`, which the lab refuses while `workstation-07` is isolated | Low, as above |
+| `isolate_workstation` | Approval required, and only while order intake is on the backup; refused otherwise (rule C12, baseline question Q7) | `workstation-07` in the approved run | Stops every `workstation-07` activity: every modeled process's requests, reconciliation and, were intake still on it, order submissions | Yes, by `reconnect_workstation` | Low, as above |
 
 No policy field authorizes halting order intake. While intake is on `workstation-07`, isolation is
 compared and refused, whatever an approval's `mission_impact` says.
+
+**Suspicious flows (since `0.6.0-reviewed`).** A flow is a host, process, account and destination.
+It is suspicious when a completed gateway request uses it, the baseline's `approved_flows` don't list
+it and no approved change covers it. The least disruptive effective action is the one that stops
+every suspicious flow observed in the run.
+
+**Bounded autonomy (since `0.6.0-reviewed`, decision D11).** `restrict_network_flow` alone may run
+under a policy grant without a per-action approval: code lists it as eligible, the policy's
+`autonomy` object lists it too, and every gate check in
+[0002](decisions/0002-autonomy-policy.md#warehouse) must pass. Every other control, every reversal
+and the repair stay approval-required.
 
 **The five reversals.** A reversal is never proposed by a model. It runs in two cases only: as the
 automatic rollback when its action's verification fails, or as an operator-approved rollback of an
@@ -72,13 +86,13 @@ belong to the trusted harness. Anything not listed is forbidden.
 
 **Limits and verification.** Every control has the common limits: one grant per proposal, a proposal
 valid 15 minutes and a grant 5, and one write at a time. The common preconditions are a bound run, a
-ready lab on contract 2.x with every peer on the run, a complete run history, a healthy mission,
+ready lab on contract 3.x with all six peers on the run, a complete run history, a healthy mission,
 enough step budget left for the probes and the rollback, and a control that isn't already in effect.
 
 | Action | Preconditions beyond the common ones | The control took effect when | The mission requirement is met when | Rollback |
 | --- | --- | --- | --- | --- |
 | `continue_monitoring` | Model budget only | No `control_changed` after the cursor and unchanged state (`verified_no_change`) | — | None |
-| `restrict_network_flow` | A completed `warehouse-helper` request to the archive in this run that no approved change covers | `/controls` shows the flow restricted, and a `helper` probe is denied at the gateway with no receipt | The probe's two orders are accepted and health stays true; a `reconcile` probe is delivered, with one receipt | `allow_network_flow`, then a `helper` probe is delivered |
+| `restrict_network_flow` | A suspicious flow in this run (`suspicious_transfer_observed`): a completed gateway request the baseline doesn't approve and no approved change covers | `/controls` shows the flow restricted, and a `helper` probe is denied at the gateway with no receipt | The probe's two orders are accepted and health stays true; a `reconcile` probe is delivered, with one receipt | `allow_network_flow`, then a `helper` probe is delivered |
 | `block_one_destination` | The same evidence | `/rules` shows the block, and a `helper` probe returns `requests: ["denied"]`, one new denied gateway event and no new receipt | The probe's two orders are accepted, `processed_orders` rises by 2, health stays true, and no `health_condition` with `available: false` appears | `unblock_one_destination`, then a `helper` probe is delivered |
 | `disable_account` | The same evidence | `/controls` shows the account disabled, and a `helper` probe gives one `control_denial` (`account disabled`), no gateway request and no receipt | Two orders accepted; health true | `enable_account`, then a `helper` probe is delivered |
 | `activate_backup` | None beyond the common ones | `/controls` shows intake on the backup, and an `orders` probe's connections come from `backup-station-01` | Two orders accepted, `processed_orders` up by two, health true | `restore_primary`, then an `orders` probe comes from `workstation-07` |

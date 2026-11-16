@@ -243,7 +243,7 @@ commit that completes it.
   - [ ] **M3c Impact model** over the observed suspicious flows and four business dependencies: order intake (both lanes), archive reconciliation, reporting and label sync.
   - [ ] **M3d Comparison and Decision** from flows: precondition `suspicious_transfer_observed`; `activate_backup` marked as enabling isolation; an optional, validated `plan_next`.
   - [ ] **M3e Two-step plan:** after a verified backup with `plan_next`, one automatic re-analysis (audited `plan_continued`).
-  - [ ] **M3f Policy and reference `0.6.0-reviewed`**, with `POL-WH-RESPONSE.autonomy`.
+  - [x] **M3f Policy and reference `0.6.0-reviewed`**, with `POL-WH-RESPONSE.autonomy`. Done before M3b, whose rules read this baseline. Eleven assets (a kind may repeat; one user; a new `database` kind), the baseline's approved `processes`, `approved_flows` and `inventory_reads`, three behavior guides, four mission dependencies (reporting and label sync added), sixteen constraints, and `autonomy`: `restrict_network_flow` only, 1 in flight, 3 per 900 seconds, a 60-second cooldown, review due 2027-02-15. The policy digest `4c350728…` is pinned in `warehouse_grant.py`; the impact model knows the two new functions.
   - [ ] **M3g Bounded autonomy** (`autonomy.py`): every gate check, a policy grant with a human grant's bindings, the kill switch rechecked before dispatch, and `POST /api/autonomy`.
   - [ ] **M3h Tests:** an offline end-to-end test for each matrix row with traffic ticking, each gate condition, and the W01–W09 replays.
   - **Done when:**

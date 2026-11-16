@@ -16,8 +16,8 @@ from warehouse_decision import BASELINE_ID, POLICY_ID, comparison, mission_depen
 from warehouse_impact import BACKUP, EFFECTS
 
 # Updating the active policy requires deliberate review and a new pinned digest.
-REVIEWED_POLICY_SHA256 = "5e78807bc9dbaff974ed5b4870e1ce817ead1d2fb17767794786cb4097ad45ab"
-REVIEWED_REFERENCE_VERSION = "0.5.0-reviewed"
+REVIEWED_POLICY_SHA256 = "4c3507284b23d512fe7fce30b31eff014ff3f72d5fffc4a807283332627dbcfd"
+REVIEWED_REFERENCE_VERSION = "0.6.0-reviewed"
 GRANT_LIFETIME = timedelta(minutes=5)
 # Containment that needs the helper evidence: a completed warehouse-helper archive request,
 # cited by the proposal, that no approved change covers.

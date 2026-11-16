@@ -134,6 +134,16 @@ def _effect(record: dict[str, Any], prediction: dict[str, Any]) -> str | None:
     if record["function"] == "archive-reconciliation":
         delivered = lambda result: result["requests"] == ["observed"]  # noqa: E731
         return "interrupted" if delivered(before["reconcile"]) and not delivered(after["reconcile"]) else "none"
+    controls_before, controls_after = prediction["controls_before"], prediction["controls_after"]
+    if record["function"] == "reporting":
+        # Report uploads reach the archive through the gateway; only the destination block denies
+        # them (lab contract 3.0.0).
+        blocked = lambda controls: controls["destination"]["blocked"]  # noqa: E731
+        return "interrupted" if not blocked(controls_before) and blocked(controls_after) else "none"
+    if record["function"] == "label-sync":
+        # The label sync on workstation-08 runs as svc-warehouse-helper (lab contract 3.0.0).
+        enabled = lambda controls: controls["account"]["enabled"]  # noqa: E731
+        return "interrupted" if enabled(controls_before) and not enabled(controls_after) else "none"
     return None
 
 
