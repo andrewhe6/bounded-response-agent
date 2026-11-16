@@ -48,7 +48,7 @@ from urllib.error import HTTPError
 
 import warehouse_actions as actions
 from integration_settings import WatchSettings
-from warehouse_adapter import events_path, read_docker, read_run_events, validate_controls
+from warehouse_adapter import events_path, read_docker, read_run_events, validate_components, validate_controls
 from warehouse_impact import EFFECTS, BaselineView, closes
 
 # The defaults; the private settings' [watch] table may change the three marked (M1f).
@@ -61,6 +61,7 @@ AUTO_MINUTES = 60                          # the widest window, so the whole run
 LOG_LIMIT = 500  # with a SCAN line every 5 seconds: about 40 minutes of history
 RETRY_REFUSED = timedelta(seconds=30)      # a refused automatic analysis keeps its flags and retries
 UNDO_QUIET = timedelta(seconds=30)         # [watch] undo_quiet_seconds: quiet this long, propose the undo
+ORDER_RATE_WINDOW = timedelta(minutes=1)   # the dashboard's orders per minute
 LAB_DOWN = {"unreachable", "no_run", "between_runs", "incompatible", "settings", "invalid", "retrying"}
 STALE = {"stale_evidence", "stale_run"}    # the lab changed under an analysis: worth one more try
 UNHEALTHY = ("the lab is unhealthy: orders are not being processed, and the agent has nothing more it may "
@@ -347,6 +348,12 @@ class Scanner:
             controls = validate_controls(controls, run_id)
         except (ValueError, OSError, KeyError, TypeError) as error:
             raise read_problem(error) from None
+        try:
+            # The business traffic (lab contract 3.0): shown on the dashboard, never analyzed. A
+            # missing or malformed read leaves it out and the scan stands.
+            components = validate_components(reader("/components"), run_id)
+        except (ValueError, OSError, KeyError, TypeError):
+            components = None
         changed = run_id != self.run_id or data["latest_sequence"] < self.sequence
         start = 0 if changed else self.sequence
         events = data["events"]
@@ -375,7 +382,8 @@ class Scanner:
         return {"run_id": run_id, "run_changed": changed, "latest_sequence": data["latest_sequence"],
                 "healthy": health["healthy"], "orders": health["order_service"].get("processed_orders"),
                 "new": new, "gap": gap, "events": events, "controls": controls, "complete": complete,
-                "control_events": changes, "service_down_event": None if available else down}
+                "control_events": changes, "service_down_event": None if available else down,
+                "components": components}
 
 
 class CallBudget:
@@ -445,6 +453,10 @@ class Watch:
         self.log: deque[dict[str, Any]] = deque(maxlen=LOG_LIMIT)
         self.log_seq = 0                      # the newest log entry's number; the overview reads after one
         self.last_events: list[dict[str, Any]] = []  # the latest scan's run events, for the evidence view
+        self.components: dict[str, Any] | None = None  # the latest scan's /components (business traffic)
+        # This run's events written while the agent's own control or probes ran: not scanned.
+        self.skipped: set[str] = set()
+        self.order_samples: deque[tuple[datetime, int]] = deque()  # accepted orders over the last minute
         # Flagged activity not yet analyzed: {"id", "event"}; an unhealthy-mission flag has no event.
         self.pending: list[dict[str, Any]] = []
         self.agent_controls: dict[str, dict[str, str]] = {}  # from the server: its verified controls
@@ -719,6 +731,27 @@ class Watch:
                                f"[{calls} model calls]")
         return calls, stopped
 
+    def _sample_orders(self, now: datetime, scan: dict[str, Any]) -> None:
+        """Keep a minute of the order service's accepted count, from the business traffic."""
+        components = scan.get("components")
+        self.components = components
+        if components is None:
+            return
+        if self.order_samples and (scan["run_changed"] or components["components"]["order-service"]["accepted"]
+                                   < self.order_samples[-1][1]):
+            self.order_samples.clear()  # a new run counts from zero
+        self.order_samples.append((now, components["components"]["order-service"]["accepted"]))
+        while len(self.order_samples) > 2 and now - self.order_samples[1][0] >= ORDER_RATE_WINDOW:
+            self.order_samples.popleft()
+
+    def orders_per_minute(self) -> float | None:
+        """Accepted orders per minute over the last minute of scans, or None before two samples."""
+        if len(self.order_samples) < 2:
+            return None
+        (first, low), (last, high) = self.order_samples[0], self.order_samples[-1]
+        span = (last - first).total_seconds()
+        return round((high - low) * 60 / span, 1) if span > 0 else None
+
     async def tick(self) -> None:
         try:
             await self._tick()
@@ -780,6 +813,7 @@ class Watch:
                 self._close_incident("run_changed", "the lab started a new run")
             self.pending.clear()
             self.offered.clear()  # restore keys are event IDs, which a new run reuses
+            self.skipped.clear()
             self.resync = False
             self.quiet_since = now
             self.note("info", f"watching lab run {scan['run_id'][:8]}… ({scan['latest_sequence']} events)")
@@ -788,6 +822,7 @@ class Watch:
             self.quiet_since = now  # a control just changed: the quiet period starts over
             self.note("info", f"resumed at event {scan['latest_sequence']}; the Executor's own probe events "
                               "were not scanned")
+            self.skipped.update(event["event_id"] for event in new)  # the evidence view says so
             new = []
             if scan["healthy"] is False and snap.get("mission_failed"):
                 # The execution or rollback that just finished reported this; an analysis can't restore it.
@@ -835,6 +870,7 @@ class Watch:
             self.note("info", "lab /health reports the mission healthy again")
         self.healthy = scan["healthy"]
         self.last_events = scan["events"]
+        self._sample_orders(now, scan)
         self.last_scan = {"time": now.isoformat(), "run_id": scan["run_id"], "sequence": scan["latest_sequence"],
                           "healthy": scan["healthy"], "orders": scan["orders"], "new_events": len(new),
                           "alerts": alerts, "complete": scan["complete"], "applied": applied, "outside": outside,

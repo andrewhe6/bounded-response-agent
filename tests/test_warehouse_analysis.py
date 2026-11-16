@@ -314,7 +314,8 @@ def test_progress_and_overlap_guard(analysis, stage):
         assert start(browser).status_code == 409
         assert browser.portal.call(app.state.monitor_only, 5).status_code == 409
         assert browser.portal.call(app.state.decision_only).status_code == 409
-        assert "usage.calls" in browser.get("/").text  # the page shows the analysis's model use
+        # The console's Model use tab shows the analysis's own model use.
+        assert "usage.calls" in browser.get("/static/tabs/model.js").text
     finally:
         browser.portal.call(control.gate.set)
     decision = finish(browser, app)

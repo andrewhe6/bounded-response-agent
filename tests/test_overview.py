@@ -106,3 +106,39 @@ def test_evidence_marks_the_flagged_and_the_cited_events(lab, watched):
     assert orders and all(event["flag"] is None for event in orders)
     report_cited = [event for event in events.values() if "report" in event["cited_by"]]
     assert report_cited and evidence["report_id"]
+
+
+def test_the_overview_carries_business_traffic_flags_and_the_effect_of_approval(lab, watched):
+    from lab_fixture import tick as ambient
+    browser, app, _, _ = watched
+    ROUTES_M4 = ("/api/audit", "/api/model-use")
+    for route in ROUTES_M4:
+        assert browser.get(route, headers={"X-Dashboard-Token": "wrong"}).status_code == 403
+    tick(browser, app)  # the fixture's helper steps are flagged
+    lab_view = browser.get("/api/overview").json()["lab"]
+    assert set(lab_view["components"]) >= {"workstation-07", "order-service", "gateway", "archive.example.test"}
+    assert lab_view["traffic"]["enabled"] is True and lab_view["orders_per_minute"] is None  # one sample so far
+    assert {(row["host"], row["rule"]) for row in lab_view["flagged"]} >= {("workstation-07", "R1"),
+                                                                           ("workstation-07", "R2")}
+    app.state.watch.order_samples[0] = (app.state.watch.order_samples[0][0].replace(year=2000), 0)
+    ambient(lab.labs, 5)  # ten more accepted orders before the next scan
+    tick(browser, app)  # settled: the analysis runs and proposes the restriction
+    overview = browser.get("/api/overview").json()
+    assert overview["lab"]["orders_per_minute"] is not None and overview["lab"]["flagged"] == []
+    effect = overview["decision"]["effect"]
+    assert effect["action"] == "restrict_network_flow" and effect["controls_after"]["flow"]["restricted"] is True
+    assert [item["open_after"] for item in effect["flows"]] == [False]
+
+
+def test_evidence_says_which_events_the_agent_wrote_itself(lab, watched):
+    browser, app, _, _ = watched
+    proposal = analyzed(browser, app)
+    assert browser.post("/api/decision/review", json={**exact(proposal), "choice": "approve",
+                                                      "execute": True}).status_code == 200
+    browser.portal.call(lambda: app.state.executor_task)
+    tick(browser, app)  # the probes and the control are skipped, and remembered as such
+    rows = browser.get("/api/evidence").json()["events"]
+    own = [row for row in rows if row["agent_run"]]
+    assert own and all(row["rule"] is None for row in own)
+    assert any(row["event_type"] == "control_changed" for row in own)
+    assert any(row["rule"] == "R2" for row in rows if not row["agent_run"])  # the attack itself stays flagged

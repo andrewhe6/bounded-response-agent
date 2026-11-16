@@ -8,15 +8,22 @@ poll. Approval always rechecks the proposal against a fresh read, whatever the o
 
 from __future__ import annotations
 
+import re
 from copy import deepcopy
+from datetime import timedelta
 from typing import Any
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+import warehouse_decision
+import warehouse_impact
 import warehouse_watch
+from webapp import deps
 
 NO_STORE = {"Cache-Control": "no-store"}
+ID = re.compile(r"[A-Z]{3}-[A-Z0-9]{4,24}")  # DEC-, RBK-, RPR-, INC- and AUD- record IDs
+AUDIT_LIMIT = 100      # audit entries `/api/audit` reads
 LOG_DEFAULT = 200      # log lines in an overview without log_after
 EVIDENCE_LIMIT = 1024  # a run's retained events (lab contract 2.2)
 REPORT_FIELDS = ("report_id", "created_at", "run_id", "risk_level", "confidence", "assessment", "observations",
@@ -28,6 +35,7 @@ class Overview:
     """`/api/overview`, `/api/incidents`, `/api/incidents/{id}` and `/api/evidence`."""
 
     _currency: tuple[tuple[str, str | None], bool] | None = None
+    _effect: tuple[tuple[Any, int], dict[str, Any] | None] | None = None
 
     def mark_stale(self, proposal: dict[str, Any]) -> None:
         """The waiting proposal no longer applies: its time ran out, or the lab changed under it."""
@@ -79,7 +87,10 @@ class Overview:
         return JSONResponse({
             "server_time": now.isoformat(),
             "lab": {"status": watch.status, "message": watch.message, "problem": watch.problem,
-                    "last_scan": deepcopy(watch.last_scan), "components": None},
+                    "last_scan": deepcopy(watch.last_scan),
+                    "components": deepcopy((watch.components or {}).get("components")),
+                    "traffic": deepcopy((watch.components or {}).get("traffic")),
+                    "orders_per_minute": watch.orders_per_minute(), "flagged": self.flagged()},
             "activity": watch.activity(snap),
             "watch": {"enabled": watch.enabled, "interval_seconds": watch.scan_seconds,
                       "undo_quiet_seconds": int(watch.undo_quiet.total_seconds()),
@@ -101,6 +112,7 @@ class Overview:
                          "operator_choice": self.decision_state.get("operator_choice"),
                          "autonomy": deepcopy(self.decision_state.get("autonomy")),
                          "approval_request": deepcopy(self.decision_state.get("approval_request")),
+                         "effect": self.proposal_effect(),
                          "api_rounds": self.decision_state.get("api_rounds", 0)},
             "execution": {"status": self.executor_state["status"], "message": self.executor_state.get("message", ""),
                           "authorized_by": self.executor_state.get("authorized_by"),
@@ -110,6 +122,44 @@ class Overview:
             "store": self.store.status(),
             "log": deepcopy(log), "log_next": watch.log_seq,
         }, headers=NO_STORE)
+
+    def flagged(self) -> list[dict[str, Any]]:
+        """The flagged events still waiting for an analysis, as the map highlights them."""
+        rows = []
+        for item in self.watch.pending[-20:]:
+            event = item.get("event")
+            if event is None:
+                continue
+            detail = event.get("detail") or {}
+            rows.append({"event_id": event.get("event_id"), "rule": item.get("rule"),
+                         "host": event.get("workstation_id") if event.get("source_asset") == "gateway"
+                         else detail.get("host") or event.get("source_asset"),
+                         "destination": detail.get("destination")})
+        return rows
+
+    def proposal_effect(self) -> dict[str, Any] | None:
+        """What approving the waiting proposal would change, from the same pure simulation Decision
+        compared (`simulate_response`), on the proposal's own capture. It changes nothing."""
+        proposal, evidence = self.decision_state.get("proposal"), self.warehouse_proposal_evidence
+        if not proposal or evidence is None or proposal.get("mode") != "warehouse":
+            return None
+        key = (proposal.get("proposal_id"), id(evidence))
+        if self._effect is not None and self._effect[0] == key:
+            return deepcopy(self._effect[1])
+        try:
+            flows = warehouse_impact.suspicious_flows(evidence.data["events"],
+                                                      warehouse_decision.reviewed_baseline(evidence.references))
+            predicted = warehouse_impact.simulate_response(proposal["action"], {
+                "controls": evidence.controls,
+                "order_service_available": evidence.health["order_service"]["available"]}, flows=flows)
+            effect = ({"action": proposal["action"], "controls_before": predicted["controls_before"],
+                       "controls_after": predicted["controls_after"], "flows": predicted.get("flows", []),
+                       "mission_requirement_met": predicted["mission_requirement_met"]}
+                      if predicted.get("status") == "ok" else None)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            effect = None
+        self._effect = (key, effect)
+        return deepcopy(effect)
 
     async def incidents_list(self, request: Request) -> Any:
         if not self.authorized(request):
@@ -125,6 +175,49 @@ class Overview:
             return JSONResponse({"error": "Unknown incident."}, status_code=404)
         return JSONResponse(incident, headers=NO_STORE)
 
+    async def audit(self, request: Request) -> Any:
+        """The newest audit entries, newest first: all, or one proposal's, or one incident's."""
+        if not self.authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        proposal, incident = request.query_params.get("proposal"), request.query_params.get("incident")
+        if ((proposal is not None and not ID.fullmatch(proposal))
+                or (incident is not None and not ID.fullmatch(incident))):
+            return JSONResponse({"error": "proposal and incident must be record IDs."}, status_code=400)
+        try:
+            entries = deps.RuntimeJournal().tail("audit", AUDIT_LIMIT)
+        except (OSError, ValueError, AttributeError):
+            return JSONResponse({"entries": [], "available": False}, headers=NO_STORE)
+        if incident is not None:
+            record = self.incidents.get(incident)
+            if record is None:
+                return JSONResponse({"error": "Unknown incident."}, status_code=404)
+            audits, proposals = set(record["refs"].get("audits") or []), set(record["refs"].get("proposals") or [])
+            entries = [e for e in entries if e.get("audit_id") in audits or e.get("subject_id") in proposals]
+        if proposal is not None:
+            entries = [e for e in entries if e.get("subject_id") == proposal]
+        return JSONResponse({"entries": entries, "available": True}, headers=NO_STORE)
+
+    async def model_use(self, request: Request) -> Any:
+        """Model calls: the current analysis's own budget, the watch's hourly ledger, and what bounded
+        autonomy did."""
+        if not self.authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        watch, now = self.watch, self.watch.clock()
+        budget = self.app.state.analysis_budget
+        used = watch.budget.used(now)  # also drops calls older than the window
+        return JSONResponse({
+            "hourly": {"used": used, "limit": watch.budget.limit,
+                       "window_minutes": int(watch.budget.window.total_seconds() // 60),
+                       "per_analysis": warehouse_watch.RESERVE,
+                       "entries": [{"at": at.isoformat(), "calls": calls} for at, calls in watch.budget.entries]},
+            "analysis": {"usage": budget.view() if budget is not None else None,
+                         "monitor_rounds": self.monitor_state.get("api_rounds", 0),
+                         "decision_rounds": self.decision_state.get("api_rounds", 0),
+                         "model": self.decision_state.get("model") or self.monitor_state.get("model")},
+            "autonomy": {**self.autonomy_view(),
+                         "ledger": self.store.autonomy_since(now - timedelta(days=1))[-100:]},
+        }, headers=NO_STORE)
+
     async def evidence(self, request: Request) -> Any:
         """The run's events from the watch's latest scan, each with the rule it matched and its citations."""
         if not self.authorized(request):
@@ -137,10 +230,12 @@ class Overview:
         rows = []
         view = warehouse_watch.BaselineView(self.watch.baseline())
         for event in events:
-            match = warehouse_watch.classify(event, view)
+            # Events written while the agent's own control or probes ran were never scanned: no rule.
+            match = None if event["event_id"] in self.watch.skipped else warehouse_watch.classify(event, view)
             rows.append({**deepcopy(event),
                          "rule": match[0] if match else None, "flag": match[1] if match else None,
                          "summary": match[2] if match else None,
+                         "agent_run": event["event_id"] in self.watch.skipped,
                          "cited_by": [name for name, ids in cited.items() if event["event_id"] in ids]})
         return JSONResponse({"run_id": scan.get("run_id"), "sequence": scan.get("sequence"),
                              "complete": scan.get("complete"), "scanned_at": scan.get("time"),

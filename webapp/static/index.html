@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="dashboard-token" content="__TOKEN__">
+  <title>Bounded Response operator console</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#decision-panel">Skip to the decision</a>
+  <header class="topbar">
+    <div class="brand">
+      <h1>Bounded Response <span>operator console</span></h1>
+      <p class="zone" id="zone-label">Times in your local zone</p>
+    </div>
+    <dl class="status-strip" id="status-strip" aria-label="Lab and agent status">
+      <div class="stat" id="stat-lab"><dt>Lab</dt><dd id="lab-health">Connecting…</dd></div>
+      <div class="stat"><dt>Orders per minute</dt><dd id="lab-rate">–</dd></div>
+      <div class="stat"><dt>Controls in effect</dt><dd id="lab-controls">–</dd></div>
+      <div class="stat"><dt>Model calls this hour</dt><dd id="model-calls">–</dd></div>
+      <div class="stat stat-autonomy">
+        <dt>Bounded autonomy</dt>
+        <dd><button type="button" class="switch" id="autonomy-switch" aria-pressed="false">–</button>
+          <span class="sub" id="autonomy-budget"></span></dd>
+      </div>
+      <div class="stat stat-tools">
+        <dt class="sr-only">View</dt>
+        <dd><button type="button" class="ghost" id="explain-toggle" aria-pressed="false">Explain</button>
+          <button type="button" class="ghost" id="glossary-open">Glossary</button></dd>
+      </div>
+    </dl>
+    <div class="now" id="now-bar">
+      <span class="now-tag" id="now-tag">NOW</span>
+      <p id="now-line" aria-live="polite">Waiting for the first scan.</p>
+      <button type="button" id="analyze-now" hidden>Analyze now</button>
+    </div>
+    <p class="banner" id="lab-banner" role="alert" hidden></p>
+    <p class="explain">The agent scans the lab every few seconds without any model call. It analyzes only flagged
+      activity, and only while this page is open. Each control waits for your approval, except the one action the
+      reviewed policy lets bounded autonomy run.</p>
+  </header>
+
+  <main>
+    <section class="panel" id="pipeline-panel" aria-labelledby="pipeline-title">
+      <div class="panel-head">
+        <h2 id="pipeline-title">Incident</h2>
+        <p class="panel-note" id="incident-title">No open incident.</p>
+      </div>
+      <ol class="pipeline" id="pipeline"></ol>
+      <p class="explain">Every flagged episode becomes an incident. Each stage lights up when it is reached, with
+        its time. A containment is approved by you, or authorized by policy under bounded autonomy.</p>
+    </section>
+
+    <section class="panel" id="map-panel" aria-labelledby="map-title">
+        <div class="panel-head">
+          <h2 id="map-title">Warehouse</h2>
+          <label class="check" id="effect-toggle-label" hidden>
+            <input type="checkbox" id="effect-toggle"> Show the effect of approval</label>
+        </div>
+        <div class="map" id="map" role="img" aria-labelledby="map-summary"></div>
+        <p class="sr-only" id="map-summary" aria-live="polite"></p>
+        <ul class="legend" id="map-legend">
+          <li><span class="key key-flow"></span>Business traffic</li>
+          <li><span class="key key-flagged"></span>Flagged</li>
+          <li><span class="key key-stopped"></span>Stopped by a control</li>
+          <li><span class="key key-preview"></span>Effect of approval</li>
+        </ul>
+        <p class="explain">The lab's services and the paths between them, with live counters from its business
+          traffic. Overlays show each control in effect. The preview applies the proposal's own simulation; it changes
+          nothing.</p>
+    </section>
+
+    <div class="columns">
+      <section class="panel" id="decision-panel" aria-labelledby="decision-title" tabindex="-1">
+        <div class="panel-head">
+          <h2 id="decision-title">Decision</h2>
+          <span class="chip" id="decision-chip" hidden></span>
+        </div>
+        <div id="decision-body"><p class="muted">No proposal yet.</p></div>
+        <p class="explain">Decision compares all six actions on the same evidence and proposes the least disruptive one
+          that stops every suspicious flow. Approving gives the server a one-use grant for that exact action and
+          target; the Executor rechecks everything before it changes the lab.</p>
+      </section>
+
+      <div class="stack">
+      <section class="panel" id="outcome-panel" aria-labelledby="outcome-title">
+        <div class="panel-head"><h2 id="outcome-title">Outcome</h2><span class="chip" id="outcome-chip" hidden></span></div>
+        <div id="outcome-body"><p class="muted">Nothing has run yet.</p></div>
+        <p class="explain">The Executor reports two separate answers: whether the control took effect, from fresh probes,
+          and whether the mission still runs. A control that fails either is rolled back.</p>
+      </section>
+      <section class="panel" id="restore-panel" aria-labelledby="restore-title">
+        <div class="panel-head"><h2 id="restore-title">Undo and repair</h2><span class="chip" id="restore-chip" hidden></span></div>
+        <div id="restore-body"><p class="muted">Nothing to restore.</p></div>
+        <p class="explain">After a quiet period the agent proposes undoing its newest control, and it proposes restarting
+          a failed order service at once. Every undo and repair needs your approval.</p>
+      </section>
+      </div>
+    </div>
+
+    <section class="panel" id="tabs-panel" aria-label="Details">
+      <div class="tabs" role="tablist" aria-label="Details">
+        <button type="button" role="tab" id="tab-activity" aria-controls="pane-activity" aria-selected="true">Activity</button>
+        <button type="button" role="tab" id="tab-incidents" aria-controls="pane-incidents" aria-selected="false" tabindex="-1">Incidents</button>
+        <button type="button" role="tab" id="tab-evidence" aria-controls="pane-evidence" aria-selected="false" tabindex="-1">Evidence</button>
+        <button type="button" role="tab" id="tab-audit" aria-controls="pane-audit" aria-selected="false" tabindex="-1">Audit</button>
+        <button type="button" role="tab" id="tab-model" aria-controls="pane-model" aria-selected="false" tabindex="-1">Model use</button>
+      </div>
+      <div class="pane" role="tabpanel" id="pane-activity" aria-labelledby="tab-activity">
+        <div class="filters" id="log-filters" aria-label="Show these log lines"></div>
+        <ol class="terminal" id="log"></ol>
+        <p class="explain">One line per scan, and one per thing the agent did. Tags say what it was doing then.</p>
+      </div>
+      <div class="pane" role="tabpanel" id="pane-incidents" aria-labelledby="tab-incidents" hidden>
+        <div class="split">
+          <ol class="list" id="incident-list"></ol>
+          <div id="incident-detail"><p class="muted">Choose an incident to see its timeline.</p></div>
+        </div>
+        <p class="explain">Each incident keeps its timeline and the records it came from: events, reports, proposals
+          and audit entries.</p>
+      </div>
+      <div class="pane" role="tabpanel" id="pane-evidence" aria-labelledby="tab-evidence" hidden>
+        <div class="filters">
+          <label class="check"><input type="checkbox" id="evidence-flagged"> Flagged only</label>
+          <label class="check"><input type="checkbox" id="evidence-cited"> Cited only</label>
+          <span class="muted" id="evidence-note"></span>
+        </div>
+        <div class="table-wrap"><table class="table" id="evidence-table"></table></div>
+        <p class="explain">The run's events as the watch last read them. A rule ID says why an event was flagged; a flag
+          means worth an analysis, never proof of intent.</p>
+      </div>
+      <div class="pane" role="tabpanel" id="pane-audit" aria-labelledby="tab-audit" hidden>
+        <div class="filters">
+          <label class="check"><input type="radio" name="audit-filter" value="all" checked> All</label>
+          <label class="check"><input type="radio" name="audit-filter" value="incident"> This incident</label>
+          <label class="check"><input type="radio" name="audit-filter" value="proposal"> This proposal</label>
+        </div>
+        <div class="table-wrap"><table class="table" id="audit-table"></table></div>
+        <p class="explain">The append-only audit journal: every proposal, approval, authorization, execution step and
+          switch change.</p>
+      </div>
+      <div class="pane" role="tabpanel" id="pane-model" aria-labelledby="tab-model" hidden>
+        <div id="model-use"></div>
+        <p class="explain">Model calls are budgeted: each analysis has its own cap, the watch's automatic analyses share
+          an hourly cap, and bounded autonomy has its own per-window budget and cooldown.</p>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title">
+    <form method="dialog" class="dialog">
+      <h2 id="confirm-title">Confirm</h2>
+      <div id="confirm-body"></div>
+      <div class="actions">
+        <button type="submit" value="cancel" class="ghost" id="confirm-cancel">Cancel</button>
+        <button type="submit" value="confirm" id="confirm-ok">Confirm</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="glossary-dialog" aria-labelledby="glossary-title">
+    <form method="dialog" class="dialog">
+      <h2 id="glossary-title">Glossary</h2>
+      <dl class="glossary">
+        <dt>Grant</dt><dd>A one-use permission held by the server for one exact proposal, target, run, evidence and policy.
+          The page and the model never see it.</dd>
+        <dt>Verification</dt><dd>The Executor's check after a control, from fresh probes: did the control take effect,
+          and does the mission still run? Both answers are reported separately.</dd>
+        <dt>Rollback</dt><dd>The registered reversal of a control. It runs at once after a failed verification, and
+          after your approval otherwise.</dd>
+        <dt>Mission</dt><dd>Order intake: orders reach the order service and are accepted.</dd>
+        <dt>Tier</dt><dd>Who must authorize an action, set by the reviewed policy, never by the model: you, or bounded
+          autonomy for the one eligible action.</dd>
+        <dt>Bounded autonomy</dt><dd>The policy lets trusted code restrict the helper's archive flow without a per-action
+          approval, only when every deterministic check passes and within its budget. You can switch it off.</dd>
+        <dt>Suspicious flow</dt><dd>A host, a process, its account and a destination that a completed upload used and the
+          reviewed baseline doesn't approve.</dd>
+      </dl>
+      <div class="actions"><button type="submit" value="close">Close</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

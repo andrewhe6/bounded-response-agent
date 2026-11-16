@@ -1,7 +1,9 @@
 """Authentication, the dashboard page and the route table; `create_app` builds the whole app.
 
 Every API route needs the loopback Host, a same-origin Origin (when sent) and the per-start
-dashboard token from the page; the page itself needs only the first two.
+dashboard token from the page; the page and its static modules need only the first two. The page
+is static ES modules under `webapp/static/` with no build step and no external resource; its CSP
+allows only same-origin scripts and styles, and the token reaches it in a `<meta>` tag.
 """
 
 from __future__ import annotations
@@ -12,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse
+from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
 from webapp.analysis import Analysis
@@ -25,7 +27,18 @@ from webapp.review import Review
 from webapp.state import State
 from webapp.watch_wiring import WatchWiring
 
-PAGE = Path(__file__).resolve().parent.parent / "dashboard.html"
+STATIC = Path(__file__).resolve().parent / "static"
+TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
+       "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+PAGE_HEADERS = {"Cache-Control": "no-store", "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff",
+                "Referrer-Policy": "no-referrer", "Content-Security-Policy": CSP}
+
+
+def static_files() -> dict[str, Path]:
+    """Every file the page may load, by its path under /static/; nothing else is ever served."""
+    return {path.relative_to(STATIC).as_posix(): path for path in sorted(STATIC.rglob("*"))
+            if path.is_file() and path.suffix in TYPES}
 
 
 class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, AutonomyWiring, Overview):
@@ -36,16 +49,20 @@ class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, Autono
         self.bind_desk()
         self.build_watch()
         self.init_autonomy()
+        self.static = static_files()
         # Test seams for Monitor alone and Decision alone; no route reaches them.
         app.state.monitor_only = self.monitor_only
         app.state.decision_only = self.decision_only
 
     def routes(self) -> list[Route]:
         return [Route("/", self.home),
+                Route("/static/{path:path}", self.asset),
                 Route("/api/overview", self.overview),
                 Route("/api/incidents", self.incidents_list),
                 Route("/api/incidents/{incident_id}", self.incident_detail),
                 Route("/api/evidence", self.evidence),
+                Route("/api/audit", self.audit),
+                Route("/api/model-use", self.model_use),
                 Route("/api/monitor", self.monitor_status),
                 Route("/api/analysis/start", self.analysis_start, methods=["POST"]),
                 Route("/api/decision", self.decision_status),
@@ -70,14 +87,18 @@ class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, Autono
     async def home(self, request: Request) -> Any:
         if not self.authorized(request, require_token=False):
             return JSONResponse({"error": "Local dashboard only."}, status_code=403)
-        nonce = secrets.token_urlsafe(16)
-        bootstrap = json.dumps({"token": self.token}).replace("<", "\\u003c")
-        html = (PAGE.read_text(encoding="utf-8")
-                .replace("__BOOTSTRAP__", bootstrap).replace("__NONCE__", nonce))
-        return HTMLResponse(html, headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY",
-            "Content-Security-Policy": f"default-src 'none'; script-src 'nonce-{nonce}'; "
-                                       f"style-src 'nonce-{nonce}'; connect-src 'self'; frame-ancestors 'none'; "
-                                       "base-uri 'none'; form-action 'none'"})
+        # The token is URL-safe base64, so it needs no escaping inside the attribute.
+        html = (STATIC / "index.html").read_text(encoding="utf-8").replace("__TOKEN__", self.token)
+        return HTMLResponse(html, headers=PAGE_HEADERS)
+
+    async def asset(self, request: Request) -> Any:
+        """One of the page's own modules, stylesheets or images; anything else is not found."""
+        if not self.authorized(request, require_token=False):
+            return JSONResponse({"error": "Local dashboard only."}, status_code=403)
+        path = self.static.get(request.path_params.get("path", ""))
+        if path is None:
+            return JSONResponse({"error": "Not found."}, status_code=404)
+        return Response(path.read_bytes(), media_type=TYPES[path.suffix], headers=PAGE_HEADERS)
 
     async def read_body(self, request: Request, limit: int = 512) -> Any:
         body = bytearray()

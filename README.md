@@ -623,7 +623,7 @@ with the grant it holds.
 
 | Path | Contents |
 | --- | --- |
-| `server.py`, `dashboard.html` | Dashboard and MCP server, loopback only |
+| `server.py`, `webapp/`, `webapp/static/` | Dashboard and MCP server, loopback only; the operator console is static ES modules with no build step |
 | `monitor.py`, `decision.py` | Monitor and Decision, for both modes |
 | `executor.py`, `environment.py`, `scenarios/` | Reporting demo Executor and its simulated workstation |
 | `warehouse_*.py` | Warehouse evidence reads, action registry, impact analysis, comparison, grants, MCP tools, control, Executor and the automatic watch |
