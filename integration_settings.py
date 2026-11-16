@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 INTEGRATIONS_PATH = Path.home() / ".bounded-response-conf" / "integrations.toml"
 DEFAULT_READ_URL = "http://127.0.0.1:8765"
 # The lab contract MAJOR this agent build speaks. The setting must name it exactly.
-SUPPORTED_CONTRACT = "2"
+SUPPORTED_CONTRACT = "3"
 WAREHOUSE_KEYS = {"read_url", "lab_dir", "contract"}
 # The watch's limits: (default, lowest, highest). Decision 0002 sets the hourly default.
 WATCH_LIMITS = {"scan_seconds": (5, 2, 30), "hourly_model_calls": (10, 0, 30), "undo_quiet_seconds": (30, 10, 600)}

@@ -47,14 +47,27 @@ class DockerReads:
         self.rules = {"run_id": RUN, "destination": "archive.example.test", "blocked": False}
         # The lab's default control state (contract 2.1 /controls); recorded W01-W09 predate it.
         self.controls = default_controls(RUN)
-        self.ready = {"ready": True, "service": "orders", "run_id": RUN, "contract_version": "2.2.0",
-                      "peers": {"workstation": RUN, "gateway": RUN, "external": RUN}}
+        self.ready = {"ready": True, "service": "orders", "run_id": RUN, "contract_version": "3.0.0",
+                      "peers": dict.fromkeys(LAB_PEERS, RUN)}
+        self.components = default_components(RUN)
 
     def __call__(self, path):
         self.paths.append(path)
         return deepcopy(self.events if path.startswith("/events") else self.health if path == "/health"
                         else self.controls if path == "/controls" else self.ready if path == "/ready"
-                        else self.rules)
+                        else self.components if path == "/components" else self.rules)
+
+
+# The lab's six peers (contract 3.0.0's /ready).
+LAB_PEERS = ("workstation", "workstation-08", "gateway", "external", "inventory", "reporting")
+
+
+def default_components(run_id):
+    """Contract 3.0.0's GET /components after a new run, with the traffic on and no tick yet."""
+    from warehouse_adapter import COMPONENTS
+
+    return {"run_id": run_id, "traffic": {"enabled": True, "interval_seconds": 3, "ticks": 0},
+            "components": {name: dict.fromkeys(keys, 0) for name, keys in COMPONENTS.items()}}
 
 
 def default_controls(run_id):
@@ -206,7 +219,8 @@ def test_configured_read_url_and_invalid_settings(monkeypatch, tmp_path):
     warehouse.read_docker("/rules")
     warehouse_control.WarehouseControl().read("ready", RUN)
     assert opened == ["http://localhost:9765/rules", "http://localhost:9765/ready"]
-    path.write_text('[warehouse]\nread_url = "http://192.0.2.1:8765"\ncontract = "2"\n')
+    path.write_text('[warehouse]\nread_url = "http://192.0.2.1:8765"\n'
+                    f'contract = "{integration_settings.SUPPORTED_CONTRACT}"\n')
     with pytest.raises(ValueError, match="settings invalid"):
         warehouse.read_docker("/rules")
     with pytest.raises(ValueError, match="read_unavailable"):

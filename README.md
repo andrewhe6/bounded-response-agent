@@ -45,7 +45,7 @@ In a PowerShell window, go to the folder that should hold both clones, then:
 
 ```powershell
 git clone https://github.com/andrewhe6/bounded-response-agent.git
-git clone --branch warehouse-v2.2.0 https://github.com/andrewhe6/bounded-response-docker.git
+git clone --branch warehouse-v3.0.0 https://github.com/andrewhe6/bounded-response-docker.git
 Set-Location bounded-response-agent
 ```
 
@@ -376,12 +376,12 @@ notepad "$HOME\.bounded-response-conf\integrations.toml"
 | --- | --- |
 | `read_url` | The lab's read listener, `http://127.0.0.1:8765`. Loopback only |
 | `lab_dir` | The full path of the lab clone's `warehouse\` folder. Without it, analysis still works, but the Executor refuses every approved control |
-| `contract` | `"2"`, the lab contract this agent speaks. Keep it |
+| `contract` | `"3"`, the lab contract this agent speaks. Keep it |
 
 ## Connect the warehouse lab
 
 The agent works with one release of the warehouse lab, pinned here:
-**`warehouse-v2.2.0`**. Clone the lab at that tag, as the Quick start does. The
+**`warehouse-v3.0.0`**. Clone the lab at that tag, as the Quick start does. The
 lab's `main` branch can be ahead of the agent: a lab release that changes the
 contract needs a matching agent change before the pin moves. The lab's own
 README, in its `warehouse\` folder, explains its CLI and its `verify.py`
@@ -463,7 +463,7 @@ needs (contract 2.2). Check out the pinned tag and rebuild. Lab window:
 
 ```powershell
 git fetch --tags
-git checkout warehouse-v2.2.0
+git checkout warehouse-v3.0.0
 docker compose up -d --build --wait
 ```
 

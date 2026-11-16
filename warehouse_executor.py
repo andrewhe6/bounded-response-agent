@@ -22,12 +22,12 @@ from warehouse_adapter import read_run_events, timestamp, validate_controls, val
 from warehouse_control import BLOCK, UNBLOCK, DESTINATION, WarehouseControl, probe_operation, valid_run
 from warehouse_impact import BACKUP, EFFECTS, WORKSTATION
 
-# Lab contract version 2 (integrations/warehouse/contract/): 2.2 or any later 2.x release, for the
-# repair control, the 60-step run and event paging.
-CONTRACT_VERSION = r"2\.([2-9]|[1-9][0-9]+)\.(0|[1-9][0-9]*)"
+# Lab contract version 3 (integrations/warehouse/contract/): 3.0 or any later 3.x release, for the
+# six peers, the 120-step run and /components, on top of version 2's repair control and paging.
+CONTRACT_VERSION = r"3\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
 READY_KEYS = {"ready", "service", "run_id", "contract_version", "peers"}
-PEERS = ("workstation", "gateway", "external")
-MAX_STEPS = 60
+PEERS = ("workstation", "workstation-08", "gateway", "external", "inventory", "reporting")
+MAX_STEPS = 120
 # Controls the gateway applies; the workstation service applies the rest (lab contract 2.1).
 GATEWAY_CONTROLS = {"block_one_destination", "unblock_one_destination",
                     "restrict_network_flow", "allow_network_flow"}
@@ -144,7 +144,7 @@ def produced(reply, before, after):
 
 
 def ready_for(ready, run):
-    """Contract v2 readiness: a supported MAJOR and every peer on the approval-bound run (G1)."""
+    """Contract v3 readiness: a supported MAJOR and every peer on the approval-bound run (G1)."""
     version = ready.get("contract_version")
     if (set(ready) != READY_KEYS or ready.get("ready") is not True or ready.get("service") != "orders"
             or type(version) is not str or not re.fullmatch(CONTRACT_VERSION, version)):

@@ -1,10 +1,12 @@
 {
   "repository": "andrewhe6/bounded-response-docker",
   "path": "warehouse/",
-  "tag": "warehouse-v2.2.0",
-  "tag_status": "published 2026-11-15 on the commit below, the merge of lab pull request #7 (same tree as 09bec32)",
-  "commit": "2704bafd8afd3d8d167fcdc4ad934902ef66b1a1",
+  "tag": "warehouse-v3.0.0",
+  "tag_status": "not yet published: vendored from the lab's mvp branch at the commit below (draft lab pull request #8); warehouse-v3.0.0 is tagged on that pull request's merge commit, and this record moves to it",
+  "commit": "dcedd75a00ccf2a6c850b5d280941f6db53179a5",
   "sha256_lf": {
-    "service.py": "106de8384178f1b7bca785f37f5e30c67c3037597ad87525adbb2bddbbf8f535"
+    "components.py": "8ed5c8443b1ec0f42544794ca4819e15f9a2f7b468925aff3747263b41e90739",
+    "service.py": "9bf5a4235078aa6dd45ff0b4e39eea90e97ea06f1c514d74e7b9247cf87cd7ce",
+    "traffic.py": "e20a4ec703e314d7d75b8d990d1572f9324a22e2424a185e9f50e8a27babe917"
   }
 }

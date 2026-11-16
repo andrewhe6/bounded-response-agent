@@ -11,7 +11,7 @@ import pytest
 import integration_settings
 import monitor
 import warehouse_adapter
-from test_warehouse import DockerReads
+from test_warehouse import LAB_PEERS, DockerReads
 
 REPO = Path(__file__).resolve().parents[1]
 KEY = "synthetic-key-never-printed-7f3a"
@@ -39,7 +39,8 @@ def setup(tmp_path, monkeypatch):
     lab.mkdir(parents=True)
     (lab / "compose.yaml").write_text("name: warehouse-demo\nservices: {}\n", encoding="utf-8")
     (conf / "integrations.toml").write_text(
-        f"[warehouse]\nread_url = \"http://127.0.0.1:8765\"\nlab_dir = '{lab}'\ncontract = \"2\"\n", encoding="utf-8")
+        f"[warehouse]\nread_url = \"http://127.0.0.1:8765\"\nlab_dir = '{lab}'\n"
+        f"contract = \"{integration_settings.SUPPORTED_CONTRACT}\"\n", encoding="utf-8")
     monkeypatch.setattr(monitor, "CONFIG_PATH", conf / "overrides.toml")
     monkeypatch.setattr(integration_settings, "INTEGRATIONS_PATH", conf / "integrations.toml")
     reads = DockerReads("suspicious")
@@ -94,7 +95,7 @@ def test_a_bad_key_file_fails_without_echoing_it(setup, capsys):
 
 def test_a_lab_without_a_run_is_a_warning_and_a_down_lab_fails(setup, capsys, monkeypatch):
     checker, _, reads, _ = setup
-    reads.ready.update(run_id=None, peers={"workstation": None, "gateway": None, "external": None})
+    reads.ready.update(run_id=None, peers=dict.fromkeys(LAB_PEERS))
     assert checker.main([]) == 0
     output = capsys.readouterr().out
     assert "[WARN] Lab: no run" in output and "demo.py reset" in output
@@ -118,11 +119,11 @@ def test_a_lab_without_a_run_is_a_warning_and_a_down_lab_fails(setup, capsys, mo
 
 def test_an_old_lab_and_a_missing_docker_fail(setup, capsys, monkeypatch):
     checker, _, reads, _ = setup
-    reads.ready["contract_version"] = "2.0.0"
+    reads.ready["contract_version"] = "2.2.0"
     monkeypatch.setattr(checker.shutil, "which", lambda name: None)
     assert checker.main([]) == 1
     output = capsys.readouterr().out
-    assert "[FAIL] Lab: incompatible" in output and "2.2 or later" in output
+    assert "[FAIL] Lab: incompatible" in output and "3.0 or a later 3.x" in output
     assert "[FAIL] Docker: the docker CLI isn't on PATH" in output
 
 

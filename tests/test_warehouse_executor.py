@@ -1,16 +1,13 @@
 """Trusted execution boundaries against the lab's real state machine; no Docker/model calls."""
 
 import asyncio
-import importlib.util
 import json
 import sys
-from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
-from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from starlette.testclient import TestClient
@@ -24,6 +21,7 @@ from monitor import MonitorRunner
 from reference_store import ReferenceStore
 from runtime_store import RuntimeJournal
 from fakes import FakeModel, final, settings
+from lab_fixture import start_lab
 from test_warehouse import model_for
 from test_warehouse_approval import review  # noqa: F401 - shared dashboard fixture
 from test_warehouse_decision import selection
@@ -35,7 +33,6 @@ from webapp import deps
 
 
 PROBE = control.probe_operation("helper")
-LAB_SERVICE = Path(__file__).resolve().parent / "fixtures" / "warehouse_lab" / "service.py"
 
 
 @pytest.fixture
@@ -47,21 +44,8 @@ def lab_settings(tmp_path):
 
 
 @pytest.fixture
-def lab(tmp_path):
-    spec = importlib.util.spec_from_file_location("execution_lab", LAB_SERVICE)
-    service = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(service)
-    service.TOKEN_PATH = tmp_path / "private-control-token"
-    labs = {name: service.Lab(name) for name in ("orders", "workstation", "gateway", "external")}
-
-    def request(url, body=None, authenticated=False):
-        parsed = urlsplit(url)
-        role = parsed.hostname if parsed.hostname in labs else "orders"
-        if body is None:
-            return deepcopy(labs[role].get(parsed.path, parse_qs(parsed.query)))
-        return deepcopy(labs[role].post(parsed.path, body, parsed.port == 8001))
-
-    service.request = request
+def lab(tmp_path, monkeypatch):
+    service, labs, request = start_lab(tmp_path, monkeypatch)
     orders = labs["orders"]
     run = orders.reset()["run_id"]
     for _ in range(3):
@@ -202,20 +186,22 @@ def test_preconditions_deny_before_control(lab, fault):
     assert not lab.transport.sent
 
 
-@pytest.mark.parametrize("fault", ["version_1", "version_3", "no_version", "peer_restarted", "peer_other_run",
-                                   "peer_missing", "extra_key"])
-def test_readiness_requires_contract_v2_and_peers_on_the_bound_run(lab, fault):
-    # C2b (G1): /ready must report a 2.x contract and every peer on the approval-bound run.
+@pytest.mark.parametrize("fault", ["version_2", "version_4", "no_version", "peer_restarted", "peer_other_run",
+                                   "peer_missing", "lane_b_missing", "extra_key"])
+def test_readiness_requires_contract_v3_and_peers_on_the_bound_run(lab, fault):
+    # C2b (G1): /ready must report a 3.x contract and every one of its six peers on the
+    # approval-bound run.
     def change(*_):
         def ready(route, result):
             if route != "ready":
                 return result
-            if fault == "version_1": result["contract_version"] = "1.0.1"
-            elif fault == "version_3": result["contract_version"] = "3.0.0"
+            if fault == "version_2": result["contract_version"] = "2.2.0"
+            elif fault == "version_4": result["contract_version"] = "4.0.0"
             elif fault == "no_version": del result["contract_version"]
             elif fault == "peer_restarted": result["peers"]["gateway"] = None
             elif fault == "peer_other_run": result["peers"]["external"] = "b" * 24
             elif fault == "peer_missing": del result["peers"]["workstation"]
+            elif fault == "lane_b_missing": del result["peers"]["workstation-08"]
             else: result["operator"] = True
             return result
         lab.transport.after_read = ready

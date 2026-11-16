@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 import warehouse_watch as watch_module
-from test_warehouse import DockerReads, RUN
+from test_warehouse import LAB_PEERS, DockerReads, RUN
 from warehouse_watch import CallBudget, Scanner, Watch, classify
 
 T0 = datetime(2026, 11, 13, 20, 0, tzinfo=timezone.utc)
@@ -500,7 +500,7 @@ def test_a_refused_analysis_is_retried_after_a_pause_not_on_every_scan():
 def test_a_lab_without_an_active_run_says_how_to_start_one():
     # A fresh boot, or any container restart: the lab answers, with run_id null everywhere.
     reads, server, clock, watch = make()
-    reads.ready.update(run_id=None, peers={"workstation": None, "gateway": None, "external": None})
+    reads.ready.update(run_id=None, peers=dict.fromkeys(LAB_PEERS))
     reads.events.update(run_id=None, events=[], latest_sequence=0)
     tick(watch, clock)
     assert watch.status == "no_run" and "demo.py attack" in watch.message  # stable: reported at once
@@ -520,12 +520,12 @@ def test_a_peer_on_another_run_is_no_run():
     assert watch.status == "no_run"
 
 
-@pytest.mark.parametrize("version", ["2.1.0", "2.0.0", "1.0.1", "3.0.0", None, "two"])
+@pytest.mark.parametrize("version", ["2.2.0", "2.1.0", "1.0.1", "4.0.0", None, "two"])
 def test_an_older_or_unknown_lab_version_is_named(version):
     reads, server, clock, watch = make()
     reads.ready["contract_version"] = version
     tick(watch, clock)
-    assert watch.status == "incompatible" and "2.2 or later" in watch.message
+    assert watch.status == "incompatible" and "3.0 or a later 3.x" in watch.message
     assert server.started == 0
 
 

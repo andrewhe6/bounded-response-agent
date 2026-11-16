@@ -238,7 +238,7 @@ commit that completes it.
     - [x] `verify.py` passes in Docker, with `--local` and with `--in-process` (18 groups each, lab `mvp` at `dcedd75`, 2026-11-15).
     - [ ] `warehouse-v3.0.0` is tagged and released on the lab pull request's merge commit.
 - [ ] **M3 Agent on lab 3.0.0.** Repo agent.
-  - [ ] **M3a Vendor the lab at contract 3**, with `/components` read and validated strictly.
+  - [x] **M3a Vendor the lab at contract 3**, with `/components` read and validated strictly. The fixture is the lab's `service.py`, `components.py` and `traffic.py` at its `mvp` commit `dcedd75` (`SOURCE.json` names `warehouse-v3.0.0`, not yet published). `tests/lab_fixture.py` runs all seven services in process and advances business traffic only on `tick()`. The agent needs contract 3: the private `integrations.toml` must say `contract = "3"`. An unknown component fails closed. Tests: `tests/test_components.py`.
   - [ ] **M3b Baseline-driven detection** with rule IDs: R1 unknown process, R2 non-baseline upload, R3 bulk or unknown inventory read, R4 control denial, R5 control changed outside the agent, R6 service unavailable, I1 approved change.
   - [ ] **M3c Impact model** over the observed suspicious flows and four business dependencies: order intake (both lanes), archive reconciliation, reporting and label sync.
   - [ ] **M3d Comparison and Decision** from flows: precondition `suspicious_transfer_observed`; `activate_backup` marked as enabling isolation; an optional, validated `plan_next`.

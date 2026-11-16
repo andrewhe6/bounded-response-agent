@@ -73,7 +73,7 @@ def read_run_events(fetch) -> dict:
 def read_docker(path: str) -> dict:
     """Only fixed GET routes on the configured loopback read URL, with no proxies,
     redirects, or unbounded bodies."""
-    if path not in {TAIL, "/health", "/rules", "/controls", "/ready"} and not PAGE.fullmatch(path):
+    if path not in {TAIL, "/health", "/rules", "/controls", "/components", "/ready"} and not PAGE.fullmatch(path):
         raise ValueError("Unsupported warehouse read.")
     try:
         base = load_warehouse_settings().read_url
@@ -195,6 +195,39 @@ def validate_controls(controls, run_id):
             or intake["active"] not in ("workstation-07", "backup-station-01")):
         raise ValueError("Warehouse order-intake state is malformed.")
     return controls
+
+
+# Lab contract 3.0 GET /components: each component and its counters, all ambient work.
+COMPONENTS = {"workstation-07": ("orders", "reconciliations", "stopped"), "backup-station-01": ("orders",),
+              "workstation-08": ("orders", "label_syncs", "label_syncs_denied"),
+              "order-service": ("accepted", "failed"), "inventory": ("reservations", "reads"),
+              "reporting": ("reports", "uploads", "uploads_denied"), "gateway": ("forwarded", "denied"),
+              "archive.example.test": ("received",), "drop.example.test": ("received",)}
+
+
+def validate_components(data, run_id=None):
+    """Lab contract 3.0 GET /components: the exact key sets, counters as integers of 0 or more, and,
+    when given, the bound run. A component this build doesn't know fails closed."""
+    reject_private_metadata(data)
+    if (type(data) is not dict or set(data) != {"run_id", "traffic", "components"}
+            or type(data["run_id"]) is not str or not re.fullmatch(r"[a-f0-9]{24}", data["run_id"])
+            or (run_id is not None and data["run_id"] != run_id)):
+        raise ValueError("Warehouse business traffic is malformed or from another run.")
+    traffic = data["traffic"]
+    if (type(traffic) is not dict or set(traffic) != {"enabled", "interval_seconds", "ticks"}
+            or type(traffic["enabled"]) is not bool or type(traffic["interval_seconds"]) is not int
+            or not 1 <= traffic["interval_seconds"] <= 60 or type(traffic["ticks"]) is not int
+            or traffic["ticks"] < 0):
+        raise ValueError("Warehouse traffic state is malformed.")
+    components = data["components"]
+    if type(components) is not dict or set(components) != set(COMPONENTS):
+        raise ValueError("Warehouse components are malformed or unknown to this agent build.")
+    for name, keys in COMPONENTS.items():
+        counters = components[name]
+        if (type(counters) is not dict or set(counters) != set(keys)
+                or any(type(value) is not int or value < 0 for value in counters.values())):
+            raise ValueError("Warehouse component counters are malformed.")
+    return data
 
 
 class WarehouseEvidence:

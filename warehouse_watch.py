@@ -235,9 +235,9 @@ def check_ready(ready: Any) -> str:
         raise LabProblem("invalid")
     version = ready.get("contract_version")
     match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", version) if type(version) is str else None
-    if not match or int(match[1]) != 2 or int(match[2]) < 2:
+    if not match or int(match[1]) != 3:
         raise LabProblem("incompatible", f"The lab reports contract {str(version)[:20]}, but this agent needs "
-                         "2.2 or later. Clone the lab at the README's pinned tag and rebuild it "
+                         "3.0 or a later 3.x. Clone the lab at the README's pinned tag and rebuild it "
                          "(`docker compose up -d --build --wait`).")
     run = ready.get("run_id")
     peers = ready.get("peers")

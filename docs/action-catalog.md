@@ -103,7 +103,7 @@ fail.
 
 The **probe** isn't an action. It is a verification capability used only inside an authorized
 execution: one `POST /operator/step` with `helper`, `orders` or `reconcile`, never `bulk`, counted
-against the run's 60-step budget (12 before lab contract 2.2).
+against the run's 120-step budget (60 in lab contract 2.2, 12 before).
 
 **Executable today.** The registry's `executable` switch says whether this build can run an action.
 C4b switched on only `continue_monitoring` and `block_one_destination`; C5c–C5f switched on the other

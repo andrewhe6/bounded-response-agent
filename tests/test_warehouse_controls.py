@@ -1,22 +1,20 @@
 """Warehouse evidence includes the control state, and the simulation matches the real lab (C4d)."""
 
 import asyncio
-import importlib.util
 import json
 from copy import deepcopy
 from datetime import timedelta
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
 import warehouse_actions as actions
+from lab_fixture import start_lab
 from test_warehouse import DockerReads, RUN, default_controls
 from warehouse_adapter import WarehouseEvidence, timestamp
 from warehouse_impact import simulate_response
 
 REPO = Path(__file__).resolve().parents[1]
-FIXTURE = REPO / "tests" / "fixtures" / "warehouse_lab" / "service.py"
 EVIDENCE = REPO / "warehouse" / "evidence"
 
 
@@ -79,21 +77,8 @@ def test_recorded_evidence_replays_with_the_default_control_state():
     assert {name: (folder / f"{name}.json").read_bytes() for name in files} == files
 
 
-def vendored_lab(tmp_path):
-    spec = importlib.util.spec_from_file_location("controls_lab", FIXTURE)
-    service = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(service)
-    service.TOKEN_PATH = tmp_path / "private-control-token"
-    labs = {name: service.Lab(name) for name in ("orders", "workstation", "gateway", "external")}
-
-    def request(url, body=None, authenticated=False):
-        parsed = urlsplit(url)
-        role = parsed.hostname if parsed.hostname in labs else "orders"
-        if body is None:
-            return deepcopy(labs[role].get(parsed.path, parse_qs(parsed.query)))
-        return deepcopy(labs[role].post(parsed.path, body, parsed.port == 8001))
-
-    service.request = request
+def vendored_lab(tmp_path, monkeypatch):
+    _service, labs, request = start_lab(tmp_path, monkeypatch)
     return labs["orders"], request
 
 
@@ -125,8 +110,8 @@ SETUP = {"allow_network_flow": "restrict_network_flow", "unblock_one_destination
 
 @pytest.mark.parametrize("action,prepared", CASES)
 @pytest.mark.parametrize("activity", ["helper", "reconcile", "orders"])
-def test_simulation_predicts_the_vendored_lab(tmp_path, action, prepared, activity):
-    orders, read = vendored_lab(tmp_path)
+def test_simulation_predicts_the_vendored_lab(tmp_path, monkeypatch, action, prepared, activity):
+    orders, read = vendored_lab(tmp_path, monkeypatch)
     run = orders.reset()["run_id"]
     if prepared:
         orders.operator("/control", {"run_id": run, "action": SETUP[action],
