@@ -13,15 +13,20 @@ only while it is switched on, the dashboard has polled `/api/watch` in the last
 15 seconds in warehouse mode, and the lab answers. A scan makes no model call:
 it reads `/ready`, `/health`, `/controls` and the 100-event tail through the
 read-only adapter, and keeps a run and sequence cursor so it looks only at new
-events. Fixed rules flag:
+events. Review rules flag, each with its ID in the log, the incident and the evidence view (M3b):
 
-- a process with unknown approval;
-- an upload to `archive.example.test`, whether completed, denied or failed;
-- a `control_denial`;
-- a `control_changed` (the agent's own are skipped);
-- an order-service outage, or an unhealthy `/health`.
+- R1, a process the reviewed baseline doesn't approve, with unknown approval, or running as an
+  account the baseline doesn't expect;
+- R2, an upload on a flow (host, process, destination) the baseline doesn't approve, whether
+  completed, denied or failed;
+- R3, an inventory read by a process outside the baseline's readers, a bulk export, or more rows
+  than its bound;
+- R4, a `control_denial`, or a control that denied an approved flow;
+- R5, a `control_changed` (the agent's own are skipped);
+- R6, an order-service outage, or an unhealthy `/health`.
 
-An approved change record is logged as context. A flag means "worth an
+An approved change record is logged as context (I1). Without a readable baseline nothing counts as
+approved, so R1-R3 flag every process start, upload and read. A flag means "worth an
 analysis", never proof of intent.
 
 When flagged activity has settled (one scan with no new events), the watch

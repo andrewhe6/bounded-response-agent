@@ -95,7 +95,11 @@ def test_evidence_marks_the_flagged_and_the_cited_events(lab, watched):
     events = {event["event_id"]: event for event in evidence["events"]}
     assert len(events) == evidence["sequence"]
     flagged = [event for event in events.values() if event["flag"] == "alert"]
-    assert len(flagged) == 6 and all(event["rule"] for event in flagged)
+    # Three helper steps: each a process start (R1) and an upload outside the baseline (R2).
+    assert len(flagged) == 6 and sorted(event["rule"] for event in flagged) == ["R1"] * 3 + ["R2"] * 3
+    assert all(event["summary"].startswith(event["event_id"]) for event in flagged)
+    detail = browser.get("/api/incidents").json()["incidents"][0]
+    assert detail["refs"]["rules"] == ["R1", "R2"]
     assert all("proposal" in events[eid]["cited_by"] for eid in proposal["event_ids"])
     orders = [event for event in events.values() if event["event_type"] == "order_update"]
     assert orders and all(event["flag"] is None for event in orders)

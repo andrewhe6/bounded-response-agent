@@ -564,8 +564,9 @@ command per control:
 
 1. **Watch.** Every 5 seconds, while the dashboard is open, a deterministic
    scan reads the lab's health, controls and new events, with no model call.
-   Fixed rules flag an unapproved process, an upload to the archive, a refused
-   activity, a control changed outside the agent or an outage. When flagged
+   Review rules (R1-R6) flag a process, upload or inventory read outside the
+   reviewed baseline, a refused activity, a control changed outside the agent or
+   an outage. When flagged
    activity settles, the watch starts one automatic analysis, capped at 2 model
    calls per stage and 10 model calls per hour (decision 0002). It analyzes
    nothing when every flag is an attempt the agent's own verified control

@@ -215,8 +215,8 @@ def test_rollback_stays_requestable_after_a_later_automatic_analysis(lab, watche
     assert source["proposal_id"] == exact["proposal_id"] and source["origin"] == "agent"
     assert source["reverses"] == exact["action"] and source["action"] == "allow_network_flow"
     tick(browser, app)  # the scan that moves past the Executor's own probe events
-    # Reconciliation still reaches the archive under the restriction: flagged, and not an echo.
-    lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "reconcile"})
+    # The restriction doesn't cover the drop site: the helper's upload there is flagged, not an echo.
+    lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "drop"})
     tick(browser, app)
     tick(browser, app)  # its automatic analysis clears the Executor's result ...
     assert len(caps) == 4 and browser.get("/api/executor").json()["result"] is None

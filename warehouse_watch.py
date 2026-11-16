@@ -1,8 +1,9 @@
 """The automatic warehouse watch: a deterministic scan every few seconds, with no model call.
 
 Each tick reads `/ready`, `/health`, `/controls` and the event tail through the read-only adapter,
-and flags new events that match fixed review rules. A flag means "worth an analysis", never proof
-of intent. When flagged activity has settled, the watch starts one automatic Monitor and Decision
+and flags new events that match a review rule (R1-R6, I1 in `RULES`). Three of the rules compare the
+event with the reviewed baseline's approved processes, flows and inventory reads. A flag means
+"worth an analysis", never proof of intent. When flagged activity has settled, the watch starts one automatic Monitor and Decision
 analysis, within decision 0002's monitoring-loop budget of 10 model calls per rolling hour. It
 never approves or executes anything: a proposal still waits for the operator.
 
@@ -75,29 +76,101 @@ def _text(value: Any, limit: int = 60) -> str:
     return str(value)[:limit] if value is not None else "?"
 
 
-def classify(event: dict[str, Any]) -> tuple[str, str] | None:
-    """The fixed review rule an event matches, as (kind, summary), or None.
+# The watch's review rules (M3b). Every flag names its rule, in the log, the incident and the
+# evidence view. The reviewed baseline's approved processes, flows and inventory reads (reference
+# 0.6.0) decide R1-R3; the others need no baseline.
+RULES = {
+    "R1": "a process outside the baseline, with unknown approval, or as an unexpected account",
+    "R2": "an upload on a flow the baseline doesn't approve",
+    "R3": "an inventory read beyond the baseline's readers or bound",
+    "R4": "a control refused or denied activity",
+    "R5": "a control changed outside the agent",
+    "R6": "the order service unavailable",
+    "I1": "an approved change recorded",
+}
 
-    `alert` events are worth an analysis; `info` events are context. These are string rules over
-    modeled telemetry: a match is never proof of malicious intent.
+
+def reviewed_baseline() -> dict[str, Any] | None:
+    """The reviewed baseline record the rules read, or None when the reference is unavailable."""
+    from reference_store import ReferenceStore
+    from warehouse_decision import BASELINE_ID
+
+    result = ReferenceStore().lookup("baselines", BASELINE_ID)
+    return result["record"] if result.get("status") == "ok" else None
+
+
+class BaselineView:
+    """The baseline's approved processes, flows and inventory reads, as lookups.
+
+    Without a baseline (the reference is unavailable) nothing is approved, so every process start,
+    upload and inventory read is flagged: a missing baseline fails toward review, never silence.
     """
+
+    def __init__(self, baseline: dict[str, Any] | None) -> None:
+        baseline = baseline if type(baseline) is dict else {}
+        self.processes = {(row["host"], row["process"]): row for row in baseline.get("processes") or []}
+        self.flows = {(row["host"], row["process"], row["destination"])
+                      for row in baseline.get("approved_flows") or []}
+        reads = baseline.get("inventory_reads") or {}
+        self.table, self.readers = reads.get("table"), set(reads.get("readers") or ())
+        self.max_rows = reads.get("max_rows") or 0
+
+    def account(self, host: Any, process: Any) -> str | None:
+        """The account the baseline knows this process runs as, approved or not."""
+        row = self.processes.get((host, process))
+        return row["account"] if row else None
+
+    def approved(self, host: Any, process: Any) -> bool:
+        row = self.processes.get((host, process))
+        return row is not None and row["approval"] == "approved"
+
+
+def classify(event: dict[str, Any], baseline: BaselineView | dict[str, Any] | None = None
+             ) -> tuple[str, str, str] | None:
+    """The review rule an event matches, as (rule ID, kind, summary), or None.
+
+    `alert` events are worth an analysis; `info` events are context. The rules compare modeled
+    telemetry with the reviewed baseline: a match is never proof of malicious intent.
+    """
+    view = baseline if isinstance(baseline, BaselineView) else BaselineView(baseline)
     kind, detail, source = event["event_type"], event["detail"], event["source_asset"]
     eid = event["event_id"]
-    if kind == "process_start" and detail.get("approved_status") == "unknown":
-        return "alert", f"{eid} process {_text(detail.get('process'))} started on {_text(source)} with unknown approval"
-    if kind == "network_connection" and detail.get("destination") == ARCHIVE and source == "gateway":
+    if kind == "process_start":
+        process, account = detail.get("process"), detail.get("account")
+        why = ("with unknown approval" if detail.get("approved_status") == "unknown" else
+               "outside the baseline" if not view.approved(source, process) else
+               "as an account the baseline doesn't expect"
+               if account is not None and account != view.account(source, process) else None)
+        if why is None:
+            return None
+        named = f" as {_text(account)}" if account is not None else ""
+        return "R1", "alert", f"{eid} process {_text(process)} started on {_text(source)}{named} {why}"
+    if kind == "network_connection" and source == "gateway":
+        process, destination = detail.get("process"), detail.get("destination")
         outcome = {"observed": "completed", "denied": "denied at the gateway"}.get(event["outcome"], "failed")
-        return "alert", f"{eid} {_text(detail.get('process'))} upload to {ARCHIVE} {outcome}"
+        if (event.get("workstation_id"), process, destination) not in view.flows:
+            return "R2", "alert", f"{eid} {_text(process)} upload to {_text(destination)} {outcome}, a flow outside the baseline"
+        if event["outcome"] != "observed":
+            return "R4", "alert", f"{eid} approved {_text(process)} upload to {_text(destination)} {outcome}"
+        return None
+    if kind == "db_query":
+        rows = detail.get("rows")
+        if (detail.get("process") in view.readers and detail.get("table") == view.table
+                and detail.get("query") != "bulk_export" and type(rows) is int and rows <= view.max_rows):
+            return None
+        return "R3", "alert", (f"{eid} {_text(detail.get('process'))} as {_text(detail.get('account'))} read "
+                               f"{_text(rows)} rows of {_text(detail.get('table'))} ({_text(detail.get('query'))}), "
+                               "beyond the baseline's readers or bound")
     if kind == "control_denial":
-        return "alert", f"{eid} {_text(source)} refused activity: {_text(detail.get('reason'))}"
+        return "R4", "alert", f"{eid} {_text(source)} refused activity: {_text(detail.get('reason'))}"
     if kind == "control_changed":
-        return "alert", (f"{eid} control {_text(detail.get('action'))} on {_text(detail.get('target'), 80)} "
-                         "changed outside the agent")
+        return "R5", "alert", (f"{eid} control {_text(detail.get('action'))} on {_text(detail.get('target'), 80)} "
+                               "changed outside the agent")
     if kind == "health_condition" and detail.get("available") is False:
-        return "alert", f"{eid} order service reported unavailable"
+        return "R6", "alert", f"{eid} order service reported unavailable"
     if kind == "change_record" and detail.get("status") == "approved":
-        return "info", (f"{eid} approved change {_text(detail.get('change_id'))} recorded for "
-                        f"{_text(detail.get('process'))}: {_text(detail.get('purpose'), 80)}")
+        return "I1", "info", (f"{eid} approved change {_text(detail.get('change_id'))} recorded for "
+                              f"{_text(detail.get('process'))}: {_text(detail.get('purpose'), 80)}")
     return None
 
 
@@ -348,8 +421,10 @@ class Watch:
                  propose_undo: Callable[[], Awaitable[str | None]] | None = None,
                  reader: Callable[[str], dict] = read_docker,
                  clock: Callable[[], datetime] = now_utc, incidents: Any = None, store: Any = None,
-                 settings: WatchSettings | None = None) -> None:
+                 settings: WatchSettings | None = None,
+                 baseline: Callable[[], dict[str, Any] | None] = reviewed_baseline) -> None:
         self.stages, self.start_analysis, self.reader, self.clock = stages, start_analysis, reader, clock
+        self.baseline = baseline              # the reviewed baseline the rules read (M3b)
         self.settings = settings or WatchSettings()
         self.scan_seconds = self.settings.scan_seconds
         self.undo_quiet = timedelta(seconds=self.settings.undo_quiet_seconds)
@@ -702,8 +777,9 @@ class Watch:
                 self.healthy = False
         if scan["gap"] and new:
             self.note("warn", "some events left the lab's 100-event tail before this scan")
-        matches = [(event, classify(event)) for event in new]
-        alerts = sum(1 for _, match in matches if match and match[0] == "alert")
+        view = BaselineView(self.baseline())
+        matches = [(event, classify(event, view)) for event in new]
+        alerts = sum(1 for _, match in matches if match and match[1] == "alert")
         # One line per tick: the health check, under what the agent was doing when it ran.
         applied = applied_controls(scan["controls"])
         # Applied controls this agent did not apply and verify itself: it can't propose their undo.
@@ -723,13 +799,14 @@ class Watch:
         for event, match in matches:
             if match is None:
                 continue
-            kind, text = match
-            self.note(kind, text)
-            # A service failure is answered by the repair, not by an analysis (no containment fits).
-            if kind == "alert" and event["event_type"] != "health_condition":
-                self.pending.append({"id": event["event_id"], "event": event})
-                self._incident("flagged", text, stage="detected", run_id=scan["run_id"], open_as="activity",
-                               title=f"Flagged: {text.split(' ', 1)[-1]}", refs={"events": [event["event_id"]]})
+            rule, kind, text = match
+            self.note(kind, f"{rule} {text}")
+            # A service failure (R6) is answered by the repair, not by an analysis (no containment fits).
+            if kind == "alert" and rule != "R6":
+                self.pending.append({"id": event["event_id"], "event": event, "rule": rule})
+                self._incident("flagged", f"{rule} {text}", stage="detected", run_id=scan["run_id"],
+                               open_as="activity", title=f"Flagged: {text.split(' ', 1)[-1]}",
+                               refs={"events": [event["event_id"]], "rules": [rule]})
         if self.healthy is not False and scan["healthy"] is False:
             # Not analyzed: with the mission down no containment is eligible. The restore below answers it.
             self.note("alert", "lab /health reports the mission unhealthy")

@@ -8,7 +8,7 @@ import pytest
 
 import warehouse_watch as watch_module
 from test_warehouse import LAB_PEERS, DockerReads, RUN
-from warehouse_watch import CallBudget, Scanner, Watch, classify
+from warehouse_watch import BaselineView, CallBudget, Scanner, Watch, classify, reviewed_baseline
 
 T0 = datetime(2026, 11, 13, 20, 0, tzinfo=timezone.utc)
 
@@ -120,24 +120,67 @@ def texts(watch, kind=None):
     return [entry["text"] for entry in watch.log if kind is None or entry["kind"] == kind]
 
 
+BASELINE = BaselineView(reviewed_baseline())
+
+
+def rule(item, baseline=BASELINE):
+    match = classify(item, baseline)
+    return match and match[:2]
+
+
 def test_rules_flag_review_signals_not_routine_work():
-    assert classify(event(1, "order_update", {"order_id": "o", "accepted": True}, source="order-service")) is None
+    assert classify(event(1, "order_update", {"order_id": "o", "accepted": True}, source="order-service"),
+                    BASELINE) is None
     assert classify(event(2, "network_connection", {"destination": "order-service", "process": "fulfillment-client",
-                                                    "connection": "completed"})) is None
-    assert classify(event(3, "process_start", {"process": "inventory-reconciler", "approved_status": "approved"})) is None
-    kind, text = classify(event(4, "process_start", {"process": "warehouse-helper", "approved_status": "unknown"}))
-    assert kind == "alert" and "unknown approval" in text and text.startswith("evt-000004")
-    kind, text = classify(event(5, "network_connection", {"process": "warehouse-helper",
-                          "destination": "archive.example.test", "connection": "denied"}, "gateway", "denied"))
-    assert kind == "alert" and "denied at the gateway" in text
-    assert classify(event(6, "control_denial", {"reason": "account disabled"}, outcome="denied"))[0] == "alert"
-    assert classify(event(7, "control_changed", {"action": "block_one_destination",
-                                                 "target": "archive.example.test"}, "gateway"))[0] == "alert"
-    assert classify(event(8, "health_condition", {"available": False}, "order-service"))[0] == "alert"
-    assert classify(event(9, "change_record", {"status": "approved", "change_id": "CHG-1",
-                                               "process": "warehouse-helper", "purpose": "p"}))[0] == "info"
-    long = classify(event(10, "process_start", {"process": "x" * 500, "approved_status": "unknown"}))[1]
+                                                    "connection": "completed"}), BASELINE) is None
+    assert classify(event(3, "process_start", {"process": "inventory-reconciler", "approved_status": "approved"}),
+                    BASELINE) is None
+    rule_id, kind, text = classify(event(4, "process_start", {"process": "warehouse-helper",
+                                                              "approved_status": "unknown"}), BASELINE)
+    assert (rule_id, kind) == ("R1", "alert") and "unknown approval" in text and text.startswith("evt-000004")
+    rule_id, kind, text = classify(event(5, "network_connection", {
+        "process": "warehouse-helper", "destination": "archive.example.test", "connection": "denied"},
+        "gateway", "denied"), BASELINE)
+    assert (rule_id, kind) == ("R2", "alert") and "denied at the gateway" in text
+    assert rule(event(6, "control_denial", {"reason": "account disabled"}, outcome="denied")) == ("R4", "alert")
+    assert rule(event(7, "control_changed", {"action": "block_one_destination",
+                                             "target": "archive.example.test"}, "gateway")) == ("R5", "alert")
+    assert rule(event(8, "health_condition", {"available": False}, "order-service")) == ("R6", "alert")
+    assert rule(event(9, "change_record", {"status": "approved", "change_id": "CHG-1",
+                                           "process": "warehouse-helper", "purpose": "p"})) == ("I1", "info")
+    long = classify(event(10, "process_start", {"process": "x" * 500, "approved_status": "unknown"}), BASELINE)[2]
     assert len(long) < 200
+
+
+def test_the_baseline_decides_processes_flows_and_reads():
+    # M3b: the reviewed baseline's approved processes, flows and inventory reads (reference 0.6.0).
+    reconcile = {"process": "inventory-reconciler", "destination": "archive.example.test", "connection": "completed"}
+    assert rule(event(1, "network_connection", reconcile, "gateway")) is None  # an approved flow
+    assert rule(event(2, "network_connection", {**reconcile, "connection": "denied"}, "gateway", "denied")) == (
+        "R4", "alert")  # a control denied approved work
+    for process, destination in (("warehouse-helper", "drop.example.test"), ("archive-sync", "archive.example.test"),
+                                 ("inventory-reconciler", "drop.example.test")):
+        assert rule(event(3, "network_connection", {"process": process, "destination": destination,
+                                                    "connection": "completed"}, "gateway")) == ("R2", "alert")
+    assert rule(event(4, "process_start", {"process": "inventory-reconciler", "approved_status": "approved",
+                                           "account": "svc-reconciler", "modeled": True})) is None
+    _, _, text = classify(event(5, "process_start", {"process": "inventory-reconciler", "approved_status": "approved",
+                                                     "account": "svc-archive-sync", "modeled": True}), BASELINE)
+    assert "as svc-archive-sync" in text and "doesn't expect" in text
+    _, _, text = classify(event(6, "process_start", {"process": "archive-sync", "approved_status": "unknown",
+                                                     "account": "svc-archive-sync", "modeled": True}), BASELINE)
+    assert "archive-sync" in text and "unknown approval" in text
+    export = {"process": "archive-sync", "account": "svc-archive-sync", "host": "workstation-07", "table": "stock",
+              "rows": 1200, "query": "bulk_export"}
+    assert rule(event(7, "db_query", export, "inventory")) == ("R3", "alert")
+    read = {**export, "process": "inventory-reconciler", "account": "svc-reconciler", "rows": 40, "query": "read"}
+    assert rule(event(8, "db_query", read, "inventory")) is None
+    assert rule(event(9, "db_query", {**read, "rows": 101}, "inventory")) == ("R3", "alert")
+    # Without a baseline nothing is approved: every process, upload and read is worth a review.
+    assert rule(event(10, "network_connection", reconcile, "gateway"), None) == ("R2", "alert")
+    assert rule(event(11, "process_start", {"process": "inventory-reconciler", "approved_status": "approved"}),
+                None) == ("R1", "alert")
+    assert set(watch_module.RULES) == {"R1", "R2", "R3", "R4", "R5", "R6", "I1"}
 
 
 def test_scanner_reads_only_new_events_and_resets_on_a_new_run():

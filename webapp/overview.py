@@ -133,10 +133,12 @@ class Overview:
         proposal = self.decision_state.get("proposal") or {}
         cited = {"report": set(report.get("event_ids") or []), "proposal": set(proposal.get("event_ids") or [])}
         rows = []
+        view = warehouse_watch.BaselineView(self.watch.baseline())
         for event in events:
-            match = warehouse_watch.classify(event)
+            match = warehouse_watch.classify(event, view)
             rows.append({**deepcopy(event),
-                         "flag": match[0] if match else None, "rule": match[1] if match else None,
+                         "rule": match[0] if match else None, "flag": match[1] if match else None,
+                         "summary": match[2] if match else None,
                          "cited_by": [name for name, ids in cited.items() if event["event_id"] in ids]})
         return JSONResponse({"run_id": scan.get("run_id"), "sequence": scan.get("sequence"),
                              "complete": scan.get("complete"), "scanned_at": scan.get("time"),
