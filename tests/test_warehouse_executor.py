@@ -1,16 +1,13 @@
 """Trusted execution boundaries against the lab's real state machine; no Docker/model calls."""
 
 import asyncio
-import importlib.util
 import json
 import sys
-from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
-from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from starlette.testclient import TestClient
@@ -23,7 +20,8 @@ from integration_settings import WarehouseSettings
 from monitor import MonitorRunner
 from reference_store import ReferenceStore
 from runtime_store import RuntimeJournal
-from test_decision import FakeModel, final, settings
+from fakes import FakeModel, final, settings
+from lab_fixture import start_lab
 from test_warehouse import model_for
 from test_warehouse_approval import review  # noqa: F401 - shared dashboard fixture
 from test_warehouse_decision import selection
@@ -31,10 +29,10 @@ from warehouse_adapter import WarehouseEvidence
 from warehouse_decision import WarehouseDecisionEvidence
 from warehouse_executor import WarehouseExecutor
 from warehouse_grant import WarehouseGrantAuthority
+from webapp import deps
 
 
 PROBE = control.probe_operation("helper")
-LAB_SERVICE = Path(__file__).resolve().parent / "fixtures" / "warehouse_lab" / "service.py"
 
 
 @pytest.fixture
@@ -46,21 +44,8 @@ def lab_settings(tmp_path):
 
 
 @pytest.fixture
-def lab(tmp_path):
-    spec = importlib.util.spec_from_file_location("execution_lab", LAB_SERVICE)
-    service = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(service)
-    service.TOKEN_PATH = tmp_path / "private-control-token"
-    labs = {name: service.Lab(name) for name in ("orders", "workstation", "gateway", "external")}
-
-    def request(url, body=None, authenticated=False):
-        parsed = urlsplit(url)
-        role = parsed.hostname if parsed.hostname in labs else "orders"
-        if body is None:
-            return deepcopy(labs[role].get(parsed.path, parse_qs(parsed.query)))
-        return deepcopy(labs[role].post(parsed.path, body, parsed.port == 8001))
-
-    service.request = request
+def lab(tmp_path, monkeypatch):
+    service, labs, request = start_lab(tmp_path, monkeypatch)
     orders = labs["orders"]
     run = orders.reset()["run_id"]
     for _ in range(3):
@@ -192,7 +177,7 @@ def test_preconditions_deny_before_control(lab, fault):
         elif fault == "target": proposal["target"] = "other.test"
         elif fault == "isolation": proposal["action"] = "isolate_workstation"
         elif fault == "expiry": executor.grants._grants[grant]["expires_at"] = "2000-01-01T00:00:00+00:00"
-        elif fault == "policy": lab.refs.write_text(lab.refs.read_text().replace("0.5.0-reviewed", "9.9.9-test"))
+        elif fault == "policy": lab.refs.write_text(lab.refs.read_text().replace("0.6.0-reviewed", "9.9.9-test"))
         elif fault == "report": report["report_id"] = "RPT-OTHER"
         elif fault == "evidence": lab.orders.emit("order-service", "health_condition", {"available": True})
         else: executor.grants.clear()
@@ -201,20 +186,22 @@ def test_preconditions_deny_before_control(lab, fault):
     assert not lab.transport.sent
 
 
-@pytest.mark.parametrize("fault", ["version_1", "version_3", "no_version", "peer_restarted", "peer_other_run",
-                                   "peer_missing", "extra_key"])
-def test_readiness_requires_contract_v2_and_peers_on_the_bound_run(lab, fault):
-    # C2b (G1): /ready must report a 2.x contract and every peer on the approval-bound run.
+@pytest.mark.parametrize("fault", ["version_2", "version_4", "no_version", "peer_restarted", "peer_other_run",
+                                   "peer_missing", "lane_b_missing", "extra_key"])
+def test_readiness_requires_contract_v3_and_peers_on_the_bound_run(lab, fault):
+    # C2b (G1): /ready must report a 3.x contract and every one of its six peers on the
+    # approval-bound run.
     def change(*_):
         def ready(route, result):
             if route != "ready":
                 return result
-            if fault == "version_1": result["contract_version"] = "1.0.1"
-            elif fault == "version_3": result["contract_version"] = "3.0.0"
+            if fault == "version_2": result["contract_version"] = "2.2.0"
+            elif fault == "version_4": result["contract_version"] = "4.0.0"
             elif fault == "no_version": del result["contract_version"]
             elif fault == "peer_restarted": result["peers"]["gateway"] = None
             elif fault == "peer_other_run": result["peers"]["external"] = "b" * 24
             elif fault == "peer_missing": del result["peers"]["workstation"]
+            elif fault == "lane_b_missing": del result["peers"]["workstation-08"]
             else: result["operator"] = True
             return result
         lab.transport.after_read = ready
@@ -546,7 +533,7 @@ def test_dashboard_disables_stale_or_spent_grant(review, fault):
     grant = next(iter(app.state.warehouse_grants._grants.values()))
     if fault == "expired": grant["expires_at"] = "2000-01-01T00:00:00+00:00"
     elif fault == "events": reads.events["latest_sequence"] += 1
-    elif fault == "policy": ref.write_text(ref.read_text().replace("0.5.0-reviewed", "9.9.9-test"))
+    elif fault == "policy": ref.write_text(ref.read_text().replace("0.6.0-reviewed", "9.9.9-test"))
     else: app.state.warehouse_grants.clear()
     assert browser.get("/api/executor").json()["status"] == "denied"
     assert browser.post("/api/executor/start", json={k: request[k] for k in request if k != "choice"}).status_code == 409
@@ -568,22 +555,22 @@ def test_dashboard_executes_server_held_grant_once(lab, monkeypatch, automatic, 
             lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "orders"})
         return await original_execute(*args)
     monkeypatch.setattr(executor, "execute", execute)
-    monkeypatch.setattr(server, "WarehouseGrantAuthority", lambda: executor.grants)
-    monkeypatch.setattr(server, "WarehouseExecutor", lambda *a, **k: executor)
-    monkeypatch.setattr(server, "RuntimeJournal", lambda: lab.journal)
+    monkeypatch.setattr(deps, "WarehouseGrantAuthority", lambda: executor.grants)
+    monkeypatch.setattr(deps, "WarehouseExecutor", lambda *a, **k: executor)
+    monkeypatch.setattr(deps, "RuntimeJournal", lambda: lab.journal)
     app = server.create_app()
     app.state.monitor_state.update(status="completed", mode="warehouse", report=report)
     app.state.decision_state.update(status="completed", proposal=proposal, operator_choice=None)
     # Populate the normal evidence handoff through the real dashboard Decision path.
-    monkeypatch.setattr(server, "WarehouseDecisionEvidence", lambda: evidence)
-    monkeypatch.setattr(server, "load_settings", settings)
+    monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: evidence)
+    monkeypatch.setattr(deps, "load_settings", settings)
     async def decision(*_):
         return {"status": "completed", "message": "Reviewed", "proposal": proposal, "trace": [],
                 "api_rounds": 1, "model_tool_calls": 0, "model": "test"}
-    monkeypatch.setattr(server, "run_live_decision", decision)
+    monkeypatch.setattr(deps, "run_live_decision", decision)
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
-        assert browser.post("/api/decision/start").status_code == 202
+        assert browser.portal.call(app.state.decision_only).status_code == 202
         browser.portal.call(lambda: app.state.decision_task)
         request = {k: proposal[k] for k in ("proposal_id", "action", "target")}
         if automatic:
@@ -616,7 +603,6 @@ def test_dashboard_executes_server_held_grant_once(lab, monkeypatch, automatic, 
             assert lab.transport.sent == [(control.BLOCK, lab.run), (PROBE, lab.run)]
         assert "grant_id" not in json.dumps(result) and lab.service.token() not in json.dumps(result)
         assert "private diagnostic" not in json.dumps(result)
-        assert server._executor_authority._grants == {}
         assert app.state.monitor_state["status"] == "stale_evidence"
         records = [json.loads(line) for line in (lab.journal.directory / "audit.jsonl").read_text().splitlines()]
         assert [r["event_type"] for r in records[:2]] == ["decision_proposed", "warehouse_decision_approved"]

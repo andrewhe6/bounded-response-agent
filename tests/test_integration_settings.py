@@ -75,5 +75,30 @@ def test_oversized_file_is_refused(tmp_path):
 
 def test_byte_order_mark_is_accepted(tmp_path):
     path = tmp_path / "integrations.toml"
-    path.write_text('[warehouse]\nlab_dir = "lab"\ncontract = "2"\n', encoding="utf-8-sig")
+    path.write_text(f'[warehouse]\nlab_dir = "lab"\ncontract = "{settings.SUPPORTED_CONTRACT}"\n',
+                    encoding="utf-8-sig")
     assert settings.load_warehouse_settings(path).lab_dir == tmp_path / "lab"
+
+
+def test_the_watch_table_is_optional_and_strict(tmp_path):
+    base = f'[warehouse]\ncontract = "{settings.SUPPORTED_CONTRACT}"\n'
+    assert settings.load_watch_settings(tmp_path / "absent.toml") == settings.WatchSettings(5, 30)
+    assert settings.load_watch_settings(write(tmp_path, base)) == settings.WatchSettings()
+    path = write(tmp_path, base + "[watch]\nscan_seconds = 2\nundo_quiet_seconds = 600\n")
+    assert settings.load_watch_settings(path) == settings.WatchSettings(2, 600)
+    # The hourly cap was removed: an older file that still sets it keeps loading, and says so.
+    retired = write(tmp_path, base + "[watch]\nhourly_model_calls = 99\n")
+    assert settings.load_watch_settings(retired) == settings.WatchSettings(retired=("hourly_model_calls",))
+    assert settings.load_warehouse_settings(path).contract == settings.SUPPORTED_CONTRACT
+    example = Path(__file__).resolve().parents[1] / "config" / "integrations.example.toml"
+    assert settings.load_watch_settings(example) == settings.WatchSettings()
+
+
+@pytest.mark.parametrize("table", ["scan_seconds = 1", "scan_seconds = 31", "undo_quiet_seconds = 9", "undo_quiet_seconds = 601",
+                                   "scan_seconds = 5.0", "scan_seconds = true", 'scan_seconds = "5"', "other = 1"])
+def test_an_invalid_watch_table_invalidates_the_whole_file(tmp_path, table):
+    path = write(tmp_path, f'[warehouse]\ncontract = "{settings.SUPPORTED_CONTRACT}"\n[watch]\n{table}\n')
+    with pytest.raises(ValueError, match=r"\[watch\]"):
+        settings.load_watch_settings(path)
+    with pytest.raises(ValueError, match=r"\[watch\]"):
+        settings.load_warehouse_settings(path)  # the lab settings refuse the same file

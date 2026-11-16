@@ -11,14 +11,14 @@ from starlette.testclient import TestClient
 
 import server
 from decision import DecisionRunner
-from environment import ITEnvironment
-from executor import ExecutorAuthority
 from monitor import MonitorRunner
 from reference_store import ReferenceStore
-from test_decision import FakeModel, final, proposal, settings
+from fakes import FakeModel, final, proposal, settings
 from test_warehouse import DockerReads, RUN, model_for
 from warehouse_adapter import WarehouseEvidence
 from warehouse_decision import WarehouseDecisionEvidence
+from webapp import deps
+from pathlib import Path
 
 
 @pytest.mark.parametrize("kind,count,action", [("suspicious", 21, "block_one_destination"),
@@ -99,7 +99,7 @@ def selection(action="continue_monitoring", **changes):
     import warehouse_decision
     entry = warehouse_actions.REGISTRY.get(action)
     data = proposal(action=action, target=entry.target if entry else "",
-        event_ids=["evt-000003"] if action in warehouse_decision.NEEDS_HELPER_EVIDENCE else ["evt-000001"],
+        event_ids=["evt-000003"] if action in warehouse_decision.NEEDS_SUSPICIOUS_TRANSFER else ["evt-000001"],
         reference_ids=["BASE-WH-ORDERS", "POL-WH-RESPONSE"])
     data["alternatives"] = [{"action": other, "tradeoff": f"Synthetic impact of {other}"}
                             for other in warehouse_decision.ACTIONS if other != action]
@@ -165,7 +165,7 @@ def test_matching_change_record_prevents_warehouse_block():
         result = await DecisionRunner(FakeModel(final(selection("block_one_destination"))),
             client, settings()).run(report=report, evidence_digest=client.digest())
         assert result["status"] == "model_output_invalid" and result["proposal"] is None
-        assert "unapproved request evidence" in result["message"]
+        assert "uncovered suspicious-transfer evidence" in result["message"]
     asyncio.run(check())
 
 
@@ -218,7 +218,7 @@ def test_attempt_does_not_support_completed_block(outcome, connection):
 def test_changes_during_decision_invalidate_proposal(change, tmp_path):
     async def check():
         ref = tmp_path / "warehouse.json"
-        ref.write_bytes(server.Path("reference/warehouse_reference.json").read_bytes())
+        ref.write_bytes(Path("reference/warehouse_reference.json").read_bytes())
         reads = DockerReads("suspicious")
         report, client = await capture(reads, ReferenceStore(ref))
         class ChangingModel(FakeModel):
@@ -227,7 +227,7 @@ def test_changes_during_decision_invalidate_proposal(change, tmp_path):
                 elif change == "events": reads.events["latest_sequence"] += 1
                 elif change == "health": reads.health["order_service"]["available"] = False
                 elif change == "rules": reads.rules["blocked"] = True
-                else: ref.write_text(ref.read_text().replace('0.5.0-reviewed', '9.9.9-test'))
+                else: ref.write_text(ref.read_text().replace('0.6.0-reviewed', '9.9.9-test'))
                 return await super().create(**request)
         result = await DecisionRunner(ChangingModel(final(selection())), client, settings()).run(
             report=report, evidence_digest=client.digest())
@@ -258,7 +258,7 @@ def test_missing_or_stale_evidence_prevents_model(fault, tmp_path):
 def test_warehouse_policy_requires_only_monitoring_and_approved_block(tmp_path):
     async def check():
         ref = tmp_path / "warehouse.json"
-        original = json.loads(server.Path("reference/warehouse_reference.json").read_text())
+        original = json.loads(Path("reference/warehouse_reference.json").read_text())
         for field, action in (("allowed_actions", "block_one_destination"),
                               ("approval_required_for", "block_one_destination")):
             data = json.loads(json.dumps(original))
@@ -273,16 +273,7 @@ def test_warehouse_policy_requires_only_monitoring_and_approved_block(tmp_path):
     asyncio.run(check())
 
 
-def test_warehouse_grant_and_execution_denied_even_at_authority_object():
-    authority = ExecutorAuthority(ITEnvironment(), server.references, None)
-    with pytest.raises(ValueError, match="cannot receive"):
-        authority.issue({"mode": "warehouse"})
-    authority._grants["forged"] = {"mode": "warehouse", "proposal_id": "DEC-WH",
-        "action": "continue_monitoring", "target": ""}
-    assert authority.execute("forged", "DEC-WH", "continue_monitoring", "")["status"] == "denied"
-
-
-def test_warehouse_report_cannot_enter_reporting_decision():
+def test_decision_refuses_a_client_without_a_warehouse_capture():
     from mcp import Client
     async def check():
         report, _ = await capture(DockerReads())
@@ -312,33 +303,31 @@ def test_contract_rejects_invalid_scope_citations_and_explanations(changes):
 def test_dashboard_warehouse_handoff_display_freshness_and_disabled_authority(change, monkeypatch, tmp_path):
     reads = DockerReads("suspicious")
     ref = tmp_path / "warehouse.json"
-    ref.write_bytes(server.Path("reference/warehouse_reference.json").read_bytes())
+    ref.write_bytes(Path("reference/warehouse_reference.json").read_bytes())
     refs = ReferenceStore(ref)
-    monkeypatch.setattr(server, "WarehouseEvidence", lambda: WarehouseEvidence(reads, refs))
-    monkeypatch.setattr(server, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads, refs))
-    monkeypatch.setattr(server, "load_settings", settings)
-    monkeypatch.setattr(server.RuntimeJournal, "append", lambda *args: None)
+    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: WarehouseEvidence(reads, refs))
+    monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads, refs))
+    monkeypatch.setattr(deps, "load_settings", settings)
+    monkeypatch.setattr(deps.RuntimeJournal, "append", lambda *args: None)
     async def monitor(client, run_id, minutes, progress):
         return await MonitorRunner(model_for(), client, settings(), progress).run(run_id=run_id, minutes=minutes)
     async def decision(client, report, digest, progress):
         return await DecisionRunner(FakeModel(final(selection("block_one_destination"))), client, settings(), progress).run(
             report=report, evidence_digest=digest)
-    monkeypatch.setattr(server, "run_live_monitor", monitor)
-    monkeypatch.setattr(server, "run_live_decision", decision)
+    monkeypatch.setattr(deps, "run_live_monitor", monitor)
+    monkeypatch.setattr(deps, "run_live_decision", decision)
     app = server.create_app()
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
-        assert browser.post("/api/monitor/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 202
-        browser.portal.call(lambda: app.state.monitor_task)
-        assert browser.post("/api/decision/start").status_code == 202
-        browser.portal.call(lambda: app.state.decision_task)
+        assert browser.post("/api/analysis/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 202
+        browser.portal.call(lambda: app.state.analysis_task)
         state = browser.get("/api/decision").json()
         assert state["status"] == "completed", state
         p = state["proposal"]
         assert p["proposal_only"] is True
         assert browser.post("/api/decision/review", json={}).status_code == 400
         assert browser.post("/api/executor/start", json={}).status_code == 409
-        assert server._executor_authority._grants == {}
+        assert app.state.warehouse_grants._grants == {}
         if change == "reset": reads.events.update(run_id="b" * 24, events=[], latest_sequence=0)
         elif change == "events": reads.events["latest_sequence"] += 1
         elif change == "health": reads.health["workstation"]["connected"] = False
@@ -347,7 +336,8 @@ def test_dashboard_warehouse_handoff_display_freshness_and_disabled_authority(ch
         else: return
         state = browser.get("/api/decision").json()
         assert state["status"] == "stale_evidence" and state["proposal"] is None
-        assert browser.post("/api/decision/start").status_code == 409
+        stale = {key: p[key] for key in ("proposal_id", "action", "target")}
+        assert browser.post("/api/decision/review", json={**stale, "choice": "approve"}).status_code == 409
 
 
 def test_run_wide_change_bound_not_confirmed_from_partial_window():

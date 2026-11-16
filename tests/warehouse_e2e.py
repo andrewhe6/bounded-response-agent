@@ -12,11 +12,12 @@ import warehouse_actions as actions
 from decision import DecisionRunner
 from monitor import MonitorRunner
 from reference_store import ReferenceStore
-from test_decision import FakeModel, final, settings
+from fakes import FakeModel, final, settings
 from test_warehouse import model_for
 from test_warehouse_decision import selection
 from warehouse_adapter import WarehouseEvidence
-from warehouse_decision import NEEDS_HELPER_EVIDENCE, WarehouseDecisionEvidence
+from warehouse_decision import NEEDS_SUSPICIOUS_TRANSFER, WarehouseDecisionEvidence, reviewed_baseline
+from warehouse_impact import closes, suspicious_flows
 from warehouse_executor import WarehouseExecutor
 from warehouse_grant import WarehouseGrantAuthority
 
@@ -28,9 +29,10 @@ async def propose(lab, action):
     monitor = await WarehouseEvidence(lab.transport.reader, refs).capture(5)
     report = (await MonitorRunner(model_for(), monitor, settings()).run(run_id=lab.run))["report"]
     evidence = await WarehouseDecisionEvidence(lab.transport.reader, refs).capture(5, end=report["window_end"])
-    helper = [e["event_id"] for e in evidence.data["events"] if e["source_asset"] == "gateway"
-              and e["detail"].get("process") == "warehouse-helper" and e["outcome"] == "observed"]
-    choice = selection(action, event_ids=helper[:1] if action in NEEDS_HELPER_EVIDENCE else ["evt-000001"])
+    # A containment cites suspicious transfers on the flows within its scope: ones it would stop.
+    flows = suspicious_flows(evidence.data["events"], reviewed_baseline(refs))
+    suspicious = [event_id for flow in flows if closes(action, flow) for event_id in flow["event_ids"]]
+    choice = selection(action, event_ids=suspicious[-12:] if action in NEEDS_SUSPICIOUS_TRANSFER else ["evt-000001"])
     result = await DecisionRunner(FakeModel(final(choice)), evidence, settings()).run(
         report=report, evidence_digest=evidence.digest())
     assert result["status"] == "completed", result["message"]

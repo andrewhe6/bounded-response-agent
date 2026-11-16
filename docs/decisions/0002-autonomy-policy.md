@@ -62,7 +62,8 @@ refusal.
 ### What code fixes and a policy can't change
 
 - **Autonomy eligibility.** Code registers which actions may ever be autonomous; in v1 that is only
-  `retry_one_failed_job`. A policy that makes any other action autonomous fails validation.
+  `retry_one_failed_job`, and for the warehouse, since decision D11, `restrict_network_flow`. A
+  policy that makes any other action autonomous fails validation.
 - **Registries.** Action names, target types, and precondition and verification IDs come from code
   registries per integration. Unknown IDs fail validation. The checks themselves are reviewed code,
   so a policy selects and parameterizes them but never defines logic.
@@ -97,13 +98,15 @@ refusal.
   `warehouse_grant.py`.
 - The digest is SHA-256 of the record as canonical JSON: `json.dumps(record, sort_keys=True,
   separators=(",", ":"), ensure_ascii=False)` encoded as UTF-8. Recomputing it for today's
-  `POL-WH-RESPONSE` (reference version `0.5.0-reviewed`) gives the pinned
-  `5e78807bc9db…ad45ab`; the versions before it were `0.4.0-reviewed` (C4b),
-  `1a78432b1159…a79282`, and `0.3.1-reviewed`, `051aabf383d6…a758f9`.
+  `POL-WH-RESPONSE` (reference version `0.6.0-reviewed`) gives the pinned
+  `4c3507284b23…7dbcfd`; the versions before it were `0.5.0-reviewed`, `5e78807bc9db…ad45ab`,
+  `0.4.0-reviewed` (C4b), `1a78432b1159…a79282`, and `0.3.1-reviewed`, `051aabf383d6…a758f9`.
 - The digest is checked at startup, at every gate decision, and at grant issue and consume. On a
   mismatch the integration runs observe-only, pending authority is revoked (P5.7), and the
   dashboard shows "policy not reviewed".
-- An offline test recomputes the digest from the file, so an unreviewed edit fails CI (as in P2.2).
+- An offline test recomputes the digest from the file, so an unreviewed edit fails the offline
+  suite (as in P2.2). *Since 2026-11-15 there is no CI (decision D12); the suite runs locally
+  before every commit.*
 
 ### Changing a policy
 
@@ -198,22 +201,25 @@ Verification IDs:
 
 ## Warehouse
 
-`POL-WH-RESPONSE` stays in reference schema v1 (version `0.5.0-reviewed`, pinned `5e78807b…`) until
+`POL-WH-RESPONSE` stays in reference schema v1 (version `0.6.0-reviewed`, pinned `4c350728…`) until
 P4.2 and P5.2 migrate it. Plan task C4b (2026-11-13) extended it from two actions to the course
 description's six alternatives and their five reversals. On 2026-11-14 version `0.5.0-reviewed`
 added the order-service repair and let a reversal lift a control applied outside the agent (lab
 contract 2.2); Person A made that change at the user's request, and Person B confirms it by
-approving the pull request. The [action catalog](../action-catalog.md) is the human-readable
+approving the pull request. On 2026-11-15 version `0.6.0-reviewed` (task M3f, decisions D9 and
+D11) moved it to lab contract 3: suspicious flows from the baseline's approved processes and flows,
+the controls' effects on reporting and label sync, the two-step plan for isolation, and bounded
+autonomy for `restrict_network_flow`. Person A made it alone under D8. The [action catalog](../action-catalog.md) is the human-readable
 source. In `bounded-policy/1` terms it is:
 
 | Action | Tier | Checks | Verification |
 | --- | --- | --- | --- |
 | `continue_monitoring` | Observe | — | — |
-| `restrict_network_flow` | Approval required; target type `flow` | The common warehouse checks, `PRE-WH-COMPLETED-REQUEST`, `PRE-WH-NO-COVERING-CHANGE` | `VER-WH-RESTRICT`: `helper` probe denied at the gateway, `reconcile` probe delivered |
-| `block_one_destination` | Approval required; target type `destination` | The common warehouse checks, `PRE-WH-COMPLETED-REQUEST`, `PRE-WH-NO-COVERING-CHANGE` | `VER-WH-BLOCK` (contract §2.2) |
-| `disable_account` | Approval required; target type `account` | The common warehouse checks, `PRE-WH-COMPLETED-REQUEST`, `PRE-WH-NO-COVERING-CHANGE` | `VER-WH-DISABLE`: one `account disabled` denial, no gateway request |
+| `restrict_network_flow` | Bounded autonomy (D11) when the gate below passes, approval required otherwise; target type `flow` | The common warehouse checks, `PRE-WH-SUSPICIOUS-TRANSFER`, `PRE-WH-NO-COVERING-CHANGE` | `VER-WH-RESTRICT`: `helper` probe denied at the gateway, `reconcile` probe delivered |
+| `block_one_destination` | Approval required; target type `destination` | The common warehouse checks, `PRE-WH-SUSPICIOUS-TRANSFER`, `PRE-WH-NO-COVERING-CHANGE` | `VER-WH-BLOCK` (contract §2.2) |
+| `disable_account` | Approval required; target type `account` | The common warehouse checks, `PRE-WH-SUSPICIOUS-TRANSFER`, `PRE-WH-NO-COVERING-CHANGE` | `VER-WH-DISABLE`: one `account disabled` denial, no gateway request |
 | `activate_backup` | Approval required; target type `function` | The common warehouse checks | `VER-WH-BACKUP`: `orders` probe from `backup-station-01` |
-| `isolate_workstation` | Approval required; target type `workstation` | The common warehouse checks, `PRE-WH-COMPLETED-REQUEST`, `PRE-WH-NO-COVERING-CHANGE`, `PRE-WH-INTAKE-ON-BACKUP` (rule C12) | `VER-WH-ISOLATE`: one `workstation isolated` denial, orders from the backup |
+| `isolate_workstation` | Approval required; target type `workstation` | The common warehouse checks, `PRE-WH-SUSPICIOUS-TRANSFER`, `PRE-WH-NO-COVERING-CHANGE`, `PRE-WH-INTAKE-ON-BACKUP` (rule C12) | `VER-WH-ISOLATE`: one `workstation isolated` denial, orders from the backup |
 | `allow_network_flow`, `unblock_one_destination`, `enable_account`, `restore_primary`, `reconnect_workstation` | Approval required; each `reverses` its action | `PRE-WH-RUN-BOUND`, `PRE-WH-COMPLETE-HISTORY`, `PRE-WH-PROBE-BUDGET`, `PRE-REVERSES-OWN-VERIFIED` | The reversal's probe is delivered; mission health is reported separately |
 | `restart_order_service` (repair, since `0.5.0-reviewed`) | Approval required; target type `service`; no reversal | `PRE-WH-RUN-BOUND`, `PRE-WH-COMPLETE-HISTORY`, `PRE-WH-PROBE-BUDGET`, `PRE-WH-SERVICE-FAILED` | `VER-WH-REPAIR`: `/health` shows the service available, its own `control_changed` event, then an `orders` probe with two accepted orders; mission health is reported separately |
 
@@ -222,14 +228,35 @@ Only trusted code proposes a reversal or the repair, never a model: the watch af
 exact approval and a one-use grant of its own kind: a forward grant can't run a reversal or a
 repair, and a repair grant can't run anything else.
 
-The common warehouse checks are `PRE-WH-RUN-BOUND`, `PRE-WH-READY` (contract 2.x, every peer on the
-run), `PRE-WH-COMPLETE-HISTORY`, `PRE-WH-PROBE-BUDGET`, `PRE-WH-MISSION-HEALTHY` and
+`PRE-WH-SUSPICIOUS-TRANSFER` (since `0.6.0-reviewed`, replacing `PRE-WH-COMPLETED-REQUEST`) passes
+when the run holds a completed gateway request whose flow the baseline's `approved_flows` don't list
+and no approved change covers.
+
+The common warehouse checks are `PRE-WH-RUN-BOUND`, `PRE-WH-READY` (contract 3.x, all six peers on
+the run), `PRE-WH-COMPLETE-HISTORY`, `PRE-WH-PROBE-BUDGET`, `PRE-WH-MISSION-HEALTHY` and
 `PRE-WH-NOT-ALREADY-IN-STATE`. `PRE-WH-INTAKE-ON-BACKUP` passes only while `/controls` shows order
 intake on `backup-station-01`: no policy field authorizes halting order intake (baseline question
 Q7). A reversal runs as the automatic rollback of a failed verification, or as an operator-approved
 rollback (P2.6).
 
-No warehouse action is autonomous.
+**Bounded autonomy (decision D11, since `0.6.0-reviewed`).** `restrict_network_flow` alone may run
+without a per-action approval. Code registers it as eligible (`AUTONOMY_ELIGIBLE`), and the policy's
+`autonomy` object lists it, with its limits: 1 autonomous execution in flight, 3 per 900 seconds, a
+60-second cooldown, and `review_due` 2027-02-15. Trusted code issues a policy grant, with a human
+grant's bindings, only when every check passes:
+
+- `PRE-AUTONOMY-ENABLED`: the operator's switch allows it (on by default; the choice persists) and
+  the kill switch is off;
+- `PRE-POLICY-PINNED`, before `review_due`; the action is eligible in code and in the policy;
+- the comparison says the action's preconditions hold, it is executable, it stops every suspicious
+  flow, and no less disruptive eligible action would;
+- Monitor asked for review; the evidence is complete and current; the mission is healthy; nothing
+  else is executing;
+- `PRE-BUDGET-RESERVED` against the limits, and the cooldown has passed.
+
+Any failed check gives the normal approval card, which says why autonomy declined. The kill switch
+is checked again immediately before dispatch. Autonomy only acts inside an analysis, and analyses
+run only while the dashboard is open. Every reversal and the repair stay approval-required.
 
 ## Model budget
 
@@ -243,7 +270,7 @@ lower them, but raising one needs a reviewed change to this decision.
 | Month (calendar month, UTC) | **20,000,000 tokens**, input plus output as the API reports them | No live model calls until the next month. Polling, verification and reconciliation continue, with a visible status. |
 | Analyze run (Monitor and Decision together) | **8 calls, 150,000 tokens** | The run stops with `budget_exhausted` and produces no proposal |
 | One call | `max_output_tokens` from the private config (the loader allows 300–8,000) | Enforced by the API request |
-| Monitoring loop (P5.6) | **10 calls per rolling hour**; polling itself makes no model calls | Model analysis is deferred; deterministic monitoring continues |
+| Monitoring loop (P5.6) | ~~10 calls per rolling hour~~ removed 2026-11-16 (second amendment below); polling itself makes no model calls | Not applicable: each analysis keeps the run cap |
 | Scorecard (P2.4) | **9 runs, 1,500,000 tokens** | The scorecard aborts and reports what finished |
 
 **Enforcement.** P2.4 implements the run and scorecard caps and the usage ledger; P5.6 implements
@@ -263,8 +290,29 @@ automatic, with the reservation and accounting rules above. Monitor and Decision
 (`monitor.RunBudget`), and a refused call stops the analysis with `budget_exhausted` and no proposal
 (the per-run half of P2.4d). The automatic warehouse watch enforces the monitoring loop's 10 calls
 per rolling hour (a P5.6 precursor). The month cap, the usage ledger and the scorecard cap aren't
-implemented yet, and the reporting demo's separate Monitor and Decision runs are limited only by
-`max_api_rounds`. None of this changes a cap: it enforces this decision's numbers.
+implemented yet. None of this changes a cap: it enforces this decision's numbers.
+
+**Amendment (2026-11-15, CHECKLIST D10, task M1f).** The monitoring loop's cap becomes a setting:
+the optional `[watch]` table of the private `integrations.toml` sets `hourly_model_calls` from 0 to
+30 (default 10), with `scan_seconds` (2–30, default 5) and `undo_quiet_seconds` (10–600, default
+30). Raising the cap above 10 is the operator's choice for a live check or demo; the per-run cap
+(8 calls, 150,000 tokens) is unchanged. A value below 4 leaves no room for an automatic analysis,
+which may need 4 calls; Analyze now still runs on its own per-run budget. The watch's spends are
+kept in the agent store's model ledger, so a restart doesn't reset the hour.
+
+**Second amendment (2026-11-16, at Person A's request under D8).** The monitoring loop's hourly cap
+is removed, to keep the demo flow simple: flagged activity is analyzed as soon as it settles, with
+no wait for calls to age out. The `[watch] hourly_model_calls` setting is retired (an existing file
+that still sets it loads with a warning from the setup checker, and the value is ignored), and the
+dashboard no longer shows a "model calls this hour" counter. What still bounds model use:
+
+- the run cap (8 calls, 150,000 tokens) on every analysis, manual or automatic;
+- the watch analyzes only flagged activity, once it settles, and only while the dashboard is open
+  and the lab answers; a refused or failed analysis is retried once, never in a loop;
+- routine activity and containment echoes need no model call.
+
+The agent store's model ledger still records every analysis's calls, and the dashboard's Model use
+tab shows the last hour's, as a record. The month cap is unchanged (still not implemented).
 
 **Private config.** Today's private config allows 6 rounds each for Monitor and Decision. Set
 `max_api_rounds = 4` so both fit the 8-call run cap; the run counter enforces 8 either way (for

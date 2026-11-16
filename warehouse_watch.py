@@ -1,10 +1,11 @@
 """The automatic warehouse watch: a deterministic scan every few seconds, with no model call.
 
 Each tick reads `/ready`, `/health`, `/controls` and the event tail through the read-only adapter,
-and flags new events that match fixed review rules. A flag means "worth an analysis", never proof
-of intent. When flagged activity has settled, the watch starts one automatic Monitor and Decision
-analysis, within decision 0002's monitoring-loop budget of 10 model calls per rolling hour. It
-never approves or executes anything: a proposal still waits for the operator.
+and flags new events that match a review rule (R1-R6, I1 in `RULES`). Three of the rules compare the
+event with the reviewed baseline's approved processes, flows and inventory reads. A flag means
+"worth an analysis", never proof of intent. When flagged activity has settled, the watch starts one automatic Monitor and Decision
+analysis, which keeps decision 0002's per-analysis cap. It never approves or executes anything
+itself: a proposal waits for the operator, and only bounded autonomy (autonomy.py) may apply one.
 
 Every tick logs one line that names what the agent is doing: a health check, an analysis, an
 execution, or waiting for the operator. `Watch.activity` gives the same answer between ticks.
@@ -20,12 +21,19 @@ until the operator approves it:
 
 Each of those is proposed automatically once.
 
-Two cases need no model, so the watch logs them and analyzes nothing: every flagged event is a
-helper attempt that a control this agent applied and verified has already stopped (a containment
-echo), or the mission turned unhealthy as the execution or rollback that just finished reported.
+A two-step plan (M3e) also brings one analysis: once a backup whose proposal names `plan_next` is
+verified, the watch analyzes the run again from fresh evidence, so Decision can propose the
+isolation the backup made possible.
+
+Two cases need no model, so the watch logs them and analyzes nothing: every flagged event is an
+attempt, on a flow the baseline doesn't approve, that a control this agent applied and verified
+has already stopped (a containment echo), or the mission turned unhealthy as the execution or
+rollback that just finished reported.
 
 The watch runs only while it is switched on, the dashboard is open (it polled recently) and the
-lab answers. Everything here is server memory; nothing is persisted.
+lab answers. With the agent store (agent_store.py), its event cursor and unanalyzed flags, the
+restore candidates it already proposed and its model-call ledger survive a restart: a restarted
+server resumes the same run where it left off and analyzes nothing again (M1e).
 """
 
 from __future__ import annotations
@@ -39,18 +47,19 @@ from typing import Any, Awaitable, Callable
 from urllib.error import HTTPError
 
 import warehouse_actions as actions
-from warehouse_adapter import events_path, read_docker, read_run_events, validate_controls
-from warehouse_impact import EFFECTS
+from integration_settings import WatchSettings
+from warehouse_adapter import events_path, read_docker, read_run_events, validate_components, validate_controls
+from warehouse_impact import EFFECTS, BaselineView, closes
 
-SCAN_SECONDS = 5
+# The defaults; the private settings' [watch] table may change the two marked (M1f).
+SCAN_SECONDS = 5                           # [watch] scan_seconds
 DASHBOARD_TIMEOUT = timedelta(seconds=15)  # the dashboard polls every second
-HOURLY_CALLS = 10                          # decision 0002: the monitoring loop's calls per rolling hour
 AUTO_ROUNDS = 2                            # model rounds per stage in an automatic analysis
-RESERVE = 2 * AUTO_ROUNDS                  # the most an automatic analysis can spend
 AUTO_MINUTES = 60                          # the widest window, so the whole run is reviewed
 LOG_LIMIT = 500  # with a SCAN line every 5 seconds: about 40 minutes of history
 RETRY_REFUSED = timedelta(seconds=30)      # a refused automatic analysis keeps its flags and retries
-UNDO_QUIET = timedelta(seconds=30)         # no flagged activity for this long: propose the control's undo
+UNDO_QUIET = timedelta(seconds=30)         # [watch] undo_quiet_seconds: quiet this long, propose the undo
+ORDER_RATE_WINDOW = timedelta(minutes=1)   # the dashboard's orders per minute
 LAB_DOWN = {"unreachable", "no_run", "between_runs", "incompatible", "settings", "invalid", "retrying"}
 STALE = {"stale_evidence", "stale_run"}    # the lab changed under an analysis: worth one more try
 UNHEALTHY = ("the lab is unhealthy: orders are not being processed, and the agent has nothing more it may "
@@ -60,7 +69,6 @@ BLOCKED = "Flagged activity can't be analyzed automatically yet; retrying every 
 FINISHED = {"executor": {"verified", "rolled_back", "failed", "denied"},
             "rollback": {"restored", "path_restored_mission_not_restored", "service_restored_mission_not_restored",
                          "failed", "denied"}}
-ARCHIVE = "archive.example.test"
 
 
 def now_utc() -> datetime:
@@ -71,36 +79,85 @@ def _text(value: Any, limit: int = 60) -> str:
     return str(value)[:limit] if value is not None else "?"
 
 
-def classify(event: dict[str, Any]) -> tuple[str, str] | None:
-    """The fixed review rule an event matches, as (kind, summary), or None.
+# The watch's review rules (M3b). Every flag names its rule, in the log, the incident and the
+# evidence view. The reviewed baseline's approved processes, flows and inventory reads (reference
+# 0.6.0) decide R1-R3; the others need no baseline.
+RULES = {
+    "R1": "a process outside the baseline, with unknown approval, or as an unexpected account",
+    "R2": "an upload on a flow the baseline doesn't approve",
+    "R3": "an inventory read beyond the baseline's readers or bound",
+    "R4": "a control refused or denied activity",
+    "R5": "a control changed outside the agent",
+    "R6": "the order service unavailable",
+    "I1": "an approved change recorded",
+}
 
-    `alert` events are worth an analysis; `info` events are context. These are string rules over
-    modeled telemetry: a match is never proof of malicious intent.
+
+def reviewed_baseline() -> dict[str, Any] | None:
+    """The reviewed baseline record the rules read, or None when the reference is unavailable."""
+    from reference_store import ReferenceStore
+    from warehouse_decision import BASELINE_ID
+
+    result = ReferenceStore().lookup("baselines", BASELINE_ID)
+    return result["record"] if result.get("status") == "ok" else None
+
+
+def classify(event: dict[str, Any], baseline: BaselineView | dict[str, Any] | None = None
+             ) -> tuple[str, str, str] | None:
+    """The review rule an event matches, as (rule ID, kind, summary), or None.
+
+    `alert` events are worth an analysis; `info` events are context. The rules compare modeled
+    telemetry with the reviewed baseline: a match is never proof of malicious intent. The summary
+    is plain language; the log adds the rule and the event ID after it.
     """
+    view = baseline if isinstance(baseline, BaselineView) else BaselineView(baseline)
     kind, detail, source = event["event_type"], event["detail"], event["source_asset"]
-    eid = event["event_id"]
-    if kind == "process_start" and detail.get("approved_status") == "unknown":
-        return "alert", f"{eid} process {_text(detail.get('process'))} started on {_text(source)} with unknown approval"
-    if kind == "network_connection" and detail.get("destination") == ARCHIVE and source == "gateway":
-        outcome = {"observed": "completed", "denied": "denied at the gateway"}.get(event["outcome"], "failed")
-        return "alert", f"{eid} {_text(detail.get('process'))} upload to {ARCHIVE} {outcome}"
+    if kind == "process_start":
+        process, account = detail.get("process"), detail.get("account")
+        why = ("its approval is unknown" if detail.get("approved_status") == "unknown" else
+               "the baseline doesn't list it" if not view.approved(source, process) else
+               "the baseline doesn't expect that account"
+               if account is not None and account != view.account(source, process) else None)
+        if why is None:
+            return None
+        named = f" as {_text(account)}" if account is not None else ""
+        return "R1", "alert", f"new process {_text(process)} started on {_text(source)}{named}; {why}"
+    if kind == "network_connection" and source == "gateway":
+        process, destination = detail.get("process"), detail.get("destination")
+        outcome = {"observed": "went through", "denied": "was denied at the gateway"}.get(event["outcome"], "failed")
+        if (event.get("workstation_id"), process, destination) not in view.flows:
+            return "R2", "alert", (f"{_text(process)}'s upload to {_text(destination)} {outcome}; the baseline "
+                                   "doesn't approve that path")
+        if event["outcome"] != "observed":
+            return "R4", "alert", f"approved upload by {_text(process)} to {_text(destination)} {outcome}"
+        return None
+    if kind == "db_query":
+        rows = detail.get("rows")
+        if (detail.get("process") in view.readers and detail.get("table") == view.table
+                and detail.get("query") != "bulk_export" and type(rows) is int and rows <= view.max_rows):
+            return None
+        return "R3", "alert", (f"{_text(detail.get('process'))} as {_text(detail.get('account'))} read "
+                               f"{_text(rows)} rows of {_text(detail.get('table'))} ({_text(detail.get('query'))}); "
+                               "the baseline doesn't allow that read")
     if kind == "control_denial":
-        return "alert", f"{eid} {_text(source)} refused activity: {_text(detail.get('reason'))}"
+        return "R4", "alert", f"{_text(source)} refused an activity: {_text(detail.get('reason'))}"
     if kind == "control_changed":
-        return "alert", (f"{eid} control {_text(detail.get('action'))} on {_text(detail.get('target'), 80)} "
-                         "changed outside the agent")
+        return "R5", "alert", (f"a control changed outside the agent: {actions.label(detail.get('action'))} "
+                               f"({_text(detail.get('target'), 80)})")
     if kind == "health_condition" and detail.get("available") is False:
-        return "alert", f"{eid} order service reported unavailable"
+        return "R6", "alert", "the order service reports it is unavailable"
     if kind == "change_record" and detail.get("status") == "approved":
-        return "info", (f"{eid} approved change {_text(detail.get('change_id'))} recorded for "
-                        f"{_text(detail.get('process'))}: {_text(detail.get('purpose'), 80)}")
+        return "I1", "info", (f"approved change {_text(detail.get('change_id'))} recorded for "
+                              f"{_text(detail.get('process'))}: {_text(detail.get('purpose'), 80)}")
     return None
 
 
-# The controls whose effect shows up as a stopped attempt by the unapproved helper: a denied
-# upload, or a refused activity. Their reversals and effects come from the registries.
+# The controls whose effect shows up as a stopped attempt: an upload the gateway denied, or an
+# activity the workstation refused. Their reversals and effects come from the registries.
 ECHO_CONTROLS = ("restrict_network_flow", "block_one_destination", "disable_account", "isolate_workstation")
-HELPER = "warehouse-helper"
+# The two that act at the gateway, and the refusal each of the other two makes the workstation log.
+GATEWAY_CONTROLS = ("restrict_network_flow", "block_one_destination")
+REFUSALS = {"account disabled": ("disable_account",), "workstation isolated": ("isolate_workstation",)}
 
 
 def _in_effect(action: str, controls: dict[str, Any]) -> bool:
@@ -126,7 +183,7 @@ def own_controls(agent: dict[str, dict[str, str]], scan: dict[str, Any],
     only if /controls shows it applied now, the event tail still shows everything since the
     agent's control event, and no later `control_changed` touched the same control (an operator
     could have undone it and applied it again from the lab CLI). `names` limits the answer; by
-    default, to the controls that can stop a helper attempt.
+    default, to the controls that can stop an attempt.
     """
     events, active = scan["events"], {}
     first = _sequence(events[0]["event_id"]) if events else scan["latest_sequence"] + 1
@@ -144,47 +201,72 @@ def own_controls(agent: dict[str, dict[str, str]], scan: dict[str, Any],
     return active
 
 
-def _stopped_by(event: dict[str, Any], active: dict[str, int]) -> str | None:
-    """The agent control that stopped this helper attempt after the control was applied, or None.
+def _origin(event: dict[str, Any]) -> tuple[Any, Any]:
+    """The host and process an attempt's event belongs to: a gateway upload, a process start or
+    an inventory read (lab contract 3.0.0)."""
+    detail = event["detail"]
+    if event["event_type"] == "network_connection":
+        return event.get("workstation_id"), detail.get("process")
+    if event["event_type"] == "db_query":
+        return detail.get("host"), detail.get("process")
+    return event["source_asset"], detail.get("process")
 
-    Only the unapproved helper's attempts count: a block that also denies the approved
-    reconciler is a disruption worth an analysis, not a contained attack.
+
+def _stopped_by(event: dict[str, Any], active: dict[str, int], view: BaselineView) -> str | None:
+    """The agent control that stopped this attempt after the control was applied, or None.
+
+    Only uploads on flows the reviewed baseline doesn't approve count, and only when the control's
+    scope covers the flow (M3d): a block that also denies an approved upload is a disruption worth
+    an analysis, not a contained attack. Without the baseline no upload counts, so the watch fails
+    toward an analysis.
     """
     kind, detail = event["event_type"], event["detail"]
-    sequence = _sequence(event["event_id"])
     if event["outcome"] != "denied":
         return None
-    if (kind == "network_connection" and event["source_asset"] == "gateway"
-            and detail.get("destination") == ARCHIVE and detail.get("process") == HELPER):
-        candidates = ("restrict_network_flow", "block_one_destination")
+    if kind == "network_connection" and event["source_asset"] == "gateway":
+        host, process, destination = event.get("workstation_id"), detail.get("process"), detail.get("destination")
+        if not view.flows or (host, process, destination) in view.flows:
+            return None
+        flow = {"host": host, "process": process, "account": None, "destination": destination}
+        candidates = tuple(name for name in GATEWAY_CONTROLS if closes(name, flow))
     elif kind == "control_denial":
-        candidates = {"account disabled": ("disable_account",),
-                      "workstation isolated": ("isolate_workstation",)}.get(detail.get("reason"), ())
+        candidates = REFUSALS.get(detail.get("reason"), ())
     else:
         return None
+    sequence = _sequence(event["event_id"])
     return next((name for name in candidates if name in active and sequence > active[name]), None)
 
 
-def contained(flagged: list[dict[str, Any]], active: dict[str, int]) -> list[str] | None:
+def contained(flagged: list[dict[str, Any]], active: dict[str, int],
+              baseline: BaselineView | dict[str, Any] | None = None) -> list[str] | None:
     """The agent controls that stopped every flagged attempt, or None if any flag needs an analysis.
 
-    A denied helper upload, or a refused activity, counts when one of the agent's own active
-    controls was applied before it and explains it. The helper's process start counts too, but
-    only when the same batch holds a helper upload such a control denied, and it started after
-    that control. Anything else (a completed upload, a denied approved process, a control changed
-    outside the agent, an unhealthy mission) needs an analysis.
+    A denied upload on a flow the baseline doesn't approve, or a refused activity, counts when one
+    of the agent's own active controls was applied before it and explains it. The start of the
+    same process on the same host, and its inventory read, count too, but only when the same batch
+    holds an upload of theirs such a control denied, and they came after that control. Anything
+    else (a completed upload, a denied approved upload, a control changed outside the agent, an
+    unhealthy mission) needs an analysis.
     """
     if not flagged or not active or any(item["event"] is None for item in flagged):
         return None
-    stopped = {item["id"]: _stopped_by(item["event"], active) for item in flagged}
-    upload_marks = [active[stopped[item["id"]]] for item in flagged
-                    if stopped[item["id"]] and item["event"]["event_type"] == "network_connection"]
+    view = baseline if isinstance(baseline, BaselineView) else BaselineView(baseline)
+    stopped = {item["id"]: _stopped_by(item["event"], active, view) for item in flagged}
+    # Each host and process with an upload an agent control denied in this batch, and the
+    # earliest such control's event.
+    denied: dict[tuple[Any, Any], int] = {}
+    for item in flagged:
+        control = stopped[item["id"]]
+        if control and item["event"]["event_type"] == "network_connection":
+            origin = _origin(item["event"])
+            denied[origin] = min(denied.get(origin, active[control]), active[control])
     for item in flagged:
         event = item["event"]
-        if stopped[item["id"]] or (
-                upload_marks and event["event_type"] == "process_start"
-                and event["detail"].get("process") == HELPER and event["detail"].get("approved_status") == "unknown"
-                and _sequence(event["event_id"]) > min(upload_marks)):
+        if stopped[item["id"]]:
+            continue
+        origin = _origin(event)
+        if (event["event_type"] in ("process_start", "db_query") and origin in denied
+                and _sequence(event["event_id"]) > denied[origin]):
             continue
         return None
     return sorted({control for control in stopped.values() if control})
@@ -231,9 +313,9 @@ def check_ready(ready: Any) -> str:
         raise LabProblem("invalid")
     version = ready.get("contract_version")
     match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", version) if type(version) is str else None
-    if not match or int(match[1]) != 2 or int(match[2]) < 2:
+    if not match or int(match[1]) != 3:
         raise LabProblem("incompatible", f"The lab reports contract {str(version)[:20]}, but this agent needs "
-                         "2.2 or later. Clone the lab at the README's pinned tag and rebuild it "
+                         "3.0 or a later 3.x. Clone the lab at the README's pinned tag and rebuild it "
                          "(`docker compose up -d --build --wait`).")
     run = ready.get("run_id")
     peers = ready.get("peers")
@@ -265,6 +347,12 @@ class Scanner:
             controls = validate_controls(controls, run_id)
         except (ValueError, OSError, KeyError, TypeError) as error:
             raise read_problem(error) from None
+        try:
+            # The business traffic (lab contract 3.0): shown on the dashboard, never analyzed. A
+            # missing or malformed read leaves it out and the scan stands.
+            components = validate_components(reader("/components"), run_id)
+        except (ValueError, OSError, KeyError, TypeError):
+            components = None
         changed = run_id != self.run_id or data["latest_sequence"] < self.sequence
         start = 0 if changed else self.sequence
         events = data["events"]
@@ -293,38 +381,34 @@ class Scanner:
         return {"run_id": run_id, "run_changed": changed, "latest_sequence": data["latest_sequence"],
                 "healthy": health["healthy"], "orders": health["order_service"].get("processed_orders"),
                 "new": new, "gap": gap, "events": events, "controls": controls, "complete": complete,
-                "control_events": changes, "service_down_event": None if available else down}
+                "control_events": changes, "service_down_event": None if available else down,
+                "components": components}
 
 
-class CallBudget:
-    """Model calls the watch spent in a rolling window (decision 0002's monitoring-loop cap)."""
+class CallLedger:
+    """Model calls the agent's analyses spent in the last hour: a record for the Model tab, not a cap.
 
-    def __init__(self, limit: int = HOURLY_CALLS, window: timedelta = timedelta(hours=1)) -> None:
-        self.limit, self.window = limit, window
+    Each analysis keeps its own cap (decision 0002: 8 calls and 150,000 tokens). With a store, each
+    spend is written to its model ledger, and a new ledger starts from the hour already recorded there.
+    """
+
+    def __init__(self, window: timedelta = timedelta(hours=1), *,
+                 store: Any = None, now: datetime | None = None) -> None:
+        self.window, self.store = window, store
         self.entries: deque[tuple[datetime, int]] = deque()
+        if store is not None:
+            self.entries.extend(store.calls_since((now or now_utc()) - window))
 
     def used(self, now: datetime) -> int:
         while self.entries and now - self.entries[0][0] >= self.window:
             self.entries.popleft()
         return sum(calls for _, calls in self.entries)
 
-    def allows(self, now: datetime, reserve: int = RESERVE) -> bool:
-        return self.used(now) + reserve <= self.limit
-
     def record(self, now: datetime, calls: int) -> None:
         if calls > 0:
             self.entries.append((now, calls))
-
-    def free_at(self, now: datetime, reserve: int = RESERVE) -> datetime | None:
-        """When enough calls age out of the window for one more automatic analysis."""
-        if self.allows(now, reserve):
-            return now
-        used = self.used(now)
-        for at, calls in self.entries:
-            used -= calls
-            if used + reserve <= self.limit:
-                return at + self.window
-        return None
+            if self.store is not None:
+                self.store.record_calls(now, calls)
 
 
 class Watch:
@@ -334,24 +418,38 @@ class Watch:
                  start_analysis: Callable[[], Awaitable[bool | str]],
                  propose_undo: Callable[[], Awaitable[str | None]] | None = None,
                  reader: Callable[[str], dict] = read_docker,
-                 clock: Callable[[], datetime] = now_utc) -> None:
+                 clock: Callable[[], datetime] = now_utc, incidents: Any = None, store: Any = None,
+                 settings: WatchSettings | None = None,
+                 baseline: Callable[[], dict[str, Any] | None] = reviewed_baseline) -> None:
         self.stages, self.start_analysis, self.reader, self.clock = stages, start_analysis, reader, clock
+        self.baseline = baseline              # the reviewed baseline the rules read (M3b)
+        self.settings = settings or WatchSettings()
+        self.scan_seconds = self.settings.scan_seconds
+        self.undo_quiet = timedelta(seconds=self.settings.undo_quiet_seconds)
+        self.incidents = incidents             # an incidents.IncidentLog, or None
+        self.store = store                     # an agent_store.AgentStore, or None: nothing persists
         self.propose_undo = propose_undo      # asks the server for an undo proposal; None, or why not
         self.scanner = Scanner()
-        self.budget = CallBudget()
+        self.ledger = CallLedger(store=store, now=clock())
         self.enabled = True
         self.last_seen: datetime | None = None
         self.status, self.message = "starting", "Waiting for the first scan."
         self.last_scan: dict[str, Any] | None = None
-        self.log: deque[dict[str, str]] = deque(maxlen=LOG_LIMIT)
+        self.log: deque[dict[str, Any]] = deque(maxlen=LOG_LIMIT)
+        self.log_seq = 0                      # the newest log entry's number; the overview reads after one
+        self.last_events: list[dict[str, Any]] = []  # the latest scan's run events, for the evidence view
+        self.components: dict[str, Any] | None = None  # the latest scan's /components (business traffic)
+        # This run's events written while the agent's own control or probes ran: not scanned.
+        self.skipped: set[str] = set()
+        self.order_samples: deque[tuple[datetime, int]] = deque()  # accepted orders over the last minute
         # Flagged activity not yet analyzed: {"id", "event"}; an unhealthy-mission flag has no event.
         self.pending: list[dict[str, Any]] = []
+        self.analyzed: list[dict[str, Any]] = []  # the flags the running analysis covers, for the map
         self.agent_controls: dict[str, dict[str, str]] = {}  # from the server: its verified controls
         self.analysis_inflight = False        # an automatic analysis this watch started
         self.manual_seen = False
         self.generation: int | None = None    # the server's execution counter at the last tick
         self.resync = False
-        self.budget_noted = False
         self.refusal: str | None = None
         self.retry_at: datetime | None = None  # after a refusal, when to try the analysis again
         self.problem: str | None = None       # the lab problem currently shown, if any
@@ -362,6 +460,64 @@ class Watch:
         self.awaiting: str | None = None      # the proposal that was waiting for the operator
         self.quiet_since: datetime | None = None  # the last flagged activity or control change
         self.offered: set[str] = set()        # restore candidates already proposed automatically, by key
+        self.resumed: dict[str, Any] | None = None  # the saved cursor this watch started from, until logged
+        self._saved: tuple | None = None
+        self._resume()
+
+    # ----- persistence (M1e) -----
+
+    def _resume(self) -> None:
+        """Start from the saved cursor: the run, the last event scanned and the flags not yet analyzed."""
+        cursor = self.store.load_cursor() if self.store is not None else None
+        if not cursor or type(cursor.get("run_id")) is not str or type(cursor.get("sequence")) is not int:
+            return
+        self.scanner.run_id, self.scanner.sequence = cursor["run_id"], max(0, cursor["sequence"])
+        self.pending = [item for item in cursor.get("pending") or []
+                        if type(item) is dict and type(item.get("id")) is str
+                        and (item.get("event") is None or type(item.get("event")) is dict)][:200]
+        self.offered = self.store.load_offered(cursor["run_id"])
+        self.resync = bool(cursor.get("resync"))
+        self.resumed = cursor
+        self._saved = self._cursor_key()
+
+    def _cursor_key(self) -> tuple:
+        return (self.scanner.run_id, self.scanner.sequence, tuple(item["id"] for item in self.pending), self.resync)
+
+    def _persist(self) -> None:
+        """Save the cursor and the unanalyzed flags when either changed."""
+        if self.store is None or self.scanner.run_id is None:
+            return
+        key = self._cursor_key()
+        if key != self._saved and self.store.save_cursor(self.scanner.run_id, self.scanner.sequence,
+                                                         self.pending, self.resync):
+            self._saved = key
+
+    def _hand_over(self) -> None:
+        """An analysis starts and covers every flag: the map keeps showing them until it ends."""
+        self.analyzed = [item for item in self.pending if item.get("event") is not None]
+        self.pending.clear()
+
+    def mark_resync(self) -> None:
+        """The agent is about to write to the lab: its probe events are its own, even across a restart."""
+        self.resync = True
+        self._persist()
+
+    # ----- incidents -----
+
+    def _incident(self, kind: str, text: str, **fields: Any) -> None:
+        """Record one step on the open incident; recording never stops the scan."""
+        if self.incidents is not None:
+            try:
+                self.incidents.record(kind, text, **fields)
+            except Exception:
+                pass
+
+    def _close_incident(self, outcome: str, text: str) -> None:
+        if self.incidents is not None:
+            try:
+                self.incidents.close(outcome, text)
+            except Exception:
+                pass
 
     # ----- state the dashboard reads -----
 
@@ -370,17 +526,18 @@ class Watch:
         self.last_seen = self.clock()
 
     def note(self, kind: str, text: str) -> None:
-        self.log.append({"time": self.clock().isoformat(), "kind": kind, "text": text[:300]})
+        self.log_seq += 1
+        self.log.append({"seq": self.log_seq, "time": self.clock().isoformat(), "kind": kind, "text": text[:300]})
 
     def view(self) -> dict[str, Any]:
         now = self.clock()
         return {"enabled": self.enabled, "status": self.status, "message": self.message,
                 "activity": self.activity(self.stages()),
-                "interval_seconds": SCAN_SECONDS, "last_scan": self.last_scan,
+                "interval_seconds": self.scan_seconds, "last_scan": self.last_scan,
+                "undo_quiet_seconds": int(self.undo_quiet.total_seconds()),
                 "pending_alerts": len(self.pending), "log": list(self.log),
-                "budget": {"used": self.budget.used(now), "limit": self.budget.limit,
-                           "window_minutes": int(self.budget.window.total_seconds() // 60),
-                           "per_analysis": RESERVE}}
+                "model_calls": {"used": self.ledger.used(now),
+                                "window_minutes": int(self.ledger.window.total_seconds() // 60)}}
 
     def activity(self, snap: dict[str, Any]) -> dict[str, Any]:
         """What the agent is doing now, as {"kind", "text"}; a wait also carries "expires_at".
@@ -390,38 +547,39 @@ class Watch:
         mission is unhealthy) and `off`.
         """
         if not self.enabled:
-            return {"kind": "off", "text": "the watch is off"}
+            return {"kind": "off", "text": "The watch is off"}
         executor, rollback, decision = snap["executor"], snap["rollback"], snap["decision"]
         if executor["status"] == "running":
-            return {"kind": "busy", "text": f"Executor is applying and verifying {_text(decision.get('action'))}"}
+            return {"kind": "busy", "text": f"Applying and verifying: {actions.label(decision.get('action'))}"}
         if rollback["status"] == "running":
-            return {"kind": "busy", "text": "Executor is restarting the order service" if rollback.get("kind") == "repair"
-                    else f"Executor is applying the undo {_text(rollback.get('action'))}"}
+            return {"kind": "busy", "text": "Restarting the order service and verifying it"
+                    if rollback.get("kind") == "repair"
+                    else f"Applying and verifying the undo: {actions.label(rollback.get('action'))}"}
         if decision["status"] == "running":
-            return {"kind": "busy", "text": "Decision is choosing the least disruptive response"}
+            return {"kind": "busy", "text": "Decision is choosing a response"}
         if snap["analysis_running"] or snap["monitor"]["status"] == "running":
-            return {"kind": "busy", "text": "Monitor is assessing the evidence"}
+            return {"kind": "busy", "text": "Monitor is reading the evidence"}
         if self.status in LAB_DOWN:
             return {"kind": "down", "text": self.message}
         if decision.get("awaiting"):
-            return {"kind": "wait", "text": f"waiting for your approval: {_text(decision.get('action'))}",
+            return {"kind": "wait", "text": "Your turn: approve or reject the proposal to "
+                                            + actions.label(decision.get("action")),
                     "expires_at": decision.get("expires_at")}
         if rollback["status"] == "proposed":
-            what = "the repair" if rollback.get("kind") == "repair" else "the undo"
-            return {"kind": "wait", "text": f"waiting for your approval of {what}: {_text(rollback.get('action'))}",
+            return {"kind": "wait", "text": "Your turn: approve or reject the proposal to "
+                                            + actions.label(rollback.get("action")),
                     "expires_at": rollback.get("expires_at")}
         if self.status == "unhealthy":
             return {"kind": "down", "text": UNHEALTHY}
         if self.pending:
-            return {"kind": "busy", "text": {
-                "budget": "flagged activity waits for the hourly model budget",
-                "blocked": "flagged activity can't be analyzed yet; retrying every 30 seconds",
-            }.get(self.status, f"{len(self.pending)} flagged event(s); waiting for the activity to settle")}
+            return {"kind": "busy", "text": "Flagged activity can't be analyzed yet; retrying every 30 seconds"
+                    if self.status == "blocked"
+                    else f"{len(self.pending)} flagged event(s): the analysis starts when the activity settles"}
         if self.last_scan is None:
-            return {"kind": "scan", "text": "starting the first health check"}
+            return {"kind": "scan", "text": "Starting the first health check"}
         if self.last_scan["healthy"] is False:
             return {"kind": "down", "text": UNHEALTHY}
-        return {"kind": "scan", "text": f"health check every {SCAN_SECONDS} seconds; nothing needs a response"}
+        return {"kind": "scan", "text": f"Watching: a health check every {self.scan_seconds} seconds, all quiet"}
 
     def record_outcome(self, stage: str, outcome: dict[str, Any]) -> None:
         """Log a finished execution or rollback once. The server calls this as soon as one ends, so
@@ -429,6 +587,18 @@ class Watch:
         if outcome["id"] and outcome["status"] in FINISHED[stage] and self.logged[stage] != outcome["id"]:
             self.logged[stage] = outcome["id"]
             self.note("agent", f"{outcome.get('label') or stage}: {outcome['status']}: {outcome['message']}")
+
+    def continue_plan(self, proposal_id: str, plan_next: str) -> None:
+        """The verified first step of a two-step plan (M3e): analyze the run once more.
+
+        The backup is verified, so the next analysis reads fresh evidence and Decision may propose
+        the step it enabled. It waits for the activity to settle like any flag, and Analyze now
+        covers it too. It is one analysis: the plan is not repeated.
+        """
+        self.pending.append({"id": f"plan-{proposal_id}", "event": None})
+        self.note("agent", f"{proposal_id} was verified and enables {plan_next}: the agent analyzes the run "
+                           "once more, from fresh evidence, so Decision can propose it")
+        self._persist()
 
     def set_enabled(self, enabled: bool) -> None:
         if enabled != self.enabled:
@@ -456,7 +626,7 @@ class Watch:
             if not self.analysis_inflight and not self.manual_seen:
                 self.manual_seen = True
                 covered = len(self.pending)
-                self.pending.clear()  # a manual analysis covers what was flagged
+                self._hand_over()  # a manual analysis covers what was flagged
                 self.note("agent", f"manual analysis running; it covers the {covered} flagged event(s)"
                                    if covered else "manual analysis running")
             return
@@ -476,8 +646,12 @@ class Watch:
             self.note("warn", f"the lab changed before {waited} was decided, so it no longer applies; "
                               "the agent analyzes the run again")
             self.pending.append({"id": f"lapsed-{waited}", "event": None})
+            self._incident("lapsed", f"the lab changed before {waited} was decided; the agent analyzes again",
+                           refs={"proposals": [waited]})
         else:
             self.note("info", f"{waited} expired without a decision; monitoring continues")
+            self._incident("expired", f"{waited} expired without a decision; monitoring continues",
+                           refs={"proposals": [waited]})
 
     def analysis_finished(self, snap: dict[str, Any], now: datetime | None = None) -> None:
         """Count the automatic analysis's model calls and log its outcome, once.
@@ -491,9 +665,10 @@ class Watch:
         if not self.analysis_inflight:
             return
         self.analysis_inflight = False
+        self.analyzed = []
         now = now or self.clock()
         calls, stopped = self._outcome(snap)
-        self.budget.record(now, calls)
+        self.ledger.record(now, calls)
         retry, self.retrying = self.retrying, False
         if stopped is not None and not retry and (stopped.get("retryable") or stopped["status"] in STALE):
             self.pending.append({"id": f"retry-{now.isoformat()}", "event": None})
@@ -504,21 +679,23 @@ class Watch:
     def manual_started(self) -> None:
         """The operator clicked Analyze now: it covers what was flagged, and the log says so at once."""
         covered = len(self.pending)
-        self.pending.clear()
+        self._hand_over()
         self.manual_seen = True  # so the next tick doesn't announce it again
         self.retry_at = self.refusal = None
-        self.budget_noted = False
         self.note("agent", "you started an analysis: Monitor, then Decision"
                            + (f"; it covers the {covered} flagged event(s)" if covered else ""))
+        self._incident("analysis_started", "the operator started an analysis: Monitor, then Decision",
+                       open_as="activity", title="Analysis requested by the operator")
 
     def manual_finished(self, snap: dict[str, Any]) -> None:
         """Log the outcome of an analysis the operator started.
 
         Its model calls count against that analysis's own budget (decision 0002's 8 calls and
-        150,000 tokens), not the monitoring loop's hourly one, and it is never retried: the
-        operator can click again.
+        150,000 tokens), and it is never retried: the operator can click again.
         """
-        self._outcome(snap)
+        self.analyzed = []
+        calls, _ = self._outcome(snap)
+        self.ledger.record(self.clock(), calls)
 
     def _outcome(self, snap: dict[str, Any]) -> tuple[int, dict[str, Any] | None]:
         """Log how an analysis ended. Returns its model calls, and the stage that stopped it, if any."""
@@ -527,22 +704,52 @@ class Watch:
         stopped = None
         if monitor["status"] != "completed":
             stopped = monitor
-            self.note("agent", f"Monitor stopped ({monitor['status']}): {monitor['message']} [{calls} model calls]")
+            self.note("agent", f"Monitor stopped ({monitor['status']}): {monitor['message']} · {calls} model calls")
+        elif decision["status"] == "reviewed" and decision.get("authorized_by_policy") and decision.get("action"):
+            self.note("alert", f"Decision proposes to {actions.label(decision['action'])}; bounded autonomy "
+                               f"authorized it by policy · {decision['proposal_id']}, {calls} model calls")
         elif decision["status"] == "completed" and decision.get("action"):
             if decision["action"] == "continue_monitoring":
-                self.note("agent", f"Monitor {monitor.get('risk_level')}; Decision {decision['proposal_id']}: "
-                                   f"continue monitoring, no action needed [{calls} model calls]")
+                self.note("agent", f"Monitor rates the risk {monitor.get('risk_level')}; Decision: keep monitoring, "
+                                   f"no action needed · {decision['proposal_id']}, {calls} model calls")
             else:
-                self.note("alert", f"Decision {decision['proposal_id']} proposes {decision['action']} -> "
-                                   f"{decision['target']}: awaiting your approval [{calls} model calls]")
+                self.note("alert", f"Decision proposes to {actions.label(decision['action'])}: awaiting your "
+                                   f"approval · {decision['proposal_id']}, {calls} model calls")
                 self.awaiting = decision["proposal_id"]  # known at once, should it lapse before a tick
         else:
             stopped = decision
-            self.note("agent", f"Decision stopped ({decision['status']}): {decision['message']} "
-                               f"[{calls} model calls]")
+            self.note("agent", f"Decision stopped ({decision['status']}): {decision['message']} · "
+                               f"{calls} model calls")
         return calls, stopped
 
+    def _sample_orders(self, now: datetime, scan: dict[str, Any]) -> None:
+        """Keep a minute of the order service's accepted count, from the business traffic."""
+        components = scan.get("components")
+        self.components = components
+        if components is None:
+            return
+        if self.order_samples and (scan["run_changed"] or components["components"]["order-service"]["accepted"]
+                                   < self.order_samples[-1][1]):
+            self.order_samples.clear()  # a new run counts from zero
+        self.order_samples.append((now, components["components"]["order-service"]["accepted"]))
+        while len(self.order_samples) > 2 and now - self.order_samples[1][0] >= ORDER_RATE_WINDOW:
+            self.order_samples.popleft()
+
+    def orders_per_minute(self) -> float | None:
+        """Accepted orders per minute over the last minute of scans, or None before two samples."""
+        if len(self.order_samples) < 2:
+            return None
+        (first, low), (last, high) = self.order_samples[0], self.order_samples[-1]
+        span = (last - first).total_seconds()
+        return round((high - low) * 60 / span, 1) if span > 0 else None
+
     async def tick(self) -> None:
+        try:
+            await self._tick()
+        finally:
+            self._persist()
+
+    async def _tick(self) -> None:
         now = self.clock()
         if not self.enabled:
             self._set("off", "The automatic watch is off.")
@@ -585,9 +792,20 @@ class Watch:
         new = scan["new"]
         if self.quiet_since is None:
             self.quiet_since = now
+        if self.resumed is not None:
+            if not scan["run_changed"]:
+                self.note("info", f"resumed lab run {scan['run_id'][:8]}… after a restart, from event "
+                                  f"{self.resumed['sequence']}: what came before is not analyzed again"
+                                  + (f"; {len(self.pending)} flagged event(s) still wait" if self.pending else ""))
+            self.resumed = None
         if scan["run_changed"]:
+            open_run = (self.incidents.current or {}).get("run_id") if self.incidents is not None else None
+            if open_run not in (None, scan["run_id"]):
+                self._close_incident("run_changed", "the lab started a new run")
             self.pending.clear()
+            self.analyzed = []
             self.offered.clear()  # restore keys are event IDs, which a new run reuses
+            self.skipped.clear()
             self.resync = False
             self.quiet_since = now
             self.note("info", f"watching lab run {scan['run_id'][:8]}… ({scan['latest_sequence']} events)")
@@ -596,6 +814,7 @@ class Watch:
             self.quiet_since = now  # a control just changed: the quiet period starts over
             self.note("info", f"resumed at event {scan['latest_sequence']}; the Executor's own probe events "
                               "were not scanned")
+            self.skipped.update(event["event_id"] for event in new)  # the evidence view says so
             new = []
             if scan["healthy"] is False and snap.get("mission_failed"):
                 # The execution or rollback that just finished reported this; an analysis can't restore it.
@@ -605,8 +824,9 @@ class Watch:
                 self.healthy = False
         if scan["gap"] and new:
             self.note("warn", "some events left the lab's 100-event tail before this scan")
-        matches = [(event, classify(event)) for event in new]
-        alerts = sum(1 for _, match in matches if match and match[0] == "alert")
+        view = BaselineView(self.baseline())
+        matches = [(event, classify(event, view)) for event in new]
+        alerts = sum(1 for _, match in matches if match and match[1] == "alert")
         # One line per tick: the health check, under what the agent was doing when it ran.
         applied = applied_controls(scan["controls"])
         # Applied controls this agent did not apply and verify itself: it can't propose their undo.
@@ -619,24 +839,32 @@ class Watch:
         else:
             self.note("scan" if scan["healthy"] else "down",
                       f"{health} · {_text(scan['orders'])} orders · controls: "
-                      f"{', '.join(applied) or 'none'} · {len(new)} new event{'' if len(new) == 1 else 's'}"
+                      f"{', '.join(actions.label(name) for name in applied) or 'none'} · "
+                      f"{len(new)} new event{'' if len(new) == 1 else 's'}"
                       + (f", {alerts} flagged" if alerts else ""))
         if alerts:
             self.quiet_since = now
         for event, match in matches:
             if match is None:
                 continue
-            kind, text = match
-            self.note(kind, text)
-            # A service failure is answered by the repair, not by an analysis (no containment fits).
-            if kind == "alert" and event["event_type"] != "health_condition":
-                self.pending.append({"id": event["event_id"], "event": event})
+            rule, kind, text = match
+            line = f"{'flagged' if kind == 'alert' else 'noted'}: {text} · {rule}, {event['event_id']}"
+            self.note(kind, line)
+            # A service failure (R6) is answered by the repair, not by an analysis (no containment fits).
+            if kind == "alert" and rule != "R6":
+                self.pending.append({"id": event["event_id"], "event": event, "rule": rule})
+                self._incident("flagged", line, stage="detected", run_id=scan["run_id"],
+                               open_as="activity", title=f"Flagged: {text}",
+                               refs={"events": [event["event_id"]], "rules": [rule]})
         if self.healthy is not False and scan["healthy"] is False:
             # Not analyzed: with the mission down no containment is eligible. The restore below answers it.
             self.note("alert", "lab /health reports the mission unhealthy")
+            self._incident("mission_unhealthy", "lab /health reports the mission unhealthy", run_id=scan["run_id"])
         elif self.healthy is False and scan["healthy"]:
             self.note("info", "lab /health reports the mission healthy again")
         self.healthy = scan["healthy"]
+        self.last_events = scan["events"]
+        self._sample_orders(now, scan)
         self.last_scan = {"time": now.isoformat(), "run_id": scan["run_id"], "sequence": scan["latest_sequence"],
                           "healthy": scan["healthy"], "orders": scan["orders"], "new_events": len(new),
                           "alerts": alerts, "complete": scan["complete"], "applied": applied, "outside": outside,
@@ -660,38 +888,36 @@ class Watch:
         if new or busy:
             self._set("settling", f"{len(self.pending)} flagged event(s); waiting for the activity to settle.")
             return
-        stopped = contained(self.pending, own_controls(self.agent_controls, scan))
+        stopped = contained(self.pending, own_controls(self.agent_controls, scan), view)
         if stopped:
-            self.note("agent", f"contained: {len(self.pending)} flagged event(s) were stopped by the agent's own "
-                               f"verified {', '.join(stopped)}; no analysis needed (0 model calls)")
+            text = (f"contained: {len(self.pending)} flagged event(s) were stopped by the agent's own "
+                    f"verified {', '.join(stopped)}; no analysis needed (0 model calls)")
+            self.note("agent", text)
+            self._incident("echo", text, refs={"events": [item["id"] for item in self.pending]})
+            if self.incidents is not None and not self.incidents.stage_reached("verified"):
+                self._close_incident("contained", "the agent's own verified control stopped the attempts")
             self.pending.clear()
             self._set("watching", "The latest flagged activity was stopped by the agent's own verified control.")
             return
-        if not self.budget.allows(now):
-            free = self.budget.free_at(now)
-            minutes = max(1, -(-int((free - now).total_seconds()) // 60)) if free else 60
-            used = f"{self.budget.used(now)} of {self.budget.limit} model calls used this hour"
-            if not self.budget_noted:
-                self.budget_noted = True
-                self.note("warn", f"{used}, and an analysis may need {RESERVE}: the flagged activity is analyzed "
-                                  f"in about {minutes} minute(s)")
-            self._set("budget", f"{used}. The flagged activity is analyzed in about {minutes} minute(s).")
-            return
-        self.budget_noted = False
         if self.retry_at is not None and now < self.retry_at:
             self._set("blocked", BLOCKED)
             return
         count = len(self.pending)
-        # Only the agent's own second look (a retry, or a proposal the lab changed under): no new flag.
-        again = all(item["id"].startswith(("retry-", "lapsed-")) for item in self.pending)
+        # Only the agent's own second look (a retry, a proposal the lab changed under, or the next
+        # step of a plan): no new flag.
+        again = all(item["id"].startswith(("retry-", "lapsed-", "plan-")) for item in self.pending)
+        planned = any(item["id"].startswith("plan-") for item in self.pending)
         started = await self.start_analysis()
         if started is True:
             self.analysis_inflight = True
             self.retrying = again and any(item["id"].startswith("retry-") for item in self.pending)
             self.refusal = self.retry_at = None
-            self.pending.clear()
-            self.note("agent", "automatic analysis started again: Monitor, then Decision" if again else
-                               f"automatic analysis started for {count} flagged event(s): Monitor, then Decision")
+            self._hand_over()
+            self.note("agent", "automatic analysis started for the plan's next step: Monitor, then Decision"
+                      if again and planned else "automatic analysis started again: Monitor, then Decision" if again
+                      else f"automatic analysis started for {count} flagged event(s): Monitor, then Decision")
+            self._incident("analysis_started", "automatic analysis started: Monitor, then Decision",
+                           open_as="activity", title="Analysis of flagged activity")
             self._set("analyzing", "Automatic analysis running.")
         elif isinstance(started, str):
             # e.g. missing model settings, or a failed evidence capture: say so once, keep the flags,
@@ -720,19 +946,20 @@ class Watch:
         if candidate is None:
             return
         quiet = int((now - self.quiet_since).total_seconds()) if self.quiet_since else 0
-        if candidate["kind"] != "repair" and not urgent and quiet < UNDO_QUIET.total_seconds():
+        if candidate["kind"] != "repair" and not urgent and quiet < self.undo_quiet.total_seconds():
             return
         self.offered.add(candidate["key"])
+        if self.store is not None and self.scanner.run_id:
+            self.store.add_offered(self.scanner.run_id, candidate["key"])
         refusal = await self.propose_undo(candidate["key"])
-        reverses = _text(candidate.get("reverses"))
-        what = ("the restart of the order service" if candidate["kind"] == "repair" else
-                f"the undo of {reverses}")
+        reverses = f'"{actions.label(candidate.get("reverses"))}"'
+        what = "restarting the order service" if candidate["kind"] == "repair" else f"the undo of {reverses}"
         if refusal is not None:
             self.note("warn", f"{what} can't be proposed: {refusal[:200]}")
         elif candidate["kind"] == "repair":
             self.note("agent", "the order service has failed: the agent proposes restarting it, for your approval")
         elif urgent:
-            self.note("agent", f"the mission is down while {reverses} is in effect: the agent proposes its undo, "
+            self.note("agent", f"orders stopped while {reverses} is in effect: the agent proposes its undo, "
                                "for your approval")
         elif candidate["origin"] == "outside":
             self.note("agent", f"{reverses} was applied outside the agent, and nothing has been flagged for "
@@ -742,8 +969,9 @@ class Watch:
                                "proposes its undo, for your approval")
 
 
-async def run_forever(watch: Watch, interval: float = SCAN_SECONDS) -> None:
-    """Space tick starts by the interval, with at most one tick in flight."""
+async def run_forever(watch: Watch, interval: float | None = None) -> None:
+    """Space tick starts by the interval (the watch's scan_seconds), with at most one tick in flight."""
+    interval = interval or watch.scan_seconds
     while True:
         started = monotonic()
         try:

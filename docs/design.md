@@ -13,15 +13,20 @@ only while it is switched on, the dashboard has polled `/api/watch` in the last
 15 seconds in warehouse mode, and the lab answers. A scan makes no model call:
 it reads `/ready`, `/health`, `/controls` and the 100-event tail through the
 read-only adapter, and keeps a run and sequence cursor so it looks only at new
-events. Fixed rules flag:
+events. Review rules flag, each with its ID in the log, the incident and the evidence view (M3b):
 
-- a process with unknown approval;
-- an upload to `archive.example.test`, whether completed, denied or failed;
-- a `control_denial`;
-- a `control_changed` (the agent's own are skipped);
-- an order-service outage, or an unhealthy `/health`.
+- R1, a process the reviewed baseline doesn't approve, with unknown approval, or running as an
+  account the baseline doesn't expect;
+- R2, an upload on a flow (host, process, destination) the baseline doesn't approve, whether
+  completed, denied or failed;
+- R3, an inventory read by a process outside the baseline's readers, a bulk export, or more rows
+  than its bound;
+- R4, a `control_denial`, or a control that denied an approved flow;
+- R5, a `control_changed` (the agent's own are skipped);
+- R6, an order-service outage, or an unhealthy `/health`.
 
-An approved change record is logged as context. A flag means "worth an
+An approved change record is logged as context (I1). Without a readable baseline nothing counts as
+approved, so R1-R3 flag every process start, upload and read. A flag means "worth an
 analysis", never proof of intent.
 
 When flagged activity has settled (one scan with no new events), the watch
@@ -46,9 +51,10 @@ first decides whether a model is needed at all:
 - Otherwise it starts one automatic analysis (`POST /api/analysis/start` runs
   the same path), with at most 2 model calls per stage (`monitor.ROUND_CAP`).
 
-It reserves 4 calls against decision 0002's monitoring-loop budget of 10 model
-calls per rolling hour and records what the analysis used when it ends. It
-never approves or executes: a proposal waits for the operator as before. If the
+It records what the analysis used when it ends, in the agent store's model
+ledger; there is no hourly cap (decision 0002's second amendment), and every
+analysis keeps its own cap of 8 calls and 150,000 tokens. It never approves or
+executes: a proposal waits for the operator as before. If the
 analysis can't start, for example because the model settings are invalid or the
 evidence capture failed, the watch logs why once, keeps the flags and tries
 again every 30 seconds.
@@ -60,12 +66,11 @@ flags. The server reports each finished analysis, execution and rollback to the
 watch as it ends, so the log keeps them even when the operator acts before the
 next scan.
 
-**Analyze now.** The control panel shows this button only while flagged activity
-waits that the watch can't analyze yet: the hourly budget is used, or a start
-was refused. It calls `POST /api/analysis/start`, which covers the pending
-flags. That analysis spends from its own per-analysis budget (8 calls and
-150,000 tokens), not the monitoring loop's hourly one, and isn't retried; the
-watch logs its start and outcome.
+**Analyze now.** The dashboard shows this button only while flagged activity
+waits that the watch can't analyze yet because a start was refused. It calls
+`POST /api/analysis/start`, which covers the pending flags. That analysis
+spends from its own per-analysis budget (8 calls and 150,000 tokens) and isn't
+retried; the watch logs its start and outcome.
 
 **A second look, at most once.** The watch itself answers the two cases where
 flagged activity would otherwise stay unanswered. When a model error or a change in the lab cuts an automatic analysis
@@ -73,7 +78,7 @@ short (`retryable`, `stale_evidence` or `stale_run`), it analyzes once more
 after 30 seconds; that retry is never retried. When a proposal that waited for
 the operator lapses because the lab changed under it (`stale_reason:
 evidence_changed`), it analyzes the run again; a proposal that only expired is
-logged and left. Both spend from the same hourly budget.
+logged and left. Each is one more analysis with its own per-analysis cap.
 
 **Restores are proposed, never applied.** The server lists what could bring the
 lab back to normal (`restore_candidates`), most urgent first, each keyed by the
@@ -216,9 +221,10 @@ and rejection categories are sanitized; raw subprocess output and diagnostics
 never enter dashboard traces. See [warehouse-integration.md](warehouse-integration.md)
 for how the agent connects to the lab repository.
 
-The separate `reference/warehouse_reference.json` (`0.5.0-reviewed`) contains
-warehouse assets, the mission dependencies, `BASE-WH-ORDERS`, `BEH-WH-HELPER` and
-`POL-WH-RESPONSE`. The baseline remains provisional. The response policy was
+The separate `reference/warehouse_reference.json` (`0.6.0-reviewed`) contains
+warehouse assets, the mission dependencies, `BASE-WH-ORDERS` (with the approved processes,
+flows and inventory reads), three behavior guides and `POL-WH-RESPONSE` (with its bounded
+autonomy for `restrict_network_flow`). The baseline remains provisional. The response policy was
 reviewed for this synthetic demo; it is not a production operational policy. The
 proposal set is the registry's six alternatives, least disruptive first
 (`warehouse_actions.py`, [action catalog](action-catalog.md)):
@@ -529,9 +535,8 @@ outcome; an audit or verification failure after mutation attempts rollback.
 ## Verification scope
 
 Verification includes focused warehouse execution/grant checks, the reporting
-Decision/Executor tests, and the full offline suite. CI runs the same suite with
-Python 3.14 on the team's self-hosted Windows runner, never on a GitHub-hosted
-runner (see [ci-runner.md](ci-runner.md)). The execution tests use the
+Decision/Executor tests, and the full offline suite. There is no CI (decision
+D12): the suite runs locally with Python 3.14 before every commit. The execution tests use the
 lab's real service state machine in process, including successful containment
 and a rollback that restores delivery without repairing the independent order
 fault. Transport tests check the fixed arguments, routes and credential

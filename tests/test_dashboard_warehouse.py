@@ -1,72 +1,108 @@
-"""C6b: the dashboard shows the lab's status, the monitor's terminal and a control panel that
-names the proposed action, offers the alternatives and the undo, and lists the newest audit
-entries. The page's script is checked offline; no browser runs here."""
+"""M4: the operator console. Static ES modules with no build step, served from an allowlist with a
+strict CSP; the token reaches the page in a meta tag; no external resource; the page never handles a
+grant. Its pure functions run under Node when Node is installed. No browser runs here."""
 
 import json
 import re
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
-import server
 from test_warehouse_approval import propose, review  # noqa: F401 - shared dashboard fixture
 
+REPO = Path(__file__).resolve().parents[1]
+STATIC = REPO / "webapp" / "static"
+MODULES = sorted(STATIC.rglob("*.js"))
+NODE = shutil.which("node")
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
+       "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 
-def test_page_has_the_six_way_table_rollback_and_audit(review):
-    browser, *_ = review
-    html = browser.get("/").text
-    for marker in ('id="rollback-request"', 'id="rollback-approve"', 'id="rollback-reject"',
-                   'id="audit-list"', 'id="less-disruptive"', "Approve and execute: ",
-                   "/api/rollback/request", "/api/rollback/review", "failed_preconditions",
-                   "disruption_rank", "would_stop_observed_activity", "affected_functions",
-                   "less_disruptive_eligible", "recent_audit", "approval_request",
-                   'id="watch-panel"', 'id="watch-log"', "/api/watch", "last_scan"):
+
+def test_the_page_is_the_console_shell_with_a_strict_csp(review):
+    browser, app, *_ = review
+    page = browser.get("/")
+    assert page.status_code == 200 and page.headers["content-security-policy"] == CSP
+    assert page.headers["x-frame-options"] == "DENY" and page.headers["x-content-type-options"] == "nosniff"
+    assert page.headers["cache-control"] == "no-store" and page.headers["referrer-policy"] == "no-referrer"
+    html = page.text
+    # The token arrives in its meta tag and nowhere else; no inline script, style or handler.
+    assert html.count(app.state.dashboard_token) == 1
+    assert f'<meta name="dashboard-token" content="{app.state.dashboard_token}">' in html
+    assert re.findall(r"<script\b[^>]*>", html) == ['<script type="module" src="/static/app.js">']
+    assert "<style" not in html and " style=" not in html and not re.search(r"\son[a-z]+=", html)
+    for marker in ('id="status-strip"', 'id="lab-health"', 'id="lab-rate"', 'id="lab-controls"', 'id="incident-next"',
+                   'id="autonomy-switch"', 'id="explain-toggle"', 'id="now-line"', 'id="analyze-now"',
+                   'id="review-action"', 'id="incident-steps"',
+                   'id="pipeline"', 'id="map"', 'id="map-summary"', 'id="effect-toggle"', 'id="decision-body"',
+                   'id="outcome-body"', 'id="restore-body"', 'id="tab-activity"', 'id="tab-incidents"',
+                   'id="tab-evidence"', 'id="tab-audit"', 'id="tab-model"', 'id="confirm-dialog"',
+                   'id="glossary-dialog"', 'class="explain"'):
         assert marker in html, marker
-    # The page never handles a grant; it only names proposals, actions and targets.
-    assert "grant_id" not in html
+    assert browser.get("/", headers={"host": "evil.example:8000"}).status_code == 403
+    assert 'id="model-calls"' not in html  # no hourly cap to show
+    icon = browser.get("/favicon.ico")  # no icon: an empty answer, not a 404
+    assert icon.status_code == 204 and icon.content == b"" and icon.headers["content-security-policy"] == CSP
 
 
-def test_page_is_the_lab_status_the_terminal_and_the_control_panel(review):
+def test_static_files_come_from_an_allowlist_with_the_same_headers(review):
     browser, *_ = review
-    html = browser.get("/").text
-    # The lab's status across the top, then the monitor's terminal beside the control panel.
-    order = [html.index(marker) for marker in ('id="lab-strip"', 'id="watch-log"', 'id="watch-now"',
-                                               'id="control-panel"', 'id="decision-approve"',
-                                               'id="decision-reject"')]
-    assert order == sorted(order)
-    for marker in ('id="lab-health"', 'id="lab-orders"', 'id="lab-controls"', 'id="lab-banner"',
-                   'id="evidence-warning"', "LAB_DOWN", "full_run_in_window", "s.complete",
-                   "data.usage.calls", "selected_by === 'application'",
-                   # Every log line shows, with a tag for what the agent was doing; the current action is pinned.
-                   "scan:'HEALTH'", "wait:'WAIT  '", "busy:'AGENT '", "data.activity.text", "expires_at",
-                   # The control panel: why, impact, expiry, another eligible option, and the agent's
-                   # answer to a rejection.
-                   "p.reason", "p.mission_impact", "dataset.expires", 'id="other-options"',
-                   "/api/decision/choose", "p.agent_note", "after_rejection === 'resuggested'",
-                   "proposed_by === 'agent'", "window.confirm",
-                   # Analyze now, shown only while flagged activity waits for the hourly budget.
-                   'id="analyze-now"', "/api/analysis/start", "label === 'Analysis waiting'"):
-        assert marker in html, marker
-    # Removed for a simpler page: the reporting demo, the lab command list, and the Pause and
-    # scan-filter controls. The page has no route that runs a lab command.
-    for gone in ('id="monitor-mode"', "reporting-workstation", "/api/command", "/api/state", "data-copy=",
-                 "demo.py attack", 'id="run-monitor"', "/api/monitor/start",
-                 'id="watch-toggle"', 'id="show-scans"', "/api/lab"):
-        assert gone not in html, gone
-    # The page only reads the watch; it cannot switch it off.
-    assert "method:'POST'" in html and "post('/api/watch'" not in html
-    # The Content-Security-Policy allows nonce'd style blocks only: no inline style attributes.
-    assert ' style="' not in html
+    for path in [*MODULES, STATIC / "app.css"]:
+        name = path.relative_to(STATIC).as_posix()
+        response = browser.get(f"/static/{name}")
+        assert response.status_code == 200, name
+        assert response.headers["content-type"].startswith("text/javascript" if name.endswith(".js") else "text/css")
+        assert response.headers["content-security-policy"] == CSP and response.content == path.read_bytes()
+    for bad in ("/static/package.json", "/static/index.html", "/static/../routes.py", "/static/%2e%2e/routes.py",
+                "/static/missing.js", "/static/tabs/../../state.py"):
+        assert browser.get(bad).status_code == 404, bad
+    assert browser.get("/static/app.js", headers={"host": "evil.example:8000"}).status_code == 403
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_page_script_parses(tmp_path):
-    html = server.Path(server.__file__).with_name("dashboard.html").read_text(encoding="utf-8")
-    script = re.search(r'<script nonce="__NONCE__">(.*)</script>', html, re.S).group(1)
-    path = tmp_path / "dashboard.js"
-    path.write_text(script.replace("__BOOTSTRAP__", "{}"), encoding="utf-8")
-    assert subprocess.run(["node", "--check", str(path)], capture_output=True).returncode == 0
+def test_the_console_loads_nothing_external_and_never_handles_a_grant():
+    for path in [*MODULES, STATIC / "app.css", STATIC / "index.html"]:
+        text = path.read_text(encoding="utf-8")
+        name = path.relative_to(STATIC).as_posix()
+        # The SVG namespace is a name, not a resource.
+        assert not re.findall(r"https?://(?!www\.w3\.org/2000/svg)", text), name
+        for banned in ("grant_id", "innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(",
+                       "new Function", "window.confirm", "@import", "url("):
+            assert banned not in text, (name, banned)
+    for path in MODULES:  # every relative import names a served module
+        for target in re.findall(r"from '(\.[^']+)'", path.read_text(encoding="utf-8")):
+            assert (path.parent / target).resolve().is_file(), (path.name, target)
+
+
+def test_the_console_uses_the_routes_it_needs_and_no_removed_one():
+    script = "\n".join(path.read_text(encoding="utf-8") for path in MODULES)
+    for route in ("/api/overview", "/api/decision/review", "/api/decision/choose", "/api/rollback/request",
+                  "/api/rollback/review", "/api/analysis/start", "/api/autonomy", "/api/incidents", "/api/evidence",
+                  "/api/audit", "/api/model-use", "log_after="):
+        assert route in script, route
+    for gone in ("/api/command", "/api/lab", "/api/state", "/api/monitor/start", "post('/api/watch'",
+                 "demo.py attack", "8767", "console-token"):
+        assert gone not in script, gone
+    # An approval names the exact proposal, action and target, after an in-page confirmation.
+    decision = (STATIC / "decision.js").read_text(encoding="utf-8")
+    app = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "Approve and execute: " in decision and "confirmDialog" in app and "execute: true" in app
+    assert "proposal_id: proposal.proposal_id, action: proposal.action" in app
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+@pytest.mark.parametrize("path", MODULES, ids=lambda path: path.relative_to(STATIC).as_posix())
+def test_every_module_parses(path):
+    result = subprocess.run([NODE, "--check", str(path)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_the_pure_functions_pass_their_node_tests():
+    files = [str(path) for path in sorted((REPO / "tests" / "js").glob("*.test.mjs"))]
+    assert files
+    result = subprocess.run([NODE, "--test", *files], capture_output=True, text=True, cwd=REPO, timeout=120)
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_executor_status_lists_the_newest_audit_entries(review):
@@ -76,6 +112,29 @@ def test_executor_status_lists_the_newest_audit_entries(review):
                                  "event_type": "decision_proposed", "subject_id": "DEC-1", "details": "x"})
     entries = browser.get("/api/executor").json()["recent_audit"]
     assert len(entries) == 15 and entries[0]["audit_id"] == "AUD-0019"
+
+
+def test_the_audit_tab_filters_by_proposal_and_by_incident(review):
+    browser, app, reads, ref, journal = review
+    request = propose(review, "block_one_destination")
+    for number in range(3):
+        journal.append("audit", {"audit_id": f"AUD-{number:04d}", "created_at": "2026-11-13T00:00:00+00:00",
+                                 "event_type": "other", "subject_id": "DEC-OTHER", "details": "x"})
+    everything = browser.get("/api/audit").json()["entries"]
+    mine = browser.get(f"/api/audit?proposal={request['proposal_id']}").json()["entries"]
+    assert len(everything) > len(mine) >= 1 and all(e["subject_id"] == request["proposal_id"] for e in mine)
+    assert browser.get("/api/audit?proposal=../etc").status_code == 400
+    assert browser.get("/api/audit?incident=INC-UNKNOWN").status_code == 404
+    assert browser.get("/api/audit", headers={"x-dashboard-token": "wrong"}).status_code == 403
+
+
+def test_model_use_reports_the_analysis_the_last_hour_and_autonomy(review):
+    browser, *_ = review
+    data = browser.get("/api/model-use").json()
+    assert set(data) == {"last_hour", "analysis", "autonomy"}
+    assert set(data["last_hour"]) == {"used", "window_minutes", "entries"}  # a record: no limit
+    assert data["analysis"]["monitor_rounds"] == 1 and data["autonomy"]["mode"] == "bounded_autonomy"
+    assert data["autonomy"]["ledger"] == [] and "grant" not in json.dumps(data)
 
 
 def test_proposal_json_carries_what_the_table_shows(review):
@@ -89,5 +148,9 @@ def test_proposal_json_carries_what_the_table_shows(review):
     for candidate in candidates:
         assert {"target", "disruption_rank", "would_stop_observed_activity", "affected_functions",
                 "mission_requirement_met", "preconditions_hold", "failed_preconditions", "executable",
-                "could_stop", "mission_disruption"} <= set(candidate)
+                "could_stop", "mission_disruption", "stops_flows", "leaves_open", "enables"} <= set(candidate)
     assert json.dumps(proposal).count("grant") == 0
+    # The map's "effect of approval" overlay: the same simulation, on the proposal's own capture.
+    effect = browser.get("/api/overview").json()["decision"]["effect"]
+    assert effect["action"] == "block_one_destination" and effect["controls_after"]["destination"]["blocked"] is True
+    assert effect["controls_before"]["destination"]["blocked"] is False and effect["flows"]

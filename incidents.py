@@ -1,0 +1,170 @@
+"""Incidents: one stretch of flagged activity, or one need to restore the lab, with its timeline (M1d).
+
+An incident opens when the watch flags activity, or when the agent first proposes an undo or a
+repair with nothing open. Every later step joins it: the Monitor report, the proposal, the
+operator's choice or the policy's authorization, the execution and its verification, the undo or
+repair. It closes when the episode ends:
+
+- `monitoring`: Decision chose continued monitoring.
+- `contained`: the flagged attempts were stopped by a control the agent had already verified.
+- `restored`: the undo or the repair brought the lab back.
+- `undo_rejected`, `repair_rejected`: the operator kept the control, or the service down.
+- `stood_down`: the operator rejected the containment and the agent's follow-up.
+- `run_changed`: the lab started a new run.
+
+Each timeline entry may cite the records it came from (event, report, proposal and audit IDs).
+The incident also keeps the time each pipeline stage was first reached, for the dashboard.
+Nothing here decides or changes anything: it records what the other parts did.
+"""
+
+from __future__ import annotations
+
+import secrets
+from collections import OrderedDict
+from datetime import datetime, timezone
+from typing import Any, Callable
+
+STAGES = ("detected", "assessed", "proposed", "approved", "authorized", "executing", "verified",
+          "rolled_back", "undo_proposed", "restored")
+OUTCOMES = ("monitoring", "contained", "restored", "undo_rejected", "repair_rejected", "stood_down",
+            "run_changed")
+REF_KINDS = ("events", "reports", "proposals", "audits", "rules")
+MAX_REFS = 40          # per kind, per incident
+MAX_TEXT = 300
+MEMORY_INCIDENTS = 50  # kept in memory when the store is unavailable
+
+
+def now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class IncidentLog:
+    """The open incident and the recent ones; persisted through the agent store when it works."""
+
+    def __init__(self, store: Any, clock: Callable[[], datetime] = now_utc) -> None:
+        self.store, self.clock = store, clock
+        self._memory: OrderedDict[str, tuple[dict[str, Any], list[dict[str, Any]]]] = OrderedDict()
+        self.current: dict[str, Any] | None = None
+        resumed = store.open_incident() if store is not None else None
+        if resumed is not None:
+            self.current = resumed
+            self._remember(resumed, store.incident_events(resumed["incident_id"]))
+
+    # ----- writing -----
+
+    def open(self, *, kind: str, title: str, run_id: str | None = None) -> dict[str, Any]:
+        """Open a new incident, closing any open one first as superseded by the new run or activity."""
+        at = self.clock().isoformat()
+        incident = {"incident_id": "INC-" + secrets.token_hex(4).upper(), "kind": kind,
+                    "title": title[:120], "run_id": run_id, "status": "open", "opened_at": at,
+                    "closed_at": None, "outcome": None, "summary": title[:MAX_TEXT], "stages": {},
+                    "refs": {name: [] for name in REF_KINDS}, "action": None, "event_count": 0}
+        self.current = incident
+        self._remember(incident, [])
+        self._save(incident)
+        return incident
+
+    def record(self, kind: str, text: str, *, stage: str | None = None, refs: dict[str, list[str]] | None = None,
+               run_id: str | None = None, open_as: str | None = None, title: str | None = None,
+               action: str | None = None) -> dict[str, Any] | None:
+        """Add one timeline entry to the open incident and return it.
+
+        With no incident open, `open_as` names the kind to open one as; without it nothing is
+        recorded (a late report about an incident that already closed). A different `run_id`
+        than the open incident's closes that one as `run_changed` first.
+        """
+        if self.current is not None and run_id and self.current.get("run_id") and self.current["run_id"] != run_id:
+            self.close("run_changed", "the lab started a new run")
+        if self.current is None:
+            if open_as is None:
+                return None
+            self.open(kind=open_as, title=title or text, run_id=run_id)
+        incident = self.current
+        if run_id and not incident.get("run_id"):
+            incident["run_id"] = run_id
+        at = self.clock().isoformat()
+        entry = {"at": at, "kind": kind, "text": text[:MAX_TEXT], "stage": stage if stage in STAGES else None,
+                 "refs": self._clean(refs)}
+        if entry["stage"] and entry["stage"] not in incident["stages"]:
+            incident["stages"][entry["stage"]] = at
+        for name, values in entry["refs"].items():
+            merged = incident["refs"].setdefault(name, [])
+            merged.extend(value for value in values if value not in merged)
+            del merged[:-MAX_REFS]
+        if action:
+            incident["action"] = action
+        incident["summary"] = entry["text"]
+        incident["event_count"] = incident.get("event_count", 0) + 1
+        self._memory_events(incident["incident_id"]).append(entry)
+        del self._memory_events(incident["incident_id"])[:-200]
+        self._save(incident, entry)
+        return entry
+
+    def close(self, outcome: str, text: str, *, refs: dict[str, list[str]] | None = None) -> None:
+        """Close the open incident with its outcome; nothing happens when none is open."""
+        if self.current is None:
+            return
+        self.record("closed", text, refs=refs)
+        incident, self.current = self.current, None
+        incident.update(status="closed", closed_at=self.clock().isoformat(),
+                        outcome=outcome if outcome in OUTCOMES else "closed")
+        self._save(incident)
+
+    def stage_reached(self, stage: str) -> bool:
+        return self.current is not None and stage in self.current["stages"]
+
+    # ----- reading -----
+
+    def list(self, limit: int = 50) -> list[dict[str, Any]]:
+        """The newest incidents first, without their timelines."""
+        if self.store is not None and self.store.available:
+            records = self.store.incidents(limit)
+        else:
+            records = [incident for incident, _ in reversed(self._memory.values())][:limit]
+        return [self._ordered(record) for record in records]
+
+    def get(self, incident_id: str) -> dict[str, Any] | None:
+        """One incident with its timeline, oldest entry first; None if unknown."""
+        if type(incident_id) is not str or len(incident_id) > 40:
+            return None
+        if self.store is not None and self.store.available:
+            record = next((item for item in self.store.incidents(200) if item["incident_id"] == incident_id), None)
+            if record is not None:
+                return {**self._ordered(record), "timeline": self.store.incident_events(incident_id)}
+        cached = self._memory.get(incident_id)
+        if cached is None:
+            return None
+        return {**self._ordered(cached[0]), "timeline": list(cached[1])}
+
+    # ----- plumbing -----
+
+    @staticmethod
+    def _ordered(record: dict[str, Any]) -> dict[str, Any]:
+        """A copy whose stages follow the pipeline's order (the store keeps JSON keys sorted)."""
+        stages = record.get("stages") or {}
+        return {**record, "stages": {stage: stages[stage] for stage in STAGES if stage in stages}}
+
+    @staticmethod
+    def _clean(refs: dict[str, list[str]] | None) -> dict[str, list[str]]:
+        cleaned: dict[str, list[str]] = {}
+        for name, values in (refs or {}).items():
+            if name in REF_KINDS:
+                cleaned[name] = [str(value)[:60] for value in values if value][:MAX_REFS]
+        return cleaned
+
+    def _remember(self, incident: dict[str, Any], events: list[dict[str, Any]]) -> None:
+        self._memory[incident["incident_id"]] = (incident, list(events))
+        while len(self._memory) > MEMORY_INCIDENTS:
+            self._memory.popitem(last=False)
+
+    def _memory_events(self, incident_id: str) -> list[dict[str, Any]]:
+        if incident_id not in self._memory:
+            self._remember(self.current, [])
+        return self._memory[incident_id][1]
+
+    def _save(self, incident: dict[str, Any], entry: dict[str, Any] | None = None) -> None:
+        if self.store is None:
+            return
+        self.store.save_incident(incident)
+        if entry is not None:
+            self.store.add_incident_event(incident["incident_id"], entry)

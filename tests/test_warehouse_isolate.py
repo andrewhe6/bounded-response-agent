@@ -5,8 +5,10 @@ import pytest
 import warehouse_actions as actions
 import warehouse_control as control
 import warehouse_executor as execution
+from reference_store import ReferenceStore
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
 from warehouse_e2e import arm_fault, assert_nothing_changes, execute, fresh_run, sent_controls
+from warehouse_decision import reviewed_baseline
 
 ACTION = "isolate_workstation"
 HELPER = control.probe_operation("helper")
@@ -48,14 +50,17 @@ def test_isolation_while_intake_is_on_the_workstation_is_refused_everywhere(lab)
         execute(lab, ACTION)
     assert not lab.transport.sent
     # ... and so does the Executor's own precondition, on any snapshot with intake on workstation-07.
-    snapshot = {"data": {"events": [{"source_asset": "gateway", "event_type": "network_connection",
+    snapshot = {"data": {"events": [{"event_id": "evt-000001", "source_asset": "gateway",
+                                     "workstation_id": "workstation-07", "event_type": "network_connection",
                                      "outcome": "observed", "detail": {
                                          "process": "warehouse-helper", "destination": actions.DESTINATION,
                                          "connection": "completed"}}]},
                 "controls": {"order_intake": {"active": "workstation-07"}}}
-    assert execution.CHECKS[ACTION].precondition(snapshot) is False
+    baseline = reviewed_baseline(ReferenceStore())
+    assert execution.CHECKS[ACTION].precondition(snapshot, baseline) is False
     snapshot["controls"]["order_intake"]["active"] = "backup-station-01"
-    assert execution.CHECKS[ACTION].precondition(snapshot) is True
+    assert execution.CHECKS[ACTION].precondition(snapshot, baseline) is True
+    assert execution.CHECKS[ACTION].precondition(snapshot, None) is False  # no baseline, no evidence
 
 
 def test_stale_foreign_spent_or_other_grant_changes_nothing(lab):

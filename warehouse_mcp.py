@@ -100,20 +100,17 @@ async def _read(registry: CaptureRegistry, capture_id: str, name: str, args: dic
                 "limitations": [reason[:240]]}
 
 
-def response_policy(default_references: Any, policy_id: str, capture_id: str | None = None,
+def response_policy(policy_id: str, capture_id: str | None = None,
                     registry: CaptureRegistry = captures) -> dict[str, Any]:
-    """`get_response_policy` for both modes.
+    """`get_response_policy`.
 
     With a capture ID it answers from that capture's reviewed warehouse reference. Without one
-    it answers from the reporting reference, then from the reviewed warehouse reference.
+    it answers from the reviewed warehouse reference on disk.
     """
     if capture_id:
         evidence = registry.get(capture_id)
         return dict(NOT_FOUND) if evidence is None else evidence.references.lookup("response_policies", policy_id)
-    result = default_references.lookup("response_policies", policy_id)
-    if result.get("status") == "not_found":
-        result = ReferenceStore(WAREHOUSE_REFERENCE_PATH).lookup("response_policies", policy_id)
-    return result
+    return ReferenceStore(WAREHOUSE_REFERENCE_PATH).lookup("response_policies", policy_id)
 
 
 def register_tools(mcp: Any, registry: CaptureRegistry = captures) -> None:

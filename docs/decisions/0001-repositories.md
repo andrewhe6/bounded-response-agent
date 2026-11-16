@@ -91,6 +91,10 @@ collaborator. Person B confirms this amendment by approving the P1.1 pull reques
 
 ## Amendment, 2026-11-10: CI without billing
 
+*Superseded 2026-11-15 by decision D12 in [CHECKLIST.md](../../CHECKLIST.md):
+neither repository has CI any more, Actions is disabled in both, and every check
+runs locally. The CI rows and steps below are history.*
+
 **A:** No CI in any of the three repositories may involve billing. Every
 workflow job runs only on a self-hosted runner (`runs-on: [self-hosted,
 bounded-response]`), never on a GitHub-hosted runner. On private repositories,
@@ -98,7 +102,7 @@ GitHub-hosted runners draw metered minutes. An offline test,
 `tests/test_ci_workflows.py`, rejects any job that could run on one. GitHub
 Actions stays enabled so that the self-hosted runner can work; personal accounts
 have no setting that blocks only hosted runners. The first runner is on Person
-A's laptop. See [the runner doc](../ci-runner.md). This replaces the
+A's laptop (its runner doc was removed with CI). This replaces the
 Ubuntu-plus-Windows hosted matrix in the agent CI row below and in the plan's lab
 and orders CI steps. Linux coverage now comes from the lab's Docker checks, not
 a hosted Ubuntu job. On 2026-11-10, every GitHub-hosted run in the agent repo

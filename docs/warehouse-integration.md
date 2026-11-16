@@ -4,12 +4,13 @@ The warehouse lab lives in the `warehouse/` folder of
 [bounded-response-docker](https://github.com/andrewhe6/bounded-response-docker),
 the repository that holds both applications; it was split out of
 `environments/docker_demo/` in P1.2. Its `warehouse/contract/` folder specifies
-the lab's API (warehouse API version 2). This page holds the notes for agent developers
+the lab's API (warehouse API version 3). This page holds the notes for agent developers
 that used to sit in the lab's README: what the agent may call, how it handles
 the credential and the run ID, and how the Executor verifies a response.
 
 The agent repo holds no lab code. P1.3g removed its frozen copy, `environments/docker_demo/`;
-the offline tests load the vendored `tests/fixtures/warehouse_lab/service.py`. Change the lab
+the offline tests run the vendored lab in `tests/fixtures/warehouse_lab/` through
+`tests/lab_fixture.py`. Change the lab
 only in bounded-response-docker.
 
 Start the lab from the `warehouse/` folder of a bounded-response-docker
@@ -31,9 +32,9 @@ The agent finds it through the private `~/.bounded-response-conf/integrations.to
 | --- | --- |
 | Lab repository | `andrewhe6/bounded-response-docker`, folder `warehouse/` |
 | Lab commit for agent commit `cb27139` | `6ac60dbb3f6874ac07ce03c7d19bbae5f470d985`, the subtree split of `environments/docker_demo` at agent `main` `2e5776f`; its files then moved from the repository root into `warehouse/` |
-| Releases | `warehouse-v1.0.0` (lab commit `0256c2b`, 2026-11-10), with lab code byte-identical to `cb27139`; `warehouse-v1.0.1` (lab commit `af45c40`) adds only the `verify.py --local` fix; `warehouse-v2.0.0` (lab merge commit `0980d1a`, lab #6, 2026-11-12; tagged and released 2026-11-13) adopts lab gaps G1, G2 and G4 as contract version 2; `warehouse-v2.1.0` (lab commit `7adb097` on the lab's `andrew-changes` branch, 2026-11-13) adds the six response controls, `GET /controls` and the `reconcile` step as contract 2.1.0. Its tag is also still to be created, on the commit that merges that branch |
+| Releases | `warehouse-v1.0.0` (lab commit `0256c2b`, 2026-11-10), with lab code byte-identical to `cb27139`; `warehouse-v1.0.1` (lab commit `af45c40`) adds only the `verify.py --local` fix; `warehouse-v2.0.0` (lab merge commit `0980d1a`, lab #6, 2026-11-12; tagged and released 2026-11-13) adopts lab gaps G1, G2 and G4 as contract version 2; `warehouse-v2.1.0` (lab commit `7adb097` on the lab's `andrew-changes` branch, 2026-11-13) adds the six response controls, `GET /controls` and the `reconcile` step as contract 2.1.0; `warehouse-v2.1.0` and `warehouse-v2.2.0` (the repair and event paging) were published on 2026-11-15. `warehouse-v3.0.0` (the living lab: seven services, ambient traffic on `GET /components`, three new attacks and the operator console) is tagged on the merge of the lab's MVP pull request |
 | Contract | The lab's `warehouse/contract/`, vendored at [integrations/warehouse/contract](../integrations/warehouse/contract/README.md) with its `SOURCE.json`. The agent's earlier copy, [contracts/warehouse-v1](contracts/warehouse-v1/README.md), is superseded |
-| Test fixture | The lab's `warehouse/service.py`, vendored at `tests/fixtures/warehouse_lab/` from the same commit; offline tests run it in process. No application module imports it |
+| Test fixture | The lab's `warehouse/service.py`, `components.py` and `traffic.py` (contract 3.0.0), vendored at `tests/fixtures/warehouse_lab/` from the same commit; offline tests run them in process through `tests/lab_fixture.py`, and ambient business traffic advances only when a test calls its `tick()`. No application module imports them |
 
 **Line endings.** The lab repo pins LF line endings, and its contract lists LF
 SHA-256 values with git blob IDs. The vendored copies (C2a, C5a) pin LF bytes in
@@ -43,14 +44,14 @@ still holds the CRLF values of such a checkout.
 
 ## What the agent may call
 
-The contract's "What the agent may call" table (contract 2.2) is the rule:
+The contract's "What the agent may call" table (contract 3.0) is the rule:
 
 - Monitor and Decision, through read-only tools: `GET /events?limit=100&after=0`,
   `/health`, `/rules` and `/controls`.
 - The automatic watch, every 5 seconds while the dashboard is open:
   `GET /ready`, `/health`, `/controls` and `/events?limit=100&after=0` only,
   through the same read-only adapter. The setup checker (`tools/check_setup.py`)
-  reads the same routes once, plus `/rules`.
+  reads the same routes once, plus `/rules` and `/components`.
 - The Executor: those reads, with the `run_id` guard on `/events`, plus `/ready`.
   Under a grant only, `POST /control` with one of the registry's ten pairs, each
   with its one exact target:
@@ -66,8 +67,9 @@ The contract's "What the agent may call" table (contract 2.2) is the rule:
   and `POST /operator/step` with `helper`, `reconcile` or `orders` as a
   verification probe.
 
-Everything else is refused before sending: reset, authorize, fault, `bulk` and
-`/internal/*`. The lab's internal peer routes are never agent tools, and must never
+Everything else is refused before sending: reset, authorize, fault, traffic, the
+steps `bulk`, `stager`, `drop` and `compromise`, `/internal/*` and the lab's
+operator console. The lab's internal peer routes are never agent tools, and must never
 be exposed through MCP or the dashboard. Operator actions (scenario, reset, fault)
 stay in the lab's own CLI.
 

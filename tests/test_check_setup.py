@@ -11,7 +11,7 @@ import pytest
 import integration_settings
 import monitor
 import warehouse_adapter
-from test_warehouse import DockerReads
+from test_warehouse import LAB_PEERS, DockerReads
 
 REPO = Path(__file__).resolve().parents[1]
 KEY = "synthetic-key-never-printed-7f3a"
@@ -39,7 +39,8 @@ def setup(tmp_path, monkeypatch):
     lab.mkdir(parents=True)
     (lab / "compose.yaml").write_text("name: warehouse-demo\nservices: {}\n", encoding="utf-8")
     (conf / "integrations.toml").write_text(
-        f"[warehouse]\nread_url = \"http://127.0.0.1:8765\"\nlab_dir = '{lab}'\ncontract = \"2\"\n", encoding="utf-8")
+        f"[warehouse]\nread_url = \"http://127.0.0.1:8765\"\nlab_dir = '{lab}'\n"
+        f"contract = \"{integration_settings.SUPPORTED_CONTRACT}\"\n", encoding="utf-8")
     monkeypatch.setattr(monitor, "CONFIG_PATH", conf / "overrides.toml")
     monkeypatch.setattr(integration_settings, "INTEGRATIONS_PATH", conf / "integrations.toml")
     reads = DockerReads("suspicious")
@@ -94,7 +95,7 @@ def test_a_bad_key_file_fails_without_echoing_it(setup, capsys):
 
 def test_a_lab_without_a_run_is_a_warning_and_a_down_lab_fails(setup, capsys, monkeypatch):
     checker, _, reads, _ = setup
-    reads.ready.update(run_id=None, peers={"workstation": None, "gateway": None, "external": None})
+    reads.ready.update(run_id=None, peers=dict.fromkeys(LAB_PEERS))
     assert checker.main([]) == 0
     output = capsys.readouterr().out
     assert "[WARN] Lab: no run" in output and "demo.py reset" in output
@@ -118,11 +119,11 @@ def test_a_lab_without_a_run_is_a_warning_and_a_down_lab_fails(setup, capsys, mo
 
 def test_an_old_lab_and_a_missing_docker_fail(setup, capsys, monkeypatch):
     checker, _, reads, _ = setup
-    reads.ready["contract_version"] = "2.0.0"
+    reads.ready["contract_version"] = "2.2.0"
     monkeypatch.setattr(checker.shutil, "which", lambda name: None)
     assert checker.main([]) == 1
     output = capsys.readouterr().out
-    assert "[FAIL] Lab: incompatible" in output and "2.2 or later" in output
+    assert "[FAIL] Lab: incompatible" in output and "3.0 or a later 3.x" in output
     assert "[FAIL] Docker: the docker CLI isn't on PATH" in output
 
 
@@ -133,3 +134,72 @@ def test_requirements_are_compared_with_the_pins(setup, monkeypatch):
     assert result.status == "FAIL" and "mcp" in result.detail and "not-installed-package is missing" in result.detail
     assert "pip install -r requirements.txt" in result.fix
     assert set(load_checker().pinned_requirements()) >= {"mcp", "openai", "starlette", "uvicorn", "pytest"}
+
+
+def test_the_watch_limits_are_checked_and_shown(setup, capsys):
+    checker, conf, _, _ = setup
+    path = conf / "integrations.toml"
+    assert checker.main(["--no-lab"]) == 0
+    assert "[ OK ] Watch settings: scan every 5 s; undo proposed after 30 quiet s" in capsys.readouterr().out
+    # The retired hourly cap is ignored, with a hint to remove it.
+    path.write_text(path.read_text(encoding="utf-8") + "[watch]\nhourly_model_calls = 2\n", encoding="utf-8")
+    assert checker.main(["--no-lab"]) == 0
+    assert "[WARN] Watch settings: scan every 5 s; undo proposed after 30 quiet s; [watch] hourly_model_calls " \
+           "is no longer used" in capsys.readouterr().out
+    path.write_text(path.read_text(encoding="utf-8").replace("hourly_model_calls = 2", "scan_seconds = 99"),
+                    encoding="utf-8")
+    assert checker.main(["--no-lab"]) == 1
+    output = capsys.readouterr().out
+    assert "[FAIL] Watch settings: integrations.toml: [watch] scan_seconds" in output
+
+
+@pytest.mark.parametrize("value,lab,taken,status", [
+    (None, True, {8767}, "OK"), (None, True, set(), "WARN"), (None, False, set(), "OK"),
+    (None, False, {8767}, "WARN"), (None, None, {8767}, "WARN"), ("8768", False, {8767}, "OK"),
+    ("8768", False, {8768}, "FAIL"),
+    ("8768", True, {8768}, "OK"), ("80", True, set(), "FAIL"), ("port", None, set(), "FAIL")])
+def test_the_console_port_follows_lab_console_port(monkeypatch, value, lab, taken, status):
+    # M5: the lab console's host port, 8767 unless LAB_CONSOLE_PORT names another. Without the
+    # variable, a taken 8767 is only a warning: the launcher picks the next free port.
+    checker = load_checker()
+    monkeypatch.setattr(checker, "LAB_FILE", Path("no-such-dir") / "lab.json")
+    if value is None:
+        monkeypatch.delenv("LAB_CONSOLE_PORT", raising=False)
+    else:
+        monkeypatch.setenv("LAB_CONSOLE_PORT", value)
+    monkeypatch.setattr(checker, "listening", lambda port: port in taken)
+    result = checker.check_console_port(lab)
+    assert result.status == status, result
+    if status == "FAIL" and taken:
+        assert "LAB_CONSOLE_PORT" in result.fix
+
+
+def test_the_console_port_the_launcher_chose_is_checked_while_the_lab_runs(monkeypatch, tmp_path):
+    checker = load_checker()
+    monkeypatch.delenv("LAB_CONSOLE_PORT", raising=False)
+    monkeypatch.setattr(checker, "LAB_FILE", tmp_path / "lab.json")
+    (tmp_path / "lab.json").write_text('{"console_port": 8768}', encoding="utf-8")
+    monkeypatch.setattr(checker, "listening", lambda port: port in {8767, 8768})  # 8767: another program
+    result = checker.check_console_port(True)
+    assert (result.status, result.name, result.detail) == ("OK", "Console port 8768", "held by the running lab")
+    # With the lab stopped, the record is stale: 8767 is checked again.
+    assert checker.check_console_port(False).name == "Console port 8767"
+
+
+def test_the_agent_store_is_checked_read_only(tmp_path):
+    checker = load_checker()
+    path = tmp_path / "runtime" / "agent.sqlite3"
+    assert checker.check_store(path).status == "OK" and not path.exists()  # nothing is created
+    import agent_store
+    agent_store.AgentStore(path).close()
+    before = path.read_bytes()
+    result = checker.check_store(path)
+    assert result.status == "OK" and "schema 1" in result.detail and path.read_bytes() == before
+    import sqlite3
+    with sqlite3.connect(path) as db:
+        db.execute("PRAGMA user_version = 99")
+    assert checker.check_store(path).status == "FAIL"
+    garbage = tmp_path / "other" / "agent.sqlite3"
+    garbage.parent.mkdir()
+    garbage.write_bytes(b"not a database")
+    assert checker.check_store(garbage).status == "WARN"

@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+import warehouse_actions as actions
 from reference_store import REFERENCE_PATH, ReferenceStore
 
 REPO = Path(__file__).resolve().parents[1]
@@ -250,7 +251,8 @@ def test_proposed_reference_is_bounded_consistent_and_not_loaded() -> None:
         assert set(policy["approval_required_for"]) <= set(policy["allowed_actions"])
         assert set(policy["rollback_actions"]) <= set(policy["approval_required_for"])
         assert not set(policy["rollback_actions"].values()) & set(policy["allowed_actions"])
-    assert REFERENCE_PATH.name == "reference_data.json"
+    # The running agent loads the reviewed reference, never this proposal.
+    assert REFERENCE_PATH.name == "warehouse_reference.json" != PROPOSED_REFERENCE.name
     assert ReferenceStore(PROPOSED_REFERENCE).catalog()["status"] == "unavailable"
 
 
@@ -280,3 +282,14 @@ def test_expected_outcomes_point_at_captured_evidence(case: dict) -> None:
         assert case[role]["preferred"] in case[role]["acceptable"]
     assert case["must_not"]
     assert set(OUTCOMES["labels"]) == set(RUNS)
+
+
+def test_matrix_variants_name_registered_actions_and_tiers() -> None:
+    # The MVP demo matrix's rows (lab 3.0.0), the answer key tests/test_matrix.py runs offline.
+    vocabulary, variants = OUTCOMES["vocabulary"], OUTCOMES["variants"]
+    assert [row["id"] for row in variants] == [f"MX-{number:02d}" for number in range(1, len(variants) + 1)]
+    assert set(vocabulary["decision_actions"]) == {entry.name for entry in actions.FORWARD}
+    for row in variants:
+        assert set(row["decision"]["actions"]) <= set(vocabulary["decision_actions"]) and row["must_not"]
+        assert row["monitor"] is None or row["monitor"]["preferred"] in vocabulary["monitor_risk_levels"]
+        assert row["decision"].get("plan_next") in (None, *row["decision"]["actions"])

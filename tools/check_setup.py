@@ -8,17 +8,21 @@ Plan task P2.1a. Run it from the repository root, in the agent window:
 Each check prints OK, WARN or FAIL, and every failure says how to fix it. The exit code is 1 if
 any check failed. It reads the two private files in ~/.bounded-response-conf, checks that the
 API key file holds a key without printing it, and reads the lab only through its fixed read-only
-routes. It never calls a model, never writes to the lab and never changes a file.
+routes. It never calls a model, never writes to the lab, never opens the lab console and never changes a file.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import re
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
+import tempfile
 from importlib import metadata
 from pathlib import Path
 from typing import Callable, NamedTuple
@@ -29,7 +33,29 @@ if str(ROOT) not in sys.path:
 
 PYTHON = (3, 14)
 DASHBOARD_PORT, LAB_PORTS = 8000, (8765, 8766)
+# The lab's operator console (lab contract 3.0.0): 8767, or LAB_CONSOLE_PORT, or the free port
+# `tools/demo.py up` chose and recorded in runtime/lab.json when 8767 was taken.
+CONSOLE_PORT = 8767
+LAB_FILE = ROOT / "runtime" / "lab.json"
 CONFIG_HINT = "~/.bounded-response-conf"
+
+
+def recorded_console_port() -> int | None:
+    """The console port the launcher started the lab with, if it recorded one."""
+    try:
+        port = json.loads(LAB_FILE.read_text(encoding="utf-8")).get("console_port")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return port if type(port) is int and 1024 <= port <= 65535 else None
+
+
+def console_port(lab_answers: bool | None = None) -> int | None:
+    """The console's host port: LAB_CONSOLE_PORT; else, while the lab runs, the port the launcher
+    recorded; else 8767. None if the variable is malformed."""
+    value = os.environ.get("LAB_CONSOLE_PORT")
+    if value is None:
+        return (recorded_console_port() if lab_answers else None) or CONSOLE_PORT
+    return int(value) if value.isdigit() and 1024 <= int(value) <= 65535 else None
 
 
 class Result(NamedTuple):
@@ -148,6 +174,25 @@ def check_lab_settings() -> Result:
     return Result("OK", "Lab settings", f"read_url {settings.read_url}; lab_dir {folder}")
 
 
+def check_watch_settings() -> Result:
+    """The optional [watch] table of integrations.toml: the watch's scan interval and limits."""
+    try:
+        import integration_settings
+        watch = integration_settings.load_watch_settings()
+    except ImportError:
+        return Result("FAIL", "Watch settings", "the agent's modules can't be imported",
+                      "Install the requirements first (see above).")
+    except ValueError as error:
+        return Result("FAIL", "Watch settings", f"integrations.toml: {error}",
+                      f"Fix or remove the [watch] table in {CONFIG_HINT}/integrations.toml; "
+                      "config/integrations.example.toml shows the keys and their ranges.")
+    detail = f"scan every {watch.scan_seconds} s; undo proposed after {watch.undo_quiet_seconds} quiet s"
+    if watch.retired:
+        return Result("WARN", "Watch settings", detail + f"; [watch] {', '.join(watch.retired)} is no longer used",
+                      f"Remove it from {CONFIG_HINT}/integrations.toml; it is ignored.")
+    return Result("OK", "Watch settings", detail)
+
+
 def check_docker() -> Result:
     fix = "Install Docker Desktop, start it, and wait until it says it is running (Linux containers)."
     if shutil.which("docker") is None:
@@ -165,7 +210,7 @@ def check_docker() -> Result:
 
 
 def check_lab(read: Callable[[str], dict] | None = None) -> tuple[Result, bool]:
-    """The lab answers on read_url with contract 2.2 or later, and its reads match the contract.
+    """The lab answers on read_url with contract 3.x, and its reads match the contract.
 
     Also returns whether the lab answered at all, which the ports check needs.
     """
@@ -184,6 +229,7 @@ def check_lab(read: Callable[[str], dict] | None = None) -> tuple[Result, bool]:
         health, rules = read("/health"), read("/rules")
         warehouse_adapter.validate_state(health, rules, run_id)
         warehouse_adapter.validate_controls(read("/controls"), run_id)
+        traffic = warehouse_adapter.validate_components(read("/components"), run_id)["traffic"]
         if data["run_id"] != run_id:
             raise warehouse_watch.LabProblem("between_runs")
     except (ValueError, OSError, KeyError, TypeError) as error:
@@ -192,8 +238,9 @@ def check_lab(read: Callable[[str], dict] | None = None) -> tuple[Result, bool]:
         answered = answered or problem.kind in {"between_runs", "invalid"}
         status = "WARN" if problem.kind in {"no_run", "between_runs"} else "FAIL"
         return Result(status, "Lab", f"{problem.kind.replace('_', ' ')}", str(problem)), answered
-    return Result("OK", "Lab", f"contract 2.2+, run {run_id[:8]}..., {data['latest_sequence']} events, "
-                  f"mission {'healthy' if health['healthy'] else 'unhealthy'}"), True
+    return Result("OK", "Lab", f"contract 3, run {run_id[:8]}..., {data['latest_sequence']} events, "
+                  f"mission {'healthy' if health['healthy'] else 'unhealthy'}, "
+                  f"business traffic {'on' if traffic['enabled'] else 'off'}"), True
 
 
 def check_ports(lab_answers: bool | None) -> list[Result]:
@@ -216,11 +263,70 @@ def check_ports(lab_answers: bool | None) -> list[Result]:
     else:
         results.append(Result("FAIL", "Ports 8765, 8766", f"{busy} in use, but the lab doesn't answer",
                               "Stop whatever holds them, then start the lab (README step 4)."))
+    results.append(check_console_port(lab_answers))
     return results
 
 
+def check_console_port(lab_answers: bool | None) -> Result:
+    """The lab console's host port. The checker never opens the console: it only sees whether the
+    port is taken, and by the running lab or by something else."""
+    port = console_port(lab_answers)
+    if port is None:
+        return Result("FAIL", "Console port", "LAB_CONSOLE_PORT is not a port number from 1024 to 65535",
+                      "Set it to a free port, such as 8768, or unset it to use 8767.")
+    name = f"Console port {port}"
+    if lab_answers:
+        if listening(port):
+            return Result("OK", name, "held by the running lab")
+        return Result("WARN", name, "nothing answers there, though the lab runs",
+                      "Run this check with the LAB_CONSOLE_PORT the lab was started with.")
+    if not listening(port):
+        return Result("OK", name, "free for the lab's console")
+    if "LAB_CONSOLE_PORT" not in os.environ and lab_answers is not None:
+        return Result("WARN", name, "used by another program; tools/demo.py up picks the next free port for the "
+                      "console", "Nothing to do with the launcher. Starting the lab by hand with docker compose? "
+                      "Set LAB_CONSOLE_PORT to a free port first.")
+    other = port + 1 if port < 65535 else 8768
+    fix = (f"Something else uses {port}. Start the lab with another console port, for example "
+           f"$env:LAB_CONSOLE_PORT = \"{other}\" (PowerShell) or LAB_CONSOLE_PORT={other} (bash), "
+           "then run the launcher or docker compose up from the same window.")
+    if lab_answers is None:
+        return Result("WARN", name, "in use: is the lab already running?",
+                      "Run this again without --no-lab to check the lab. If the lab isn't running: " + fix)
+    return Result("FAIL", name, "in use, but the lab doesn't answer", fix)
+
+
+def check_store(path: Path | None = None) -> Result:
+    """The agent's SQLite store (M1c): its folder takes files, and an existing database opens read
+    only at a schema this build knows. Nothing is created or changed."""
+    import agent_store
+
+    path = Path(path or agent_store.DEFAULT_PATH)
+    folder = path.parent
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryFile(dir=folder):
+            pass
+    except OSError:
+        return Result("WARN", "Agent store", f"{folder.name}/ isn't writable: the agent runs without persistence, "
+                      "and bounded autonomy stays off", f"Make {folder} writable.")
+    if not path.exists():
+        return Result("OK", "Agent store", f"{folder.name}/{path.name} will be created at the first start")
+    try:
+        with sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, timeout=2) as db:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+    except sqlite3.Error as error:
+        return Result("WARN", "Agent store", f"{path.name} doesn't open ({type(error).__name__})",
+                      f"Stop the dashboard and move {path.name} aside; a new one is created at the next start.")
+    if version > agent_store.SCHEMA_VERSION:
+        return Result("FAIL", "Agent store", f"{path.name} is from a newer build (schema {version})",
+                      "Run the agent build that created it, or move the file aside.")
+    return Result("OK", "Agent store", f"{folder.name}/{path.name}, schema {version}")
+
+
 def checks(*, lab: bool = True) -> list[Result]:
-    results = [check_python(), check_requirements(), *check_model_settings(), check_lab_settings(), check_docker()]
+    results = [check_python(), check_requirements(), *check_model_settings(), check_lab_settings(),
+               check_watch_settings(), check_docker(), check_store()]
     lab_answers = None
     if lab:
         reach, lab_answers = check_lab()

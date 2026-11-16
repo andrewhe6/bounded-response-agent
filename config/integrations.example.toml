@@ -8,4 +8,11 @@ read_url = "http://127.0.0.1:8765"
 # Relative paths resolve beside this private file. Approved controls need it.
 lab_dir = "C:/path/to/bounded-response-docker/warehouse"
 # The lab contract MAJOR this agent build speaks.
-contract = "2"
+contract = "3"
+
+# Optional: the automatic watch's limits. Leave the table out to keep the defaults shown.
+[watch]
+# Seconds between the watch's model-free scans of the lab (2-30).
+scan_seconds = 5
+# Seconds with nothing flagged before the agent proposes the undo of its control (10-600).
+undo_quiet_seconds = 30

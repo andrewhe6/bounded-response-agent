@@ -1,9 +1,13 @@
 """Mission impact and response simulation for the warehouse lab. Pure functions with no I/O.
 
-They predict, from a control state and the lab contract (version 2.1), what one registered action
-would change and what verification probes would then show. A prediction is analysis, never
-authority: Decision may use it to compare alternatives, and the Executor still verifies every
-control with fresh observations. Anything unknown or incomplete gives a limitation, never a guess.
+They predict, from a control state and the lab contract (version 3), what one registered action
+would change, what verification probes would then show, and which observed suspicious flows it
+would stop. A prediction is analysis, never authority: Decision may use it to compare alternatives,
+and the Executor still verifies every control with fresh observations. Anything unknown or
+incomplete gives a limitation, never a guess.
+
+A flow is a host, a process, the account it runs as, and a destination. A suspicious flow is one a
+completed gateway request used, that the reviewed baseline doesn't approve (M3c).
 """
 
 from __future__ import annotations
@@ -33,6 +37,100 @@ EFFECTS = {
     "restore_primary": ("order_intake", "active", WORKSTATION),
 }
 EFFECT_KINDS = ("none", "interrupted", "moved_to_backup")
+HELPER = "warehouse-helper"
+
+
+class BaselineView:
+    """The reviewed baseline's approved processes, flows and inventory reads, as lookups.
+
+    Without a baseline (the reference is unavailable) nothing is approved: every process start,
+    upload and inventory read is worth a review, so a missing baseline fails toward review.
+    """
+
+    def __init__(self, baseline: dict[str, Any] | None) -> None:
+        baseline = baseline if type(baseline) is dict else {}
+        self.processes = {(row["host"], row["process"]): row for row in baseline.get("processes") or []}
+        self.flows = {(row["host"], row["process"], row["destination"])
+                      for row in baseline.get("approved_flows") or []}
+        reads = baseline.get("inventory_reads") or {}
+        self.table, self.readers = reads.get("table"), set(reads.get("readers") or ())
+        self.max_rows = reads.get("max_rows") or 0
+
+    def account(self, host: Any, process: Any) -> str | None:
+        """The account the baseline knows this process runs as, approved or not."""
+        row = self.processes.get((host, process))
+        return row["account"] if row else None
+
+    def approved(self, host: Any, process: Any) -> bool:
+        row = self.processes.get((host, process))
+        return row is not None and row["approval"] == "approved"
+
+
+def flow_label(flow: dict[str, Any]) -> str:
+    """One flow in words: workstation-07/warehouse-helper as svc-warehouse-helper > drop.example.test."""
+    return (f"{flow['host']}/{flow['process']} as {flow['account'] or 'an unknown account'} "
+            f"> {flow['destination']}")
+
+
+def suspicious_flows(events: list[dict[str, Any]], baseline: Any = None,
+                     covered: Any = None) -> list[dict[str, Any]]:
+    """The run's suspicious flows, in order of first use: each completed gateway request on a flow
+    the baseline doesn't approve, unless `covered(event)` says an approved change covers it.
+
+    A flow's account comes from the latest start of its process that names one (lab contract
+    3.0.0), else from the baseline's processes, else it is unknown (None).
+    """
+    view = baseline if isinstance(baseline, BaselineView) else BaselineView(baseline)
+    started: dict[tuple[Any, Any], str] = {}
+    flows: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for event in events:
+        detail = event["detail"]
+        if event["event_type"] == "process_start" and type(detail.get("account")) is str:
+            started[(event["source_asset"], detail.get("process"))] = detail["account"]
+            continue
+        if (event["event_type"] != "network_connection" or event["source_asset"] != "gateway"
+                or event["outcome"] != "observed" or detail.get("connection") != "completed"):
+            continue
+        host, process, destination = event.get("workstation_id"), detail.get("process"), detail.get("destination")
+        if (host, process, destination) in view.flows or (covered is not None and covered(event)):
+            continue
+        account = started.get((host, process)) or view.account(host, process)
+        flow = flows.setdefault((host, process, account, destination), {
+            "host": host, "process": process, "account": account, "destination": destination, "event_ids": []})
+        flow["event_ids"].append(event["event_id"])
+    return list(flows.values())
+
+
+def open_under(flow: dict[str, Any], controls: dict[str, Any]) -> bool:
+    """Whether a new request on this flow would still complete under these controls (lab contract
+    3.0.0): an isolation stops everything on workstation-07, a disable everything running as
+    svc-warehouse-helper, a block every archive request, and the restriction the helper's archive
+    requests from workstation-07."""
+    on_workstation = flow["host"] == WORKSTATION
+    to_archive = flow["destination"] == actions.DESTINATION
+    return not ((on_workstation and not controls["workstation"]["connected"])
+                or (flow["account"] == actions.ACCOUNT and not controls["account"]["enabled"])
+                or (to_archive and controls["destination"]["blocked"])
+                or (on_workstation and flow["process"] == HELPER and to_archive and controls["flow"]["restricted"]))
+
+
+# Every control open: the lab's state after a reset.
+OPEN_CONTROLS = {"destination": {"name": actions.DESTINATION, "blocked": False},
+                 "flow": {"id": actions.FLOW, "restricted": False},
+                 "account": {"id": actions.ACCOUNT, "enabled": True},
+                 "workstation": {"id": WORKSTATION, "connected": True},
+                 "order_intake": {"active": WORKSTATION}}
+
+
+def closes(action: Any, flow: dict[str, Any]) -> bool:
+    """Whether this control by itself stops new requests on the flow, whatever else is in effect:
+    the flow is within the control's scope."""
+    if action not in EFFECTS:
+        return False
+    controls = deepcopy(OPEN_CONTROLS)
+    part, field, value = EFFECTS[action]
+    controls[part][field] = value
+    return not open_under(flow, controls)
 
 
 def _limitation(action: Any, target: Any, reason: str) -> dict[str, Any]:
@@ -85,8 +183,9 @@ def mission_met(controls: dict[str, Any], available: bool) -> bool:
     return available and (controls["order_intake"]["active"] == BACKUP or controls["workstation"]["connected"])
 
 
-def simulate_response(action: Any, state: Any, target: Any = None) -> dict[str, Any]:
-    """Predict the control state, probes and mission requirement after one registered action.
+def simulate_response(action: Any, state: Any, target: Any = None, flows: Any = None) -> dict[str, Any]:
+    """Predict the control state, probes and mission requirement after one registered action, and,
+    given the run's suspicious flows (`suspicious_flows`), which of them it would stop.
 
     `state` is {"controls": a /controls view, "order_service_available": bool}. It changes nothing.
     """
@@ -111,15 +210,25 @@ def simulate_response(action: Any, state: Any, target: Any = None) -> dict[str, 
     if not available and not entry.repair:
         limitations.append(f"The order service is unavailable before the action; no containment restores it, "
                            f"only {actions.REPAIR}.")
-    return {"status": "ok", "action": action, "target": entry.target,
-            "already_in_effect": (action != actions.MONITOR and after == controls
-                                  and (not entry.repair or available)),
-            "controls_before": controls, "controls_after": after,
-            "probes_before": before_probes, "probes_after": after_probes,
-            "stops_helper_archive_requests": (before_probes["helper"]["requests"] == ["observed"]
-                                              and after_probes["helper"]["requests"] != ["observed"]),
-            "mission_requirement_met": mission_met(after, available_after),
-            "limitations": limitations}
+    result = {"status": "ok", "action": action, "target": entry.target,
+              "already_in_effect": (action != actions.MONITOR and after == controls
+                                    and (not entry.repair or available)),
+              "controls_before": controls, "controls_after": after,
+              "probes_before": before_probes, "probes_after": after_probes,
+              "stops_helper_archive_requests": (before_probes["helper"]["requests"] == ["observed"]
+                                                and after_probes["helper"]["requests"] != ["observed"]),
+              "mission_requirement_met": mission_met(after, available_after),
+              "limitations": limitations}
+    if flows is not None:
+        # M3c: each observed suspicious flow, open now and after the action. The action stops the
+        # observed activity when some flow is open now and none would be open after it.
+        outcomes = [{"flow": flow_label(flow), "event_ids": list(flow["event_ids"][:12]),
+                     "open_before": open_under(flow, controls), "open_after": open_under(flow, after)}
+                    for flow in flows]
+        result["flows"] = outcomes
+        result["stops_observed_flows"] = (any(item["open_before"] for item in outcomes)
+                                          and not any(item["open_after"] for item in outcomes))
+    return result
 
 
 def _effect(record: dict[str, Any], prediction: dict[str, Any]) -> str | None:
@@ -134,11 +243,23 @@ def _effect(record: dict[str, Any], prediction: dict[str, Any]) -> str | None:
     if record["function"] == "archive-reconciliation":
         delivered = lambda result: result["requests"] == ["observed"]  # noqa: E731
         return "interrupted" if delivered(before["reconcile"]) and not delivered(after["reconcile"]) else "none"
+    controls_before, controls_after = prediction["controls_before"], prediction["controls_after"]
+    if record["function"] == "reporting":
+        # Report uploads reach the archive through the gateway; only the destination block denies
+        # them (lab contract 3.0.0).
+        blocked = lambda controls: controls["destination"]["blocked"]  # noqa: E731
+        return "interrupted" if not blocked(controls_before) and blocked(controls_after) else "none"
+    if record["function"] == "label-sync":
+        # The label sync on workstation-08 runs as svc-warehouse-helper (lab contract 3.0.0).
+        enabled = lambda controls: controls["account"]["enabled"]  # noqa: E731
+        return "interrupted" if enabled(controls_before) and not enabled(controls_after) else "none"
     return None
 
 
 def analyze_mission_impact(action: Any, state: Any, dependencies: Any, target: Any = None) -> dict[str, Any]:
-    """List each dependency record and the action's effect on it, with its disruption rank."""
+    """List each dependency record and the action's effect on it, with its disruption rank. The
+    functions are the reference's: order intake on two lanes, archive reconciliation, reporting
+    and label sync (reference 0.6.0)."""
     prediction = simulate_response(action, state, target)
     if prediction["status"] != "ok":
         return prediction

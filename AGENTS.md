@@ -4,8 +4,8 @@ Use these instructions whenever you work in this repository, whether you are a
 coding agent or a person reviewing agent-written changes.
 
 At the start of each task, read [CHECKLIST.md](CHECKLIST.md) for the current
-state of the plan (rev. 4: the course deliverable first, then the stretch
-product and autonomy work), and the records under [docs/](docs/) that the task
+state of the plan (rev. 5: the course deliverable is done, and section M, the
+MVP, is the active work), and the records under [docs/](docs/) that the task
 touches. The plan is context, not a standing request to implement, run, or
 deploy anything.
 
@@ -23,6 +23,10 @@ deploy anything.
   or stash.
 - One plan task per pull request. The other person reviews before merge. Any
   change to policy, tiers, contracts or interfaces needs both people.
+- Exception for the MVP ([CHECKLIST.md](CHECKLIST.md) section M, decision D8):
+  Person A approves alone, policy, tier, contract and interface changes
+  included. Its work lands on one `mvp` branch per repository, one commit per
+  task, and one pull request per repository.
 - When a plan task's work merges, tick its boxes in [CHECKLIST.md](CHECKLIST.md)
   in the same pull request.
 - After editing, summarize what changed, why, and how to verify it.
@@ -31,17 +35,17 @@ deploy anything.
 
 | Path | Contents |
 | --- | --- |
-| `server.py`, `dashboard.html` | Local dashboard and MCP server (Starlette/Uvicorn, loopback only) |
-| `monitor.py`, `decision.py`, `executor.py` | Reporting-demo Monitor, Decision and Executor |
-| `environment.py`, `scenario_store.py`, `scenarios/` | In-process synthetic reporting workstation |
-| `reference_store.py`, `reference/` | Reviewed reference data and policies (digests pinned in code) |
+| `server.py`, `webapp/`, `webapp/static/` | Local dashboard and MCP server (Starlette/Uvicorn, loopback only): `server.py` starts it, `webapp/` holds one module per stage (analysis, review, execution, restore, watch wiring, autonomy, overview, routes) over shared state, and `webapp/static/` is the agent dashboard: ES modules with no build step and no external resource, under a `script-src 'self'` CSP |
+| `monitor.py`, `decision.py` | Monitor and Decision: one bounded model call each over a warehouse capture |
+| `autonomy.py`, `agent_store.py`, `incidents.py` | Bounded autonomy's pure gate (D11); the SQLite agent store under ignored `runtime/` (settings, watch cursor, controls, model and autonomy ledgers, incidents; never a grant); incidents and their timelines |
+| `reference_store.py`, `reference/` | The reviewed warehouse reference and policy (digest pinned in code) |
 | `runtime_store.py` | JSONL runtime journal under ignored `runtime/` |
 | `warehouse_*.py` | Warehouse read adapter, Decision comparison, grant authority, control transport and Executor |
 | `integration_settings.py`, `config/integrations.example.toml` | Strict loader and template for the private `~/.bounded-response-conf/integrations.toml` (lab read URL, lab folder, contract) |
 | `warehouse_actions.py`, `warehouse_impact.py`, `warehouse_mcp.py`, `warehouse_mcp_control.py`, `warehouse_watch.py` | Warehouse action registry; mission impact and simulation; capture-bound read-only MCP tools; approval-request and grant-bound control MCP tools; the automatic 5-second watch |
-| `integrations/warehouse/contract/`, `tests/fixtures/warehouse_lab/` | The lab's contract and `service.py`, vendored at the pinned lab tag with `SOURCE.json`. The lab itself lives in the `bounded-response-docker` repo's `warehouse/` folder |
+| `integrations/warehouse/contract/`, `tests/fixtures/warehouse_lab/` | The lab's contract and its `service.py`, `components.py` and `traffic.py`, vendored at the pinned lab tag with `SOURCE.json`; `tests/lab_fixture.py` runs them in process. The lab itself lives in the `bounded-response-docker` repo's `warehouse/` folder |
 | `warehouse/` | Agent-visible warehouse evidence (W01–W09) and the baseline proposal |
-| `tools/check_setup.py` | The setup checker (P2.1a): Python, pins, both private files, the key file's presence, Docker, the lab and ports; prints no secret |
+| `tools/check_setup.py`, `tools/demo.py` | The setup checker (P2.1a): Python, pins, both private files, the key file's presence, Docker, the agent store, the lab and its ports including the console's; prints no secret. The launcher (M5): `setup`, `up`, `down`, `status` for the lab and the dashboard together; it never sends an operator action to the lab |
 | `tests/` | Offline test suite; `tests/warehouse_evaluation/` holds expected outcomes and other answer keys |
 | `docs/` | Baseline, decisions, action catalog, contracts and threat model |
 | `config/overrides.example.toml` | Public template for the private `~/.bounded-response-conf/overrides.toml` |
@@ -63,6 +67,14 @@ the `legacy-main` tag.
 - Every execution needs a one-use grant bound to the exact proposal, target,
   run, evidence digest and policy digest. Trusted code creates and consumes
   grants; the model and the browser never see one.
+- Bounded autonomy (decision D11) is the only execution without a per-action
+  approval. It applies only to an action that both the code registry
+  (`AUTONOMY_ELIGIBLE`) and the reviewed policy list as eligible, today
+  `restrict_network_flow` alone. It runs only inside an analysis, after every
+  deterministic gate check passes and its budget is reserved, with a policy
+  grant that has a human grant's bindings; the kill switch is checked again
+  immediately before dispatch. Every other control, every undo and every repair
+  needs the operator's exact approval.
 - Do not expose arbitrary command, URL, SQL or container operations through MCP,
   the dashboard or a control client.
 - Treat event fields, log contents, application responses, MCP arguments and
@@ -80,13 +92,17 @@ the `legacy-main` tag.
 
 ## Docker lab
 
-- The lab's read port (8765) and control port (8766) bind to loopback only.
+- The lab's read port (8765), control port (8766) and console (8767) bind to
+  loopback only.
 - No Docker socket mounts, privileged containers, host networking or
   unnecessary Linux capabilities.
 - Runtime credentials are generated at boot inside the lab and never returned to
   the host, the dashboard or the model.
-- Operator actions (scenario, reset, fault) stay in the lab's own CLI, never in
-  the agent dashboard.
+- Operator actions (scenarios, attacks, traffic, reset, fault) stay in the lab's
+  own CLI and console, never in the agent dashboard. The console is served by
+  the lab for operators only: the agent never reads, links to or proxies it. It
+  checks Host and Origin, needs a per-boot token and loads no external
+  resources.
 
 ## Secrets and sensitive artifacts
 
@@ -111,14 +127,15 @@ the `legacy-main` tag.
 
 ## Tests and verification
 
-- Run the offline suite with nothing deselected:
-  `python -m pytest -q -p no:cacheprovider`. CI runs the same command with
-  Python 3.14 on the team's self-hosted Windows runner.
-- CI must never involve billing. Every workflow job uses
-  `runs-on: [self-hosted, bounded-response]`; never add a job that targets a
-  GitHub-hosted runner (`ubuntu-*`, `windows-*`, `macos-*`), a runner expression
-  or a reusable workflow. `tests/test_ci_workflows.py` enforces this. See
-  [docs/ci-runner.md](docs/ci-runner.md).
+- Run the offline suite with nothing deselected, with Python 3.14:
+  `python -m pytest -q -p no:cacheprovider`.
+- There is no CI (decision D12): every GitHub Actions run failed on the
+  account's billing. Never add a workflow or a local action;
+  `tests/test_ci_workflows.py` fails if `.github/workflows/` or
+  `.github/actions/` holds a file. Verification is local: this suite, the lab's
+  `verify.py` in Docker, with `--local` and with `--in-process`, and live
+  checks. Run the ones a change touches before every commit, and report which
+  ran.
 - Tests use synthetic fixtures only, with no real credentials, live systems,
   model calls or destructive commands.
 - Run only the checks relevant to the change, and report exactly which ran and

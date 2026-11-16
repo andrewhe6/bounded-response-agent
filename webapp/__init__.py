@@ -1,0 +1,20 @@
+"""The local web app: the dashboard's API and the MCP endpoint, on one loopback server.
+
+The modules split the server's work by stage; each holds one class, and `routes.Dashboard`
+combines them over the shared state in `state.State`:
+
+- `mcp_tools`: the MCP server and its tools.
+- `analysis`: evidence capture, the Monitor and Decision workers, approval requests.
+- `review`: the operator's review, an operator-chosen alternative, the answer to a rejection.
+- `execution`: the Executor, through the grant-bound MCP control tools.
+- `restore`: undo and repair proposals, their review and their runs.
+- `watch_wiring`: what the automatic watch reads and asks for.
+- `overview`: the read APIs for the agent dashboard: one snapshot, incidents, evidence.
+- `routes`: authentication, the dashboard page and the route table.
+- `deps`: what the app reaches outside itself, in one place so tests can replace it.
+"""
+
+from webapp.mcp_tools import mcp
+from webapp.routes import create_app
+
+__all__ = ["create_app", "mcp"]

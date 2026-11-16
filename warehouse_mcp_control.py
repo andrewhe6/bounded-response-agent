@@ -119,7 +119,8 @@ class ApprovalRequests:
     def resolve(self, proposal_id: str, choice: str) -> None:
         with self._lock:
             if self._current and self._current["proposal_id"] == proposal_id:
-                self._current["status"] = "approved" if choice == "approve" else "rejected"
+                self._current["status"] = {"approve": "approved", "policy": "authorized_by_policy"}.get(
+                    choice, "rejected")
 
     def _view(self, current: dict[str, Any] | None, proposal_id: str) -> dict[str, Any]:
         if current is None or current["proposal_id"] != proposal_id:
@@ -131,7 +132,8 @@ class ApprovalRequests:
         return {"status": status, "proposal_id": proposal_id, "action": current["action"],
                 "target": current["target"], "expires_at": current["expires_at"],
                 "limitations": ["An approval request grants nothing. Only an operator's exact approval in the "
-                                "dashboard lets trusted code issue a one-use grant."]}
+                                "dashboard, or bounded autonomy's deterministic checks for an eligible action, "
+                                "lets trusted code issue a one-use grant."]}
 
     def status(self, proposal_id: str) -> dict[str, Any]:
         with self._lock:

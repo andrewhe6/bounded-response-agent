@@ -1,0 +1,222 @@
+// The agent dashboard: one /api/overview poll per second; tabs load when opened and refresh while
+// open. Every lab change goes through the server's exact-approval routes; the page holds no grant.
+
+import { get, post } from './api.js';
+import { byId, h, show } from './dom.js';
+import { approvalBody, renderDecision } from './decision.js';
+import { confirmDialog } from './dialog.js';
+import { setupExplain } from './explain.js';
+import { actionLabel, countdown, zoneLabel } from './format.js';
+import { renderHeader } from './header.js';
+import { renderMap } from './map.js';
+import { renderOutcome, renderRestore } from './outcome.js';
+import { renderPipeline } from './pipeline.js';
+import { addLog, logCursor, setupActivity } from './tabs/activity.js';
+import { loadAudit } from './tabs/audit.js';
+import { highlight, loadEvidence } from './tabs/evidence.js';
+import { loadIncidents } from './tabs/incidents.js';
+import { loadModelUse } from './tabs/model.js';
+
+const POLL_MS = 1000;
+const TAB_REFRESH_MS = 5000;
+const TABS = { activity: null, incidents: loadIncidents, evidence: loadEvidence, audit: loadAudit, model: loadModelUse };
+let overview = null;
+let activeTab = 'activity';
+let tabLoaded = 0;
+let timer = null;
+
+function flash(message) {
+  const banner = byId('action-banner');
+  banner.textContent = message;
+  show(banner, true);
+  window.clearTimeout(flash.timer);
+  flash.timer = window.setTimeout(() => show(banner, false), 9000);
+}
+
+async function act(work) {
+  try {
+    await work();
+  } catch (error) {
+    flash(error.message || 'The request failed.');
+  }
+  poll();
+}
+
+const actions = {
+  approve: (proposal) => act(async () => {
+    const ok = await confirmDialog({ title: 'Approve and execute?', body: approvalBody(proposal),
+      confirm: `Approve: ${actionLabel(proposal.action)}` });
+    if (!ok) return;
+    await post('/api/decision/review', { proposal_id: proposal.proposal_id, action: proposal.action,
+      target: proposal.target, choice: 'approve', execute: true });
+  }),
+  reject: (proposal) => act(async () => {
+    const ok = await confirmDialog({ title: 'Reject this proposal?', danger: true, confirm: 'Reject',
+      body: [h('p', null, `Nothing changes in the lab. The agent may offer the next less disruptive response, or stand down.`),
+        h('p', { class: 'lead' }, actionLabel(proposal.action))] });
+    if (!ok) return;
+    await post('/api/decision/review', { proposal_id: proposal.proposal_id, action: proposal.action,
+      target: proposal.target, choice: 'reject' });
+  }),
+  choose: (proposal, candidate) => act(async () => {
+    await post('/api/decision/choose', { proposal_id: proposal.proposal_id, action: candidate.action, target: candidate.target });
+  }),
+  restore: (proposal, choice) => act(async () => {
+    const approve = choice === 'approve';
+    const ok = await confirmDialog({
+      title: approve ? 'Approve this undo or repair?' : 'Reject it?', danger: !approve, confirm: approve ? 'Approve' : 'Reject',
+      body: [h('p', { class: 'lead' }, actionLabel(proposal.action)), h('p', null, 'Target ', h('code', null, proposal.target)),
+        h('p', { class: 'muted' }, approve ? 'The Executor applies it and verifies the path and the mission separately.'
+          : 'Nothing changes; you can ask for it again later.')] });
+    if (!ok) return;
+    await post('/api/rollback/review', { rollback_id: proposal.rollback_id, action: proposal.action, target: proposal.target, choice });
+  }),
+  requestRestore: (source) => act(async () => {
+    await post('/api/rollback/request', { key: source.key, action: source.action, target: source.target });
+  }),
+  showEvents: (ids) => {
+    highlight(ids);
+    selectTab('evidence');
+  },
+};
+
+// Each panel is redrawn only when what it shows changed, so focus and open details survive the
+// once-a-second poll; countdowns tick in place.
+const drawn = {};
+
+function once(name, data, draw) {
+  const key = JSON.stringify(data);
+  if (drawn[name] === key) return;
+  drawn[name] = key;
+  draw();
+}
+
+function tickCountdowns(now = new Date()) {
+  for (const node of document.querySelectorAll('[data-countdown]')) {
+    const left = countdown(node.dataset.countdown, now);
+    node.textContent = left === null ? '' : left === 'expired' ? 'expired' : `${node.dataset.prefix || ''}${left}`;
+  }
+}
+
+function render() {
+  renderHeader(overview);
+  once('pipeline', [overview.incident, overview.activity],
+    () => renderPipeline(overview.incident, overview.activity));
+  const decision = overview.decision || {};
+  const previewable = Boolean(decision.effect && decision.status === 'completed' && !decision.operator_choice);
+  show(byId('effect-toggle-label'), previewable);
+  const preview = previewable && byId('effect-toggle').checked;
+  const lab = overview.lab || {};
+  once('map', [lab.last_scan && lab.last_scan.controls, lab.last_scan && lab.last_scan.service_down_event, lab.components,
+    lab.flagged, lab.orders_per_minute, decision.effect, decision.proposal && decision.proposal.observed_comparison
+      && decision.proposal.observed_comparison.suspicious_flows, preview], () => renderMap(overview, preview));
+  once('decision', [decision, overview.analysis && overview.analysis.monitor && overview.analysis.monitor.report],
+    () => renderDecision(overview, actions));
+  once('outcome', overview.execution, () => renderOutcome(overview));
+  once('restore', overview.restore, () => renderRestore(overview, actions));
+  tickCountdowns();
+  addLog(overview);
+}
+
+async function poll() {
+  window.clearTimeout(timer);
+  try {
+    const cursor = logCursor();
+    overview = await get(`/api/overview${cursor === null ? '' : `?log_after=${cursor}`}`);
+    show(byId('server-banner'), false);
+    render();
+    if (TABS[activeTab] && Date.now() - tabLoaded > TAB_REFRESH_MS) refreshTab();
+  } catch (error) {
+    const banner = byId('server-banner');
+    banner.textContent = error.status === 403
+      ? 'This page is no longer valid for the agent server (it restarted). Reload the page.'
+      : "The agent server isn't answering. Retrying every second.";
+    show(banner, true);
+  }
+  timer = window.setTimeout(poll, POLL_MS);
+}
+
+async function refreshTab() {
+  const load = TABS[activeTab];
+  if (!load || !overview) {
+    tabLoaded = 0;  // loaded by the first poll instead
+    return;
+  }
+  tabLoaded = Date.now();
+  try {
+    await load(overview);
+  } catch (error) {
+    flash(error.message || 'This tab could not load.');
+  }
+}
+
+function selectTab(name) {
+  activeTab = name;
+  for (const tab of Object.keys(TABS)) {
+    const button = byId(`tab-${tab}`);
+    const selected = tab === name;
+    button.setAttribute('aria-selected', selected ? 'true' : 'false');
+    button.tabIndex = selected ? 0 : -1;
+    show(byId(`pane-${tab}`), selected);
+  }
+  byId(`tab-${name}`).focus();
+  if (window.location.hash !== `#${name}`) window.history.replaceState(null, '', `#${name}`);
+  tabLoaded = 0;
+  refreshTab();
+}
+
+function setupTabs() {
+  const names = Object.keys(TABS);
+  names.forEach((name, index) => {
+    const button = byId(`tab-${name}`);
+    button.addEventListener('click', () => selectTab(name));
+    button.addEventListener('keydown', (event) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+      if (step) selectTab(names[(index + step + names.length) % names.length]);
+    });
+  });
+  for (const input of document.querySelectorAll('#pane-evidence input, input[name="audit-filter"]')) {
+    input.addEventListener('change', () => { tabLoaded = 0; refreshTab(); });
+  }
+}
+
+function setupHeader() {
+  byId('zone-label').textContent = `Times in ${zoneLabel()}`;
+  byId('effect-toggle').addEventListener('change', () => overview && render());
+  byId('review-action').addEventListener('click', (event) => {
+    event.preventDefault();
+    const panel = byId(event.currentTarget.getAttribute('href').slice(1));
+    panel.focus({ preventScroll: true });
+    panel.scrollIntoView({ block: 'start' });
+  });
+
+  byId('analyze-now').addEventListener('click', () => act(async () => {
+    await post('/api/analysis/start', { minutes: 60, mode: 'warehouse' });
+  }));
+  byId('autonomy-switch').addEventListener('click', () => act(async () => {
+    const on = Boolean(overview && overview.autonomy && overview.autonomy.on);
+    const ok = await confirmDialog({
+      title: on ? 'Switch bounded autonomy off?' : 'Switch bounded autonomy on?', confirm: on ? 'Switch off' : 'Switch on',
+      body: on ? [h('p', null, 'Every control will wait for your approval. A control already authorized by policy is stopped before it is applied.')]
+        : [h('p', null, "The agent may then restrict the helper's archive flow by itself, when every check passes "
+          + 'and within the policy\'s budget and cooldown. Everything else, and every undo, still waits for you.')] });
+    if (!ok) return;
+    await post('/api/autonomy', { mode: on ? 'approval_only' : 'bounded_autonomy' });
+  }));
+}
+
+function start() {
+  const header = document.querySelector('.topbar');
+  header.append(h('p', { class: 'banner', id: 'server-banner', role: 'alert', hidden: true }),
+    h('p', { class: 'banner', id: 'action-banner', role: 'alert', hidden: true }));
+  setupExplain();
+  setupActivity();
+  setupTabs();
+  setupHeader();
+  const linked = window.location.hash.slice(1);  // a tab can be linked: /#evidence
+  if (Object.hasOwn(TABS, linked) && linked !== activeTab) selectTab(linked);
+  poll();
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+else start();

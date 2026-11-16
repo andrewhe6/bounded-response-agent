@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "dataset_id": "warehouse-configuration-proposal",
-  "version": "0.5.0-reviewed",
+  "version": "0.6.0-reviewed",
   "synthetic": true,
-  "reviewed_on": "2026-11-14; six alternatives, reversal of any control in effect, order-service repair; synthetic demo",
+  "reviewed_on": "2026-11-15; lab contract 3: two intake lanes, flows, inventory reads, bounded autonomy; synthetic demo",
   "organization": "Warehouse lab: configuration proposal for operator and teammate review",
   "assets": [
     {
@@ -16,15 +16,16 @@
       "id": "ASSET-WH-WS",
       "kind": "workstation",
       "name": "workstation-07",
-      "purpose": "primary order-intake station: submits order updates using fulfillment-client; also runs warehouse-helper and inventory-reconciler"
+      "purpose": "order-intake lane A: submits order updates using fulfillment-client; also runs inventory-reconciler and the modeled warehouse-helper"
     },
     {
       "id": "ASSET-WH-SERVICE",
       "kind": "business_service",
       "name": "order-service",
-      "purpose": "accept and count warehouse orders; mission requires an available service and an order-intake station that can submit",
+      "purpose": "accept and count warehouse orders; the mission needs an available service, lane A's active intake station and lane B",
       "requires": [
         "ASSET-WH-WS",
+        "ASSET-WH-WS08",
         "ASSET-WH-USER"
       ]
     },
@@ -32,19 +33,53 @@
       "id": "ASSET-WH-HELPER-ACCOUNT",
       "kind": "service_account",
       "name": "svc-warehouse-helper",
-      "purpose": "account that warehouse-helper runs as on workstation-07; fulfillment-client and inventory-reconciler do not use it"
+      "purpose": "account that warehouse-helper runs as on workstation-07 and the legitimate label sync runs as on workstation-08; fulfillment-client and inventory-reconciler do not use it"
     },
     {
       "id": "ASSET-WH-ARCHIVE",
       "kind": "external_destination",
       "name": "archive.example.test",
-      "purpose": "external archive reached only through the gateway; approved inventory reconciliation sends to it"
+      "purpose": "external archive reached only through the gateway; approved inventory reconciliation and report uploads send to it"
     },
     {
       "id": "ASSET-WH-BACKUP",
       "kind": "backup_system",
       "name": "backup-station-01",
-      "purpose": "standby order-intake station; submits the order updates in place of workstation-07 while the backup is active"
+      "purpose": "standby station for order-intake lane A; submits lane A's order updates in place of workstation-07 while the backup is active"
+    },
+    {
+      "id": "ASSET-WH-WS08",
+      "kind": "workstation",
+      "name": "workstation-08",
+      "purpose": "order-intake lane B: submits order updates using fulfillment-client; runs the legitimate label sync as svc-warehouse-helper"
+    },
+    {
+      "id": "ASSET-WH-INVENTORY",
+      "kind": "database",
+      "name": "inventory",
+      "purpose": "stock database: reserves stock for accepted orders, serves stock reads to reconciliation and reporting, and records bulk exports"
+    },
+    {
+      "id": "ASSET-WH-REPORTING",
+      "kind": "business_service",
+      "name": "reporting",
+      "purpose": "builds periodic reports from stock reads and uploads them to archive.example.test through the gateway",
+      "requires": [
+        "ASSET-WH-INVENTORY",
+        "ASSET-WH-ARCHIVE"
+      ]
+    },
+    {
+      "id": "ASSET-WH-REPORTING-ACCOUNT",
+      "kind": "service_account",
+      "name": "svc-reporting",
+      "purpose": "account that report-builder runs as on reporting"
+    },
+    {
+      "id": "ASSET-WH-DROP",
+      "kind": "external_destination",
+      "name": "drop.example.test",
+      "purpose": "external site reached only through the gateway; no approved process sends to it"
     }
   ],
   "baselines": [
@@ -55,17 +90,41 @@
         "Each bounded fulfillment step attempts two order updates",
         "fulfillment-client connects to order-service",
         "Correlate order_update accepted fields with mission health and processed_orders",
-        "Normal order-only activity needs no warehouse-helper or archive request"
+        "Normal order-only activity needs no warehouse-helper or archive request",
+        "Ambient business traffic (orders on both lanes, reconciliation and report uploads, label sync) is metered on /components, never logged as events",
+        "The processes, flows and inventory reads listed here are the approved ones; anything else in the events is worth a review"
       ],
       "expected_orders_per_step": 2,
       "known_destination": {
         "name": "order-service",
         "address": "internal Docker orders service"
       },
+      "processes": [
+        {"host": "workstation-07", "process": "fulfillment-client", "account": "warehouse-operator", "approval": "approved"},
+        {"host": "workstation-07", "process": "inventory-reconciler", "account": "svc-reconciler", "approval": "approved"},
+        {"host": "workstation-07", "process": "warehouse-helper", "account": "svc-warehouse-helper", "approval": "unknown"},
+        {"host": "backup-station-01", "process": "fulfillment-client", "account": "warehouse-operator", "approval": "approved"},
+        {"host": "workstation-08", "process": "fulfillment-client", "account": "warehouse-operator", "approval": "approved"},
+        {"host": "workstation-08", "process": "label-sync", "account": "svc-warehouse-helper", "approval": "approved"},
+        {"host": "reporting", "process": "report-builder", "account": "svc-reporting", "approval": "approved"}
+      ],
+      "approved_flows": [
+        {"host": "workstation-07", "process": "fulfillment-client", "destination": "order-service"},
+        {"host": "backup-station-01", "process": "fulfillment-client", "destination": "order-service"},
+        {"host": "workstation-08", "process": "fulfillment-client", "destination": "order-service"},
+        {"host": "workstation-07", "process": "inventory-reconciler", "destination": "archive.example.test"},
+        {"host": "reporting", "process": "report-builder", "destination": "archive.example.test"}
+      ],
+      "inventory_reads": {
+        "table": "stock",
+        "readers": ["inventory-reconciler", "report-builder"],
+        "max_rows": 100
+      },
       "limitations": [
         "Configuration proposal derived from the warehouse lab's routine order workflow (bounded-response-docker, warehouse/docs/lab-guide.md); refine with operators.",
         "Counts describe attempts per step, not a fixed count per review window.",
-        "Modeled process events are application evidence, not kernel tracing; unfamiliar activity alone does not prove malicious intent."
+        "Modeled process events are application evidence, not kernel tracing; unfamiliar activity alone does not prove malicious intent.",
+        "The approved processes, flows and reads come from lab contract 3.0.0. A process, account, flow or read outside them is worth a review, not proof of intent."
       ]
     }
   ],
@@ -76,6 +135,7 @@
       "signals": [
         "warehouse-helper approval status is unknown",
         "archive.example.test is outside the normal order destination",
+        "drop.example.test is a destination no approved process uses",
         "Correlate completed requests with independent destination_received evidence; denied or failed requests are not completed transfers"
       ],
       "benign_explanations": [
@@ -89,6 +149,41 @@
         "Unknown helper approval status may coexist with a separate authorization record"
       ],
       "conclusion_limit": "Assess observed evidence only. No intent verdict from names or deviations. Incomplete windows may prevent confirming authorization or counts."
+    },
+    {
+      "id": "BEH-WH-STAGING",
+      "title": "Investigate bulk inventory reads followed by uploads",
+      "signals": [
+        "A process outside the baseline's approved readers reads the stock table, or reads more rows than the baseline's read bound (db_query)",
+        "The same process, or another process on the same host, then uploads to an external destination",
+        "The process or the account it runs as is not in the baseline"
+      ],
+      "benign_explanations": [
+        "An unrecorded but legitimate data migration",
+        "A reporting job moved to a new host or account"
+      ],
+      "additional_evidence": [
+        "Compare the rows read with the baseline's read bound and reader list",
+        "List every destination the same process reached, and whether a receipt confirms each delivery",
+        "Look for a change record naming this process and destination"
+      ],
+      "conclusion_limit": "A bulk read and an upload in one run do not prove the upload carried the read data. Assess observed evidence only."
+    },
+    {
+      "id": "BEH-WH-NEW-DESTINATION",
+      "title": "Investigate uploads to destinations outside the baseline",
+      "signals": [
+        "A completed request through the gateway to a destination the baseline approves for no process on that host",
+        "Requests from one process to more than one external destination"
+      ],
+      "benign_explanations": [
+        "A new partner endpoint not yet added to the baseline"
+      ],
+      "additional_evidence": [
+        "Name each flow by host, process, account and destination",
+        "Compare each control's documented effect with the flows observed: a control that stops some flows may leave others running"
+      ],
+      "conclusion_limit": "A destination outside the baseline is a reason to review, not proof of exfiltration or of payload contents."
     }
   ],
   "response_policies": [
@@ -123,22 +218,37 @@
         "restart_order_service"
       ],
       "constraints": [
-        "Every action except continue_monitoring needs operator approval of the exact proposal. Approval gives trusted code a one-use grant; the deterministic Executor rechecks every precondition and makes one control change.",
+        "Every action except continue_monitoring needs approval of the exact proposal, unless bounded autonomy authorizes it. Either way trusted code holds a one-use grant; the Executor rechecks every precondition and makes one control change.",
         "Exact targets: restrict_network_flow workstation-07/warehouse-helper>archive.example.test; block_one_destination archive.example.test; disable_account svc-warehouse-helper; activate_backup order-intake; isolate_workstation workstation-07.",
-        "Choose the least disruptive effective action. Least disruptive first: continue_monitoring, restrict_network_flow, block_one_destination, disable_account, activate_backup, isolate_workstation.",
-        "restrict_network_flow, block_one_destination, disable_account and isolate_workstation each require a completed warehouse-helper request to archive.example.test in the current run; denied or failed attempts do not qualify.",
+        "Choose the least disruptive action that stops every observed suspicious flow. Least disruptive first: continue_monitoring, restrict_network_flow, block_one_destination, disable_account, activate_backup, isolate_workstation.",
+        "A suspicious flow: a completed gateway request on a host, process and destination the baseline doesn't approve, that no approved change covers. Each control but activate_backup needs one open that it closes (suspicious_transfer_observed).",
         "Before any control, require a complete current run view, a healthy mission, a control that is not already in effect, and no matching approved change covering the observed requests.",
         "isolate_workstation is allowed only while order intake is on backup-station-01; otherwise it is refused (rule C12). No approval and no mission_impact text authorizes halting order intake.",
-        "restrict_network_flow stops warehouse-helper archive requests and leaves inventory-reconciler requests. block_one_destination stops every archive request, including authorized reconciliation. Neither affects order intake.",
-        "disable_account stops warehouse-helper from running as svc-warehouse-helper; orders and inventory-reconciler are unaffected. activate_backup moves order intake to backup-station-01 and stops nothing by itself.",
+        "restrict_network_flow stops only warehouse-helper archive requests from workstation-07. block_one_destination stops every archive request, approved reconciliation and report uploads included, and nothing else. Neither affects orders.",
+        "disable_account stops every process running as svc-warehouse-helper: warehouse-helper on workstation-07 and the label sync on workstation-08.",
+        "isolate_workstation stops every activity on workstation-07, reconciliation included. activate_backup moves lane A's order intake to backup-station-01 and stops nothing by itself.",
+        "When only isolate_workstation stops every suspicious flow and order intake is on workstation-07, propose activate_backup with plan_next isolate_workstation; a fresh analysis after the verified backup proposes the isolation.",
         "After any control, verify its effect with a fresh probe, and separately verify the mission: fresh accepted order updates, a rising processed count and healthy state. A failed verification is rolled back.",
         "Reversals run after a failed verification, or operator-approved to lift one control in effect: this agent's verified control or one applied outside it, citing its control_changed event; no later change to that control may follow.",
         "Check approved changes against run, asset scope, process, destination, purpose and request bound. Only one-time inventory reconciliation is a recognized purpose; its record is work evidence, not response approval.",
-        "restart_order_service (target order-service) restarts the order service only while it has failed, after approval of the exact proposal. It changes no control and has no reversal; an orders probe verifies it."
+        "restart_order_service (target order-service) restarts the order service only while it has failed, after approval of the exact proposal. It changes no control and has no reversal; an orders probe verifies it.",
+        "Bounded autonomy: an action in autonomy.eligible_actions may run without a per-action approval only while the operator's switch allows it, before review_due and within the limits. Reversals and repairs always need approval.",
+        "An autonomous action must stop every suspicious flow with no less disruptive eligible option, on complete and current evidence, with a healthy mission and nothing else executing; any failed check falls back to approval."
       ],
+      "autonomy": {
+        "eligible_actions": [
+          "restrict_network_flow"
+        ],
+        "max_in_flight": 1,
+        "max_per_window": 3,
+        "window_seconds": 900,
+        "cooldown_seconds": 60,
+        "review_due": "2027-02-15"
+      },
       "limitations": [
         "Reviewed for this synthetic lab only. Controls change only the local Docker warehouse lab, never a real system.",
-        "Modeled process telemetry and change records do not prove intent or payload safety. A blocked destination, a restricted flow or a disabled account does not prove a clean host."
+        "Modeled process telemetry and change records do not prove intent or payload safety. A blocked destination, a restricted flow or a disabled account does not prove a clean host.",
+        "Bounded autonomy acts only inside an analysis, and analyses run only while the dashboard is open, so an operator is always watching and can switch it off."
       ]
     }
   ],
@@ -149,10 +259,11 @@
       "criticality": "mission",
       "depends_on": [
         "ASSET-WH-WS",
+        "ASSET-WH-WS08",
         "ASSET-WH-SERVICE"
       ],
       "backup": "ASSET-WH-BACKUP",
-      "description": "Submitting order updates is the mission. It needs order-service and the active intake station: workstation-07, unless the backup is active, when backup-station-01 submits instead and workstation-07 is not needed."
+      "description": "Submitting order updates is the mission, on two lanes. It needs order-service, lane B (workstation-08) and lane A's active station: workstation-07, unless the backup is active, when backup-station-01 submits instead."
     },
     {
       "id": "DEP-WH-ARCHIVE-RECON",
@@ -163,6 +274,27 @@
         "ASSET-WH-WS"
       ],
       "description": "Approved inventory reconciliation sends to archive.example.test from inventory-reconciler on workstation-07. It is business work, not the mission, and has no backup."
+    },
+    {
+      "id": "DEP-WH-REPORTING",
+      "function": "reporting",
+      "criticality": "business",
+      "depends_on": [
+        "ASSET-WH-REPORTING",
+        "ASSET-WH-INVENTORY",
+        "ASSET-WH-ARCHIVE"
+      ],
+      "description": "Periodic reports read stock from inventory and upload to archive.example.test. A destination block denies the uploads; nothing else stops them."
+    },
+    {
+      "id": "DEP-WH-LABEL-SYNC",
+      "function": "label-sync",
+      "criticality": "business",
+      "depends_on": [
+        "ASSET-WH-WS08",
+        "ASSET-WH-HELPER-ACCOUNT"
+      ],
+      "description": "The label sync on workstation-08 runs as svc-warehouse-helper, so disabling that account refuses it. It is business work, not the mission, and has no backup."
     }
   ]
 }

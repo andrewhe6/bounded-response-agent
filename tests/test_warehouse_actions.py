@@ -11,7 +11,7 @@ import pytest
 import warehouse_actions as actions
 from decision import DecisionRunner
 from reference_store import ReferenceStore
-from test_decision import FakeModel, final, settings
+from fakes import FakeModel, final, settings
 from test_warehouse import DockerReads
 from test_warehouse_decision import capture, selection
 from warehouse_grant import WarehouseGrantAuthority

@@ -15,7 +15,7 @@ import warehouse_watch
 from decision import DecisionRunner
 from monitor import MonitorRunner
 from reference_store import ReferenceStore
-from test_decision import FakeModel, final, settings
+from fakes import FakeModel, final, settings
 from test_warehouse import model_for
 from test_warehouse_decision import selection
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
@@ -23,6 +23,7 @@ from warehouse_adapter import WarehouseEvidence
 from warehouse_decision import WarehouseDecisionEvidence
 from warehouse_executor import WarehouseExecutor
 from warehouse_grant import WarehouseGrantAuthority
+from webapp import deps
 
 
 @pytest.fixture
@@ -31,13 +32,13 @@ def watched(lab, monkeypatch):
     lab.refs.write_bytes(Path("reference/warehouse_reference.json").read_bytes())
     refs = ReferenceStore(lab.refs)
     grants = WarehouseGrantAuthority()
-    monkeypatch.setattr(server, "WarehouseEvidence", lambda: WarehouseEvidence(lab.transport.reader, refs))
-    monkeypatch.setattr(server, "WarehouseDecisionEvidence",
+    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: WarehouseEvidence(lab.transport.reader, refs))
+    monkeypatch.setattr(deps, "WarehouseDecisionEvidence",
                         lambda: WarehouseDecisionEvidence(lab.transport.reader, refs))
-    monkeypatch.setattr(server, "WarehouseGrantAuthority", lambda: grants)
-    monkeypatch.setattr(server, "WarehouseExecutor", lambda *a, **k: WarehouseExecutor(grants, lab.transport, lab.journal))
-    monkeypatch.setattr(server, "RuntimeJournal", lambda: lab.journal)
-    monkeypatch.setattr(server, "load_settings", settings)
+    monkeypatch.setattr(deps, "WarehouseGrantAuthority", lambda: grants)
+    monkeypatch.setattr(deps, "WarehouseExecutor", lambda *a, **k: WarehouseExecutor(grants, lab.transport, lab.journal))
+    monkeypatch.setattr(deps, "RuntimeJournal", lambda: lab.journal)
+    monkeypatch.setattr(deps, "load_settings", settings)
     caps, choices = [], []
 
     async def fake_monitor(client, run_id, minutes, progress):
@@ -54,8 +55,8 @@ def watched(lab, monkeypatch):
         model = FakeModel(final(selection(action, event_ids=helper[-1:] or ["evt-000001"])))
         return await DecisionRunner(model, client, effective, progress).run(report=report, evidence_digest=digest)
 
-    monkeypatch.setattr(server, "run_live_monitor", fake_monitor)
-    monkeypatch.setattr(server, "run_live_decision", fake_decision)
+    monkeypatch.setattr(deps, "run_live_monitor", fake_monitor)
+    monkeypatch.setattr(deps, "run_live_decision", fake_decision)
     app = server.create_app(watch_loop=False)
     app.state.watch.reader = lab.transport.reader
     warehouse_mcp.captures.clear()
@@ -85,7 +86,7 @@ def test_watch_endpoints_need_the_token_and_validate():
         assert browser.get("/api/watch").status_code == 403
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
         view = browser.get("/api/watch").json()
-        assert view["enabled"] is True and view["interval_seconds"] == 5 and view["budget"]["limit"] == 10
+        assert view["enabled"] is True and view["interval_seconds"] == 5 and view["model_calls"]["used"] == 0
         assert app.state.watch_task is None  # the loop is off in tests
         for body in ({"enabled": "yes"}, {"enabled": True, "x": 1}, {}):
             assert browser.post("/api/watch", json=body).status_code == 400
@@ -110,7 +111,7 @@ def test_flagged_activity_runs_one_capped_analysis_and_waits_for_approval(lab, w
     tick(browser, app)
     assert "awaiting your approval" in log(browser, "alert")[-1]
     view = browser.get("/api/watch").json()
-    assert view["budget"]["used"] == 2  # one model call each for Monitor and Decision
+    assert view["model_calls"]["used"] == 2  # one model call each for Monitor and Decision
     # Nothing was approved or executed: that stays the operator's.
     assert lab.transport.sent == [] and browser.get("/api/executor").json()["status"] == "idle"
     tick(browser, app)
@@ -130,7 +131,8 @@ def test_after_an_approved_execution_the_probes_are_not_alerts(lab, watched):
     tick(browser, app)  # the helper and reconcile probes ran in between
     assert len(log(browser, "alert")) == alerts and len(caps) == 2
     # Approved before the watch's next scan: the analysis's outcome was still logged as it ended.
-    assert any("awaiting your approval [2 model calls]" in text for text in log(browser, "alert"))
+    assert any("awaiting your approval · " in text and text.endswith(", 2 model calls")
+               for text in log(browser, "alert"))
     assert not any("stopped" in text for text in log(browser, "agent"))
     assert any(text.startswith("executor: verified") for text in log(browser, "agent"))
     assert any("probe events were not scanned" in text for text in log(browser, "info"))
@@ -214,8 +216,8 @@ def test_rollback_stays_requestable_after_a_later_automatic_analysis(lab, watche
     assert source["proposal_id"] == exact["proposal_id"] and source["origin"] == "agent"
     assert source["reverses"] == exact["action"] and source["action"] == "allow_network_flow"
     tick(browser, app)  # the scan that moves past the Executor's own probe events
-    # Reconciliation still reaches the archive under the restriction: flagged, and not an echo.
-    lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "reconcile"})
+    # The restriction doesn't cover the drop site: the helper's upload there is flagged, not an echo.
+    lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "drop"})
     tick(browser, app)
     tick(browser, app)  # its automatic analysis clears the Executor's result ...
     assert len(caps) == 4 and browser.get("/api/executor").json()["result"] is None
@@ -227,21 +229,21 @@ def test_rollback_stays_requestable_after_a_later_automatic_analysis(lab, watche
 
 def test_a_failed_capture_keeps_the_flags_and_retries(lab, watched, monkeypatch):
     browser, app, caps, _ = watched
-    real = server.WarehouseEvidence
+    real = deps.WarehouseEvidence
     captures = []
 
     class FailingCapture:
         async def capture(self, minutes):
             captures.append(minutes)
             raise ValueError("Warehouse evidence changed while capturing; rerun Monitor.")
-    monkeypatch.setattr(server, "WarehouseEvidence", FailingCapture)
+    monkeypatch.setattr(deps, "WarehouseEvidence", FailingCapture)
     watch = app.state.watch
     tick(browser, app)  # flagged
     tick(browser, app)  # settled: the capture fails, so nothing starts
     assert captures == [60] and caps == [] and watch.status == "blocked" and watch.pending
     assert sum("could not be captured" in text for text in log(browser, "warn")) == 1
     assert not any("changed while capturing" in text for text in log(browser))  # a fixed message only
-    monkeypatch.setattr(server, "WarehouseEvidence", real)
+    monkeypatch.setattr(deps, "WarehouseEvidence", real)
     tick(browser, app)  # within the pause: no new attempt
     assert caps == [] and watch.status == "blocked"
     watch.retry_at = watch.clock()  # the 30 seconds have passed
@@ -302,7 +304,8 @@ def test_a_rejection_steps_down_then_suggests_again_then_stands_down(lab, watche
     assert third["proposal_id"] != second["proposal_id"] and third["reason"] == second["reason"]
     assert third["rejected_actions"] == ["block_one_destination", "restrict_network_flow"]
     assert "once more" in third["agent_note"] and "once more" in log(browser, "agent")[-1]
-    assert browser.get("/api/watch").json()["activity"]["text"] == "waiting for your approval: restrict_network_flow"
+    assert browser.get("/api/watch").json()["activity"]["text"] == (
+        "Your turn: approve or reject the proposal to restrict the helper's archive flow")
     # Rejected again: the agent stands down, and nothing ran.
     state = reject(browser, third)
     assert state["status"] == "reviewed" and state["operator_choice"] == "reject"
@@ -374,7 +377,7 @@ def test_the_agent_proposes_the_undo_after_a_quiet_period_and_the_lab_returns_to
     assert undo["proposal"]["action"] == "allow_network_flow" and undo["proposal"]["reverses"] == "restrict_network_flow"
     assert "proposes its undo" in log(browser, "agent")[-1]
     assert browser.get("/api/watch").json()["activity"]["text"] == (
-        "waiting for your approval of the undo: allow_network_flow")
+        "Your turn: approve or reject the proposal to lift the flow restriction")
     writes = len(lab.transport.sent)  # proposing changed nothing
     tick(browser, app)
     assert len(lab.transport.sent) == writes
@@ -426,19 +429,17 @@ def test_a_proposal_the_lab_changed_under_is_analyzed_again(lab, watched):
     assert browser.get("/api/decision").json()["proposal"]["action"] == "restrict_network_flow"
 
 
-def test_analyze_now_covers_the_flags_and_logs_its_outcome_outside_the_hourly_budget(lab, watched):
+def test_analyze_now_covers_the_flags_and_logs_its_outcome(lab, watched):
     browser, app, caps, _ = watched
     watch = app.state.watch
-    watch.budget.record(watch.clock(), 8)  # 8 of 10 hourly calls used: the watch can't start one
-    tick(browser, app)
-    tick(browser, app)
-    assert watch.status == "budget" and watch.pending and caps == []
+    tick(browser, app)  # flagged, still settling: the watch hasn't started an analysis
+    assert watch.status == "settling" and watch.pending and caps == []
     assert browser.post("/api/analysis/start", json={"minutes": 60, "mode": "warehouse"}).status_code == 202
     assert watch.pending == []
     assert log(browser, "agent")[-1] == "you started an analysis: Monitor, then Decision; it covers the 6 flagged event(s)"
     browser.portal.call(lambda: app.state.analysis_task)
     assert "awaiting your approval" in log(browser, "alert")[-1]
-    assert watch.view()["budget"]["used"] == 8  # its calls count against its own budget, not the hour's
+    assert watch.view()["model_calls"]["used"] == 2  # recorded, like an automatic analysis's
     tick(browser, app)
     assert len(caps) == 2 and not any(text.startswith("manual analysis") for text in log(browser, "agent"))
     assert watch.view()["activity"]["kind"] == "wait"
@@ -528,7 +529,7 @@ def test_a_failed_order_service_is_repaired_after_approval(lab, watched):
     assert pending["rollback_id"].startswith("RPR-") and pending["proposed_by"] == "agent"
     assert "proposes restarting it" in log(browser, "agent")[-1]
     assert browser.get("/api/watch").json()["activity"]["text"] == (
-        "waiting for your approval of the repair: restart_order_service")
+        "Your turn: approve or reject the proposal to restart the order service")
     # Rejecting keeps it down; the operator can request it again.
     assert restore(browser, app, "reject")["status"] == "rejected"
     tick(browser, app)
@@ -551,7 +552,7 @@ def test_a_failed_order_service_is_repaired_after_approval(lab, watched):
 def test_a_repair_grant_runs_nothing_else(lab, watched):
     browser, app, caps, _ = watched
     grants = app.state.warehouse_grants
-    refs = server.WarehouseEvidence().references
+    refs = deps.WarehouseEvidence().references
     repair = {"rollback_id": "RPR-ABC", "mode": "warehouse", "kind": "repair", "action": "restart_order_service",
               "target": "order-service", "run_id": lab.run, "origin": "agent",
               "expires_at": "2099-01-01T00:00:00+00:00"}
@@ -563,3 +564,18 @@ def test_a_repair_grant_runs_nothing_else(lab, watched):
     outcome = browser.portal.call(WarehouseExecutor(grants, lab.transport, lab.journal).repair, grant, repair)
     assert outcome["status"] == "denied" and outcome["reason"] == "denied_not_failed"  # it's running
     assert lab.transport.sent == []
+
+
+def test_the_watch_follows_the_private_watch_limits(monkeypatch, tmp_path):
+    import integration_settings
+    private = tmp_path / "integrations.toml"
+    private.write_text('[warehouse]\ncontract = "2"\n[watch]\nscan_seconds = 2\nundo_quiet_seconds = 45\n',
+                       encoding="utf-8")
+    monkeypatch.setattr(integration_settings, "INTEGRATIONS_PATH", private)
+    app = server.create_app(watch_loop=False)
+    watch = app.state.watch
+    assert (watch.scan_seconds, watch.undo_quiet.total_seconds()) == (2, 45)
+    with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
+        browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
+        view = browser.get("/api/watch").json()
+        assert view["interval_seconds"] == 2 and view["undo_quiet_seconds"] == 45

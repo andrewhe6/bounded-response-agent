@@ -15,7 +15,8 @@ import warehouse_adapter as warehouse
 from monitor import MonitorRunner
 from reference_store import ReferenceStore
 from runtime_store import RuntimeJournal
-from test_monitor import FakeModel, final_report, settings, tool_call
+from fakes import FakeModel, final_report, monitor_settings as settings, monitor_tool_call as tool_call
+from webapp import deps
 
 
 RUN = "a" * 24
@@ -33,10 +34,13 @@ class DockerReads:
             details += [("change_record", {"change_id": "CHG-WH-001", "status": "approved", "scope": "workstation-07",
                          "process": "warehouse-helper", "destination": "archive.example.test", "run_id": RUN,
                          "purpose": "one-time inventory reconciliation", "max_requests": 9})]
+        # Each event comes from the service the lab contract names as its source.
+        sources = {"order_update": "order-service", "process_start": "workstation-07", "network_connection": "gateway",
+                   "destination_received": "external", "change_record": "change-register"}
         self.events = {"run_id": RUN, "latest_sequence": len(details), "dropped_events": 0,
                        "truncated": False, "retention_limit": 256, "events": [
             {"event_id": f"evt-{i:06d}", "run_id": RUN, "timestamp": datetime.now(timezone.utc).isoformat(),
-             "source_asset": "order-service" if i == 1 else "workstation-07", "workstation_id": "workstation-07",
+             "source_asset": sources[event_type], "workstation_id": "workstation-07",
              "user_id": "warehouse-operator", "command": event_type, "event_type": event_type,
              "detail": detail, "outcome": "observed"} for i, (event_type, detail) in enumerate(details, 1)]}
         self.health = {"run_id": RUN, "healthy": True, "order_service": {"available": True, "processed_orders": 1},
@@ -46,14 +50,27 @@ class DockerReads:
         self.rules = {"run_id": RUN, "destination": "archive.example.test", "blocked": False}
         # The lab's default control state (contract 2.1 /controls); recorded W01-W09 predate it.
         self.controls = default_controls(RUN)
-        self.ready = {"ready": True, "service": "orders", "run_id": RUN, "contract_version": "2.2.0",
-                      "peers": {"workstation": RUN, "gateway": RUN, "external": RUN}}
+        self.ready = {"ready": True, "service": "orders", "run_id": RUN, "contract_version": "3.0.0",
+                      "peers": dict.fromkeys(LAB_PEERS, RUN)}
+        self.components = default_components(RUN)
 
     def __call__(self, path):
         self.paths.append(path)
         return deepcopy(self.events if path.startswith("/events") else self.health if path == "/health"
                         else self.controls if path == "/controls" else self.ready if path == "/ready"
-                        else self.rules)
+                        else self.components if path == "/components" else self.rules)
+
+
+# The lab's six peers (contract 3.0.0's /ready).
+LAB_PEERS = ("workstation", "workstation-08", "gateway", "external", "inventory", "reporting")
+
+
+def default_components(run_id):
+    """Contract 3.0.0's GET /components after a new run, with the traffic on and no tick yet."""
+    from warehouse_adapter import COMPONENTS
+
+    return {"run_id": run_id, "traffic": {"enabled": True, "interval_seconds": 3, "ticks": 0},
+            "components": {name: dict.fromkeys(keys, 0) for name, keys in COMPONENTS.items()}}
 
 
 def default_controls(run_id):
@@ -205,7 +222,8 @@ def test_configured_read_url_and_invalid_settings(monkeypatch, tmp_path):
     warehouse.read_docker("/rules")
     warehouse_control.WarehouseControl().read("ready", RUN)
     assert opened == ["http://localhost:9765/rules", "http://localhost:9765/ready"]
-    path.write_text('[warehouse]\nread_url = "http://192.0.2.1:8765"\ncontract = "2"\n')
+    path.write_text('[warehouse]\nread_url = "http://192.0.2.1:8765"\n'
+                    f'contract = "{integration_settings.SUPPORTED_CONTRACT}"\n')
     with pytest.raises(ValueError, match="settings invalid"):
         warehouse.read_docker("/rules")
     with pytest.raises(ValueError, match="read_unavailable"):
@@ -251,18 +269,18 @@ def test_reporting_citations_cannot_enter_warehouse():
 
 def test_dashboard_warehouse_run_and_response_boundary(monkeypatch):
     reads = DockerReads()
-    monkeypatch.setattr(server, "WarehouseEvidence", lambda: warehouse.WarehouseEvidence(reads))
-    monkeypatch.setattr(server, "load_settings", settings)
+    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: warehouse.WarehouseEvidence(reads))
+    monkeypatch.setattr(deps, "load_settings", settings)
     async def run(client, run_id, minutes, progress):
         assert run_id == RUN
         return await MonitorRunner(model_for(), client, settings(), progress).run(run_id=run_id, minutes=minutes)
-    monkeypatch.setattr(server, "run_live_monitor", run)
-    monkeypatch.setattr(server.RuntimeJournal, "append", lambda *args: None)
+    monkeypatch.setattr(deps, "run_live_monitor", run)
+    monkeypatch.setattr(deps.RuntimeJournal, "append", lambda *args: None)
     app = server.create_app()
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
-        assert "Lab status" in browser.get("/").text
-        assert browser.post("/api/monitor/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 202
+        assert "agent dashboard" in browser.get("/").text
+        assert browser.portal.call(app.state.monitor_only, 5).status_code == 202
         # Waiting on the task avoids sleeps and proves the actual dashboard worker path.
         browser.portal.call(lambda: app.state.monitor_task)
         report = browser.get("/api/monitor").json()

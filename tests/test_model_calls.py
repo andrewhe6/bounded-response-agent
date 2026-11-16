@@ -15,12 +15,14 @@ from decision import DecisionRunner, run_live_decision
 from monitor import RUN_BUDGET, MonitorRunner, RunBudget
 from reference_store import ReferenceStore
 from runtime_store import RuntimeJournal
-from test_decision import FakeModel, final, settings
-from test_monitor import final_report
+from fakes import FakeModel, final, settings
+from fakes import final_report
 from test_warehouse import DockerReads, model_for
 from test_warehouse_decision import capture, selection
 from warehouse_adapter import WarehouseEvidence
 from warehouse_decision import WarehouseDecisionEvidence
+from pathlib import Path
+from webapp import deps
 
 
 def used(input_tokens, output_tokens):
@@ -172,22 +174,22 @@ def dashboard(monkeypatch, tmp_path):
     """The dashboard with the real Decision entry point: Monitor's fake report decides the path."""
     reads = DockerReads("benign")
     reference = tmp_path / "warehouse.json"
-    reference.write_bytes(server.Path("reference/warehouse_reference.json").read_bytes())
+    reference.write_bytes(Path("reference/warehouse_reference.json").read_bytes())
     refs = ReferenceStore(reference)
     journal = RuntimeJournal(tmp_path / "runtime")
     reports = {"model": model_for()}
-    monkeypatch.setattr(server, "WarehouseEvidence", lambda: WarehouseEvidence(reads, refs))
-    monkeypatch.setattr(server, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads, refs))
-    monkeypatch.setattr(server, "load_settings", settings)
-    monkeypatch.setattr(server, "RuntimeJournal", lambda: journal)
+    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: WarehouseEvidence(reads, refs))
+    monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads, refs))
+    monkeypatch.setattr(deps, "load_settings", settings)
+    monkeypatch.setattr(deps, "RuntimeJournal", lambda: journal)
     monkeypatch.setattr(decision, "load_settings", settings)
     monkeypatch.setattr(decision, "load_api_key", lambda *_: pytest.fail("the Decision model was called"))
 
     async def fake_monitor(client, run_id, minutes, progress):
         return await MonitorRunner(reports["model"], client, monitor.capped(settings()), progress).run(
             run_id=run_id, minutes=minutes)
-    monkeypatch.setattr(server, "run_live_monitor", fake_monitor)
-    monkeypatch.setattr(server, "run_live_decision", run_live_decision)
+    monkeypatch.setattr(deps, "run_live_monitor", fake_monitor)
+    monkeypatch.setattr(deps, "run_live_decision", run_live_decision)
     monkeypatch.setattr(decision, "AsyncOpenAI", Gateway)
     Gateway.replies = []
     app = server.create_app(watch_loop=False)
@@ -250,7 +252,7 @@ def test_a_failed_capture_shows_no_model_use(dashboard, monkeypatch):
     class FailingCapture:
         async def capture(self, minutes):
             raise ValueError("Warehouse evidence changed while capturing; rerun Monitor.")
-    monkeypatch.setattr(server, "WarehouseEvidence", FailingCapture)
+    monkeypatch.setattr(deps, "WarehouseEvidence", FailingCapture)
     assert browser.post("/api/analysis/start", json={"minutes": 60, "mode": "warehouse"}).status_code == 202
     monitor_view = browser.get("/api/monitor").json()
     assert monitor_view["status"] == "unavailable" and monitor_view["usage"] is None
@@ -260,7 +262,7 @@ def test_the_analysis_budget_is_shared_by_monitor_and_decision(dashboard, monkey
     browser, app, _, reports, _ = dashboard
     reports["model"] = model_for(risk_level="needs_review", decision_review=True)
     monkeypatch.setattr(decision, "load_api_key", lambda *_: "offline-key")
-    monkeypatch.setattr(server.monitor, "RunBudget", lambda: RunBudget(calls=1))
+    monkeypatch.setattr(monitor, "RunBudget", lambda: RunBudget(calls=1))
     state = analyze(browser, app)
     assert browser.get("/api/monitor").json()["status"] == "completed"
     assert state["status"] == "budget_exhausted" and state["proposal"] is None

@@ -45,7 +45,9 @@ def test_the_model_still_sees_at_most_100_events(lab):
     evidence = asyncio.run(WarehouseEvidence(lab.transport.reader, ReferenceStore(lab.refs)).capture(5))
     result = asyncio.run(evidence.call_tool("get_it_recent_events", {"minutes": 5, "limit": 100})).structured_content
     assert len(result["events"]) == 100 and result["truncated"] is True
-    assert any("Incomplete event history" in text for text in result["limitations"])
+    # The capture is complete; only the listing is cut, and it says so (M3d).
+    assert any("Only the newest 100" in text for text in result["limitations"])
+    assert not any("Incomplete event history" in text for text in result["limitations"])
 
 
 def test_pages_that_cannot_complete_the_run_leave_it_marked_incomplete(lab):

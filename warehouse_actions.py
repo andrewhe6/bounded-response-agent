@@ -65,6 +65,32 @@ _ENTRIES = (
 REGISTRY: dict[str, Action] = {entry.name: entry for entry in _ENTRIES}
 FORWARD: tuple[Action, ...] = tuple(entry for entry in _ENTRIES if entry.reverses is None and not entry.repair)
 PROBES = frozenset(probe for entry in _ENTRIES for probe in entry.probes)
+# Bounded autonomy (decision D11): the one forward action this build may run under a policy grant,
+# and only while the reviewed policy names it too. A reversal, an undo or a repair never may.
+AUTONOMY_ELIGIBLE = frozenset({"restrict_network_flow"})
+
+# Plain names for the activity log and the dashboard's status line, written to follow "to".
+# The dashboard's own copy is webapp/static/format.js ACTIONS.
+LABELS = {
+    MONITOR: "keep monitoring",
+    "restrict_network_flow": "restrict the helper's archive flow",
+    "block_one_destination": f"block {DESTINATION}",
+    "disable_account": f"disable {ACCOUNT}",
+    "activate_backup": "move order intake to the backup station",
+    "isolate_workstation": f"isolate {WORKSTATION}",
+    "allow_network_flow": "lift the flow restriction",
+    "unblock_one_destination": f"unblock {DESTINATION}",
+    "enable_account": f"re-enable {ACCOUNT}",
+    "restore_primary": f"move order intake back to {WORKSTATION}",
+    "reconnect_workstation": f"reconnect {WORKSTATION}",
+    REPAIR: "restart the order service",
+}
+
+
+def label(name) -> str:
+    """The plain name of a registered action; anything else, shortened, as itself."""
+    known = LABELS.get(name) if type(name) is str else None
+    return known or (str(name)[:60] if name is not None else "?")
 
 
 def forward(name) -> Action | None:

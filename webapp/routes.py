@@ -1,0 +1,131 @@
+"""Authentication, the dashboard page and the route table; `create_app` builds the whole app.
+
+Every API route needs the loopback Host, a same-origin Origin (when sent) and the per-start
+dashboard token from the page; the page and its static modules need only the first two. The page
+is static ES modules under `webapp/static/` with no build step and no external resource; its CSP
+allows only same-origin scripts and styles, and the token reaches it in a `<meta>` tag.
+"""
+
+from __future__ import annotations
+
+import json
+import secrets
+from pathlib import Path
+from typing import Any
+
+from starlette.requests import Request
+from starlette.responses import HTMLResponse, JSONResponse, Response
+from starlette.routing import Route
+
+from webapp.analysis import Analysis
+from webapp.autonomy_wiring import AutonomyWiring
+from webapp.execution import Execution
+from webapp.mcp_tools import mcp
+from webapp.overview import Overview
+from webapp.restore import Restore
+from webapp.review import Review
+from webapp.state import State
+from webapp.watch_wiring import WatchWiring
+
+STATIC = Path(__file__).resolve().parent / "static"
+TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
+       "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+PAGE_HEADERS = {"Cache-Control": "no-store", "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff",
+                "Referrer-Policy": "no-referrer", "Content-Security-Policy": CSP}
+
+
+def static_files() -> dict[str, Path]:
+    """Every file the page may load, by its path under /static/; nothing else is ever served."""
+    return {path.relative_to(STATIC).as_posix(): path for path in sorted(STATIC.rglob("*"))
+            if path.is_file() and path.suffix in TYPES}
+
+
+class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, AutonomyWiring, Overview):
+    """One dashboard app: the shared state with every stage's behavior."""
+
+    def __init__(self, app: Any, port: int, watch_loop: bool) -> None:
+        State.__init__(self, app, port, watch_loop)
+        self.bind_desk()
+        self.build_watch()
+        self.init_autonomy()
+        self.static = static_files()
+        # Test seams for Monitor alone and Decision alone; no route reaches them.
+        app.state.monitor_only = self.monitor_only
+        app.state.decision_only = self.decision_only
+
+    def routes(self) -> list[Route]:
+        return [Route("/", self.home),
+                Route("/favicon.ico", self.favicon),
+                Route("/static/{path:path}", self.asset),
+                Route("/api/overview", self.overview),
+                Route("/api/incidents", self.incidents_list),
+                Route("/api/incidents/{incident_id}", self.incident_detail),
+                Route("/api/evidence", self.evidence),
+                Route("/api/audit", self.audit),
+                Route("/api/model-use", self.model_use),
+                Route("/api/monitor", self.monitor_status),
+                Route("/api/analysis/start", self.analysis_start, methods=["POST"]),
+                Route("/api/decision", self.decision_status),
+                Route("/api/decision/review", self.decision_review, methods=["POST"]),
+                Route("/api/decision/choose", self.decision_choose, methods=["POST"]),
+                Route("/api/executor", self.executor_status),
+                Route("/api/executor/start", self.executor_start, methods=["POST"]),
+                Route("/api/rollback", self.rollback_status),
+                Route("/api/rollback/request", self.rollback_request, methods=["POST"]),
+                Route("/api/rollback/review", self.rollback_review, methods=["POST"]),
+                Route("/api/watch", self.watch_status),
+                Route("/api/watch", self.watch_toggle, methods=["POST"]),
+                Route("/api/autonomy", self.autonomy_status),
+                Route("/api/autonomy", self.autonomy_toggle, methods=["POST"])]
+
+    def authorized(self, request: Request, *, require_token: bool = True) -> bool:
+        return (request.headers.get("host") in self.allowed_hosts
+                and ("origin" not in request.headers or request.headers["origin"] in self.allowed_origins)
+                and (not require_token or secrets.compare_digest(
+                    request.headers.get("x-dashboard-token", ""), self.token)))
+
+    async def home(self, request: Request) -> Any:
+        if not self.authorized(request, require_token=False):
+            return JSONResponse({"error": "Local dashboard only."}, status_code=403)
+        # The token is URL-safe base64, so it needs no escaping inside the attribute.
+        html = (STATIC / "index.html").read_text(encoding="utf-8").replace("__TOKEN__", self.token)
+        return HTMLResponse(html, headers=PAGE_HEADERS)
+
+    async def favicon(self, request: Request) -> Any:
+        """No icon: the browser's request gets an empty answer instead of a 404."""
+        return Response(status_code=204, headers=PAGE_HEADERS)
+
+    async def asset(self, request: Request) -> Any:
+        """One of the page's own modules, stylesheets or images; anything else is not found."""
+        if not self.authorized(request, require_token=False):
+            return JSONResponse({"error": "Local dashboard only."}, status_code=403)
+        path = self.static.get(request.path_params.get("path", ""))
+        if path is None:
+            return JSONResponse({"error": "Not found."}, status_code=404)
+        return Response(path.read_bytes(), media_type=TYPES[path.suffix], headers=PAGE_HEADERS)
+
+    async def read_body(self, request: Request, limit: int = 512) -> Any:
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > limit:
+                raise ValueError("Request too large.")
+            body.extend(chunk)
+        return json.loads(body)
+
+
+def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
+    """Add a token-protected local UI to the same HTTP server as MCP.
+
+    `watch_loop` starts the automatic warehouse watch's background loop on the dashboard's first
+    poll; tests turn it off and call the watch's tick directly.
+    """
+
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError("port must be 1-65535")
+    app = mcp.streamable_http_app(streamable_http_path="/mcp", stateless_http=True,
+                                  json_response=True, host="127.0.0.1")
+    dashboard = Dashboard(app, port, watch_loop)
+    app.state.dashboard = dashboard
+    app.router.routes.extend(dashboard.routes())
+    return app

@@ -11,13 +11,14 @@ import warehouse_mcp
 from decision import DecisionRunner
 from monitor import MonitorRunner
 from reference_store import ReferenceStore
-from test_decision import FakeModel, final, settings
+from fakes import FakeModel, final, settings
 from test_warehouse import DockerReads, RUN, model_for
 from test_warehouse_decision import selection
 from warehouse_adapter import WarehouseEvidence
 from warehouse_decision import WarehouseDecisionEvidence
+from webapp import deps
 
-WRITE_TOOLS = {"execute_approved_response", "request_operator_approval", "block_network_flow", "disable_account",
+WRITE_TOOLS = {"request_operator_approval", "block_network_flow", "disable_account",
                "isolate_endpoint", "activate_backup_system", "rollback_action", "restart_service"}
 READ_TOOLS = {"get_warehouse_capture", "get_warehouse_events", "get_warehouse_environment",
               "get_warehouse_reference_catalog", "get_warehouse_reference_asset",
@@ -52,8 +53,7 @@ def test_warehouse_tools_are_registered_and_read_only():
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
         assert READ_TOOLS <= set(tools)
         assert all(tools[name].annotations.read_only_hint is True for name in READ_TOOLS)
-        # Only the reporting Executor tool and the warehouse approval and control tools can write;
-        # none of them is ever offered to Monitor or Decision.
+        # Only the approval and control tools can write; none is ever offered to Monitor or Decision.
         writers = {name for name, tool in tools.items() if tool.annotations.read_only_hint is not True}
         assert writers == WRITE_TOOLS and not writers & set(warehouse_mcp.TOOL_MAP.values())
     mcp(check)
@@ -165,10 +165,10 @@ def test_registry_is_bounded_and_takes_only_warehouse_captures():
     assert warehouse_mcp.captures.get(None) is None
 
 
-def test_response_policy_answers_for_both_modes(tmp_path):
+def test_response_policy_answers_from_the_reviewed_warehouse_reference(tmp_path):
     async def check(session):
-        reporting = (await session.call_tool("get_response_policy", {"policy_id": "POL-RESPONSE-01"})).structured_content
-        assert reporting["status"] == "ok" and reporting["record"]["id"] == "POL-RESPONSE-01"
+        removed = (await session.call_tool("get_response_policy", {"policy_id": "POL-RESPONSE-01"})).structured_content
+        assert removed["status"] == "not_found"  # the reporting demo's policy is gone
         warehouse = (await session.call_tool("get_response_policy", {"policy_id": "POL-WH-RESPONSE"})).structured_content
         assert warehouse["status"] == "ok" and "isolate_workstation" in warehouse["record"]["allowed_actions"]
         missing = (await session.call_tool("get_response_policy", {"policy_id": "POL-OTHER"})).structured_content
@@ -249,10 +249,10 @@ def test_dashboard_warehouse_runs_use_mcp_tool_calls(monkeypatch, change):
     # and changed evidence is still stale_evidence.
     from starlette.testclient import TestClient
     reads = DockerReads("suspicious")
-    monkeypatch.setattr(server, "WarehouseEvidence", lambda: WarehouseEvidence(reads))
-    monkeypatch.setattr(server, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads))
-    monkeypatch.setattr(server, "load_settings", settings)
-    monkeypatch.setattr(server.RuntimeJournal, "append", lambda *args: None)
+    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: WarehouseEvidence(reads))
+    monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads))
+    monkeypatch.setattr(deps, "load_settings", settings)
+    monkeypatch.setattr(deps.RuntimeJournal, "append", lambda *args: None)
     clients = {}
 
     class ChangingModel(FakeModel):
@@ -272,12 +272,12 @@ def test_dashboard_warehouse_runs_use_mcp_tool_calls(monkeypatch, change):
         return await DecisionRunner(FakeModel(final(selection("block_one_destination"))), client, settings(),
                                     progress).run(report=report, evidence_digest=digest)
 
-    monkeypatch.setattr(server, "run_live_monitor", monitor)
-    monkeypatch.setattr(server, "run_live_decision", decision)
+    monkeypatch.setattr(deps, "run_live_monitor", monitor)
+    monkeypatch.setattr(deps, "run_live_decision", decision)
     app = server.create_app()
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
-        assert browser.post("/api/monitor/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 202
+        assert browser.portal.call(app.state.monitor_only, 5).status_code == 202
         browser.portal.call(lambda: app.state.monitor_task)
         report = browser.get("/api/monitor").json()
         assert isinstance(clients["monitor"], warehouse_mcp.WarehouseMcpClient)
@@ -288,7 +288,7 @@ def test_dashboard_warehouse_runs_use_mcp_tool_calls(monkeypatch, change):
         assert report["status"] == "completed", report
         tools = [entry["tool"] for entry in report["trace"] if entry["stage"] == "tool_result"]
         assert "get_it_recent_events" in tools and "get_reference_baseline" in tools
-        assert browser.post("/api/decision/start").status_code == 202
+        assert browser.portal.call(app.state.decision_only).status_code == 202
         browser.portal.call(lambda: app.state.decision_task)
         state = browser.get("/api/decision").json()
         assert state["status"] == "completed", state

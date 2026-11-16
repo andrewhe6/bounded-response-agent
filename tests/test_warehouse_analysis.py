@@ -14,26 +14,28 @@ from decision import DecisionRunner
 from monitor import MonitorRunner
 from reference_store import ReferenceStore
 from runtime_store import RuntimeJournal
-from test_decision import FakeModel, final, settings
+from fakes import FakeModel, final, settings
 from test_warehouse import DockerReads, model_for
 from test_warehouse_decision import selection
 from warehouse_adapter import WarehouseEvidence
 from warehouse_decision import WarehouseDecisionEvidence
+from pathlib import Path
+from webapp import deps
 
 
 @pytest.fixture
 def analysis(monkeypatch, tmp_path):
     reads = DockerReads()
     reference = tmp_path / "warehouse.json"
-    reference.write_bytes(server.Path("reference/warehouse_reference.json").read_bytes())
+    reference.write_bytes(Path("reference/warehouse_reference.json").read_bytes())
     refs = ReferenceStore(reference)
     journal = RuntimeJournal(tmp_path / "runtime")
     control = SimpleNamespace(action="continue_monitoring", fault=None, calls=[], gate=None,
                               entered=None, reference=reference, outcomes={}, pause_attempt=None)
-    monkeypatch.setattr(server, "WarehouseEvidence", lambda: WarehouseEvidence(reads, refs))
-    monkeypatch.setattr(server, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads, refs))
-    monkeypatch.setattr(server, "load_settings", settings)
-    monkeypatch.setattr(server, "RuntimeJournal", lambda: journal)
+    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: WarehouseEvidence(reads, refs))
+    monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads, refs))
+    monkeypatch.setattr(deps, "load_settings", settings)
+    monkeypatch.setattr(deps, "RuntimeJournal", lambda: journal)
 
     class FailingModel:
         def __init__(self, outcome):
@@ -87,7 +89,7 @@ def analysis(monkeypatch, tmp_path):
                 raise OSError("Evidence unavailable")
             return await super().capture(*args, **kwargs)
 
-    monkeypatch.setattr(server, "WarehouseDecisionEvidence", lambda: DecisionEvidence(reads, refs))
+    monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: DecisionEvidence(reads, refs))
 
     async def decision(client, report, digest, progress):
         control.calls.append("decision")
@@ -106,8 +108,8 @@ def analysis(monkeypatch, tmp_path):
             reads.rules["blocked"] = True
         return result
 
-    monkeypatch.setattr(server, "run_live_monitor", monitor)
-    monkeypatch.setattr(server, "run_live_decision", decision)
+    monkeypatch.setattr(deps, "run_live_monitor", monitor)
+    monkeypatch.setattr(deps, "run_live_decision", decision)
     app = server.create_app()
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
@@ -208,9 +210,8 @@ def test_analysis_rejects_overlapping_starts_at_each_stage(analysis, fault):
     try:
         assert browser.get("/api/monitor").json()["analysis_running"] is True
         assert start(browser).status_code == 409
-        assert browser.post("/api/monitor/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 409
-        assert browser.post("/api/decision/start").status_code == 409
-        assert browser.post("/api/command", json={"command": "reset"}).status_code == 409
+        assert browser.portal.call(app.state.monitor_only, 5).status_code == 409
+        assert browser.portal.call(app.state.decision_only).status_code == 409
     finally:
         browser.portal.call(control.gate.set)
     assert finish(browser, app)["status"] == "completed"
@@ -311,9 +312,10 @@ def test_progress_and_overlap_guard(analysis, stage):
         state = browser.get(f"/api/{stage}").json()
         assert state["status"] == "running"
         assert start(browser).status_code == 409
-        assert browser.post("/api/monitor/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 409
-        assert browser.post("/api/decision/start").status_code == 409
-        assert "usage.calls" in browser.get("/").text  # the page shows the analysis's model use
+        assert browser.portal.call(app.state.monitor_only, 5).status_code == 409
+        assert browser.portal.call(app.state.decision_only).status_code == 409
+        # The console's Model use tab shows the analysis's own model use.
+        assert "usage.calls" in browser.get("/static/tabs/model.js").text
     finally:
         browser.portal.call(control.gate.set)
     decision = finish(browser, app)

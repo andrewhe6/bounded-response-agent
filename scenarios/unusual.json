@@ -1,1 +1,0 @@
-{"schema_version":2,"steps":[{"command":"whoami","delay_seconds":0,"omit_process":false},{"command":"report open","delay_seconds":0,"omit_process":false},{"command":"report export-all","delay_seconds":0,"omit_process":false},{"command":"process helper","delay_seconds":0,"omit_process":false},{"command":"sync archive","delay_seconds":0,"omit_process":false}]}

@@ -12,10 +12,11 @@ import server
 import warehouse_actions as actions
 import warehouse_control as control
 from reference_store import ReferenceStore
-from test_decision import settings
+from fakes import settings
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
 from test_warehouse_isolate import on_backup
 from warehouse_e2e import approve, sent_controls
+from webapp import deps
 
 FORWARD = ["restrict_network_flow", "block_one_destination", "disable_account", "activate_backup",
            "isolate_workstation"]
@@ -128,12 +129,13 @@ def test_forward_and_rollback_grants_never_cross(lab):
     async def run():
         executor, result, references = await verified(lab, "block_one_destination")
         rollback = rollback_for(result)
-        # A rollback grant cannot run a forward action ...
-        _, _, proposal, report, evidence = await approve(lab, "disable_account")
+        # A rollback grant cannot run a forward action (the backup: with the helper's flow blocked,
+        # no other containment is eligible) ...
+        _, _, proposal, report, evidence = await approve(lab, "activate_backup")
         grant = executor.grants.issue_rollback(rollback, references)
         assert not await executor.grants.consume(grant, proposal, report, evidence)
         # ... and a forward grant cannot run a rollback.
-        executor2, forward_grant, *_ = await approve(lab, "disable_account")
+        executor2, forward_grant, *_ = await approve(lab, "activate_backup")
         assert not await executor2.grants.consume_rollback(forward_grant, rollback)
         # An expired rollback proposal gets no grant.
         assert executor.grants.issue_rollback(rollback_for(result, minutes=-1), references) is None
@@ -146,7 +148,7 @@ def test_a_changed_policy_gets_no_rollback_grant(lab, tmp_path):
         executor, result, _ = await verified(lab, "block_one_destination")
         changed = tmp_path / "changed.json"
         changed.write_text(Path("reference/warehouse_reference.json").read_text(encoding="utf-8")
-                           .replace("0.5.0-reviewed", "9.9.9-test"), encoding="utf-8")
+                           .replace("0.6.0-reviewed", "9.9.9-test"), encoding="utf-8")
         assert executor.grants.issue_rollback(rollback_for(result), ReferenceStore(changed)) is None
     asyncio.run(run())
 
@@ -155,20 +157,20 @@ def test_a_changed_policy_gets_no_rollback_grant(lab, tmp_path):
 def dashboard(lab, monkeypatch):
     """A verified block through the dashboard, with the lab's Executor and journal."""
     executor, grant, proposal, report, evidence = asyncio.run(approve(lab, "block_one_destination"))
-    monkeypatch.setattr(server, "WarehouseGrantAuthority", lambda: executor.grants)
-    monkeypatch.setattr(server, "WarehouseExecutor", lambda *a, **k: executor)
-    monkeypatch.setattr(server, "RuntimeJournal", lambda: lab.journal)
-    monkeypatch.setattr(server, "WarehouseDecisionEvidence", lambda: evidence)
-    monkeypatch.setattr(server, "load_settings", settings)
+    monkeypatch.setattr(deps, "WarehouseGrantAuthority", lambda: executor.grants)
+    monkeypatch.setattr(deps, "WarehouseExecutor", lambda *a, **k: executor)
+    monkeypatch.setattr(deps, "RuntimeJournal", lambda: lab.journal)
+    monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: evidence)
+    monkeypatch.setattr(deps, "load_settings", settings)
     async def decision(*_):
         return {"status": "completed", "message": "Reviewed", "proposal": proposal, "trace": [],
                 "api_rounds": 1, "model_tool_calls": 0, "model": "test"}
-    monkeypatch.setattr(server, "run_live_decision", decision)
+    monkeypatch.setattr(deps, "run_live_decision", decision)
     app = server.create_app()
     app.state.monitor_state.update(status="completed", mode="warehouse", report=report)
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
-        assert browser.post("/api/decision/start").status_code == 202
+        assert browser.portal.call(app.state.decision_only).status_code == 202
         browser.portal.call(lambda: app.state.decision_task)
         exact = {k: proposal[k] for k in ("proposal_id", "action", "target")}
         assert browser.post("/api/decision/review", json={**exact, "choice": "approve", "execute": True}).status_code == 200
@@ -238,7 +240,7 @@ def test_dashboard_refuses_a_rollback_after_a_foreign_control(lab, dashboard):
 def test_nothing_else_starts_while_a_rollback_runs(lab, dashboard, monkeypatch):
     # A running rollback holds the lab: no new analysis, review, choice or execution may start.
     browser, app, exact = dashboard
-    executor = server.WarehouseExecutor()
+    executor = deps.WarehouseExecutor()
     original, release = executor.rollback, []
     async def paused(*args):
         while not release:
@@ -250,8 +252,8 @@ def test_nothing_else_starts_while_a_rollback_runs(lab, dashboard, monkeypatch):
     assert browser.post("/api/rollback/review", json={**review, "choice": "approve"}).status_code == 202
     assert browser.get("/api/rollback").json()["status"] == "running"
     assert browser.post("/api/analysis/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 409
-    assert browser.post("/api/monitor/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 409
-    assert browser.post("/api/decision/start").status_code == 409
+    assert browser.portal.call(app.state.monitor_only, 5).status_code == 409
+    assert browser.portal.call(app.state.decision_only).status_code == 409
     assert browser.post("/api/decision/review", json={**exact, "choice": "approve"}).status_code == 409
     assert browser.post("/api/rollback/request", json=app.state.undo_request).status_code == 409
     release.append(True)

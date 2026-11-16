@@ -73,7 +73,7 @@ def read_run_events(fetch) -> dict:
 def read_docker(path: str) -> dict:
     """Only fixed GET routes on the configured loopback read URL, with no proxies,
     redirects, or unbounded bodies."""
-    if path not in {TAIL, "/health", "/rules", "/controls", "/ready"} and not PAGE.fullmatch(path):
+    if path not in {TAIL, "/health", "/rules", "/controls", "/components", "/ready"} and not PAGE.fullmatch(path):
         raise ValueError("Unsupported warehouse read.")
     try:
         base = load_warehouse_settings().read_url
@@ -99,6 +99,11 @@ def timestamp(value):
     if parsed.tzinfo is None:
         raise ValueError("Warehouse timestamp needs a timezone.")
     return parsed
+
+
+def in_window(events, start, end):
+    """The events whose timestamps fall from `start` through `end`, oldest first."""
+    return [e for e in events if start <= timestamp(e["timestamp"]) <= end]
 
 
 def reject_private_metadata(value, depth=0):
@@ -197,6 +202,39 @@ def validate_controls(controls, run_id):
     return controls
 
 
+# Lab contract 3.0 GET /components: each component and its counters, all ambient work.
+COMPONENTS = {"workstation-07": ("orders", "reconciliations", "stopped"), "backup-station-01": ("orders",),
+              "workstation-08": ("orders", "label_syncs", "label_syncs_denied"),
+              "order-service": ("accepted", "failed"), "inventory": ("reservations", "reads"),
+              "reporting": ("reports", "uploads", "uploads_denied"), "gateway": ("forwarded", "denied"),
+              "archive.example.test": ("received",), "drop.example.test": ("received",)}
+
+
+def validate_components(data, run_id=None):
+    """Lab contract 3.0 GET /components: the exact key sets, counters as integers of 0 or more, and,
+    when given, the bound run. A component this build doesn't know fails closed."""
+    reject_private_metadata(data)
+    if (type(data) is not dict or set(data) != {"run_id", "traffic", "components"}
+            or type(data["run_id"]) is not str or not re.fullmatch(r"[a-f0-9]{24}", data["run_id"])
+            or (run_id is not None and data["run_id"] != run_id)):
+        raise ValueError("Warehouse business traffic is malformed or from another run.")
+    traffic = data["traffic"]
+    if (type(traffic) is not dict or set(traffic) != {"enabled", "interval_seconds", "ticks"}
+            or type(traffic["enabled"]) is not bool or type(traffic["interval_seconds"]) is not int
+            or not 1 <= traffic["interval_seconds"] <= 60 or type(traffic["ticks"]) is not int
+            or traffic["ticks"] < 0):
+        raise ValueError("Warehouse traffic state is malformed.")
+    components = data["components"]
+    if type(components) is not dict or set(components) != set(COMPONENTS):
+        raise ValueError("Warehouse components are malformed or unknown to this agent build.")
+    for name, keys in COMPONENTS.items():
+        counters = components[name]
+        if (type(counters) is not dict or set(counters) != set(keys)
+                or any(type(value) is not int or value < 0 for value in counters.values())):
+            raise ValueError("Warehouse component counters are malformed.")
+    return data
+
+
 class WarehouseEvidence:
     mode = "warehouse"
 
@@ -267,11 +305,15 @@ class WarehouseEvidence:
                 raise ValueError("Warehouse reads cannot widen the captured review window.")
             else:
                 start = self.end - timedelta(minutes=minutes)
-                matching = [e for e in self.data["events"] if start <= timestamp(e["timestamp"]) <= self.end]
+                matching = in_window(self.data["events"], start, self.end)
                 limitations = ["Modeled process telemetry; no kernel tracing or proof of intent.",
                                "Warehouse baseline is a configuration proposal for teammate review."]
-                if self.data["dropped_events"] or self.data["truncated"] or len(matching) > limit:
+                if self.data["dropped_events"] or self.data["truncated"]:
                     limitations.append("Incomplete event history: dropped or truncated events may hide relevant activity.")
+                elif len(matching) > limit:
+                    # The capture holds every event; only this listing is cut to the newest ones.
+                    limitations.append(f"Only the newest {limit} of the window's {len(matching)} events are listed; "
+                                       "the capture holds them all.")
                 result = {"status": "ok", "mode": self.mode, "run_id": self.run_id,
                           "window_minutes": minutes, "window_start": start.isoformat(),
                           "window_end": self.end.isoformat(), "events": matching[-limit:],
@@ -284,7 +326,9 @@ class WarehouseEvidence:
                       "captured_at": self.end.isoformat(), "health": self.health, "rules": self.rules,
                       "controls": self.controls,
                       "limitations": ["Read-only evidence. Decision only proposes; a control runs only after an "
-                                      "operator approves the exact proposal and the deterministic Executor rechecks it."]}
+                                      "operator approves the exact proposal, or bounded autonomy's deterministic "
+                                      "checks pass for the one eligible action, and the deterministic Executor "
+                                      "rechecks it."]}
         elif name == "get_reference_catalog":
             result = self.references.catalog()
         else:

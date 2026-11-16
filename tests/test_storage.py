@@ -1,4 +1,4 @@
-"""The reference source, scenario scripts, and runtime journal stay separate."""
+"""The reviewed reference source and the runtime journal stay separate."""
 
 from __future__ import annotations
 
@@ -6,54 +6,42 @@ import json
 
 import pytest
 
-from environment import ITEnvironment
 from reference_store import REFERENCE_PATH, ReferenceStore
 from runtime_store import RuntimeJournal
-from scenario_store import load_scenario
 
 
 def test_reference_lookup_and_unknown_id() -> None:
     store = ReferenceStore()
     catalog = store.catalog()
     assert catalog["status"] == "ok"
-    assert catalog["version"] == "1.0.0"
-    assert store.lookup("baselines", "BASE-REPORT-01")["record"]["usual_report_count"] == 1
+    assert REFERENCE_PATH.name == "warehouse_reference.json"
+    assert store.lookup("baselines", "BASE-WH-ORDERS")["record"]["expected_orders_per_step"] == 2
     assert store.lookup("baselines", "BASE-UNKNOWN")["status"] == "not_found"
     assert store.lookup("baselines", "../unusual")["status"] == "not_found"
+    assert store.lookup("dependencies", "DEP-WH-ORDER-INTAKE")["status"] == "invalid_request"
 
 
 def test_missing_and_malformed_reference_fails_closed(tmp_path) -> None:
     missing = ReferenceStore(tmp_path / "missing.json")
     assert missing.catalog()["status"] == "unavailable"
-    environment = ITEnvironment(missing)
-    context = environment.context()
-    assert context["status"] == "unavailable"
-    assert "known_workflow" not in context
+    assert missing.lookup("assets", "ASSET-WH-WS")["status"] == "unavailable"
     malformed = tmp_path / "bad.json"
     malformed.write_text('{"schema_version":1}', encoding="utf-8")
     assert ReferenceStore(malformed).catalog()["status"] == "unavailable"
     duplicate = json.loads(REFERENCE_PATH.read_text(encoding="utf-8"))
     duplicate["assets"].append(duplicate["assets"][0])
     malformed.write_text(json.dumps(duplicate), encoding="utf-8")
-    assert ReferenceStore(malformed).lookup("assets", "ASSET-USER-01")["status"] == "unavailable"
+    assert ReferenceStore(malformed).lookup("assets", "ASSET-WH-WS")["status"] == "unavailable"
 
 
-WAREHOUSE_REFERENCE = REFERENCE_PATH.with_name("warehouse_reference.json")
-
-
-def test_reporting_reference_is_unchanged_by_the_optional_collection() -> None:
-    # C4b: mission_dependencies is optional, so the reporting reference stays valid as it is.
-    store = ReferenceStore()
-    assert set(store.catalog()["ids"]) == {"assets", "baselines", "behavior_guides", "response_policies"}
-    assert store.lookup("mission_dependencies", "DEP-WH-ORDER-INTAKE")["status"] == "not_found"
-    assert store.lookup("dependencies", "DEP-WH-ORDER-INTAKE")["status"] == "invalid_request"
+WAREHOUSE_REFERENCE = REFERENCE_PATH
 
 
 def test_warehouse_reference_models_the_mission_and_its_backup() -> None:
     store = ReferenceStore(WAREHOUSE_REFERENCE)
     catalog = store.catalog()
     assert catalog["status"] == "ok", catalog
-    assert catalog["ids"]["mission_dependencies"] == ["DEP-WH-ORDER-INTAKE", "DEP-WH-ARCHIVE-RECON"]
+    assert catalog["ids"]["mission_dependencies"] == ["DEP-WH-ORDER-INTAKE", "DEP-WH-ARCHIVE-RECON", "DEP-WH-REPORTING", "DEP-WH-LABEL-SYNC"]
     assets = {store.lookup("assets", asset_id)["record"]["name"]: store.lookup("assets", asset_id)["record"]["kind"]
               for asset_id in catalog["ids"]["assets"]}
     assert assets["svc-warehouse-helper"] == "service_account"
@@ -67,14 +55,14 @@ def test_warehouse_reference_models_the_mission_and_its_backup() -> None:
     assert "ASSET-WH-ARCHIVE" in archive["depends_on"]
 
 
-@pytest.mark.parametrize("change", ["unknown_kind", "duplicate_kind", "missing_required_kind", "unknown_asset",
+@pytest.mark.parametrize("change", ["unknown_kind", "duplicate_name", "missing_required_kind", "unknown_asset",
                                     "backup_not_backup", "criticality", "no_dependency", "unknown_field",
                                     "unknown_collection", "duplicate_id", "empty_collection"])
 def test_invalid_mission_model_fails_closed(tmp_path, change) -> None:
     data = json.loads(WAREHOUSE_REFERENCE.read_text(encoding="utf-8"))
     dependency = data["mission_dependencies"][0]
     if change == "unknown_kind": data["assets"][3]["kind"] = "firewall"
-    elif change == "duplicate_kind": data["assets"][4]["kind"] = "service_account"
+    elif change == "duplicate_name": data["assets"][4]["name"] = data["assets"][3]["name"]
     elif change == "missing_required_kind": data["assets"][0]["kind"] = "backup_system"
     elif change == "unknown_asset": dependency["depends_on"] = ["ASSET-WH-MISSING"]
     elif change == "backup_not_backup": dependency["backup"] = "ASSET-WH-WS"
@@ -89,22 +77,46 @@ def test_invalid_mission_model_fails_closed(tmp_path, change) -> None:
     assert ReferenceStore(path).catalog()["status"] == "unavailable"
 
 
-def test_scenario_scripts_are_bounded_and_not_reference_answers(tmp_path) -> None:
-    assert load_scenario("normal")[-1]["command"] == "sync partner"
-    assert load_scenario("incomplete")[-1]["omit_process"] is True
-    assert load_scenario("incomplete")[-1]["delay_seconds"] == 300
-    assert "scenario" not in REFERENCE_PATH.read_text(encoding="utf-8").lower()
-    assert "expected" not in REFERENCE_PATH.read_text(encoding="utf-8").lower()
-    (tmp_path / "unusual.json").write_text(json.dumps({
-        "schema_version": 2, "steps": [{"command": "del C:\\", "delay_seconds": 0,
-                                         "omit_process": False}]}), encoding="utf-8")
-    with pytest.raises(ValueError, match="Scenario script"):
-        load_scenario("unusual", tmp_path)
-    (tmp_path / "unusual.json").write_text(json.dumps({
-        "schema_version": 2, "steps": [{"command": "whoami", "delay_seconds": 601,
-                                         "omit_process": False}]}), encoding="utf-8")
-    with pytest.raises(ValueError, match="Scenario script"):
-        load_scenario("unusual", tmp_path)
+@pytest.mark.parametrize("change", ["process_field", "process_approval", "process_duplicate", "flow_field",
+                                    "flow_duplicate", "reads_rows", "reads_no_readers", "autonomy_outside_approval",
+                                    "autonomy_in_flight", "autonomy_date", "autonomy_extra", "two_users"])
+def test_invalid_baseline_lists_and_autonomy_fail_closed(tmp_path, change) -> None:
+    # Reference 0.6.0: the baseline's approved processes, flows and reads, and the policy's autonomy.
+    data = json.loads(WAREHOUSE_REFERENCE.read_text(encoding="utf-8"))
+    baseline, policy = data["baselines"][0], data["response_policies"][0]
+    if change == "process_field": baseline["processes"][0]["pid"] = "1"
+    elif change == "process_approval": baseline["processes"][0]["approval"] = "trusted"
+    elif change == "process_duplicate": baseline["processes"].append(dict(baseline["processes"][0]))
+    elif change == "flow_field": del baseline["approved_flows"][0]["destination"]
+    elif change == "flow_duplicate": baseline["approved_flows"].append(dict(baseline["approved_flows"][0]))
+    elif change == "reads_rows": baseline["inventory_reads"]["max_rows"] = 0
+    elif change == "reads_no_readers": baseline["inventory_reads"]["readers"] = []
+    elif change == "autonomy_outside_approval": policy["autonomy"]["eligible_actions"] = ["continue_monitoring"]
+    elif change == "autonomy_in_flight": policy["autonomy"]["max_in_flight"] = 2
+    elif change == "autonomy_date": policy["autonomy"]["review_due"] = "2027-02-30"
+    elif change == "autonomy_extra": policy["autonomy"]["kill_switch"] = False
+    else: data["assets"][1]["kind"] = "user"
+    path = tmp_path / "reference.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert ReferenceStore(path).catalog()["status"] == "unavailable"
+
+
+def test_the_baseline_and_autonomy_are_reviewed_data() -> None:
+    store = ReferenceStore(WAREHOUSE_REFERENCE)
+    baseline = store.lookup("baselines", "BASE-WH-ORDERS")["record"]
+    approved = {(row["host"], row["process"]) for row in baseline["processes"] if row["approval"] == "approved"}
+    assert ("workstation-07", "inventory-reconciler") in approved
+    assert ("workstation-07", "warehouse-helper") not in approved
+    assert {"host": "workstation-07", "process": "inventory-reconciler",
+            "destination": "archive.example.test"} in baseline["approved_flows"]
+    assert not any(flow["destination"] == "drop.example.test" for flow in baseline["approved_flows"])
+    autonomy = store.lookup("response_policies", "POL-WH-RESPONSE")["record"]["autonomy"]
+    assert autonomy["eligible_actions"] == ["restrict_network_flow"] and autonomy["max_in_flight"] == 1
+
+
+def test_reference_holds_no_scenario_answers() -> None:
+    text = REFERENCE_PATH.read_text(encoding="utf-8").lower()
+    assert "scenario" not in text and "expected_outcome" not in text
 
 
 def test_journal_appends_separate_jsonl_and_rejects_bad_records(tmp_path) -> None:
