@@ -21,6 +21,10 @@ until the operator approves it:
 
 Each of those is proposed automatically once.
 
+A two-step plan (M3e) also brings one analysis: once a backup whose proposal names `plan_next` is
+verified, the watch analyzes the run again from fresh evidence, so Decision can propose the
+isolation the backup made possible. It waits for the hourly budget like any flag.
+
 Two cases need no model, so the watch logs them and analyzes nothing: every flagged event is an
 attempt, on a flow the baseline doesn't approve, that a control this agent applied and verified
 has already stopped (a containment echo), or the mission turned unhealthy as the execution or
@@ -582,6 +586,18 @@ class Watch:
             self.logged[stage] = outcome["id"]
             self.note("agent", f"{outcome.get('label') or stage}: {outcome['status']}: {outcome['message']}")
 
+    def continue_plan(self, proposal_id: str, plan_next: str) -> None:
+        """The verified first step of a two-step plan (M3e): analyze the run once more.
+
+        The backup is verified, so the next analysis reads fresh evidence and Decision may propose
+        the step it enabled. It waits for the activity to settle and for the hourly budget like any
+        flag, and Analyze now covers it too. It is one analysis: the plan is not repeated.
+        """
+        self.pending.append({"id": f"plan-{proposal_id}", "event": None})
+        self.note("agent", f"{proposal_id} was verified and enables {plan_next}: the agent analyzes the run "
+                           "once more, from fresh evidence, so Decision can propose it")
+        self._persist()
+
     def set_enabled(self, enabled: bool) -> None:
         if enabled != self.enabled:
             self.enabled = enabled
@@ -865,24 +881,28 @@ class Watch:
             if not self.budget_noted:
                 self.budget_noted = True
                 self.note("warn", f"{used}, and an analysis may need {RESERVE}: the flagged activity is analyzed "
-                                  f"in about {minutes} minute(s)")
-            self._set("budget", f"{used}. The flagged activity is analyzed in about {minutes} minute(s).")
+                                  f"in about {minutes} minute(s), or now with Analyze now")
+            self._set("budget", f"{used}. The flagged activity is analyzed in about {minutes} minute(s), "
+                                "or use Analyze now.")
             return
         self.budget_noted = False
         if self.retry_at is not None and now < self.retry_at:
             self._set("blocked", BLOCKED)
             return
         count = len(self.pending)
-        # Only the agent's own second look (a retry, or a proposal the lab changed under): no new flag.
-        again = all(item["id"].startswith(("retry-", "lapsed-")) for item in self.pending)
+        # Only the agent's own second look (a retry, a proposal the lab changed under, or the next
+        # step of a plan): no new flag.
+        again = all(item["id"].startswith(("retry-", "lapsed-", "plan-")) for item in self.pending)
+        planned = any(item["id"].startswith("plan-") for item in self.pending)
         started = await self.start_analysis()
         if started is True:
             self.analysis_inflight = True
             self.retrying = again and any(item["id"].startswith("retry-") for item in self.pending)
             self.refusal = self.retry_at = None
             self.pending.clear()
-            self.note("agent", "automatic analysis started again: Monitor, then Decision" if again else
-                               f"automatic analysis started for {count} flagged event(s): Monitor, then Decision")
+            self.note("agent", "automatic analysis started for the plan's next step: Monitor, then Decision"
+                      if again and planned else "automatic analysis started again: Monitor, then Decision" if again
+                      else f"automatic analysis started for {count} flagged event(s): Monitor, then Decision")
             self._incident("analysis_started", "automatic analysis started: Monitor, then Decision",
                            open_as="activity", title="Analysis of flagged activity")
             self._set("analyzing", "Automatic analysis running.")

@@ -403,9 +403,9 @@ def test_hourly_budget_holds_flagged_activity_until_calls_age_out():
     tick(watch, clock)
     assert server.started == 0 and watch.status == "budget" and watch.pending
     assert texts(watch, "warn") == ["8 of 10 model calls used this hour, and an analysis may need 4: the flagged "
-                                    "activity is analyzed in about 60 minute(s)"]  # noted once
+                                    "activity is analyzed in about 60 minute(s), or now with Analyze now"]  # noted once
     assert watch.message == ("8 of 10 model calls used this hour. The flagged activity is analyzed in about "
-                             "60 minute(s).")
+                             "60 minute(s), or use Analyze now.")
     assert watch.view()["activity"] == {"kind": "busy", "text": "flagged activity waits for the hourly model budget"}
     assert watch.view()["budget"] == {"used": 8, "limit": 10, "window_minutes": 60, "per_analysis": 4}
     tick(watch, clock, seconds=3600)

@@ -55,6 +55,8 @@ class Review:
                                   "The Executor rechecks the policy, the grant and this action's own "
                                   "preconditions before any write."],
                 "approval_required": True,
+                # The two-step plan comes from the checked comparison, never from the replaced proposal.
+                "plan_next": candidate.get("enables"),
                 "replaces_proposal_id": proposal["proposal_id"],
                 "less_disruptive_eligible": warehouse_decision.less_disruptive_eligible(
                     comparison, candidate["action"]),

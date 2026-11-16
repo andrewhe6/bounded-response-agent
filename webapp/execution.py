@@ -10,6 +10,7 @@ import asyncio
 import json
 import secrets
 from copy import deepcopy
+from datetime import datetime, timezone
 from typing import Any
 
 from mcp import Client
@@ -118,6 +119,31 @@ class Execution:
                                        "message": "Warehouse execution ended. Rerun Monitor."})
             self.record_finished("executor", self.executor_state, self.control_runs["execution"])
             self.note_execution_outcome(proposal)
+            if self.executor_state["status"] == "verified" and proposal.get("plan_next"):
+                self.continue_plan(proposal)
+
+    def continue_plan(self, proposal: dict[str, Any]) -> None:
+        """The verified first step of a two-step plan (M3e): audit `plan_continued`, then let the watch
+        analyze the run once more, so Decision can propose the enabled step from fresh evidence.
+
+        Nothing is approved or run here: the next step is a new proposal for the operator. When the
+        audit can't be recorded, the plan stops here, unrecorded steps being never taken.
+        """
+        audit_id = "AUD-" + secrets.token_hex(6).upper()
+        try:
+            deps.RuntimeJournal().append("audit", {
+                "audit_id": audit_id, "created_at": datetime.now(timezone.utc).isoformat(),
+                "event_type": "plan_continued", "subject_id": proposal["proposal_id"],
+                "details": json.dumps({"verified": proposal["action"], "plan_next": proposal["plan_next"],
+                                       "run": proposal["run_id"], "model_called": False}, separators=(",", ":"))})
+        except (OSError, ValueError):
+            self.watch.note("warn", f"{proposal['proposal_id']}'s next step could not be recorded, so it is not "
+                                    "analyzed automatically; use Analyze now")
+            return
+        self.incident("plan_continued", f"{proposal['action']} was verified and enables {proposal['plan_next']}: "
+                                        "the agent analyzes the run once more", refs={
+                          "proposals": [proposal["proposal_id"]], "audits": [audit_id]})
+        self.watch.continue_plan(proposal["proposal_id"], proposal["plan_next"])
 
     def note_execution_outcome(self, proposal: dict[str, Any]) -> None:
         """Add the Executor's reported outcome to the open incident, as the Executor verified it."""
