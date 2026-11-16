@@ -82,7 +82,8 @@ def test_incidents_are_listed_and_read_with_their_timeline(lab, watched):
     assert len(listing["incidents"]) == 1 and listing["open"] == listing["incidents"][0]["incident_id"]
     detail = browser.get(f"/api/incidents/{listing['open']}").json()
     assert list(detail["stages"]) == ["detected", "assessed", "proposed"]
-    assert [entry["kind"] for entry in detail["timeline"]][-2:] == ["assessed", "proposed"]
+    # Monitor called the activity routine, so bounded autonomy declined: the operator decides.
+    assert [entry["kind"] for entry in detail["timeline"]][-3:] == ["assessed", "proposed", "autonomy_declined"]
     assert proposal["proposal_id"] in detail["refs"]["proposals"]
     assert browser.get("/api/incidents/INC-UNKNOWN").status_code == 404
 

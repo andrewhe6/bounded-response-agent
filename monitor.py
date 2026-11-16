@@ -158,8 +158,8 @@ INSTRUCTIONS = (
     "Return one concise JSON report matching the specified schema. Cite only observed event IDs and "
     "reference IDs you actually retrieved. Cite no more than 12 unique, representative event IDs; do not "
     "cite every repetitive event. Use decision_review for a case warranting Decision Agent review. "
-    "This is investigation only. Decision proposes; only an operator approval lets the "
-    "deterministic Executor apply a control. "
+    "This is investigation only. Decision proposes; only an operator approval, or bounded autonomy's "
+    "deterministic checks for the one eligible action, lets the deterministic Executor apply a control. "
     "The captured review window cannot be widened; use its fixed end."
 )
 

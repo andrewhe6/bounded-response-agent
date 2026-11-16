@@ -119,6 +119,7 @@ class Execution:
                                        "message": "Warehouse execution ended. Rerun Monitor."})
             self.record_finished("executor", self.executor_state, self.control_runs["execution"])
             self.note_execution_outcome(proposal)
+            self.note_autonomy_outcome(proposal)
             if self.executor_state["status"] == "verified" and proposal.get("plan_next"):
                 self.continue_plan(proposal)
 
@@ -164,14 +165,15 @@ class Execution:
             self.incident("execution_" + status, f"Executor: {status}: {self.executor_state.get('message', '')}",
                           refs=refs)
 
-    def start_warehouse_execution(self, proposal: dict[str, Any]) -> None:
-        """Called under review_lock after an exact warehouse approval is established."""
+    def start_warehouse_execution(self, proposal: dict[str, Any], *, authorized_by: str = "operator") -> None:
+        """Called under review_lock after an exact warehouse approval, or bounded autonomy's policy
+        authorization (`authorized_by="policy"`), is established."""
         grant, self.warehouse_grant = self.warehouse_grant, None
         # A pending undo or repair proposal no longer describes the lab once a new control runs.
         self.rollback_state.update({"status": "idle", "proposal": None, "result": None,
                                     "message": "Nothing to restore."})
         self.executor_state.update({"status": "running", "message": "Checking warehouse approval and readiness.",
-                                    "trace": [], "result": None})
+                                    "trace": [], "result": None, "authorized_by": authorized_by})
         self.watch.mark_resync()
         self.incident("executing", f"Executor is applying {proposal['action']} -> {proposal['target']} and "
                                    "verifying it", stage="executing", refs={"proposals": [proposal["proposal_id"]]})

@@ -128,7 +128,8 @@ class WarehouseDecisionEvidence(WarehouseEvidence):
                          "other_destination": {"name": actions.DESTINATION},
                          "workstation": {"id": actions.WORKSTATION},
                          "mission_dependencies": mission_dependencies(self.references),
-                         "limitations": ["Decision is proposal only; an operator approval lets the deterministic "
+                         "limitations": ["Decision is proposal only; an operator approval, or bounded autonomy's "
+                                         "deterministic checks for the one eligible action, lets the deterministic "
                                          "Executor apply the exact control after rechecking it; provisional baseline."]})
         return result
 

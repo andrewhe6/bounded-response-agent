@@ -326,7 +326,9 @@ class WarehouseEvidence:
                       "captured_at": self.end.isoformat(), "health": self.health, "rules": self.rules,
                       "controls": self.controls,
                       "limitations": ["Read-only evidence. Decision only proposes; a control runs only after an "
-                                      "operator approves the exact proposal and the deterministic Executor rechecks it."]}
+                                      "operator approves the exact proposal, or bounded autonomy's deterministic "
+                                      "checks pass for the one eligible action, and the deterministic Executor "
+                                      "rechecks it."]}
         elif name == "get_reference_catalog":
             result = self.references.catalog()
         else:

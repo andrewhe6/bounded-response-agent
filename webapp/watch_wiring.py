@@ -55,6 +55,8 @@ class WatchWiring:
                              "retryable": bool(self.decision_state.get("retryable")),
                              "stale_reason": self.decision_state.get("stale_reason"),
                              "expires_at": proposal.get("expires_at"),
+                             # Bounded autonomy (D11) authorized it: no operator decision is awaited.
+                             "authorized_by_policy": self.decision_state.get("operator_choice") == "policy",
                              # A warehouse control the operator has not decided on yet.
                              "awaiting": (self.decision_state["status"] == "completed"
                                           and self.decision_state["operator_choice"] is None

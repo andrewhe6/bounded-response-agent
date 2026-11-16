@@ -37,6 +37,7 @@ deploy anything.
 | --- | --- |
 | `server.py`, `webapp/`, `dashboard.html` | Local dashboard and MCP server (Starlette/Uvicorn, loopback only): `server.py` starts it, and `webapp/` holds one module per stage (analysis, review, execution, restore, watch wiring, routes) over shared state |
 | `monitor.py`, `decision.py` | Monitor and Decision: one bounded model call each over a warehouse capture |
+| `autonomy.py`, `agent_store.py`, `incidents.py` | Bounded autonomy's pure gate (D11); the SQLite agent store under ignored `runtime/` (settings, watch cursor, controls, model and autonomy ledgers, incidents; never a grant); incidents and their timelines |
 | `reference_store.py`, `reference/` | The reviewed warehouse reference and policy (digest pinned in code) |
 | `runtime_store.py` | JSONL runtime journal under ignored `runtime/` |
 | `warehouse_*.py` | Warehouse read adapter, Decision comparison, grant authority, control transport and Executor |

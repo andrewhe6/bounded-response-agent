@@ -16,6 +16,7 @@ from starlette.responses import HTMLResponse, JSONResponse
 from starlette.routing import Route
 
 from webapp.analysis import Analysis
+from webapp.autonomy_wiring import AutonomyWiring
 from webapp.execution import Execution
 from webapp.mcp_tools import mcp
 from webapp.overview import Overview
@@ -27,13 +28,14 @@ from webapp.watch_wiring import WatchWiring
 PAGE = Path(__file__).resolve().parent.parent / "dashboard.html"
 
 
-class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, Overview):
+class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, AutonomyWiring, Overview):
     """One dashboard app: the shared state with every stage's behavior."""
 
     def __init__(self, app: Any, port: int, watch_loop: bool) -> None:
         State.__init__(self, app, port, watch_loop)
         self.bind_desk()
         self.build_watch()
+        self.init_autonomy()
         # Test seams for Monitor alone and Decision alone; no route reaches them.
         app.state.monitor_only = self.monitor_only
         app.state.decision_only = self.decision_only
@@ -55,7 +57,9 @@ class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, Overvi
                 Route("/api/rollback/request", self.rollback_request, methods=["POST"]),
                 Route("/api/rollback/review", self.rollback_review, methods=["POST"]),
                 Route("/api/watch", self.watch_status),
-                Route("/api/watch", self.watch_toggle, methods=["POST"])]
+                Route("/api/watch", self.watch_toggle, methods=["POST"]),
+                Route("/api/autonomy", self.autonomy_status),
+                Route("/api/autonomy", self.autonomy_toggle, methods=["POST"])]
 
     def authorized(self, request: Request, *, require_token: bool = True) -> bool:
         return (request.headers.get("host") in self.allowed_hosts

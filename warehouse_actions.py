@@ -65,6 +65,9 @@ _ENTRIES = (
 REGISTRY: dict[str, Action] = {entry.name: entry for entry in _ENTRIES}
 FORWARD: tuple[Action, ...] = tuple(entry for entry in _ENTRIES if entry.reverses is None and not entry.repair)
 PROBES = frozenset(probe for entry in _ENTRIES for probe in entry.probes)
+# Bounded autonomy (decision D11): the one forward action this build may run under a policy grant,
+# and only while the reviewed policy names it too. A reversal, an undo or a repair never may.
+AUTONOMY_ELIGIBLE = frozenset({"restrict_network_flow"})
 
 
 def forward(name) -> Action | None:

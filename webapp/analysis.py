@@ -154,6 +154,9 @@ class Analysis:
             return
         self.no_retry(self.decision_state)
         self.note_decision_outcome()
+        # Bounded autonomy (D11) acts only here, inside an analysis; otherwise the operator decides.
+        if await self.try_autonomy():
+            return
         await self.request_approval()
 
     def note_monitor_outcome(self) -> None:

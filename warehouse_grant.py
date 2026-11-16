@@ -8,7 +8,9 @@ import secrets
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from threading import Lock
+from typing import Callable
 
+import autonomy
 import warehouse_actions as actions
 from warehouse_actions import grantable, policy_covers
 from warehouse_adapter import timestamp
@@ -20,6 +22,8 @@ from warehouse_impact import BACKUP, EFFECTS
 REVIEWED_POLICY_SHA256 = "20da1cdb0fc81b05133cd29df0351d9e4750a5af6d247cef363e59142e8dc88b"
 REVIEWED_REFERENCE_VERSION = "0.6.0-reviewed"
 GRANT_LIFETIME = timedelta(minutes=5)
+# An operator's exact approval, or bounded autonomy's policy authorization (decision D11).
+GRANT_KINDS = ("human", "policy")
 # Containment that needs a suspicious transfer the action stops, cited by the proposal, that no
 # approved change covers (reference 0.6.0).
 NEEDS_SUSPICIOUS_TRANSFER = set(NEEDS_SUSPICIOUS_TRANSFER_ACTIONS)
@@ -45,10 +49,44 @@ def _digest(value: dict) -> str:
                                       ensure_ascii=False).encode()).hexdigest()
 
 
+def pinned_policy(references) -> dict | None:
+    """The reviewed response policy, if it is the one this build pins (its digest and the reference
+    version); otherwise None."""
+    try:
+        catalog = references.catalog()
+        policy = references.lookup("response_policies", POLICY_ID)
+        if (catalog.get("status") == "ok" and policy.get("status") == "ok"
+                and catalog["version"] == REVIEWED_REFERENCE_VERSION
+                and _digest(policy["record"]) == REVIEWED_POLICY_SHA256):
+            return policy["record"]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return None
+
+
 class WarehouseGrantAuthority:
+    """One-use grants. A `human` grant follows the operator's exact approval; a `policy` grant
+    (bounded autonomy, decision D11) follows the autonomy gate's checks, with the same bindings."""
+
     def __init__(self) -> None:
         self._lock = Lock()
         self._grants: dict[str, dict] = {}
+        # Bounded autonomy's kill switch, set by the server. It is read when a policy grant is
+        # issued and once more in consume(), immediately before the Executor dispatches the
+        # control. Unset, no policy grant is issued or consumed.
+        self.autonomy_allowed: Callable[[], bool] = lambda: False
+
+    def _policy_grantable(self, proposal: dict, evidence) -> bool:
+        """A policy grant's own conditions: the registry and the reviewed policy both let this
+        action run under bounded autonomy, before its review date, and the switch is on."""
+        try:
+            policy = evidence.references.lookup("response_policies", POLICY_ID)
+            return (policy.get("status") == "ok"
+                    and autonomy.policy_refusal(proposal["action"], policy["record"],
+                                                datetime.now(timezone.utc).date()) is None
+                    and self.autonomy_allowed() is True)
+        except Exception:
+            return False
 
     def clear(self) -> None:
         with self._lock:
@@ -110,8 +148,10 @@ class WarehouseGrantAuthority:
         except (KeyError, TypeError, ValueError, OSError, AttributeError):
             return False
 
-    async def issue(self, proposal: dict, report: dict, evidence) -> str | None:
-        if not await self._current(proposal, report, evidence):
+    async def issue(self, proposal: dict, report: dict, evidence, *, kind: str = "human") -> str | None:
+        if kind not in GRANT_KINDS or not await self._current(proposal, report, evidence):
+            return None
+        if kind == "policy" and not self._policy_grantable(proposal, evidence):
             return None
         expires = min(timestamp(proposal["expires_at"]), datetime.now(timezone.utc) + GRANT_LIFETIME)
         if expires <= datetime.now(timezone.utc):
@@ -120,8 +160,14 @@ class WarehouseGrantAuthority:
         with self._lock:
             self._grants.clear()
             self._grants[grant_id] = {"proposal": deepcopy(proposal), "report": deepcopy(report),
-                                      "expires_at": expires.isoformat()}
+                                      "expires_at": expires.isoformat(), "kind": kind}
         return grant_id
+
+    def kind(self, grant_id: str) -> str | None:
+        """A held forward grant's kind (`human` or `policy`), or None; never the grant itself."""
+        with self._lock:
+            grant = self._grants.get(grant_id)
+            return grant.get("kind") if grant and "proposal" in grant else None
 
     async def consume(self, grant_id: str, proposal: dict, report: dict, evidence) -> bool:
         with self._lock:
@@ -130,9 +176,12 @@ class WarehouseGrantAuthority:
             return False
         try:
             return (datetime.now(timezone.utc) < timestamp(grant["expires_at"])
+                    and grant["kind"] in GRANT_KINDS
                     and grant["proposal"] == proposal and grant["report"] == report
                     and await self._current(proposal, report, evidence)
-                    and datetime.now(timezone.utc) < timestamp(grant["expires_at"]))
+                    and datetime.now(timezone.utc) < timestamp(grant["expires_at"])
+                    # The kill switch, last: the Executor dispatches the control right after this.
+                    and (grant["kind"] == "human" or self._policy_grantable(proposal, evidence)))
         except (KeyError, TypeError, ValueError):
             return False
 

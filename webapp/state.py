@@ -96,7 +96,7 @@ class State:
         self.decision_state.update({"status": "idle", "message": message, "trace": [],
                                     "retryable": False, "stale_reason": None, "stale_awaiting": False,
                                     "proposal": None, "operator_choice": None, "approval_request": None,
-                                    "api_rounds": 0, "model_tool_calls": 0, "model": None})
+                                    "autonomy": None, "api_rounds": 0, "model_tool_calls": 0, "model": None})
 
     def restore_controls(self) -> None:
         """After a restart, the agent's own verified controls and execution stack, as last saved (M1e).

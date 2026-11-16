@@ -702,6 +702,9 @@ class Watch:
         if monitor["status"] != "completed":
             stopped = monitor
             self.note("agent", f"Monitor stopped ({monitor['status']}): {monitor['message']} [{calls} model calls]")
+        elif decision["status"] == "reviewed" and decision.get("authorized_by_policy") and decision.get("action"):
+            self.note("alert", f"Decision {decision['proposal_id']} proposes {decision['action']} -> "
+                               f"{decision['target']}: authorized by policy (bounded autonomy) [{calls} model calls]")
         elif decision["status"] == "completed" and decision.get("action"):
             if decision["action"] == "continue_monitoring":
                 self.note("agent", f"Monitor {monitor.get('risk_level')}; Decision {decision['proposal_id']}: "
