@@ -161,11 +161,17 @@ def up(args) -> int:
     if shutil.which("docker") is None:
         say("The docker CLI isn't on PATH: install or start Docker Desktop.")
         return 1
-    say(f"Starting the lab in {lab_dir} (a first build takes a few minutes) ...")
-    if compose(lab_dir, "up", "-d", "--build", "--wait", "--wait-timeout", str(LAB_WAIT), timeout=LAB_WAIT + 600).returncode:
-        say("The lab didn't start. If a port is taken, set LAB_CONSOLE_PORT (console) or free 8765/8766, "
-            "then run up again. See: docker compose ps")
-        return 1
+    if lab_run(read_url):
+        # A lab that already runs is left alone: rebuilding it would recreate its containers and
+        # start a new lab run in the middle of a demo.
+        say("The lab is already running; it is left as it is.")
+    else:
+        say(f"Starting the lab in {lab_dir} (a first build takes a few minutes) ...")
+        if compose(lab_dir, "up", "-d", "--build", "--wait", "--wait-timeout", str(LAB_WAIT),
+                   timeout=LAB_WAIT + 600).returncode:
+            say("The lab didn't start. If a port is taken, set LAB_CONSOLE_PORT (console) or free 8765/8766, "
+                "then run up again. See: docker compose ps")
+            return 1
     if not wait(lambda: lab_run(read_url), 60):
         say("The lab answers but has no run yet; check: docker compose ps")
         return 1

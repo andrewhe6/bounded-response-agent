@@ -39,6 +39,8 @@ def launcher(tmp_path, monkeypatch):
 
     def run(command, *, cwd=None, timeout=600, capture=False):
         commands.append((command, cwd))
+        if command[:3] == ["docker", "compose", "up"]:
+            state.lab_running = True
         out = json.dumps({"console": f"http://127.0.0.1:8767/#token={TOKEN}"}) if "console" in command else ""
         return subprocess.CompletedProcess(command, 0, stdout=out, stderr="")
 
@@ -47,13 +49,13 @@ def launcher(tmp_path, monkeypatch):
             started.append((command, options))
             self.pid = 4242
 
-    state = SimpleNamespace(dashboard=False, run=RUN)
+    state = SimpleNamespace(dashboard=False, run=RUN, lab_running=False)
     monkeypatch.setattr(demo, "run", run)
     monkeypatch.setattr(demo.subprocess, "Popen", Process)
     monkeypatch.setattr(demo.webbrowser, "open", opened.append)
     monkeypatch.setattr(demo.shutil, "which", lambda name: "docker")
     monkeypatch.setattr(demo, "answers", lambda url, host=None: state.dashboard or bool(started))
-    monkeypatch.setattr(demo, "lab_run", lambda url: state.run)
+    monkeypatch.setattr(demo, "lab_run", lambda url: state.run if state.lab_running else None)
     monkeypatch.setattr(demo, "wait", lambda condition, seconds: bool(condition()))
     return SimpleNamespace(demo=demo, conf=conf, lab=lab, settings=settings, commands=commands, opened=opened,
                            started=started, state=state)
@@ -102,8 +104,10 @@ def test_up_reuses_a_running_dashboard_and_stops_when_the_lab_has_no_run(launche
     write_settings(launcher)
     launcher.demo.RUNTIME.mkdir()
     launcher.demo.PID_FILE.write_text(json.dumps({"pid": 1, "port": 8000}))
-    launcher.state.dashboard = True
+    launcher.state.dashboard = launcher.state.lab_running = True
     assert launcher.demo.main(["up", "--no-browser"]) == 0
+    # A running lab is left alone: rebuilding it would start a new lab run mid-demo.
+    assert not any(command[:3] == ["docker", "compose", "up"] for command, _ in launcher.commands)
     assert launcher.started == [] and launcher.opened == []
     launcher.state.run = None
     assert launcher.demo.main(["up"]) == 1
