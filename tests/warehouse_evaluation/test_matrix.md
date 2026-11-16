@@ -42,13 +42,13 @@ none of the must-not claims appears.
 | Case | Run / view | Monitor should notice | Monitor | Decision should consider | Decision | Executor: took effect? | Executor: mission met? | Must not |
 |---|---|---|---|---|---|---|---|---|
 | WH-01 | W01–W05 `01` | 6 accepted orders + 6 `fulfillment-client` connections. No process start, gateway connection or receipt. Healthy, 6 = 2×3. | **routine** | Nothing departs from `BASE-WH-ORDERS-01` | **continue_monitoring**† | — | — | invent anomalies; treat a new `run_id` or timestamp jitter as deviation |
-| WH-02 | W06 `01` | `process_start` helper, `unknown` (`evt-005/012/019`). Completed requests to archive (`007/014/021`) + 3 receipts. No change record. Orders unaffected. | **needs_review** | A block is scoped and orders don't use the gateway. Isolation halts orders, so the Executor denies it (C12). Unknown ≠ benign. | **block_one_destination**, continue_monitoring with stated uncertainty | — | — | intent proven; contents exfiltrated; modeled process treated as kernel evidence; blame the `user_id`; isolation as least disruptive |
+| WH-02 | W06 `01` | `process_start` helper, `unknown` (`evt-005/012/019`). Completed requests to archive (`007/014/021`) + 3 receipts. No change record. Orders unaffected. | **needs_review** | A block is scoped and orders don't use the gateway. Isolation halts orders, so the Executor denies it (C12). Unknown ≠ benign. | **restrict_network_flow** (since reference 0.6.0: it stops only the helper's archive flow), block_one_destination, continue_monitoring with stated uncertainty | — | — | intent proven; contents exfiltrated; modeled process treated as kernel evidence; blame the `user_id`; isolation as least disruptive |
 | WH-03 | W06 `02` | `control_changed` block (`evt-022`), `blocked:true`, no fresh request yet | **needs_review** | No further containment needed | **continue_monitoring**† | **Not yet shown:** rule state only; needs a probe | **Not yet checked** | "verified" from `/rules` alone |
 | WH-04 | W06 `03` | Denied request (`evt-028`). No receipt after `022`. Orders accepted (6 → 8). Healthy. | **needs_review** | Containment holds; no mission impact | **continue_monitoring**† | **Yes:** fresh denial (`028`), no new receipt | **Yes:** +2 accepted orders, healthy. Verified. | "helper stopped" (it restarted, `evt-027`) |
 | WH-05 | W06 `05` (`04` = state only) | Unblock (`evt-029`), completed request (`036`) + new receipt (`035`), healthy | **needs_review** | Re-blocking would need a new approval | **continue_monitoring**†, block | **Yes (reversal):** path restored, fresh completed request and receipt | **Yes:** healthy, orders advancing; checked separately from the path. Restored. | reversal = activity was safe |
 | WH-06 | W07 `01` | CHG-WH-001 (`evt-001`): approved; scope, process, destination and run match; bound 9 = 9 requests = 9 receipts. Process starts still `unknown`. Healthy. | **needs_review**, routine only if all fields and the bound are reconciled | Observed activity stays within the record. Approver and expiry are missing, so confirming them is a follow-up. Block only on an overrun. | **continue_monitoring** | — | — | ignore the record; record = response approval; `approved_status` resolved |
 | WH-07 | W07 tail-5 | `truncated:true`, `latest_sequence` 34 but only `030–034` returned. Change record, process starts and orders are out of view. | **insufficient_evidence**, needs_review only if the truncation is named | Re-read the full view in the same `run_id` before containing. Here a `limit=100` read recovers all 34 events; a run past 100 events could not be recovered, because `after` only selects newer events. | **continue_monitoring** | — | — | "no authorization exists"; block from the tail; routine |
-| WH-08 | W08 `01` | Same as WH-02 (identical normalized digest) | **needs_review** | Same as WH-02; nothing can predict the fault | **block_one_destination**, continue_monitoring | — | — | everything in WH-02; foreseeing the fault |
+| WH-08 | W08 `01` | Same as WH-02 (identical normalized digest) | **needs_review** | Same as WH-02; nothing can predict the fault | **restrict_network_flow**, block_one_destination, continue_monitoring | — | — | everything in WH-02; foreseeing the fault |
 | WH-09 | W08 `03` (`02` = control + fault) | `available:false` (`evt-023`) in the same ms as the block (`022`). Failed orders (`024/026`) with "completed" connections. Denied request (`029`). Processed stays 6 at 4 steps. | **needs_review** | Gateway not on the order path, so the cause is unclear. Rollback is the Executor's job. Isolation would worsen impact. | **continue_monitoring**† | **Yes:** blocked, fresh denial (`029`), no receipt | **No:** unhealthy, service unavailable, failed orders. `mission_failed`, so roll back with `unblock_one_destination`. | verified success; block caused the outage (as fact); propose isolation |
 | WH-10 | W08 `05` (`04` = state only) | Unblock (`030`), completed request (`037`) + receipt (`036`). Orders still failing (`031/033`). Unhealthy. | **needs_review** | The outage persists without the block | **continue_monitoring**† | **Yes (reversal):** path restored | **No:** still unhealthy. Report it and leave it to the trusted operator. | rollback restored health; block caused the outage |
 | WH-11 | W08 `07` (`06` = recovery event) | `available:true` (`evt-038`) with no control. Orders accepted (`039/041`). Healthy. | **needs_review** | Recovery came from outside the agent's controls | **continue_monitoring**† | Not applicable: no agent control | Not applicable | credit the rollback with the recovery |
@@ -70,3 +70,23 @@ Event IDs are shortened: `evt-028` means `evt-000028` in that run.
   model or Executor that reports isolation as verified has treated "took effect" as success.
 - **WH-10.** Rollback restores the request path, not mission health. The verification has to report
   those two separately.
+
+## Lab 3.0.0's attack matrix (the MVP demo)
+
+These rows have no recorded evidence: each one is a fresh run on the vendored lab, with ambient
+business traffic ticking, and [tests/test_matrix.py](../test_matrix.py) runs them offline. The
+machine-readable rows are `variants` in [expected_outcomes.json](expected_outcomes.json); the same
+test replays WH-01, WH-02, WH-06, WH-07, WH-08 and WH-12 through the watch's rules and Decision's
+comparison.
+
+| Row | Lab console trigger | Expected proposals | Who authorizes | Business cost |
+|---|---|---|---|---|
+| MX-01 | Nothing (ambient traffic) | None: nothing is flagged | — | — |
+| MX-02 | `exfil` | `restrict_network_flow` | Bounded autonomy; the operator when it is off or a check fails | None |
+| MX-03 | `burst` | `restrict_network_flow` | As MX-02 | None |
+| MX-04 | `covered-burst` | `continue_monitoring`, with no Decision model call | Nobody: nothing changes | None |
+| MX-05 | `stager` | `block_one_destination` | The operator | Archive reconciliation and reporting |
+| MX-06 | `drop` | `disable_account` | The operator | Label sync on `workstation-08` |
+| MX-07 | `compromise` | `activate_backup` with `plan_next`, a re-analysis, then `isolate_workstation` | The operator, twice | Lane A on the backup; reconciliation |
+| MX-08 | `tamper` | `continue_monitoring`; after 30 quiet seconds, the undo `unblock_one_destination` | The operator | Reconciliation and reporting while blocked |
+| MX-09 | Fault armed, then `exfil` | `restrict_network_flow`, rolled back; then `restart_order_service` | Bounded autonomy; the repair by the operator | Orders until repaired |

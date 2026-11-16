@@ -172,6 +172,19 @@ def test_a_policy_grant_needs_the_switch_at_issue_and_again_at_consume(lab):
     asyncio.run(run())
 
 
+def test_a_policy_grant_runs_only_its_own_proposal(lab):
+    async def run():
+        proposal, report, evidence = await propose(lab, RESTRICT)
+        other, other_report, other_evidence = await propose(lab, RESTRICT)  # a second analysis
+        grants = WarehouseGrantAuthority()
+        grants.autonomy_allowed = lambda: True
+        grant = await grants.issue(proposal, report, evidence, kind="policy")
+        assert other["proposal_id"] != proposal["proposal_id"]
+        assert not await grants.consume(grant, other, other_report, other_evidence)
+        assert not await grants.consume(grant, proposal, report, evidence)  # one try, then it is spent
+    asyncio.run(run())
+
+
 def test_no_policy_grant_for_an_action_autonomy_may_not_run(lab):
     async def run():
         proposal, report, evidence = await propose(lab, "block_one_destination")

@@ -18,9 +18,10 @@ from typing import Callable
 
 import warehouse_actions as actions
 from runtime_store import RuntimeJournal
+from warehouse_decision import reviewed_baseline
 from warehouse_adapter import read_run_events, timestamp, validate_controls, validate_state
 from warehouse_control import BLOCK, UNBLOCK, DESTINATION, WarehouseControl, probe_operation, valid_run
-from warehouse_impact import BACKUP, EFFECTS, WORKSTATION
+from warehouse_impact import BACKUP, EFFECTS, WORKSTATION, closes, suspicious_flows
 
 # Lab contract version 3 (integrations/warehouse/contract/): 3.0 or any later 3.x release, for the
 # six peers, the 120-step run and /components, on top of version 2's repair control and paging.
@@ -164,50 +165,56 @@ def own_control(events, action):
 
 @dataclass(frozen=True)
 class Check:
-    """One action's checks. Each takes probe results by activity, or the initial snapshot."""
-    precondition: Callable[[dict], bool]          # beyond the common preconditions
+    """One action's checks. Each takes probe results by activity, or the initial snapshot and the
+    reviewed baseline."""
+    precondition: Callable[[dict, dict | None], bool]  # beyond the common preconditions
     took_effect: Callable[[dict], bool]           # the control's own effect, from its probes
     restored: Callable[[dict], bool]              # its reversal restored the path
     # The action's mission requirement beyond each probe's orders and health; always met by default.
     mission: Callable[[dict], bool] = lambda results: True
 
 
-def helper_evidence(snapshot):
-    """The containment evidence: a completed warehouse-helper archive request in this run."""
-    return any(completed(e) for e in snapshot["data"]["events"])
+def suspicious_evidence(action):
+    """The containment evidence for `action`: a completed transfer in this run on a flow the
+    reviewed baseline doesn't approve, within this control's scope (M3d). Without the baseline,
+    there is none."""
+    def check(snapshot, baseline):
+        return baseline is not None and any(
+            closes(action, flow) for flow in suspicious_flows(snapshot["data"]["events"], baseline))
+    return check
 
 
 CHECKS: dict[str, Check] = {
     # block_one_destination (R1): a helper probe is denied at the gateway with no receipt.
     "block_one_destination": Check(
-        precondition=helper_evidence,
+        precondition=suspicious_evidence("block_one_destination"),
         took_effect=lambda results: denied_at_gateway(results["helper"]),
         restored=lambda results: delivered(results["helper"])),
     # restrict_network_flow (C5c): the helper is denied at the gateway, while the approved
     # inventory-reconciler still reaches the archive; that delivery is part of its mission.
     "restrict_network_flow": Check(
-        precondition=helper_evidence,
+        precondition=suspicious_evidence("restrict_network_flow"),
         took_effect=lambda results: denied_at_gateway(results["helper"]),
         restored=lambda results: delivered(results["helper"]),
         mission=lambda results: delivered(results["reconcile"], "inventory-reconciler")),
     # disable_account (C5d): the helper never starts: one account-disabled denial, no gateway
     # request and no receipt.
     "disable_account": Check(
-        precondition=helper_evidence,
+        precondition=suspicious_evidence("disable_account"),
         took_effect=lambda results: denied_on_workstation(results["helper"], "account disabled"),
         restored=lambda results: delivered(results["helper"])),
     # activate_backup (C5e): no containment evidence is needed. An orders probe's two order
     # connections come from the backup; after restore_primary they come from workstation-07.
     "activate_backup": Check(
-        precondition=lambda snapshot: True,
+        precondition=lambda snapshot, baseline: True,
         took_effect=lambda results: orders_from(results["orders"], BACKUP),
         restored=lambda results: orders_from(results["orders"], WORKSTATION)),
     # isolate_workstation (C5f): only after order intake has moved to the backup (rule C12,
     # baseline Q7). A helper probe is refused on the disconnected workstation while its orders
     # still come from the backup.
     "isolate_workstation": Check(
-        precondition=lambda snapshot: (helper_evidence(snapshot)
-                                       and snapshot["controls"]["order_intake"]["active"] == BACKUP),
+        precondition=lambda snapshot, baseline: (suspicious_evidence("isolate_workstation")(snapshot, baseline)
+                                                 and snapshot["controls"]["order_intake"]["active"] == BACKUP),
         took_effect=lambda results: denied_on_workstation(results["helper"], "workstation isolated"),
         restored=lambda results: delivered(results["helper"])),
 }
@@ -407,7 +414,7 @@ class WarehouseExecutor:
             steps = initial["health"]["workstation"]["completed_steps"]
             if (not mission_healthy(initial["health"], initial["controls"])
                     or steps + len(entry.probes) + len(reversal.probes) > MAX_STEPS
-                    or not CHECKS[entry.name].precondition(initial)
+                    or not CHECKS[entry.name].precondition(initial, reviewed_baseline(evidence.references))
                     or initial != {"data": evidence.data, "health": evidence.health, "rules": evidence.rules,
                                    "controls": evidence.controls}):
                 raise Stopped("denied_precondition")
