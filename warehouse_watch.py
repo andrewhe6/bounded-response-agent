@@ -44,7 +44,7 @@ from urllib.error import HTTPError
 import warehouse_actions as actions
 from integration_settings import WatchSettings
 from warehouse_adapter import events_path, read_docker, read_run_events, validate_controls
-from warehouse_impact import EFFECTS
+from warehouse_impact import EFFECTS, BaselineView
 
 # The defaults; the private settings' [watch] table may change the three marked (M1f).
 SCAN_SECONDS = 5                           # [watch] scan_seconds
@@ -97,32 +97,6 @@ def reviewed_baseline() -> dict[str, Any] | None:
 
     result = ReferenceStore().lookup("baselines", BASELINE_ID)
     return result["record"] if result.get("status") == "ok" else None
-
-
-class BaselineView:
-    """The baseline's approved processes, flows and inventory reads, as lookups.
-
-    Without a baseline (the reference is unavailable) nothing is approved, so every process start,
-    upload and inventory read is flagged: a missing baseline fails toward review, never silence.
-    """
-
-    def __init__(self, baseline: dict[str, Any] | None) -> None:
-        baseline = baseline if type(baseline) is dict else {}
-        self.processes = {(row["host"], row["process"]): row for row in baseline.get("processes") or []}
-        self.flows = {(row["host"], row["process"], row["destination"])
-                      for row in baseline.get("approved_flows") or []}
-        reads = baseline.get("inventory_reads") or {}
-        self.table, self.readers = reads.get("table"), set(reads.get("readers") or ())
-        self.max_rows = reads.get("max_rows") or 0
-
-    def account(self, host: Any, process: Any) -> str | None:
-        """The account the baseline knows this process runs as, approved or not."""
-        row = self.processes.get((host, process))
-        return row["account"] if row else None
-
-    def approved(self, host: Any, process: Any) -> bool:
-        row = self.processes.get((host, process))
-        return row is not None and row["approval"] == "approved"
 
 
 def classify(event: dict[str, Any], baseline: BaselineView | dict[str, Any] | None = None

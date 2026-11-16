@@ -12,7 +12,8 @@ import warehouse_actions as actions
 from lab_fixture import start_lab
 from test_warehouse import DockerReads, RUN, default_controls
 from warehouse_adapter import WarehouseEvidence, timestamp
-from warehouse_impact import simulate_response
+from reference_store import ReferenceStore
+from warehouse_impact import simulate_response, suspicious_flows
 
 REPO = Path(__file__).resolve().parents[1]
 EVIDENCE = REPO / "warehouse" / "evidence"
@@ -125,3 +126,28 @@ def test_simulation_predicts_the_vendored_lab(tmp_path, monkeypatch, action, pre
     assert observed_probe(orders, read, run, activity) == prediction["probes_after"][activity]
     health = read("http://orders:8000/health")
     assert health["healthy"] is prediction["mission_requirement_met"]
+
+
+BASELINE = ReferenceStore(REPO / "reference" / "warehouse_reference.json").lookup("baselines", "BASE-WH-ORDERS")["record"]
+
+
+@pytest.mark.parametrize("action", [entry.name for entry in actions.FORWARD])
+@pytest.mark.parametrize("activity", ["helper", "stager", "drop", "compromise"])
+def test_flow_predictions_match_the_vendored_lab(tmp_path, monkeypatch, action, activity):
+    """M3c: a flow predicted open after the action is one the lab still completes, and only those."""
+    orders, read = vendored_lab(tmp_path, monkeypatch)
+    run = orders.reset()["run_id"]
+    orders.operator("/operator/step", {"run_id": run, "activity": activity})
+    flows = suspicious_flows(read("http://orders:8000/events?limit=100")["events"], BASELINE)
+    prediction = simulate_response(action, state_of(read), flows=flows)
+    if action != actions.MONITOR:
+        orders.operator("/control", {"run_id": run, "action": action, "target": prediction["target"]})
+    step = orders.operator("/operator/step", {"run_id": run, "activity": activity})["event_sequence"]
+    later = [e for e in read(f"http://orders:8000/events?limit=100&after={step['after']}")["events"]
+             if int(e["event_id"][4:]) <= step["last"]]
+    completed = {(e["workstation_id"], e["detail"]["process"], e["detail"]["destination"]) for e in later
+                 if e["source_asset"] == "gateway" and e["outcome"] == "observed"}
+    assert len(prediction["flows"]) == len(flows) > 0
+    for flow, outcome in zip(flows, prediction["flows"]):
+        assert outcome["open_before"] is True
+        assert ((flow["host"], flow["process"], flow["destination"]) in completed) is outcome["open_after"], outcome
