@@ -282,21 +282,28 @@ def test_containment_rules_cover_each_control_that_stops_an_attempt():
                        "destination": "archive.example.test", "connection": "denied"}, "gateway", "denied")
     disabled = event(8, "control_denial", {"reason": "account disabled"}, outcome="denied")
     isolated = event(9, "control_denial", {"reason": "workstation isolated"}, outcome="denied")
+    baseline = reviewed_baseline()
+
+    def echo(items, active):
+        return contained(items, active, baseline)
     # Each active control maps to the sequence of the agent's own control event (here evt-000004).
-    assert contained(flagged(start, helper), {"restrict_network_flow": 4}) == ["restrict_network_flow"]
-    assert contained(flagged(start, helper), {"block_one_destination": 4}) == ["block_one_destination"]
+    assert echo(flagged(start, helper), {"restrict_network_flow": 4}) == ["restrict_network_flow"]
+    assert echo(flagged(start, helper), {"block_one_destination": 4}) == ["block_one_destination"]
     # The approved reconciler's denied upload is a disruption to analyze, even under the agent's block.
-    assert contained(flagged(start, helper, reconciler), {"block_one_destination": 4}) is None
-    assert contained(flagged(reconciler), {"restrict_network_flow": 4}) is None
-    assert contained(flagged(start), {"restrict_network_flow": 4}) is None       # a start alone is analyzed
-    assert contained(flagged(disabled), {"disable_account": 4}) == ["disable_account"]
-    assert contained(flagged(isolated), {"isolate_workstation": 4}) == ["isolate_workstation"]
-    assert contained(flagged(isolated), {"disable_account": 4}) is None
-    assert contained(flagged(start, helper) + [{"id": "health-9", "event": None}], {"restrict_network_flow": 4}) is None
-    assert contained([], {"restrict_network_flow": 4}) is None
+    assert echo(flagged(start, helper, reconciler), {"block_one_destination": 4}) is None
+    assert echo(flagged(reconciler), {"restrict_network_flow": 4}) is None
+    assert echo(flagged(start), {"restrict_network_flow": 4}) is None       # a start alone is analyzed
+    assert echo(flagged(disabled), {"disable_account": 4}) == ["disable_account"]
+    assert echo(flagged(isolated), {"isolate_workstation": 4}) == ["isolate_workstation"]
+    assert echo(flagged(isolated), {"disable_account": 4}) is None
+    assert echo(flagged(start, helper) + [{"id": "health-9", "event": None}], {"restrict_network_flow": 4}) is None
+    assert echo([], {"restrict_network_flow": 4}) is None
     # An attempt from before the agent applied its control isn't the control's doing.
-    assert contained(flagged(start, helper), {"restrict_network_flow": 6}) is None
-    assert contained(flagged(start, helper), {"restrict_network_flow": 5}) is None  # the start predates it
+    assert echo(flagged(start, helper), {"restrict_network_flow": 6}) is None
+    assert echo(flagged(start, helper), {"restrict_network_flow": 5}) is None  # the start predates it
+    # Without the reviewed baseline no denied upload is known to be unapproved: analyze it.
+    assert contained(flagged(start, helper), {"restrict_network_flow": 4}) is None
+    assert contained(flagged(disabled), {"disable_account": 4}) == ["disable_account"]
     controls = DockerReads().controls
     controls.update(flow={**controls["flow"], "restricted": True}, account={**controls["account"], "enabled": False})
     scan = {"run_id": RUN, "latest_sequence": 9, "controls": controls,
@@ -311,6 +318,39 @@ def test_containment_rules_cover_each_control_that_stops_an_attempt():
         "restrict_network_flow": 3}
     scan["events"] = scan["events"][5:]  # the tail no longer reaches back to the agent's control events
     assert own_controls(agent, scan) == {}
+
+
+def test_containment_echoes_follow_each_flow_and_the_controls_scope():
+    from warehouse_watch import contained
+
+    def flagged(*events):
+        return [{"id": e["event_id"], "event": e} for e in events]
+
+    def echo(items, active):
+        return contained(items, active, reviewed_baseline())
+    # The stager (lab 3.0.0) under the agent's block: its start, its stock export and its two
+    # denied archive uploads are all one stopped attempt.
+    start = event(5, "process_start", {"process": "archive-sync", "approved_status": "unknown",
+                                       "account": "svc-archive-sync", "modeled": True})
+    export = event(6, "db_query", {"process": "archive-sync", "account": "svc-archive-sync", "host": "workstation-07",
+                                   "table": "stock", "rows": 480, "query": "bulk_export"}, "inventory")
+    uploads = [event(number, "network_connection", {"process": "archive-sync", "destination": "archive.example.test",
+                                                    "connection": "denied"}, "gateway", "denied") for number in (7, 8)]
+    assert echo(flagged(start, export, *uploads), {"block_one_destination": 4}) == ["block_one_destination"]
+    # The flow restriction covers only the helper's archive flow: it can't explain these denials.
+    assert echo(flagged(start, export, *uploads), {"restrict_network_flow": 4}) is None
+    # An export with no denied upload of its own stays worth an analysis.
+    assert echo(flagged(export), {"block_one_destination": 4}) is None
+    other = event(9, "process_start", {"process": "update-agent", "approved_status": "unknown",
+                                       "account": "svc-update", "modeled": True})
+    assert echo(flagged(start, export, *uploads, other), {"block_one_destination": 4}) is None
+    # The drop upload (lab 3.0.0) under the agent's account disable never starts: a refusal.
+    drop_refused = event(10, "control_denial", {"reason": "account disabled"}, outcome="denied")
+    assert echo(flagged(drop_refused), {"disable_account": 4}) == ["disable_account"]
+    # A completed drop upload under the agent's block is open activity, not an echo.
+    drop = event(11, "network_connection", {"process": "warehouse-helper", "destination": "drop.example.test",
+                                            "connection": "completed"}, "gateway")
+    assert echo(flagged(drop), {"block_one_destination": 4}) is None
 
 
 def test_flagged_activity_is_analyzed_once_after_it_settles():

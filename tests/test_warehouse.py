@@ -34,10 +34,13 @@ class DockerReads:
             details += [("change_record", {"change_id": "CHG-WH-001", "status": "approved", "scope": "workstation-07",
                          "process": "warehouse-helper", "destination": "archive.example.test", "run_id": RUN,
                          "purpose": "one-time inventory reconciliation", "max_requests": 9})]
+        # Each event comes from the service the lab contract names as its source.
+        sources = {"order_update": "order-service", "process_start": "workstation-07", "network_connection": "gateway",
+                   "destination_received": "external", "change_record": "change-register"}
         self.events = {"run_id": RUN, "latest_sequence": len(details), "dropped_events": 0,
                        "truncated": False, "retention_limit": 256, "events": [
             {"event_id": f"evt-{i:06d}", "run_id": RUN, "timestamp": datetime.now(timezone.utc).isoformat(),
-             "source_asset": "order-service" if i == 1 else "workstation-07", "workstation_id": "workstation-07",
+             "source_asset": sources[event_type], "workstation_id": "workstation-07",
              "user_id": "warehouse-operator", "command": event_type, "event_type": event_type,
              "detail": detail, "outcome": "observed"} for i, (event_type, detail) in enumerate(details, 1)]}
         self.health = {"run_id": RUN, "healthy": True, "order_service": {"available": True, "processed_orders": 1},

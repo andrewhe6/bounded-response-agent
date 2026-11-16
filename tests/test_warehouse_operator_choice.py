@@ -35,7 +35,7 @@ def test_operator_choice_builds_a_proposal_from_the_same_evidence(review):
     for key in ("run_id", "report_id", "evidence_digest", "policy_sha256", "policy_version", "event_sequence",
                 "window_start", "window_end", "expires_at", "observed_comparison"):
         assert chosen[key] == model[key], key
-    assert set(chosen["event_ids"]) <= set(chosen["observed_comparison"]["helper_request_ids"])
+    assert set(chosen["event_ids"]) <= set(chosen["observed_comparison"]["suspicious_request_ids"])
     assert {item["action"] for item in chosen["alternatives"]} == set(actions.REGISTRY[a].name
         for a in ("continue_monitoring", "block_one_destination", "disable_account", "activate_backup",
                   "isolate_workstation"))

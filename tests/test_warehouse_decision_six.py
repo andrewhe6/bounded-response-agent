@@ -118,7 +118,7 @@ def test_isolation_after_the_backup_is_accepted():
 
 @pytest.mark.parametrize("action,fault,reason", [
     ("block_one_destination", "already", "not_already_in_effect"),
-    ("block_one_destination", "normal", "completed_helper_request"),
+    ("block_one_destination", "normal", "suspicious_transfer_observed"),
     ("block_one_destination", "covered", "no_covering_change"),
     ("activate_backup", "on_backup", "not_already_in_effect"),
 ])

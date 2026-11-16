@@ -16,8 +16,8 @@ from fakes import FakeModel, final, settings
 from test_warehouse import DockerReads, RUN, model_for
 from test_warehouse_decision import selection
 from warehouse_adapter import WarehouseEvidence
-from warehouse_decision import ACTIONS, ANALYSIS_TOOLS, WarehouseDecisionEvidence, comparison
-from warehouse_impact import analyze_mission_impact, simulate_response
+from warehouse_decision import ACTIONS, ANALYSIS_TOOLS, WarehouseDecisionEvidence, comparison, reviewed_baseline
+from warehouse_impact import analyze_mission_impact, simulate_response, suspicious_flows
 
 
 @pytest.fixture(autouse=True)
@@ -124,9 +124,12 @@ def test_analysis_tools_are_the_c4c_functions_on_the_capture_state():
         reads.paths.clear()
         state = {"controls": evidence.controls, "order_service_available": True}
         dependencies = (await call(session, "get_mission_dependencies", {"capture_id": capture_id}))["dependencies"]
+        # M3c: the simulation also gives each suspicious flow's outcome, from the capture's events.
+        flows = suspicious_flows(evidence.data["events"], reviewed_baseline(evidence.references))
+        assert flows
         for action in warehouse_actions.REGISTRY:
             simulated = await call(session, "simulate_response", {"capture_id": capture_id, "action": action})
-            assert simulated == simulate_response(action, state)
+            assert simulated == simulate_response(action, state, flows=flows)
             impact = await call(session, "analyze_mission_impact", {"capture_id": capture_id, "action": action})
             assert impact == analyze_mission_impact(action, state, dependencies)
         assert reads.paths == []  # analysis reads nothing and changes nothing

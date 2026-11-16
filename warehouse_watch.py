@@ -21,9 +21,10 @@ until the operator approves it:
 
 Each of those is proposed automatically once.
 
-Two cases need no model, so the watch logs them and analyzes nothing: every flagged event is a
-helper attempt that a control this agent applied and verified has already stopped (a containment
-echo), or the mission turned unhealthy as the execution or rollback that just finished reported.
+Two cases need no model, so the watch logs them and analyzes nothing: every flagged event is an
+attempt, on a flow the baseline doesn't approve, that a control this agent applied and verified
+has already stopped (a containment echo), or the mission turned unhealthy as the execution or
+rollback that just finished reported.
 
 The watch runs only while it is switched on, the dashboard is open (it polled recently) and the
 lab answers. With the agent store (agent_store.py), its event cursor and unanalyzed flags, the
@@ -44,7 +45,7 @@ from urllib.error import HTTPError
 import warehouse_actions as actions
 from integration_settings import WatchSettings
 from warehouse_adapter import events_path, read_docker, read_run_events, validate_controls
-from warehouse_impact import EFFECTS, BaselineView
+from warehouse_impact import EFFECTS, BaselineView, closes
 
 # The defaults; the private settings' [watch] table may change the three marked (M1f).
 SCAN_SECONDS = 5                           # [watch] scan_seconds
@@ -65,7 +66,6 @@ BLOCKED = "Flagged activity can't be analyzed automatically yet; retrying every 
 FINISHED = {"executor": {"verified", "rolled_back", "failed", "denied"},
             "rollback": {"restored", "path_restored_mission_not_restored", "service_restored_mission_not_restored",
                          "failed", "denied"}}
-ARCHIVE = "archive.example.test"
 
 
 def now_utc() -> datetime:
@@ -148,10 +148,12 @@ def classify(event: dict[str, Any], baseline: BaselineView | dict[str, Any] | No
     return None
 
 
-# The controls whose effect shows up as a stopped attempt by the unapproved helper: a denied
-# upload, or a refused activity. Their reversals and effects come from the registries.
+# The controls whose effect shows up as a stopped attempt: an upload the gateway denied, or an
+# activity the workstation refused. Their reversals and effects come from the registries.
 ECHO_CONTROLS = ("restrict_network_flow", "block_one_destination", "disable_account", "isolate_workstation")
-HELPER = "warehouse-helper"
+# The two that act at the gateway, and the refusal each of the other two makes the workstation log.
+GATEWAY_CONTROLS = ("restrict_network_flow", "block_one_destination")
+REFUSALS = {"account disabled": ("disable_account",), "workstation isolated": ("isolate_workstation",)}
 
 
 def _in_effect(action: str, controls: dict[str, Any]) -> bool:
@@ -177,7 +179,7 @@ def own_controls(agent: dict[str, dict[str, str]], scan: dict[str, Any],
     only if /controls shows it applied now, the event tail still shows everything since the
     agent's control event, and no later `control_changed` touched the same control (an operator
     could have undone it and applied it again from the lab CLI). `names` limits the answer; by
-    default, to the controls that can stop a helper attempt.
+    default, to the controls that can stop an attempt.
     """
     events, active = scan["events"], {}
     first = _sequence(events[0]["event_id"]) if events else scan["latest_sequence"] + 1
@@ -195,47 +197,72 @@ def own_controls(agent: dict[str, dict[str, str]], scan: dict[str, Any],
     return active
 
 
-def _stopped_by(event: dict[str, Any], active: dict[str, int]) -> str | None:
-    """The agent control that stopped this helper attempt after the control was applied, or None.
+def _origin(event: dict[str, Any]) -> tuple[Any, Any]:
+    """The host and process an attempt's event belongs to: a gateway upload, a process start or
+    an inventory read (lab contract 3.0.0)."""
+    detail = event["detail"]
+    if event["event_type"] == "network_connection":
+        return event.get("workstation_id"), detail.get("process")
+    if event["event_type"] == "db_query":
+        return detail.get("host"), detail.get("process")
+    return event["source_asset"], detail.get("process")
 
-    Only the unapproved helper's attempts count: a block that also denies the approved
-    reconciler is a disruption worth an analysis, not a contained attack.
+
+def _stopped_by(event: dict[str, Any], active: dict[str, int], view: BaselineView) -> str | None:
+    """The agent control that stopped this attempt after the control was applied, or None.
+
+    Only uploads on flows the reviewed baseline doesn't approve count, and only when the control's
+    scope covers the flow (M3d): a block that also denies an approved upload is a disruption worth
+    an analysis, not a contained attack. Without the baseline no upload counts, so the watch fails
+    toward an analysis.
     """
     kind, detail = event["event_type"], event["detail"]
-    sequence = _sequence(event["event_id"])
     if event["outcome"] != "denied":
         return None
-    if (kind == "network_connection" and event["source_asset"] == "gateway"
-            and detail.get("destination") == ARCHIVE and detail.get("process") == HELPER):
-        candidates = ("restrict_network_flow", "block_one_destination")
+    if kind == "network_connection" and event["source_asset"] == "gateway":
+        host, process, destination = event.get("workstation_id"), detail.get("process"), detail.get("destination")
+        if not view.flows or (host, process, destination) in view.flows:
+            return None
+        flow = {"host": host, "process": process, "account": None, "destination": destination}
+        candidates = tuple(name for name in GATEWAY_CONTROLS if closes(name, flow))
     elif kind == "control_denial":
-        candidates = {"account disabled": ("disable_account",),
-                      "workstation isolated": ("isolate_workstation",)}.get(detail.get("reason"), ())
+        candidates = REFUSALS.get(detail.get("reason"), ())
     else:
         return None
+    sequence = _sequence(event["event_id"])
     return next((name for name in candidates if name in active and sequence > active[name]), None)
 
 
-def contained(flagged: list[dict[str, Any]], active: dict[str, int]) -> list[str] | None:
+def contained(flagged: list[dict[str, Any]], active: dict[str, int],
+              baseline: BaselineView | dict[str, Any] | None = None) -> list[str] | None:
     """The agent controls that stopped every flagged attempt, or None if any flag needs an analysis.
 
-    A denied helper upload, or a refused activity, counts when one of the agent's own active
-    controls was applied before it and explains it. The helper's process start counts too, but
-    only when the same batch holds a helper upload such a control denied, and it started after
-    that control. Anything else (a completed upload, a denied approved process, a control changed
-    outside the agent, an unhealthy mission) needs an analysis.
+    A denied upload on a flow the baseline doesn't approve, or a refused activity, counts when one
+    of the agent's own active controls was applied before it and explains it. The start of the
+    same process on the same host, and its inventory read, count too, but only when the same batch
+    holds an upload of theirs such a control denied, and they came after that control. Anything
+    else (a completed upload, a denied approved upload, a control changed outside the agent, an
+    unhealthy mission) needs an analysis.
     """
     if not flagged or not active or any(item["event"] is None for item in flagged):
         return None
-    stopped = {item["id"]: _stopped_by(item["event"], active) for item in flagged}
-    upload_marks = [active[stopped[item["id"]]] for item in flagged
-                    if stopped[item["id"]] and item["event"]["event_type"] == "network_connection"]
+    view = baseline if isinstance(baseline, BaselineView) else BaselineView(baseline)
+    stopped = {item["id"]: _stopped_by(item["event"], active, view) for item in flagged}
+    # Each host and process with an upload an agent control denied in this batch, and the
+    # earliest such control's event.
+    denied: dict[tuple[Any, Any], int] = {}
+    for item in flagged:
+        control = stopped[item["id"]]
+        if control and item["event"]["event_type"] == "network_connection":
+            origin = _origin(item["event"])
+            denied[origin] = min(denied.get(origin, active[control]), active[control])
     for item in flagged:
         event = item["event"]
-        if stopped[item["id"]] or (
-                upload_marks and event["event_type"] == "process_start"
-                and event["detail"].get("process") == HELPER and event["detail"].get("approved_status") == "unknown"
-                and _sequence(event["event_id"]) > min(upload_marks)):
+        if stopped[item["id"]]:
+            continue
+        origin = _origin(event)
+        if (event["event_type"] in ("process_start", "db_query") and origin in denied
+                and _sequence(event["event_id"]) > denied[origin]):
             continue
         return None
     return sorted({control for control in stopped.values() if control})
@@ -812,7 +839,7 @@ class Watch:
         if new or busy:
             self._set("settling", f"{len(self.pending)} flagged event(s); waiting for the activity to settle.")
             return
-        stopped = contained(self.pending, own_controls(self.agent_controls, scan))
+        stopped = contained(self.pending, own_controls(self.agent_controls, scan), view)
         if stopped:
             text = (f"contained: {len(self.pending)} flagged event(s) were stopped by the agent's own "
                     f"verified {', '.join(stopped)}; no analysis needed (0 model calls)")

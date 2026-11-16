@@ -114,6 +114,25 @@ def open_under(flow: dict[str, Any], controls: dict[str, Any]) -> bool:
                 or (on_workstation and flow["process"] == HELPER and to_archive and controls["flow"]["restricted"]))
 
 
+# Every control open: the lab's state after a reset.
+OPEN_CONTROLS = {"destination": {"name": actions.DESTINATION, "blocked": False},
+                 "flow": {"id": actions.FLOW, "restricted": False},
+                 "account": {"id": actions.ACCOUNT, "enabled": True},
+                 "workstation": {"id": WORKSTATION, "connected": True},
+                 "order_intake": {"active": WORKSTATION}}
+
+
+def closes(action: Any, flow: dict[str, Any]) -> bool:
+    """Whether this control by itself stops new requests on the flow, whatever else is in effect:
+    the flow is within the control's scope."""
+    if action not in EFFECTS:
+        return False
+    controls = deepcopy(OPEN_CONTROLS)
+    part, field, value = EFFECTS[action]
+    controls[part][field] = value
+    return not open_under(flow, controls)
+
+
 def _limitation(action: Any, target: Any, reason: str) -> dict[str, Any]:
     return {"status": "limitation", "action": action if type(action) is str else None,
             "target": target if type(target) is str else None, "limitations": [reason]}

@@ -129,12 +129,13 @@ def test_forward_and_rollback_grants_never_cross(lab):
     async def run():
         executor, result, references = await verified(lab, "block_one_destination")
         rollback = rollback_for(result)
-        # A rollback grant cannot run a forward action ...
-        _, _, proposal, report, evidence = await approve(lab, "disable_account")
+        # A rollback grant cannot run a forward action (the backup: with the helper's flow blocked,
+        # no other containment is eligible) ...
+        _, _, proposal, report, evidence = await approve(lab, "activate_backup")
         grant = executor.grants.issue_rollback(rollback, references)
         assert not await executor.grants.consume(grant, proposal, report, evidence)
         # ... and a forward grant cannot run a rollback.
-        executor2, forward_grant, *_ = await approve(lab, "disable_account")
+        executor2, forward_grant, *_ = await approve(lab, "activate_backup")
         assert not await executor2.grants.consume_rollback(forward_grant, rollback)
         # An expired rollback proposal gets no grant.
         assert executor.grants.issue_rollback(rollback_for(result, minutes=-1), references) is None

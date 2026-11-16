@@ -270,7 +270,7 @@
   const actionLabel = action => ACTIONS[action] || humanize(action || 'Action');
   const RISK = {routine:'Routine', needs_review:'Needs review', insufficient_evidence:'Insufficient evidence'};
   const PRECONDITIONS = {complete_run_history:'run history incomplete', mission_healthy:'mission not healthy',
-    not_already_in_effect:'already in effect', completed_helper_request:'no completed helper upload',
+    not_already_in_effect:'already in effect', suspicious_transfer_observed:'no suspicious transfer it would stop',
     no_covering_change:'an approved change covers it', 'order_intake_on_backup (rule C12)':'order intake not on the backup (rule C12)',
     control_state_available:'control state unknown'};
   const TONES = {idle:'todo', blocked:'todo', running:'active', ready:'active', completed:'done', reviewed:'done',

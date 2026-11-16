@@ -101,6 +101,11 @@ def timestamp(value):
     return parsed
 
 
+def in_window(events, start, end):
+    """The events whose timestamps fall from `start` through `end`, oldest first."""
+    return [e for e in events if start <= timestamp(e["timestamp"]) <= end]
+
+
 def reject_private_metadata(value, depth=0):
     """Fail closed if a future read API accidentally adds operator-only metadata."""
     if depth > 12:
@@ -300,11 +305,15 @@ class WarehouseEvidence:
                 raise ValueError("Warehouse reads cannot widen the captured review window.")
             else:
                 start = self.end - timedelta(minutes=minutes)
-                matching = [e for e in self.data["events"] if start <= timestamp(e["timestamp"]) <= self.end]
+                matching = in_window(self.data["events"], start, self.end)
                 limitations = ["Modeled process telemetry; no kernel tracing or proof of intent.",
                                "Warehouse baseline is a configuration proposal for teammate review."]
-                if self.data["dropped_events"] or self.data["truncated"] or len(matching) > limit:
+                if self.data["dropped_events"] or self.data["truncated"]:
                     limitations.append("Incomplete event history: dropped or truncated events may hide relevant activity.")
+                elif len(matching) > limit:
+                    # The capture holds every event; only this listing is cut to the newest ones.
+                    limitations.append(f"Only the newest {limit} of the window's {len(matching)} events are listed; "
+                                       "the capture holds them all.")
                 result = {"status": "ok", "mode": self.mode, "run_id": self.run_id,
                           "window_minutes": minutes, "window_start": start.isoformat(),
                           "window_end": self.end.isoformat(), "events": matching[-limit:],

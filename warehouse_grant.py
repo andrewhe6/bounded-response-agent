@@ -13,16 +13,16 @@ import warehouse_actions as actions
 from warehouse_actions import grantable, policy_covers
 from warehouse_adapter import timestamp
 from warehouse_decision import BASELINE_ID, POLICY_ID, comparison, mission_dependencies
+from warehouse_decision import NEEDS_SUSPICIOUS_TRANSFER as NEEDS_SUSPICIOUS_TRANSFER_ACTIONS
 from warehouse_impact import BACKUP, EFFECTS
 
 # Updating the active policy requires deliberate review and a new pinned digest.
-REVIEWED_POLICY_SHA256 = "4c3507284b23d512fe7fce30b31eff014ff3f72d5fffc4a807283332627dbcfd"
+REVIEWED_POLICY_SHA256 = "20da1cdb0fc81b05133cd29df0351d9e4750a5af6d247cef363e59142e8dc88b"
 REVIEWED_REFERENCE_VERSION = "0.6.0-reviewed"
 GRANT_LIFETIME = timedelta(minutes=5)
-# Containment that needs the helper evidence: a completed warehouse-helper archive request,
-# cited by the proposal, that no approved change covers.
-NEEDS_HELPER_EVIDENCE = {"restrict_network_flow", "block_one_destination", "disable_account",
-                         "isolate_workstation"}
+# Containment that needs a suspicious transfer the action stops, cited by the proposal, that no
+# approved change covers (reference 0.6.0).
+NEEDS_SUSPICIOUS_TRANSFER = set(NEEDS_SUSPICIOUS_TRANSFER_ACTIONS)
 
 
 def preconditions_hold(proposal: dict, checked: dict, evidence) -> bool:
@@ -31,11 +31,10 @@ def preconditions_hold(proposal: dict, checked: dict, evidence) -> bool:
     part, field, value = EFFECTS[action]
     if controls[part][field] == value:
         return False  # already in effect: a duplicate control would only emit another event (G3)
-    if action in NEEDS_HELPER_EVIDENCE:
-        helper = {e["event_id"] for e in evidence.data["events"]
-                  if e["event_id"] in checked["completed_request_ids"]
-                  and e["detail"].get("process") == "warehouse-helper"}
-        if any(item["scope_supported"] for item in checked["change_records"]) or not helper & set(proposal["event_ids"]):
+    if action in NEEDS_SUSPICIOUS_TRANSFER:
+        candidate = next(item for item in checked["candidates"] if item["action"] == action)
+        if (any(item["scope_supported"] for item in checked["change_records"])
+                or not set(candidate["supporting_event_ids"]) & set(proposal["event_ids"])):
             return False
     # Rule C12 and baseline Q7: isolation only while order intake is on the backup.
     return action != "isolate_workstation" or controls["order_intake"]["active"] == BACKUP

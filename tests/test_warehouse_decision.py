@@ -99,7 +99,7 @@ def selection(action="continue_monitoring", **changes):
     import warehouse_decision
     entry = warehouse_actions.REGISTRY.get(action)
     data = proposal(action=action, target=entry.target if entry else "",
-        event_ids=["evt-000003"] if action in warehouse_decision.NEEDS_HELPER_EVIDENCE else ["evt-000001"],
+        event_ids=["evt-000003"] if action in warehouse_decision.NEEDS_SUSPICIOUS_TRANSFER else ["evt-000001"],
         reference_ids=["BASE-WH-ORDERS", "POL-WH-RESPONSE"])
     data["alternatives"] = [{"action": other, "tradeoff": f"Synthetic impact of {other}"}
                             for other in warehouse_decision.ACTIONS if other != action]
@@ -165,7 +165,7 @@ def test_matching_change_record_prevents_warehouse_block():
         result = await DecisionRunner(FakeModel(final(selection("block_one_destination"))),
             client, settings()).run(report=report, evidence_digest=client.digest())
         assert result["status"] == "model_output_invalid" and result["proposal"] is None
-        assert "unapproved request evidence" in result["message"]
+        assert "uncovered suspicious-transfer evidence" in result["message"]
     asyncio.run(check())
 
 

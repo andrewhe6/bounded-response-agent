@@ -16,6 +16,7 @@ from monitor import (BUDGET_MESSAGE, MAX_MODEL_JSON_BYTES, MAX_TOOL_RESULT_BYTES
                      model_refused)
 import warehouse_actions
 import warehouse_decision as warehouse
+from warehouse_adapter import in_window, timestamp
 
 
 REASON_MAX_CHARS = 2000
@@ -42,10 +43,15 @@ DECISION_SCHEMA = {"type": "object", "additionalProperties": False,
         "event_ids": {"type": "array", "minItems": 1, "maxItems": 12,
                       "items": {"type": "string", "minLength": 1, "maxLength": 300}},
         "reference_ids": {"type": "array", "items": {"type": "string"}},
+        # M3d: the two-step plan. Only activate_backup may name its next step, isolate_workstation,
+        # and only when the checked comparison says the backup enables it.
+        "plan_next": {"type": ["string", "null"], "enum": [warehouse.ISOLATE, None]},
     },
     "required": ["action", "target", "reason", "alternatives", "mission_impact",
-                 "uncertainties", "preconditions", "event_ids", "reference_ids"]}
+                 "uncertainties", "preconditions", "event_ids", "reference_ids", "plan_next"]}
 WAREHOUSE_DECISION_SCHEMA = DECISION_SCHEMA
+# A proposal may leave out plan_next, which then means no next step.
+OPTIONAL_FIELDS = {"plan_next"}
 
 
 ROUTINE_REASON = ("Monitor found routine activity and asked for no Decision review, and the application's "
@@ -70,9 +76,10 @@ def contested(comparison: dict[str, Any]) -> list[str]:
     When Monitor calls the activity routine but this list isn't empty, the two disagree, and
     Decision's model reviews the evidence independently instead of trusted code recording monitoring.
     """
+    # A backup that enables the only stopping isolation (the two-step plan) is disputed too.
     return [item["action"] for item in comparison["candidates"]
             if item["action"] != warehouse_actions.MONITOR and item["preconditions_hold"]
-            and item["executable"] and item["would_stop_observed_activity"]]
+            and item["executable"] and (item["would_stop_observed_activity"] or item.get("enables"))]
 
 
 def routine_selection(report: dict[str, Any], comparison: dict[str, Any],
@@ -96,7 +103,8 @@ def routine_selection(report: dict[str, Any], comparison: dict[str, Any],
             "preconditions": ["New activity starts a new analysis; any containment needs its own proposal "
                               "and an exact operator approval."],
             "event_ids": list(report["event_ids"][:12]) or [events[-1]["event_id"]],
-            "reference_ids": sorted({warehouse.POLICY_ID, warehouse.BASELINE_ID})}
+            "reference_ids": sorted({warehouse.POLICY_ID, warehouse.BASELINE_ID}),
+            "plan_next": None}
 
 
 class DecisionCitationError(ValueError):
@@ -117,8 +125,9 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
                        context: dict[str, Any], policy: dict[str, Any],
                        comparison: dict[str, Any]) -> dict[str, Any]:
     proposal = _json_object(raw, MAX_MODEL_JSON_BYTES)
-    if set(proposal) != set(DECISION_SCHEMA["properties"]):
+    if not set(DECISION_SCHEMA["properties"]) - OPTIONAL_FIELDS <= set(proposal) <= set(DECISION_SCHEMA["properties"]):
         raise ValueError("The Decision proposal has missing or unknown fields.")
+    proposal.setdefault("plan_next", None)
     names = warehouse.ACTIONS
     action = proposal["action"]
     if type(action) is not str or action not in names or action not in policy["allowed_actions"]:
@@ -137,9 +146,14 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
     if not candidate["preconditions_hold"]:
         failed = ", ".join(candidate["failed_preconditions"])
         raise DecisionPolicyError(
-            f"The warehouse {action} lacks complete, healthy, unapproved request evidence ({failed})."
-            if action in warehouse.NEEDS_HELPER_EVIDENCE else
+            f"The warehouse {action} lacks complete, healthy, uncovered suspicious-transfer evidence ({failed})."
+            if action in warehouse.NEEDS_SUSPICIOUS_TRANSFER else
             f"The warehouse {action} preconditions do not hold now ({failed}).")
+    # The two-step plan names a next step only where the checked comparison says one is enabled.
+    if proposal["plan_next"] is not None and (proposal["plan_next"] != candidate.get("enables")
+                                              or action != "activate_backup"):
+        raise DecisionPolicyError("plan_next is only for activate_backup when the backup enables "
+                                  "isolate_workstation.")
     target = proposal["target"]
     if type(target) is not str or target != warehouse_actions.REGISTRY[action].target:
         raise DecisionPolicyError("The action target is outside the synthetic policy scope.")
@@ -181,9 +195,10 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
         raise DecisionCitationError("Warehouse proposals must cite the checked warehouse policy and baseline.")
     if not proposal["uncertainties"] or not proposal["preconditions"]:
         raise ValueError("Warehouse uncertainty and future preconditions must be explicit.")
-    if action in warehouse.NEEDS_HELPER_EVIDENCE and not set(proposal["event_ids"]) & set(
-            comparison["helper_request_ids"]):
-        raise DecisionCitationError(f"The warehouse {action} must cite a completed exact-target request.")
+    if action in warehouse.NEEDS_SUSPICIOUS_TRANSFER and not set(proposal["event_ids"]) & set(
+            candidate["supporting_event_ids"]):
+        raise DecisionCitationError(f"The warehouse {action} must cite a completed suspicious transfer it "
+                                    "would stop.")
     return proposal
 
 
@@ -257,20 +272,24 @@ class DecisionRunner:
                     or any(item.get("sha256") not in {None, source_sha} for item in results)):
                 return self._result("stale_evidence", "The Monitor report no longer matches this replay or policy.")
             captured = self.mcp_client.data
-            incomplete = (events_result.get("truncated") or events_result.get("dropped_events")
+            incomplete = (captured["truncated"] or captured["dropped_events"] or events_result.get("dropped_events")
                           or not context["health"]["telemetry"]["healthy"]
                           or len(captured["events"]) != captured["latest_sequence"]
                           or any(e["event_id"] != f"evt-{i:06d}" for i, e in enumerate(captured["events"], 1))
                           or context["health"]["telemetry"]["retained_events"] != len(captured["events"])
                           or context["health"]["telemetry"]["dropped_events"] != 0)
-            if events_result["returned"] != events_result["total_matching"] or incomplete:
+            # The listing shows the window's newest 100 events; the comparison and the citations
+            # cover every event in the window, from the complete capture (M3d).
+            events = in_window(captured["events"], timestamp(events_result["window_start"]),
+                               timestamp(events_result["window_end"]))
+            if (incomplete or events_result["total_matching"] != len(events)
+                    or events_result["events"] != events[-len(events_result["events"]):]):
                 return self._result("insufficient_evidence", "The Decision event history is incomplete.")
             if (report.get("warehouse_evidence_digest") != self.mcp_client.digest()
                     or evidence_digest != self.mcp_client.digest()
                     or report.get("event_sequence") != str(events_result["latest_sequence"])
                     or report.get("window_start") != events_result["window_start"]):
                 return self._result("stale_evidence", "Warehouse Monitor state or fixed window changed; rerun Monitor.")
-            events = list(events_result["events"])
             if not events or not set(report["event_ids"]) <= {item["event_id"] for item in events}:
                 return self._result("insufficient_evidence", "The Monitor-cited events are unavailable.")
             references = {policy_result["record"]["id"], baseline_result["record"]["id"]}
@@ -357,12 +376,16 @@ class DecisionRunner:
                                         retryable=False)
                 self._record({"stage": "model_skipped", "reason": "decision_review is false"})
                 return await finish(selection)
+            # The model may cite any event in the window; it is shown the listed ones and the
+            # suspicious transfers, which may be older than the listing's newest 100.
+            citable = sorted({item["event_id"] for item in events_result["events"]}
+                             | set(comparison["suspicious_request_ids"]))
             prompt = json.dumps({"task": "Independently review the Monitor and propose one bounded action.",
                                  "monitor_report": report, "environment": context,
                                  "events": events_result, "policy": policy_result,
                                  "baseline": baseline_result, "observed_comparison": comparison,
                                  "reference_records": reference_records,
-                                 "allowed_citations": {"event_ids": sorted(item["event_id"] for item in events),
+                                 "allowed_citations": {"event_ids": citable,
                                                        "opened_reference_ids": sorted(references)},
                                  "exact_targets": {name: warehouse_actions.REGISTRY[name].target
                                                    for name in warehouse.ACTIONS}},
@@ -439,7 +462,7 @@ class DecisionRunner:
                                     "the action merely to satisfy citations. Select 1-12 unique, representative "
                                     "event ID strings; do not cite every repetitive event.",
                             "error": reason,
-                            "observed_event_ids": sorted(item["event_id"] for item in events),
+                            "observed_event_ids": citable,
                             "opened_reference_ids": sorted(references),
                         }, ensure_ascii=False)
                         continue
