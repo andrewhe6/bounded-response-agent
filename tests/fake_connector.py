@@ -146,7 +146,7 @@ class KioskScanner:
         return {"run_id": events["run_id"], "run_changed": changed, "latest_sequence": events["latest_sequence"],
                 "healthy": True, "orders": None, "new": new, "gap": False, "events": events["events"],
                 "controls": controls, "complete": True, "control_events": changes, "service_down_event": None,
-                "components": None}
+                "components": None, "metrics": None}
 
 
 class KioskEvidence:

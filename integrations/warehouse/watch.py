@@ -19,7 +19,8 @@ from typing import Any, Callable
 from urllib.error import HTTPError
 
 from integrations.warehouse import actions
-from integrations.warehouse.adapter import events_path, read_docker, read_run_events, validate_components, validate_controls
+from integrations.warehouse.adapter import (events_path, read_docker, read_run_events, validate_components,
+                                           validate_controls, validate_metrics)
 from integrations.warehouse.impact import EFFECTS, BaselineView, closes
 from product import watch as generic
 # The generic loop's names, re-exported for the warehouse's callers and tests.
@@ -307,6 +308,12 @@ class Scanner:
             components = validate_components(reader("/components"), run_id)
         except (ValueError, OSError, KeyError, TypeError):
             components = None
+        try:
+            # Every service's labeled counters, ambient and step work alike (lab contract 3.1): what
+            # the anomaly detector reads. A missing or malformed read leaves them out; the scan stands.
+            metrics = validate_metrics(reader("/metrics"), run_id)
+        except (ValueError, OSError, KeyError, TypeError):
+            metrics = None
         changed = run_id != self.run_id or data["latest_sequence"] < self.sequence
         start = 0 if changed else self.sequence
         events = data["events"]
@@ -336,7 +343,7 @@ class Scanner:
                 "healthy": health["healthy"], "orders": health["order_service"].get("processed_orders"),
                 "new": new, "gap": gap, "events": events, "controls": controls, "complete": complete,
                 "control_events": changes, "service_down_event": None if available else down,
-                "components": components}
+                "components": components, "metrics": metrics}
 
 
 class Wording:

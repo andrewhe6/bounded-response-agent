@@ -194,7 +194,7 @@ def test_scanner_reads_only_new_events_and_resets_on_a_new_run():
     assert [e["event_id"] for e in scan["new"]] == ["evt-000002", "evt-000003", "evt-000004"]
     assert scan["complete"] is True and scan["controls"]["flow"]["restricted"] is False
     # Read-only, fixed routes; /components (business traffic, lab 3.0) is shown, never analyzed.
-    assert set(reads.paths) == {"/ready", "/health", "/events?limit=100&after=0", "/controls", "/components"}
+    assert set(reads.paths) == {"/ready", "/health", "/events?limit=100&after=0", "/controls", "/components", "/metrics"}
     assert scan["components"]["components"]["order-service"] == {"accepted": 0, "failed": 0}
     reads.components["components"]["mystery"] = {}  # malformed business traffic: left out, the scan stands
     assert scanner.scan(reads)["components"] is None

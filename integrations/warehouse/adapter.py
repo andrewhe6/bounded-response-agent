@@ -74,7 +74,7 @@ def read_run_events(fetch) -> dict:
 def read_docker(path: str) -> dict:
     """Only fixed GET routes on the configured loopback read URL, with no proxies,
     redirects, or unbounded bodies."""
-    if path not in {TAIL, "/health", "/rules", "/controls", "/components", "/ready"} and not PAGE.fullmatch(path):
+    if path not in {TAIL, "/health", "/rules", "/controls", "/components", "/metrics", "/ready"} and not PAGE.fullmatch(path):
         raise ValueError("Unsupported warehouse read.")
     try:
         base = load_warehouse_settings().read_url
@@ -219,6 +219,55 @@ def validate_components(data, run_id=None):
         if (type(counters) is not dict or set(counters) != set(keys)
                 or any(type(value) is not int or value < 0 for value in counters.values())):
             raise ValueError("Warehouse component counters are malformed.")
+    return data
+
+
+# Lab contract 3.1 GET /metrics: each series' exact label keys, and the label values this build
+# knows. A series name, a label or a value it doesn't know fails closed.
+FLOW_LABELS = ("host", "process", "account", "destination", "outcome")
+METRIC_LABELS = {"gateway_requests_total": FLOW_LABELS, "gateway_bytes_total": FLOW_LABELS,
+                 "process_runs_total": ("host", "process", "account"),
+                 "inventory_rows_read_total": ("host", "process", "account", "query"),
+                 "orders_total": ("station", "outcome"), "control_denials_total": ("host", "reason")}
+LABEL_VALUES = {
+    "host": {"workstation-07", "backup-station-01", "workstation-08", "reporting"},
+    "process": {"inventory-reconciler", "report-builder", "label-sync", "warehouse-helper", "archive-sync",
+                "update-agent"},
+    "account": {"svc-reconciler", "svc-reporting", "svc-warehouse-helper", "svc-archive-sync", "svc-update"},
+    "destination": {"archive.example.test", "drop.example.test"},
+    "query": {"stock_read", "bulk_export"},
+    "station": {"workstation-07", "backup-station-01", "workstation-08"},
+    "reason": {"workstation isolated", "account disabled"},
+}
+OUTCOMES = {"gateway_requests_total": {"observed", "denied", "failed"},
+            "gateway_bytes_total": {"observed", "denied", "failed"}, "orders_total": {"accepted", "failed"}}
+MAX_SERIES = 256
+
+
+def validate_metrics(data, run_id=None):
+    """Lab contract 3.1 GET /metrics: the exact key sets, known series, labels and values, counts as
+    integers of 0 or more, no series twice, and, when given, the bound run."""
+    reject_private_metadata(data)
+    if (type(data) is not dict or set(data) != {"run_id", "series"}
+            or type(data["run_id"]) is not str or not re.fullmatch(r"[a-f0-9]{24}", data["run_id"])
+            or (run_id is not None and data["run_id"] != run_id)
+            or type(data["series"]) is not list or len(data["series"]) > MAX_SERIES):
+        raise ValueError("Warehouse metrics are malformed or from another run.")
+    seen = set()
+    for item in data["series"]:
+        if type(item) is not dict or set(item) != {"name", "labels", "value"} or item["name"] not in METRIC_LABELS:
+            raise ValueError("Warehouse metrics name a series this agent build doesn't know.")
+        labels, name = item["labels"], item["name"]
+        if (type(labels) is not dict or set(labels) != set(METRIC_LABELS[name])
+                or any(type(value) is not str for value in labels.values())
+                or any(labels[key] not in (OUTCOMES[name] if key == "outcome" else LABEL_VALUES[key])
+                       for key in labels)
+                or type(item["value"]) is not int or item["value"] < 0):
+            raise ValueError("Warehouse metrics carry a label or a count this agent build doesn't accept.")
+        key = (name, tuple(sorted(labels.items())))
+        if key in seen:
+            raise ValueError("Warehouse metrics repeat a series.")
+        seen.add(key)
     return data
 
 
