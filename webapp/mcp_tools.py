@@ -1,38 +1,36 @@
-"""The MCP server: capture-bound read tools, approval requests and grant-bound control tools."""
+"""The MCP server: the connector's capture-bound read tools, approval requests and grant-bound
+control tools.
+
+Each connector registers its own tools (`connector.register_tools`); a server is built once per
+connector and shared by every app over it. `mcp` is the configured connector's server, which
+`server.py` re-exports. Monitor and Decision are offered read tools only; the control tools are
+called by trusted server code, with a grant it holds.
+"""
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Any
 
 from mcp.server.mcpserver import MCPServer
-from mcp.types import ToolAnnotations
-from pydantic import Field
 
-from integrations.warehouse import read_tools as warehouse_mcp
-from integrations.warehouse import control_tools as warehouse_mcp_control
+from product import registry
 
-mcp = MCPServer(
-    "bounded-response-warehouse",
-    instructions="Read warehouse lab evidence through capture-bound tools. A control tool changes the lab "
-                 "only with a server-held one-use grant for an exact approved proposal.",
-)
-READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
-ReferenceId = Annotated[str, Field(min_length=1, max_length=48, pattern=r"^[A-Z0-9-]+$")]
+_servers: dict[str, MCPServer] = {}
 
 
-@mcp.tool(annotations=READ_ONLY)
-def get_response_policy(policy_id: ReferenceId, capture_id: Annotated[str, Field(
-        pattern=r"^(WHC-[A-F0-9]{16})?$")] = "") -> dict[str, Any]:
-    """Read planning guidance; this grants no action approval or authority.
+def mcp_for(connector: Any) -> MCPServer:
+    """The MCP server for this connector, built and its tools registered on first use."""
+    server = _servers.get(connector.id)
+    if server is None:
+        server = MCPServer(
+            f"bounded-response-{connector.id}",
+            instructions=f"Read {connector.title} evidence through capture-bound tools. A control tool changes "
+                         "the system only with a server-held one-use grant for an exact approved proposal.",
+        )
+        connector.register_tools(server)
+        _servers[connector.id] = server
+    return server
 
-    Without a capture ID it reads the reviewed warehouse policy by its ID. With one it reads
-    that warehouse capture's reviewed policy.
-    """
 
-    return warehouse_mcp.response_policy(policy_id, capture_id or None)
-
-
-# Read-only warehouse evidence tools, each bound to a server-held capture ID (P2.3a).
-warehouse_mcp.register_tools(mcp)
-# Warehouse approval requests (C6a) and control tools (C7b). Never offered to Monitor or Decision.
-warehouse_mcp_control.register_tools(mcp)
+# The configured connector's server: what `server.mcp` names and what tests open sessions on.
+mcp = mcp_for(registry.load())

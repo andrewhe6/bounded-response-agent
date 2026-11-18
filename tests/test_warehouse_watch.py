@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from integrations.warehouse import watch as watch_module
+from product import watch as watch_core
 from test_warehouse import LAB_PEERS, DockerReads, RUN
 from integrations.warehouse.watch import BaselineView, CallLedger, Scanner, Watch, classify, reviewed_baseline
 
@@ -722,7 +723,7 @@ def test_loop_counts_scan_time_towards_the_five_second_interval(monkeypatch):
             raise asyncio.CancelledError
 
     monkeypatch.setattr(watch, "tick", scan)
-    monkeypatch.setattr(watch_module, "monotonic", lambda: elapsed)
+    monkeypatch.setattr(watch_core, "monotonic", lambda: elapsed)
     monkeypatch.setattr(asyncio, "sleep", sleep)
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(watch_module.run_forever(watch))

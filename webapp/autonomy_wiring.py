@@ -23,10 +23,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from product import autonomy
-from integrations.warehouse import actions as warehouse_actions
-from integrations.warehouse import grant as warehouse_grant
-from integrations.warehouse import control_tools as warehouse_mcp_control
-from product.reference_store import ReferenceStore
+from product.approvals import approvals
 from webapp import deps
 
 NO_STORE = {"Cache-Control": "no-store"}
@@ -38,15 +35,15 @@ class AutonomyWiring:
 
     def init_autonomy(self) -> None:
         self.autonomy_mode = autonomy.stored_mode(self.store)
-        self.warehouse_grants.autonomy_allowed = self.autonomy_on
+        self.grants.autonomy_allowed = self.autonomy_on
 
     def autonomy_on(self) -> bool:
         """The kill switch as the grant authority reads it: on, with a store that keeps the ledger."""
         return self.autonomy_mode == autonomy.ON and self.store.available
 
     def reviewed_references(self) -> Any:
-        evidence = self.warehouse_proposal_evidence
-        return evidence.references if evidence is not None else ReferenceStore()
+        evidence = self.proposal_evidence
+        return evidence.references if evidence is not None else self.connector.references()
 
     def autonomy_ledger(self, now: datetime, policy: Any) -> list[dict[str, Any]]:
         rules = autonomy.limits(policy) or {}
@@ -56,10 +53,10 @@ class AutonomyWiring:
     def autonomy_view(self) -> dict[str, Any]:
         """What the overview shows: the switch, what may run, the budget and the cooldown."""
         now = datetime.now(timezone.utc)
-        policy = warehouse_grant.pinned_policy(self.reviewed_references())
+        policy = self.connector.pinned_policy(self.reviewed_references())
         due = autonomy.review_due(policy)
         return {"mode": self.autonomy_mode, "on": self.autonomy_on(), "store_available": self.store.available,
-                "eligible_actions": autonomy.eligible_actions(policy, warehouse_actions), "policy_pinned": policy is not None,
+                "eligible_actions": autonomy.eligible_actions(policy, self.connector.catalog), "policy_pinned": policy is not None,
                 "review_due": due.isoformat() if due else None,
                 **autonomy.usage(policy, self.autonomy_ledger(now, policy), now),
                 "last_gate": self.decision_state.get("autonomy")}
@@ -122,34 +119,34 @@ class AutonomyWiring:
         the decision state says why autonomy declined.
         """
         proposal = self.decision_state.get("proposal")
-        if (self.decision_state["status"] != "completed" or proposal is None or proposal.get("mode") != "warehouse"
-                or proposal["action"] == warehouse_actions.MONITOR or proposal.get("approval_required") is not True):
+        if (self.decision_state["status"] != "completed" or proposal is None or proposal.get("mode") != self.connector.id
+                or proposal["action"] == self.connector.catalog.MONITOR or proposal.get("approval_required") is not True):
             return False
         async with self.review_lock:
             if self.decision_state.get("proposal") is not proposal or self.decision_state["operator_choice"] is not None:
                 return False
             now = datetime.now(timezone.utc)
-            evidence, report = self.warehouse_proposal_evidence, self.monitor_state.get("report") or {}
-            policy = warehouse_grant.pinned_policy(evidence.references) if evidence is not None else None
+            evidence, report = self.proposal_evidence, self.monitor_state.get("report") or {}
+            policy = self.connector.pinned_policy(evidence.references) if evidence is not None else None
             current = await self.proposal_is_current()
             result = autonomy.gate(
                 mode=self.autonomy_mode, store_available=self.store.available, policy=policy,
                 policy_pinned=policy is not None, proposal=proposal, report=report, current=current,
                 executing=self.executor_state["status"] == "running" or self.rollback_state["status"] == "running",
-                ledger=self.autonomy_ledger(now, policy), now=now, catalog=warehouse_actions)
+                ledger=self.autonomy_ledger(now, policy), now=now, catalog=self.connector.catalog)
             if not result["authorized"]:
                 self.decline_autonomy(proposal, result, policy)
                 return False
-            grant = await self.warehouse_grants.issue(proposal, report, evidence, kind="policy")
+            grant = await self.grants.issue(proposal, report, evidence, kind="policy")
             if grant is None or not await self.proposal_is_current():
-                self.warehouse_grants.clear()
+                self.grants.clear()
                 self.decline_autonomy(proposal, {**result, "authorized": False, "reason":
                                                  "the policy grant could not be issued: the proposal, the policy or "
                                                  "the evidence changed"}, policy)
                 return False
             # The budget is reserved before anything runs; an unwritable ledger means no autonomy.
             if not self.store.record_autonomy(now, proposal["proposal_id"], proposal["action"], "authorized"):
-                self.warehouse_grants.clear()
+                self.grants.clear()
                 self.decline_autonomy(proposal, {**result, "authorized": False,
                                                  "reason": "the autonomy ledger could not be written"}, policy)
                 return False
@@ -161,19 +158,19 @@ class AutonomyWiring:
                     "details": json.dumps({
                         "action": proposal["action"], "target": proposal["target"], "run": proposal["run_id"],
                         "report": proposal["report_id"], "evidence": proposal["evidence_digest"],
-                        "sequence": proposal["event_sequence"], "policy": warehouse_grant.POLICY_ID,
+                        "sequence": proposal["event_sequence"], "policy": self.connector.policy_id,
                         "version": proposal["policy_version"], "sha256": proposal["policy_sha256"],
-                        "grant": "policy", "grant_expires_at": self.warehouse_grants.expiry(grant),
+                        "grant": "policy", "grant_expires_at": self.grants.expiry(grant),
                         "checks": [item["check"] for item in result["checks"] if item["passed"]]},
                         separators=(",", ":"))})
             except (OSError, ValueError):
-                self.warehouse_grants.clear()
+                self.grants.clear()
                 self.store.record_autonomy(now, proposal["proposal_id"], proposal["action"], "not_started")
                 self.decline_autonomy(proposal, {**result, "authorized": False,
                                                  "reason": "the authorization could not be recorded"}, policy)
                 return False
-            self.warehouse_grant = grant
-            warehouse_mcp_control.approvals.resolve(proposal["proposal_id"], "policy")
+            self.grant = grant
+            approvals.resolve(proposal["proposal_id"], "policy")
             self.decision_state.update({
                 "status": "reviewed", "operator_choice": "policy",
                 "autonomy": {"authorized": True, "reason": None, "checks": result["checks"], "audit_id": audit_id},
@@ -183,7 +180,7 @@ class AutonomyWiring:
             self.incident("authorized", f"bounded autonomy authorized {proposal['action']} -> {proposal['target']} "
                                         f"by policy: all {len(result['checks'])} checks passed",
                           stage="authorized", refs={"proposals": [proposal["proposal_id"]], "audits": [audit_id]})
-            self.start_warehouse_execution(proposal, authorized_by="policy")
+            self.start_execution(proposal, authorized_by="policy")
             self.watch.note("agent", f"bounded autonomy authorized {proposal['action']} -> {proposal['target']} "
                                      "by policy; Executor started")
             return True
@@ -193,7 +190,7 @@ class AutonomyWiring:
         self.decision_state["autonomy"] = {"authorized": False, "reason": result["reason"],
                                            "checks": result["checks"]}
         # Worth a line only when autonomy could have acted: an eligible action with the switch on.
-        if proposal["action"] in autonomy.eligible_actions(policy, warehouse_actions) and self.autonomy_on():
+        if proposal["action"] in autonomy.eligible_actions(policy, self.connector.catalog) and self.autonomy_on():
             self.watch.note("agent", f"bounded autonomy declined {proposal['action']}: {result['reason']}; "
                                      "it waits for your approval")
             self.incident("autonomy_declined", f"bounded autonomy declined {proposal['action']}: {result['reason']}",

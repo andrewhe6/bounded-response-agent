@@ -307,6 +307,11 @@ class WarehouseMcpClient:
 
     mode = "warehouse"
 
+    @property
+    def profile(self) -> Any:
+        """What Monitor and Decision need to know about the warehouse (integrations/warehouse/profile.py)."""
+        return self.evidence.profile
+
     def __init__(self, session: Any, capture_id: str, registry: CaptureRegistry = captures) -> None:
         evidence = registry.get(capture_id)
         if evidence is None:

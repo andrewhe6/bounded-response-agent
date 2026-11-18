@@ -27,6 +27,9 @@ class WarehouseConnector:
     catalog = actions
     problem_kinds = frozenset(watch.LAB_DOWN)
     transient_problems = frozenset(watch.TRANSIENT)
+    # R6, a failed order service, is answered by the repair, never by an analysis.
+    repair_rules = frozenset({"R6"})
+    wording = watch.Wording()
 
     # ----- identity
 
@@ -74,10 +77,14 @@ class WarehouseConnector:
     def read_problem(self, error: Exception) -> Exception:
         return watch.read_problem(error)
 
+    def business_count(self, scan: Mapping[str, Any]) -> int | None:
+        return watch.business_count(dict(scan))
+
     # ----- evidence and analysis
 
     async def capture(self, minutes: int, *, end: Any = None):
-        return await deps.WarehouseEvidence().capture(minutes, end=end)
+        evidence = deps.WarehouseEvidence()
+        return await (evidence.capture(minutes) if end is None else evidence.capture(minutes, end=end))
 
     async def decision_capture(self, minutes: int, *, end: Any):
         return await deps.WarehouseDecisionEvidence().capture(minutes, end=end)

@@ -17,6 +17,7 @@ from test_warehouse_decision import selection
 from integrations.warehouse.adapter import WarehouseEvidence
 from integrations.warehouse.decision import WarehouseDecisionEvidence
 from webapp import deps
+from integrations.warehouse import deps as warehouse_deps
 
 WRITE_TOOLS = {"request_operator_approval", "block_network_flow", "disable_account",
                "isolate_endpoint", "activate_backup_system", "rollback_action", "restart_service"}
@@ -249,8 +250,8 @@ def test_dashboard_warehouse_runs_use_mcp_tool_calls(monkeypatch, change):
     # and changed evidence is still stale_evidence.
     from starlette.testclient import TestClient
     reads = DockerReads("suspicious")
-    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: WarehouseEvidence(reads))
-    monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads))
+    monkeypatch.setattr(warehouse_deps, "WarehouseEvidence", lambda: WarehouseEvidence(reads))
+    monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads))
     monkeypatch.setattr(deps, "load_settings", settings)
     monkeypatch.setattr(deps.RuntimeJournal, "append", lambda *args: None)
     clients = {}

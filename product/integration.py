@@ -127,8 +127,14 @@ class Connector(Protocol):
     def read_problem(self, error: Exception) -> Exception:
         """Classify a failed scan: an exception with a `kind` the watch shows, and its fix."""
 
-    problem_kinds: frozenset[str]   # every `kind` read_problem may give
+    def business_count(self, scan: Mapping[str, Any]) -> int | None:
+        """A cumulative count of the system's business work (for the warehouse, accepted orders),
+        for the dashboard's rate per minute; None when the scan doesn't have it."""
+
+    problem_kinds: frozenset[str]       # every `kind` read_problem may give
     transient_problems: frozenset[str]  # kinds worth one quiet retry
+    repair_rules: frozenset[str]        # rules answered by a repair proposal, never by an analysis
+    wording: Any                        # the watch's sentences about the system (see product/watch.py)
 
     # ----- evidence and analysis
     async def capture(self, minutes: int, *, end: Any = None) -> Evidence: ...

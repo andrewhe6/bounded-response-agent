@@ -225,6 +225,12 @@ def validate_components(data, run_id=None):
 class WarehouseEvidence:
     mode = "warehouse"
 
+    @property
+    def profile(self):
+        """What Monitor and Decision need to know about the warehouse (integrations/warehouse/profile.py)."""
+        from integrations.warehouse.profile import PROFILE
+        return PROFILE
+
     def __init__(self, reader=read_docker, references=None):
         self.reader = reader
         self.references = references or ReferenceStore(

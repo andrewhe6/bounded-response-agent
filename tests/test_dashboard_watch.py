@@ -24,6 +24,7 @@ from integrations.warehouse.decision import WarehouseDecisionEvidence
 from integrations.warehouse.executor import WarehouseExecutor
 from integrations.warehouse.grant import WarehouseGrantAuthority
 from webapp import deps
+from integrations.warehouse import deps as warehouse_deps
 
 
 @pytest.fixture
@@ -32,11 +33,11 @@ def watched(lab, monkeypatch):
     lab.refs.write_bytes(Path("reference/warehouse_reference.json").read_bytes())
     refs = ReferenceStore(lab.refs)
     grants = WarehouseGrantAuthority()
-    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: WarehouseEvidence(lab.transport.reader, refs))
-    monkeypatch.setattr(deps, "WarehouseDecisionEvidence",
+    monkeypatch.setattr(warehouse_deps, "WarehouseEvidence", lambda: WarehouseEvidence(lab.transport.reader, refs))
+    monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence",
                         lambda: WarehouseDecisionEvidence(lab.transport.reader, refs))
-    monkeypatch.setattr(deps, "WarehouseGrantAuthority", lambda: grants)
-    monkeypatch.setattr(deps, "WarehouseExecutor", lambda *a, **k: WarehouseExecutor(grants, lab.transport, lab.journal))
+    monkeypatch.setattr(deps, "grant_authority", lambda connector: grants)
+    monkeypatch.setattr(warehouse_deps, "WarehouseExecutor", lambda *a, **k: WarehouseExecutor(grants, lab.transport, lab.journal))
     monkeypatch.setattr(deps, "RuntimeJournal", lambda: lab.journal)
     monkeypatch.setattr(deps, "load_settings", settings)
     caps, choices = [], []
@@ -229,21 +230,21 @@ def test_rollback_stays_requestable_after_a_later_automatic_analysis(lab, watche
 
 def test_a_failed_capture_keeps_the_flags_and_retries(lab, watched, monkeypatch):
     browser, app, caps, _ = watched
-    real = deps.WarehouseEvidence
+    real = warehouse_deps.WarehouseEvidence
     captures = []
 
     class FailingCapture:
         async def capture(self, minutes):
             captures.append(minutes)
             raise ValueError("Warehouse evidence changed while capturing; rerun Monitor.")
-    monkeypatch.setattr(deps, "WarehouseEvidence", FailingCapture)
+    monkeypatch.setattr(warehouse_deps, "WarehouseEvidence", FailingCapture)
     watch = app.state.watch
     tick(browser, app)  # flagged
     tick(browser, app)  # settled: the capture fails, so nothing starts
     assert captures == [60] and caps == [] and watch.status == "blocked" and watch.pending
     assert sum("could not be captured" in text for text in log(browser, "warn")) == 1
     assert not any("changed while capturing" in text for text in log(browser))  # a fixed message only
-    monkeypatch.setattr(deps, "WarehouseEvidence", real)
+    monkeypatch.setattr(warehouse_deps, "WarehouseEvidence", real)
     tick(browser, app)  # within the pause: no new attempt
     assert caps == [] and watch.status == "blocked"
     watch.retry_at = watch.clock()  # the 30 seconds have passed
@@ -551,8 +552,8 @@ def test_a_failed_order_service_is_repaired_after_approval(lab, watched):
 
 def test_a_repair_grant_runs_nothing_else(lab, watched):
     browser, app, caps, _ = watched
-    grants = app.state.warehouse_grants
-    refs = deps.WarehouseEvidence().references
+    grants = app.state.grants
+    refs = warehouse_deps.WarehouseEvidence().references
     repair = {"rollback_id": "RPR-ABC", "mode": "warehouse", "kind": "repair", "action": "restart_order_service",
               "target": "order-service", "run_id": lab.run, "origin": "agent",
               "expires_at": "2099-01-01T00:00:00+00:00"}

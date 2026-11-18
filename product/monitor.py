@@ -1,4 +1,4 @@
-"""Bounded Monitor LLM workflow over read-only warehouse evidence, read through MCP."""
+"""Bounded Monitor LLM workflow over a connector's read-only evidence, read through MCP."""
 
 from __future__ import annotations
 
@@ -90,11 +90,11 @@ class RunBudget:
                 "token_limit": self.token_limit, "accounting_gaps": self.gaps}
 
 
-# The budget of the analysis run this task belongs to; None outside a warehouse analysis.
+# The budget of the analysis run this task belongs to; None outside an analysis.
 RUN_BUDGET: ContextVar[RunBudget | None] = ContextVar("run_budget", default=None)
 
 
-# The read tools a Monitor or Decision run uses. `warehouse_mcp.WarehouseMcpClient` answers each
+# The read tools a Monitor or Decision run uses. A connector's evidence client answers each
 # name with the matching capture-bound MCP tool; a model is offered none of them.
 MONITOR_TOOL_NAMES = (
     "get_it_environment", "get_it_recent_events", "get_reference_catalog",
@@ -146,8 +146,10 @@ REPORT_SCHEMA = {"type": "object", "additionalProperties": False,
     "required": ["assessment", "risk_level", "confidence", "observations", "hypotheses",
                  "missing_evidence", "event_ids", "reference_ids", "decision_review"]}
 
+# The default instructions. A connector's capture usually brings its own (`profile.monitor_instructions`),
+# which names the system; these name none.
 INSTRUCTIONS = (
-    "You are the Monitor for a synthetic warehouse exercise. "
+    "You are the Monitor for a synthetic exercise. "
     "Examine the event evidence and independently compare plausible routine and concerning explanations. "
     "The application already read the evidence through read-only MCP tools: the events, "
     "the environment and every reviewed reference record are already included as opened "
@@ -344,8 +346,11 @@ class MonitorRunner:
         api_rounds = 0
         model_tool_calls = 0
         try:
-            if getattr(self.mcp_client, "mode", None) != "warehouse":
-                return self._result("unavailable", "The Monitor reads warehouse captures only.")
+            # The capture names its connector (`mode`), and may bring that system's instructions.
+            mode = getattr(self.mcp_client, "mode", None)
+            if type(mode) is not str or not mode:
+                return self._result("unavailable", "The Monitor reads connector captures only.")
+            instructions = getattr(getattr(self.mcp_client, "profile", None), "monitor_instructions", INSTRUCTIONS)
             listing = await asyncio.wait_for(self.mcp_client.list_tools(), TOOL_TIMEOUT_SECONDS)
             available = {item.name: item for item in listing.tools if item.name in MONITOR_TOOL_NAMES}
             if set(available) != set(MONITOR_TOOL_NAMES) or any(
@@ -390,7 +395,7 @@ class MonitorRunner:
             while api_rounds < self.settings.max_api_rounds:
                 # Everything a read tool could return is already in the prompt, so a model-selected
                 # read would only repeat it and cost a model call: no tool is offered.
-                request: dict[str, Any] = {"model": self.settings.model, "instructions": INSTRUCTIONS,
+                request: dict[str, Any] = {"model": self.settings.model, "instructions": instructions,
                     "input": next_input, "max_output_tokens": self.settings.max_output_tokens,
                     "text": {"format": {"type": "json_schema", "name": "monitor_report",
                                         "schema": REPORT_SCHEMA, "strict": True}}}
@@ -479,7 +484,7 @@ class MonitorRunner:
                             "reference_version": catalog["version"], "reference_sha256": source_sha,
                             "model": self.settings.model, **report,
                             "limitations": list(dict.fromkeys([*window["limitations"], *report["missing_evidence"]])),
-                            "mode": "warehouse", "event_sequence": str(window["latest_sequence"]),
+                            "mode": mode, "event_sequence": str(window["latest_sequence"]),
                             "evidence_digest": self.mcp_client.digest()}
                 self._record({"stage": "report_accepted", "report_id": accepted["report_id"],
                               "risk_level": accepted["risk_level"],

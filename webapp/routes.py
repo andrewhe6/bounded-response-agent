@@ -17,10 +17,11 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
+from webapp import deps
 from webapp.analysis import Analysis
 from webapp.autonomy_wiring import AutonomyWiring
 from webapp.execution import Execution
-from webapp.mcp_tools import mcp
+from webapp.mcp_tools import mcp_for
 from webapp.overview import Overview
 from webapp.restore import Restore
 from webapp.review import Review
@@ -44,8 +45,8 @@ def static_files() -> dict[str, Path]:
 class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, AutonomyWiring, Overview):
     """One dashboard app: the shared state with every stage's behavior."""
 
-    def __init__(self, app: Any, port: int, watch_loop: bool) -> None:
-        State.__init__(self, app, port, watch_loop)
+    def __init__(self, app: Any, port: int, watch_loop: bool, connector: Any, mcp: Any) -> None:
+        State.__init__(self, app, port, watch_loop, connector, mcp)
         self.bind_desk()
         self.build_watch()
         self.init_autonomy()
@@ -114,18 +115,21 @@ class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, Autono
         return json.loads(body)
 
 
-def create_app(*, port: int = 8000, watch_loop: bool = True) -> Any:
+def create_app(*, port: int = 8000, watch_loop: bool = True, connector: Any = None) -> Any:
     """Add a token-protected local UI to the same HTTP server as MCP.
 
-    `watch_loop` starts the automatic warehouse watch's background loop on the dashboard's first
-    poll; tests turn it off and call the watch's tick directly.
+    `connector` is the connected system; by default the configured one (product.registry).
+    `watch_loop` starts the automatic watch's background loop on the dashboard's first poll; tests
+    turn it off and call the watch's tick directly.
     """
 
     if type(port) is not int or not 1 <= port <= 65535:
         raise ValueError("port must be 1-65535")
-    app = mcp.streamable_http_app(streamable_http_path="/mcp", stateless_http=True,
-                                  json_response=True, host="127.0.0.1")
-    dashboard = Dashboard(app, port, watch_loop)
+    connector = connector or deps.connector()
+    server = mcp_for(connector)
+    app = server.streamable_http_app(streamable_http_path="/mcp", stateless_http=True,
+                                     json_response=True, host="127.0.0.1")
+    dashboard = Dashboard(app, port, watch_loop, connector, server)
     app.state.dashboard = dashboard
     app.router.routes.extend(dashboard.routes())
     return app

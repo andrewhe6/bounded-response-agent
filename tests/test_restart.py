@@ -27,6 +27,7 @@ from integrations.warehouse.decision import WarehouseDecisionEvidence
 from integrations.warehouse.executor import WarehouseExecutor
 from integrations.warehouse.grant import WarehouseGrantAuthority
 from webapp import deps
+from integrations.warehouse import deps as warehouse_deps
 
 
 @pytest.fixture
@@ -37,8 +38,8 @@ def restartable(lab, monkeypatch):
     store = AgentStore.in_memory()
     calls = []
     monkeypatch.setattr(deps, "open_store", lambda: store)
-    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: WarehouseEvidence(lab.transport.reader, refs))
-    monkeypatch.setattr(deps, "WarehouseDecisionEvidence",
+    monkeypatch.setattr(warehouse_deps, "WarehouseEvidence", lambda: WarehouseEvidence(lab.transport.reader, refs))
+    monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence",
                         lambda: WarehouseDecisionEvidence(lab.transport.reader, refs))
     monkeypatch.setattr(deps, "RuntimeJournal", lambda: lab.journal)
     monkeypatch.setattr(deps, "load_settings", settings)
@@ -61,8 +62,8 @@ def restartable(lab, monkeypatch):
         def start():
             # Each start is a new server: fresh memory, a fresh grant authority, the same database.
             grants = WarehouseGrantAuthority()
-            monkeypatch.setattr(deps, "WarehouseGrantAuthority", lambda: grants)
-            monkeypatch.setattr(deps, "WarehouseExecutor",
+            monkeypatch.setattr(deps, "grant_authority", lambda connector: grants)
+            monkeypatch.setattr(warehouse_deps, "WarehouseExecutor",
                                 lambda *a, **k: WarehouseExecutor(grants, lab.transport, lab.journal))
             app = server.create_app(watch_loop=False)
             app.state.watch.reader = lab.transport.reader

@@ -37,6 +37,7 @@ from integrations.warehouse.executor import WarehouseExecutor
 from integrations.warehouse.grant import WarehouseGrantAuthority
 from integrations.warehouse.impact import closes
 from webapp import deps
+from integrations.warehouse import deps as warehouse_deps
 
 REPO = Path(__file__).resolve().parents[1]
 REFERENCE = REPO / "reference" / "warehouse_reference.json"
@@ -70,11 +71,11 @@ def m(lab, monkeypatch):
     lab.refs.write_bytes(REFERENCE.read_bytes())
     refs = ReferenceStore(lab.refs)
     grants = WarehouseGrantAuthority()
-    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: WarehouseEvidence(lab.transport.reader, refs))
-    monkeypatch.setattr(deps, "WarehouseDecisionEvidence",
+    monkeypatch.setattr(warehouse_deps, "WarehouseEvidence", lambda: WarehouseEvidence(lab.transport.reader, refs))
+    monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence",
                         lambda: WarehouseDecisionEvidence(lab.transport.reader, refs))
-    monkeypatch.setattr(deps, "WarehouseGrantAuthority", lambda: grants)
-    monkeypatch.setattr(deps, "WarehouseExecutor", lambda *a, **k: WarehouseExecutor(grants, lab.transport, lab.journal))
+    monkeypatch.setattr(deps, "grant_authority", lambda connector: grants)
+    monkeypatch.setattr(warehouse_deps, "WarehouseExecutor", lambda *a, **k: WarehouseExecutor(grants, lab.transport, lab.journal))
     monkeypatch.setattr(deps, "RuntimeJournal", lambda: lab.journal)
     monkeypatch.setattr(deps, "load_settings", settings)
     calls, says = [], {"risk_level": "needs_review", "decision_review": True}
@@ -86,7 +87,7 @@ def m(lab, monkeypatch):
 
     async def fake_decision(client, report, digest, progress):
         effective = monitor.capped(replace(settings(), max_api_rounds=8))
-        if model_free(report):  # as run_live_decision does: no model unless the checks disagree
+        if model_free(report, "warehouse"):  # as run_live_decision does: no model unless the checks disagree
             result = await DecisionRunner(None, client, effective).run(report=report, evidence_digest=digest)
             if result["status"] != "needs_model":
                 return result

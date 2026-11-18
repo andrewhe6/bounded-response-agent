@@ -18,6 +18,7 @@ from integrations.warehouse.adapter import WarehouseEvidence
 from integrations.warehouse.decision import WarehouseDecisionEvidence
 from warehouse_e2e import approve, sent_controls
 from webapp import deps
+from integrations.warehouse import deps as warehouse_deps
 
 # The tools table under "Course description coverage" in CHECKLIST.md, one row per capability.
 DESCRIPTION_TOOLS = {
@@ -99,10 +100,10 @@ def test_calls_without_the_held_grant_are_denied_and_validated():
 
 def dashboard(lab, monkeypatch, action="block_one_destination"):
     executor, grant, proposal, report, evidence = asyncio.run(approve(lab, action))
-    monkeypatch.setattr(deps, "WarehouseGrantAuthority", lambda: executor.grants)
-    monkeypatch.setattr(deps, "WarehouseExecutor", lambda *a, **k: executor)
+    monkeypatch.setattr(deps, "grant_authority", lambda connector: executor.grants)
+    monkeypatch.setattr(warehouse_deps, "WarehouseExecutor", lambda *a, **k: executor)
     monkeypatch.setattr(deps, "RuntimeJournal", lambda: lab.journal)
-    monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: evidence)
+    monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence", lambda: evidence)
     monkeypatch.setattr(deps, "load_settings", settings)
     async def decision(*_):
         return {"status": "completed", "message": "Reviewed", "proposal": proposal, "trace": [],
@@ -159,4 +160,4 @@ def test_a_tool_called_with_another_actions_grant_is_denied(lab, monkeypatch):
     assert state["status"] == "denied", state
     assert calls == [("execute", (proposal["proposal_id"], "disable_account", actions.ACCOUNT))]
     assert lab.transport.sent == [] and not lab.labs["gateway"].blocked
-    assert app.state.warehouse_grants._grants == {}  # the held grant is dropped, never reused
+    assert app.state.grants._grants == {}  # the held grant is dropped, never reused

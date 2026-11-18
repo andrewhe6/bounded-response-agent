@@ -230,6 +230,29 @@ class KioskExecutor:
         return "the kiosk has no repair"
 
 
+class KioskWording:
+    """The generic watch's sentences about the kiosk."""
+
+    system = "kiosk"
+    unhealthy = unhealthy_status = "The kiosk is unhealthy."
+    mission_unhealthy, mission_healthy = "the kiosk reports it is unhealthy", "the kiosk is healthy again"
+    tail_gap = "some kiosk events were missed"
+    repair_running, repair_offer, repair_needed = "Repairing the kiosk", "repairing the kiosk", "the kiosk needs a repair"
+    repair_goal, repair_what, repair_refused = "repair the kiosk", "the kiosk's repair", "the kiosk stays down"
+
+    @staticmethod
+    def health(scan: dict[str, Any]) -> str:
+        return f"kiosk {'healthy' if scan['healthy'] else 'UNHEALTHY'}"
+
+    @classmethod
+    def status_line(cls, scan: dict[str, Any], labels: list[str]) -> str:
+        return f"{cls.health(scan)} · controls: {', '.join(labels) or 'none'}"
+
+    @staticmethod
+    def mission_stopped(reverses: str) -> str:
+        return f"sales stopped while {reverses} is in effect"
+
+
 class KioskConnector:
     """The kiosk, as the core sees it."""
 
@@ -238,6 +261,8 @@ class KioskConnector:
     catalog = KioskCatalog
     problem_kinds = frozenset({"unreachable"})
     transient_problems = frozenset({"unreachable"})
+    repair_rules = frozenset()
+    wording = KioskWording()
 
     def __init__(self, system: KioskSystem | None = None) -> None:
         self.system = system or KioskSystem()
@@ -283,6 +308,9 @@ class KioskConnector:
 
     def read_problem(self, error: Exception) -> Exception:
         return error if isinstance(error, KioskProblem) else KioskProblem()
+
+    def business_count(self, scan: Mapping[str, Any]) -> int | None:
+        return sum(1 for event in scan.get("events", []) if event["event_type"] == "sale")
 
     async def capture(self, minutes: int, *, end: Any = None) -> KioskEvidence:
         return KioskEvidence(self.system).capture(minutes, end)

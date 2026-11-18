@@ -23,6 +23,7 @@ from integrations.warehouse.adapter import WarehouseEvidence
 from integrations.warehouse.decision import WarehouseDecisionEvidence
 from pathlib import Path
 from webapp import deps
+from integrations.warehouse import deps as warehouse_deps
 
 
 def used(input_tokens, output_tokens):
@@ -86,10 +87,11 @@ def test_decision_shares_the_analysis_budget():
 
 def test_only_a_routine_report_may_skip_the_decision_model():
     base = {"mode": "warehouse", "risk_level": "routine", "decision_review": False}
-    assert decision.model_free(base)
-    assert not decision.model_free({**base, "risk_level": "insufficient_evidence"})  # a limitation, not a result
-    assert not decision.model_free({**base, "risk_level": "needs_review", "decision_review": True})
-    assert not decision.model_free({**base, "mode": "reporting"})
+    assert decision.model_free(base, "warehouse")
+    assert not decision.model_free({**base, "risk_level": "insufficient_evidence"}, "warehouse")  # a limitation
+    assert not decision.model_free({**base, "risk_level": "needs_review", "decision_review": True}, "warehouse")
+    assert not decision.model_free({**base, "mode": "reporting"}, "warehouse")  # another connector's report
+    assert not decision.model_free(base, None)
 
 
 def test_a_routine_report_the_checks_dispute_still_gets_the_model():
@@ -97,7 +99,7 @@ def test_a_routine_report_the_checks_dispute_still_gets_the_model():
     # the application's checks find containment that would stop it, so trusted code doesn't decide.
     async def check():
         report, client = await capture(DockerReads("suspicious"))
-        assert report["risk_level"] == "routine" and decision.model_free(report)
+        assert report["risk_level"] == "routine" and decision.model_free(report, "warehouse")
         result = await DecisionRunner(None, client, settings()).run(report=report, evidence_digest=client.digest())
         assert result["status"] == "needs_model" and result["proposal"] is None
         assert {"restrict_network_flow", "block_one_destination"} <= set(result["trace"][-1]["contested"])
@@ -178,8 +180,8 @@ def dashboard(monkeypatch, tmp_path):
     refs = ReferenceStore(reference)
     journal = RuntimeJournal(tmp_path / "runtime")
     reports = {"model": model_for()}
-    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: WarehouseEvidence(reads, refs))
-    monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads, refs))
+    monkeypatch.setattr(warehouse_deps, "WarehouseEvidence", lambda: WarehouseEvidence(reads, refs))
+    monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads, refs))
     monkeypatch.setattr(deps, "load_settings", settings)
     monkeypatch.setattr(deps, "RuntimeJournal", lambda: journal)
     monkeypatch.setattr(decision, "load_settings", settings)
@@ -252,7 +254,7 @@ def test_a_failed_capture_shows_no_model_use(dashboard, monkeypatch):
     class FailingCapture:
         async def capture(self, minutes):
             raise ValueError("Warehouse evidence changed while capturing; rerun Monitor.")
-    monkeypatch.setattr(deps, "WarehouseEvidence", FailingCapture)
+    monkeypatch.setattr(warehouse_deps, "WarehouseEvidence", FailingCapture)
     assert browser.post("/api/analysis/start", json={"minutes": 60, "mode": "warehouse"}).status_code == 202
     monitor_view = browser.get("/api/monitor").json()
     assert monitor_view["status"] == "unavailable" and monitor_view["usage"] is None

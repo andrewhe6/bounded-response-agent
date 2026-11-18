@@ -1,7 +1,7 @@
 """The automatic watch's view of the stages, and what it may ask the server for.
 
-The watch (integrations/warehouse/watch.py) scans the lab every few seconds with no model call while the
-dashboard is open. It reads the stage snapshot here, may start one automatic analysis, and may
+The watch (product/watch.py) scans the connected system every few seconds with no model call while
+the dashboard is open. It reads the stage snapshot here, may start one automatic analysis, and may
 ask for an undo or repair proposal; approval always stays with the operator.
 """
 
@@ -15,7 +15,7 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from integrations.warehouse import watch as warehouse_watch
+from product import watch as watch_loop
 from webapp import deps
 
 
@@ -24,16 +24,17 @@ class WatchWiring:
 
     def start_watch_loop(self) -> None:
         """The watch's background loop; started by the dashboard's first poll, never in tests."""
-        self.app.state.watch_task = asyncio.create_task(warehouse_watch.run_forever(self.watch))
+        self.app.state.watch_task = asyncio.create_task(watch_loop.run_forever(self.watch))
 
     def build_watch(self) -> None:
         try:
             settings = deps.load_watch_settings()
         except ValueError:
             settings = None  # the defaults; the scans report the invalid settings file
-        self.watch = warehouse_watch.Watch(stages=self.watch_stages, start_analysis=self.watch_start_analysis,
-                                           propose_undo=self.watch_propose_undo, incidents=self.incidents,
-                                           store=self.store, settings=settings)
+        self.watch = watch_loop.Watch(connector=self.connector, stages=self.watch_stages,
+                                      start_analysis=self.watch_start_analysis,
+                                      propose_undo=self.watch_propose_undo, incidents=self.incidents,
+                                      store=self.store, settings=settings)
         self.app.state.watch = self.watch
         self.app.state.watch_task = None
 
@@ -57,10 +58,10 @@ class WatchWiring:
                              "expires_at": proposal.get("expires_at"),
                              # Bounded autonomy (D11) authorized it: no operator decision is awaited.
                              "authorized_by_policy": self.decision_state.get("operator_choice") == "policy",
-                             # A warehouse control the operator has not decided on yet.
+                             # A control the operator has not decided on yet.
                              "awaiting": (self.decision_state["status"] == "completed"
                                           and self.decision_state["operator_choice"] is None
-                                          and proposal.get("mode") == "warehouse"
+                                          and proposal.get("mode") == self.connector.id
                                           and proposal.get("approval_required") is True)},
                 "executor": {"status": self.executor_state["status"], "message": self.executor_state.get("message", ""),
                              "id": (f"execution-{self.control_runs['execution']}"
@@ -91,13 +92,13 @@ class WatchWiring:
                 settings = deps.load_settings()
             except ValueError as error:
                 return str(error)
-            response = await self.launch_monitor(warehouse_watch.AUTO_MINUTES, settings, auto=True)
+            response = await self.launch_monitor(watch_loop.AUTO_MINUTES, settings, auto=True)
             if response.status_code != 202:
                 return json.loads(response.body).get("error", "Refused.")
             if self.monitor_state["status"] == "unavailable":
                 # The evidence capture failed, so nothing started: the watch keeps the flags and retries.
                 # A fixed message; the capture's own error stays in the Monitor panel.
-                return "the warehouse evidence could not be captured; the flagged activity is kept"
+                return f"the {self.connector.id} evidence could not be captured; the flagged activity is kept"
             # The watch logs the outcome and counts the calls when the analysis ends, before an
             # approval or another analysis can change what the stages report.
             self.app.state.analysis_task.add_done_callback(

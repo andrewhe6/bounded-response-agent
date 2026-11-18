@@ -1,7 +1,8 @@
-"""The analysis: capture the warehouse evidence, run Monitor and then Decision, request approval.
+"""The analysis: capture the connected system's evidence, run Monitor and then Decision, request approval.
 
 One analysis makes one attempt per stage within decision 0002's model budget. A proposal only
-waits for the operator; nothing here changes the lab.
+waits for the operator; nothing here changes the system. Everything about the system comes from
+the connector (`self.connector`).
 """
 
 from __future__ import annotations
@@ -18,12 +19,9 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from product import monitor
-from integrations.warehouse import actions as warehouse_actions
-from integrations.warehouse import read_tools as warehouse_mcp
-from integrations.warehouse import control_tools as warehouse_mcp_control
-from integrations.warehouse import watch as warehouse_watch
+from product import watch as watch_loop
+from product.approvals import approvals
 from webapp import deps
-from webapp.mcp_tools import mcp
 
 
 class Analysis:
@@ -32,45 +30,20 @@ class Analysis:
     async def proposal_is_current(self) -> bool:
         proposal = self.decision_state["proposal"]
         report = self.monitor_state["report"]
+        mode = self.connector.id
         if (proposal is None or report is None or self.monitor_state["status"] != "completed"
-                or self.monitor_state.get("mode") != "warehouse" or report.get("mode") != "warehouse"
-                or proposal.get("mode") != "warehouse"):
+                or self.monitor_state.get("mode") != mode or report.get("mode") != mode
+                or proposal.get("mode") != mode):
             return False
         try:
-            warehouse = self.warehouse_proposal_evidence
-            if warehouse is None or warehouse.mode != "warehouse":
-                return False
-            captured, health = warehouse.data, warehouse.health
-            catalog = warehouse.references.catalog()
-            policy = warehouse.references.lookup("response_policies", "POL-WH-RESPONSE")
-            entry = warehouse_actions.forward(proposal["action"])
-            return (proposal.get("proposal_only") is True
-                and entry is not None and proposal["target"] == entry.target
-                and bool(proposal["mission_impact"])
-                and report["report_id"] == proposal["report_id"]
-                and report["run_id"] == proposal["run_id"] == warehouse.run_id
-                and report["evidence_digest"] == proposal["evidence_digest"] == warehouse.digest()
-                and report["event_sequence"] == proposal["event_sequence"] == str(captured["latest_sequence"])
-                and report["window_end"] == proposal["window_end"] == warehouse.end.isoformat()
-                and report["window_start"] == proposal["window_start"]
-                and report["window_minutes"] == warehouse.minutes
-                and not captured["truncated"] and captured["dropped_events"] == 0
-                and bool(captured["events"]) and len(captured["events"]) == captured["latest_sequence"]
-                and all(e["event_id"] == f"evt-{i:06d}" for i, e in enumerate(captured["events"], 1))
-                and health["telemetry"]["healthy"]
-                and health["telemetry"]["retained_events"] == len(captured["events"])
-                and health["telemetry"]["dropped_events"] == 0
-                and catalog.get("status") == policy.get("status") == "ok"
-                and report["reference_sha256"] == proposal["policy_sha256"] == catalog["sha256"] == policy["sha256"]
-                and proposal["policy_version"] == catalog["version"]
-                and policy["record"]["id"] == "POL-WH-RESPONSE"
-                and proposal["action"] in policy["record"]["allowed_actions"]
-                and await warehouse.is_current()
-                # Reads yield to other requests: do not accept a replaced handoff/proposal.
-                and self.decision_state["proposal"] is proposal
-                and self.monitor_state["report"] is report and self.monitor_state["status"] == "completed"
-                and self.monitor_state.get("mode") == "warehouse"
-                and datetime.now(timezone.utc) < datetime.fromisoformat(proposal["expires_at"]))
+            # The connector checks the bindings, the capture and a fresh read of the system.
+            current = await self.connector.proposal_current(proposal, report, self.proposal_evidence)
+            return (current is True
+                    # Reads yield to other requests: do not accept a replaced handoff/proposal.
+                    and self.decision_state["proposal"] is proposal
+                    and self.monitor_state["report"] is report and self.monitor_state["status"] == "completed"
+                    and self.monitor_state.get("mode") == mode
+                    and datetime.now(timezone.utc) < datetime.fromisoformat(proposal["expires_at"]))
         except (ValueError, OSError, KeyError, TypeError, AttributeError):
             return False
 
@@ -90,7 +63,7 @@ class Analysis:
                              "usage": budget.view() if budget is not None else None},
                             headers={"Cache-Control": "no-store"})
 
-    async def run_monitor_worker(self, run_id: str, minutes: int, warehouse) -> None:
+    async def run_monitor_worker(self, run_id: str, minutes: int, evidence) -> None:
         def on_progress(entry: dict[str, Any]) -> None:
             self.monitor_state["trace"].append(entry)
             if entry.get("stage") == "model_request":
@@ -101,13 +74,12 @@ class Analysis:
                 self.monitor_state["message"] = f"Model selected {entry['tool']}."
 
         try:
-            async with Client(mcp) as mcp_client:
-                # Warehouse evidence is read through the capture-bound MCP tools (P2.3b).
-                evidence_client = warehouse_mcp.WarehouseMcpClient(
-                    mcp_client, warehouse_mcp.captures.register(warehouse))
+            async with Client(self.mcp) as mcp_client:
+                # The evidence is read through the connector's capture-bound MCP tools (P2.3b).
+                evidence_client = self.connector.evidence_client(mcp_client, evidence)
                 result = await deps.run_live_monitor(evidence_client, run_id, minutes, on_progress)
             if result["status"] == "completed":
-                if not await warehouse.is_current():
+                if not await evidence.is_current():
                     result = {**result, "status": "stale_run", "report": None,
                               "message": "Evidence changed during monitoring. Rerun Monitor."}
                 else:
@@ -128,7 +100,7 @@ class Analysis:
         if state.get("retryable"):
             state["message"] = f"{state['message']} No proposal."
 
-    async def run_analysis_worker(self, run_id: str, minutes: int, warehouse) -> None:
+    async def run_analysis_worker(self, run_id: str, minutes: int, evidence) -> None:
         """Monitor, then Decision, once each, within the run's model budget (decision 0002).
 
         A stage that fails is not retried: every retry would spend model calls. When Monitor sets
@@ -136,7 +108,7 @@ class Analysis:
         """
         self.monitor_state.update({"status": "running", "trace": [], "api_rounds": 0, "model_tool_calls": 0,
                                    "message": "Monitor is reading evidence."})
-        await self.run_monitor_worker(run_id, minutes, warehouse)
+        await self.run_monitor_worker(run_id, minutes, evidence)
         self.note_monitor_outcome()
         if self.monitor_state["status"] != "completed" or self.monitor_state["report"] is None:
             self.no_retry(self.monitor_state)
@@ -179,7 +151,7 @@ class Analysis:
                                               f"{self.decision_state.get('message', '')}")
             return
         refs = {"proposals": [proposal["proposal_id"]], "events": proposal["event_ids"]}
-        if proposal["action"] == warehouse_actions.MONITOR:
+        if proposal["action"] == self.connector.catalog.MONITOR:
             self.incident("proposed", f"Decision {proposal['proposal_id']}: continue monitoring; no control "
                                       "changes", stage="proposed", refs=refs, action=proposal["action"])
             self.close_incident("monitoring", "the agent keeps monitoring; nothing needed a response")
@@ -188,13 +160,13 @@ class Analysis:
                                   f"{proposal['target']}", stage="proposed", refs=refs, action=proposal["action"])
 
     async def request_approval(self) -> None:
-        """C6a: an approval-required warehouse proposal is put to the operator through MCP."""
+        """C6a: an approval-required proposal is put to the operator through MCP."""
         proposal = self.decision_state["proposal"]
         if (self.decision_state["status"] != "completed" or proposal is None
-                or proposal.get("mode") != "warehouse" or proposal.get("approval_required") is not True):
+                or proposal.get("mode") != self.connector.id or proposal.get("approval_required") is not True):
             return
         try:
-            async with Client(mcp) as mcp_client:
+            async with Client(self.mcp) as mcp_client:
                 response = await mcp_client.call_tool("request_operator_approval",
                                                       {"proposal_id": proposal["proposal_id"]})
             if response.is_error or type(response.structured_content) is not dict:
@@ -247,9 +219,9 @@ class Analysis:
             body.extend(chunk)
         try:
             data = json.loads(body)
-            if (type(data) is not dict or set(data) != {"minutes", "mode"} or data["mode"] != "warehouse"
+            if (type(data) is not dict or set(data) != {"minutes", "mode"} or data["mode"] != self.connector.id
                     or type(data["minutes"]) is not int or not 1 <= data["minutes"] <= 60):
-                raise ValueError("Supply warehouse mode and a 1-60 minute window.")
+                raise ValueError(f"Supply {self.connector.id} mode and a 1-60 minute window.")
             settings = deps.load_settings()
         except (ValueError, TypeError, UnicodeError) as error:
             return JSONResponse({"error": str(error) or "Invalid Monitor request."}, status_code=400)
@@ -260,22 +232,23 @@ class Analysis:
 
         `decide=False` runs Monitor alone; only the test seam below asks for that.
         """
+        mode = self.connector.id
         self.app.state.analysis_budget = None  # until this run has its own: a failed capture spends nothing
-        self.clear_decision("Warehouse investigation only.")
-        self.monitor_state.update({"status": "running", "mode": "warehouse", "report": None, "trace": [],
+        self.clear_decision(f"{mode.capitalize()} investigation only.")
+        self.monitor_state.update({"status": "running", "mode": mode, "report": None, "trace": [],
                                    "retryable": False,
-                                   "message": "Capturing warehouse evidence.", "api_rounds": 0,
+                                   "message": f"Capturing {mode} evidence.", "api_rounds": 0,
                                    "model_tool_calls": 0, "model": settings.model})
         try:
-            warehouse = await deps.WarehouseEvidence().capture(minutes)
+            evidence = await self.connector.capture(minutes)
         except (ValueError, OSError, KeyError, TypeError) as error:
-            self.clear_decision("Warehouse investigation only.")
-            self.monitor_state.update({"status": "unavailable", "mode": "warehouse", "report": None,
+            self.clear_decision(f"{mode.capitalize()} investigation only.")
+            self.monitor_state.update({"status": "unavailable", "mode": mode, "report": None,
                                        "trace": [], "message": str(error), "api_rounds": 0,
                                        "model_tool_calls": 0, "model": settings.model})
             return JSONResponse(deepcopy(self.monitor_state), status_code=202)
         self.clear_decision("Decision runs after Monitor; any control needs your exact approval.")
-        self.monitor_state.update({"status": "running", "mode": "warehouse", "message": "Monitor is reading evidence.",
+        self.monitor_state.update({"status": "running", "mode": mode, "message": "Monitor is reading evidence.",
                                    "retryable": False,
                                    "trace": [], "report": None, "api_rounds": 0,
                                    "model_tool_calls": 0, "model": settings.model})
@@ -284,11 +257,11 @@ class Analysis:
         # because tasks copy the context they start in.
         self.app.state.analysis_budget = monitor.RunBudget()
         budget_token = monitor.RUN_BUDGET.set(self.app.state.analysis_budget)
-        cap_token = monitor.ROUND_CAP.set(warehouse_watch.AUTO_ROUNDS) if auto else None
+        cap_token = monitor.ROUND_CAP.set(watch_loop.AUTO_ROUNDS) if auto else None
         try:
             self.app.state.monitor_task = asyncio.create_task(
-                self.run_analysis_worker(warehouse.run_id, minutes, warehouse) if decide else
-                self.run_monitor_worker(warehouse.run_id, minutes, warehouse))
+                self.run_analysis_worker(evidence.run_id, minutes, evidence) if decide else
+                self.run_monitor_worker(evidence.run_id, minutes, evidence))
         finally:
             if cap_token is not None:
                 monitor.ROUND_CAP.reset(cap_token)
@@ -309,7 +282,7 @@ class Analysis:
             self.mark_stale(proposal)
         return JSONResponse(deepcopy(self.decision_state), headers={"Cache-Control": "no-store"})
 
-    async def run_decision_worker(self, report: dict[str, Any], digest: str, warehouse) -> None:
+    async def run_decision_worker(self, report: dict[str, Any], digest: str, evidence) -> None:
         def on_progress(entry: dict[str, Any]) -> None:
             self.decision_state["trace"].append(entry)
             if entry.get("stage") == "model_request":
@@ -320,14 +293,13 @@ class Analysis:
                 self.decision_state["message"] = f"Decision model selected {entry['tool']}."
 
         try:
-            async with Client(mcp) as mcp_client:
-                evidence_client = warehouse_mcp.WarehouseMcpClient(
-                    mcp_client, warehouse_mcp.captures.register(warehouse))
+            async with Client(self.mcp) as mcp_client:
+                evidence_client = self.connector.evidence_client(mcp_client, evidence)
                 result = await deps.run_live_decision(evidence_client, report, digest, on_progress)
             if result["status"] == "completed":
-                catalog = warehouse.references.catalog()
-                stale = (not await warehouse.is_current() or warehouse.digest() != digest
-                         or result["proposal"].get("mode") != "warehouse"
+                catalog = evidence.references.catalog()
+                stale = (not await evidence.is_current() or evidence.digest() != digest
+                         or result["proposal"].get("mode") != self.connector.id
                          or result["proposal"].get("proposal_only") is not True)
                 if (stale
                         or self.monitor_state["report"] is None
@@ -337,7 +309,7 @@ class Analysis:
                               "message": "The replay or policy changed during Decision review."}
                 else:
                     proposal = result["proposal"]
-                    warehouse_mcp_control.approvals.offer(proposal, deps.RuntimeJournal())
+                    approvals.offer(proposal, deps.RuntimeJournal())
                     deps.RuntimeJournal().append("audit", {
                         "audit_id": "AUD-" + secrets.token_hex(6).upper(),
                         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -380,7 +352,7 @@ class Analysis:
         if self.monitor_state["status"] != "completed" or self.monitor_state["report"] is None:
             return JSONResponse({"error": "An accepted Monitor report is required."}, status_code=400)
         report = deepcopy(self.monitor_state["report"])
-        if self.monitor_state.get("mode") != "warehouse" or report.get("mode") != "warehouse":
+        if self.monitor_state.get("mode") != self.connector.id or report.get("mode") != self.connector.id:
             return JSONResponse({"error": "Monitor and Decision modes do not match."}, status_code=409)
         try:
             settings = deps.load_settings()
@@ -389,20 +361,20 @@ class Analysis:
         self.clear_decision("Decision is reading evidence.")
         self.decision_state.update({"status": "running", "model": settings.model})
         try:
-            warehouse = await deps.WarehouseDecisionEvidence().capture(
-                report["window_minutes"], end=report["window_end"])
-            digest = warehouse.digest()
+            evidence = await self.connector.decision_capture(report["window_minutes"], end=report["window_end"])
+            digest = evidence.digest()
             if (report.get("evidence_digest") != digest
-                    or report["run_id"] != warehouse.run_id):
-                raise ValueError("Warehouse Monitor evidence changed or lacks a state binding. Rerun Monitor.")
+                    or report["run_id"] != evidence.run_id):
+                raise ValueError(f"{self.connector.id.capitalize()} Monitor evidence changed or lacks a state "
+                                 "binding. Rerun Monitor.")
         except (ValueError, OSError, KeyError, TypeError) as error:
             self.decision_state.update({"status": "stale_evidence", "message": str(error)})
             return JSONResponse(deepcopy(self.decision_state), status_code=409)
-        self.warehouse_proposal_evidence = warehouse
+        self.proposal_evidence = evidence
         # Decision spends from the budget of the Monitor run whose report it reviews.
         budget_token = monitor.RUN_BUDGET.set(self.app.state.analysis_budget)
         try:
-            self.app.state.decision_task = asyncio.create_task(self.run_decision_worker(report, digest, warehouse))
+            self.app.state.decision_task = asyncio.create_task(self.run_decision_worker(report, digest, evidence))
         finally:
             monitor.RUN_BUDGET.reset(budget_token)
         return JSONResponse(deepcopy(self.decision_state), status_code=202,

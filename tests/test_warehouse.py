@@ -17,6 +17,7 @@ from product.reference_store import ReferenceStore
 from product.runtime_store import RuntimeJournal
 from fakes import FakeModel, final_report, monitor_settings as settings, monitor_tool_call as tool_call
 from webapp import deps
+from integrations.warehouse import deps as warehouse_deps
 
 
 RUN = "a" * 24
@@ -269,7 +270,7 @@ def test_reporting_citations_cannot_enter_warehouse():
 
 def test_dashboard_warehouse_run_and_response_boundary(monkeypatch):
     reads = DockerReads()
-    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: warehouse.WarehouseEvidence(reads))
+    monkeypatch.setattr(warehouse_deps, "WarehouseEvidence", lambda: warehouse.WarehouseEvidence(reads))
     monkeypatch.setattr(deps, "load_settings", settings)
     async def run(client, run_id, minutes, progress):
         assert run_id == RUN

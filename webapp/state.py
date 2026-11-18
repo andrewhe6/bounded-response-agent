@@ -10,7 +10,7 @@ import asyncio
 import secrets
 from typing import Any
 
-from integrations.warehouse import control_tools as warehouse_mcp_control
+from product.approvals import approvals
 from product.incidents import IncidentLog
 from webapp import deps
 
@@ -21,23 +21,26 @@ EXECUTION_KEYS = ("proposal_id", "run_id", "action", "target", "reversal", "cont
 class State:
     """The state every stage of one dashboard app shares; the other modules' classes add behavior."""
 
-    def __init__(self, app: Any, port: int, watch_loop: bool) -> None:
+    def __init__(self, app: Any, port: int, watch_loop: bool, connector: Any, mcp: Any) -> None:
         self.app, self.port, self.watch_loop = app, port, watch_loop
+        # The connected system (D15): everything this app does with it goes through the connector.
+        self.connector, self.mcp = connector, mcp
+        app.state.connector = connector
         # Durable state (M1c). Without a usable database the app still runs, with nothing persisted.
         self.store = deps.open_store()
         app.state.store = self.store
         # Each episode of flagged activity or restore need, with its timeline (M1d).
         self.incidents = IncidentLog(self.store)
         app.state.incidents = self.incidents
-        self.warehouse_grants = deps.WarehouseGrantAuthority()
-        self.warehouse_grant: str | None = None
-        self.warehouse_proposal_evidence = None
+        self.grants = deps.grant_authority(connector)
+        self.grant: str | None = None
+        self.proposal_evidence = None  # the capture the waiting proposal is bound to
         self.review_lock = asyncio.Lock()
         self.stage_start_lock = asyncio.Lock()
         self.token = secrets.token_urlsafe(32)
         self.allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
         self.allowed_origins = {f"http://{host}" for host in self.allowed_hosts}
-        app.state.warehouse_grants = self.warehouse_grants
+        app.state.grants = self.grants
         app.state.dashboard_token = self.token
         self.monitor_state: dict[str, Any] = {"status": "idle",
                                               "message": "The watch starts Monitor when it flags activity.",
@@ -88,9 +91,9 @@ class State:
         return task is not None and not task.done()
 
     def clear_decision(self, message: str) -> None:
-        self.warehouse_grant = None
-        self.warehouse_grants.clear()
-        warehouse_mcp_control.approvals.clear()
+        self.grant = None
+        self.grants.clear()
+        approvals.clear()
         self.executor_state.update({"status": "idle", "message": "Approve a Decision proposal first.",
                                     "trace": [], "result": None})
         self.decision_state.update({"status": "idle", "message": message, "trace": [],

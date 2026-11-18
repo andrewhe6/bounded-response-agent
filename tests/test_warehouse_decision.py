@@ -18,6 +18,7 @@ from test_warehouse import DockerReads, RUN, model_for
 from integrations.warehouse.adapter import WarehouseEvidence
 from integrations.warehouse.decision import WarehouseDecisionEvidence
 from webapp import deps
+from integrations.warehouse import deps as warehouse_deps
 from pathlib import Path
 
 
@@ -305,8 +306,8 @@ def test_dashboard_warehouse_handoff_display_freshness_and_disabled_authority(ch
     ref = tmp_path / "warehouse.json"
     ref.write_bytes(Path("reference/warehouse_reference.json").read_bytes())
     refs = ReferenceStore(ref)
-    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: WarehouseEvidence(reads, refs))
-    monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads, refs))
+    monkeypatch.setattr(warehouse_deps, "WarehouseEvidence", lambda: WarehouseEvidence(reads, refs))
+    monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads, refs))
     monkeypatch.setattr(deps, "load_settings", settings)
     monkeypatch.setattr(deps.RuntimeJournal, "append", lambda *args: None)
     async def monitor(client, run_id, minutes, progress):
@@ -327,7 +328,7 @@ def test_dashboard_warehouse_handoff_display_freshness_and_disabled_authority(ch
         assert p["proposal_only"] is True
         assert browser.post("/api/decision/review", json={}).status_code == 400
         assert browser.post("/api/executor/start", json={}).status_code == 409
-        assert app.state.warehouse_grants._grants == {}
+        assert app.state.grants._grants == {}
         if change == "reset": reads.events.update(run_id="b" * 24, events=[], latest_sequence=0)
         elif change == "events": reads.events["latest_sequence"] += 1
         elif change == "health": reads.health["workstation"]["connected"] = False
