@@ -10,13 +10,13 @@ from datetime import datetime, timedelta, timezone
 from threading import Lock
 from typing import Callable
 
-import autonomy
-import warehouse_actions as actions
-from warehouse_actions import grantable, policy_covers
-from warehouse_adapter import timestamp
-from warehouse_decision import BASELINE_ID, POLICY_ID, comparison, mission_dependencies
-from warehouse_decision import NEEDS_SUSPICIOUS_TRANSFER as NEEDS_SUSPICIOUS_TRANSFER_ACTIONS
-from warehouse_impact import BACKUP, EFFECTS
+from product import autonomy
+from integrations.warehouse import actions
+from integrations.warehouse.actions import grantable, policy_covers
+from integrations.warehouse.adapter import timestamp
+from integrations.warehouse.decision import BASELINE_ID, POLICY_ID, comparison, mission_dependencies
+from integrations.warehouse.decision import NEEDS_SUSPICIOUS_TRANSFER as NEEDS_SUSPICIOUS_TRANSFER_ACTIONS
+from integrations.warehouse.impact import BACKUP, EFFECTS
 
 # Updating the active policy requires deliberate review and a new pinned digest.
 REVIEWED_POLICY_SHA256 = "20da1cdb0fc81b05133cd29df0351d9e4750a5af6d247cef363e59142e8dc88b"

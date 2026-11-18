@@ -16,9 +16,9 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-import warehouse_actions
-import warehouse_decision
-import warehouse_mcp_control
+from integrations.warehouse import actions as warehouse_actions
+from integrations.warehouse import decision as warehouse_decision
+from integrations.warehouse import control_tools as warehouse_mcp_control
 from webapp import deps
 
 FOLLOW_UP_FIELDS = ("selected_by", "replaces_selected_by", "after_rejection", "agent_note", "rejected_actions")

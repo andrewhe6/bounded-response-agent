@@ -9,23 +9,23 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-import monitor
+from product import monitor
 import server
-import warehouse_mcp
-import warehouse_watch
-from agent_store import AgentStore
-from decision import DecisionRunner
+from integrations.warehouse import read_tools as warehouse_mcp
+from integrations.warehouse import watch as warehouse_watch
+from product.agent_store import AgentStore
+from product.decision import DecisionRunner
 from fakes import FakeModel, final, settings
-from monitor import MonitorRunner
-from reference_store import ReferenceStore
+from product.monitor import MonitorRunner
+from product.reference_store import ReferenceStore
 from test_dashboard_watch import exact, tick
 from test_warehouse import model_for
 from test_warehouse_decision import selection
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
-from warehouse_adapter import WarehouseEvidence
-from warehouse_decision import WarehouseDecisionEvidence
-from warehouse_executor import WarehouseExecutor
-from warehouse_grant import WarehouseGrantAuthority
+from integrations.warehouse.adapter import WarehouseEvidence
+from integrations.warehouse.decision import WarehouseDecisionEvidence
+from integrations.warehouse.executor import WarehouseExecutor
+from integrations.warehouse.grant import WarehouseGrantAuthority
 from webapp import deps
 
 

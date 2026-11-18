@@ -2,10 +2,10 @@
 
 from types import SimpleNamespace
 
-import warehouse_actions as actions
-from monitor import MONITOR_TOOL_NAMES
-from warehouse_adapter import WarehouseEvidence
-from warehouse_impact import (BACKUP, WORKSTATION, analyze_mission_impact, closes, flow_label,
+from integrations.warehouse import actions
+from product.monitor import MONITOR_TOOL_NAMES
+from integrations.warehouse.adapter import WarehouseEvidence
+from integrations.warehouse.impact import (BACKUP, WORKSTATION, analyze_mission_impact, closes, flow_label,
                               simulate_response, suspicious_flows)
 
 POLICY_ID = "POL-WH-RESPONSE"

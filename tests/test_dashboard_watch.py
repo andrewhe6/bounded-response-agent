@@ -8,21 +8,21 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-import monitor
+from product import monitor
 import server
-import warehouse_mcp
-import warehouse_watch
-from decision import DecisionRunner
-from monitor import MonitorRunner
-from reference_store import ReferenceStore
+from integrations.warehouse import read_tools as warehouse_mcp
+from integrations.warehouse import watch as warehouse_watch
+from product.decision import DecisionRunner
+from product.monitor import MonitorRunner
+from product.reference_store import ReferenceStore
 from fakes import FakeModel, final, settings
 from test_warehouse import model_for
 from test_warehouse_decision import selection
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
-from warehouse_adapter import WarehouseEvidence
-from warehouse_decision import WarehouseDecisionEvidence
-from warehouse_executor import WarehouseExecutor
-from warehouse_grant import WarehouseGrantAuthority
+from integrations.warehouse.adapter import WarehouseEvidence
+from integrations.warehouse.decision import WarehouseDecisionEvidence
+from integrations.warehouse.executor import WarehouseExecutor
+from integrations.warehouse.grant import WarehouseGrantAuthority
 from webapp import deps
 
 
@@ -567,7 +567,7 @@ def test_a_repair_grant_runs_nothing_else(lab, watched):
 
 
 def test_the_watch_follows_the_private_watch_limits(monkeypatch, tmp_path):
-    import integration_settings
+    from product import integration_settings
     private = tmp_path / "integrations.toml"
     private.write_text('[warehouse]\ncontract = "2"\n[watch]\nscan_seconds = 2\nundo_quiet_seconds = 45\n',
                        encoding="utf-8")

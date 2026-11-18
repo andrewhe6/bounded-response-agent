@@ -17,8 +17,8 @@ from mcp import Client
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-import warehouse_actions
-import warehouse_mcp_control
+from integrations.warehouse import actions as warehouse_actions
+from integrations.warehouse import control_tools as warehouse_mcp_control
 from webapp import deps
 from webapp.mcp_tools import mcp
 

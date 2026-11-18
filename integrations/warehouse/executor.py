@@ -1,7 +1,7 @@
 """Deterministic execution of one approved warehouse action; no model tools or scenario knowledge.
 
 The action, its exact target, its lab control, its probes and its reversal come from the registry
-in warehouse_actions.py. Each executable action also has a check function here: its preconditions
+in integrations/warehouse/actions.py. Each executable action also has a check function here: its preconditions
 beyond the common ones, what proves the control took effect, and what proves its reversal restored
 the path. Mission health is always judged separately from the control's effect.
 """
@@ -16,12 +16,12 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable
 
-import warehouse_actions as actions
-from runtime_store import RuntimeJournal
-from warehouse_decision import reviewed_baseline
-from warehouse_adapter import read_run_events, timestamp, validate_controls, validate_state
-from warehouse_control import BLOCK, UNBLOCK, DESTINATION, WarehouseControl, probe_operation, valid_run
-from warehouse_impact import BACKUP, EFFECTS, WORKSTATION, closes, suspicious_flows
+from integrations.warehouse import actions
+from product.runtime_store import RuntimeJournal
+from integrations.warehouse.decision import reviewed_baseline
+from integrations.warehouse.adapter import read_run_events, timestamp, validate_controls, validate_state
+from integrations.warehouse.control import BLOCK, UNBLOCK, DESTINATION, WarehouseControl, probe_operation, valid_run
+from integrations.warehouse.impact import BACKUP, EFFECTS, WORKSTATION, closes, suspicious_flows
 
 # Lab contract version 3 (integrations/warehouse/contract/): 3.0 or any later 3.x release, for the
 # six peers, the 120-step run and /components, on top of version 2's repair control and paging.

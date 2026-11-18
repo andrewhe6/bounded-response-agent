@@ -8,18 +8,18 @@ import asyncio
 import json
 from pathlib import Path
 
-import warehouse_actions as actions
-from decision import DecisionRunner
-from monitor import MonitorRunner
-from reference_store import ReferenceStore
+from integrations.warehouse import actions
+from product.decision import DecisionRunner
+from product.monitor import MonitorRunner
+from product.reference_store import ReferenceStore
 from fakes import FakeModel, final, settings
 from test_warehouse import model_for
 from test_warehouse_decision import selection
-from warehouse_adapter import WarehouseEvidence
-from warehouse_decision import NEEDS_SUSPICIOUS_TRANSFER, WarehouseDecisionEvidence, reviewed_baseline
-from warehouse_impact import closes, suspicious_flows
-from warehouse_executor import WarehouseExecutor
-from warehouse_grant import WarehouseGrantAuthority
+from integrations.warehouse.adapter import WarehouseEvidence
+from integrations.warehouse.decision import NEEDS_SUSPICIOUS_TRANSFER, WarehouseDecisionEvidence, reviewed_baseline
+from integrations.warehouse.impact import closes, suspicious_flows
+from integrations.warehouse.executor import WarehouseExecutor
+from integrations.warehouse.grant import WarehouseGrantAuthority
 
 
 async def propose(lab, action):

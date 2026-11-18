@@ -8,8 +8,8 @@ import pytest
 from mcp import Client
 
 import server
-import warehouse_mcp_control
-from runtime_store import RuntimeJournal
+from integrations.warehouse import control_tools as warehouse_mcp_control
+from product.runtime_store import RuntimeJournal
 from test_warehouse_approval import audit, propose, review  # noqa: F401 - shared dashboard fixture
 
 PROPOSAL = {"proposal_id": "DEC-ABC123", "action": "block_one_destination", "target": "archive.example.test"}

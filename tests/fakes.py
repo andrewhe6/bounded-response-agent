@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from monitor import MonitorSettings
+from product.monitor import MonitorSettings
 
 
 def settings() -> MonitorSettings:

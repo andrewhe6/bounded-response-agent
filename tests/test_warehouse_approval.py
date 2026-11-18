@@ -9,16 +9,16 @@ import pytest
 from starlette.testclient import TestClient
 
 import server
-from decision import DecisionRunner
-from monitor import MonitorRunner
-from reference_store import ReferenceStore
-from runtime_store import RuntimeJournal
+from product.decision import DecisionRunner
+from product.monitor import MonitorRunner
+from product.reference_store import ReferenceStore
+from product.runtime_store import RuntimeJournal
 from fakes import FakeModel, final, settings
 from test_warehouse import DockerReads, model_for
 from test_warehouse_decision import capture, selection
-from warehouse_adapter import WarehouseEvidence
-from warehouse_decision import WarehouseDecisionEvidence
-from warehouse_grant import WarehouseGrantAuthority
+from integrations.warehouse.adapter import WarehouseEvidence
+from integrations.warehouse.decision import WarehouseDecisionEvidence
+from integrations.warehouse.grant import WarehouseGrantAuthority
 from pathlib import Path
 from webapp import deps
 

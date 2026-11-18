@@ -8,12 +8,12 @@ from pathlib import Path
 
 import pytest
 
-import warehouse_actions as actions
+from integrations.warehouse import actions
 from lab_fixture import start_lab
 from test_warehouse import DockerReads, RUN, default_controls
-from warehouse_adapter import WarehouseEvidence, timestamp
-from reference_store import ReferenceStore
-from warehouse_impact import simulate_response, suspicious_flows
+from integrations.warehouse.adapter import WarehouseEvidence, timestamp
+from product.reference_store import ReferenceStore
+from integrations.warehouse.impact import simulate_response, suspicious_flows
 
 REPO = Path(__file__).resolve().parents[1]
 EVIDENCE = REPO / "warehouse" / "evidence"

@@ -13,26 +13,26 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-import autonomy
-import monitor
+from product import autonomy
+from product import monitor
 import server
-import warehouse_actions as actions
-import warehouse_mcp
-from agent_store import AgentStore
-from decision import DecisionRunner
-from monitor import MonitorRunner
-from reference_store import ReferenceStore
-from runtime_store import RuntimeJournal
+from integrations.warehouse import actions
+from integrations.warehouse import read_tools as warehouse_mcp
+from product.agent_store import AgentStore
+from product.decision import DecisionRunner
+from product.monitor import MonitorRunner
+from product.reference_store import ReferenceStore
+from product.runtime_store import RuntimeJournal
 from fakes import FakeModel, final, settings
 from test_dashboard_watch import log, tick
 from test_warehouse import model_for
 from test_warehouse_decision import selection
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
-from warehouse_adapter import WarehouseEvidence
-from warehouse_decision import WarehouseDecisionEvidence, reviewed_baseline
-from warehouse_executor import WarehouseExecutor
-from warehouse_grant import WarehouseGrantAuthority
-from warehouse_impact import closes, suspicious_flows
+from integrations.warehouse.adapter import WarehouseEvidence
+from integrations.warehouse.decision import WarehouseDecisionEvidence, reviewed_baseline
+from integrations.warehouse.executor import WarehouseExecutor
+from integrations.warehouse.grant import WarehouseGrantAuthority
+from integrations.warehouse.impact import closes, suspicious_flows
 from webapp import deps
 from warehouse_e2e import propose
 

@@ -10,8 +10,8 @@ import asyncio
 import secrets
 from typing import Any
 
-import warehouse_mcp_control
-from incidents import IncidentLog
+from integrations.warehouse import control_tools as warehouse_mcp_control
+from product.incidents import IncidentLog
 from webapp import deps
 
 # What a saved execution record holds (State.persist_controls).

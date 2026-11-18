@@ -8,19 +8,19 @@ from types import SimpleNamespace
 import pytest
 from starlette.testclient import TestClient
 
-import decision
-import monitor
+from product import decision
+from product import monitor
 import server
-from decision import DecisionRunner, run_live_decision
-from monitor import RUN_BUDGET, MonitorRunner, RunBudget
-from reference_store import ReferenceStore
-from runtime_store import RuntimeJournal
+from product.decision import DecisionRunner, run_live_decision
+from product.monitor import RUN_BUDGET, MonitorRunner, RunBudget
+from product.reference_store import ReferenceStore
+from product.runtime_store import RuntimeJournal
 from fakes import FakeModel, final, settings
 from fakes import final_report
 from test_warehouse import DockerReads, model_for
 from test_warehouse_decision import capture, selection
-from warehouse_adapter import WarehouseEvidence
-from warehouse_decision import WarehouseDecisionEvidence
+from integrations.warehouse.adapter import WarehouseEvidence
+from integrations.warehouse.decision import WarehouseDecisionEvidence
 from pathlib import Path
 from webapp import deps
 

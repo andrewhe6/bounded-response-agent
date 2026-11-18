@@ -15,7 +15,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
-import warehouse_actions as actions
+from integrations.warehouse import actions
 
 WORKSTATION, BACKUP = "workstation-07", "backup-station-01"
 PROBES = ("helper", "reconcile", "orders")

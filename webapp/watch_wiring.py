@@ -1,6 +1,6 @@
 """The automatic watch's view of the stages, and what it may ask the server for.
 
-The watch (warehouse_watch.py) scans the lab every few seconds with no model call while the
+The watch (integrations/warehouse/watch.py) scans the lab every few seconds with no model call while the
 dashboard is open. It reads the stage snapshot here, may start one automatic analysis, and may
 ask for an undo or repair proposal; approval always stays with the operator.
 """
@@ -15,7 +15,7 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-import warehouse_watch
+from integrations.warehouse import watch as warehouse_watch
 from webapp import deps
 
 

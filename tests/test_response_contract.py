@@ -17,8 +17,8 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from reference_store import ReferenceStore
-from warehouse_decision import comparison
+from product.reference_store import ReferenceStore
+from integrations.warehouse.decision import comparison
 
 REPO = Path(__file__).resolve().parents[1]
 EVAL = REPO / "tests" / "warehouse_evaluation"

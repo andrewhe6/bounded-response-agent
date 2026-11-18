@@ -16,26 +16,26 @@ from types import SimpleNamespace
 import pytest
 from starlette.testclient import TestClient
 
-import autonomy
-import monitor
+from product import autonomy
+from product import monitor
 import server
-import warehouse_actions as actions
-import warehouse_mcp
-import warehouse_watch
-from decision import DecisionRunner, model_free
+from integrations.warehouse import actions
+from integrations.warehouse import read_tools as warehouse_mcp
+from integrations.warehouse import watch as warehouse_watch
+from product.decision import DecisionRunner, model_free
 from fakes import FakeModel, final, settings
 from lab_fixture import tick as ambient_tick
-from monitor import MonitorRunner
-from reference_store import ReferenceStore
+from product.monitor import MonitorRunner
+from product.reference_store import ReferenceStore
 from test_dashboard_watch import log, quiet, restore, tick
 from test_warehouse import default_controls, model_for
 from test_warehouse_decision import selection
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
-from warehouse_adapter import WarehouseEvidence
-from warehouse_decision import WarehouseDecisionEvidence, comparison, mission_dependencies, reviewed_baseline
-from warehouse_executor import WarehouseExecutor
-from warehouse_grant import WarehouseGrantAuthority
-from warehouse_impact import closes
+from integrations.warehouse.adapter import WarehouseEvidence
+from integrations.warehouse.decision import WarehouseDecisionEvidence, comparison, mission_dependencies, reviewed_baseline
+from integrations.warehouse.executor import WarehouseExecutor
+from integrations.warehouse.grant import WarehouseGrantAuthority
+from integrations.warehouse.impact import closes
 from webapp import deps
 
 REPO = Path(__file__).resolve().parents[1]

@@ -16,8 +16,8 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from typing import Any
 
-import warehouse_actions as actions
-from warehouse_decision import less_disruptive_eligible
+from integrations.warehouse import actions
+from integrations.warehouse.decision import less_disruptive_eligible
 
 ON, OFF = "bounded_autonomy", "approval_only"
 MODES = (ON, OFF)

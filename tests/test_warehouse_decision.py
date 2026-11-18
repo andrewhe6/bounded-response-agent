@@ -10,13 +10,13 @@ import pytest
 from starlette.testclient import TestClient
 
 import server
-from decision import DecisionRunner
-from monitor import MonitorRunner
-from reference_store import ReferenceStore
+from product.decision import DecisionRunner
+from product.monitor import MonitorRunner
+from product.reference_store import ReferenceStore
 from fakes import FakeModel, final, proposal, settings
 from test_warehouse import DockerReads, RUN, model_for
-from warehouse_adapter import WarehouseEvidence
-from warehouse_decision import WarehouseDecisionEvidence
+from integrations.warehouse.adapter import WarehouseEvidence
+from integrations.warehouse.decision import WarehouseDecisionEvidence
 from webapp import deps
 from pathlib import Path
 
@@ -95,8 +95,8 @@ def test_citation_error_does_not_retry_invalid_target():
 
 def selection(action="continue_monitoring", **changes):
     """A fake model proposal for warehouse mode: one of the six, with the other five compared."""
-    import warehouse_actions
-    import warehouse_decision
+    from integrations.warehouse import actions as warehouse_actions
+    from integrations.warehouse import decision as warehouse_decision
     entry = warehouse_actions.REGISTRY.get(action)
     data = proposal(action=action, target=entry.target if entry else "",
         event_ids=["evt-000003"] if action in warehouse_decision.NEEDS_SUSPICIOUS_TRANSFER else ["evt-000001"],

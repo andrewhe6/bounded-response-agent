@@ -16,7 +16,7 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-import warehouse_actions
+from integrations.warehouse import actions as warehouse_actions
 from webapp import deps
 
 

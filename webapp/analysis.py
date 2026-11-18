@@ -17,11 +17,11 @@ from mcp import Client
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-import monitor
-import warehouse_actions
-import warehouse_mcp
-import warehouse_mcp_control
-import warehouse_watch
+from product import monitor
+from integrations.warehouse import actions as warehouse_actions
+from integrations.warehouse import read_tools as warehouse_mcp
+from integrations.warehouse import control_tools as warehouse_mcp_control
+from integrations.warehouse import watch as warehouse_watch
 from webapp import deps
 from webapp.mcp_tools import mcp
 

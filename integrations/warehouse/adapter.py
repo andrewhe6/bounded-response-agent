@@ -12,9 +12,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.request import ProxyHandler, HTTPRedirectHandler, build_opener
 
-from integration_settings import load_warehouse_settings
-from monitor import MONITOR_TOOL_NAMES
-from reference_store import ReferenceStore
+from product.integration_settings import load_warehouse_settings
+from product.monitor import MONITOR_TOOL_NAMES
+from product.reference_store import ReferenceStore
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -241,7 +241,7 @@ class WarehouseEvidence:
     def __init__(self, reader=read_docker, references=None):
         self.reader = reader
         self.references = references or ReferenceStore(
-            Path(__file__).with_name("reference") / "warehouse_reference.json")
+            Path(__file__).parents[2] / "reference" / "warehouse_reference.json")
 
     async def capture(self, minutes, *, end=None):
         if type(minutes) is not int or not 1 <= minutes <= 60:

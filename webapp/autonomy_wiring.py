@@ -22,11 +22,11 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-import autonomy
-import warehouse_actions
-import warehouse_grant
-import warehouse_mcp_control
-from reference_store import ReferenceStore
+from product import autonomy
+from integrations.warehouse import actions as warehouse_actions
+from integrations.warehouse import grant as warehouse_grant
+from integrations.warehouse import control_tools as warehouse_mcp_control
+from product.reference_store import ReferenceStore
 from webapp import deps
 
 NO_STORE = {"Cache-Control": "no-store"}

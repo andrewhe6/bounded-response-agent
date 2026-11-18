@@ -6,9 +6,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-import warehouse_watch as watch_module
+from integrations.warehouse import watch as watch_module
 from test_warehouse import LAB_PEERS, DockerReads, RUN
-from warehouse_watch import BaselineView, CallLedger, Scanner, Watch, classify, reviewed_baseline
+from integrations.warehouse.watch import BaselineView, CallLedger, Scanner, Watch, classify, reviewed_baseline
 
 T0 = datetime(2026, 11, 13, 20, 0, tzinfo=timezone.utc)
 
@@ -275,7 +275,7 @@ def test_anything_the_agents_control_does_not_explain_is_analyzed(case):
 
 
 def test_containment_rules_cover_each_control_that_stops_an_attempt():
-    from warehouse_watch import contained, own_controls
+    from integrations.warehouse.watch import contained, own_controls
 
     def flagged(*events):
         return [{"id": e["event_id"], "event": e} for e in events]
@@ -325,7 +325,7 @@ def test_containment_rules_cover_each_control_that_stops_an_attempt():
 
 
 def test_containment_echoes_follow_each_flow_and_the_controls_scope():
-    from warehouse_watch import contained
+    from integrations.warehouse.watch import contained
 
     def flagged(*events):
         return [{"id": e["event_id"], "event": e} for e in events]
@@ -626,7 +626,7 @@ def test_a_single_failed_read_is_retried_before_it_is_reported():
 
 def test_read_failures_are_classified_by_their_cause():
     from urllib.error import HTTPError, URLError
-    from warehouse_watch import LabProblem, read_problem
+    from integrations.warehouse.watch import LabProblem, read_problem
 
     def wrapped(cause):
         try:
@@ -645,7 +645,7 @@ def test_read_failures_are_classified_by_their_cause():
 
 
 def test_capture_names_a_lab_without_a_run():
-    from warehouse_adapter import validate_events
+    from integrations.warehouse.adapter import validate_events
     with pytest.raises(ValueError, match="no active run"):
         validate_events({"run_id": None, "events": [], "latest_sequence": 0, "dropped_events": 0,
                          "truncated": False, "retention_limit": 256})

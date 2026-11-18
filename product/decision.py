@@ -10,13 +10,13 @@ from typing import Any, Callable
 
 from openai import AsyncOpenAI, OpenAIError
 
-from monitor import (BUDGET_MESSAGE, MAX_MODEL_JSON_BYTES, MAX_TOOL_RESULT_BYTES, MODEL_TIMEOUT_SECONDS,
+from product.monitor import (BUDGET_MESSAGE, MAX_MODEL_JSON_BYTES, MAX_TOOL_RESULT_BYTES, MODEL_TIMEOUT_SECONDS,
                      MONITOR_TOOLS, RUN_BUDGET, TOOL_TIMEOUT_SECONDS, MonitorSettings,
                      _json_object, _tool, capped, load_api_key, load_settings, model_error_retryable,
                      model_refused)
-import warehouse_actions
-import warehouse_decision as warehouse
-from warehouse_adapter import in_window, timestamp
+from integrations.warehouse import actions as warehouse_actions
+from integrations.warehouse import decision as warehouse
+from integrations.warehouse.adapter import in_window, timestamp
 
 
 REASON_MAX_CHARS = 2000

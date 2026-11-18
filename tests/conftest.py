@@ -2,8 +2,8 @@
 
 import pytest
 
-import integration_settings
-from agent_store import AgentStore
+from product import integration_settings
+from product.agent_store import AgentStore
 from webapp import deps
 
 

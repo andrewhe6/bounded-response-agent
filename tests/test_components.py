@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import warehouse_adapter as adapter
+from integrations.warehouse import adapter
 from lab_fixture import start_lab, tick
 from test_warehouse import RUN, default_components
 

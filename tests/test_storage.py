@@ -6,8 +6,8 @@ import json
 
 import pytest
 
-from reference_store import REFERENCE_PATH, ReferenceStore
-from runtime_store import RuntimeJournal
+from product.reference_store import REFERENCE_PATH, ReferenceStore
+from product.runtime_store import RuntimeJournal
 
 
 def test_reference_lookup_and_unknown_id() -> None:
@@ -143,7 +143,7 @@ def test_journal_appends_separate_jsonl_and_rejects_bad_records(tmp_path) -> Non
 
 
 def test_audit_details_may_reach_their_own_limit(tmp_path):
-    from runtime_store import MAX_DETAILS_CHARS, RuntimeJournal
+    from product.runtime_store import MAX_DETAILS_CHARS, RuntimeJournal
     journal = RuntimeJournal(tmp_path)
     entry = {"audit_id": "AUD-1", "created_at": "t", "event_type": "e", "subject_id": "s"}
     journal.append("audit", {**entry, "details": "d" * MAX_DETAILS_CHARS})

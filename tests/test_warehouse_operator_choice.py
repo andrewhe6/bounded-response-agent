@@ -8,7 +8,7 @@ import pytest
 from starlette.testclient import TestClient
 
 import server
-import warehouse_actions as actions
+from integrations.warehouse import actions
 from fakes import settings
 from test_warehouse_approval import audit, propose, review  # noqa: F401 - shared dashboard fixture
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
@@ -102,8 +102,8 @@ def test_an_operator_chosen_backup_then_isolation_runs_on_the_vendored_lab(lab, 
     """P2.7b's fourth run, offline: backup first, then isolation, both chosen by the operator."""
     def through_dashboard(action):
         proposal, report, evidence = asyncio.run(lab_propose(lab, "continue_monitoring"))
-        from warehouse_executor import WarehouseExecutor
-        from warehouse_grant import WarehouseGrantAuthority
+        from integrations.warehouse.executor import WarehouseExecutor
+        from integrations.warehouse.grant import WarehouseGrantAuthority
         grants = WarehouseGrantAuthority()
         executor = WarehouseExecutor(grants, lab.transport, lab.journal)
         monkeypatch.setattr(deps, "WarehouseGrantAuthority", lambda: grants)

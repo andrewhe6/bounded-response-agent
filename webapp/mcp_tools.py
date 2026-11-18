@@ -8,8 +8,8 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-import warehouse_mcp
-import warehouse_mcp_control
+from integrations.warehouse import read_tools as warehouse_mcp
+from integrations.warehouse import control_tools as warehouse_mcp_control
 
 mcp = MCPServer(
     "bounded-response-warehouse",

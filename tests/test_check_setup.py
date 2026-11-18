@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-import integration_settings
-import monitor
-import warehouse_adapter
+from product import integration_settings
+from product import monitor
+from integrations.warehouse import adapter as warehouse_adapter
 from test_warehouse import LAB_PEERS, DockerReads
 
 REPO = Path(__file__).resolve().parents[1]
@@ -190,7 +190,7 @@ def test_the_agent_store_is_checked_read_only(tmp_path):
     checker = load_checker()
     path = tmp_path / "runtime" / "agent.sqlite3"
     assert checker.check_store(path).status == "OK" and not path.exists()  # nothing is created
-    import agent_store
+    from product import agent_store
     agent_store.AgentStore(path).close()
     before = path.read_bytes()
     result = checker.check_store(path)

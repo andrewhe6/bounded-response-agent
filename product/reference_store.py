@@ -11,7 +11,7 @@ from typing import Any
 
 
 # The reviewed warehouse reference: assets, baseline, behavior guides, policy and dependencies.
-REFERENCE_PATH = Path(__file__).with_name("reference") / "warehouse_reference.json"
+REFERENCE_PATH = Path(__file__).parents[1] / "reference" / "warehouse_reference.json"
 MAX_REFERENCE_BYTES = 64 * 1024
 COLLECTIONS = {"assets": "ASSET", "baselines": "BASE", "behavior_guides": "BEH",
                "response_policies": "POL"}

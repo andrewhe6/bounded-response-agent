@@ -16,9 +16,9 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-import warehouse_decision
-import warehouse_impact
-import warehouse_watch
+from integrations.warehouse import decision as warehouse_decision
+from integrations.warehouse import impact as warehouse_impact
+from integrations.warehouse import watch as warehouse_watch
 from webapp import deps
 
 NO_STORE = {"Cache-Control": "no-store"}

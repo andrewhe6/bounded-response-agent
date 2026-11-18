@@ -9,9 +9,9 @@ import pytest
 from starlette.testclient import TestClient
 
 import server
-import warehouse_actions as actions
-import warehouse_control as control
-from reference_store import ReferenceStore
+from integrations.warehouse import actions
+from integrations.warehouse import control
+from product.reference_store import ReferenceStore
 from fakes import settings
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
 from test_warehouse_isolate import on_backup

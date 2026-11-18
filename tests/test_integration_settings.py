@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-import integration_settings as settings
+from product import integration_settings as settings
 
 
 def write(tmp_path, text):

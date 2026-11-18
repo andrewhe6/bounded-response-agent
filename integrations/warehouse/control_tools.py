@@ -21,9 +21,9 @@ from typing import Annotated, Any, Awaitable, Callable, Literal
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-import warehouse_actions as actions
-from runtime_store import RuntimeJournal
-from warehouse_adapter import timestamp
+from integrations.warehouse import actions
+from product.runtime_store import RuntimeJournal
+from integrations.warehouse.adapter import timestamp
 
 # Records a request; changes no control. Never offered to a model.
 RECORDS = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True,

@@ -9,8 +9,8 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, build_opener
 
-from integration_settings import WarehouseSettings, load_warehouse_settings
-from warehouse_adapter import NoRedirect
+from product.integration_settings import WarehouseSettings, load_warehouse_settings
+from integrations.warehouse.adapter import NoRedirect
 
 DESTINATION = "archive.example.test"
 BLOCK = "block_one_destination"
@@ -138,7 +138,7 @@ print(json.dumps(result))
 """
 
 _checks: dict = {}
-exec(compile(CHECKS, "warehouse_control.CHECKS", "exec"), _checks)  # our own constant source
+exec(compile(CHECKS, "integrations.warehouse.control.CHECKS", "exec"), _checks)  # our own constant source
 PAIRS: dict[str, str] = dict(_checks["PAIRS"])
 PROBE_OPERATIONS: dict[str, str] = dict(_checks["PROBES"])
 OPERATIONS = frozenset(PAIRS) | frozenset(PROBE_OPERATIONS)

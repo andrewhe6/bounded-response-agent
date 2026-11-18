@@ -4,15 +4,15 @@ Every module calls these through this module (`deps.WarehouseEvidence()` and so 
 replace one with `monkeypatch.setattr(deps, name, fake)`.
 """
 
-from agent_store import AgentStore
-from decision import run_live_decision
-from integration_settings import load_watch_settings
-from monitor import load_settings, run_live_monitor
-from runtime_store import RuntimeJournal
-from warehouse_adapter import WarehouseEvidence
-from warehouse_decision import WarehouseDecisionEvidence
-from warehouse_executor import WarehouseExecutor
-from warehouse_grant import WarehouseGrantAuthority
+from product.agent_store import AgentStore
+from product.decision import run_live_decision
+from product.integration_settings import load_watch_settings
+from product.monitor import load_settings, run_live_monitor
+from product.runtime_store import RuntimeJournal
+from integrations.warehouse.adapter import WarehouseEvidence
+from integrations.warehouse.decision import WarehouseDecisionEvidence
+from integrations.warehouse.executor import WarehouseExecutor
+from integrations.warehouse.grant import WarehouseGrantAuthority
 
 
 def open_store() -> AgentStore:

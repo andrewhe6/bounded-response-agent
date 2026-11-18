@@ -13,22 +13,22 @@ import pytest
 from starlette.testclient import TestClient
 
 import server
-import warehouse_control as control
-import warehouse_executor as execution
-from decision import DecisionRunner
-from integration_settings import WarehouseSettings
-from monitor import MonitorRunner
-from reference_store import ReferenceStore
-from runtime_store import RuntimeJournal
+from integrations.warehouse import control
+from integrations.warehouse import executor as execution
+from product.decision import DecisionRunner
+from product.integration_settings import WarehouseSettings
+from product.monitor import MonitorRunner
+from product.reference_store import ReferenceStore
+from product.runtime_store import RuntimeJournal
 from fakes import FakeModel, final, settings
 from lab_fixture import start_lab
 from test_warehouse import model_for
 from test_warehouse_approval import review  # noqa: F401 - shared dashboard fixture
 from test_warehouse_decision import selection
-from warehouse_adapter import WarehouseEvidence
-from warehouse_decision import WarehouseDecisionEvidence
-from warehouse_executor import WarehouseExecutor
-from warehouse_grant import WarehouseGrantAuthority
+from integrations.warehouse.adapter import WarehouseEvidence
+from integrations.warehouse.decision import WarehouseDecisionEvidence
+from integrations.warehouse.executor import WarehouseExecutor
+from integrations.warehouse.grant import WarehouseGrantAuthority
 from webapp import deps
 
 

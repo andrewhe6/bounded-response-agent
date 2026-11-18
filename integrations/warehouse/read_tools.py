@@ -17,10 +17,10 @@ from typing import Annotated, Any
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from reference_store import REFERENCE_PATH, ReferenceStore
-from runtime_store import RuntimeJournal
-from warehouse_adapter import validate_controls, validate_state
-from warehouse_decision import analysis, mission_dependencies
+from product.reference_store import REFERENCE_PATH, ReferenceStore
+from product.runtime_store import RuntimeJournal
+from integrations.warehouse.adapter import validate_controls, validate_state
+from integrations.warehouse.decision import analysis, mission_dependencies
 
 WAREHOUSE_REFERENCE_PATH = REFERENCE_PATH.with_name("warehouse_reference.json")
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)

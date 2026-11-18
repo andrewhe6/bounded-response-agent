@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-import warehouse_actions as actions
-from reference_store import REFERENCE_PATH, ReferenceStore
+from integrations.warehouse import actions
+from product.reference_store import REFERENCE_PATH, ReferenceStore
 
 REPO = Path(__file__).resolve().parents[1]
 PACKAGE = REPO / "warehouse"

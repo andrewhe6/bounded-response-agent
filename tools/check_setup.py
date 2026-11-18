@@ -130,7 +130,7 @@ def check_requirements() -> Result:
 def check_model_settings() -> list[Result]:
     """overrides.toml, strictly validated, and the key file it names, never printed."""
     try:
-        import monitor
+        from product import monitor
         settings = monitor.load_settings(monitor.CONFIG_PATH)
     except ImportError:
         return [Result("FAIL", "Model settings", "the agent's modules can't be imported",
@@ -157,8 +157,8 @@ def check_lab_settings() -> Result:
     fix = (f"Rerun the first block of README step 3, or edit {CONFIG_HINT}/integrations.toml so lab_dir is "
            "the lab clone's warehouse folder.")
     try:
-        import integration_settings
-        import warehouse_control
+        from product import integration_settings
+        from integrations.warehouse import control as warehouse_control
         settings = integration_settings.load_warehouse_settings()
     except ImportError:
         return Result("FAIL", "Lab settings", "the agent's modules can't be imported",
@@ -177,7 +177,7 @@ def check_lab_settings() -> Result:
 def check_watch_settings() -> Result:
     """The optional [watch] table of integrations.toml: the watch's scan interval and limits."""
     try:
-        import integration_settings
+        from product import integration_settings
         watch = integration_settings.load_watch_settings()
     except ImportError:
         return Result("FAIL", "Watch settings", "the agent's modules can't be imported",
@@ -215,8 +215,8 @@ def check_lab(read: Callable[[str], dict] | None = None) -> tuple[Result, bool]:
     Also returns whether the lab answered at all, which the ports check needs.
     """
     try:
-        import warehouse_adapter
-        import warehouse_watch
+        from integrations.warehouse import adapter as warehouse_adapter
+        from integrations.warehouse import watch as warehouse_watch
     except ImportError:
         return Result("FAIL", "Lab", "the agent's modules can't be imported", "Install the requirements first."), False
     read = read or warehouse_adapter.read_docker
@@ -299,7 +299,7 @@ def check_console_port(lab_answers: bool | None) -> Result:
 def check_store(path: Path | None = None) -> Result:
     """The agent's SQLite store (M1c): its folder takes files, and an existing database opens read
     only at a schema this build knows. Nothing is created or changed."""
-    import agent_store
+    from product import agent_store
 
     path = Path(path or agent_store.DEFAULT_PATH)
     folder = path.parent

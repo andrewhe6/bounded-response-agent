@@ -33,8 +33,9 @@ the tests in `tests/js/`.
 
 ### Where things are
 
-- AGENTS.md's layout table names every module. `webapp/` is the dashboard and MCP server, and the
-  warehouse lab's vendored contract is in `integrations/warehouse/contract/`. The reviewed reference,
+- Generic code is in `product/`; everything that knows the warehouse lab is in
+  `integrations/warehouse/`, next to its vendored contract. `webapp/` is the dashboard and MCP
+  server, and AGENTS.md's layout table names every module. The reviewed reference,
   baseline and policy are in `reference/`, and their digests are pinned in code: an edit to the
   policy needs the pinned digest updated in the same commit, with a test that recomputes it.
 - The lab is a separate clone of `bounded-response-docker`, pinned at a `warehouse-v*` tag. The

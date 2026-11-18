@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 
-RUNTIME_DIR = Path(__file__).with_name("runtime")
+RUNTIME_DIR = Path(__file__).parents[1] / "runtime"
 MAX_RECORD_BYTES = 8192
 # An audit entry's JSON details; an approval naming the flow target with every binding needs ~520.
 MAX_DETAILS_CHARS = 1000

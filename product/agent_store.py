@@ -11,7 +11,7 @@ What it keeps, so a restarted server neither repeats work nor forgets what it di
 - `incidents` and `incident_events`: each incident and its timeline.
 
 Grants are never stored: they live only in server memory, and a restart drops them. The audit and
-report journals stay JSONL (`runtime_store.py`). If the database can't be opened or written, the
+report journals stay JSONL (`product/runtime_store.py`). If the database can't be opened or written, the
 store says why (`problem`) and every call becomes a no-op that reads as empty; the server then
 runs without persistence and with bounded autonomy off.
 """
@@ -25,7 +25,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-DEFAULT_PATH = Path(__file__).with_name("runtime") / "agent.sqlite3"
+DEFAULT_PATH = Path(__file__).parents[1] / "runtime" / "agent.sqlite3"
 SCHEMA_VERSION = 1
 MAX_INCIDENTS = 200            # newest kept; older ones and their timelines are pruned
 MAX_INCIDENT_EVENTS = 200      # per incident

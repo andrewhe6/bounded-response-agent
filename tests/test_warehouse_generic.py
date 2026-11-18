@@ -9,9 +9,9 @@ from types import SimpleNamespace
 
 import pytest
 
-import warehouse_actions as actions
-import warehouse_control as control
-import warehouse_executor as execution
+from integrations.warehouse import actions
+from integrations.warehouse import control
+from integrations.warehouse import executor as execution
 from test_warehouse_executor import PROBE, approved, lab, lab_settings  # noqa: F401 - shared fixtures
 
 RUN = "a" * 24

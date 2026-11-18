@@ -70,7 +70,7 @@ def agent_python() -> str:
 
 def lab_settings():
     """(lab folder, read URL) from integrations.toml; SystemExit with the fix when unusable."""
-    import integration_settings
+    from product import integration_settings
 
     try:
         settings = integration_settings.load_warehouse_settings()

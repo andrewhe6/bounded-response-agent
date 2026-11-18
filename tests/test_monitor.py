@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from fakes import report_dict
-from monitor import INSTRUCTIONS, REPORT_SCHEMA, _validate_report, load_settings
+from product.monitor import INSTRUCTIONS, REPORT_SCHEMA, _validate_report, load_settings
 
 
 def test_report_schema_matches_application_limits() -> None:
@@ -60,7 +60,7 @@ def test_private_settings_validate_without_reading_key(tmp_path) -> None:
 
 def test_private_files_may_carry_a_byte_order_mark(tmp_path) -> None:
     # Windows PowerShell 5.1's Set-Content -Encoding utf8 writes one; the loaders accept it.
-    from monitor import load_api_key
+    from product.monitor import load_api_key
     config = tmp_path / "overrides.toml"
     config.write_text('\n'.join([
         'model = "synthetic-test-model"', 'base_url = "https://gateway.example.test/v1"',

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-import incidents
-import warehouse_watch
-from agent_store import AgentStore
-from incidents import IncidentLog
+from product import incidents
+from integrations.warehouse import watch as warehouse_watch
+from product.agent_store import AgentStore
+from product.incidents import IncidentLog
 from test_dashboard_watch import analyzed, exact, tick, watched  # noqa: F401 - the dashboard on the lab
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
 

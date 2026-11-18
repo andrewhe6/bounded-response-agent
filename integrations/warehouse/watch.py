@@ -5,7 +5,7 @@ and flags new events that match a review rule (R1-R6, I1 in `RULES`). Three of t
 event with the reviewed baseline's approved processes, flows and inventory reads. A flag means
 "worth an analysis", never proof of intent. When flagged activity has settled, the watch starts one automatic Monitor and Decision
 analysis, which keeps decision 0002's per-analysis cap. It never approves or executes anything
-itself: a proposal waits for the operator, and only bounded autonomy (autonomy.py) may apply one.
+itself: a proposal waits for the operator, and only bounded autonomy (product/autonomy.py) may apply one.
 
 Every tick logs one line that names what the agent is doing: a health check, an analysis, an
 execution, or waiting for the operator. `Watch.activity` gives the same answer between ticks.
@@ -31,7 +31,7 @@ has already stopped (a containment echo), or the mission turned unhealthy as the
 rollback that just finished reported.
 
 The watch runs only while it is switched on, the dashboard is open (it polled recently) and the
-lab answers. With the agent store (agent_store.py), its event cursor and unanalyzed flags, the
+lab answers. With the agent store (product/agent_store.py), its event cursor and unanalyzed flags, the
 restore candidates it already proposed and its model-call ledger survive a restart: a restarted
 server resumes the same run where it left off and analyzes nothing again (M1e).
 """
@@ -46,10 +46,10 @@ from time import monotonic
 from typing import Any, Awaitable, Callable
 from urllib.error import HTTPError
 
-import warehouse_actions as actions
-from integration_settings import WatchSettings
-from warehouse_adapter import events_path, read_docker, read_run_events, validate_components, validate_controls
-from warehouse_impact import EFFECTS, BaselineView, closes
+from integrations.warehouse import actions
+from product.integration_settings import WatchSettings
+from integrations.warehouse.adapter import events_path, read_docker, read_run_events, validate_components, validate_controls
+from integrations.warehouse.impact import EFFECTS, BaselineView, closes
 
 # The defaults; the private settings' [watch] table may change the two marked (M1f).
 SCAN_SECONDS = 5                           # [watch] scan_seconds
@@ -95,8 +95,8 @@ RULES = {
 
 def reviewed_baseline() -> dict[str, Any] | None:
     """The reviewed baseline record the rules read, or None when the reference is unavailable."""
-    from reference_store import ReferenceStore
-    from warehouse_decision import BASELINE_ID
+    from product.reference_store import ReferenceStore
+    from integrations.warehouse.decision import BASELINE_ID
 
     result = ReferenceStore().lookup("baselines", BASELINE_ID)
     return result["record"] if result.get("status") == "ok" else None

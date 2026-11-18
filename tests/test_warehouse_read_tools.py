@@ -7,17 +7,17 @@ import pytest
 from mcp import Client
 
 import server
-import warehouse_actions
-import warehouse_mcp
-from decision import DecisionRunner
-from monitor import MonitorRunner
-from runtime_store import RuntimeJournal
+from integrations.warehouse import actions as warehouse_actions
+from integrations.warehouse import read_tools as warehouse_mcp
+from product.decision import DecisionRunner
+from product.monitor import MonitorRunner
+from product.runtime_store import RuntimeJournal
 from fakes import FakeModel, final, settings
 from test_warehouse import DockerReads, RUN, model_for
 from test_warehouse_decision import selection
-from warehouse_adapter import WarehouseEvidence
-from warehouse_decision import ACTIONS, ANALYSIS_TOOLS, WarehouseDecisionEvidence, comparison, reviewed_baseline
-from warehouse_impact import analyze_mission_impact, simulate_response, suspicious_flows
+from integrations.warehouse.adapter import WarehouseEvidence
+from integrations.warehouse.decision import ACTIONS, ANALYSIS_TOOLS, WarehouseDecisionEvidence, comparison, reviewed_baseline
+from integrations.warehouse.impact import analyze_mission_impact, simulate_response, suspicious_flows
 
 
 @pytest.fixture(autouse=True)
