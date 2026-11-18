@@ -480,7 +480,7 @@ class MonitorRunner:
                             "model": self.settings.model, **report,
                             "limitations": list(dict.fromkeys([*window["limitations"], *report["missing_evidence"]])),
                             "mode": "warehouse", "event_sequence": str(window["latest_sequence"]),
-                            "warehouse_evidence_digest": self.mcp_client.digest()}
+                            "evidence_digest": self.mcp_client.digest()}
                 self._record({"stage": "report_accepted", "report_id": accepted["report_id"],
                               "risk_level": accepted["risk_level"],
                               "decision_review": accepted["decision_review"]})

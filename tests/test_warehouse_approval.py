@@ -232,7 +232,7 @@ def test_stale_incomplete_unavailable_and_cross_mode_reviews_denied(review, monk
         def unavailable(*_): raise OSError("Unavailable")
         monkeypatch.setattr(DockerReads, "__call__", unavailable)
     elif fault == "incomplete": reads.events["truncated"] = True
-    elif fault == "missing_binding": del app.state.monitor_state["report"]["warehouse_evidence_digest"]
+    elif fault == "missing_binding": del app.state.monitor_state["report"]["evidence_digest"]
     elif fault == "monitor_mode": app.state.monitor_state["mode"] = "reporting"
     elif fault == "report_mode": app.state.monitor_state["report"]["mode"] = "reporting"
     elif fault == "proposal_mode": p["mode"] = "reporting"

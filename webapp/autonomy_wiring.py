@@ -59,7 +59,7 @@ class AutonomyWiring:
         policy = warehouse_grant.pinned_policy(self.reviewed_references())
         due = autonomy.review_due(policy)
         return {"mode": self.autonomy_mode, "on": self.autonomy_on(), "store_available": self.store.available,
-                "eligible_actions": autonomy.eligible_actions(policy), "policy_pinned": policy is not None,
+                "eligible_actions": autonomy.eligible_actions(policy, warehouse_actions), "policy_pinned": policy is not None,
                 "review_due": due.isoformat() if due else None,
                 **autonomy.usage(policy, self.autonomy_ledger(now, policy), now),
                 "last_gate": self.decision_state.get("autonomy")}
@@ -136,7 +136,7 @@ class AutonomyWiring:
                 mode=self.autonomy_mode, store_available=self.store.available, policy=policy,
                 policy_pinned=policy is not None, proposal=proposal, report=report, current=current,
                 executing=self.executor_state["status"] == "running" or self.rollback_state["status"] == "running",
-                ledger=self.autonomy_ledger(now, policy), now=now)
+                ledger=self.autonomy_ledger(now, policy), now=now, catalog=warehouse_actions)
             if not result["authorized"]:
                 self.decline_autonomy(proposal, result, policy)
                 return False
@@ -193,7 +193,7 @@ class AutonomyWiring:
         self.decision_state["autonomy"] = {"authorized": False, "reason": result["reason"],
                                            "checks": result["checks"]}
         # Worth a line only when autonomy could have acted: an eligible action with the switch on.
-        if proposal["action"] in autonomy.eligible_actions(policy) and self.autonomy_on():
+        if proposal["action"] in autonomy.eligible_actions(policy, warehouse_actions) and self.autonomy_on():
             self.watch.note("agent", f"bounded autonomy declined {proposal['action']}: {result['reason']}; "
                                      "it waits for your approval")
             self.incident("autonomy_declined", f"bounded autonomy declined {proposal['action']}: {result['reason']}",

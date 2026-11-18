@@ -31,7 +31,7 @@ class RuntimeJournal:
         if kind not in SCHEMAS:
             raise ValueError("Unknown journal kind.")
         fields, prefix = SCHEMAS[kind]
-        optional = {"mode", "event_sequence", "warehouse_evidence_digest"} if kind == "reports" else set()
+        optional = {"mode", "event_sequence", "evidence_digest"} if kind == "reports" else set()
         if type(record) is not dict or not fields <= set(record) or set(record) - fields - optional:
             raise ValueError("Invalid journal record fields.")
         identifier = record["report_id" if kind == "reports" else "audit_id"]

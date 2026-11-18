@@ -285,7 +285,7 @@ class DecisionRunner:
             if (incomplete or events_result["total_matching"] != len(events)
                     or events_result["events"] != events[-len(events_result["events"]):]):
                 return self._result("insufficient_evidence", "The Decision event history is incomplete.")
-            if (report.get("warehouse_evidence_digest") != self.mcp_client.digest()
+            if (report.get("evidence_digest") != self.mcp_client.digest()
                     or evidence_digest != self.mcp_client.digest()
                     or report.get("event_sequence") != str(events_result["latest_sequence"])
                     or report.get("window_start") != events_result["window_start"]):

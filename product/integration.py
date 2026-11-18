@@ -1,0 +1,168 @@
+"""The connector interface (decision D15; P0.4 as built): everything the core needs from one system.
+
+A connector is the code that knows one connected system: how to read it, what its events and
+counters mean against the reviewed baseline, which actions exist and what each would change, how
+to apply and verify one, and how to draw it. The core (`product/`, `webapp/`) never imports a
+connector: `product.registry` builds the configured one, and everything the core does with the
+system goes through the members below. The warehouse lab's connector is
+`integrations/warehouse/connector.py`; `tests/fake_connector.py` is a small synthetic one that
+shows the core needs nothing else.
+
+P0.4 drafted eight methods (describe, capture, is_current, preconditions, execute, lookup, verify,
+reversal). They map onto the members as the core uses them: capture and is_current are the
+evidence object's (`Evidence`); preconditions run inside `grant_checks` and the executor; execute,
+verify and reversal are the executor's (`Executor`), which runs one approved control end to end
+with its own probes and its one rollback.
+
+Rules every connector follows:
+
+- **No authority.** No member issues, holds or returns a grant, and none sees the model. Grant
+  checks answer yes or no; the core's grant authority decides and holds the grant. The executor
+  consumes a grant only through the authority the core hands it, immediately before its one write.
+- **No secrets cross the interface.** Credentials stay inside the connector. Results carry
+  validated fields and bounded identifiers, never raw response bodies, exception text or headers.
+- **Fail closed.** A fact the connector can't establish (an unreadable route, a mismatched shape, a
+  changed deployment) is reported as not established, never replaced by a default.
+- **Expected conditions are values.** Rejections, stale evidence and an unready system come back
+  as results; the documented exceptions are `ValueError`/`OSError` from reads and `read_problem`.
+- **Tiers come from the reviewed policy.** `catalog` says what exists; whether an action may run,
+  and with whose authorization, comes from the pinned policy and the core's gates.
+
+Proposals and reports name the system in the same fields for every connector: `mode` is the
+connector's `id`, `run_id` its deployment's current run, `event_sequence` the newest event a
+capture covers, and `evidence_digest` the capture both are bound to. A comparison's candidates
+follow `product/comparison.py`.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Callable, Mapping, Protocol, Sequence, runtime_checkable
+
+
+@runtime_checkable
+class Evidence(Protocol):
+    """One consistent capture of the system, bound by a digest (P0.4's capture and is_current)."""
+
+    mode: str                      # the connector's id
+    run_id: str                    # the deployment's current run
+    data: Mapping[str, Any]        # the captured event history and its completeness fields
+    references: Any                # the reviewed reference store the capture was checked against
+
+    def digest(self) -> str: ...
+    async def is_current(self) -> bool: ...
+
+
+@runtime_checkable
+class Executor(Protocol):
+    """Applies one approved control, verifies it, and rolls it back once if verification fails.
+
+    Each run first consumes its one-use grant through the core's authority; without it, nothing
+    is written. A result reports the control's effect and the mission's health separately.
+    """
+
+    async def execute(self, grant_id: str, proposal: dict, report: dict, evidence: Evidence) -> dict: ...
+    async def rollback(self, grant_id: str, rollback: dict) -> dict: ...
+    async def repair(self, grant_id: str, repair: dict) -> dict: ...
+    async def check_rollback(self, rollback: dict) -> str | None: ...
+    async def check_repair(self, repair: dict) -> str | None: ...
+
+
+@runtime_checkable
+class GrantChecks(Protocol):
+    """The connector's half of a grant: whether a proposal, an undo or a repair still holds.
+
+    The core's `product.grants.GrantAuthority` calls these before it issues and again before a
+    grant is consumed; they never create or hold one.
+    """
+
+    catalog: Any                   # the connector's action registry, for the autonomy policy check
+
+    async def current(self, proposal: dict, report: dict, evidence: Evidence) -> bool: ...
+    def rollback_current(self, rollback: dict, references: Any) -> bool: ...
+    def repair_current(self, repair: dict, references: Any) -> bool: ...
+    def policy_record(self, evidence: Evidence) -> dict | None: ...
+
+
+@runtime_checkable
+class Connector(Protocol):
+    """One connected system, as the core sees it."""
+
+    # ----- identity and the reviewed records
+    id: str                    # a short name; a proposal's and a report's `mode`, and the audit prefix
+    title: str                 # what the dashboard calls the system
+    policy_id: str             # the reviewed response policy this connector's actions answer to
+    baseline_id: str           # the reviewed baseline its detection rules read
+    catalog: Any               # the action registry: MONITOR, REPAIR, REGISTRY, forward(), label(), ...
+
+    def describe(self, scan: Mapping[str, Any] | None = None, problem: str | None = None) -> dict[str, Any]:
+        """The connector's status for the dashboard, from the watch's latest scan and problem: id,
+        title, contract, deployment, compatible, status. Never raises for an incompatible system;
+        it says so."""
+
+    # ----- reading the system: the watch's model-free scan
+    def scanner(self) -> Any:
+        """A fresh incremental reader whose `scan(reader)` returns one tick's view of the system."""
+
+    def reader(self) -> Callable[[str], dict]:
+        """The read-only transport the scanner uses (a GET route reader)."""
+
+    def reviewed_baseline(self) -> dict[str, Any] | None: ...
+    def baseline_view(self, baseline: Any) -> Any: ...
+
+    def classify(self, event: Mapping[str, Any], view: Any) -> tuple[str, str, str] | None:
+        """The detection rule an event matches, as (rule ID, alert or info, summary), or None."""
+
+    def applied_controls(self, controls: Mapping[str, Any]) -> list[str]:
+        """The registered forward controls the system shows applied now, least disruptive first."""
+
+    def own_controls(self, agent: Mapping[str, Any], scan: Mapping[str, Any],
+                     names: Sequence[str] | None = None) -> dict[str, int]:
+        """The agent's verified controls still in effect (limited to `names`, or to those that can
+        stop an attempt), each with its own control event's sequence."""
+
+    def contained(self, flagged: list[dict[str, Any]], own: Mapping[str, int], view: Any) -> list[str] | None:
+        """The agent's own controls that stopped every flagged attempt (a containment echo, which
+        needs no analysis), or None when any flag needs one."""
+
+    def read_problem(self, error: Exception) -> Exception:
+        """Classify a failed scan: an exception with a `kind` the watch shows, and its fix."""
+
+    problem_kinds: frozenset[str]   # every `kind` read_problem may give
+    transient_problems: frozenset[str]  # kinds worth one quiet retry
+
+    # ----- evidence and analysis
+    async def capture(self, minutes: int, *, end: Any = None) -> Evidence: ...
+    async def decision_capture(self, minutes: int, *, end: Any) -> Evidence: ...
+    def references(self) -> Any: ...
+    def evidence_client(self, session: Any, evidence: Evidence) -> Any:
+        """Monitor's or Decision's capture-bound view of `evidence`, read through MCP tools."""
+
+    async def proposal_current(self, proposal: dict, report: dict, evidence: Evidence) -> bool:
+        """Whether a waiting proposal still describes the system: its bindings and a fresh read."""
+
+    def pinned_policy(self, references: Any) -> dict | None:
+        """The reviewed response policy if it is the one this build pins, else None."""
+
+    def proposal_effect(self, proposal: dict, evidence: Evidence) -> dict | None:
+        """What approving `proposal` would change, from the same pure simulation Decision compared."""
+
+    # ----- authority and execution
+    def grant_checks(self) -> GrantChecks: ...
+    def executor(self, grants: Any, journal: Any) -> Executor: ...
+    def control_tool_call(self, action: str, grant_id: str, proposal_id: str,
+                          target: str) -> tuple[str, dict[str, Any]]: ...
+    def register_tools(self, mcp: Any) -> None:
+        """Add the connector's capture-bound read tools and grant-bound control tools to `mcp`."""
+
+    def live_executions(self, scan: Mapping[str, Any], executions: list[dict[str, Any]]) -> list[dict]:
+        """The agent's verified execution records that the latest scan still shows in effect."""
+
+    def restore_candidates(self, scan: Mapping[str, Any], executions: list[dict[str, Any]]) -> list[dict]:
+        """What would bring the system back to normal, most urgent first: the repair of a failed
+        service, then the undo of the agent's newest control, then of controls applied outside it.
+        Each has a stable `key` (the event it answers), `kind`, `origin`, `action`, `target`,
+        `reverses`, `run_id` and `proposal_id`."""
+
+    # ----- presentation
+    def flagged_rows(self, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The flagged events as the dashboard's map highlights them: rule, host, destination."""

@@ -113,6 +113,20 @@ def response_policy(policy_id: str, capture_id: str | None = None,
     return ReferenceStore(WAREHOUSE_REFERENCE_PATH).lookup("response_policies", policy_id)
 
 
+def register_policy_tool(mcp: Any, registry: CaptureRegistry = captures) -> None:
+    """Add `get_response_policy`: the reviewed policy by ID, from a capture or from disk."""
+
+    @mcp.tool(annotations=READ_ONLY)
+    def get_response_policy(policy_id: ReferenceId, capture_id: Annotated[str, Field(
+            pattern=r"^(WHC-[A-F0-9]{16})?$")] = "") -> dict[str, Any]:
+        """Read planning guidance; this grants no action approval or authority.
+
+        Without a capture ID it reads the reviewed warehouse policy by its ID. With one it reads
+        that warehouse capture's reviewed policy.
+        """
+        return response_policy(policy_id, capture_id or None, registry)
+
+
 def register_tools(mcp: Any, registry: CaptureRegistry = captures) -> None:
     """Add the capture-bound read tools to the MCP server. All are read-only."""
 
@@ -177,7 +191,7 @@ def register_tools(mcp: Any, registry: CaptureRegistry = captures) -> None:
             return {"status": "unavailable", "limitations": ["The report journal is unavailable."]}
         digest = evidence.digest()
         for report in reports:  # newest first
-            if (report.get("mode") == "warehouse" and report.get("warehouse_evidence_digest") == digest
+            if (report.get("mode") == "warehouse" and report.get("evidence_digest") == digest
                     and report.get("run_id") == evidence.run_id):
                 return {"status": "ok", "capture_id": capture_id, "report": report,
                         "limitations": ["A Monitor report is a claim to check against the raw evidence, "

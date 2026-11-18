@@ -49,7 +49,7 @@ class Analysis:
                 and bool(proposal["mission_impact"])
                 and report["report_id"] == proposal["report_id"]
                 and report["run_id"] == proposal["run_id"] == warehouse.run_id
-                and report["warehouse_evidence_digest"] == proposal["evidence_digest"] == warehouse.digest()
+                and report["evidence_digest"] == proposal["evidence_digest"] == warehouse.digest()
                 and report["event_sequence"] == proposal["event_sequence"] == str(captured["latest_sequence"])
                 and report["window_end"] == proposal["window_end"] == warehouse.end.isoformat()
                 and report["window_start"] == proposal["window_start"]
@@ -392,7 +392,7 @@ class Analysis:
             warehouse = await deps.WarehouseDecisionEvidence().capture(
                 report["window_minutes"], end=report["window_end"])
             digest = warehouse.digest()
-            if (report.get("warehouse_evidence_digest") != digest
+            if (report.get("evidence_digest") != digest
                     or report["run_id"] != warehouse.run_id):
                 raise ValueError("Warehouse Monitor evidence changed or lacks a state binding. Rerun Monitor.")
         except (ValueError, OSError, KeyError, TypeError) as error:

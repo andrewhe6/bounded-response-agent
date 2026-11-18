@@ -1,14 +1,15 @@
 """Bounded autonomy (decision D11): the deterministic gate for one containment without a
 per-action approval.
 
-An action qualifies only when this build's registry (`warehouse_actions.AUTONOMY_ELIGIBLE`) and
-the reviewed policy's `autonomy.eligible_actions` both name it: today `restrict_network_flow`
-alone. Every check in `gate` must pass; one failure leaves the proposal to the operator's normal
-approval, with the reason shown. A reversal, an undo or a repair is never eligible.
+An action qualifies only when the connector's registry (`catalog.AUTONOMY_ELIGIBLE`, code) and
+the reviewed policy's `autonomy.eligible_actions` (data) both name it: for the warehouse lab,
+`restrict_network_flow` alone. Every check in `gate` must pass; one failure leaves the proposal to
+the operator's normal approval, with the reason shown. A reversal, an undo or a repair is never
+eligible.
 
-The gate is pure. The server passes in what it already read and checked; only trusted server code
-acts on the answer, by asking the grant authority for a policy grant with a human grant's
-bindings. The model never sees the gate, its answer or the grant.
+The gate is pure. The server passes in what it already read and checked, and the connector's
+action catalog; only trusted server code acts on the answer, by asking the grant authority for a
+policy grant with a human grant's bindings. The model never sees the gate, its answer or the grant.
 """
 
 from __future__ import annotations
@@ -16,8 +17,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from integrations.warehouse import actions
-from integrations.warehouse.decision import less_disruptive_eligible
+from product.comparison import less_disruptive_eligible
 
 ON, OFF = "bounded_autonomy", "approval_only"
 MODES = (ON, OFF)
@@ -42,10 +42,10 @@ def limits(policy: Any) -> dict[str, Any] | None:
     return value if type(value) is dict else None
 
 
-def eligible_actions(policy: Any) -> list[str]:
-    """The actions both this build and the reviewed policy let run under a policy grant."""
+def eligible_actions(policy: Any, catalog: Any) -> list[str]:
+    """The actions both this build's registry and the reviewed policy let run under a policy grant."""
     return [name for name in (limits(policy) or {}).get("eligible_actions") or []
-            if name in actions.AUTONOMY_ELIGIBLE and actions.forward(name) is not None]
+            if name in catalog.AUTONOMY_ELIGIBLE and catalog.forward(name) is not None]
 
 
 def review_due(policy: Any) -> date | None:
@@ -55,13 +55,13 @@ def review_due(policy: Any) -> date | None:
         return None
 
 
-def policy_refusal(action: Any, policy: Any, today: date) -> str | None:
+def policy_refusal(action: Any, policy: Any, today: date, catalog: Any) -> str | None:
     """Why the registry and the reviewed policy don't let `action` run under a policy grant today,
     or None when they do."""
     if limits(policy) is None:
         return "the reviewed policy sets no autonomy limits"
-    if action not in eligible_actions(policy):
-        allowed = ", ".join(eligible_actions(policy)) or "no action"
+    if action not in eligible_actions(policy, catalog):
+        allowed = ", ".join(eligible_actions(policy, catalog)) or "no action"
         return f"{action} always needs your approval; only {allowed} may run under bounded autonomy"
     due = review_due(policy)
     if due is None:
@@ -101,7 +101,7 @@ def usage(policy: Any, ledger: list[dict[str, Any]], now: datetime) -> dict[str,
 
 def gate(*, mode: str, store_available: bool, policy: Any, policy_pinned: bool, proposal: dict[str, Any],
          report: dict[str, Any], current: bool, executing: bool, ledger: list[dict[str, Any]],
-         now: datetime) -> dict[str, Any]:
+         now: datetime, catalog: Any) -> dict[str, Any]:
     """Every check bounded autonomy needs, in order, and whether all passed.
 
     Returns {"authorized", "checks": [{"check", "passed", "detail"}], "reason"}, where `reason` is
@@ -126,8 +126,8 @@ def gate(*, mode: str, store_available: bool, policy: Any, policy_pinned: bool, 
           f"the policy's autonomy review is due on {due.isoformat() if due else '?'}",
           f"the policy's autonomy review was due on {due.isoformat()}" if due else
           "the policy's autonomy review date is unreadable")
-    refusal = policy_refusal(action, policy, now.date())
-    check("action_eligible", action in eligible_actions(policy),
+    refusal = policy_refusal(action, policy, now.date(), catalog)
+    check("action_eligible", action in eligible_actions(policy, catalog),
           f"{action} is autonomy-eligible in this build and the reviewed policy",
           refusal or f"{action} is not autonomy-eligible")
     check("eligible_now", candidate.get("preconditions_hold") is True and candidate.get("executable") is True,

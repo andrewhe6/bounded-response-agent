@@ -55,7 +55,7 @@ def test_findings_are_the_accepted_report_for_the_capture(isolated):
         result = await MonitorRunner(model_for(), warehouse_mcp.WarehouseMcpClient(session, capture_id),
                                      settings()).run(run_id=RUN)
         assert result["status"] == "completed"
-        other = {**result["report"], "report_id": "RPT-OTHER", "warehouse_evidence_digest": "0" * 64}
+        other = {**result["report"], "report_id": "RPT-OTHER", "evidence_digest": "0" * 64}
         RuntimeJournal(isolated).append("reports", result["report"])
         RuntimeJournal(isolated).append("reports", other)  # newer, but for other evidence
         found = await call(session, "get_investigation_findings", {"capture_id": capture_id})

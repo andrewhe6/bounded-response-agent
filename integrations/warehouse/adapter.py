@@ -15,6 +15,7 @@ from urllib.request import ProxyHandler, HTTPRedirectHandler, build_opener
 from product.integration_settings import load_warehouse_settings
 from product.monitor import MONITOR_TOOL_NAMES
 from product.reference_store import ReferenceStore
+from product.timeutil import in_window, timestamp  # noqa: F401  (re-exported for the warehouse modules)
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -90,20 +91,6 @@ def read_docker(path: str) -> dict:
         return result
     except (OSError, ValueError, RecursionError) as error:
         raise ValueError(f"Warehouse read unavailable or malformed on {base}.") from error
-
-
-def timestamp(value):
-    if type(value) is not str:
-        raise ValueError("Invalid warehouse timestamp.")
-    parsed = datetime.fromisoformat(value)
-    if parsed.tzinfo is None:
-        raise ValueError("Warehouse timestamp needs a timezone.")
-    return parsed
-
-
-def in_window(events, start, end):
-    """The events whose timestamps fall from `start` through `end`, oldest first."""
-    return [e for e in events if start <= timestamp(e["timestamp"]) <= end]
 
 
 def reject_private_metadata(value, depth=0):

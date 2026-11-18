@@ -200,7 +200,7 @@ def test_monitor_and_decision_run_over_mcp_tool_calls():
         result = await MonitorRunner(model_for(), monitor_client, settings()).run(run_id=RUN)
         assert result["status"] == "completed", result
         report = result["report"]
-        assert report["mode"] == "warehouse" and report["warehouse_evidence_digest"] == monitor_evidence.digest()
+        assert report["mode"] == "warehouse" and report["evidence_digest"] == monitor_evidence.digest()
         # Warehouse Monitor reads every reference record and the environment up front (no model round).
         assert set(monitor_client.calls) == {"get_warehouse_events", "get_warehouse_reference_catalog",
                                              "get_warehouse_reference_baseline", "get_warehouse_reference_asset",

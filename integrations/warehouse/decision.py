@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 
 from integrations.warehouse import actions
+from product.comparison import less_disruptive_eligible  # noqa: F401  (re-exported; the shape is generic)
 from product.monitor import MONITOR_TOOL_NAMES
 from integrations.warehouse.adapter import WarehouseEvidence
 from integrations.warehouse.impact import (BACKUP, WORKSTATION, analyze_mission_impact, closes, flow_label,
@@ -290,11 +291,3 @@ def comparison(events, baseline, context, analyses=None):
             "Change purpose and approval authenticity are recorded claims, not independently verified.",
             "Predicted control effects come from the lab contract; the Executor verifies them with fresh probes.",
             *([] if full_run else ["Earlier run activity is outside the window; a run-wide request bound cannot be confirmed."])]}
-
-
-def less_disruptive_eligible(checked, chosen):
-    """Eligible, executable candidates that would stop the activity and rank below the chosen action."""
-    rank = next(item["disruption_rank"] for item in checked["candidates"] if item["action"] == chosen)
-    return [item["action"] for item in checked["candidates"]
-            if item["preconditions_hold"] and item["executable"] and item["would_stop_observed_activity"]
-            and item["disruption_rank"] < rank]

@@ -60,7 +60,7 @@ def gate_inputs(**changes):
                                         "mission": {"mission_supported": True}}}
     inputs = {"mode": autonomy.ON, "store_available": True, "policy": deepcopy(POLICY), "policy_pinned": True,
               "proposal": proposal, "report": {"risk_level": "needs_review"}, "current": True,
-              "executing": False, "ledger": [], "now": NOW}
+              "executing": False, "ledger": [], "now": NOW, "catalog": actions}
     inputs.update(changes)
     return inputs
 
@@ -118,13 +118,13 @@ def test_each_failed_check_declines_and_says_why(name):
 
 
 def test_the_registry_and_the_policy_must_both_name_the_action():
-    assert actions.AUTONOMY_ELIGIBLE == {RESTRICT} and autonomy.eligible_actions(POLICY) == [RESTRICT]
+    assert actions.AUTONOMY_ELIGIBLE == {RESTRICT} and autonomy.eligible_actions(POLICY, actions) == [RESTRICT]
     widened = deepcopy(POLICY)
     widened["autonomy"]["eligible_actions"] = [RESTRICT, "isolate_workstation"]
-    assert autonomy.eligible_actions(widened) == [RESTRICT]  # the policy alone can't widen it
+    assert autonomy.eligible_actions(widened, actions) == [RESTRICT]  # the policy alone can't widen it
     for action in ("block_one_destination", "allow_network_flow", "restart_order_service"):
-        assert "always needs your approval" in autonomy.policy_refusal(action, POLICY, NOW.date())
-    assert autonomy.policy_refusal(RESTRICT, POLICY, NOW.date()) is None
+        assert "always needs your approval" in autonomy.policy_refusal(action, POLICY, NOW.date(), actions)
+    assert autonomy.policy_refusal(RESTRICT, POLICY, NOW.date(), actions) is None
 
 
 def test_the_ledger_sets_budget_and_cooldown():

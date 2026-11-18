@@ -113,7 +113,7 @@ async def capture(reads, references=None):
     assert result["status"] == "completed"
     report = result["report"]
     decision = await WarehouseDecisionEvidence(reads, references).capture(5, end=report["window_end"])
-    assert decision is not monitor and decision.digest() == report["warehouse_evidence_digest"]
+    assert decision is not monitor and decision.digest() == report["evidence_digest"]
     return report, decision
 
 
