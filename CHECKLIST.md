@@ -1,12 +1,20 @@
 # Plan checklist
 
-Progress on the project plan, **revision 5 (2026-11-15)**. This checklist is the
-plan of record. Checkpoint RC, the course deliverable, is done. Revision 5 adds
-[M. MVP](#m-mvp): a living warehouse lab, a scenario-aware agent with bounded
-autonomy for one narrow control, and an operator console, built on one `mvp`
-branch per repository. Its decisions, D8–D13, are recorded with the others
-under [Decisions](#decisions-already-made-2026-11-09); D8 lets Person A approve
-alone, and D12 removes CI from both repositories.
+Progress on the project plan, **revision 6 (2026-11-18)**. This checklist is the
+plan of record. Checkpoint RC, the course deliverable, is done, and so is the
+MVP (section M, released as agent `v1.0.0` on lab `warehouse-v3.0.0`).
+Revision 6 adds [N. Product](#n-product): a connector core with the warehouse
+lab as its first connector, detection of unusual activity by reviewed rules and
+learned anomalies, and restricted autonomy that survives restarts, built on one
+`product` branch per repository. Its decisions, D14–D17, are recorded with the
+others under [Decisions](#decisions-already-made-2026-11-09); D14 lets Person A
+approve alone.
+
+Revision 5 (2026-11-15) added [M. MVP](#m-mvp): a living warehouse lab, a
+scenario-aware agent with bounded autonomy for one narrow control, and an
+operator console, built on one `mvp` branch per repository. Its decisions,
+D8–D13, let Person A approve alone (D8) and remove CI from both repositories
+(D12).
 
 Revision 4 (2026-11-10) measured the plan against the course's project
 description, "(3) Bounded Response Agent", and differed from revision 3
@@ -184,6 +192,64 @@ Revision 5's decisions (2026-11-15). Person A made them; D8 makes that enough.
 - [x] **D11. Bounded autonomy for one control.** `restrict_network_flow` alone may run without a per-action approval, through a policy tier, a kill switch and a budget. It is on by default; the dashboard's switch turns it off, and the choice persists. Every other control, every undo and every repair stays human-approved.
 - [x] **D12. No CI.** Every GitHub Actions run fails on the account's billing, so both repositories drop their workflows, and Actions is disabled in their settings. Verification is local: the offline suite, the lab's `verify.py` in its three modes, and live checks. This supersedes the 2026-11-10 CI rule.
 - [x] **D13. Releases and live checks.** The lab release is fixed first (`warehouse-v2.1.0` and `warehouse-v2.2.0`), then the `mvp` branches. Person A's assistant merges the lab pull request and tags `warehouse-v3.0.0` once M2 and M3 pass; Person A reviews and merges the agent pull request, which is tagged `v1.0.0` after it merges. Live checks may use up to 60 model calls, recorded in `docs/releases/MVP.md`.
+
+Revision 6's decisions (2026-11-18). Person A made them; D14 makes that enough.
+
+- [x] **D14. Change control for the product.** As D8 did for the MVP: Person A approves alone, including policy, tier, contract and interface changes. Section N lands on one `product` branch per repository, one commit per task, one pull request per repository. Person A's assistant merges the lab pull request and tags `warehouse-v3.1.0` once the lab's checks pass; Person A reviews and merges the agent pull request, which is tagged `v2.0.0` after it merges. `v1.0.0` is tagged on the MVP's merge commit `2c9116e`. Live checks may use up to 40 model calls, recorded in `docs/releases/v2.md`.
+- [x] **D15. A connector core.** The agent connects to a system through a connector. P0.4's interface is implemented in `product/integration.py`, and a registry builds the configured connector; the warehouse lab is the first connector, in `integrations/warehouse/`. Generic code (`product/`, `webapp/`) never imports a connector, and a test fails if it does. A test-only fake connector shows the core works without the warehouse. The dashboard's map draws the connector's topology. The orders platform (P3) stays stretch.
+- [x] **D16. Detection of unusual activity.** Detection rules become reviewed data, a rule pack in the reviewed reference. The lab adds labeled counters for ambient and step work (`GET /metrics`, contract 3.1.0) and a `siphon` attack that only they reveal. The agent learns each series' normal rate during a warm-up, then flags first-seen series, spikes and drops; the reviewed baseline adds hard limits. A flag only starts an analysis: it is never proof of intent and never grants authority.
+- [x] **D17. Restricted autonomy, durably.** `restrict_network_flow` stays the only action eligible for bounded autonomy, which stays on for a fresh install (D11). A third mode, observe-only, refuses every write. Pending authority is revoked when the reviewed policy changes. Each control, undo and repair is recorded before dispatch; a restart reconciles an unfinished one through the connector and never resends it; a lease lets one agent instance write. The watch scans whenever the server runs, and a model analysis starts with no dashboard open only when `[watch] analyze_headless` is on. The configuration directory follows `BRA_CONFIG_DIR`, and `pyproject.toml` adds a `bra` command.
+
+---
+
+## N. Product
+
+Revision 6's work. Owner and reviewer A (D14). One `product` branch per
+repository, one commit per task, one pull request per repository. Before each
+commit, the task's local checks are run and reported (D12). A task's box is
+ticked in the commit that completes it.
+
+N carries out, for the warehouse, parts of these stretch tasks: P4.1–P4.3 (the
+interface, the registry, the warehouse behind it, generic code), P4.7a
+(`BRA_CONFIG_DIR`), P5.1c and P5.1d (a row before dispatch, a lease), P5.4c
+(startup reconciliation), P5.6a and P5.6d in part (polling without a dashboard,
+safety stops), P5.7a, P5.7b and P5.7d (modes, kill switch, revocation) and P6.1a
+(a fake that implements the interface). Their boxes stay open: they also
+describe the orders platform's version.
+
+**What the product adds to the demo.** Each row is checked offline (N5c) and live (N11).
+
+| Lab console trigger | The watch flags | Expected response | Tier |
+| --- | --- | --- | --- |
+| Ambient traffic, after the warm-up | Nothing | No analysis | — |
+| `siphon` | Rate and volume anomalies on `inventory-reconciler`'s archive uploads: an approved process on an approved flow, so no rule matches | `block_one_destination` | Approval |
+| Every row of M's matrix | As in M, plus any anomaly the same activity causes | As in M | As in M |
+
+- [x] **N0 Plan revision 6:** this section and D14–D17; `AGENTS.md`'s change control; `CLAUDE.md`, which imports `AGENTS.md` and adds the assistant's notes; `docs/releases/MVP-summary.md` removed.
+- [ ] **N1 Packages.** Pure renames: the generic modules into `product/`, the warehouse modules into `integrations/warehouse/`, with every import rewritten (tests included) and file roots fixed. `server.py`, `webapp/`, `tools/` and `reference/` stay. No behavior change.
+- [ ] **N2 Connector interface and registry.** `product/integration.py` holds P0.4's types and the connector protocol the core needs: describe, scan, evidence, catalog, checks, execution, lookup, analysis profile, MCP tools and topology. `product/registry.py` builds the configured connector from a dotted path. `integrations/warehouse/connector.py` implements it over the existing modules; `tests/fake_connector.py`, a small synthetic system, runs through the core.
+- [ ] **N3 Generic core.** `product/` and `webapp/` reach the system only through the connector: the grant authority (`product/grants.py`) runs the connector's checks, the watch loop (`product/watch.py`) its scan and echo hooks, and Monitor and Decision its analysis profile. The test seams move to `integrations/warehouse/deps.py`. A test fails if `product/` or `webapp/` imports a connector.
+- [ ] **N4 Lab contract 3.1.0.** Repo bounded-response-docker, folder `warehouse/`. A MINOR release.
+  - [ ] **N4a Contract 3.1.0**, written before the code: `GET /metrics` and the `siphon` activity.
+  - [ ] **N4b Metrics and `siphon`:** labeled counters for ambient and step work, with modeled bytes, joined by the coordinator like `/components`; `demo.py attack siphon`, which the console lists by itself.
+  - [ ] **N4c `verify.py`, examples and docs:** groups for `/metrics` and `siphon`, recaptured examples, the validation record, the changelog and the guides.
+  - **Done when:**
+    - [ ] `verify.py` passes in Docker, with `--local` and with `--in-process`.
+    - [ ] `warehouse-v3.1.0` is tagged and released on the lab pull request's merge commit.
+- [ ] **N5 Detection.** Repo agent.
+  - [ ] **N5a Lab 3.1.0 in the agent:** the vendored lab and contract at `warehouse-v3.1.0`, and `/metrics` read strictly (exact keys, run ID, bounded series) into each scan.
+  - [ ] **N5b Rules as reviewed data:** reference `0.7.0-reviewed` holds a `detection_rules` rule pack for R1–R6 and I1; `product/detection/rules.py` evaluates it with the connector's named baseline predicates. The flags and summaries don't change, for W01–W09 and every matrix row.
+  - [ ] **N5c Anomalies:** `product/detection/anomaly.py` learns each series' rate during a warm-up (kept in the store), then flags A1 a first-seen series, A2 a spike, A3 a drop (shown, never analyzed) and A4 a reviewed limit (`metric_limits` in the baseline). Denied outcomes never alert. An optional `[detection]` table sets the warm-up and thresholds. An anomaly flag opens an incident and starts an analysis; the capture freezes the assessment into the evidence digest, Monitor and Decision may cite its `ANOM-` IDs, and a flow an anomaly flags counts as suspicious once a transfer on it is cited. The policy says so, and its digest is re-pinned. The `siphon` row runs offline.
+- [ ] **N6 Autonomy modes and revocation:** `observe_only`, `approval_only` and `bounded_autonomy` (the default). Observe-only refuses every grant, human or policy. `/api/autonomy` takes all three. When the pinned policy or the reference changes, held grants are cleared, approval requests expire, and the dashboard says why.
+- [ ] **N7 Durable operations:** store tables `operations` and `lease`. Each control, undo and repair is written before dispatch and updated as it ends. At startup an unfinished row is reconciled through the connector's `lookup` (applied, not applied or unknown) and never resent. A lease lets one instance write; another instance is observe-only and says so.
+- [ ] **N8 Headless and packaging:** the scan runs whenever the server runs, and an analysis starts with no dashboard open only when `analyze_headless` is on. `BRA_CONFIG_DIR`. `pyproject.toml` (version 2.0.0) and `bra serve|check|version`. The launcher, the setup checker and the templates follow.
+- [ ] **N9 Dashboard:** the map draws the connector's topology; panels show detection (the warm-up, anomalies and limits), the three-way mode, operations and reconciliation, the lease, the connector, and whether analyses run headless.
+- [ ] **N10 Docs:** the README, the architecture, the design notes (the removed reporting demo's sections go), the interface doc as built, `docs/connectors.md`, decision 0003, the threat model (T15–T18), the warehouse integration, the action catalog's expected results, the demo script and 0002.
+- [ ] **N11 Verification and release:** the suite after every task; live checks within 40 model calls, recorded in `docs/releases/v2.md`; the agent pull request. Left for Person A: review and merge it, after which `v2.0.0` is tagged.
+- **Done when:**
+  - [ ] The offline suite passes with nothing deselected, including the fake connector and the boundary test.
+  - [ ] Every row of M's matrix and N's `siphon` row pass live, within 40 model calls.
+  - [ ] A restart in the middle of an execution is reconciled live, without resending.
 
 ---
 
@@ -662,6 +728,10 @@ depends on anything in this section. The text is revision 3's, with two changes:
 If this work starts, P4.2 also moves the modules RC adds (`warehouse_actions.py`,
 `warehouse_impact.py`, `warehouse_mcp.py` and `warehouse_mcp_control.py`) into
 `integrations/warehouse/`.
+
+Revision 6's [section N](#n-product) carries out part of P4, P5 and P6 for the
+warehouse; it lists which. Their boxes here stay open, because they also cover
+the orders platform.
 
 ### P3. Orders platform
 
