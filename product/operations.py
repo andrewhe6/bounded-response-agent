@@ -13,12 +13,21 @@ The lease makes one agent instance the writer. It is held in the store for `LEAS
 while the instance runs; a write is recorded as dispatched only in the transaction that renews it.
 Another instance on the same store, or an instance whose store can't hold the lease, writes
 nothing: it observes, and says why. A clean shutdown releases the lease; after a crash it lapses.
+
+O2b: the lease is named for its connector and the system that connector is configured for
+(`lease_name`), and a system lock (`SystemLock`) extends it across runtime folders: an exclusive
+OS lock on a file named the same way, in a folder every agent of this user on this computer shares.
+Agents for two systems both write; a second agent for the same system observes, whatever its
+runtime folder. The OS releases the lock when the process ends, so a crash leaves nothing behind.
 """
 
 from __future__ import annotations
 
+import hashlib
+import os
 import secrets
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from product.timeutil import now_utc
@@ -31,15 +40,84 @@ VERDICTS = ("applied", "reversed", "not_applied", "unknown")
 SETTLED = ("finished", "abandoned", "reconciled")
 
 
-class Lease:
-    """This instance's claim to be the one that writes."""
+def system_name(connector: str, system_key: str) -> str:
+    """A name for one system: its connector and a short digest of the key that connector gives
+    for it (an address, never a secret), so the key itself is never written anywhere."""
+    return f"{connector}-{hashlib.sha256(system_key.encode('utf-8')).hexdigest()[:16]}"
 
-    def __init__(self, store: Any, *, clock: Callable[[], datetime] = now_utc, ttl: timedelta = LEASE_TTL) -> None:
-        self.store, self.clock, self.ttl = store, clock, ttl
+
+def lease_name(connector: str, system_key: str) -> str:
+    """The writer lease's name for one system (O2b)."""
+    return f"{LEASE_NAME}:{system_name(connector, system_key)}"
+
+
+class SystemLock:
+    """One writing agent per system on this computer, whatever its runtime folder (O2b).
+
+    An exclusive, non-blocking OS lock on `<folder>/<connector>-<digest>.lock`, held for the life
+    of the instance that writes and released by the OS if the process ends. The file holds nothing.
+    """
+
+    def __init__(self, connector: str, system_key: str, folder: Path) -> None:
+        self.path = Path(folder) / f"{system_name(connector, system_key)}.lock"
+        self._file: Any = None
+
+    @property
+    def held(self) -> bool:
+        return self._file is not None
+
+    def acquire(self) -> bool:
+        if self._file is not None:
+            return True
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            handle = open(self.path, "a+b")
+        except OSError:
+            return False
+        try:
+            handle.seek(0)
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            handle.close()
+            return False
+        self._file = handle
+        return True
+
+    def release(self) -> None:
+        handle, self._file = self._file, None
+        if handle is None:
+            return
+        try:
+            handle.seek(0)
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            pass  # closing the file releases it anyway
+        finally:
+            handle.close()
+
+
+class Lease:
+    """This instance's claim to be the one that writes: the store's lease for its system and,
+    when given, the system lock that keeps other agents for the same system out."""
+
+    def __init__(self, store: Any, *, clock: Callable[[], datetime] = now_utc, ttl: timedelta = LEASE_TTL,
+                 name: str = LEASE_NAME, lock: SystemLock | None = None) -> None:
+        self.store, self.clock, self.ttl, self.name, self.lock = store, clock, ttl, name, lock
         self.holder = secrets.token_hex(8)
         self.expires_at: datetime | None = None   # when this instance's hold lapses unless renewed
         self.renewed_at: datetime | None = None
         self.other_expires_at: str | None = None  # when another instance's hold lapses, as last seen
+        self.locked_out = False                   # another agent for this system holds its lock
 
     def hold(self) -> bool:
         """Take or renew the lease; whether this instance holds it now."""
@@ -47,33 +125,43 @@ class Lease:
         if (self.expires_at is not None and self.renewed_at is not None and now < self.expires_at
                 and now - self.renewed_at < RENEW_EVERY):
             return True
-        claimed = self.store.claim_lease(LEASE_NAME, self.holder, now, self.ttl) if self.store is not None else None
+        claimed = self.store.claim_lease(self.name, self.holder, now, self.ttl) if self.store is not None else None
+        self.locked_out = False
         if claimed is None:
             self.expires_at = self.renewed_at = None
             self.other_expires_at = None
             return False
         held, _holder, expires = claimed
+        if held and self.lock is not None and not self.lock.acquire():
+            # The store's lease is free, but another agent (another runtime folder) writes to this system.
+            self.store.release_lease(self.name, self.holder)
+            held, expires, self.locked_out = False, None, True
         if held:
             self.expires_at, self.renewed_at, self.other_expires_at = datetime.fromisoformat(expires), now, None
         else:
             self.expires_at = self.renewed_at = None
             self.other_expires_at = expires
+            if self.lock is not None and not self.locked_out:
+                self.lock.release()  # another instance on this store writes; let it keep the system
         return held
 
     def release(self) -> None:
         if self.store is not None and self.expires_at is not None:
-            self.store.release_lease(LEASE_NAME, self.holder)
+            self.store.release_lease(self.name, self.holder)
         self.expires_at = self.renewed_at = None
+        if self.lock is not None:
+            self.lock.release()
 
     def binding(self) -> tuple[str, str, timedelta]:
         """What a dispatch renews in its own transaction."""
-        return LEASE_NAME, self.holder, self.ttl
+        return self.name, self.holder, self.ttl
 
     def view(self) -> dict[str, Any]:
         held = self.expires_at is not None and self.clock() < self.expires_at
         return {"held": held, "instance": self.holder[:6],
                 "expires_at": self.expires_at.isoformat() if held else None,
-                "other_expires_at": None if held else self.other_expires_at}
+                "other_expires_at": None if held else self.other_expires_at,
+                "other_agent": bool(self.locked_out and not held)}
 
 
 class OperationLog:
@@ -102,6 +190,9 @@ class OperationLog:
             now = self.clock()
             step = {"action": str(action)[:64], "sequence": int(sequence), "at": now.isoformat()}
             return self.store.dispatch_operation(operation_id, step, self.lease.binding(), now) is True
+        # A system that is idempotent on an operation ID (the agent contract) is sent this one, so a
+        # lost answer is reconciled by it (O8).
+        before_write.operation_id = operation_id
         return before_write
 
     def finish(self, operation_id: str, result: Mapping[str, Any] | None) -> bool:

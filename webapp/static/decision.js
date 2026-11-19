@@ -7,7 +7,7 @@ import { byId, fill, h, show } from './dom.js';
 import { FUNCTIONS, actionLabel, humanize, localTime, preconditionLabel, shortFlow, shortId } from './format.js';
 
 const STOPPED = {
-  stale_evidence: 'This proposal expired, or the lab changed under it, so it no longer applies.',
+  stale_evidence: 'This proposal expired, or the system changed under it, so it no longer applies.',
   model_output_invalid: 'Decision proposed something the checks refused, so nothing is proposed.',
   insufficient_evidence: 'The evidence was not enough for a proposal.',
   unavailable: 'Decision could not run.',
@@ -86,7 +86,7 @@ export function renderDecision(overview, act) {
     const text = STOPPED[decision.status] || (decision.status === 'idle' ? 'No proposal. Flagged activity is analyzed once it settles.' : decision.message);
     fill(body, h('p', { class: 'muted' }, text || 'No proposal yet.'),
       decision.status === 'stale_evidence' && decision.stale_awaiting
-        ? h('p', { class: 'notice warn' }, 'It was waiting for your answer. The agent analyzes the run again if the lab changed under it.') : null,
+        ? h('p', { class: 'notice warn' }, 'It was waiting for your answer. The agent analyzes the run again if the system changed under it.') : null,
       decision.message && STOPPED[decision.status] ? h('p', { class: 'muted' }, decision.message) : null);
     return;
   }
@@ -107,7 +107,7 @@ export function renderDecision(overview, act) {
     proposal.selected_by === 'operator' ? h('p', { class: 'notice' }, 'You chose this from the comparison.') : null,
     proposal.agent_note ? h('p', { class: proposal.after_rejection === 'resuggested' ? 'notice warn' : 'notice' }, proposal.agent_note) : null,
     autonomyNotice(monitoring ? null : decision.autonomy, awaiting),
-    proposal.plan_next ? h('p', { class: 'notice info' }, `Step 1 of 2. Once this is verified, the agent analyzes again and proposes ${actionLabel(proposal.plan_next)}, which rule C12 allows only after order intake has moved.`) : null,
+    proposal.plan_next ? h('p', { class: 'notice info' }, `Step 1 of 2. Once this is verified, the agent analyzes again and proposes ${actionLabel(proposal.plan_next)}, which the system's own rules allow only after this step.`) : null,
     (proposal.less_disruptive_eligible || []).length ? h('p', { class: 'notice warn' },
       `A less disruptive option would also stop the activity: ${proposal.less_disruptive_eligible.map(actionLabel).join(', ')}.`) : null,
     awaiting && !monitoring ? h('div', { class: 'actions' },
@@ -131,7 +131,7 @@ export function renderDecision(overview, act) {
 }
 
 export function approvalBody(proposal) {
-  return [h('p', null, 'Apply this control to the lab, then check that it took effect and orders still flow:'),
+  return [h('p', null, 'Apply this control to the system, then check that it took effect and the mission still holds:'),
     h('p', { class: 'lead' }, actionLabel(proposal.action)),
     h('p', null, 'Target ', h('code', null, proposal.target)),
     h('p', { class: 'muted' }, proposal.mission_impact),

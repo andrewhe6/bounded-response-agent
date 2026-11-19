@@ -9,6 +9,11 @@ itself. The first connector is the Docker warehouse lab ([bounded-response-docke
 you trigger attacks from its **lab console** and answer them in the **agent dashboard**.
 Everything is synthetic: nothing here touches a real system.
 
+Other Docker systems connect through the **agent contract**, a small HTTP interface the agent pulls,
+and a reviewed **manifest** of the system's actions, rules and model, with no Python of their own: the
+lab repository's **document portal** is the second system, and the warehouse lab can be reached that
+way too, through its adapter. [Connect another system](#connect-another-system) below.
+
 ## What you need
 
 - **Python 3.14**, **Git** and **Docker Desktop** (running).
@@ -25,11 +30,11 @@ Commands are for PowerShell; the bash equivalent is noted where it differs.
 
 ```powershell
 git clone https://github.com/andrewhe6/bounded-response-agent.git
-git clone --branch warehouse-v3.1.0 https://github.com/andrewhe6/bounded-response-docker.git
+git clone --branch warehouse-v3.2.0 https://github.com/andrewhe6/bounded-response-docker.git
 cd bounded-response-agent
 ```
 
-The lab is pinned here: **`warehouse-v3.1.0`**, the one release this agent works with (Git
+The lab is pinned here: **`warehouse-v3.2.0`**, the one release this agent works with (Git
 reports a detached HEAD, which is expected).
 
 **2. Set up.** This creates `.venv`, installs the packages, and creates your private settings
@@ -133,6 +138,44 @@ every attack.
 
 `down --volumes` also deletes the lab's state. `tools\demo.py status` says what is running.
 
+## Connect another system
+
+A system makes itself reachable by serving the [agent contract](docs/contracts/agent-contract-v1/README.md):
+natively, with the agent's `contract_kit` (the document portal does), or through an adapter
+container from [templates/adapter/](templates/adapter/README.md) (the warehouse lab's 3.2.0 adapter
+does). The agent then needs only a reviewed manifest and reference in `manifests/<system>/`, pinned
+in `manifests/lock.json`, and one `[contract]` table in a private configuration folder of its own.
+For the portal, from the lab repository's `portal/` folder, with Docker Desktop running:
+
+```powershell
+docker compose up -d --build --wait --wait-timeout 120
+```
+
+and in a second configuration folder (say `~/.bounded-response-conf-portal/`), `integrations.toml`:
+
+```toml
+[contract]
+system = "portal"
+read_url = "http://127.0.0.1:8775"
+control_via = "exec"
+exec_dir = "C:/path/to/bounded-response-docker/portal"
+exec_service = "portal-api"
+exec_program = "contract-control"
+```
+
+then, with `model.key` and `overrides.toml` copied there too:
+
+```powershell
+.venv\Scripts\python.exe -m pip install -e .
+bra check --config-dir $HOME\.bounded-response-conf-portal
+bra serve --port 8001 --config-dir $HOME\.bounded-response-conf-portal --runtime-dir runtime\portal
+```
+
+Each system gets its own agent, folders and port, so the warehouse's agent can keep running beside
+it. `bra verify-system --read-url http://127.0.0.1:8775` checks a running system against the
+contract, read-only, and `bra connect` drafts a manifest for a new one that observes only until it is
+reviewed and pinned. [docs/connect-a-system.md](docs/connect-a-system.md) has the whole path.
+
 ## If something goes wrong
 
 Run the setup checker. Every problem it finds comes with a fix, and it never prints your key:
@@ -167,9 +210,10 @@ They run offline: no model, no Docker, no lab and no private settings.
 - [docs/demo-script.md](docs/demo-script.md): a presenter's walkthrough.
 - [docs/architecture.md](docs/architecture.md): how the parts fit together, and the trust boundaries.
 - [docs/connectors.md](docs/connectors.md): the connector interface, and how to add a system.
+- [docs/connect-a-system.md](docs/connect-a-system.md) and [the agent contract](docs/contracts/agent-contract-v1/README.md): connecting a Docker system with no Python of its own.
 - [docs/design.md](docs/design.md): detailed behavior, settings and limits.
 - [docs/warehouse-integration.md](docs/warehouse-integration.md): how the agent connects to the lab.
 - [docs/action-catalog.md](docs/action-catalog.md) and [docs/threat-model.md](docs/threat-model.md): actions, tiers and threats.
-- [docs/decisions/0003-product.md](docs/decisions/0003-product.md): why the agent is built this way.
+- [docs/decisions/0003-product.md](docs/decisions/0003-product.md) and [0004-connectable-systems.md](docs/decisions/0004-connectable-systems.md): why the agent is built this way.
 - [docs/releases/v2.md](docs/releases/v2.md) and [docs/releases/MVP.md](docs/releases/MVP.md): the live verification records.
 - [CHECKLIST.md](CHECKLIST.md) and [AGENTS.md](AGENTS.md): the plan, and the rules for agents and reviewers.

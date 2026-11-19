@@ -1,0 +1,414 @@
+"""The contract connector (decisions D19, D20; O5): one connector for every system that serves the
+agent contract, configured by that system's reviewed, pinned manifest.
+
+It reads the system only through the agent contract (`client.py`), checks every answer against
+the contract's schemas and the run, and describes the system to the core from its manifest: its
+actions and their exact targets, its wording, its map, its labels. Settings name the system and
+where it listens (`[contract]`, settings.py). A manifest that isn't pinned observes only: no grant,
+human or policy, is ever issued for it.
+
+It reads, scans, captures and analyzes a contract system, compares its containments from the
+manifest's model (O7), and executes one approved control, undo or repair, verified, with at most one
+rollback (O8, executor.py).
+"""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, Mapping, Sequence
+
+from integrations.contract import scan as scanning
+from integrations.contract.catalog import Catalog
+from integrations.contract.client import ContractClient, Transport, http_transport
+from integrations.contract.detection import Detection, describe_series
+from integrations.contract.evidence import (ANALYSIS_TOOLS, ContractDecisionEvidence, ContractEvidence, dependencies,
+                                            history_complete, state_of)
+from integrations.contract.manifest import MONITOR, Manifest, load
+from integrations.contract.runtime import RuntimeReader
+from integrations.contract.settings import ContractSettings, load_contract_settings
+from integrations.contract.executor import ContractExecutor, ContractGrantChecks, derived
+from integrations.contract.tools import ContractMcpClient, captures, register_control_tools, register_tools
+from product.comparison import Model
+from product.comparison import matches as scanning_matches
+from product.detection.rules import lookup
+from product.reference_store import ReferenceStore
+
+ROUTINE_REASON = ("Monitor found routine activity and asked for no Decision review, and the application's own checks "
+                  "found no eligible containment that would stop observed activity, so the Decision model was not "
+                  "called. Trusted code proposes continued monitoring, the least disruptive alternative; an operator "
+                  "may still choose another eligible one. Monitor's assessment: ")
+
+
+def _records(manifest: Manifest):
+    """The reference's own records, as the manifest needs them: its policy and its baseline."""
+    def check(data: dict[str, Any]) -> None:
+        reference = manifest.data["reference"]
+        if not any(record["id"] == reference["policy_id"] for record in data["response_policies"]):
+            raise ValueError("The reference lacks the manifest's policy.")
+        if not any(record["id"] == reference["baseline_id"] for record in data["baselines"]):
+            raise ValueError("The reference lacks the manifest's baseline.")
+    return check
+
+
+class ContractConnector:
+    """A system that serves the agent contract, as the core sees it."""
+
+    id = "contract"
+    interface = 1
+    problem_kinds = scanning.DOWN
+    transient_problems = scanning.TRANSIENT
+    repair_rules: frozenset[str] = frozenset()
+
+    def __init__(self, settings: ContractSettings | None = None, *, transport: Transport = http_transport,
+                 manifests: Path | None = None) -> None:
+        self.settings = settings or load_contract_settings()
+        # The clone's reviewed manifests; only a test names another folder.
+        self.manifest = load(self.settings.system, manifests)
+        self.client = ContractClient(self.settings, transport)
+        # O10 (decision D21): the opted-in project's Docker runtime, read-only, when the settings name it.
+        self.runtime = RuntimeReader(self.settings.docker_project) if self.settings.docker_project else None
+        self.catalog = Catalog(self.manifest)
+        self.title = self.manifest.data["title"]
+        self.system = self.manifest.system
+        self.policy_id = self.manifest.data["reference"]["policy_id"]
+        self.baseline_id = self.manifest.data["reference"]["baseline_id"]
+        self.wording = scanning.Wording(self.manifest)
+        # The rules a repair proposal answers at once, never an analysis (a failed service).
+        self.repair_rules = frozenset(self.manifest.data.get("repair_rules", []))
+        self.detection = Detection(self.manifest.data, self.catalog.label)
+        self._references = ReferenceStore(self.manifest.reference_path, _records(self.manifest))
+        # The comparison model (O7): without one, monitoring is the only candidate.
+        spec = self.manifest.data.get("comparison")
+        self.model = Model(spec, self.manifest.actions, monitor=MONITOR, policy_id=self.policy_id) if spec else None
+        effects = [action for action in self.manifest.actions if action["kind"] != "repair"]
+        second = [action for action in effects if (action.get("requires") or {}).get("enabled_by")]
+        self.profile = SimpleNamespace(
+            mode=self.id, event_id_pattern=self.manifest.data["event_id_pattern"],
+            monitor_instructions=self.manifest.data["instructions"]["monitor"],
+            decision_instructions=self.manifest.data["instructions"]["decision"], routine_reason=ROUTINE_REASON,
+            actions=tuple(entry.name for entry in self.catalog.FORWARD) if self.model else (MONITOR,),
+            monitor_action=MONITOR, plan_next_options=tuple(action["name"] for action in second),
+            plan_next_rule=("plan_next is only for " + ", ".join(
+                f"{action['requires']['enabled_by']} when it enables {action['name']}" for action in second)
+                + "." if second else "plan_next is null."),
+            policy_id=self.policy_id, baseline_id=self.baseline_id,
+            analysis_tools=ANALYSIS_TOOLS if self.model else (),
+            needs_suspicious_transfer=tuple(entry["name"] for entry in (self.model.actions[1:] if self.model else ())
+                                            if entry["needs_suspicious"]),
+            catalog=self.catalog, comparison=self.comparison, model=self.model, baseline=self._baseline,
+            history_complete=history_complete, refuse_action=self.refuse_action,
+            routine_mission_impact=lambda comparison: (
+                "No control changes; the mission is " + ("supported" if comparison["mission"]["mission_supported"]
+                                                         else "not supported")
+                + " now, and monitoring neither helps nor harms it."))
+
+    # ----- identity
+
+    def describe(self, scan: Mapping[str, Any] | None = None, problem: str | None = None) -> dict[str, Any]:
+        labels = {"actions": {name: entry for name, entry in (
+            *((action["name"], action["label"]) for action in self.manifest.actions),
+            *((action["reversal"], action["reversal_label"]) for action in self.manifest.actions if action["reversal"]))},
+                  "rules": dict(self.manifest.data["labels"].get("rules", {})),
+                  "preconditions": dict(self.manifest.data["labels"].get("preconditions", {})),
+                  "functions": {item["id"]: item["label"] for item in self.manifest.data["functions"]}}
+        status = problem or ("connected" if scan else "waiting for the first scan")
+        if not self.manifest.pinned and not problem:
+            status += " (manifest not pinned: observing only)"
+        return {"id": self.id, "title": self.title, "system": self.system, "contract": "1.x",
+                "source": self.settings.read_url, "deployment": (scan or {}).get("run_id"),
+                "compatible": problem not in {"incompatible", "settings"}, "status": status,
+                "pinned": self.manifest.pinned, "business": dict(self.manifest.data["business"]),
+                "runtime": None if self.runtime is None else {
+                    "project": self.runtime.project, "status": self.runtime.problem or "read, read-only"},
+                "mission": self.manifest.data["mission"], "labels": labels}
+
+    def system_key(self) -> str:
+        return f"{self.system}@{self.settings.read_url}"
+
+    # ----- the watch's scan
+
+    def scanner(self) -> scanning.Scanner:
+        return scanning.Scanner(self.manifest, self.runtime)
+
+    def reader(self) -> ContractClient:
+        return self.client
+
+    def references(self) -> ReferenceStore:
+        return self._references
+
+    def reviewed_baseline(self) -> dict[str, Any] | None:
+        result = self._references.lookup("baselines", self.baseline_id)
+        return result["record"] if result.get("status") == "ok" else None
+
+    def baseline_view(self, baseline: Any) -> Any:
+        return baseline
+
+    def classify(self, event: Mapping[str, Any], view: Any) -> tuple[str, str, str] | None:
+        """The reviewed baseline's rule pack (or the manifest's default) over the manifest's checks."""
+        return self.detection.classify(event, view)
+
+    def applied_controls(self, controls: Mapping[str, Any]) -> list[str]:
+        return scanning.applied(self.manifest, controls)
+
+    def own_controls(self, agent: Mapping[str, Any], scan: Mapping[str, Any],
+                     names: Sequence[str] | None = None) -> dict[str, int]:
+        return scanning.own(self.manifest, agent, scan, names)
+
+    def contained(self, flagged: list[dict[str, Any]], own: Mapping[str, int], view: Any) -> list[str] | None:
+        """The agent's own controls that stopped every flagged attempt (a containment echo): each flag
+        a denied or failed attempt whose unit an own control, applied before it, stops, or a companion
+        of such an attempt in the same batch (the manifest's `units.companions`: its process starting,
+        say), after that control. Anything else (a completed attempt, a control changed outside the
+        agent, an unhealthy mission) is analyzed."""
+        if not flagged or not own or self.model is None or any(item.get("event") is None for item in flagged):
+            return None
+        used, stopped, companions = set(), [], []
+        for item in flagged:
+            event = item["event"]
+            companion = next((paths for match, paths in self.model.companions if scanning_matches(event, match)), None)
+            if companion is not None:
+                companions.append((event, {name: lookup(event, path) for name, path in companion.items()}))
+                continue
+            if event.get("outcome") not in {"denied", "failed"}:
+                return None
+            values = {}
+            for match, paths in self.model.sources:
+                if all(path == "outcome" or scanning_matches(event, {path: expected})
+                       for path, expected in match.items()):
+                    values = {name: path["value"] if type(path) is dict else lookup(event, path)
+                              for name, path in paths.items()}
+                    break
+            stoppers = [name for name, mark in own.items() if self.model.by_name.get(name)
+                        and self.model.stops(name, values) and event.get("sequence", 0) > mark]
+            if not values or not stoppers:
+                return None
+            used.update(stoppers)
+            stopped.append((values, min(own[name] for name in stoppers)))
+        for event, carried in companions:
+            if not any(all(values.get(name) == value for name, value in carried.items())
+                       and event.get("sequence", 0) > mark for values, mark in stopped):
+                return None
+        return sorted(used) or None
+
+    def read_problem(self, error: Exception) -> Exception:
+        return scanning.problem(error)
+
+    def business_count(self, scan: Mapping[str, Any]) -> int | None:
+        count = scan.get("business")
+        return count if type(count) is int else None
+
+    def metric_scope(self) -> dict[str, Any]:
+        return dict(self.detection.scope)
+
+    def metric_ignore(self) -> dict[str, tuple[str, ...]]:
+        return dict(self.detection.ignore)
+
+    def describe_series(self, name: str, labels: Mapping[str, str]) -> tuple[str, str]:
+        return describe_series(self.detection.describe, name, labels)
+
+    def metric_limits(self, baseline: Any) -> list[dict[str, Any]]:
+        value = baseline.get("metric_limits") if type(baseline) is dict else None
+        return list(value) if type(value) is list else []
+
+    # ----- evidence and analysis
+
+    def _evidence(self) -> ContractEvidence:
+        return ContractEvidence(self.manifest, self.client, self._references, self.profile)
+
+    async def capture(self, minutes: int, *, end: Any = None, anomalies: Any = None) -> ContractEvidence:
+        return await self._evidence().capture(minutes, end=end, anomalies=anomalies)
+
+    async def decision_capture(self, minutes: int, *, end: Any, anomalies: Any = None) -> ContractEvidence:
+        evidence = ContractDecisionEvidence(self.manifest, self.client, self._references, self.profile)
+        return await evidence.capture(minutes, end=end, anomalies=anomalies)
+
+    def evidence_client(self, session: Any, evidence: Any) -> ContractMcpClient:
+        return ContractMcpClient(session, captures.register(evidence))
+
+    def _baseline(self, references: Any) -> dict[str, Any] | None:
+        """The reviewed baseline record in these references, or None."""
+        result = references.lookup("baselines", self.baseline_id)
+        return result["record"] if result.get("status") == "ok" else None
+
+    def comparison(self, events: list[dict[str, Any]], baseline: Mapping[str, Any], context: Mapping[str, Any],
+                   analyses: Any = None) -> dict[str, Any]:
+        """The checked comparison of every candidate, from the manifest's model (O7). Decision's
+        analyses came from the same model through the read tools, so the engine recomputes them."""
+        if self.model is None:
+            health = context["health"]
+            return {"baseline_id": baseline["id"], "policy_id": self.policy_id, "provisional": True,
+                    "mission": {"mission_supported": health["healthy"]}, "controls": context["controls"],
+                    "full_run_in_window": len(events) == context["latest_sequence"], "change_records": [],
+                    "candidates": [{"action": MONITOR, "target": "", "disruption_rank": 0,
+                                    "exact_target_observed": None, "supporting_event_ids": [], "stops_flows": [],
+                                    "leaves_open": [], "would_stop_observed_activity": False, "enables": None,
+                                    "mission_requirement_met": health["healthy"], "affected_functions": [],
+                                    "preconditions_hold": True, "failed_preconditions": [], "executable": True,
+                                    "could_stop": "No behavior is stopped.",
+                                    "mission_disruption": "No additional disruption.", "limitations": []}],
+                    "uncertainties": ["The manifest has no comparison model: only monitoring is compared."]}
+        checked = self.model.compare(events, baseline, {
+            "state": state_of(context.get("controls"), context.get("health")), "run_id": context["run_id"],
+            "latest_sequence": context["latest_sequence"], "dependencies": context.get("mission_dependencies") or [],
+            "anomalies": context.get("anomalies"), "controls": context.get("controls")})
+        return {"baseline_id": baseline["id"], **checked}
+
+    def refuse_action(self, action: str, comparison: Mapping[str, Any]) -> str | None:
+        """An action whose own requirement fails now (a two-step plan's second step) is refused."""
+        entry = self.model.by_name.get(action) if self.model else None
+        requires = entry and entry["requires"]
+        candidate = next((item for item in comparison["candidates"] if item["action"] == action), None)
+        if requires and candidate and requires["name"] in candidate["failed_preconditions"]:
+            return f"{self.catalog.label(action)[0].upper()}{self.catalog.label(action)[1:]} is refused now: " \
+                   f"{requires['name']}."
+        return None
+
+    async def proposal_current(self, proposal: dict, report: dict, evidence: Any) -> bool:
+        """The proposal's bindings to its capture, the capture's completeness, the reviewed policy,
+        and a fresh read of the system that still equals the capture."""
+        try:
+            if evidence is None or evidence.mode != self.id or evidence.manifest.digest != self.manifest.digest:
+                return False
+            captured, health = evidence.data, evidence.health
+            catalog = evidence.references.catalog()
+            policy = evidence.references.lookup("response_policies", self.policy_id)
+            entry = self.catalog.forward(proposal["action"])
+            return (proposal.get("proposal_only") is True and entry is not None and proposal["target"] == entry.target
+                    and bool(proposal["mission_impact"]) and report["report_id"] == proposal["report_id"]
+                    and report["run_id"] == proposal["run_id"] == evidence.run_id
+                    and report["evidence_digest"] == proposal["evidence_digest"] == evidence.digest()
+                    and report["event_sequence"] == proposal["event_sequence"] == str(captured["latest_sequence"])
+                    and report["window_end"] == proposal["window_end"] == evidence.end.isoformat()
+                    and report["window_start"] == proposal["window_start"]
+                    and report["window_minutes"] == evidence.minutes
+                    and history_complete(captured, {"health": health}, {})
+                    and catalog.get("status") == policy.get("status") == "ok"
+                    and report["reference_sha256"] == proposal["policy_sha256"] == catalog["sha256"]
+                    == policy["sha256"] and proposal["policy_version"] == catalog["version"]
+                    and policy["record"]["id"] == self.policy_id
+                    and proposal["action"] in policy["record"]["allowed_actions"]
+                    and await evidence.is_current())
+        except (ValueError, OSError, KeyError, TypeError, AttributeError):
+            return False
+
+    def pinned_policy(self, references: Any) -> dict | None:
+        """The reviewed policy, only while the manifest is pinned and the reference read is the
+        pinned one, byte for byte."""
+        if not self.manifest.pinned:
+            return None
+        catalog = references.catalog()
+        result = references.lookup("response_policies", self.policy_id)
+        if (catalog.get("status") != "ok" or catalog.get("sha256") != self.manifest.reference_digest
+                or result.get("status") != "ok"):
+            return None
+        return result["record"]
+
+    def proposal_effect(self, proposal: dict, evidence: Any) -> dict | None:
+        """What approving the proposal would change, from the same model Decision compared. It
+        changes nothing."""
+        if not proposal or evidence is None or proposal.get("mode") != self.id or self.model is None:
+            return None
+        try:
+            units = self.model.units(evidence.data["events"], self.reviewed_baseline(), evidence.anomalies)
+            predicted = self.model.simulate(proposal["action"], state_of(evidence.controls, evidence.health), units)
+            if predicted.get("status") != "ok":
+                return None
+            return {"action": proposal["action"], "controls_before": predicted["state_before"]["controls"],
+                    "controls_after": predicted["state_after"]["controls"], "flows": predicted.get("flows", []),
+                    "mission_requirement_met": predicted["mission_requirement_met"]}
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return None
+
+    # ----- authority and execution
+
+    def grant_checks(self) -> ContractGrantChecks:
+        return ContractGrantChecks(self)
+
+    def executor(self, grants: Any, journal: Any, before_write: Any = None) -> ContractExecutor:
+        return ContractExecutor(self, grants, journal, before_write)
+
+    async def lookup(self, operation: Mapping[str, Any]) -> dict[str, Any]:
+        """What became of an unsettled operation, from `/operations/{id}` (read-only)."""
+        found = await asyncio.to_thread(self.client.read, f"/operations/{operation['operation_id']}")
+        if found["state"] == "pending":
+            return {"verdict": "unknown", "detail": "the system has the operation but no outcome yet",
+                    "control_event_id": None, "in_effect": None}
+        if found["state"] in {"not_found", "refused"}:
+            return {"verdict": "not_applied", "detail": f"the system reports it {found['state'].replace('_', ' ')}",
+                    "control_event_id": None, "in_effect": None}
+        reversed_since = found["in_effect"] is False and self.catalog.forward(found["action"]) is not None
+        if len(operation.get("dispatches") or []) > 1:  # its rollback was dispatched too
+            back = await asyncio.to_thread(self.client.read, f"/operations/{derived(operation['operation_id'], 'rollback')}")
+            reversed_since = reversed_since or back["state"] == "applied"
+        return {"verdict": "reversed" if reversed_since else "applied", "detail": "the system recorded it",
+                "control_event_id": found["control_event_id"], "in_effect": found["in_effect"]}
+
+    def control_tool_call(self, action: str, grant_id: str, proposal_id: str, target: str) -> tuple[str, dict]:
+        return "apply_control", {"grant_id": grant_id, "proposal_id": proposal_id, "action": action, "target": target}
+
+    def register_tools(self, mcp: Any) -> None:
+        register_tools(mcp, self)
+        register_control_tools(mcp, self)
+
+    def live_executions(self, scan: Mapping[str, Any], executions: list[dict[str, Any]]) -> list[dict]:
+        run, applied = scan.get("run_id"), scan.get("applied") or []
+        return [record for record in executions if not scan or (
+            record["run_id"] == run and (record["action"] in applied
+                                         or scan["sequence"] < scanning.sequence(record["control_event_id"])))]
+
+    def restore_candidates(self, scan: Mapping[str, Any], executions: list[dict[str, Any]]) -> list[dict]:
+        """What would bring the system back, most urgent first: the repair of a failed service, the
+        undo of the agent's newest control, then of controls applied outside it."""
+        run, found = scan.get("run_id"), []
+        if scan.get("service_down_event") and self.catalog.REPAIR:
+            entry = self.catalog.REGISTRY[self.catalog.REPAIR]
+            found.append({"key": scan["service_down_event"], "kind": "repair", "origin": "agent", "action": entry.name,
+                          "target": entry.target, "reverses": None, "run_id": run, "proposal_id": None})
+        if executions:
+            top = executions[-1]
+            found.append({"key": top["control_event_id"], "kind": "rollback", "origin": "agent",
+                          "action": top["reversal"], "target": top["target"], "reverses": top["action"],
+                          "run_id": top["run_id"], "proposal_id": top["proposal_id"]})
+        mine = {record["action"] for record in executions}
+        for name, event_id in (scan.get("outside_events") or {}).items():
+            entry = self.catalog.forward(name)
+            if event_id and entry is not None and entry.reversal and name not in mine:
+                found.append({"key": event_id, "kind": "rollback", "origin": "outside", "action": entry.reversal,
+                              "target": entry.target, "reverses": name, "run_id": run, "proposal_id": None})
+        return found
+
+    # ----- presentation
+
+    def flagged_rows(self, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        rows = []
+        for item in items:
+            event = item.get("event") or {}
+            detail = event.get("detail") or {}
+            rows.append({"event_id": event.get("event_id"), "rule": item.get("rule"),
+                         "host": detail.get("host") or event.get("source_asset"),
+                         "destination": detail.get("destination")})
+        return rows
+
+    def topology(self) -> dict[str, Any]:
+        drawn = self.manifest.data.get("map")
+        if drawn:
+            return dict(drawn)
+        return {"title": self.title, "view_box": "0 0 240 120", "node_size": [180, 66],
+                "nodes": {"system": {"label": self.title, "x": 30, "y": 27, "external": False}},
+                "edges": [], "legend": []}
+
+    def map_view(self, *, scan: Mapping[str, Any] | None, components: Any, flagged: list[dict[str, Any]],
+                 proposal: Mapping[str, Any] | None, effect: Mapping[str, Any] | None,
+                 business_per_minute: Any) -> dict[str, Any]:
+        drawn = self.topology()
+        hosts = {row.get("host") for row in self.flagged_rows(flagged)}
+        nodes = {name: {"counts": [], "classes": ["flagged"] if name in hosts or node["label"] in hosts else [],
+                        "badges": []} for name, node in drawn["nodes"].items()}
+        applied = self.applied_controls((scan or {}).get("controls") or {})
+        summary = (f"{self.title}: {'healthy' if (scan or {}).get('healthy') else 'unhealthy' if scan else 'not read yet'}"
+                   f"; controls in effect: {', '.join(self.catalog.label(name) for name in applied) or 'none'}.")
+        return {"now": {"nodes": nodes, "edges": {edge["id"]: {"classes": ["active"], "label": edge["label"]}
+                                                  for edge in drawn["edges"]}, "summary": summary},
+                "after": None, "caption": f"{self.title}, as its manifest draws it."}

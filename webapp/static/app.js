@@ -1,12 +1,12 @@
 // The agent dashboard: one /api/overview poll per second; tabs load when opened and refresh while
-// open. Every lab change goes through the server's exact-approval routes; the page holds no grant.
+// open. Every change to the system goes through the server's exact-approval routes; the page holds no grant.
 
 import { get, post } from './api.js';
 import { byId, h, show } from './dom.js';
 import { approvalBody, renderDecision } from './decision.js';
 import { confirmDialog } from './dialog.js';
 import { setupExplain } from './explain.js';
-import { actionLabel, countdown, zoneLabel } from './format.js';
+import { actionLabel, countdown, setLabels, zoneLabel } from './format.js';
 import { MODES, renderHeader } from './header.js';
 import { renderMap } from './map.js';
 import { renderOutcome, renderRestore } from './outcome.js';
@@ -54,7 +54,7 @@ const actions = {
   }),
   reject: (proposal) => act(async () => {
     const ok = await confirmDialog({ title: 'Reject this proposal?', danger: true, confirm: 'Reject',
-      body: [h('p', null, `Nothing changes in the lab. The agent may offer the next less disruptive response, or stand down.`),
+      body: [h('p', null, `Nothing changes in the system. The agent may offer the next less disruptive response, or stand down.`),
         h('p', { class: 'lead' }, actionLabel(proposal.action))] });
     if (!ok) return;
     await post('/api/decision/review', { proposal_id: proposal.proposal_id, action: proposal.action,
@@ -90,7 +90,8 @@ const actions = {
 };
 
 const MODE_NOTES = {
-  bounded_autonomy: "The agent may then restrict the helper's archive flow by itself, when every check passes and "
+  bounded_autonomy: (eligible) => `${eligible.length ? `The policy's autonomy-eligible control (${eligible.map(actionLabel).join('; ')}) `
+    : "The policy's autonomy-eligible control "}may then run without your approval, when every check passes and `
     + "within the policy's budget and cooldown. Everything else, and every undo, still waits for you.",
   approval_only: 'Every control, undo and repair waits for your approval. A control already authorized by policy is '
     + 'stopped before it is applied.',
@@ -117,6 +118,9 @@ function tickCountdowns(now = new Date()) {
 }
 
 function render() {
+  const connector = overview.connector || {};
+  setLabels(connector.labels);
+  if (connector.mission) byId('glossary-mission').textContent = connector.mission;
   renderHeader(overview);
   once('pipeline', [overview.incident, overview.activity],
     () => renderPipeline(overview.incident, overview.activity));
@@ -213,7 +217,8 @@ function setupHeader() {
     button.addEventListener('click', () => act(async () => {
       if (overview && overview.autonomy && overview.autonomy.mode === item.mode) return;
       const ok = await confirmDialog({ title: `Switch to ${item.label.toLowerCase()}?`, confirm: item.label,
-        body: [h('p', null, MODE_NOTES[item.mode])] });
+        body: [h('p', null, typeof MODE_NOTES[item.mode] === 'function'
+          ? MODE_NOTES[item.mode]((overview.autonomy || {}).eligible_actions || []) : MODE_NOTES[item.mode])] });
       if (!ok) return;
       await post('/api/autonomy', { mode: item.mode });
     }));

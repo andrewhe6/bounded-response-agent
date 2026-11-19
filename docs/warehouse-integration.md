@@ -4,10 +4,21 @@ The warehouse lab lives in the `warehouse/` folder of
 [bounded-response-docker](https://github.com/andrewhe6/bounded-response-docker),
 the repository that holds both applications; it was split out of
 `environments/docker_demo/` in P1.2. Its `warehouse/contract/` folder specifies
-the lab's API (warehouse API version 3, contract 3.1.0). This page holds the notes for agent
+the lab's API (warehouse API version 3, contract 3.2.0). This page holds the notes for agent
 developers that used to sit in the lab's README: what the agent may call, how it handles
 the credential and the run ID, and how the Executor verifies a response. The agent reaches the lab
-only through its connector, `integrations/warehouse/` ([connectors.md](connectors.md)).
+through its connector, `integrations/warehouse/` ([connectors.md](connectors.md)).
+
+**Through the agent contract (lab 3.2.0).** The lab can also be reached through the contract
+connector: started with `docker compose --profile agent-contract up`, it runs an adapter that serves
+the [agent contract](contracts/agent-contract-v1/README.md) on `127.0.0.1:8769` and sends controls
+and verification steps with a scoped identity of its own, which reaches `/control` and the
+`helper`, `reconcile` and `orders` steps only; the lab's own credential never reaches it. The
+agent's `[contract]` table then names `system = "warehouse"`, `read_url = "http://127.0.0.1:8769"`,
+`control_via = "exec"` with this folder as `exec_dir`, `exec_service = "adapter"` and
+`exec_program = "contract-control"`, and the agent runs `manifests/warehouse/`, the warehouse
+connector's model as reviewed data. Both connectors give the same answers
+(`tests/test_warehouse_through_contract.py`); the warehouse's own connector stays the default.
 
 The agent repo holds no lab code. P1.3g removed its frozen copy, `environments/docker_demo/`;
 the offline tests run the vendored lab in `tests/fixtures/warehouse_lab/` through

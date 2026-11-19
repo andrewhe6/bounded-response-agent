@@ -450,7 +450,7 @@ class Watch:
         return calls, stopped
 
     def _sample_rate(self, now: datetime, scan: dict[str, Any]) -> None:
-        """Keep a minute of the system's business count (for the warehouse, accepted orders)."""
+        """Keep a minute of the system's business count (the connector's `business_count`)."""
         self.components = scan.get("components")
         count = self.connector.business_count(scan)
         if count is None:
@@ -615,7 +615,7 @@ class Watch:
         self.last_events = scan["events"]
         self._sample_rate(now, scan)
         self.last_scan = {"time": now.isoformat(), "run_id": scan["run_id"], "sequence": scan["latest_sequence"],
-                          "healthy": scan["healthy"], "orders": scan["orders"], "new_events": len(new),
+                          "healthy": scan["healthy"], "business": scan.get("business"), "new_events": len(new),
                           "alerts": alerts, "complete": scan["complete"], "applied": applied, "outside": outside,
                           "outside_events": outside_events, "service_down_event": scan["service_down_event"],
                           "controls": {key: value for key, value in scan["controls"].items() if key != "run_id"}}

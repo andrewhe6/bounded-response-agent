@@ -261,7 +261,7 @@ class Execution:
         """Called under review_lock after an exact approval, or bounded autonomy's policy
         authorization (`authorized_by="policy"`), is established."""
         grant, self.grant = self.grant, None
-        # A pending undo or repair proposal no longer describes the lab once a new control runs.
+        # A pending undo or repair proposal no longer describes the system once a new control runs.
         self.rollback_state.update({"status": "idle", "proposal": None, "result": None,
                                     "message": "Nothing to restore."})
         self.executor_state.update({"status": "running", "message": f"Checking {self.connector.id} approval and readiness.",

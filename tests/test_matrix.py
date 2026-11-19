@@ -26,7 +26,7 @@ from product.decision import DecisionRunner, model_free
 from fakes import FakeModel, final, settings
 from lab_fixture import tick as ambient_tick
 from product.monitor import MonitorRunner
-from product.reference_store import ReferenceStore
+from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from test_dashboard_watch import log, quiet, restore, tick
 from test_warehouse import default_controls, model_for
 from test_warehouse_decision import selection
@@ -62,6 +62,23 @@ def faithful_choice(evidence, refs):
     if items["activate_backup"]["enables"]:
         return "activate_backup", {"plan_next": items["activate_backup"]["enables"]}
     return actions.MONITOR, {}
+
+
+@pytest.fixture(autouse=True)
+def generic_engine_agrees(monkeypatch):
+    """O7: at every Decision a matrix row runs, the declarative engine (tests/warehouse_model.py)
+    computes the same candidates, flows, requests and change records as the warehouse's comparison."""
+    from integrations.warehouse.profile import PROFILE
+    from warehouse_model import decisive, generic_comparison
+    coded, checked = PROFILE.comparison, []
+
+    def both(events, baseline, context, analyses=None):
+        result = coded(events, baseline, context, analyses)
+        assert decisive(generic_comparison(events, baseline, context)) == decisive(result)
+        checked.append(result)
+        return result
+    monkeypatch.setattr(PROFILE, "comparison", both)
+    yield checked
 
 
 @pytest.fixture

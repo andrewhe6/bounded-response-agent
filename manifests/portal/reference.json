@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "dataset_id": "portal-synthetic",
+  "version": "1.0.0",
+  "synthetic": true,
+  "reviewed_on": "2026-11-19",
+  "organization": "Document portal (synthetic)",
+  "assets": [
+    {"id": "ASSET-PORTAL-API", "kind": "service", "name": "portal-api",
+     "note": "Serves documents in five folders to four API keys, and the agent contract."},
+    {"id": "ASSET-PORTAL-WORKER", "kind": "worker", "name": "sync-worker",
+     "note": "Runs the partner sync; the only service that reaches the partner, through its egress filter."},
+    {"id": "ASSET-PORTAL-PARTNER", "kind": "external_destination", "name": "partner.example.test",
+     "note": "The one external partner. It receives the shared folder."}
+  ],
+  "baselines": [
+    {
+      "id": "BASE-PORTAL",
+      "approved_paths": [
+        {"host": "sync-worker", "process": "partner-sync", "account": "svc-sync", "destination": "partner.example.test"},
+        {"host": "portal-api", "process": "read", "account": "key-ana", "destination": "projects"},
+        {"host": "portal-api", "process": "upload", "account": "key-ana", "destination": "projects"},
+        {"host": "portal-api", "process": "upload", "account": "key-ana", "destination": "shared"},
+        {"host": "portal-api", "process": "read", "account": "key-ben", "destination": "projects"},
+        {"host": "portal-api", "process": "read", "account": "key-ben", "destination": "shared"},
+        {"host": "portal-api", "process": "upload", "account": "key-ben", "destination": "projects"},
+        {"host": "portal-api", "process": "read", "account": "key-cyd", "destination": "hr"},
+        {"host": "portal-api", "process": "upload", "account": "key-cyd", "destination": "hr"},
+        {"host": "portal-api", "process": "read", "account": "key-reporting", "destination": "reports"}
+      ],
+      "processes": [
+        {"host": "sync-worker", "process": "partner-sync", "account": "svc-sync"}
+      ],
+      "known_clients": ["ws-ana", "ws-ben", "ws-cyd", "report-runner", "portal-probe"],
+      "detection_rules": [
+        {"id": "P1", "kind": "alert", "title": "an upload on a path the baseline doesn't approve",
+         "match": {"event_type": "sync_upload", "detail.probe": false}, "check": "flow_unapproved",
+         "summary": "{detail.process}'s upload of {detail.documents} {detail.folder} documents to {detail.destination} {outcome_text}; {reason}"},
+        {"id": "P2", "kind": "alert", "title": "a process the baseline doesn't list",
+         "match": {"event_type": "process_started"}, "check": "process_unknown",
+         "summary": "{detail.process} started on {source_asset} as {detail.account}; {reason}"},
+        {"id": "P3", "kind": "alert", "title": "document access outside a key's ordinary use",
+         "match": {"event_type": "document_access", "detail.probe": false}, "check": "access_unusual",
+         "summary": "a {detail.operation} of {detail.documents} {detail.folder} documents with {detail.key} {outcome_text}; {reason}"},
+        {"id": "P4", "kind": "alert", "title": "a request a control refused",
+         "match": {"event_type": "document_access", "outcome": "denied", "detail.probe": false},
+         "summary": "a {detail.operation} with {detail.key} was refused ({detail.reason})"},
+        {"id": "P5", "kind": "alert", "title": "a control changed outside the agent",
+         "match": {"event_type": "control_changed"},
+         "summary": "a control changed outside the agent: {action_label} ({detail.target|80})"},
+        {"id": "P6", "kind": "alert", "title": "a service unavailable",
+         "match": {"event_type": "health_condition", "detail.available": false},
+         "summary": "{detail.service} stopped answering portal-api"}
+      ],
+      "metric_limits": [
+        {"id": "L1", "series": "upload_bytes", "labels": {"destination": "partner.example.test"},
+         "max_per_minute": 65536, "title": "Uploads to the partner above 64 KiB a minute"}
+      ],
+      "limitations": ["Synthetic data: documents are counts, keys are names, clients are documentation addresses."]
+    }
+  ],
+  "behavior_guides": [
+    {"id": "BEH-PORTAL-SYNC", "signals": [
+      "an upload to the partner by a process other than partner-sync",
+      "a process on the sync worker that the baseline doesn't list"]},
+    {"id": "BEH-PORTAL-KEYS", "signals": [
+      "a key reading or writing folders outside its ordinary use",
+      "an overwrite or a delete, which no key's ordinary use includes",
+      "a request from a client the baseline doesn't know"]}
+  ],
+  "response_policies": [
+    {
+      "id": "POL-PORTAL-RESPONSE",
+      "title": "Document portal response policy",
+      "allowed_actions": ["continue_monitoring", "restrict_helper_flow", "allow_helper_flow", "revoke_reporting_key",
+                          "restore_reporting_key", "block_partner_destination", "unblock_partner_destination",
+                          "set_read_only", "set_read_write"],
+      "approval_required_for": ["restrict_helper_flow", "allow_helper_flow", "revoke_reporting_key",
+                                "restore_reporting_key", "block_partner_destination", "unblock_partner_destination",
+                                "set_read_only", "set_read_write"],
+      "constraints": ["P1", "P3"],
+      "limitations": ["Synthetic portal: every control acts on the local Docker portal only."],
+      "autonomy": {
+        "eligible_actions": ["restrict_helper_flow"],
+        "max_in_flight": 1,
+        "max_per_window": 2,
+        "window_seconds": 600,
+        "cooldown_seconds": 30,
+        "review_due": "2027-05-19"
+      }
+    }
+  ],
+  "mission_dependencies": [
+    {"id": "DEP-PORTAL-READING", "function": "document-reading", "criticality": "mission",
+     "depends_on": ["ASSET-PORTAL-API"],
+     "description": "Staff reading documents through portal-api is the mission. No control of the catalog stops it."},
+    {"id": "DEP-PORTAL-UPLOADS", "function": "staff-uploads", "criticality": "business",
+     "depends_on": ["ASSET-PORTAL-API"],
+     "description": "Staff uploads need portal-api read-write; the read-only switch refuses them."},
+    {"id": "DEP-PORTAL-SYNC", "function": "partner-sync", "criticality": "business",
+     "depends_on": ["ASSET-PORTAL-WORKER", "ASSET-PORTAL-PARTNER"],
+     "description": "The partner sync uploads the shared folder through the sync worker; blocking partner.example.test stops it."},
+    {"id": "DEP-PORTAL-REPORTS", "function": "scheduled-reports", "criticality": "business",
+     "depends_on": ["ASSET-PORTAL-API"],
+     "description": "The scheduled reports read the reports folder with key-reporting; revoking that key stops them."}
+  ]
+}

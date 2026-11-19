@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from product.reference_store import ReferenceStore
+from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from integrations.warehouse.decision import comparison
 from integrations.warehouse.grant import REVIEWED_REFERENCE_VERSION
 

@@ -17,7 +17,7 @@ from product.agent_store import AgentStore
 from product.decision import DecisionRunner
 from fakes import FakeModel, final, settings
 from product.monitor import MonitorRunner
-from product.reference_store import ReferenceStore
+from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from test_dashboard_watch import exact, tick
 from test_warehouse import model_for
 from test_warehouse_decision import selection

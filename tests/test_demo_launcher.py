@@ -10,7 +10,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from product import integration_settings
+from integrations.warehouse import settings as warehouse_settings
+from integrations.warehouse import setup as warehouse_setup
+from product import integration_settings, localhost
 
 REPO = Path(__file__).resolve().parents[1]
 TOKEN = "console-token-never-printed-5c1e"
@@ -34,7 +36,7 @@ def launcher(tmp_path, monkeypatch):
     monkeypatch.setattr(demo, "RUNTIME", tmp_path / "runtime")
     monkeypatch.setattr(demo, "PID_FILE", tmp_path / "runtime" / "dashboard.json")
     monkeypatch.setattr(demo, "LOG_FILE", tmp_path / "runtime" / "dashboard.log")
-    monkeypatch.setattr(demo, "LAB_FILE", tmp_path / "runtime" / "lab.json")
+    monkeypatch.setattr(warehouse_setup, "LAB_FILE", tmp_path / "runtime" / "lab.json")
     monkeypatch.delenv("LAB_CONSOLE_PORT", raising=False)
     settings = conf / "integrations.toml"
     monkeypatch.setattr(integration_settings, "INTEGRATIONS_PATH", settings)
@@ -55,21 +57,21 @@ def launcher(tmp_path, monkeypatch):
             self.pid = 4242
 
     state = SimpleNamespace(dashboard=False, run=RUN, lab_running=False, console_port=8767, taken=set())
-    monkeypatch.setattr(demo, "port_free", lambda port: port not in state.taken)
-    monkeypatch.setattr(demo, "run", run)
+    monkeypatch.setattr(localhost, "port_free", lambda port: port not in state.taken)
+    monkeypatch.setattr(localhost, "run", run)
     monkeypatch.setattr(demo.subprocess, "Popen", Process)
     monkeypatch.setattr(demo.webbrowser, "open", opened.append)
     monkeypatch.setattr(demo.shutil, "which", lambda name: "docker")
-    monkeypatch.setattr(demo, "answers", lambda url, host=None: state.dashboard or bool(started))
-    monkeypatch.setattr(demo, "lab_run", lambda url: state.run if state.lab_running else None)
-    monkeypatch.setattr(demo, "wait", lambda condition, seconds: bool(condition()))
+    monkeypatch.setattr(localhost, "answers", lambda url, host=None: state.dashboard or bool(started))
+    monkeypatch.setattr(warehouse_setup, "lab_run", lambda url: state.run if state.lab_running else None)
+    monkeypatch.setattr(localhost, "wait", lambda condition, seconds: bool(condition()))
     return SimpleNamespace(demo=demo, conf=conf, lab=lab, settings=settings, commands=commands, opened=opened,
                            started=started, state=state, envs=envs)
 
 
 def write_settings(env):
     env.conf.mkdir(exist_ok=True)
-    env.settings.write_text(f"[warehouse]\nlab_dir = '{env.lab}'\ncontract = \"{integration_settings.SUPPORTED_CONTRACT}\"\n",
+    env.settings.write_text(f"[warehouse]\nlab_dir = '{env.lab}'\ncontract = \"{warehouse_settings.SUPPORTED_CONTRACT}\"\n",
                             encoding="utf-8")
 
 
@@ -112,11 +114,11 @@ def test_up_picks_a_free_console_port_when_8767_is_taken(launcher, capsys, monke
     assert launcher.demo.main(["up", "--no-browser"]) == 0
     (index, (command, _)), = [(i, item) for i, item in enumerate(launcher.commands) if item[0][:3] == ["docker", "compose", "up"]]
     assert launcher.envs[index]["LAB_CONSOLE_PORT"] == "8769"
-    assert json.loads(launcher.demo.LAB_FILE.read_text()) == {"console_port": 8769}
+    assert json.loads(warehouse_setup.LAB_FILE.read_text()) == {"console_port": 8769}
     assert "The lab console uses port 8769 (8767 is taken)." in capsys.readouterr().out
     assert launcher.demo.main(["status"]) == 0
     assert "console on port 8769" in capsys.readouterr().out
-    assert launcher.demo.main(["down"]) == 0 and not launcher.demo.LAB_FILE.exists()
+    assert launcher.demo.main(["down"]) == 0 and not warehouse_setup.LAB_FILE.exists()
 
 
 def test_lab_console_port_overrides_the_choice_and_is_checked(launcher, capsys, monkeypatch):
@@ -141,7 +143,7 @@ def test_up_automatically_selects_both_ports_and_reuses_them(launcher, capsys):
     assert launcher.demo.main(["up"]) == 0
     assert launcher.started[0][0][-2:] == ["--port", "8002"]
     assert json.loads(launcher.demo.PID_FILE.read_text())["port"] == 8002
-    assert json.loads(launcher.demo.LAB_FILE.read_text())["console_port"] == 8769
+    assert json.loads(warehouse_setup.LAB_FILE.read_text())["console_port"] == 8769
     assert launcher.opened[0] == "http://127.0.0.1:8002/"
     assert launcher.opened[1] == f"http://127.0.0.1:8769/#token={TOKEN}"
     assert "8000 is unavailable" in capsys.readouterr().out
@@ -169,7 +171,7 @@ def test_a_non_http_listener_is_busy_and_the_os_can_choose_a_fallback(monkeypatc
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         busy = listener.getsockname()[1]
-        assert not demo.port_free(busy)
+        assert not localhost.port_free(busy)
         monkeypatch.setattr(demo, "DASHBOARD_PORTS", (busy,))
         port, _ = demo.choose_dashboard_port(None)
         assert port is not None and 1024 <= port <= 65535 and port != busy
@@ -179,12 +181,12 @@ def test_a_non_http_listener_is_busy_and_the_os_can_choose_a_fallback(monkeypatc
 def test_os_fallback_failure_stops_startup_cleanly(launcher, monkeypatch, capsys, kind):
     write_settings(launcher)
     launcher.state.lab_running = kind == "dashboard"
-    monkeypatch.setattr(launcher.demo, "port_free", lambda port: False)
+    monkeypatch.setattr(localhost, "port_free", lambda port: False)
 
     def unavailable(*args):
         raise OSError("no available socket")
 
-    monkeypatch.setattr(launcher.demo.socket, "socket", unavailable)
+    monkeypatch.setattr(localhost.socket, "socket", unavailable)
     assert launcher.demo.main(["up"]) == 1
     assert "no free loopback port is available" in capsys.readouterr().out
     assert launcher.started == [] and launcher.opened == []
@@ -210,7 +212,7 @@ def test_down_stops_only_the_dashboard_it_started_then_the_lab(launcher, monkeyp
     launcher.demo.RUNTIME.mkdir()
     launcher.demo.PID_FILE.write_text(json.dumps({"pid": 4242, "port": 8000}))
     calls = iter([True, False])
-    monkeypatch.setattr(launcher.demo, "answers", lambda url, host=None: next(calls, False))
+    monkeypatch.setattr(localhost, "answers", lambda url, host=None: next(calls, False))
     killed = []
     monkeypatch.setattr(launcher.demo.os, "kill", lambda pid, sig: killed.append(pid))
     assert launcher.demo.main(["down", "--volumes"]) == 0

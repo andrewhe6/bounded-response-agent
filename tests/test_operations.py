@@ -57,7 +57,7 @@ def test_the_lease_lets_one_instance_write_until_it_lapses_or_is_released(tmp_pa
     first, second = Lease(AgentStore(path), clock=clock), Lease(AgentStore(path), clock=clock)
     assert first.hold() and not second.hold()
     assert second.view() == {"held": False, "instance": second.holder[:6], "expires_at": None,
-                             "other_expires_at": (T0 + LEASE_TTL).isoformat()}
+                             "other_expires_at": (T0 + LEASE_TTL).isoformat(), "other_agent": False}
     clock.now += timedelta(seconds=10)
     assert first.hold()  # renewed until T0+40s
     clock.now += timedelta(seconds=25)

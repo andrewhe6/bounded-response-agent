@@ -32,7 +32,8 @@ def test_the_page_is_the_console_shell_with_a_strict_csp(review):
     assert f'<meta name="dashboard-token" content="{app.state.dashboard_token}">' in html
     assert re.findall(r"<script\b[^>]*>", html) == ['<script type="module" src="/static/app.js">']
     assert "<style" not in html and " style=" not in html and not re.search(r"\son[a-z]+=", html)
-    for marker in ('id="status-strip"', 'id="lab-health"', 'id="lab-rate"', 'id="lab-controls"', 'id="incident-next"',
+    for marker in ('id="status-strip"', 'id="system-health"', 'id="business-label"', 'id="business-rate"',
+                   'id="system-controls"', 'id="glossary-mission"', 'id="incident-next"',
                    'id="mode-group"', 'data-mode="observe_only"', 'id="write-state"', 'id="explain-toggle"',
                    'id="now-line"', 'id="analyze-now"', 'id="tab-system"', 'id="system"', 'id="map-legend"',
                    'id="evidence-anomalies"',

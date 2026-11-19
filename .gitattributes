@@ -2,3 +2,12 @@
 # SHA-256 values hold on Windows with core.autocrlf=true too.
 tests/fixtures/warehouse_lab/** text eol=lf
 integrations/warehouse/contract/** text eol=lf
+# The agent contract and its kit keep LF bytes everywhere: systems vendor them with SOURCE.json
+# SHA-256 values, and the kit's schemas must equal the canonical ones byte for byte.
+contract_kit/** text eol=lf
+docs/contracts/agent-contract-v1/** text eol=lf
+templates/** text eol=lf
+manifests/** text eol=lf
+tests/fixtures/manifests/** text eol=lf
+tests/fixtures/portal/** text eol=lf
+tests/fixtures/warehouse_adapter/** text eol=lf

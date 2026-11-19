@@ -13,7 +13,7 @@ import pytest
 
 from fakes import report_dict
 from integrations.warehouse.profile import PROFILE
-from product.monitor import INSTRUCTIONS, REPORT_SCHEMA, _validate_report, load_settings
+from product.monitor import EVENT_ID_PATTERN, INSTRUCTIONS, REPORT_SCHEMA, _validate_report, load_settings, report_schema
 
 
 def test_report_schema_matches_application_limits() -> None:
@@ -24,7 +24,10 @@ def test_report_schema_matches_application_limits() -> None:
         assert properties[key]["items"] == {
             "type": "string", "minLength": 1, "maxLength": 300}
     assert properties["event_ids"]["maxItems"] == 12
-    assert properties["event_ids"]["items"]["pattern"] == "^evt-[0-9]{6,}$"
+    assert properties["event_ids"]["items"]["pattern"] == EVENT_ID_PATTERN  # no system's own
+    assert report_schema(r"^evt-[0-9]{6,}$")["properties"]["event_ids"]["items"]["pattern"] == r"^evt-[0-9]{6,}$"
+    assert report_schema("([")["properties"]["event_ids"]["items"]["pattern"] == EVENT_ID_PATTERN
+    assert REPORT_SCHEMA["properties"]["event_ids"]["items"]["pattern"] == EVENT_ID_PATTERN  # never changed
     assert properties["reference_ids"]["maxItems"] == 12
     assert "representative event IDs" in INSTRUCTIONS
     # The default names no system; the warehouse connector brings its own, which names the lab.

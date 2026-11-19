@@ -8,7 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from product import integration_settings
+from integrations.warehouse import settings as warehouse_settings
+from integrations.warehouse import setup as warehouse_setup
+from product import integration_settings, localhost, registry
 from product import monitor
 from integrations.warehouse import adapter as warehouse_adapter
 from test_warehouse import LAB_PEERS, DockerReads
@@ -40,20 +42,20 @@ def setup(tmp_path, monkeypatch):
     (lab / "compose.yaml").write_text("name: warehouse-demo\nservices: {}\n", encoding="utf-8")
     (conf / "integrations.toml").write_text(
         f"[warehouse]\nread_url = \"http://127.0.0.1:8765\"\nlab_dir = '{lab}'\n"
-        f"contract = \"{integration_settings.SUPPORTED_CONTRACT}\"\n", encoding="utf-8")
+        f"contract = \"{warehouse_settings.SUPPORTED_CONTRACT}\"\n", encoding="utf-8")
     monkeypatch.setattr(monitor, "CONFIG_PATH", conf / "overrides.toml")
     monkeypatch.setattr(integration_settings, "INTEGRATIONS_PATH", conf / "integrations.toml")
     reads = DockerReads("suspicious")
     monkeypatch.setattr(warehouse_adapter, "read_docker", reads)
     commands = []
 
-    def run(command, timeout=60):
+    def run(command, *, cwd=None, timeout=600, capture=False, env=None):
         commands.append(command)
         output = {"info": "linux\n", "compose": "2.40.3\n"}.get(command[1] if command[0] == "docker" else "", "")
         return subprocess.CompletedProcess(command, 0, stdout=output, stderr="")
-    monkeypatch.setattr(checker, "run", run)
-    monkeypatch.setattr(checker.shutil, "which", lambda name: "docker" if name == "docker" else None)
-    monkeypatch.setattr(checker, "listening", lambda port: port in (8765, 8766))
+    monkeypatch.setattr(localhost, "run", run)
+    monkeypatch.setattr(warehouse_setup.shutil, "which", lambda name: "docker" if name == "docker" else None)
+    monkeypatch.setattr(localhost, "listening", lambda port: port in (8765, 8766))
     monkeypatch.setattr(checker, "PYTHON", sys.version_info[:2])
     monkeypatch.setattr(checker, "pinned_requirements", lambda: {})
     return checker, conf, reads, commands
@@ -64,8 +66,9 @@ def test_a_complete_setup_passes_without_printing_the_key(setup, capsys):
     assert checker.main([]) == 0
     output = capsys.readouterr().out
     assert "Setup OK." in output and "[FAIL]" not in output and KEY not in output
-    for name in ("Python", "Requirements", "Model settings", "MCP URL", "API key", "Lab settings", "Docker", "Lab:",
-                 "Port 8000", "Ports 8765, 8766"):
+    for name in ("Python", "Requirements", "Model settings", "MCP URL", "API key", "Connector: warehouse (Warehouse lab), "
+                 "connector interface 1; [warehouse] is valid", "Lab settings", "Docker", "Lab:", "Port 8000",
+                 "Ports 8765, 8766"):
         assert name in output, name
     assert "(not shown)" in output and "held by the running lab" in output
     # Only fixed, read-only commands run; no shell, nothing that changes the lab.
@@ -99,7 +102,7 @@ def test_a_lab_without_a_run_is_a_warning_and_a_down_lab_fails(setup, capsys, mo
     assert checker.main([]) == 0
     output = capsys.readouterr().out
     assert "[WARN] Lab: no run" in output and "demo.py reset" in output
-    assert checker.check_lab()[1] is True  # the lab answered, so its ports are its own
+    assert warehouse_setup.check_lab()[1] is True  # the lab answered, so its ports are its own
 
     def down(path):
         try:
@@ -107,7 +110,7 @@ def test_a_lab_without_a_run_is_a_warning_and_a_down_lab_fails(setup, capsys, mo
         except OSError as error:
             raise ValueError("Warehouse read unavailable or malformed.") from error
     monkeypatch.setattr(warehouse_adapter, "read_docker", down)
-    assert checker.check_lab()[1] is False
+    assert warehouse_setup.check_lab()[1] is False
     assert checker.main([]) == 1
     output = capsys.readouterr().out
     assert "[FAIL] Lab: unreachable" in output and "docker compose up -d --wait" in output
@@ -120,7 +123,7 @@ def test_a_lab_without_a_run_is_a_warning_and_a_down_lab_fails(setup, capsys, mo
 def test_an_old_lab_and_a_missing_docker_fail(setup, capsys, monkeypatch):
     checker, _, reads, _ = setup
     reads.ready["contract_version"] = "2.2.0"
-    monkeypatch.setattr(checker.shutil, "which", lambda name: None)
+    monkeypatch.setattr(warehouse_setup.shutil, "which", lambda name: None)
     assert checker.main([]) == 1
     output = capsys.readouterr().out
     assert "[FAIL] Lab: incompatible" in output and "3.0 or a later 3.x" in output
@@ -155,6 +158,30 @@ def test_the_watch_limits_are_checked_and_shown(setup, capsys):
     assert "[FAIL] Watch settings: integrations.toml: [watch] scan_seconds" in output
 
 
+def test_the_connector_the_settings_name_is_checked(setup, capsys):
+    # O1b: an unknown connector is refused with the fix; a known one's table is validated by its
+    # own setup hooks, and its own checks (none, for the kiosk) replace the lab's.
+    checker, conf, _, _ = setup
+    path = conf / "integrations.toml"
+    path.write_text('[orders]\nurl = "x"\n', encoding="utf-8")
+    assert checker.main(["--no-lab"]) == 1
+    output = capsys.readouterr().out
+    assert "[FAIL] Connector: Unknown connector: orders." in output and "bounded_response.connectors" in output
+    registry.register("kiosk", "fake_connector:KioskConnector", "fake_connector:KioskSetup")
+    try:
+        path.write_text('[kiosk]\nrun_id = "k-1"\n', encoding="utf-8")
+        assert checker.main(["--no-lab"]) == 0
+        output = capsys.readouterr().out
+        assert "[ OK ] Connector: kiosk (Kiosk (test system)), connector interface 1; [kiosk] is valid" in output
+        assert "Lab settings" not in output and "Docker" not in output
+        path.write_text("[kiosk]\nrun_id = 7\n", encoding="utf-8")
+        assert checker.main(["--no-lab"]) == 1
+        assert "[FAIL] Connector: kiosk (Kiosk (test system)), connector interface 1; integrations.toml: [kiosk] " \
+               "run_id must be a short string." in capsys.readouterr().out
+    finally:
+        registry.unregister("kiosk")
+
+
 @pytest.mark.parametrize("value,lab,taken,status", [
     (None, True, {8767}, "OK"), (None, True, set(), "WARN"), (None, False, set(), "OK"),
     (None, False, {8767}, "WARN"), (None, None, {8767}, "WARN"), ("8768", False, {8767}, "OK"),
@@ -163,29 +190,27 @@ def test_the_watch_limits_are_checked_and_shown(setup, capsys):
 def test_the_console_port_follows_lab_console_port(monkeypatch, value, lab, taken, status):
     # M5: the lab console's host port, 8767 unless LAB_CONSOLE_PORT names another. Without the
     # variable, a taken 8767 is only a warning: the launcher picks the next free port.
-    checker = load_checker()
-    monkeypatch.setattr(checker, "LAB_FILE", Path("no-such-dir") / "lab.json")
+    monkeypatch.setattr(warehouse_setup, "LAB_FILE", Path("no-such-dir") / "lab.json")
     if value is None:
         monkeypatch.delenv("LAB_CONSOLE_PORT", raising=False)
     else:
         monkeypatch.setenv("LAB_CONSOLE_PORT", value)
-    monkeypatch.setattr(checker, "listening", lambda port: port in taken)
-    result = checker.check_console_port(lab)
+    monkeypatch.setattr(localhost, "listening", lambda port: port in taken)
+    result = warehouse_setup.check_console_port(lab)
     assert result.status == status, result
     if status == "FAIL" and taken:
         assert "LAB_CONSOLE_PORT" in result.fix
 
 
 def test_the_console_port_the_launcher_chose_is_checked_while_the_lab_runs(monkeypatch, tmp_path):
-    checker = load_checker()
     monkeypatch.delenv("LAB_CONSOLE_PORT", raising=False)
-    monkeypatch.setattr(checker, "LAB_FILE", tmp_path / "lab.json")
+    monkeypatch.setattr(warehouse_setup, "LAB_FILE", tmp_path / "lab.json")
     (tmp_path / "lab.json").write_text('{"console_port": 8768}', encoding="utf-8")
-    monkeypatch.setattr(checker, "listening", lambda port: port in {8767, 8768})  # 8767: another program
-    result = checker.check_console_port(True)
+    monkeypatch.setattr(localhost, "listening", lambda port: port in {8767, 8768})  # 8767: another program
+    result = warehouse_setup.check_console_port(True)
     assert (result.status, result.name, result.detail) == ("OK", "Console port 8768", "held by the running lab")
     # With the lab stopped, the record is stale: 8767 is checked again.
-    assert checker.check_console_port(False).name == "Console port 8767"
+    assert warehouse_setup.check_console_port(False).name == "Console port 8767"
 
 
 def test_the_agent_store_is_checked_read_only(tmp_path):

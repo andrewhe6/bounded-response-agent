@@ -71,6 +71,9 @@ class AutonomyWiring:
             return "no_store", ("The agent's store is unavailable, so no write can be recorded before it is sent: "
                                 "the agent observes only.")
         if not self.lease.hold():
+            if self.lease.view()["other_agent"]:
+                return "lease", ("Another agent on this computer writes to this system (it holds the system's lock): "
+                                 "this one observes only.")
             until = self.lease.view()["other_expires_at"]
             return "lease", ("Another agent instance holds the writer lease"
                              + (f" (until {until} unless it renews it)" if until else "") + ": this one observes only.")

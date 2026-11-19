@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
+from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping, Sequence
 
@@ -121,7 +122,7 @@ class KioskSystem:
 
     def emit(self, kind: str, source: str, outcome: str = "observed", **detail: Any) -> dict[str, Any]:
         self.clock += timedelta(seconds=1)
-        event = {"event_id": f"evt-{len(self.events) + 1:06d}", "timestamp": self.clock.isoformat(),
+        event = {"event_id": f"ksk-{len(self.events) + 1:05d}", "timestamp": self.clock.isoformat(),
                  "event_type": kind, "source_asset": source, "outcome": outcome, "detail": detail}
         self.events.append(event)
         return event
@@ -162,7 +163,7 @@ class KioskScanner:
             if event["event_type"] == "control_changed":
                 changes[PAUSE] = event["event_id"] if event["detail"]["action"] == PAUSE else None
         return {"run_id": events["run_id"], "run_changed": changed, "latest_sequence": events["latest_sequence"],
-                "healthy": True, "orders": None, "new": new, "gap": False, "events": events["events"],
+                "healthy": True, "business": None, "new": new, "gap": False, "events": events["events"],
                 "controls": controls, "complete": True, "control_events": changes, "service_down_event": None,
                 "components": None, "metrics": None}
 
@@ -171,6 +172,8 @@ class KioskEvidence:
     """One capture of the kiosk, bound by a digest."""
 
     mode = "kiosk"
+    # What Monitor and Decision need to know about the kiosk: here, only its event IDs (O3a).
+    profile = SimpleNamespace(mode="kiosk", event_id_pattern=r"^ksk-[0-9]{5}$")
 
     def __init__(self, system: KioskSystem) -> None:
         self.system, self.references = system, KioskReferences()
@@ -280,10 +283,39 @@ class KioskWording:
         return f"sales stopped while {reverses} is in effect"
 
 
+class KioskSetup:
+    """The kiosk's setup hooks (O1c): its `[kiosk]` table may name the run, and it has no checks
+    and no launcher (nothing here starts a real system)."""
+
+    id = "kiosk"
+
+    def settings(self, table: Mapping[str, Any], base: Any) -> dict[str, str]:
+        if not set(table) <= {"run_id"}:
+            raise ValueError("[kiosk] has unknown keys.")
+        run_id = table.get("run_id", "kiosk-run-1")
+        if type(run_id) is not str or not 1 <= len(run_id) <= 40:
+            raise ValueError("[kiosk] run_id must be a short string.")
+        return {"run_id": run_id}
+
+    def checks(self, *, live: bool) -> list:
+        return []
+
+    def launcher(self) -> None:
+        return None
+
+
+def kiosk_settings() -> dict[str, str]:
+    """The kiosk's settings from integrations.toml, as a connector reads its own table."""
+    from product import integration_settings
+    found = integration_settings.connector_table()
+    return KioskSetup().settings(found.table if found.name == "kiosk" else {}, found.base)
+
+
 class KioskConnector:
     """The kiosk, as the core sees it."""
 
     id, title = "kiosk", "Kiosk (test system)"
+    interface = 1
     policy_id, baseline_id = POLICY_ID, BASELINE_ID
     catalog = KioskCatalog
     problem_kinds = frozenset({"unreachable"})
@@ -292,12 +324,19 @@ class KioskConnector:
     wording = KioskWording()
 
     def __init__(self, system: KioskSystem | None = None) -> None:
-        self.system = system or KioskSystem()
+        self.system = system or KioskSystem(kiosk_settings()["run_id"])
 
     def describe(self, scan: Mapping[str, Any] | None = None, problem: str | None = None) -> dict[str, Any]:
         return {"id": self.id, "title": self.title, "contract": "1.x", "source": "memory",
                 "deployment": (scan or {}).get("run_id"), "compatible": True,
-                "status": problem or ("connected" if scan else "waiting for the first scan")}
+                "status": problem or ("connected" if scan else "waiting for the first scan"),
+                "business": {"label": "Sales per minute", "unit": "sales"},
+                "mission": "Sales reach the sales feed.",
+                "labels": {"actions": {PAUSE: "Pause the sales feed", RESUME: "Resume the sales feed"},
+                           "rules": {"K1": "Unlisted login", "K2": "Unapproved upload"}}}
+
+    def system_key(self) -> str:
+        return f"memory:{self.system.run_id}"
 
     def scanner(self) -> KioskScanner:
         return KioskScanner()
@@ -422,7 +461,7 @@ class KioskConnector:
                 "legend": [{"key": "flow", "label": "Sales"}, {"key": "stopped", "label": "Paused"}]}
 
     def map_view(self, *, scan: Any, components: Any, flagged: list, proposal: Any, effect: Any,
-                 orders_per_minute: Any) -> dict[str, Any]:
+                 business_per_minute: Any) -> dict[str, Any]:
         def view(paused: bool) -> dict[str, Any]:
             return {"nodes": {"kiosk": {"counts": [], "classes": [], "badges": []},
                               "sales": {"counts": [], "classes": ["external"], "badges": ["paused"] if paused else []}},

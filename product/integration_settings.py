@@ -1,29 +1,31 @@
 """Strict loader for the private integration settings; no secrets live in this file.
 
 `integrations.toml`, in the private configuration folder (`BRA_CONFIG_DIR`, else
-`~/.bounded-response-conf`; product/paths.py), holds one required `[warehouse]` table (where the lab
-is), an optional `[watch]` table (the automatic watch's limits, and whether it may start an
-analysis with no dashboard open) and an optional `[detection]` table (the anomaly detector's
-warm-up and thresholds, N5c). Unknown tables or keys, wrong types and out-of-range values are
-refused, never guessed at.
+`~/.bounded-response-conf`; product/paths.py), holds exactly one connector table, named for the
+connector it configures (O1a), an optional `[watch]` table (the automatic watch's limits, and
+whether it may start an analysis with no dashboard open) and an optional `[detection]` table (the
+anomaly detector's warm-up and thresholds, N5c). The core reads only its own two tables and which
+connector the file names; the connector table's keys are that connector's to validate
+(`ConnectorSetup.settings`). Unknown tables or keys, wrong types and out-of-range values are
+refused, never guessed at. The standard library alone loads this module, so the setup checker and
+the launcher use it before the agent's packages are installed.
 """
 
 from __future__ import annotations
 
+import re
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
-from urllib.parse import urlparse
+from typing import Any, Mapping
 
 from product import paths
 from product.detection.anomaly import DetectionSettings
 
 INTEGRATIONS_PATH = paths.config_dir() / "integrations.toml"
-DEFAULT_READ_URL = "http://127.0.0.1:8765"
-# The lab contract MAJOR this agent build speaks. The setting must name it exactly.
-SUPPORTED_CONTRACT = "3"
-WAREHOUSE_KEYS = {"read_url", "lab_dir", "contract"}
+# The core's own tables; every other table names a connector.
+CORE_TABLES = frozenset({"watch", "detection"})
+CONNECTOR_NAME = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 # The watch's limits: (default, lowest, highest).
 WATCH_LIMITS = {"scan_seconds": (5, 2, 30), "undo_quiet_seconds": (30, 10, 600)}
 # The watch's switches, with their defaults (N8): an analysis may start with no dashboard open.
@@ -34,15 +36,18 @@ RETIRED_WATCH_KEYS = {"hourly_model_calls"}
 # The anomaly detector's settings: (default, lowest, highest). The warm-up is whole seconds.
 DETECTION_LIMITS = {"warmup_seconds": (120, 30, 3600), "spike_sigma": (4.0, 2.0, 10.0),
                     "spike_ratio": (3.0, 1.5, 20.0)}
-TABLES = {"warehouse", "watch", "detection"}
 MAX_SETTINGS_BYTES = 16 * 1024
 
 
 @dataclass(frozen=True)
-class WarehouseSettings:
-    read_url: str = DEFAULT_READ_URL
-    lab_dir: Path | None = None
-    contract: str = SUPPORTED_CONTRACT
+class ConnectorTable:
+    """The connector the private settings name, and its table, which only that connector reads.
+
+    `name` is None when there is no settings file (the registry's default connector then runs with
+    its defaults); `base` is the folder relative paths in the table resolve against."""
+    name: str | None
+    table: Mapping[str, Any] = field(default_factory=dict)
+    base: Path = Path(".")
 
 
 @dataclass(frozen=True)
@@ -54,28 +59,6 @@ class WatchSettings:
     undo_quiet_seconds: int = WATCH_LIMITS["undo_quiet_seconds"][0]
     retired: tuple[str, ...] = ()
     analyze_headless: bool = WATCH_FLAGS["analyze_headless"]
-
-
-def _read_url(value: object) -> str:
-    if type(value) is not str or not 1 <= len(value) <= 200:
-        raise ValueError("warehouse.read_url must be a short URL string.")
-    parsed = urlparse(value)
-    try:
-        port = parsed.port
-    except ValueError:
-        raise ValueError("warehouse.read_url has an invalid port.") from None
-    if (parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost"} or not port
-            or parsed.username or parsed.password or parsed.path not in {"", "/"}
-            or parsed.params or parsed.query or parsed.fragment):
-        raise ValueError("warehouse.read_url must be http://127.0.0.1:<port> or http://localhost:<port>.")
-    return f"http://{parsed.hostname}:{port}"
-
-
-def _lab_dir(value: object, base: Path) -> Path:
-    if type(value) is not str or not 1 <= len(value) <= 500 or "\x00" in value:
-        raise ValueError("warehouse.lab_dir must be a folder path.")
-    path = Path(value).expanduser()
-    return path if path.is_absolute() else base / path
 
 
 def _load(path: Path) -> dict[str, Any] | None:
@@ -93,10 +76,12 @@ def _load(path: Path) -> dict[str, Any] | None:
         data = tomllib.loads(raw.decode("utf-8-sig"))  # tolerate a byte-order mark from Windows editors
     except (UnicodeError, tomllib.TOMLDecodeError) as error:
         raise ValueError(f"Integration settings are not valid TOML ({type(error).__name__}).") from None
-    if "warehouse" not in data or not set(data) <= TABLES or type(data["warehouse"]) is not dict:
-        raise ValueError("Integration settings must hold one [warehouse] table and at most one [watch] and "
-                         "one [detection] table.")
-    for table in ("watch", "detection"):
+    connectors = set(data) - CORE_TABLES
+    if (len(connectors) != 1 or not CONNECTOR_NAME.fullmatch(next(iter(connectors)))
+            or type(data[next(iter(connectors))]) is not dict):
+        raise ValueError("Integration settings must hold exactly one connector table, named for its connector, "
+                         "and at most one [watch] and one [detection] table.")
+    for table in CORE_TABLES:
         if table in data and type(data[table]) is not dict:
             raise ValueError(f"[{table}] must be a table.")
     _watch(data.get("watch", {}))  # a bad [watch] or [detection] table makes the whole file invalid
@@ -137,21 +122,15 @@ def _watch(table: dict[str, Any]) -> WatchSettings:
     return WatchSettings(**values, retired=tuple(sorted(RETIRED_WATCH_KEYS & set(table))))
 
 
-def load_warehouse_settings(path: Path | None = None) -> WarehouseSettings:
-    """Missing file: the defaults. Present file: exactly the known keys, validated."""
+def connector_table(path: Path | None = None) -> ConnectorTable:
+    """The connector the settings name, with its table; `name` None when there is no file. A file
+    that names no connector, or two, or has a bad [watch] or [detection] table raises ValueError."""
     path = Path(path or INTEGRATIONS_PATH)
     data = _load(path)
     if data is None:
-        return WarehouseSettings()
-    warehouse = data["warehouse"]
-    if not set(warehouse) <= WAREHOUSE_KEYS or "contract" not in warehouse:
-        raise ValueError("[warehouse] has unknown keys or lacks contract.")
-    if warehouse["contract"] != SUPPORTED_CONTRACT:
-        raise ValueError(f"[warehouse] contract must be \"{SUPPORTED_CONTRACT}\" for this agent build.")
-    return WarehouseSettings(
-        read_url=_read_url(warehouse["read_url"]) if "read_url" in warehouse else DEFAULT_READ_URL,
-        lab_dir=_lab_dir(warehouse["lab_dir"], path.parent) if "lab_dir" in warehouse else None,
-        contract=SUPPORTED_CONTRACT)
+        return ConnectorTable(None, {}, path.parent)
+    (name,) = set(data) - CORE_TABLES
+    return ConnectorTable(name, dict(data[name]), path.parent)
 
 
 def load_detection_settings(path: Path | None = None) -> DetectionSettings:

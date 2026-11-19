@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { actionLabel, countdown, localTime, preconditionLabel, rate, shortId, zoneLabel } from '../../webapp/static/format.js';
+import { actionLabel, countdown, localTime, preconditionLabel, rate, RULES, setLabels, shortId, zoneLabel } from '../../webapp/static/format.js';
 import { modeView, reviewDestination, writeState } from '../../webapp/static/header.js';
 import { mapModel } from '../../webapp/static/map.js';
 import { nextStep, pipelineSteps } from '../../webapp/static/pipeline.js';
@@ -29,12 +29,20 @@ function edge(model, id) {
   return model.edges.find((item) => item.id === id);
 }
 
-test('actions read in plain language; unknown names are humanized', () => {
-  assert.equal(actionLabel('restrict_network_flow'), "Restrict the helper's archive flow");
-  assert.equal(actionLabel('isolate_workstation'), 'Isolate workstation-07');
+test('actions read in the connector\'s plain language; unknown names are humanized', () => {
+  assert.equal(actionLabel('pause_feed'), 'Pause feed');  // before the connector's labels arrive
+  assert.equal(actionLabel('continue_monitoring'), 'Keep monitoring');  // the core's own
+  setLabels({ actions: { pause_feed: 'Pause the sales feed', bad: 7 }, preconditions: { feed_running: 'the feed is not running' },
+    rules: { K1: 'Unlisted login' }, other: { ignored: 'yes' } });
+  setLabels(null);
+  assert.equal(actionLabel('pause_feed'), 'Pause the sales feed');
+  assert.equal(actionLabel('bad'), 'Bad');
   assert.equal(actionLabel('something_new'), 'Something new');
-  assert.equal(preconditionLabel('order_intake_on_backup (rule C12)'), 'order intake is not on the backup (rule C12)');
+  assert.equal(preconditionLabel('feed_running'), 'the feed is not running');
+  assert.equal(RULES.K1, 'Unlisted login');
   assert.equal(shortId('evt-000042'), 'evt-42');
+  assert.equal(shortId('ksk-00007'), 'ksk-7');
+  assert.equal(shortId('ksk-0'), 'ksk-0');
   assert.equal(rate(40), '40');
   assert.equal(rate(2.25), '2.3');
   assert.equal(rate(null), '–');
@@ -169,6 +177,6 @@ test('the system tab reads the connector, the watch, detection and the operation
   assert.equal(model.lease, 'not held: this instance observes only');
   assert.equal(model.reconciling, true);
   assert.deepEqual([model.operations[0].what, model.operations[0].outcome, model.operations[0].event],
-    ["control: Restrict the helper's archive flow", 'reconciled after a restart: not applied', '–']);
+    ['control: Restrict network flow', 'reconciled after a restart: not applied', '–']);
   assert.equal(systemModel({}).detection[0][1].startsWith('learning'), true);
 });

@@ -16,10 +16,10 @@
       <h1>Bounded Response <span>agent dashboard</span></h1>
       <p class="zone" id="zone-label">Times in your local zone</p>
     </div>
-    <dl class="status-strip" id="status-strip" aria-label="Lab and agent status">
-      <div class="stat" id="stat-lab"><dt>Lab</dt><dd id="lab-health">Connecting…</dd></div>
-      <div class="stat"><dt>Orders per minute</dt><dd id="lab-rate">–</dd></div>
-      <div class="stat"><dt>Active controls</dt><dd id="lab-controls">–</dd></div>
+    <dl class="status-strip" id="status-strip" aria-label="System and agent status">
+      <div class="stat" id="stat-system"><dt>System</dt><dd id="system-health">Connecting…</dd></div>
+      <div class="stat"><dt id="business-label">Business work per minute</dt><dd id="business-rate">–</dd></div>
+      <div class="stat"><dt>Active controls</dt><dd id="system-controls">–</dd></div>
       <div class="stat stat-autonomy">
         <dt>Mode</dt>
         <dd><div class="modes" id="mode-group" role="group" aria-label="Agent mode">
@@ -44,7 +44,7 @@
       <a class="button-link" id="review-action" href="#decision-panel" hidden>Review response</a>
       <button type="button" id="analyze-now" hidden>Analyze now</button>
     </div>
-    <p class="banner" id="lab-banner" role="alert" hidden></p>
+    <p class="banner" id="system-banner" role="alert" hidden></p>
     <p class="explain">The agent checks the system every few seconds without a model, whether or not this page is
       open; it flags rule matches and unusual counts. Flagged activity gets one analysis while this page is open
       (or always, with analyze_headless). Every change waits for you, except the one action bounded autonomy may
@@ -80,14 +80,14 @@
       <section class="panel" id="outcome-panel" aria-labelledby="outcome-title">
         <div class="panel-head"><h2 id="outcome-title">Result</h2><span class="chip" id="outcome-chip" hidden></span></div>
         <div id="outcome-body"><p class="muted">Nothing has run yet.</p></div>
-        <p class="explain">Two separate checks after a change: did it take effect, and do orders still flow? A
-          change that fails either is undone at once.</p>
+        <p class="explain">Two separate checks after a change: did it take effect, and does the mission still hold?
+          A change that fails either is undone at once.</p>
       </section>
       <section class="panel" id="restore-panel" aria-labelledby="restore-title" tabindex="-1">
         <div class="panel-head"><h2 id="restore-title">Undo and repair</h2><span class="chip" id="restore-chip" hidden></span></div>
         <div id="restore-body"><p class="muted">Nothing to restore.</p></div>
-        <p class="explain">After a quiet period the agent offers to undo its control; a failed order service gets a
-          restart offer at once. Both need your approval.</p>
+        <p class="explain">After a quiet period the agent offers to undo its control; a failed service gets a
+          repair offer at once. Both need your approval.</p>
       </section>
       </div>
     </div>
@@ -186,10 +186,11 @@
           and does the mission still run? Both answers are reported separately.</dd>
         <dt>Rollback</dt><dd>The registered reversal of a control. It runs at once after a failed verification, and
           after your approval otherwise.</dd>
-        <dt>Mission</dt><dd>Order intake: orders reach the order service and are accepted.</dd>
+        <dt>Mission</dt><dd id="glossary-mission">What the connected system must keep doing, as its connector
+          describes it.</dd>
         <dt>Tier</dt><dd>Who must authorize an action, set by the reviewed policy, never by the model: you, or bounded
           autonomy for the one eligible action.</dd>
-        <dt>Bounded autonomy</dt><dd>The policy lets trusted code restrict the helper's archive flow without a per-action
+        <dt>Bounded autonomy</dt><dd>The policy lets trusted code apply its one eligible control without a per-action
           approval, only when every deterministic check passes and within its budget. You can switch it off.</dd>
         <dt>Suspicious flow</dt><dd>A host, a process, its account and a destination that a completed upload used and the
           reviewed baseline doesn't approve, or an approved one whose volume an anomaly flags.</dd>

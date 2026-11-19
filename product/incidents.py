@@ -1,4 +1,4 @@
-"""Incidents: one stretch of flagged activity, or one need to restore the lab, with its timeline (M1d).
+"""Incidents: one stretch of flagged activity, or one need to restore the system, with its timeline (M1d).
 
 An incident opens when the watch flags activity, or when the agent first proposes an undo or a
 repair with nothing open. Every later step joins it: the Monitor report, the proposal, the
@@ -7,10 +7,10 @@ repair. It closes when the episode ends:
 
 - `monitoring`: Decision chose continued monitoring.
 - `contained`: the flagged attempts were stopped by a control the agent had already verified.
-- `restored`: the undo or the repair brought the lab back.
+- `restored`: the undo or the repair brought the system back.
 - `undo_rejected`, `repair_rejected`: the operator kept the control, or the service down.
 - `stood_down`: the operator rejected the containment and the agent's follow-up.
-- `run_changed`: the lab started a new run.
+- `run_changed`: the system started a new run.
 
 Each timeline entry may cite the records it came from (event, report, proposal and audit IDs).
 The incident also keeps the time each pipeline stage was first reached, for the dashboard.
@@ -74,7 +74,7 @@ class IncidentLog:
         than the open incident's closes that one as `run_changed` first.
         """
         if self.current is not None and run_id and self.current.get("run_id") and self.current["run_id"] != run_id:
-            self.close("run_changed", "the lab started a new run")
+            self.close("run_changed", "the system started a new run")
         if self.current is None:
             if open_as is None:
                 return None

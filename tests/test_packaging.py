@@ -67,9 +67,11 @@ def test_the_server_starts_its_watch_and_stops_it_with_its_lease(real_watch_loop
 
 def test_bra_prints_its_version_and_runs_the_checker_and_the_server(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv(paths.ENV, raising=False)
+    monkeypatch.delenv(paths.RUNTIME_ENV, raising=False)
     assert cli.main(["version"]) == 0
     assert capsys.readouterr().out.splitlines() == [f"bounded-response-agent {product.__version__}",
-                                                    "configuration folder: ~/.bounded-response-conf"]
+                                                    "configuration folder: ~/.bounded-response-conf",
+                                                    "runtime folder: runtime/"]
     checker = tmp_path / "check_setup.py"
     checker.write_text("def main(argv):\n    print('checked', argv)\n    return 3\n", encoding="utf-8")
     monkeypatch.setattr(cli, "CHECKER", checker)
@@ -86,7 +88,7 @@ def test_bra_prints_its_version_and_runs_the_checker_and_the_server(tmp_path, mo
 
 def test_pyproject_matches_the_pins_and_names_the_command():
     project = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    assert project["version"] == product.__version__ == "2.0.0"
+    assert project["version"] == product.__version__ == "3.0.0"
     assert project["requires-python"] == ">=3.14"
     assert project["scripts"] == {"bra": "product.cli:main"}
     pins = [line.strip() for line in (REPO / "requirements.txt").read_text(encoding="utf-8").splitlines()

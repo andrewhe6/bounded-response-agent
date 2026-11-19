@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, build_opener
 
-from product.integration_settings import WarehouseSettings, load_warehouse_settings
+from integrations.warehouse.settings import WarehouseSettings, load_warehouse_settings
 from integrations.warehouse.adapter import NoRedirect
 
 DESTINATION = "archive.example.test"

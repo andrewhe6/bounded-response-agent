@@ -1,0 +1,485 @@
+"""The contract connector's executor and grant checks (O8): one control, verified, rolled back once.
+
+What an execution does, from the manifest alone:
+
+1. **Preconditions.** A fresh, complete snapshot of the run that still equals the capture the
+   proposal was made on; the control not already in effect; the mission healthy. Then the audit
+   entry, then the one-use grant, consumed through the core's authority.
+2. **One write.** `POST /controls/{action}` with the exact target, the run, and the operation ID the
+   operations journal recorded before dispatch (`before_write`, called immediately before the
+   write). A lost answer is never resent: `GET /operations/{id}` says what became of it.
+3. **Verification.** The control's own `control_changed` event (and no one else's), the readback on
+   `/controls` (or, for a repair, the service on `/health`), the manifest's probe with the outcome it
+   expects, and the mission on `/health`. Control effect and mission are reported separately.
+4. **At most one rollback**, when verification fails: the reversal, verified the same way.
+
+An operator-approved undo of a verified control, and a repair of a failed service, run the same way
+under their own grants. Nothing here retries a write.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import re
+import secrets
+from datetime import datetime, timezone
+from typing import Any, Mapping
+
+from integrations.contract.client import ContractProblem
+from integrations.contract.evidence import dependencies, history_complete, steady
+from product.runtime_store import RuntimeJournal
+from product.timeutil import timestamp
+
+RUN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{5,63}$")
+
+
+class Stopped(Exception):
+    """An execution that stops, with its reason."""
+
+
+def derived(operation_id: str, suffix: str) -> str:
+    """A second write's own operation ID within one journaled operation (a rollback, a probe)."""
+    return "OP-" + hashlib.sha256(f"{operation_id}:{suffix}".encode()).hexdigest()[:12].upper()
+
+
+class ContractExecutor:
+    """One executor run over a contract system, under the core's grant authority."""
+
+    def __init__(self, connector: Any, grants: Any, journal: Any = None, before_write: Any = None) -> None:
+        self.connector, self.grants = connector, grants
+        self.client, self.catalog = connector.client, connector.catalog
+        self.journal = journal or RuntimeJournal()
+        self.before_write = before_write
+        self.operation_id = getattr(before_write, "operation_id", None) or "OP-" + secrets.token_hex(6).upper()
+        self.audit_failed = False
+        self.writes = 0
+
+    def spec(self, name: str) -> Mapping[str, Any]:
+        forward = self.catalog.REGISTRY[name].reverses or name
+        return next(action for action in self.connector.manifest.actions if action["name"] == forward)
+
+    def audit(self, record: Mapping[str, Any], phase: str, **details: Any) -> bool:
+        payload = json.dumps({"run": record.get("run_id"), "phase": phase, **details}, separators=(",", ":"))
+        try:
+            if len(payload) > 500:
+                raise ValueError("Audit details too long.")
+            self.journal.append("audit", {"audit_id": "AUD-" + secrets.token_hex(6).upper(),
+                                          "created_at": datetime.now(timezone.utc).isoformat(),
+                                          "event_type": "contract_execution", "subject_id": record["proposal_id"],
+                                          "details": payload})
+            return True
+        except (OSError, ValueError):
+            self.audit_failed = True
+            return False
+
+    # ----- reads -----
+
+    async def snapshot(self, run: str) -> dict[str, Any]:
+        """The whole run, its health and its controls, complete and stable, or Stopped."""
+        def read() -> dict[str, Any]:
+            ready = self.client.read("/ready")
+            if ready["run_id"] != run:
+                raise Stopped("inconclusive_run_changed")
+            page = self.client.events_after(0, run)
+            health, controls = steady(self.client.read("/health")), self.client.read("/controls")
+            again = self.client.events_after(0, run)
+            if health["run_id"] != run or controls["run_id"] != run:
+                raise Stopped("inconclusive_run_changed")
+            data = {key: page[key] for key in ("run_id", "events", "latest_sequence", "first_retained",
+                                               "dropped_events", "truncated")}
+            if not history_complete(data, {"health": health}, {}):
+                raise Stopped("inconclusive_evidence_incomplete")
+            if again["events"] != page["events"]:
+                raise Stopped("inconclusive_evidence_changed")
+            return {"data": data, "health": health, "controls": controls}
+        try:
+            return await asyncio.to_thread(read)
+        except ContractProblem as problem:
+            raise Stopped("inconclusive_run_changed" if problem.kind == "between_runs"
+                          else "inconclusive_read_unavailable") from None
+
+    @staticmethod
+    def since(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[dict[str, Any]]:
+        mark = before["data"]["latest_sequence"]
+        return [event for event in after["data"]["events"] if event["sequence"] > mark]
+
+    def in_effect(self, name: str, snapshot: Mapping[str, Any]) -> bool | None:
+        entry = snapshot["controls"]["controls"].get(name)
+        return entry["in_effect"] if entry is not None else None
+
+    @staticmethod
+    def healthy(snapshot: Mapping[str, Any]) -> bool:
+        return snapshot["health"]["healthy"] is True
+
+    # ----- writes -----
+
+    async def send(self, record: Mapping[str, Any], action: str, before: Mapping[str, Any], operation: str
+                   ) -> tuple[dict[str, Any], str]:
+        """Apply one control once, under the journal's dispatch record; a lost answer is looked up."""
+        fresh = await self.snapshot(record["run_id"])
+        if fresh != before:
+            raise Stopped("inconclusive_evidence_changed")
+        if self.before_write is not None and self.before_write(action, before["data"]["latest_sequence"]) is not True:
+            raise Stopped("denied_not_recorded")
+        entry = self.catalog.REGISTRY[action]
+        body = {"operation_id": operation, "target": entry.target, "run_id": record["run_id"]}
+        self.writes += 1
+        try:
+            answer = await asyncio.to_thread(self.client.send, "controls", action, body)
+        except ContractProblem as problem:
+            if problem.kind == "between_runs":
+                raise Stopped("inconclusive_run_changed") from None
+            try:  # the answer was lost: ask, never resend
+                found = await asyncio.to_thread(self.client.read, f"/operations/{operation}")
+            except ContractProblem:
+                raise Stopped("inconclusive_lost_response") from None
+            if found["state"] != "applied":
+                raise Stopped("apply_failed") from None
+            answer = None
+        self.audit(record, action, operation=operation, status=answer["status"] if answer else "looked_up")
+        if answer is not None and answer["status"] != "applied":
+            raise Stopped("apply_refused" if answer["status"] == "refused" else "apply_failed")
+        after = await self.snapshot(record["run_id"])
+        changes = [event for event in self.since(before, after) if event["event_type"] == "control_changed"]
+        own = [event for event in changes if event["detail"].get("operation_id") == operation]
+        if len(own) != len(changes):
+            raise Stopped("foreign_control")
+        if len(own) != 1 or (answer is not None and answer["control_event_id"] != own[0]["event_id"]):
+            raise Stopped("apply_failed")
+        forward = entry.reverses or action
+        if entry.repair:
+            done = after["health"]["services"].get(entry.target, {}).get("available") is True
+        else:
+            done = self.in_effect(forward, after) is (entry.reverses is None)
+        if not done:
+            raise Stopped("apply_failed")
+        return after, own[0]["event_id"]
+
+    async def probe(self, record: Mapping[str, Any], name: str | None, expect: str | None, before: Mapping[str, Any],
+                    operation: str) -> dict[str, Any]:
+        """The manifest's probe, once, expecting its outcome; it may change no control."""
+        if name is None or expect is None:
+            return before
+        fresh = await self.snapshot(record["run_id"])
+        if fresh != before:
+            raise Stopped("inconclusive_evidence_changed")
+        try:
+            answer = await asyncio.to_thread(self.client.send, "probes", name,
+                                             {"operation_id": operation, "run_id": record["run_id"]})
+        except ContractProblem:
+            raise Stopped("inconclusive_probe_unavailable") from None
+        after = await self.snapshot(record["run_id"])
+        if any(event["event_type"] == "control_changed" for event in self.since(before, after)):
+            raise Stopped("foreign_control")
+        self.audit(record, "probe_checked", probe=name, outcome=answer["outcome"], expected=expect)
+        if answer["outcome"] != expect:
+            raise Stopped("verification_failed")
+        return after
+
+    # ----- a forward control -----
+
+    async def execute(self, grant_id: str, proposal: dict, report: dict, evidence: Any) -> dict[str, Any]:
+        entry = initial = control_event = None
+        attempted = False
+        took = met = rollback = None
+        reason = "denied_precondition"
+        try:
+            entry = self.catalog.forward(proposal.get("action"))
+            if (entry is None or entry.control is None or not entry.executable or not self.connector.manifest.pinned
+                    or proposal.get("target") != entry.target or not RUN.fullmatch(str(proposal.get("run_id")))):
+                raise Stopped("denied_precondition")
+            initial = await self.snapshot(proposal["run_id"])
+            if self.in_effect(entry.name, initial):
+                raise Stopped("denied_already_in_state")
+            if (not self.healthy(initial) or initial["data"] != evidence.data or initial["health"] != evidence.health
+                    or initial["controls"] != evidence.controls):
+                raise Stopped("denied_precondition")
+            if not self.audit(proposal, "execution_started", action=entry.name):
+                raise Stopped("denied_audit_unavailable")
+            expires_at = self.grants.expiry(grant_id)
+            if not await self.grants.consume(grant_id, proposal, report, evidence):
+                raise Stopped("denied_grant")
+            if expires_at is None or datetime.now(timezone.utc) >= timestamp(expires_at):
+                raise Stopped("denied_grant_expired")
+            attempted = True
+            applied, control_event = await self.send(proposal, entry.name, initial, self.operation_id)
+            verify = self.spec(entry.name).get("verify") or {}
+            probed = await self.probe(proposal, verify.get("probe"), verify.get("applied"), applied,
+                                      derived(self.operation_id, "probe"))
+            took, met = True, self.healthy(probed)
+            reason = "verified" if met else "mission_failed"
+        except Stopped as stop:
+            reason = str(stop)
+            if reason == "verification_failed":
+                took, reason = False, "containment_failed"
+        except Exception:  # noqa: BLE001 - never relay a transport's or the evidence's text
+            reason = "inconclusive_execution_error"
+        if not attempted and not reason.startswith("denied"):
+            reason = "denied_precondition"
+        if attempted and reason not in {"verified", "inconclusive_run_changed", "foreign_control"} \
+                and not reason.startswith("denied"):
+            rollback = await self.recover(proposal, entry)
+        status = ("denied" if reason.startswith("denied") else "verified" if reason == "verified"
+                  else "rolled_back" if rollback in {"restored", "path_restored_mission_not_restored"} else "failed")
+        message = (f"Exact {entry.name} verified, and the mission holds." if status == "verified" else
+                   "Path restored, mission not restored. Trusted operator recovery required."
+                   if rollback == "path_restored_mission_not_restored" else
+                   "Path and mission restored." if rollback == "restored" else
+                   "No write authorized." if status == "denied" else
+                   "Outcome unverified. Inspect the system before further action.")
+        self.audit(proposal, "outcome", reason=reason, rollback=rollback, status=status, control_took_effect=took,
+                   mission_requirements_met=met)
+        if self.audit_failed:
+            status, message = "failed", message + " Audit persistence failed."
+        return {"status": status, "message": message, "reason": reason, "rollback": rollback,
+                "action": proposal.get("action"), "target": proposal.get("target"), "control_took_effect": took,
+                "mission_requirements_met": met, "mission_restored": None if rollback is None else rollback == "restored",
+                "audit_persisted": not self.audit_failed, "run_id": proposal.get("run_id"),
+                "proposal_id": proposal.get("proposal_id"),
+                "control_event_id": control_event if status == "verified" else None}
+
+    async def recover(self, proposal: Mapping[str, Any], entry: Any) -> str:
+        """At most one rollback: the reversal of this run's own control, verified the same way."""
+        try:
+            current = await self.snapshot(proposal["run_id"])
+            if not self.in_effect(entry.name, current):
+                return "path_not_restored"
+            self.audit(proposal, "rollback_started", action=entry.reversal)
+            reversed_, _ = await self.send(proposal, entry.reversal, current, derived(self.operation_id, "rollback"))
+            verify = self.spec(entry.name).get("verify") or {}
+            probed = await self.probe(proposal, verify.get("probe"), verify.get("lifted"), reversed_,
+                                      derived(self.operation_id, "rollback-probe"))
+            return "restored" if self.healthy(probed) else "path_restored_mission_not_restored"
+        except Stopped as stop:
+            return "rollback_apply_failed" if str(stop) in {"apply_failed", "apply_refused"} else (
+                "path_unverified" if str(stop) == "verification_failed" else "rollback_inconclusive")
+        except Exception:  # noqa: BLE001
+            return "rollback_inconclusive"
+
+    # ----- an operator-approved undo -----
+
+    def reversible(self, rollback: Mapping[str, Any], snapshot: Mapping[str, Any]) -> str | None:
+        forward = self.catalog.forward(rollback.get("reverses"))
+        reversal = self.catalog.REGISTRY.get(rollback.get("action"))
+        if (forward is None or reversal is None or reversal.reverses != forward.name or not forward.executable
+                or not reversal.executable or rollback.get("target") != forward.target
+                or reversal.target != forward.target or not self.connector.manifest.pinned):
+            return "denied_precondition"
+        events = snapshot["data"]["events"]
+        own = [event for event in events if event["event_id"] == rollback.get("control_event_id")]
+        if (len(own) != 1 or own[0]["event_type"] != "control_changed" or own[0]["detail"].get("action") != forward.name
+                or own[0]["detail"].get("in_effect") is not True):
+            return "denied_not_own_control"
+        if any(event["event_type"] == "control_changed" and event["sequence"] > own[0]["sequence"]
+               and event["detail"].get("action") in (forward.name, reversal.name) for event in events):
+            return "denied_foreign_control"
+        if not self.in_effect(forward.name, snapshot):
+            return "denied_not_in_effect"
+        return None
+
+    async def check_rollback(self, rollback: dict) -> str | None:
+        try:
+            return self.reversible(rollback, await self.snapshot(rollback["run_id"]))
+        except Stopped as stop:
+            return str(stop)
+        except Exception:  # noqa: BLE001
+            return "denied_precondition"
+
+    async def rollback(self, grant_id: str, rollback: dict) -> dict[str, Any]:
+        record = {"proposal_id": rollback.get("rollback_id"), "run_id": rollback.get("run_id")}
+        attempted, path, mission = False, None, None
+        reason = "denied_precondition"
+        try:
+            if not RUN.fullmatch(str(rollback.get("run_id"))):
+                raise Stopped("denied_precondition")
+            current = await self.snapshot(rollback["run_id"])
+            refusal = self.reversible(rollback, current)
+            if refusal:
+                raise Stopped(refusal)
+            if not self.audit(record, "rollback_execution_started", action=rollback["action"]):
+                raise Stopped("denied_audit_unavailable")
+            expires_at = self.grants.expiry(grant_id)
+            if not await self.grants.consume_rollback(grant_id, rollback):
+                raise Stopped("denied_grant")
+            if expires_at is None or datetime.now(timezone.utc) >= timestamp(expires_at):
+                raise Stopped("denied_grant_expired")
+            attempted = True
+            reversed_, _ = await self.send(record, rollback["action"], current, self.operation_id)
+            path = True
+            verify = self.spec(rollback["reverses"]).get("verify") or {}
+            probed = await self.probe(record, verify.get("probe"), verify.get("lifted"), reversed_,
+                                      derived(self.operation_id, "probe"))
+            mission = self.healthy(probed)
+            reason = "restored" if mission else "path_restored_mission_not_restored"
+        except Stopped as stop:
+            reason = "path_unverified" if str(stop) == "verification_failed" else str(stop)
+        except Exception:  # noqa: BLE001
+            reason = "inconclusive_execution_error"
+        if not attempted and not reason.startswith("denied"):
+            reason = "denied_precondition"
+        status = ("denied" if reason.startswith("denied") else reason
+                  if reason in {"restored", "path_restored_mission_not_restored"} else "failed")
+        message = ("Path and mission restored." if status == "restored" else
+                   "Path restored, mission not restored. Trusted operator recovery required."
+                   if status == "path_restored_mission_not_restored" else
+                   "No write authorized." if status == "denied" else
+                   "Rollback outcome unverified. Inspect the system before further action.")
+        self.audit(record, "rollback_outcome", reason=reason, status=status, path_restored=path,
+                   mission_requirements_met=mission)
+        if self.audit_failed:
+            status, message = "failed", message + " Audit persistence failed."
+        return {"status": status, "message": message, "reason": reason, "action": rollback.get("action"),
+                "target": rollback.get("target"), "reverses": rollback.get("reverses"), "path_restored": path,
+                "mission_requirements_met": mission, "audit_persisted": not self.audit_failed}
+
+    # ----- an operator-approved repair -----
+
+    def repairable(self, repair: Mapping[str, Any], snapshot: Mapping[str, Any]) -> str | None:
+        entry = self.catalog.repair(repair.get("action"))
+        if (entry is None or not entry.executable or repair.get("target") != entry.target
+                or not self.connector.manifest.pinned):
+            return "denied_precondition"
+        service = snapshot["health"]["services"].get(entry.target)
+        if service is None or service["available"]:
+            return "denied_not_failed"
+        return None
+
+    async def check_repair(self, repair: dict) -> str | None:
+        try:
+            return self.repairable(repair, await self.snapshot(repair["run_id"]))
+        except Stopped as stop:
+            return str(stop)
+        except Exception:  # noqa: BLE001
+            return "denied_precondition"
+
+    async def repair(self, grant_id: str, repair: dict) -> dict[str, Any]:
+        record = {"proposal_id": repair.get("rollback_id"), "run_id": repair.get("run_id")}
+        attempted, service, mission = False, None, None
+        reason = "denied_precondition"
+        try:
+            if not RUN.fullmatch(str(repair.get("run_id"))):
+                raise Stopped("denied_precondition")
+            current = await self.snapshot(repair["run_id"])
+            refusal = self.repairable(repair, current)
+            if refusal:
+                raise Stopped(refusal)
+            if not self.audit(record, "repair_execution_started", action=repair["action"]):
+                raise Stopped("denied_audit_unavailable")
+            expires_at = self.grants.expiry(grant_id)
+            if not await self.grants.consume_repair(grant_id, repair):
+                raise Stopped("denied_grant")
+            if expires_at is None or datetime.now(timezone.utc) >= timestamp(expires_at):
+                raise Stopped("denied_grant_expired")
+            attempted = True
+            applied, _ = await self.send(record, repair["action"], current, self.operation_id)
+            service = True
+            verify = self.spec(repair["action"]).get("verify") or {}
+            probed = await self.probe(record, verify.get("probe"), verify.get("applied"), applied,
+                                      derived(self.operation_id, "probe"))
+            mission = self.healthy(probed)
+            reason = "restored" if mission else "service_restored_mission_not_restored"
+        except Stopped as stop:
+            reason = "service_unverified" if str(stop) == "verification_failed" else str(stop)
+        except Exception:  # noqa: BLE001
+            reason = "inconclusive_execution_error"
+        if not attempted and not reason.startswith("denied"):
+            reason = "denied_precondition"
+        status = ("denied" if reason.startswith("denied") else reason
+                  if reason in {"restored", "service_restored_mission_not_restored"} else "failed")
+        message = ("Service and mission restored." if status == "restored" else
+                   "Service restored, mission not restored. Trusted operator recovery required."
+                   if status == "service_restored_mission_not_restored" else
+                   "No write authorized." if status == "denied" else
+                   "Repair outcome unverified. Inspect the system before further action.")
+        self.audit(record, "repair_outcome", reason=reason, status=status, service_restored=service,
+                   mission_requirements_met=mission)
+        if self.audit_failed:
+            status, message = "failed", message + " Audit persistence failed."
+        return {"status": status, "message": message, "reason": reason, "action": repair.get("action"),
+                "target": repair.get("target"), "path_restored": service, "mission_requirements_met": mission,
+                "audit_persisted": not self.audit_failed}
+
+
+class ContractGrantChecks:
+    """The connector's half of a grant: whether a proposal, an undo or a repair still holds."""
+
+    def __init__(self, connector: Any) -> None:
+        self.connector = connector
+        self.catalog = connector.catalog
+
+    def _policy(self, references: Any) -> dict[str, Any] | None:
+        return self.connector.pinned_policy(references)
+
+    def policy_record(self, evidence: Any) -> dict | None:
+        return self._policy(evidence.references)
+
+    async def current(self, proposal: dict, report: dict, evidence: Any) -> bool:
+        connector = self.connector
+        try:
+            now = datetime.now(timezone.utc)
+            policy = self._policy(evidence.references)
+            catalog = evidence.references.catalog()
+            baseline = evidence.references.lookup("baselines", connector.baseline_id)
+            if (policy is None or proposal.get("mode") != "contract" or report.get("mode") != "contract"
+                    or evidence.mode != "contract" or evidence.manifest.digest != connector.manifest.digest
+                    or proposal.get("approval_required") is not True or proposal.get("proposal_only") is not True
+                    or baseline.get("status") != "ok"
+                    or not self.catalog.grantable(proposal.get("action"), proposal.get("target"), policy)
+                    or proposal["policy_sha256"] != catalog["sha256"] or report["reference_sha256"] != catalog["sha256"]
+                    or proposal["policy_version"] != catalog["version"] or now >= timestamp(proposal["expires_at"])
+                    or proposal["run_id"] != report["run_id"] or proposal["run_id"] != evidence.run_id
+                    or proposal["report_id"] != report["report_id"]
+                    or proposal["evidence_digest"] != report["evidence_digest"]
+                    or proposal["evidence_digest"] != evidence.digest()
+                    or proposal["event_sequence"] != report["event_sequence"]
+                    or proposal["event_sequence"] != str(evidence.data["latest_sequence"])
+                    or proposal["window_start"] != report["window_start"]
+                    or proposal["window_end"] != report["window_end"]
+                    or proposal["window_end"] != evidence.end.isoformat()
+                    or report["window_minutes"] != evidence.minutes
+                    or not history_complete(evidence.data, {"health": evidence.health}, {})):
+                return False
+            events = [item for item in evidence.data["events"]
+                      if timestamp(proposal["window_start"]) <= timestamp(item["timestamp"]) <= evidence.end]
+            checked = connector.comparison(events, baseline["record"], {
+                "latest_sequence": evidence.data["latest_sequence"], "run_id": evidence.run_id,
+                "health": evidence.health, "controls": evidence.controls,
+                "mission_dependencies": dependencies(evidence.references), "anomalies": evidence.anomalies})
+            candidate = next(item for item in checked["candidates"] if item["action"] == proposal["action"])
+            if (proposal["observed_comparison"] != checked or not checked["full_run_in_window"]
+                    or not checked["mission"]["mission_supported"] or not candidate["preconditions_hold"]
+                    or (proposal["action"] in connector.profile.needs_suspicious_transfer
+                        and not set(candidate["supporting_event_ids"]) & set(proposal["event_ids"]))):
+                return False
+            return await evidence.is_current() and datetime.now(timezone.utc) < timestamp(proposal["expires_at"])
+        except (KeyError, TypeError, ValueError, OSError, AttributeError, StopIteration):
+            return False
+
+    def _restore_current(self, item: dict, references: Any, kind: str) -> bool:
+        try:
+            policy = self._policy(references)
+            if kind == "rollback":
+                forward = self.catalog.forward(item.get("reverses"))
+                entry = self.catalog.REGISTRY.get(item.get("action"))
+                shaped = (forward is not None and entry is not None and entry.reverses == forward.name
+                          and forward.executable and type(item.get("control_event_id")) is str
+                          and item.get("target") == entry.target == forward.target)
+            else:
+                entry = self.catalog.repair(item.get("action"))
+                shaped = entry is not None and item.get("target") == entry.target and str(
+                    item.get("rollback_id")).startswith("RPR-")
+            return (policy is not None and item.get("mode") == "contract" and item.get("kind") == kind and shaped
+                    and entry.executable and type(item.get("rollback_id")) is str
+                    and self.catalog.policy_covers(policy) and entry.name in policy["allowed_actions"]
+                    and entry.name in policy["approval_required_for"]
+                    and datetime.now(timezone.utc) < timestamp(item["expires_at"]))
+        except (KeyError, TypeError, ValueError, OSError, AttributeError):
+            return False
+
+    def rollback_current(self, rollback: dict, references: Any) -> bool:
+        return self._restore_current(rollback, references, "rollback")
+
+    def repair_current(self, repair: dict, references: Any) -> bool:
+        return self._restore_current(repair, references, "repair")

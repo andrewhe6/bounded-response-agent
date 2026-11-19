@@ -88,7 +88,7 @@ def test_the_counts_come_from_the_business_traffic():
 def test_every_connector_draws_a_consistent_map(connector):
     drawn = connector.topology()
     state = connector.map_view(scan=None, components=None, flagged=[], proposal=None, effect=None,
-                               orders_per_minute=None)
+                               business_per_minute=None)
     assert {"title", "view_box", "node_size", "nodes", "edges", "legend"} <= set(drawn)
     assert set(state) == {"now", "after", "caption"} and state["after"] is None
     assert set(state["now"]["nodes"]) <= set(drawn["nodes"])

@@ -5,7 +5,7 @@ import { localTime } from '../format.js';
 
 // The same words as the header's status line, so a line and the header read alike.
 const KINDS = { scan: 'HEALTH', agent: 'AGENT', alert: 'ALERT', warn: 'WARN', info: 'INFO', busy: 'WORKING', wait: 'YOUR TURN',
-  down: 'LAB DOWN' };
+  down: 'SYSTEM DOWN' };
 const LIMIT = 500;
 const lines = [];
 const hidden = new Set(['scan']);

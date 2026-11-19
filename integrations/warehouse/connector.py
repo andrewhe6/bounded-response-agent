@@ -11,17 +11,19 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Mapping, Sequence
 
-from integrations.warehouse import actions, control_tools, deps, metrics, operations, read_tools, topology, watch
+from integrations.warehouse import (actions, control_tools, deps, labels, metrics, operations, read_tools, topology,
+                                    watch)
 from integrations.warehouse.decision import BASELINE_ID, POLICY_ID, reviewed_baseline
 from integrations.warehouse.grant import WarehouseGrantChecks, pinned_policy
 from integrations.warehouse.impact import BaselineView, anomalous_flows, simulate_response, suspicious_flows
-from product.integration_settings import SUPPORTED_CONTRACT, load_warehouse_settings
+from integrations.warehouse.settings import SUPPORTED_CONTRACT, load_warehouse_settings
 
 
 class WarehouseConnector:
     """The warehouse lab, as the core sees it."""
 
     id = "warehouse"
+    interface = 1
     title = "Warehouse lab"
     policy_id = POLICY_ID
     baseline_id = BASELINE_ID
@@ -44,7 +46,15 @@ class WarehouseConnector:
         return {"id": self.id, "title": self.title, "contract": f"{SUPPORTED_CONTRACT}.x", "source": source,
                 "deployment": (scan or {}).get("run_id"),
                 "compatible": problem not in {"incompatible", "settings"},
-                "status": problem or ("connected" if scan else "waiting for the first scan")}
+                "status": problem or ("connected" if scan else "waiting for the first scan"),
+                "business": dict(labels.BUSINESS), "mission": labels.MISSION, "labels": labels.labels()}
+
+    def system_key(self) -> str:
+        """The lab this connector reads: its read listener's loopback address."""
+        try:
+            return load_warehouse_settings().read_url
+        except ValueError:
+            return "settings-invalid"
 
     # ----- the watch's model-free scan
 
@@ -250,6 +260,6 @@ class WarehouseConnector:
 
     def map_view(self, *, scan: Mapping[str, Any] | None, components: Any, flagged: list[dict[str, Any]],
                  proposal: Mapping[str, Any] | None, effect: Mapping[str, Any] | None,
-                 orders_per_minute: Any) -> dict[str, Any]:
+                 business_per_minute: Any) -> dict[str, Any]:
         return topology.map_view(scan=scan, components=components, flagged=flagged, proposal=proposal,
-                                 effect=effect, orders_per_minute=orders_per_minute)
+                                 effect=effect, orders_per_minute=business_per_minute)

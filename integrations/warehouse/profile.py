@@ -72,6 +72,8 @@ def routine_mission_impact(comparison: dict[str, Any]) -> str:
 
 PROFILE = SimpleNamespace(
     mode="warehouse",
+    # The lab's event IDs (contract 3): what a Monitor report may cite.
+    event_id_pattern=r"^evt-[0-9]{6,}$",
     monitor_instructions=MONITOR_INSTRUCTIONS,
     decision_instructions=warehouse.INSTRUCTIONS,
     routine_reason=ROUTINE_REASON,

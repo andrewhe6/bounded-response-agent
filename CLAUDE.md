@@ -9,7 +9,7 @@ Code session needs to work here; where they seem to differ, AGENTS.md wins.
 
 ### Before a task
 
-- Read the active section of [CHECKLIST.md](CHECKLIST.md) (section N, revision 6) and the docs the
+- Read the active section of [CHECKLIST.md](CHECKLIST.md) (section O, revision 7) and the docs the
   task touches. CHECKLIST.md is large: read it by heading or line range, not whole.
 - The checklist is the plan of record. Tick a task's boxes in the commit that completes it, and add
   an evidence link (pull request, release or doc) on the task line.
@@ -25,9 +25,11 @@ The examples are for Windows PowerShell; on bash use `.venv/bin/python`.
 | Offline suite (about 2–3 minutes, nothing deselected) | `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider` |
 | One test file | `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider tests\test_autonomy.py` |
 | Setup checker, without or with the lab | `.venv\Scripts\python.exe tools\check_setup.py --no-lab` |
-| The `bra` command, once `pip install -e .` ran | `bra version`, `bra check --no-lab`, `bra serve` |
+| The `bra` command, once `pip install -e .` ran | `bra version`, `bra check --no-lab`, `bra serve`; one agent per system: `bra serve --port 8001 --config-dir <conf> --runtime-dir <runtime>`; a contract system: `bra verify-system --read-url <url>` (read-only), `bra connect --read-url <url>` (a draft manifest, never pinned) |
 | Lab and dashboard together | `.venv\Scripts\python.exe tools\demo.py up`, then `status` and `down` |
-| The lab's own checks, from `bounded-response-docker\warehouse` | `python verify.py --in-process`, `python verify.py --local`, and in Docker `docker compose exec orders python verify.py` |
+| The lab's own checks, from `bounded-response-docker\warehouse` | `python verify.py --in-process`, `python verify.py --local`, and in Docker `docker compose exec orders python verify.py` (with `--profile agent-contract` on `up`, it checks the adapter's reads too) |
+| The portal's checks, from `bounded-response-docker\portal` | `python verify.py --in-process` (both identity modes; `--capture` rewrites its examples), `python verify.py --local`, and in Docker `docker compose exec portal-api python verify.py` |
+| A vendored copy of the contract kit | `.venv\Scripts\python.exe tools\vendor_kit.py --check <folder>` |
 
 Node is optional: when it is installed, the suite also checks the dashboard's ES modules and runs
 the tests in `tests/js/`.
@@ -45,7 +47,8 @@ the tests in `tests/js/`.
 - Private settings and the model key live outside the repository, in `~/.bounded-response-conf/`
   (or the folder `BRA_CONFIG_DIR` names). Never print, copy or commit them; `tools/check_setup.py`
   checks them without printing the key. Tests never read them.
-- Runtime state (`runtime/agent.sqlite3`, the JSONL journals) is ignored by git and never committed.
+- Runtime state (`runtime/agent.sqlite3`, the JSONL journals, or the folder `BRA_RUNTIME_DIR` names) is
+  ignored by git and never committed.
 
 ### Working habits that fit this repository
 

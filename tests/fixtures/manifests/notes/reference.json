@@ -1,0 +1,176 @@
+{
+  "schema_version": 1,
+  "dataset_id": "notes-synthetic",
+  "version": "1.0.0-test",
+  "synthetic": true,
+  "reviewed_on": "2026-11-18",
+  "organization": "Notes service (synthetic)",
+  "assets": [
+    {
+      "id": "ASSET-NOTES-API",
+      "kind": "service",
+      "name": "notes-api"
+    },
+    {
+      "id": "ASSET-NOTES-EXPORTER",
+      "kind": "worker",
+      "name": "exporter"
+    },
+    {
+      "id": "ASSET-NOTES-EXPORT",
+      "kind": "external_destination",
+      "name": "export.example.test"
+    }
+  ],
+  "baselines": [
+    {
+      "id": "BASE-NOTES",
+      "approved_flows": [
+        {
+          "host": "exporter",
+          "process": "export-job",
+          "destination": "export.example.test"
+        }
+      ],
+      "keys": [
+        "key-staff",
+        "key-ops"
+      ],
+      "detection_rules": [
+        {
+          "id": "N1",
+          "kind": "alert",
+          "title": "an upload on a flow the baseline doesn't approve",
+          "match": {
+            "event_type": "export_upload"
+          },
+          "check": "flow_unapproved",
+          "summary": "{detail.process}'s upload to {detail.destination} {outcome_text}; the baseline doesn't approve that path"
+        },
+        {
+          "id": "N2",
+          "kind": "alert",
+          "title": "a key the baseline doesn't list",
+          "match": {
+            "event_type": "key_use"
+          },
+          "check": "key_unknown",
+          "summary": "a request with {detail.key} {outcome_text}; {reason}"
+        },
+        {
+          "id": "N3",
+          "kind": "alert",
+          "title": "a request a control refused",
+          "match": {
+            "event_type": "key_use",
+            "outcome": "denied"
+          },
+          "summary": "a request with {detail.key} was refused"
+        },
+        {
+          "id": "N4",
+          "kind": "alert",
+          "title": "a control changed outside the agent",
+          "match": {
+            "event_type": "control_changed"
+          },
+          "summary": "a control changed outside the agent: {action_label} ({detail.target|80})"
+        },
+        {
+          "id": "N5",
+          "kind": "alert",
+          "title": "a service unavailable",
+          "match": {
+            "event_type": "health_condition",
+            "detail.available": false
+          },
+          "summary": "{detail.service} reports it is unavailable"
+        }
+      ],
+      "metric_limits": [
+        {
+          "id": "L1",
+          "series": "bytes_out",
+          "labels": {
+            "destination": "export.example.test"
+          },
+          "max_per_minute": 1048576,
+          "title": "Exports above 1 MiB a minute"
+        }
+      ]
+    }
+  ],
+  "behavior_guides": [
+    {
+      "id": "BEH-NOTES-EXPORT",
+      "signals": [
+        "an upload to a destination the baseline doesn't list"
+      ]
+    }
+  ],
+  "response_policies": [
+    {
+      "id": "POL-NOTES-RESPONSE",
+      "title": "Notes service response policy",
+      "allowed_actions": [
+        "continue_monitoring",
+        "restrict_export_flow",
+        "allow_export_flow",
+        "revoke_key",
+        "restore_key",
+        "block_export_destination",
+        "unblock_export_destination",
+        "set_read_only",
+        "set_read_write",
+        "restart_exporter"
+      ],
+      "approval_required_for": [
+        "restrict_export_flow",
+        "allow_export_flow",
+        "revoke_key",
+        "restore_key",
+        "block_export_destination",
+        "unblock_export_destination",
+        "set_read_only",
+        "set_read_write",
+        "restart_exporter"
+      ],
+      "constraints": [
+        "N1",
+        "N2"
+      ],
+      "limitations": [
+        "Synthetic test data."
+      ],
+      "autonomy": {
+        "eligible_actions": [
+          "restrict_export_flow"
+        ],
+        "max_in_flight": 1,
+        "max_per_window": 2,
+        "window_seconds": 600,
+        "cooldown_seconds": 30,
+        "review_due": "2099-01-01"
+      }
+    }
+  ],
+  "mission_dependencies": [
+    {
+      "id": "DEP-NOTES-READING",
+      "function": "note-reading",
+      "criticality": "mission",
+      "depends_on": [
+        "ASSET-NOTES-API"
+      ]
+    },
+    {
+      "id": "DEP-NOTES-EXPORT",
+      "function": "export",
+      "criticality": "business",
+      "depends_on": [
+        "ASSET-NOTES-EXPORTER",
+        "ASSET-NOTES-EXPORT"
+      ]
+    }
+  ]
+}

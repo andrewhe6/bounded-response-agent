@@ -17,12 +17,12 @@ from typing import Annotated, Any
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from product.reference_store import REFERENCE_PATH, ReferenceStore
+from integrations.warehouse.reference import REFERENCE_PATH, WarehouseReferenceStore
 from product.runtime_store import RuntimeJournal
 from integrations.warehouse.adapter import validate_controls, validate_state
 from integrations.warehouse.decision import analysis, mission_dependencies
 
-WAREHOUSE_REFERENCE_PATH = REFERENCE_PATH.with_name("warehouse_reference.json")
+WAREHOUSE_REFERENCE_PATH = REFERENCE_PATH
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 CaptureId = Annotated[str, Field(pattern=r"^WHC-[A-F0-9]{16}$")]
 Minutes = Annotated[int, Field(strict=True, ge=1, le=60)]
@@ -110,7 +110,7 @@ def response_policy(policy_id: str, capture_id: str | None = None,
     if capture_id:
         evidence = registry.get(capture_id)
         return dict(NOT_FOUND) if evidence is None else evidence.references.lookup("response_policies", policy_id)
-    return ReferenceStore(WAREHOUSE_REFERENCE_PATH).lookup("response_policies", policy_id)
+    return WarehouseReferenceStore(WAREHOUSE_REFERENCE_PATH).lookup("response_policies", policy_id)
 
 
 def register_policy_tool(mcp: Any, registry: CaptureRegistry = captures) -> None:

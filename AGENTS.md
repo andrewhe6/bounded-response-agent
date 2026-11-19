@@ -4,8 +4,8 @@ Use these instructions whenever you work in this repository, whether you are a
 coding agent or a person reviewing agent-written changes.
 
 At the start of each task, read [CHECKLIST.md](CHECKLIST.md) for the current
-state of the plan (rev. 6: the course deliverable and the MVP are done, and
-section N, the product, is the active work), and the records under
+state of the plan (rev. 7: the course deliverable, the MVP and the product are
+done, and section O, connectable systems, is the active work), and the records under
 [docs/](docs/) that the task touches. The plan is context, not a standing
 request to implement, run, or deploy anything.
 
@@ -23,11 +23,12 @@ request to implement, run, or deploy anything.
   or stash.
 - One plan task per pull request. The other person reviews before merge. Any
   change to policy, tiers, contracts or interfaces needs both people.
-- Exceptions for the MVP ([CHECKLIST.md](CHECKLIST.md) section M, decision D8)
-  and the product (section N, decision D14): Person A approves alone, policy,
-  tier, contract and interface changes included. Each lands on one branch per
-  repository (`mvp`, then `product`), one commit per task, and one pull request
-  per repository.
+- Exceptions for the MVP ([CHECKLIST.md](CHECKLIST.md) section M, decision D8),
+  the product (section N, decision D14) and connectable systems (section O,
+  decision D18): Person A approves alone, policy, tier, contract, manifest and
+  interface changes included. Each lands on one branch per repository (`mvp`,
+  `product`, then `connect`), one commit per task, and one pull request per
+  repository.
 - When a plan task's work merges, tick its boxes in [CHECKLIST.md](CHECKLIST.md)
   in the same pull request.
 - After editing, summarize what changed, why, and how to verify it.
@@ -37,13 +38,20 @@ request to implement, run, or deploy anything.
 | Path | Contents |
 | --- | --- |
 | `server.py`, `webapp/`, `webapp/static/` | Local dashboard and MCP server (Starlette/Uvicorn, loopback only): `server.py` starts it, `webapp/` holds one module per stage (analysis, review, execution, restore, watch wiring, autonomy, overview, routes) over shared state, and `webapp/static/` is the agent dashboard: ES modules with no build step and no external resource, under a `script-src 'self'` CSP. The page knows no system: it draws the map the connector gives it, and its System tab shows the connector, the watch, detection and the operations journal |
-| `product/` | The generic core. `integration.py`: the connector interface (D15) every connector implements. `registry.py`: builds the configured connector by name, so nothing else in the core imports one. `grants.py`: the one-use grant authority, over a connector's grant checks. `approvals.py`: the approval request and the control desk. `comparison.py`: the checked comparison's shape. `watch.py`: the automatic watch's model-free loop, over the connector's scan, rules and echo. `detection/rules.py`: the generic evaluator of reviewed detection rules (D16). `detection/anomaly.py`: the anomaly detector over a connector's counters (learned rates and reviewed limits; D16). `timeutil.py`: timestamps. `monitor.py` and `decision.py`: Monitor and Decision, one bounded model call each over a capture, guided by the capture's analysis profile. `autonomy.py`: the operator's three modes and bounded autonomy's pure gate (D11, D17). `operations.py`: the operations journal and the writer lease (D17). `agent_store.py`: the SQLite agent store under ignored `runtime/` (settings, watch cursor, controls, model and autonomy ledgers, incidents, learned counter rates, operations, the writer lease; never a grant). `incidents.py`: incidents and their timelines. `reference_store.py`: the reviewed reference reader. `runtime_store.py`: the JSONL runtime journal under ignored `runtime/`. `integration_settings.py`: the strict loader for the private `integrations.toml` (template: `config/integrations.example.toml`). `paths.py`: the private configuration folder, `BRA_CONFIG_DIR` or `~/.bounded-response-conf`. `cli.py`: the `bra` command (`serve`, `check`, `version`; `pyproject.toml`) |
-| `integrations/warehouse/` | The warehouse lab connector: `connector.py` (the interface, over the modules beside it), `deps.py` (what it builds its parts from, for tests), `adapter.py` (read adapter), `actions.py` (action registry), `impact.py` (mission impact and simulation), `decision.py` (Decision's checked comparison), `profile.py` (what Monitor and Decision need to know about the lab), `rules.py` (the detection rules' checks, computed fields and default pack), `metrics.py` (which of the lab's counters the anomaly detector judges, and how it names them), `grant.py` (the grant checks and the pinned policy digest), `control.py` (control transport), `executor.py` (Executor), `operations.py` (the read-only lookup that reconciles an operation a stopped server left), `read_tools.py` (capture-bound read-only MCP tools), `control_tools.py` (approval-request and grant-bound control MCP tools), `topology.py` (the dashboard's map of the lab: its parts, paths, overlays and preview) and `watch.py` (the watch's scanner, review rules, echo and wording) |
+| `product/` | The generic core. `integration.py`: the connector interface (D15) every connector implements. `registry.py`: builds the connector the settings name (built in, registered, or an installed plugin's entry point, built for this interface), and finds its setup hooks, so nothing else in the core imports one. `grants.py`: the one-use grant authority, over a connector's grant checks. `approvals.py`: the approval request and the control desk. `comparison.py`: the checked comparison's shape, and the declarative engine that computes it from reviewed data (units, effects, the mission, business functions, covering changes; O7). `detection/predicates.py`: the predicate library over an event and a baseline that a manifest's checks and the engine combine (O6). `watch.py`: the automatic watch's model-free loop, over the connector's scan, rules and echo. `detection/rules.py`: the generic evaluator of reviewed detection rules (D16). `detection/anomaly.py`: the anomaly detector over a connector's counters (learned rates and reviewed limits; D16). `timeutil.py`: timestamps. `monitor.py` and `decision.py`: Monitor and Decision, one bounded model call each over a capture, guided by the capture's analysis profile. `autonomy.py`: the operator's three modes and bounded autonomy's pure gate (D11, D17). `operations.py`: the operations journal, the writer lease (D17) named for its system, and the system lock that keeps a second agent for the same system out (O2b). `agent_store.py`: the SQLite agent store in the agent's runtime folder (`BRA_RUNTIME_DIR`, else the ignored `runtime/`), bound to one connector (settings, watch cursor, controls, model and autonomy ledgers, incidents, learned counter rates, operations, the writer lease; never a grant). `incidents.py`: incidents and their timelines. `reference_store.py`: the reviewed reference reader: the envelope every reference shares and the records the core reads (policies, rules, limits, dependencies); a connector checks its own. `runtime_store.py`: the JSONL runtime journal under ignored `runtime/`. `integration_settings.py`: the strict loader for the private `integrations.toml`: which connector its one connector table names, and the core's `[watch]` and `[detection]` (template: `config/integrations.example.toml`). `localhost.py`: loopback ports and fixed local commands for the setup checker and the launcher. `paths.py`: the private configuration folder (`BRA_CONFIG_DIR` or `~/.bounded-response-conf`), the runtime folder (`BRA_RUNTIME_DIR` or `runtime/`) and the shared folder of system locks. `cli.py`: the `bra` command (`serve`, `check`, `version`; `pyproject.toml`) |
+| `integrations/warehouse/` | The warehouse lab connector: `connector.py` (the interface, over the modules beside it), `settings.py` and `setup.py` (its `[warehouse]` table, and its setup hooks: the lab's setup checks and launcher, standard library only), `reference.py` (its reviewed reference's own records), `labels.py` (what the dashboard calls its actions, rules and functions), `deps.py` (what it builds its parts from, for tests), `adapter.py` (read adapter), `actions.py` (action registry), `impact.py` (mission impact and simulation), `decision.py` (Decision's checked comparison), `profile.py` (what Monitor and Decision need to know about the lab), `rules.py` (the detection rules' checks, computed fields and default pack), `metrics.py` (which of the lab's counters the anomaly detector judges, and how it names them), `grant.py` (the grant checks and the pinned policy digest), `control.py` (control transport), `executor.py` (Executor), `operations.py` (the read-only lookup that reconciles an operation a stopped server left), `read_tools.py` (capture-bound read-only MCP tools), `control_tools.py` (approval-request and grant-bound control MCP tools), `topology.py` (the dashboard's map of the lab: its parts, paths, overlays and preview) and `watch.py` (the watch's scanner, review rules, echo and wording) |
+| `integrations/contract/` | The contract connector (decisions D19, D20): any system that serves the agent contract, configured by its reviewed manifest. `settings.py` (the `[contract]` table), `manifest.py` (the manifest's format and its lock), `client.py` (reads checked against the contract and the run; controls), `scan.py` (the watch's scan and wording), `evidence.py` (one consistent capture; Monitor's view), `tools.py` (capture-bound MCP tools), `catalog.py` (the registry the manifest gives), `detection.py` (the manifest's checks, computed fields and counters), `executor.py` (one control, verified, rolled back once; the grant checks), `runtime.py` (read-only Docker counters of an opted-in local project), `docker_local.py` (only this computer's engine, never from a container), `conformance.py` (the system check), `connector.py`, `setup.py` |
+| `manifests/` | The reviewed manifests and references of contract systems, `<system>/manifest.json` beside its reference, pinned in `lock.json`; a test recomputes every digest, and an unpinned manifest observes only |
+| `contract_kit/` | The agent contract 1.0.0 (`docs/contracts/agent-contract-v1/`, decision D19): a copy of its JSON Schemas, kept identical by a test, and the strict validator for the subset they use (`validate.py`); the helper a Python system serves the contract with (`system.py`: its actions, probes, events, counters, identities and idempotent operations; `listener.py`: loopback HTTP with a Host check). Standard library only. A system vendors it with `SOURCE.json` (`tools/vendor_kit.py`) |
+| `templates/adapter/` | The adapter container template (O13b): a config-driven adapter that serves the agent contract for an app from its JSON-lines logs, health URLs and fixed admin calls; its Dockerfile and hardened Compose override; a starter manifest and reference |
+| `deploy/` | The agent's own image and the Compose override that attaches it to one system's network (O13d): built locally, never pushed, no socket, dashboard on loopback |
 | `reference/` | The reviewed warehouse reference and policy (digest pinned in code) |
 | `integrations/warehouse/contract/`, `tests/fixtures/warehouse_lab/` | The lab's contract and its `service.py`, `components.py` and `traffic.py`, vendored at the pinned lab tag with `SOURCE.json`; `tests/lab_fixture.py` runs them in process. The lab itself lives in the `bounded-response-docker` repo's `warehouse/` folder |
+| `tests/fixtures/portal/` | The document portal's `portal.py`, `worker.py` and `net.py`, vendored from the lab with `SOURCE.json`; `tests/portal_fixture.py` runs them in process behind the contract connector and `manifests/portal/`. The portal itself lives in the `bounded-response-docker` repo's `portal/` folder |
+| `tests/fixtures/warehouse_adapter/` | The lab's agent-contract adapter (lab 3.2.0), vendored with `SOURCE.json` from the lab commit of the lab fixture; `tests/warehouse_adapter_fixture.py` runs it in process over the lab fixture, behind the contract connector and `manifests/warehouse/` |
 | `warehouse/` | Agent-visible warehouse evidence (W01–W09) and the baseline proposal |
-| `tools/check_setup.py`, `tools/demo.py` | The setup checker (P2.1a): Python, pins, the configuration folder (outside every repository), both private files, the key file's presence, Docker, the agent store, the lab and its ports including the console's; prints no secret. The launcher (M5): `setup`, `up`, `down`, `status` for the lab and the dashboard together; it never sends an operator action to the lab |
-| `tests/` | Offline test suite; `tests/warehouse_evaluation/` holds expected outcomes and other answer keys; `tests/fake_connector.py` is a synthetic kiosk connector that runs the core with no warehouse code |
+| `tools/check_setup.py`, `tools/demo.py`, `tools/vendor_kit.py`, `tools/verify_system.py`, `tools/connect_system.py` | The setup checker (P2.1a): Python, pins, the configuration folder (outside every repository), both private files, the key file's presence, the configured connector (known, its interface, its table), the agent store, then the connector's own checks (for the warehouse: Docker, the lab and its ports including the console's); prints no secret. The launcher (M5): `setup`, `up`, `down`, `status` for the system and the dashboard together, the system through its connector's launcher; it never sends an operator action to the system. The kit vendoring tool copies `contract_kit` into a system's folder with `SOURCE.json`, or checks a copy. The system check (`bra verify-system`, O12a) checks a running system against the agent contract, read-only; `bra connect` (O13c) drafts a manifest from it, never pinned |
+| `tests/` | Offline test suite; `tests/warehouse_evaluation/` and `tests/portal_evaluation/` hold expected outcomes and other answer keys; `tests/fake_connector.py` is a synthetic kiosk connector that runs the core with no warehouse code |
 | `docs/` | Baseline, decisions, action catalog, contracts and threat model |
 | `config/overrides.example.toml` | Public template for the private `~/.bounded-response-conf/overrides.toml` |
 
@@ -85,6 +93,10 @@ the `legacy-main` tag.
   unsettled is reconciled through the connector's read-only lookup and never
   sent again; until it is, nothing new is dispatched. One instance holds the
   lease and writes; any other, or one without a working store, observes only.
+  Each system gets its own agent (decision D22): the lease is named for the
+  system, a system lock keeps a second agent for the same system on this
+  computer out whatever its runtime folder, and a runtime folder serves one
+  connector's agent.
 - The watch scans whenever the server runs. A model analysis starts with no
   dashboard open only when the operator sets `[watch] analyze_headless`; bounded
   autonomy can then act with no one watching, which approval-only prevents.
@@ -112,11 +124,16 @@ the `legacy-main` tag.
 ## Docker lab
 
 - The lab's read port (8765), control port (8766) and console (8767) bind to
-  loopback only.
+  loopback only, and so do its agent-contract adapter (8769, lab 3.2.0) and the
+  document portal's reads (8775), controls (8776, with provisioned identities
+  only) and console (8777).
 - No Docker socket mounts, privileged containers, host networking or
   unnecessary Linux capabilities.
 - Runtime credentials are generated at boot inside the lab and never returned to
-  the host, the dashboard or the model.
+  the host, the dashboard or the model. The adapter's scoped identity reaches
+  `/control` and three verification steps only. Operator-provisioned agent
+  tokens (the portal's `compose.identities.yaml`) live in a folder outside every
+  repository and are never printed.
 - Operator actions (scenarios, attacks, traffic, reset, fault) stay in the lab's
   own CLI and console, never in the agent dashboard. The console is served by
   the lab for operators only: the agent never reads, links to or proxies it. It

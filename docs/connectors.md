@@ -10,11 +10,44 @@ core in the tests to prove the core needs nothing else.
 
 ## Choosing the connector
 
-`product/registry.py` builds the configured connector by name. The built-in table maps
-`warehouse` to `integrations.warehouse.connector:WarehouseConnector`; a dotted path
-`module:Class` loads another. The dashboard and the watch get the connector they are handed, and
-`tests/test_product_boundary.py` fails if any module under `product/` or `webapp/` imports
-`integrations.*`.
+The private `integrations.toml` holds exactly one connector table, named for the connector it
+configures (`[warehouse]`, a plugin's own), beside the agent's own `[watch]` and `[detection]`
+tables. `product/registry.py` builds the connector that table names; without a settings file it
+builds the default, the warehouse. The core never reads the connector table's keys: the connector
+validates its own.
+
+The registry finds a connector by name in three places, in order:
+
+- **Built in**: `warehouse` → `integrations.warehouse.connector:WarehouseConnector`.
+- **Registered** at run time with `registry.register(name, "module:Class", setup="module:Class")`
+  (the tests register the kiosk this way).
+- **Plugins**: an installed package's entry points in the group `bounded_response.connectors` (the
+  connector class) and, optionally, `bounded_response.setup` (its setup hooks). A plugin never
+  takes a built-in or registered name, and damaged package metadata means no plugins, not a crash.
+
+Every connector declares the connector interface it implements, `interface = 1`
+(`product.integration.INTERFACE`). The registry refuses an unknown connector, one built for another
+interface, and one that doesn't implement the protocol, with a message that names it and says what
+to do; `bra check` prints it, and `bra serve` stops with it. The dashboard and the watch get the
+connector they are handed, and `tests/test_product_boundary.py` fails if any module under
+`product/` or `webapp/` imports `integrations.*`.
+
+## Setup hooks
+
+The setup checker (`bra check`) and the launcher (`tools/demo.py`) run before the agent's packages
+are installed, so a connector's setup hooks (`ConnectorSetup` in `product/integration.py`) load
+with the standard library alone, apart from the connector:
+
+| Member | What it does |
+| --- | --- |
+| `id` | The connector's name |
+| `settings(table, base)` | Validates the connector's own table of `integrations.toml`; `ValueError` says what is wrong |
+| `checks(live=)` | The connector's own setup checks (`Check(status, name, detail, fix)`), read-only; with `live`, the running system too |
+| `launcher()` | How `tools/demo.py up`, `down` and `status` start, stop and describe the system, or None when the operator does it |
+
+The warehouse's are in `integrations/warehouse/setup.py`: its settings (`settings.py`), the lab
+folder, Docker, the lab's read-only routes and its ports, and a launcher that runs `docker compose`
+in the lab folder. Loopback ports and fixed local commands for both come from `product/localhost.py`.
 
 ## The rules every connector follows
 
@@ -36,7 +69,7 @@ core in the tests to prove the core needs nothing else.
 
 | Group | Members | What the core does with them |
 | --- | --- | --- |
-| Identity | `id`, `title`, `policy_id`, `baseline_id`, `catalog`, `describe(scan, problem)` | Names the system in proposals (`mode`), the audit and the dashboard |
+| Identity | `id`, `interface`, `title`, `policy_id`, `baseline_id`, `catalog`, `describe(scan, problem)`, `system_key()` | Names the system in proposals (`mode`), the audit and the dashboard; `system_key()` (an address, never a secret) names the writer lease and the system lock, so a second agent for the same system observes only |
 | The watch's scan | `scanner()`, `reader()`, `reviewed_baseline()`, `baseline_view()`, `classify(event, view)`, `applied_controls()`, `own_controls()`, `contained()`, `read_problem()`, `business_count()`, `problem_kinds`, `transient_problems`, `repair_rules`, `wording` | The model-free scan every few seconds: new events, the rule each matches (rules are reviewed data, `product/detection/rules.py`), the containment echo that needs no analysis, and the watch's own sentences |
 | Counters | `metric_scope()`, `metric_ignore()`, `describe_series()`, `metric_limits(baseline)` | The anomaly detector (`product/detection/anomaly.py`): which series to learn and judge, which labels mark a control's effect, how to word a series, and the reviewed hard limits |
 | Evidence | `capture(minutes, end=, anomalies=)`, `decision_capture()`, `references()`, `evidence_client()`, `proposal_current()`, `pinned_policy()`, `proposal_effect()` | One consistent capture bound by a digest, with the watch's anomalies frozen into it; Monitor's and Decision's read-only MCP view of it; whether a waiting proposal still holds |
@@ -45,8 +78,17 @@ core in the tests to prove the core needs nothing else.
 
 The analysis profile a capture carries (`evidence.profile`; for the warehouse,
 `integrations/warehouse/profile.py`) tells Monitor and Decision what they need about the system:
-the model instructions, the comparable actions and their exact targets, the policy and baseline
-IDs, the checked comparison, and the system's own rules for a proposal.
+the model instructions, the event IDs a report may cite (`event_id_pattern`; the warehouse's are
+`evt-NNNNNN`, the kiosk's `ksk-NNNNN`), the comparable actions and their exact targets, the policy
+and baseline IDs, the checked comparison, and the system's own rules for a proposal.
+
+**No system in the core (O3).** The core and the dashboard name no system: a test fails if
+`product/`, `webapp/` or the page holds the warehouse's vocabulary. Whatever the page shows about a
+system comes from its connector: `describe()` carries `business` (what its business count's rate is
+called), `mission` (one sentence) and `labels` (plain words for its actions, preconditions, rules
+and business functions). Events reach the core in one normalized shape (`event_id`, `timestamp`,
+`event_type`, `source_asset`, `outcome`, `detail`), bound to the run the scan names (`run_id`);
+the scan's business count is `business`.
 
 ## Adding a system
 
@@ -55,20 +97,58 @@ IDs, the checked comparison, and the system's own rules for a proposal.
    out of everything the agent reads.
 2. **Write a reviewed reference.** A baseline (with its detection rules and any `metric_limits`), a
    response policy (allowed actions, which need approval, autonomy limits if any) and the records
-   Monitor and Decision may cite. Pin the policy's digest in the connector's grant checks.
+   Monitor and Decision may cite. The core checks the envelope and the records it reads
+   (`product/reference_store.py`); the connector checks its own (`ReferenceStore(path, records=…)`;
+   the warehouse's are in `integrations/warehouse/reference.py`). Pin the policy's digest in the
+   connector's grant checks.
 3. **Implement the connector** in `integrations/<system>/`, delegating to modules beside it the way
    the warehouse does. Start from `tests/fake_connector.py`: it implements every member in a few
    lines.
-4. **Register it** in `product/registry.py` or name it by dotted path.
+4. **Register it**: declare `interface = 1`, write its setup hooks, and either add both to
+   `product/registry.py`'s built-in tables or publish them as entry points of a package
+   (`bounded_response.connectors`, `bounded_response.setup`). Its settings go in its own table of
+   `integrations.toml`.
 5. **Test it offline**: run the system in process if you can (the warehouse vendors its lab under
    `tests/fixtures/`), add it to `tests/test_connectors.py`'s parametrized tests, and give each
    detection rule, control and verification its own test. The boundary test must still pass.
+
+## The contract connector
+
+A system that serves the [agent contract](contracts/agent-contract-v1/README.md) needs no
+connector of its own: `integrations/contract/` implements the interface once over the contract,
+configured by the system's reviewed manifest (decisions D19, D20). The `[contract]` settings table
+names the system and where it listens; `manifests/<system>/manifest.json` and its reference say what
+the agent knows about it, and `manifests/lock.json` pins both. A manifest that isn't pinned observes
+only. Every answer is checked against the contract's schema and the run; the scan, the capture,
+Monitor's tools and the reconciliation lookup (`/operations/{id}`) all read through
+`client.py`. The format of a manifest is in `integrations/contract/manifest.py`.
+
+Two systems run through it today, each with a pinned manifest and an offline matrix:
+
+- **The document portal** (`manifests/portal/`), served natively with `contract_kit`, vendored in
+  `tests/fixtures/portal/` and run in process by `tests/test_portal.py`: its rules, the comparison
+  over two kinds of units (partner uploads and document access), its four containments and their
+  probes, and bounded autonomy for one flow restriction.
+- **The warehouse lab** (`manifests/warehouse/`), through the adapter it gained in lab 3.2.0: the
+  warehouse connector's checks, rules, counters and comparison as data, with the lab's
+  `workstation_id` read as the adapter's `detail.host`.
+  `tests/test_warehouse_through_contract.py` holds both connectors to the same flags on every
+  recorded event, the same comparison on every recorded checkpoint, and the same answers on every
+  matrix row.
+
+A manifest can state what a coded connector would compute: events that make a *unit* and the
+*companions* that accompany it, each action's effect and verification probe, the mission and each
+business function as predicates over the controls, two-step plans (`requires`), covering changes
+(`changes`) and the comparison's uncertainties. [connect-a-system.md](connect-a-system.md) is the
+path from a Compose app to a pinned manifest.
 
 ## The warehouse connector
 
 | Module | Role |
 | --- | --- |
 | `connector.py` | The protocol, over the modules below |
+| `settings.py`, `setup.py` | The `[warehouse]` settings table, and the setup hooks: the lab's setup checks and its launcher |
+| `reference.py`, `labels.py` | The reviewed reference's own record checks, and what the dashboard calls the lab's actions, rules and functions |
 | `adapter.py` | Strict read adapter: fixed GET routes on the loopback read port, every shape validated |
 | `watch.py`, `rules.py`, `metrics.py` | The scanner, the rules' checks and default pack, and the counters the detector judges |
 | `actions.py`, `impact.py`, `decision.py`, `profile.py` | The action registry, mission impact and simulation, the checked comparison, and the analysis profile |

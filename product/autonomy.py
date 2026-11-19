@@ -2,8 +2,8 @@
 per-action approval.
 
 An action qualifies only when the connector's registry (`catalog.AUTONOMY_ELIGIBLE`, code) and
-the reviewed policy's `autonomy.eligible_actions` (data) both name it: for the warehouse lab,
-`restrict_network_flow` alone. Every check in `gate` must pass; one failure leaves the proposal to
+the reviewed policy's `autonomy.eligible_actions` (data) both name it: today one action, the narrow
+flow restriction of the first connector. Every check in `gate` must pass; one failure leaves the proposal to
 the operator's normal approval, with the reason shown. A reversal, an undo or a repair is never
 eligible.
 
@@ -24,6 +24,11 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from product.comparison import less_disruptive_eligible
+
+# Decision D23: the kinds of action this build lets run under bounded autonomy, whatever the system:
+# restricting one exact flow (reversible, the narrowest scope, verified by readback). A connector's
+# registry names an action eligible only if its kind is here; the reviewed policy must name it too.
+AUTONOMY_KINDS = frozenset({"restrict_flow"})
 
 ON, OFF, OBSERVE = "bounded_autonomy", "approval_only", "observe_only"
 MODES = (ON, OFF, OBSERVE)

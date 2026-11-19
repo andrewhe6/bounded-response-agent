@@ -4,8 +4,8 @@ A connector is the code that knows one connected system: how to read it, what it
 counters mean against the reviewed baseline, which actions exist and what each would change, how
 to apply and verify one, and how to draw it. The core (`product/`, `webapp/`) never imports a
 connector: `product.registry` builds the configured one, and everything the core does with the
-system goes through the members below. The warehouse lab's connector is
-`integrations/warehouse/connector.py`; `tests/fake_connector.py` is a small synthetic one that
+system goes through the members below. The built-in connectors live under `integrations/`;
+`tests/fake_connector.py` is a small synthetic one that
 shows the core needs nothing else.
 
 P0.4 drafted eight methods (describe, capture, is_current, preconditions, execute, lookup, verify,
@@ -32,11 +32,75 @@ Proposals and reports name the system in the same fields for every connector: `m
 connector's `id`, `run_id` its deployment's current run, `event_sequence` the newest event a
 capture covers, and `evidence_digest` the capture both are bound to. A comparison's candidates
 follow `product/comparison.py`.
+
+Every connector declares the interface version it implements (`interface`, O1b); the registry
+refuses one that doesn't declare `INTERFACE`. Beside the connector, a connector may offer its
+setup hooks (`ConnectorSetup`): its settings table's validation, its setup checks and its
+launcher. They load with the standard library alone, because the setup checker and the launcher
+run before the agent's packages are installed.
 """
 
 from __future__ import annotations
 
-from typing import Any, Callable, Mapping, Protocol, Sequence, runtime_checkable
+from pathlib import Path
+from typing import Any, Callable, Mapping, NamedTuple, Protocol, Sequence, runtime_checkable
+
+# The connector interface this build speaks. A change that breaks a connector raises it.
+INTERFACE = 1
+
+
+def served_system(connector: Any) -> str:
+    """What one agent's runtime folder and MCP tools are bound to: the connector, and, for a connector
+    that serves one named system of many (the contract connector), that system too."""
+    system = getattr(connector, "system", None)
+    return f"{connector.id}/{system}" if type(system) is str and system != connector.id else connector.id
+
+
+class Check(NamedTuple):
+    """One setup check's answer, as `bra check` prints it. Never a secret in any field."""
+    status: str      # "OK", "WARN" or "FAIL"
+    name: str
+    detail: str
+    fix: str = ""
+
+
+@runtime_checkable
+class Launcher(Protocol):
+    """How `tools/demo.py` starts and stops a system on this computer. It never sends an operator
+    action (an attack, a scenario, a fault) to the system: those stay in the system's own tools."""
+
+    console_name: str    # what the operator calls the system's own console ("the system console")
+    console_hint: str    # how to open that console by hand when its link can't be read
+
+    def start(self, say: Callable[[str], None]) -> bool:
+        """Start the system unless it already runs, and wait until it is ready; say why not."""
+
+    def stop(self, *, volumes: bool, say: Callable[[str], None]) -> bool: ...
+    def status(self) -> tuple[bool, str]:
+        """(whether the system is ready, one line about it)."""
+
+    def console(self) -> str | None:
+        """The system console's link for this boot (it may carry a token: opened, never printed)."""
+
+
+@runtime_checkable
+class ConnectorSetup(Protocol):
+    """A connector's setup hooks, importable with the standard library alone."""
+
+    id: str
+
+    def settings(self, table: Mapping[str, Any], base: Path) -> Any:
+        """Validate the connector's own table of integrations.toml (`base`: where relative paths
+        resolve); raise ValueError saying what is wrong. Without a settings file the connector runs
+        with its defaults, and this isn't called."""
+
+    def checks(self, *, live: bool) -> list[Check]:
+        """The connector's own setup checks; with `live`, also the running system. Read-only: no
+        write to the system, no model call, no secret printed."""
+
+    def launcher(self) -> Launcher | None:
+        """How the launcher starts and stops this system; None when the operator does it. Raise
+        ValueError with the fix when the settings can't say where the system is."""
 
 
 @runtime_checkable
@@ -89,6 +153,7 @@ class Connector(Protocol):
 
     # ----- identity and the reviewed records
     id: str                    # a short name; a proposal's and a report's `mode`, and the audit prefix
+    interface: int             # the interface version it implements; the registry needs INTERFACE
     title: str                 # what the dashboard calls the system
     policy_id: str             # the reviewed response policy this connector's actions answer to
     baseline_id: str           # the reviewed baseline its detection rules read
@@ -96,8 +161,15 @@ class Connector(Protocol):
 
     def describe(self, scan: Mapping[str, Any] | None = None, problem: str | None = None) -> dict[str, Any]:
         """The connector's status for the dashboard, from the watch's latest scan and problem: id,
-        title, contract, deployment, compatible, status. Never raises for an incompatible system;
-        it says so."""
+        title, contract, deployment, compatible, status; and what the page calls the system's
+        things (O3b): `business` ({label, unit} of the business count's rate), `mission` (one
+        sentence) and `labels` ({actions, preconditions, rules, functions}: name -> plain words).
+        Never raises for an incompatible system; it says so."""
+
+    def system_key(self) -> str:
+        """Which system this connector is configured for, the same for every agent configured for
+        it (an address, never a secret). The writer lease and the system lock are named for it
+        (O2b), so a second agent for the same system observes only."""
 
     # ----- reading the system: the watch's model-free scan
     def scanner(self) -> Any:
@@ -128,8 +200,8 @@ class Connector(Protocol):
         """Classify a failed scan: an exception with a `kind` the watch shows, and its fix."""
 
     def business_count(self, scan: Mapping[str, Any]) -> int | None:
-        """A cumulative count of the system's business work (for the warehouse, accepted orders),
-        for the dashboard's rate per minute; None when the scan doesn't have it."""
+        """A cumulative count of the system's business work, for the dashboard's rate per minute
+        (named by `describe()`'s `business`); None when the scan doesn't have it."""
 
     # The anomaly detector's view of the system's counters (product/detection/anomaly.py). A
     # connector without counters returns an empty scope and no limits.
@@ -206,7 +278,7 @@ class Connector(Protocol):
 
     def map_view(self, *, scan: Mapping[str, Any] | None, components: Any, flagged: list[dict[str, Any]],
                  proposal: Mapping[str, Any] | None, effect: Mapping[str, Any] | None,
-                 orders_per_minute: Any) -> dict[str, Any]:
+                 business_per_minute: Any) -> dict[str, Any]:
         """The map's state: {"now": {nodes: {id: {counts, classes, badges}}, edges: {id: {classes,
         label}}, summary}, "after": the same after approving the waiting proposal (`effect`, the
         simulation's prediction) with what changes marked `preview`, or None, "caption"}."""

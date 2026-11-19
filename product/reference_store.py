@@ -1,4 +1,13 @@
-"""Bounded, read-only access to operator-reviewed synthetic reference data."""
+"""Bounded, read-only access to operator-reviewed synthetic reference data (O3c).
+
+A reviewed reference is one JSON document: assets, baselines, behavior guides, response policies
+and, optionally, mission dependencies, each record with an ID of its collection's prefix. This
+module checks the envelope every connector's reference shares (the metadata, the collections, the
+IDs) and the parts the core itself reads: each response policy (the allowed actions, which need an
+approval, and its bounded-autonomy limits), a baseline's detection rules and metric limits, and the
+mission dependencies. The connector checks its own records (`records`, a callable that raises
+ValueError), so the core names no system. The document's digest binds every capture to it.
+"""
 
 from __future__ import annotations
 
@@ -7,11 +16,8 @@ import json
 import re
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
-
-# The reviewed warehouse reference: assets, baseline, behavior guides, policy and dependencies.
-REFERENCE_PATH = Path(__file__).parents[1] / "reference" / "warehouse_reference.json"
 MAX_REFERENCE_BYTES = 64 * 1024
 COLLECTIONS = {"assets": "ASSET", "baselines": "BASE", "behavior_guides": "BEH",
                "response_policies": "POL"}
@@ -19,59 +25,31 @@ COLLECTIONS = {"assets": "ASSET", "baselines": "BASE", "behavior_guides": "BEH",
 OPTIONAL_COLLECTIONS = {"mission_dependencies": "DEP"}
 TOP_KEYS = {"schema_version", "dataset_id", "version", "synthetic", "reviewed_on",
             "organization", *COLLECTIONS}
-RECORD_KEYS = {
-    "assets": ({"id", "kind", "name"}, {"role", "purpose", "requires"}),
-    # Reference 0.6.0 adds the baseline's approved processes, flows and inventory reads, and 0.7.0
-    # its detection rules (decision D16).
-    "baselines": ({"id", "scope", "workflow", "known_destination", "limitations"},
-                  {"usual_report_count", "expected_orders_per_step", "processes", "approved_flows", "inventory_reads",
-                   "detection_rules", "metric_limits"}),
-    "behavior_guides": ({"id", "title", "signals", "benign_explanations", "additional_evidence", "conclusion_limit"}, set()),
+# The records the core reads, as (required keys, optional keys). The other collections' records
+# are their connector's to check.
+CORE_RECORD_KEYS = {
     # Reference 0.6.0 adds the policy's bounded-autonomy limits.
     "response_policies": ({"id", "title", "allowed_actions", "approval_required_for", "constraints", "limitations"},
                           {"autonomy"}),
     # A function the mission or the business needs, what it depends on, and its backup.
     "mission_dependencies": ({"id", "function", "criticality", "depends_on"}, {"backup", "description"}),
 }
-# One user, and at least one workstation and business service; other kinds may repeat (0.6.0).
-REQUIRED_ASSET_KINDS = {"user", "workstation", "business_service"}
-OPTIONAL_ASSET_KINDS = {"service_account", "external_destination", "backup_system", "database"}
 CRITICALITIES = {"mission", "business"}
-# A baseline's processes and approved flows: records of exactly these fields.
-PROCESS_FIELDS, FLOW_FIELDS = ("host", "process", "account", "approval"), ("host", "process", "destination")
-APPROVALS = {"approved", "unknown"}
 # A policy's bounded autonomy: which approval-required actions may run under a policy grant, and
 # its limits as (lowest, highest). This build runs at most one autonomous execution at a time.
 AUTONOMY_LIMITS = {"max_in_flight": (1, 1), "max_per_window": (1, 10), "window_seconds": (60, 86400),
                    "cooldown_seconds": (0, 3600)}
 AUTONOMY_KEYS = {"eligible_actions", "review_due", *AUTONOMY_LIMITS}
-
-
-def _strings(value: Any, *, maximum: int = 12) -> bool:
-    return (type(value) is list and len(value) <= maximum
-            and all(type(item) is str and 0 < len(item) <= 240 for item in value))
-
-
-def _rows(value: Any, fields: tuple[str, ...], identity: tuple[str, ...]) -> bool:
-    """A list of 1-24 records with exactly these string fields (1-80 characters), unique by `identity`."""
-    if (type(value) is not list or not 1 <= len(value) <= 24
-            or any(type(row) is not dict or set(row) != set(fields)
-                   or any(type(row[key]) is not str or not 0 < len(row[key]) <= 80 for key in fields)
-                   for row in value)):
-        return False
-    keys = [tuple(row[key] for key in identity) for row in value]
-    return len(keys) == len(set(keys))
-
-
-def _inventory_reads(value: Any) -> bool:
-    return (type(value) is dict and set(value) == {"table", "readers", "max_rows"}
-            and type(value["table"]) is str and 0 < len(value["table"]) <= 80
-            and _strings(value["readers"]) and value["readers"] != []
-            and type(value["max_rows"]) is int and 1 <= value["max_rows"] <= 1_000_000)
-
-
 # A detection rule's shape (product/detection/rules.py checks it against its connector's checks).
 RULE_KEYS, RULE_OPTIONAL_KEYS = {"id", "kind", "title", "match", "summary"}, {"check"}
+
+RecordCheck = Callable[[dict[str, Any]], None]
+
+
+def strings(value: Any, *, maximum: int = 12) -> bool:
+    """A list of at most `maximum` non-empty strings of at most 240 characters."""
+    return (type(value) is list and len(value) <= maximum
+            and all(type(item) is str and 0 < len(item) <= 240 for item in value))
 
 
 def _detection_rules(value: Any) -> bool:
@@ -121,7 +99,7 @@ def _metric_limits(value: Any) -> bool:
 
 def _autonomy(value: Any) -> bool:
     if (type(value) is not dict or set(value) != AUTONOMY_KEYS
-            or not _strings(value["eligible_actions"], maximum=4)
+            or not strings(value["eligible_actions"], maximum=4)
             or len(set(value["eligible_actions"])) != len(value["eligible_actions"])
             or any(type(value[key]) is not int or not low <= value[key] <= high
                    for key, (low, high) in AUTONOMY_LIMITS.items())
@@ -134,7 +112,38 @@ def _autonomy(value: Any) -> bool:
     return True
 
 
-def _validate(data: Any) -> None:
+def _core_record(collection: str, record: dict[str, Any]) -> None:
+    """The fields of the records the core reads, and a baseline's rules and limits."""
+    if collection in CORE_RECORD_KEYS:
+        required, optional = CORE_RECORD_KEYS[collection]
+        if not required <= set(record) or set(record) - required - optional:
+            raise ValueError(f"Invalid reference record in {collection}.")
+    if collection == "response_policies":
+        for key in ("allowed_actions", "approval_required_for", "constraints"):
+            # A policy's action lists name every registered action, and its constraints every rule.
+            if not strings(record[key], maximum=20):
+                raise ValueError(f"Invalid reference field: {key}.")
+        if not strings(record["limitations"]):
+            raise ValueError("Invalid reference field: limitations.")
+        if type(record["title"]) is not str or not 0 < len(record["title"]) <= 240:
+            raise ValueError("Invalid reference field: title.")
+        if "autonomy" in record and not _autonomy(record["autonomy"]):
+            raise ValueError("Invalid policy autonomy.")
+    elif collection == "mission_dependencies":
+        if (any(type(record[key]) is not str or not 0 < len(record[key]) <= 240
+                for key in ("function", *(k for k in ("backup", "description") if k in record)))
+                or record["criticality"] not in CRITICALITIES or not strings(record["depends_on"])
+                or not record["depends_on"]):
+            raise ValueError("Mission dependency does not identify its assets, backup or criticality.")
+    elif collection == "baselines":
+        if "detection_rules" in record and not _detection_rules(record["detection_rules"]):
+            raise ValueError("Invalid baseline detection rules.")
+        if "metric_limits" in record and not _metric_limits(record["metric_limits"]):
+            raise ValueError("Invalid baseline metric limits.")
+
+
+def validate_envelope(data: Any) -> None:
+    """The envelope every reviewed reference shares, and the records the core reads."""
     if type(data) is not dict or not TOP_KEYS <= set(data) or set(data) - TOP_KEYS - set(OPTIONAL_COLLECTIONS):
         raise ValueError("Reference document has an unknown or incomplete schema.")
     if type(data["schema_version"]) is not int or data["schema_version"] != 1 or data["synthetic"] is not True:
@@ -148,71 +157,20 @@ def _validate(data: Any) -> None:
         records = data[collection]
         if type(records) is not list or not 1 <= len(records) <= 50:
             raise ValueError(f"Invalid reference collection: {collection}.")
-        required, optional = RECORD_KEYS[collection]
         for record in records:
-            if type(record) is not dict or not required <= set(record) or set(record) - required - optional:
+            if type(record) is not dict or "id" not in record:
                 raise ValueError(f"Invalid reference record in {collection}.")
-            if collection == "baselines" and len(set(record) & {"usual_report_count", "expected_orders_per_step"}) != 1:
-                raise ValueError("Baseline needs exactly one workflow count.")
             identifier = record["id"]
-            if type(identifier) is not str or not re.fullmatch(prefix + r"-[A-Z0-9-]{1,40}", identifier) or identifier in seen:
+            if (type(identifier) is not str or not re.fullmatch(prefix + r"-[A-Z0-9-]{1,40}", identifier)
+                    or identifier in seen):
                 raise ValueError("Invalid or duplicate reference ID.")
             seen.add(identifier)
-            for key, value in record.items():
-                if key == "id":
-                    continue
-                if key in {"workflow", "limitations", "signals", "benign_explanations",
-                           "additional_evidence", "allowed_actions", "approval_required_for",
-                           "constraints", "requires", "depends_on"}:
-                    # A policy's action lists name every registered action, and its constraints
-                    # every rule, with room to grow.
-                    if not _strings(value, maximum=20 if key in {"allowed_actions", "approval_required_for",
-                                                                 "constraints"} else 12):
-                        raise ValueError(f"Invalid reference field: {key}.")
-                elif key == "processes":
-                    if (not _rows(value, PROCESS_FIELDS, ("host", "process"))
-                            or any(row["approval"] not in APPROVALS for row in value)):
-                        raise ValueError("Invalid baseline processes.")
-                elif key == "approved_flows":
-                    if not _rows(value, FLOW_FIELDS, FLOW_FIELDS):
-                        raise ValueError("Invalid baseline flows.")
-                elif key == "inventory_reads":
-                    if not _inventory_reads(value):
-                        raise ValueError("Invalid baseline inventory reads.")
-                elif key == "autonomy":
-                    if not _autonomy(value):
-                        raise ValueError("Invalid policy autonomy.")
-                elif key == "detection_rules":
-                    if not _detection_rules(value):
-                        raise ValueError("Invalid baseline detection rules.")
-                elif key == "metric_limits":
-                    if not _metric_limits(value):
-                        raise ValueError("Invalid baseline metric limits.")
-                elif key in {"usual_report_count", "expected_orders_per_step"}:
-                    if type(value) is not int or not 1 <= value <= 1000:
-                        raise ValueError("Invalid usual report count.")
-                elif key == "known_destination":
-                    if (type(value) is not dict or set(value) != {"name", "address"}
-                            or any(type(v) is not str or not 0 < len(v) <= 120 for v in value.values())):
-                        raise ValueError("Invalid known destination.")
-                elif type(value) is not str or not 0 < len(value) <= 240:
-                    raise ValueError(f"Invalid reference field: {key}.")
+            _core_record(collection, record)
     asset_ids = {record["id"] for record in data["assets"]}
-    kinds = [record["kind"] for record in data["assets"]]
-    names = [record["name"] for record in data["assets"]]
-    if (not REQUIRED_ASSET_KINDS <= set(kinds) or set(kinds) - REQUIRED_ASSET_KINDS - OPTIONAL_ASSET_KINDS
-            or kinds.count("user") != 1 or len(names) != len(set(names))):
-        raise ValueError("Reference assets need one user, a workstation and a service, known kinds and unique names.")
-    backups = {record["id"] for record in data["assets"] if record["kind"] == "backup_system"}
     for record in data.get("mission_dependencies", []):
-        if (record["criticality"] not in CRITICALITIES or not record["depends_on"]
-                or any(ref not in asset_ids for ref in record["depends_on"])
-                or ("backup" in record and record["backup"] not in backups)):
+        if (any(ref not in asset_ids for ref in record["depends_on"])
+                or ("backup" in record and record["backup"] not in asset_ids)):
             raise ValueError("Mission dependency does not identify its assets, backup or criticality.")
-    if any(record["scope"] not in asset_ids for record in data["baselines"]):
-        raise ValueError("Baseline scope does not identify an asset.")
-    if any(any(ref not in asset_ids for ref in record.get("requires", [])) for record in data["assets"]):
-        raise ValueError("Asset dependency does not identify an asset.")
     if any(not set(record["approval_required_for"]) <= set(record["allowed_actions"])
            for record in data["response_policies"]):
         raise ValueError("Policy approval action is not allowed.")
@@ -223,8 +181,12 @@ def _validate(data: Any) -> None:
 
 
 class ReferenceStore:
-    def __init__(self, path: Path = REFERENCE_PATH) -> None:
+    """One reviewed reference document, read and checked at each use (the envelope, then the
+    connector's `records` check), and its digest."""
+
+    def __init__(self, path: Path, records: RecordCheck | None = None) -> None:
         self.path = Path(path)
+        self.records = records
 
     def _load(self) -> tuple[dict[str, Any], str]:
         try:
@@ -233,7 +195,9 @@ class ReferenceStore:
             if len(raw) > MAX_REFERENCE_BYTES:
                 raise ValueError("Reference document exceeds size limit.")
             data = json.loads(raw.decode("utf-8"))
-            _validate(data)
+            validate_envelope(data)
+            if self.records is not None:
+                self.records(data)
             return data, hashlib.sha256(raw).hexdigest()
         except (OSError, UnicodeError, json.JSONDecodeError, ValueError) as error:
             raise ValueError(f"Reference data unavailable or invalid: {error}") from error

@@ -1,50 +1,41 @@
 // Pure formatting: plain-language names and local times. No DOM, so Node tests import it directly.
 
+// The names the page uses for actions, preconditions, rules and business functions. The core's own
+// are here; the connected system's come from its connector (`overview.connector.labels`, O3b), set
+// once per overview by `setLabels`, so the page names no system of its own.
 export const ACTIONS = {
   continue_monitoring: 'Keep monitoring',
-  restrict_network_flow: "Restrict the helper's archive flow",
-  block_one_destination: 'Block archive.example.test',
-  disable_account: 'Disable svc-warehouse-helper',
-  activate_backup: 'Move order intake to the backup station',
-  isolate_workstation: 'Isolate workstation-07',
-  allow_network_flow: 'Lift the flow restriction',
-  unblock_one_destination: 'Unblock archive.example.test',
-  enable_account: 'Re-enable svc-warehouse-helper',
-  restore_primary: 'Move order intake back to workstation-07',
-  reconnect_workstation: 'Reconnect workstation-07',
-  restart_order_service: 'Restart the order service',
 };
 
 export const PRECONDITIONS = {
   complete_run_history: 'the run history is incomplete',
   mission_healthy: 'the mission is not healthy',
   not_already_in_effect: 'already in effect',
-  suspicious_transfer_observed: 'no open suspicious transfer it would stop',
-  no_covering_change: 'an approved change covers the uploads',
-  'order_intake_on_backup (rule C12)': 'order intake is not on the backup (rule C12)',
   control_state_available: 'the control state is unknown',
 };
 
 export const RULES = {
-  R1: 'Unknown process',
-  R2: 'Upload outside the baseline',
-  R3: 'Inventory read beyond the baseline',
-  R4: 'Control denial',
-  R5: 'Control changed outside the agent',
-  R6: 'Order service unavailable',
-  I1: 'Approved change recorded',
   A1: 'A flow or reader the warm-up never saw',
   A2: 'A rate far above the learned one',
   A3: 'A steady series that stopped',
   A4: 'Over a reviewed limit',
 };
 
-export const FUNCTIONS = {
-  'order-intake': 'Order intake',
-  'archive-reconciliation': 'Archive reconciliation',
-  reporting: 'Reporting',
-  'label-sync': 'Label sync',
-};
+export const FUNCTIONS = {};
+
+const TABLES = { actions: ACTIONS, preconditions: PRECONDITIONS, rules: RULES, functions: FUNCTIONS };
+
+// Add the connector's labels (strings only; the server's values are data, set as text by the page).
+export function setLabels(labels) {
+  if (!labels || typeof labels !== 'object') return;
+  for (const [name, table] of Object.entries(TABLES)) {
+    const given = labels[name];
+    if (!given || typeof given !== 'object') continue;
+    for (const [key, value] of Object.entries(given)) {
+      if (typeof value === 'string' && value) table[key] = value;
+    }
+  }
+}
 
 export const EXECUTION = {
   idle: 'Nothing has run', ready: 'Approved, ready', running: 'Running', verified: 'Verified',
@@ -100,12 +91,13 @@ export function rate(value) {
   return typeof value === 'number' && Number.isFinite(value) ? value.toFixed(value >= 10 ? 0 : 1) : '–';
 }
 
-// "workstation-07/archive-sync as svc-archive-sync > archive.example.test" -> "archive-sync > archive.example.test"
+// "host/process as account > destination" -> "process > destination"
 export function shortFlow(label) {
   const match = /^[^/]+\/(\S+) as \S+ > (\S+)$/.exec(String(label || ''));
   return match ? `${match[1]} > ${match[2]}` : String(label || '');
 }
 
 export function shortId(eventId) {
-  return typeof eventId === 'string' ? eventId.replace(/^evt-0*/, 'evt-') : '';
+  // "abc-000042" -> "abc-42": a prefixed, zero-padded event ID, shortened for the page.
+  return typeof eventId === 'string' ? eventId.replace(/^([A-Za-z]+-)0+(?=\d)/, '$1') : '';
 }

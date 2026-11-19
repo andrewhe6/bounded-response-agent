@@ -5,16 +5,21 @@ the autonomy gate and the registry run over it unchanged.
 """
 
 import asyncio
+import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
+from importlib import metadata
+from pathlib import Path
 
 import pytest
+from starlette.testclient import TestClient
 
 from fake_connector import FEED, PAUSE, POLICY, RESUME, KioskCatalog, KioskConnector, KioskSystem
 from integrations.warehouse import actions
 from integrations.warehouse.connector import WarehouseConnector
-from product import autonomy, registry
+from product import autonomy, integration_settings, registry
 from product.grants import GrantAuthority
-from product.integration import Connector, Evidence, Executor, GrantChecks
+from product.integration import Connector, ConnectorSetup, Evidence, Executor, GrantChecks
 
 NOW = datetime.now(timezone.utc)
 
@@ -74,10 +79,116 @@ def test_the_registry_checks_the_interface_and_the_id(kiosk_registered):
         registry.unregister("impostor")
     registry.register("broken", "fake_connector:KioskSystem")
     try:
-        with pytest.raises(TypeError, match="does not implement"):
+        with pytest.raises(registry.ConnectorProblem, match="interface None; this agent build speaks interface 1"):
             registry.load("broken")
     finally:
         registry.unregister("broken")
+    registry.register("partial", "test_connectors:PartialKiosk")
+    try:
+        with pytest.raises(registry.ConnectorProblem, match="does not implement"):
+            registry.load("partial")
+    finally:
+        registry.unregister("partial")
+
+
+class FutureKiosk(KioskConnector):
+    """A kiosk built for a connector interface this build doesn't speak."""
+    id, interface = "future", 2
+
+
+class PartialKiosk:
+    """Declares the interface but implements none of it."""
+    id, interface = "partial", 1
+
+
+# ----- O1: the settings name the connector; plugins; setup hooks -----
+
+def entry_points(**groups):
+    """A stand-in for importlib.metadata.entry_points over the given groups' (name, value) pairs."""
+    def lookup(*, group):
+        return [metadata.EntryPoint(name, value, group) for name, value in groups.get(group, ())]
+    return lookup
+
+
+def test_the_settings_choose_the_connector(tmp_path, monkeypatch, kiosk_registered):
+    path = tmp_path / "integrations.toml"
+    monkeypatch.setattr(integration_settings, "INTEGRATIONS_PATH", path)
+    assert registry.configured_name() == "warehouse"  # no settings file: the default
+    path.write_text('[kiosk]\nrun_id = "from-settings"\n', encoding="utf-8")
+    assert registry.configured_name() == "kiosk"
+    connector = registry.load()
+    assert isinstance(connector, KioskConnector) and connector.system.run_id == "from-settings"
+    path.write_text('[orders]\n', encoding="utf-8")
+    with pytest.raises(registry.ConnectorProblem, match="Unknown connector: orders.*bounded_response.connectors"):
+        registry.load()
+    path.write_text('[kiosk]\n[warehouse]\ncontract = "3"\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="exactly one connector table"):
+        registry.configured_name()
+
+
+def test_a_connector_for_another_interface_is_refused():
+    registry.register("future", "test_connectors:FutureKiosk")
+    try:
+        with pytest.raises(registry.ConnectorProblem, match="implements connector interface 2.*speaks interface 1"):
+            registry.load("future")
+    finally:
+        registry.unregister("future")
+
+
+def test_installed_plugins_are_found_by_entry_point_and_never_replace_a_connector(monkeypatch):
+    monkeypatch.setattr(registry.metadata, "entry_points", entry_points(**{
+        registry.GROUP: [("kiosk", "fake_connector:KioskConnector"), ("warehouse", "fake_connector:KioskConnector"),
+                         ("Bad Name", "fake_connector:KioskConnector"), ("odd", "not a path")],
+        registry.SETUP_GROUP: [("kiosk", "fake_connector:KioskSetup")]}))
+    assert registry.names() == ("contract", "kiosk", "warehouse")
+    assert isinstance(registry.load("kiosk"), KioskConnector)
+    assert isinstance(registry.load("warehouse"), WarehouseConnector)  # a plugin can't take a built-in name
+    hooks = registry.setup("kiosk")
+    assert isinstance(hooks, ConnectorSetup) and hooks.checks(live=True) == [] and hooks.launcher() is None
+    with pytest.raises(ValueError, match="run_id"):
+        hooks.settings({"run_id": 7}, Path("."))
+
+    def broken(*, group):
+        raise RuntimeError("damaged metadata")
+    monkeypatch.setattr(registry.metadata, "entry_points", broken)
+    assert registry.names() == ("contract", "warehouse")  # damaged metadata: no plugins, and the agent still runs
+
+
+def test_the_warehouse_setup_hooks_load_with_the_standard_library_alone():
+    # The setup checker and the launcher run before the requirements are installed: the hooks'
+    # modules must not import the agent's packages (mcp, openai, starlette, uvicorn).
+    code = ("import sys; from product import registry; hooks = registry.setup('warehouse'); "
+            "heavy = sorted(m for m in ('mcp', 'openai', 'starlette', 'uvicorn') if m in sys.modules); "
+            "print(type(hooks).__name__, heavy)")
+    shown = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1],
+                           capture_output=True, text=True, timeout=60)
+    assert shown.returncode == 0, shown.stderr
+    assert shown.stdout.strip() == "WarehouseSetup []"
+
+
+def test_the_kiosk_runs_the_real_server_from_its_settings_alone(tmp_path, monkeypatch):
+    # O1's done-when: an installed kiosk plugin and a [kiosk] table; no code names the kiosk.
+    monkeypatch.setattr(registry.metadata, "entry_points", entry_points(**{
+        registry.GROUP: [("kiosk", "fake_connector:KioskConnector")],
+        registry.SETUP_GROUP: [("kiosk", "fake_connector:KioskSetup")]}))
+    path = tmp_path / "integrations.toml"
+    path.write_text('[kiosk]\nrun_id = "kiosk-from-settings"\n', encoding="utf-8")
+    monkeypatch.setattr(integration_settings, "INTEGRATIONS_PATH", path)
+    import server
+    app = server.create_app(watch_loop=False)
+    assert server.mcp.name == "bounded-response-kiosk"
+    browser = TestClient(app, base_url="http://127.0.0.1:8000")
+    browser.headers.update({"X-Dashboard-Token": app.state.dashboard_token})
+    app.state.connector.system.emit("login", "till-1", user="stranger")
+    app.state.watch.seen()
+    asyncio.run(app.state.watch.tick())
+    overview = browser.get("/api/overview").json()
+    assert overview["connector"]["id"] == "kiosk" and overview["connector"]["deployment"] == "kiosk-from-settings"
+    assert [row["rule"] for row in overview["system"]["flagged"]] == ["K1"]
+    # Settings that name no connector this build can run stop the server with the fix.
+    path.write_text('[orders]\n', encoding="utf-8")
+    with pytest.raises(SystemExit, match="Unknown connector: orders.*bra check"):
+        server.main(["--port", "8123"])
 
 
 # ----- the warehouse connector delegates to the warehouse modules -----

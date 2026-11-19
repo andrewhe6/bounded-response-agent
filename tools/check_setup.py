@@ -2,85 +2,47 @@
 
 Plan task P2.1a. Run it from the repository root, in the agent window:
 
-    .venv\\Scripts\\python.exe tools\\check_setup.py            # everything, once the lab is up
-    .venv\\Scripts\\python.exe tools\\check_setup.py --no-lab   # before the lab is started
+    .venv\\Scripts\\python.exe tools\\check_setup.py            # everything, once the system is up
+    .venv\\Scripts\\python.exe tools\\check_setup.py --no-lab   # before the system is started
 
 Each check prints OK, WARN or FAIL, and every failure says how to fix it. The exit code is 1 if
 any check failed. It reads the two private files in the configuration folder (`BRA_CONFIG_DIR`,
 else ~/.bounded-response-conf), checks that the folder is outside every repository and that the API
-key file holds a key without printing it, and reads the lab only through its fixed read-only
-routes. It never calls a model, never writes to the lab, never opens the lab console and never changes a file.
-`bra check` runs it too.
+key file holds a key without printing it, and says which connector the settings name, whether this
+build can run it and whether its settings table is valid. The connector's own checks follow (O1c;
+for the warehouse: its lab folder, Docker, the lab's read-only routes and its ports). It never
+calls a model, never writes to the connected system, never opens its console and never changes a
+file. `bra check` runs it too.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
-import shutil
-import socket
 import sqlite3
 import subprocess
 import sys
 import tempfile
 from importlib import metadata
 from pathlib import Path
-from typing import Callable, NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from product import paths  # noqa: E402 - the standard library only, so it loads before the requirements
+# The standard library only, so these load before the requirements are installed.
+from product import localhost, paths  # noqa: E402
+from product.integration import Check as Result  # noqa: E402
 
 PYTHON = (3, 14)
-DASHBOARD_PORT, LAB_PORTS = 8000, (8765, 8766)
-# The lab's operator console (lab contract 3.0.0): 8767, or LAB_CONSOLE_PORT, or the free port
-# `tools/demo.py up` chose and recorded in runtime/lab.json when 8767 was taken.
-CONSOLE_PORT = 8767
-LAB_FILE = ROOT / "runtime" / "lab.json"
+DASHBOARD_PORT = 8000
 CONFIG_HINT = paths.config_hint()
-
-
-def recorded_console_port() -> int | None:
-    """The console port the launcher started the lab with, if it recorded one."""
-    try:
-        port = json.loads(LAB_FILE.read_text(encoding="utf-8")).get("console_port")
-    except (OSError, ValueError, AttributeError):
-        return None
-    return port if type(port) is int and 1024 <= port <= 65535 else None
-
-
-def console_port(lab_answers: bool | None = None) -> int | None:
-    """The console's host port: LAB_CONSOLE_PORT; else, while the lab runs, the port the launcher
-    recorded; else 8767. None if the variable is malformed."""
-    value = os.environ.get("LAB_CONSOLE_PORT")
-    if value is None:
-        return (recorded_console_port() if lab_answers else None) or CONSOLE_PORT
-    return int(value) if value.isdigit() and 1024 <= int(value) <= 65535 else None
-
-
-class Result(NamedTuple):
-    status: str  # "OK", "WARN" or "FAIL"
-    name: str
-    detail: str
-    fix: str = ""
 
 
 def run(command: list[str], timeout: float = 60) -> subprocess.CompletedProcess:
     """One fixed local command, with its output captured (never a shell)."""
-    return subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
-
-
-def listening(port: int) -> bool:
-    """Whether something accepts connections on this loopback port."""
-    try:
-        with socket.create_connection(("127.0.0.1", port), timeout=0.5):
-            return True
-    except OSError:
-        return False
+    return localhost.run(command, timeout=timeout, capture=True)
 
 
 def check_python() -> Result:
@@ -179,26 +141,43 @@ def check_config_dir() -> Result:
     return Result("OK", "Config folder", f"{CONFIG_HINT}, outside every repository")
 
 
-def check_lab_settings() -> Result:
-    """integrations.toml, strictly validated, and the lab folder it names."""
-    fix = (f"Rerun the first block of README step 3, or edit {CONFIG_HINT}/integrations.toml so lab_dir is "
-           "the lab clone's warehouse folder.")
+def connector_setup() -> tuple[Result, object | None]:
+    """Which connector integrations.toml names (its one connector table), whether this build can
+    run it (known, and built for this connector interface), and whether its table is valid. Also
+    returns the connector's setup hooks, whose own checks follow."""
+    fix = (f"Edit {CONFIG_HINT}/integrations.toml: it holds one connector table, such as the one in "
+           "config/integrations.example.toml, and at most one [watch] and one [detection] table.")
     try:
-        from product import integration_settings
-        from integrations.warehouse import control as warehouse_control
-        settings = integration_settings.load_warehouse_settings()
+        from product import integration_settings, registry
+        found = integration_settings.connector_table()
+        name = found.name or registry.DEFAULT
+        hooks = registry.setup(name)
     except ImportError:
-        return Result("FAIL", "Lab settings", "the agent's modules can't be imported",
-                      "Install the requirements first (see above).")
+        return Result("FAIL", "Connector", "the agent's modules can't be imported",
+                      "Install the requirements first (see above)."), None
+    except registry.ConnectorProblem as error:
+        return Result("FAIL", "Connector", str(error), "See the message: name a connector this build knows, "
+                      "or install one built for its interface."), None
     except ValueError as error:
-        return Result("FAIL", "Lab settings", f"integrations.toml: {error}", fix)
+        return Result("FAIL", "Connector", f"integrations.toml: {error}", fix), None
     try:
-        folder = warehouse_control.compose_dir(settings)
+        cls = registry.connector_class(name)
+        described = f"{name} ({cls.title}), connector interface {cls.interface}"
+    except ImportError:
+        described = f"{name} (its code needs the requirements: install them first)"
     except ValueError as error:
-        reason = ("lab_dir is not set, so approved controls would be refused" if str(error) == "lab_dir_unset" else
-                  "lab_dir isn't a warehouse folder whose compose.yaml names the warehouse-demo project")
-        return Result("FAIL", "Lab settings", f"integrations.toml: {reason}", fix)
-    return Result("OK", "Lab settings", f"read_url {settings.read_url}; lab_dir {folder}")
+        return Result("FAIL", "Connector", str(error), "See the message: name a connector this build knows, "
+                      "or install one built for its interface."), hooks
+    if found.name is None:
+        return Result("OK", "Connector", f"{described}; no integrations.toml, so its defaults"), hooks
+    if hooks is None:
+        return Result("WARN", "Connector", f"{described}; it offers no setup checks, so [{name}] isn't checked here",
+                      "Its own documentation says what its settings table holds."), hooks
+    try:
+        hooks.settings(found.table, found.base)
+    except ValueError as error:
+        return Result("FAIL", "Connector", f"{described}; integrations.toml: {error}", fix), hooks
+    return Result("OK", "Connector", f"{described}; [{name}] is valid"), hooks
 
 
 def check_watch_settings() -> Result:
@@ -222,112 +201,10 @@ def check_watch_settings() -> Result:
     return Result("OK", "Watch settings", detail)
 
 
-def check_docker() -> Result:
-    fix = "Install Docker Desktop, start it, and wait until it says it is running (Linux containers)."
-    if shutil.which("docker") is None:
-        return Result("FAIL", "Docker", "the docker CLI isn't on PATH", fix)
-    try:
-        info = run(["docker", "info", "--format", "{{.OSType}}"], timeout=30)
-        compose = run(["docker", "compose", "version", "--short"], timeout=30)
-    except (OSError, subprocess.SubprocessError):
-        return Result("FAIL", "Docker", "docker didn't answer", fix)
-    if info.returncode != 0 or info.stdout.strip() != "linux":
-        return Result("FAIL", "Docker", "Docker Desktop isn't running Linux containers", fix)
-    if compose.returncode != 0:
-        return Result("FAIL", "Docker", "docker compose isn't available", "Update Docker Desktop.")
-    return Result("OK", "Docker", f"Linux containers; Compose {compose.stdout.strip()}")
-
-
-def check_lab(read: Callable[[str], dict] | None = None) -> tuple[Result, bool]:
-    """The lab answers on read_url with contract 3.x, and its reads match the contract.
-
-    Also returns whether the lab answered at all, which the ports check needs.
-    """
-    try:
-        from integrations.warehouse import adapter as warehouse_adapter
-        from integrations.warehouse import watch as warehouse_watch
-    except ImportError:
-        return Result("FAIL", "Lab", "the agent's modules can't be imported", "Install the requirements first."), False
-    read = read or warehouse_adapter.read_docker
-    answered = False
-    try:
-        ready = read("/ready")
-        answered = True
-        run_id = warehouse_watch.check_ready(ready)
-        data = warehouse_adapter.validate_events(read("/events?limit=100&after=0"))
-        health, rules = read("/health"), read("/rules")
-        warehouse_adapter.validate_state(health, rules, run_id)
-        warehouse_adapter.validate_controls(read("/controls"), run_id)
-        traffic = warehouse_adapter.validate_components(read("/components"), run_id)["traffic"]
-        if data["run_id"] != run_id:
-            raise warehouse_watch.LabProblem("between_runs")
-    except (ValueError, OSError, KeyError, TypeError) as error:
-        problem = warehouse_watch.read_problem(error)
-        # An HTTP error on /ready still came from the lab; a refused or settings error did not.
-        answered = answered or problem.kind in {"between_runs", "invalid"}
-        status = "WARN" if problem.kind in {"no_run", "between_runs"} else "FAIL"
-        return Result(status, "Lab", f"{problem.kind.replace('_', ' ')}", str(problem)), answered
-    return Result("OK", "Lab", f"contract 3, run {run_id[:8]}..., {data['latest_sequence']} events, "
-                  f"mission {'healthy' if health['healthy'] else 'unhealthy'}, "
-                  f"business traffic {'on' if traffic['enabled'] else 'off'}"), True
-
-
-def check_ports(lab_answers: bool | None) -> list[Result]:
-    """Port 8000 for the dashboard; 8765 and 8766 for the lab. `None`: the lab wasn't checked."""
-    results = []
-    if listening(DASHBOARD_PORT):
-        results.append(Result("WARN", "Port 8000", "in use: is the dashboard already running?",
-                              r"If it isn't, start the dashboard on another port: "
-                              r".venv\Scripts\python.exe server.py --port 8001"))
-    else:
-        results.append(Result("OK", "Port 8000", "free for the dashboard"))
-    busy = ", ".join(str(port) for port in LAB_PORTS if listening(port))
-    if lab_answers:
-        results.append(Result("OK", "Ports 8765, 8766", "held by the running lab"))
-    elif not busy:
-        results.append(Result("OK", "Ports 8765, 8766", "free for the lab"))
-    elif lab_answers is None:
-        results.append(Result("WARN", "Ports 8765, 8766", f"{busy} in use: is the lab already running?",
-                              "Run this again without --no-lab to check the lab."))
-    else:
-        results.append(Result("FAIL", "Ports 8765, 8766", f"{busy} in use, but the lab doesn't answer",
-                              "Stop whatever holds them, then start the lab (README step 4)."))
-    results.append(check_console_port(lab_answers))
-    return results
-
-
-def check_console_port(lab_answers: bool | None) -> Result:
-    """The lab console's host port. The checker never opens the console: it only sees whether the
-    port is taken, and by the running lab or by something else."""
-    port = console_port(lab_answers)
-    if port is None:
-        return Result("FAIL", "Console port", "LAB_CONSOLE_PORT is not a port number from 1024 to 65535",
-                      "Set it to a free port, such as 8768, or unset it to use 8767.")
-    name = f"Console port {port}"
-    if lab_answers:
-        if listening(port):
-            return Result("OK", name, "held by the running lab")
-        return Result("WARN", name, "nothing answers there, though the lab runs",
-                      "Run this check with the LAB_CONSOLE_PORT the lab was started with.")
-    if not listening(port):
-        return Result("OK", name, "free for the lab's console")
-    if "LAB_CONSOLE_PORT" not in os.environ and lab_answers is not None:
-        return Result("WARN", name, "used by another program; tools/demo.py up picks the next free port for the "
-                      "console", "Nothing to do with the launcher. Starting the lab by hand with docker compose? "
-                      "Set LAB_CONSOLE_PORT to a free port first.")
-    other = port + 1 if port < 65535 else 8768
-    fix = (f"Something else uses {port}. Start the lab with another console port, for example "
-           f"$env:LAB_CONSOLE_PORT = \"{other}\" (PowerShell) or LAB_CONSOLE_PORT={other} (bash), "
-           "then run the launcher or docker compose up from the same window.")
-    if lab_answers is None:
-        return Result("WARN", name, "in use: is the lab already running?",
-                      "Run this again without --no-lab to check the lab. If the lab isn't running: " + fix)
-    return Result("FAIL", name, "in use, but the lab doesn't answer", fix)
-
-
-def check_store(path: Path | None = None) -> Result:
-    """The agent's SQLite store (M1c): its folder takes files, and an existing database opens read
-    only at a schema this build knows. Nothing is created or changed."""
+def check_store(path: Path | None = None, connector: str | None = None) -> Result:
+    """The agent's SQLite store (M1c) in its runtime folder (O2a): the folder takes files, and an
+    existing database opens read only at a schema this build knows and belongs to this connector's
+    agent (O2b). Nothing is created or changed."""
     from product import agent_store
 
     path = Path(path or agent_store.DEFAULT_PATH)
@@ -345,28 +222,46 @@ def check_store(path: Path | None = None) -> Result:
     try:
         with sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, timeout=2) as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
+            row = db.execute("SELECT value FROM settings WHERE key = 'connector'").fetchone() if version else None
     except sqlite3.Error as error:
         return Result("WARN", "Agent store", f"{path.name} doesn't open ({type(error).__name__})",
                       f"Stop the dashboard and move {path.name} aside; a new one is created at the next start.")
     if version > agent_store.SCHEMA_VERSION:
         return Result("FAIL", "Agent store", f"{path.name} is from a newer build (schema {version})",
                       "Run the agent build that created it, or move the file aside.")
+    try:
+        owner = json.loads(row[0]) if row else None
+    except ValueError:
+        owner = None
+    if connector and type(owner) is str and owner != connector:
+        return Result("FAIL", "Agent store", f"{folder.name}/{path.name} belongs to the {owner} connector's agent",
+                      f"Give the {connector} agent its own runtime folder: set BRA_RUNTIME_DIR, or run "
+                      "bra serve --runtime-dir <folder>.")
     return Result("OK", "Agent store", f"{folder.name}/{path.name}, schema {version}")
 
 
+def check_dashboard_port() -> Result:
+    if localhost.listening(DASHBOARD_PORT):
+        return Result("WARN", f"Port {DASHBOARD_PORT}", "in use: is the dashboard already running?",
+                      r"If it isn't, start the dashboard on another port: "
+                      r".venv\Scripts\python.exe server.py --port 8001")
+    return Result("OK", f"Port {DASHBOARD_PORT}", "free for the dashboard")
+
+
 def checks(*, lab: bool = True) -> list[Result]:
+    connector, hooks = connector_setup()
     results = [check_python(), check_requirements(), check_config_dir(), *check_model_settings(),
-               check_lab_settings(), check_watch_settings(), check_docker(), check_store()]
-    lab_answers = None
-    if lab:
-        reach, lab_answers = check_lab()
-        results.append(reach)
-    return results + check_ports(lab_answers)
+               connector, check_watch_settings(), check_store(connector=getattr(hooks, "id", None)),
+               check_dashboard_port()]
+    if hooks is not None:
+        results += [Result(*check) for check in hooks.checks(live=lab)]
+    return results
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check this computer's setup; prints no secret.")
-    parser.add_argument("--no-lab", action="store_true", help="skip the lab check, before the lab is started")
+    parser.add_argument("--no-lab", action="store_true",
+                        help="skip the connected system's live checks, before it is started")
     args = parser.parse_args(argv)
     results = checks(lab=not args.no_lab)
     for result in results:

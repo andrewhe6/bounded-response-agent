@@ -6,7 +6,8 @@ revision 6 the generic parts live in `product/` and `webapp/`, and everything th
 its connector, `integrations/warehouse/` ([connectors.md](connectors.md)); the product's additions
 are under [Detection](#detection), [Modes, revocation and durability](#modes-revocation-and-durability)
 and [Headless and packaging](#headless-and-packaging). The retired reporting demo's sections are gone;
-it is preserved at the `legacy-main` tag.
+it is preserved at the `legacy-main` tag. Plan revision 7 adds [Contract systems](#contract-systems):
+any system that serves the agent contract, through one generic connector and a reviewed manifest.
 
 ## Warehouse mode
 
@@ -446,8 +447,38 @@ inside a git repository. `pyproject.toml` (version 2.0.0) installs the `bra` com
 | `runtime/reports.jsonl` | Accepted Monitor reports (`RPT-*`), one bounded record per line. |
 | `runtime/audit.jsonl` | Proposals, approvals, authorizations, execution steps, mode changes, revocations, reconciliations and relearns (`AUD-*`). |
 | `tests/warehouse_evaluation/` | Test-only answer keys, including the demo matrix (MX-01 to MX-10). Never loaded by the running server or MCP. |
+| `manifests/<system>/` and `manifests/lock.json` | A contract system's reviewed manifest and reference, pinned by SHA-256 (revision 7). An unpinned or edited one observes only. |
+| `tests/portal_evaluation/` | The portal's test-only answer key (PRT-01 to PRT-07). |
 
-`runtime/` is ignored by Git and never committed.
+`runtime/` is ignored by Git and never committed; an agent for another system takes its own runtime
+folder (`BRA_RUNTIME_DIR` or `bra serve --runtime-dir`).
+
+## Contract systems
+
+With a `[contract]` table instead of `[warehouse]`, the agent runs `integrations/contract/` over a
+system that serves the [agent contract](contracts/agent-contract-v1/README.md), configured by its
+reviewed manifest ([connectors.md](connectors.md#the-contract-connector)). What differs from the
+warehouse mode above:
+
+- **The scan** reads `/ready`, the new `/events`, `/controls`, `/health` and `/metrics`, each checked
+  against the contract's schema and the run; once per run it checks that `/capabilities` still
+  offers every action of the pinned manifest with the same kind, target and reversal, else the
+  system is *incompatible* until reviewed.
+- **Detection** is the reference's rule pack (or the manifest's), whose checks the manifest builds
+  from the predicate library, and the anomaly detector over the counters the manifest scopes.
+- **A capture** reads the whole run, `/health` and `/controls` twice to prove nothing moved, and
+  binds them with the manifest's and the reference's digests. It neither shows nor binds
+  `/health`'s business count, which moves with ambient work.
+- **The comparison** is `product/comparison.py`'s engine over the manifest's model: units of
+  suspicious activity and their companions, each action's effect, the mission and the business
+  functions, two-step plans, covering changes and the model's uncertainties.
+- **A control** goes over HTTP with the control token from the private folder, or through the one
+  program `[contract] exec_program` names, run with `docker compose exec -T` in `exec_service`. It
+  carries a fresh operation ID; the Executor verifies it by `/controls`, its own control event, the
+  manifest's probe and the mission, rolls it back once if that fails, and looks an unknown outcome up
+  at `/operations/{id}`, never resending it.
+- **Docker runtime counters** (`[contract] docker_project`) are read only for a project carrying the
+  `bounded-response.agent: read` label, on this computer's engine, never from a container.
 
 ## Verification scope
 

@@ -14,7 +14,7 @@ from integrations.warehouse import read_tools as warehouse_mcp
 from integrations.warehouse import watch as warehouse_watch
 from product.decision import DecisionRunner
 from product.monitor import MonitorRunner
-from product.reference_store import ReferenceStore
+from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from fakes import FakeModel, final, settings
 from test_warehouse import model_for
 from test_warehouse_decision import selection

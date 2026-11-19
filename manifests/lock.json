@@ -1,0 +1,13 @@
+{
+  "lock_version": 1,
+  "systems": {
+    "portal": {
+      "manifest": "9ce9b4e1568c66d489f09d315394b9d8b12cafa158aaea52caecf585548008bc",
+      "reference": "6d6762272613a5f049eafc75f8350ca8eba2a6e4e887702fffe8035ef38d4bfc"
+    },
+    "warehouse": {
+      "manifest": "7439ed2414c342986677007c0981edaa6c53143a6a22d0c465331c28b8219ffe",
+      "reference": "d73340aa7db2dda4a365d3aa938d244ef96f82d97ecfbec72bad7f198c7325ab"
+    }
+  }
+}

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from product.reference_store import ReferenceStore
+from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
 from integrations.warehouse.adapter import WarehouseEvidence, events_path, read_docker, read_run_events
 from integrations.warehouse.executor import WarehouseExecutor

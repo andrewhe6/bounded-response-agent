@@ -7,8 +7,10 @@ import re
 from pathlib import Path
 from typing import Any
 
+from product import paths
 
-RUNTIME_DIR = Path(__file__).parents[1] / "runtime"
+
+RUNTIME_DIR = paths.runtime_dir()  # BRA_RUNTIME_DIR, else the clone's runtime/ (O2a)
 MAX_RECORD_BYTES = 8192
 # An audit entry's JSON details; an approval naming the flow target with every binding needs ~520.
 MAX_DETAILS_CHARS = 1000
