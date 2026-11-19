@@ -9,3 +9,4 @@ docs/contracts/agent-contract-v1/** text eol=lf
 templates/** text eol=lf
 manifests/** text eol=lf
 tests/fixtures/manifests/** text eol=lf
+tests/fixtures/portal/** text eol=lf

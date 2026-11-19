@@ -49,6 +49,13 @@ from typing import Any, Callable, Mapping, NamedTuple, Protocol, Sequence, runti
 INTERFACE = 1
 
 
+def served_system(connector: Any) -> str:
+    """What one agent's runtime folder and MCP tools are bound to: the connector, and, for a connector
+    that serves one named system of many (the contract connector), that system too."""
+    system = getattr(connector, "system", None)
+    return f"{connector.id}/{system}" if type(system) is str and system != connector.id else connector.id
+
+
 class Check(NamedTuple):
     """One setup check's answer, as `bra check` prints it. Never a secret in any field."""
     status: str      # "OK", "WARN" or "FAIL"

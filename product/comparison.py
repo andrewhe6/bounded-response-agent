@@ -23,7 +23,8 @@ connector, from a reviewed manifest) hands the engine:
 - *units*: how suspicious activity groups into what a control stops (flows of host, process,
   account and destination, say): which events make one, which fields they carry, how a
   missing field is filled (from an earlier event, else the baseline), which units the baseline
-  approves, and which approved ones an alert anomaly names anyway;
+  approves, which approved ones an alert anomaly names anyway, and which other events accompany
+  a unit's attempts (its *companions*: a process starting before it uploads);
 - each *action's effect*: the units it stops (a match on their fields), whether it needs a
   suspicious unit to stop, what it requires of the other controls (a two-step plan's first step
   enables it), and how its exact target shows in the events;
@@ -148,8 +149,9 @@ class Model:
 
     def _units(self, units: Any) -> None:
         if type(units) is not dict or set(units) - {"fields", "from", "enrich", "approved", "anomalies", "label",
-                                                     "unknown"} or not {"fields", "from"} <= set(units):
-            raise ValueError("units has fields and from, and at most enrich, approved, anomalies, label and unknown.")
+                                                     "unknown", "companions"} or not {"fields", "from"} <= set(units):
+            raise ValueError("units has fields and from, and at most enrich, approved, anomalies, label, unknown "
+                             "and companions.")
         fields = units["fields"]
         if type(fields) is not list or not 1 <= len(fields) <= 6 or not all(type(f) is str and NAME.fullmatch(f)
                                                                             for f in fields):
@@ -197,6 +199,19 @@ class Model:
                                  "(a list, or unit field -> label).")
             anomalies = {**anomalies, "fields": named}
         self.anomalies = anomalies
+        # Events that accompany a unit's attempts without being attempts themselves (a process
+        # starting, say): a match and the unit fields they carry. The watch counts one as part of a
+        # containment echo when the same batch holds an attempt of that unit the agent's control denied.
+        self.companions = []
+        companions = units.get("companions", [])
+        if type(companions) is not list or len(companions) > 4:
+            raise ValueError("units.companions is at most 4 matches with the unit fields they carry.")
+        for item in companions:
+            if (type(item) is not dict or set(item) != {"match", "fields"} or type(item["fields"]) is not dict
+                    or not item["fields"] or not set(item["fields"]) <= set(fields)
+                    or not all(type(path) is str and PATH.fullmatch(path) for path in item["fields"].values())):
+                raise ValueError("A unit companion has a match and the unit fields it carries, as event paths.")
+            self.companions.append((_match(item["match"], "units.companions.match"), dict(item["fields"])))
         self.label = units.get("label", " / ".join("{" + f + "}" for f in fields))
         self.unknown = units.get("unknown", "unknown")
 

@@ -1,11 +1,12 @@
 """Conformance (O12): every connector passes the same tests, and a running system can be checked
 against the agent contract, read-only.
 
-O12b runs the warehouse, the kiosk and a contract system (the notes service) through the same
-parametrized checks: the interface and its version, no grant in anything shown, a malformed or
-refused read classified honestly, an idempotent lookup that only reads, and a map consistent with
-its topology. O12a checks the notes service with `tools/verify_system.py`'s checks, and a system
-that leaks a token or names a scenario.
+O12b runs the warehouse, the kiosk and two contract systems (the notes service, and the document
+portal from its pinned manifest, O15e) through the same parametrized checks: the interface and its
+version, no grant in anything shown, a malformed or refused read classified honestly, an
+idempotent lookup that only reads, and a map consistent with its topology. O12a checks the notes
+service with `tools/verify_system.py`'s checks, and a system that leaks a token or names a
+scenario; tests/test_portal.py checks the portal the same way.
 """
 
 from __future__ import annotations
@@ -20,17 +21,20 @@ from fake_connector import KioskConnector, KioskSystem
 from integrations.contract.conformance import verify
 from integrations.warehouse.connector import WarehouseConnector
 from notes_system import NotesSystem
+from portal_fixture import start_portal
 from product.integration import INTERFACE, Connector
 
 
-def connectors(tmp_path):
-    return {"warehouse": WarehouseConnector(), "kiosk": KioskConnector(KioskSystem()),
-            "contract": connected(tmp_path).connector}
+def connectors(tmp_path, monkeypatch, name):
+    if name == "portal":
+        return start_portal(tmp_path, monkeypatch).connector
+    return {"warehouse": WarehouseConnector, "kiosk": lambda: KioskConnector(KioskSystem()),
+            "contract": lambda: connected(tmp_path).connector}[name]()
 
 
-@pytest.fixture(params=["warehouse", "kiosk", "contract"])
-def connector(request, tmp_path):
-    return connectors(tmp_path)[request.param]
+@pytest.fixture(params=["warehouse", "kiosk", "contract", "portal"])
+def connector(request, tmp_path, monkeypatch):
+    return connectors(tmp_path, monkeypatch, request.param)
 
 
 def test_the_interface_and_its_version(connector):

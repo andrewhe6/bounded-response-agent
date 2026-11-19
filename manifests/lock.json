@@ -1,4 +1,9 @@
 {
   "lock_version": 1,
-  "systems": {}
+  "systems": {
+    "portal": {
+      "manifest": "69a402ff70c1d46e69a7b4be5c95fd2b1cc42ebc1b90c5725fcecadb24fe483a",
+      "reference": "6d6762272613a5f049eafc75f8350ca8eba2a6e4e887702fffe8035ef38d4bfc"
+    }
+  }
 }

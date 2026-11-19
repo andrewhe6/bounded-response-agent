@@ -1,16 +1,13 @@
 {
-  "deployment_id": "portal-dep-3f9a2c41",
-  "run_id": "7c1e9b04d2a85f63e0b17a9c",
+  "deployment_id": "portal-4356a174",
+  "run_id": "de583b88c9d4b7580f34f96e",
   "healthy": true,
   "mission": {
-    "requirement": "Staff can download shared documents through the portal API.",
+    "requirement": "Staff can read documents through the portal.",
     "met": true
   },
   "services": {
     "portal-api": {
-      "available": true
-    },
-    "file-store": {
       "available": true
     },
     "sync-worker": {
@@ -18,12 +15,12 @@
     }
   },
   "business": {
-    "count": 128,
-    "unit": "downloads"
+    "count": 35,
+    "unit": "documents"
   },
   "telemetry": {
     "healthy": true,
-    "retained_events": 3,
+    "retained_events": 6,
     "dropped_events": 0
   }
 }

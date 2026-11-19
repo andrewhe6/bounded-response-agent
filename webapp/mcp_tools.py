@@ -2,9 +2,10 @@
 control tools.
 
 Each connector registers its own tools (`connector.register_tools`); a server is built once per
-connector and shared by every app over it. `mcp` is the configured connector's server, which
-`server.py` re-exports. Monitor and Decision are offered read tools only; the control tools are
-called by trusted server code, with a grant it holds.
+connector and system (the contract connector serves one named system of many) and shared by every
+app over it. `mcp` is the configured connector's server, which `server.py` re-exports. Monitor and
+Decision are offered read tools only; the control tools are called by trusted server code, with a
+grant it holds.
 """
 
 from __future__ import annotations
@@ -14,13 +15,16 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from product import registry
+from product.integration import served_system
 
 _servers: dict[str, MCPServer] = {}
 
 
 def mcp_for(connector: Any) -> MCPServer:
-    """The MCP server for this connector, built and its tools registered on first use."""
-    server = _servers.get(connector.id)
+    """The MCP server for this connector and the system it serves, built and its tools registered on
+    first use. Its control tools check actions against that system's catalog."""
+    key = served_system(connector)
+    server = _servers.get(key)
     if server is None:
         server = MCPServer(
             f"bounded-response-{connector.id}",
@@ -28,7 +32,7 @@ def mcp_for(connector: Any) -> MCPServer:
                          "the system only with a server-held one-use grant for an exact approved proposal.",
         )
         connector.register_tools(server)
-        _servers[connector.id] = server
+        _servers[key] = server
     return server
 
 

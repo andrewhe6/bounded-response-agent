@@ -85,7 +85,13 @@ def test_a_window_without_the_full_run_and_an_unavailable_state():
 def test_the_engine_refuses_a_model_outside_its_language():
     for change in (lambda c: c.update(code="x"), lambda c: c["units"].update(fields=[]),
                    lambda c: c["functions"].update({"x": {"works": {"exec": "x"}}}),
-                   lambda c: c["changes"]["bound"].update(of=["writes"])):
+                   lambda c: c["changes"]["bound"].update(of=["writes"]),
+                   # A companion carries unit fields, as event paths, and nothing else (O15e).
+                   lambda c: c["units"].update(companions=[{"match": {"event_type": "process_start"},
+                                                             "fields": {"planet": "detail.process"}}]),
+                   lambda c: c["units"].update(companions=[{"match": {"event_type": "process_start"},
+                                                             "fields": {"process": {"value": "x"}}}]),
+                   lambda c: c["units"].update(companions=[{"match": {}, "fields": {"process": "detail.process"}}])):
         broken = deepcopy(COMPARISON)
         change(broken)
         with pytest.raises(ValueError):

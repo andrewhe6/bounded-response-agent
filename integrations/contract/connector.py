@@ -158,13 +158,19 @@ class ContractConnector:
 
     def contained(self, flagged: list[dict[str, Any]], own: Mapping[str, int], view: Any) -> list[str] | None:
         """The agent's own controls that stopped every flagged attempt (a containment echo): each flag
-        a denied or failed attempt whose unit an own control, applied before it, stops. Anything else
-        (a completed attempt, a control changed outside the agent, an unhealthy mission) is analyzed."""
+        a denied or failed attempt whose unit an own control, applied before it, stops, or a companion
+        of such an attempt in the same batch (the manifest's `units.companions`: its process starting,
+        say), after that control. Anything else (a completed attempt, a control changed outside the
+        agent, an unhealthy mission) is analyzed."""
         if not flagged or not own or self.model is None or any(item.get("event") is None for item in flagged):
             return None
-        used = set()
+        used, stopped, companions = set(), [], []
         for item in flagged:
             event = item["event"]
+            companion = next((paths for match, paths in self.model.companions if scanning_matches(event, match)), None)
+            if companion is not None:
+                companions.append((event, {name: lookup(event, path) for name, path in companion.items()}))
+                continue
             if event.get("outcome") not in {"denied", "failed"}:
                 return None
             values = {}
@@ -179,7 +185,12 @@ class ContractConnector:
             if not values or not stoppers:
                 return None
             used.update(stoppers)
-        return sorted(used)
+            stopped.append((values, min(own[name] for name in stoppers)))
+        for event, carried in companions:
+            if not any(all(values.get(name) == value for name, value in carried.items())
+                       and event.get("sequence", 0) > mark for values, mark in stopped):
+                return None
+        return sorted(used) or None
 
     def read_problem(self, error: Exception) -> Exception:
         return scanning.problem(error)

@@ -28,7 +28,7 @@ from datetime import datetime, timezone
 from typing import Any, Mapping
 
 from integrations.contract.client import ContractProblem
-from integrations.contract.evidence import dependencies, history_complete
+from integrations.contract.evidence import dependencies, history_complete, steady
 from product.runtime_store import RuntimeJournal
 from product.timeutil import timestamp
 
@@ -83,7 +83,7 @@ class ContractExecutor:
             if ready["run_id"] != run:
                 raise Stopped("inconclusive_run_changed")
             page = self.client.events_after(0, run)
-            health, controls = self.client.read("/health"), self.client.read("/controls")
+            health, controls = steady(self.client.read("/health")), self.client.read("/controls")
             again = self.client.events_after(0, run)
             if health["run_id"] != run or controls["run_id"] != run:
                 raise Stopped("inconclusive_run_changed")

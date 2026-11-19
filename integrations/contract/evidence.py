@@ -65,6 +65,14 @@ def dependencies(references: ReferenceStore) -> list[dict[str, Any]]:
     return records
 
 
+def steady(health: dict[str, Any]) -> dict[str, Any]:
+    """A /health answer as evidence holds it: without the business count. That count moves with a
+    living system's ordinary work, which never changes its events or controls, so a capture neither
+    shows nor binds it, and ambient work can't make evidence stale. The dashboard reads it from the
+    watch's scan instead."""
+    return {**health, "business": {**health["business"], "count": None}}
+
+
 def history_complete(captured: dict[str, Any], context: dict[str, Any], events_result: dict[str, Any]) -> bool:
     """The whole run is in the capture: nothing truncated or dropped, sequences gapless from 1, and
     the system's telemetry healthy and agreeing on the count."""
@@ -88,7 +96,7 @@ class ContractEvidence:
         answer = self.client.read(route)
         if answer["run_id"] != self.run_id:
             raise ContractProblem("between_runs", "The system started a new run while it was read.")
-        return answer
+        return steady(answer) if route == "/health" else answer
 
     async def read_events(self) -> dict[str, Any]:
         page = await asyncio.to_thread(self.client.events_after, 0, self.run_id)

@@ -66,7 +66,7 @@ BAD = [
     ("events", lambda d: d.update(run_id=None)),
     ("health", lambda d: d.update(services={})),
     ("health", lambda d: d["business"].update(count=-1)),
-    ("controls", lambda d: d["controls"]["revoke_api_key"].update(in_effect="no")),
+    ("controls", lambda d: d["controls"]["revoke_reporting_key"].update(in_effect="no")),
     ("metrics", lambda d: d["series"][0]["labels"].update({f"l{i}": "v" for i in range(6)})),
     ("operation", lambda d: d.update(state="done")),
     ("control-request", lambda d: d.update(operation_id="OP-1a2b3c4d5e6f")),

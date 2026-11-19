@@ -1,10 +1,10 @@
 {
-  "deployment_id": "portal-dep-3f9a2c41",
-  "run_id": "7c1e9b04d2a85f63e0b17a9c",
-  "operation_id": "OP-1A2B3C4D5E6F",
+  "deployment_id": "portal-4356a174",
+  "run_id": "de583b88c9d4b7580f34f96e",
+  "operation_id": "OP-440A8AFB4AE3",
   "state": "applied",
-  "action": "restrict_sync_flow",
-  "target": "sync-worker/partner-sync>partner.example.test",
-  "control_event_id": "prt-000004",
+  "action": "restrict_helper_flow",
+  "target": "sync-worker/share-helper>partner.example.test",
+  "control_event_id": "prt-000005",
   "in_effect": true
 }

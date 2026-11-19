@@ -1,13 +1,13 @@
 {
-  "deployment_id": "portal-dep-3f9a2c41",
-  "run_id": "7c1e9b04d2a85f63e0b17a9c",
+  "deployment_id": "portal-4356a174",
+  "run_id": "de583b88c9d4b7580f34f96e",
   "controls": {
-    "restrict_sync_flow": {
-      "target": "sync-worker/partner-sync>partner.example.test",
-      "in_effect": false,
-      "changed_event": null
+    "restrict_helper_flow": {
+      "target": "sync-worker/share-helper>partner.example.test",
+      "in_effect": true,
+      "changed_event": "prt-000005"
     },
-    "revoke_api_key": {
+    "revoke_reporting_key": {
       "target": "key-reporting",
       "in_effect": false,
       "changed_event": null

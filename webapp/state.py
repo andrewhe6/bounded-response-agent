@@ -12,6 +12,7 @@ from typing import Any
 
 from product.approvals import approvals
 from product.incidents import IncidentLog
+from product.integration import served_system
 from product.operations import Lease, OperationLog, lease_name
 from webapp import deps
 
@@ -30,9 +31,7 @@ class State:
         # Durable state (M1c). Without a usable database the app still runs, with nothing persisted.
         # A runtime folder serves one connector's agent (O2b): another connector's refuses to start.
         self.store = deps.open_store()
-        system = getattr(connector, "system", None)  # a contract connector names the one system it serves
-        binding = f"{connector.id}/{system}" if type(system) is str and system != connector.id else connector.id
-        if not self.store.bind_connector(binding):
+        if not self.store.bind_connector(served_system(connector)):
             raise ValueError(self.store.problem)
         app.state.store = self.store
         # Each episode of flagged activity or restore need, with its timeline (M1d).
