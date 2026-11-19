@@ -23,6 +23,8 @@ ROUTES = ("ready", "capabilities", "events", "health", "controls", "metrics", "o
           "control-request", "control-result", "probe-request", "probe-result", "error")
 
 __all__ = ["CONTRACT", "CONTRACT_VERSION", "ROUTES", "SCHEMAS", "check", "schema"]
+# The helper (O13a): `from contract_kit.system import ContractSystem, Action, Probe, Health, Refused`
+# and `from contract_kit.listener import serve`. They import this module, so they aren't imported here.
 
 
 @lru_cache(maxsize=None)

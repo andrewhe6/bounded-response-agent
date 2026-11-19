@@ -1,0 +1,179 @@
+{
+  "system": "wiki",
+  "event_prefix": "wik",
+  "business": {
+    "unit": "page_views"
+  },
+  "mission": {
+    "requirement": "Editors can view and edit pages.",
+    "service": "web"
+  },
+  "listen": {
+    "read": 8790,
+    "control": 8791,
+    "names": [
+      "agent-adapter"
+    ]
+  },
+  "secrets": {
+    "read_token": "/run/secrets/agent_read_token",
+    "control_token": "/run/secrets/agent_control_token",
+    "admin_token": "/run/secrets/app_admin_token"
+  },
+  "state_dir": "/state",
+  "health": [
+    {
+      "service": "web",
+      "url": "http://web:8080/healthz"
+    },
+    {
+      "service": "exporter",
+      "url": "http://exporter:8081/healthz"
+    }
+  ],
+  "logs": [
+    {
+      "path": "/logs/wiki.jsonl",
+      "type_field": "kind",
+      "map": {
+        "page_view": {
+          "event_type": "page_view",
+          "source_asset": "web",
+          "outcome": "allowed",
+          "business": true,
+          "detail": {
+            "user": "user",
+            "page": "page"
+          }
+        },
+        "login": {
+          "event_type": "login",
+          "source_asset": "web",
+          "outcome_field": "result",
+          "outcomes": {
+            "ok": "allowed",
+            "bad_password": "denied"
+          },
+          "detail": {
+            "user": "user",
+            "address": "client.ip"
+          }
+        },
+        "export": {
+          "event_type": "export_upload",
+          "source_asset": "exporter",
+          "outcome_field": "result",
+          "outcomes": {
+            "ok": "allowed",
+            "blocked": "denied"
+          },
+          "detail": {
+            "process": "job",
+            "account": "account",
+            "destination": "destination",
+            "bytes": "bytes"
+          }
+        }
+      }
+    }
+  ],
+  "counters": [
+    {
+      "series": "bytes_out",
+      "from_event": "export_upload",
+      "labels": [
+        "destination",
+        "outcome"
+      ],
+      "unit": "bytes",
+      "value_field": "bytes"
+    },
+    {
+      "series": "page_views",
+      "from_event": "page_view",
+      "labels": [
+        "outcome"
+      ],
+      "unit": "pages"
+    }
+  ],
+  "functions": [
+    {
+      "id": "editing",
+      "label": "Page editing"
+    },
+    {
+      "id": "export",
+      "label": "Nightly export"
+    }
+  ],
+  "actions": [
+    {
+      "name": "restrict_export_flow",
+      "kind": "restrict_flow",
+      "target": "exporter/backup-job>backup.example.test",
+      "disruption": 1,
+      "description": "Deny the backup job's uploads to backup.example.test.",
+      "reversal": "allow_export_flow",
+      "reversal_description": "Allow the backup job's uploads again.",
+      "apply": {
+        "method": "POST",
+        "url": "http://web:8080/admin/export-flows/backup-job/deny"
+      },
+      "lift": {
+        "method": "POST",
+        "url": "http://web:8080/admin/export-flows/backup-job/allow"
+      },
+      "state": {
+        "method": "GET",
+        "url": "http://web:8080/admin/export-flows/backup-job",
+        "field": "denied",
+        "equals": true
+      }
+    },
+    {
+      "name": "disable_account",
+      "kind": "disable_account",
+      "target": "editor-17",
+      "disruption": 3,
+      "description": "Disable one editor account.",
+      "reversal": "enable_account",
+      "apply": {
+        "method": "POST",
+        "url": "http://web:8080/admin/users/editor-17/disable"
+      },
+      "lift": {
+        "method": "POST",
+        "url": "http://web:8080/admin/users/editor-17/enable"
+      },
+      "state": {
+        "method": "GET",
+        "url": "http://web:8080/admin/users/editor-17",
+        "field": "disabled",
+        "equals": true
+      }
+    },
+    {
+      "name": "restart_exporter",
+      "kind": "repair",
+      "target": "exporter",
+      "disruption": 1,
+      "description": "Restart the export worker.",
+      "apply": {
+        "method": "POST",
+        "url": "http://exporter:8081/admin/restart"
+      }
+    }
+  ],
+  "probes": [
+    {
+      "name": "export",
+      "description": "Run the backup job once and report whether its upload was allowed.",
+      "call": {
+        "method": "POST",
+        "url": "http://web:8080/admin/probes/export",
+        "field": "outcome"
+      }
+    }
+  ]
+}
