@@ -4,8 +4,9 @@ Use these instructions whenever you work in this repository, whether you are a
 coding agent or a person reviewing agent-written changes.
 
 At the start of each task, read [CHECKLIST.md](CHECKLIST.md) for the current
-state of the plan (rev. 7: the course deliverable, the MVP and the product are
-done, and section O, connectable systems, is the active work), and the records under
+state of the plan (rev. 8: the course deliverable, the MVP, the product and
+connectable systems are built; section O's release and sections Q–W are the
+open work, each on its own branch), and the records under
 [docs/](docs/) that the task touches. The plan is context, not a standing
 request to implement, run, or deploy anything.
 
