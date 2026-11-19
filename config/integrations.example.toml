@@ -15,6 +15,15 @@ lab_dir = "C:/path/to/bounded-response-docker/warehouse"
 # The lab contract MAJOR this agent build speaks.
 contract = "3"
 
+# Or, for a system that serves the agent contract (docs/contracts/agent-contract-v1), instead of
+# [warehouse]: the contract connector, which runs the system's reviewed manifest in manifests/.
+# [contract]
+# system = "portal"
+# read_url = "http://127.0.0.1:8775"
+# control_url = "http://127.0.0.1:8776"
+# read_token_file = "secrets/portal/read.token"        # beside this file; never printed
+# control_token_file = "secrets/portal/control.token"
+
 # Optional: the automatic watch's limits. Leave the table out to keep the defaults shown.
 [watch]
 # Seconds between the watch's model-free scans of the lab (2-30).

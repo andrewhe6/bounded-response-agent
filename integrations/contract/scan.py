@@ -1,0 +1,204 @@
+"""The watch's model-free scan of a contract system (O5c): what changed since the last scan.
+
+Each scan reads `/ready` (the contract, the system and its run), the new events since the last
+scan, `/controls`, `/health` and `/metrics`, each checked against its schema and the run, and
+returns the scan the generic watch reads (product/watch.py). Once per run it also checks that the
+system's `/capabilities` still offer every action of the pinned manifest, with the same kind,
+target and reversal: a system that changed under its manifest is incompatible until reviewed.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Callable, Mapping, Sequence
+
+from integrations.contract.client import ContractClient, ContractProblem
+from integrations.contract.manifest import Manifest
+
+MAX_EVENTS = 1024
+DOWN = frozenset({"unreachable", "unauthorized", "invalid", "incompatible", "no_run", "between_runs", "settings",
+                  "retrying"})
+TRANSIENT = frozenset({"unreachable", "between_runs", "invalid"})
+FIXES = {
+    "unreachable": "Start the system, and check read_url in the [contract] settings.",
+    "unauthorized": "Check the read token file the [contract] settings name, and the system's read identity.",
+    "invalid": "The system's answers break the agent contract: run `bra verify-system` against it.",
+    "incompatible": "The system serves another contract MAJOR, another system, or actions its pinned manifest "
+                    "doesn't describe: review its manifest.",
+    "no_run": "The system has no active run yet.",
+    "between_runs": "The system is between runs; the next scan reads the new one.",
+    "settings": "Fix the [contract] table of integrations.toml (`bra check` says what is wrong).",
+}
+
+
+def problem(error: Exception) -> ContractProblem:
+    """A failed scan, classified: a ContractProblem with a kind and a fix to show."""
+    if isinstance(error, ContractProblem):
+        found = error
+    elif isinstance(error, (ValueError, KeyError, TypeError)):
+        found = ContractProblem("invalid", "The system's answer was malformed.")
+    else:
+        found = ContractProblem("unreachable", "The system doesn't answer.")
+    found.fix = FIXES.get(found.kind, "")
+    return found
+
+
+def compatible(manifest: Manifest, capabilities: Mapping[str, Any]) -> bool:
+    """Every manifest action is offered with the same kind, target and reversal; its reversals are
+    offered too, and every probe the manifest names."""
+    offered = {item["name"]: item for item in capabilities["actions"]}
+    for action in manifest.actions:
+        item = offered.get(action["name"])
+        if (item is None or item["kind"] != action["kind"] or item["target"] != action["target"]
+                or item["reversal"] != action["reversal"]):
+            return False
+        if action["reversal"] is not None:
+            back = offered.get(action["reversal"])
+            if back is None or back["reverses"] != action["name"] or back["target"] != action["target"]:
+                return False
+    return set(manifest.data["probes"]) <= {item["name"] for item in capabilities["probes"]}
+
+
+class Scanner:
+    """An incremental reader of one contract system."""
+
+    def __init__(self, manifest: Manifest) -> None:
+        self.manifest = manifest
+        self.forward = {action["name"]: action for action in manifest.actions}
+        self.reversals = {action["reversal"]: action["name"] for action in manifest.actions if action["reversal"]}
+        self.run_id: str | None = None
+        self.sequence = 0
+        self.events: list[dict[str, Any]] = []
+        self.checked_run: str | None = None
+
+    def scan(self, reader: Callable[[str], dict[str, Any]] | ContractClient) -> dict[str, Any]:
+        client = reader if isinstance(reader, ContractClient) else None
+        read = client.read if client is not None else reader
+        ready = read("/ready")
+        if ready["system"] != self.manifest.system or not ready["contract_version"].startswith("1."):
+            raise ContractProblem("incompatible", "The system isn't the one its manifest describes.")
+        run = ready["run_id"]
+        if run is None:
+            raise ContractProblem("no_run", "The system has no active run.")
+        if self.checked_run != run:
+            if not compatible(self.manifest, read("/capabilities")):
+                raise ContractProblem("incompatible", "The system's actions differ from its pinned manifest.")
+            self.checked_run = run
+        changed = run != self.run_id
+        after = 0 if changed else self.sequence
+        page = (client.events_after(after, run) if client is not None
+                else read(f"/events?after={after}&limit=100"))
+        controls, health = read("/controls"), read("/health")
+        try:
+            metrics = read("/metrics")
+        except ContractProblem:
+            metrics = None   # counters are optional evidence: their absence only quiets the detector
+        for answer in (page, controls, health, metrics):
+            if answer is not None and answer["run_id"] != run:
+                raise ContractProblem("between_runs", "The system started a new run while it was read.")
+        if changed:
+            self.events = []
+        new = [event for event in page["events"] if event["sequence"] > after]
+        gap = page["first_retained"] > after + 1 and page["latest_sequence"] > after
+        self.events = (self.events + new)[-MAX_EVENTS:]
+        self.run_id, self.sequence = run, max([after, *(event["sequence"] for event in new)])
+        telemetry = health["telemetry"]
+        complete = (not gap and not page["truncated"] and page["dropped_events"] == 0 and telemetry["healthy"]
+                    and telemetry["dropped_events"] == 0)
+        return {"run_id": run, "run_changed": changed, "latest_sequence": page["latest_sequence"],
+                "healthy": health["healthy"], "business": health["business"]["count"], "new": new, "gap": gap,
+                "events": list(self.events), "controls": {"run_id": run, **controls["controls"]},
+                "complete": complete, "control_events": self.control_events(), "health": health,
+                "service_down_event": self.service_down(health), "components": None,
+                "metrics": {"run_id": run, "series": metrics["series"]} if metrics is not None else None}
+
+    def control_events(self) -> dict[str, str | None]:
+        """Each forward control's last change this run: the event that applied it, or None once a
+        later event lifted it."""
+        changes: dict[str, str | None] = {}
+        for event in self.events:
+            if event["event_type"] != "control_changed":
+                continue
+            action = event["detail"].get("action")
+            forward = self.reversals.get(action, action)
+            if forward in self.forward:
+                changes[forward] = event["event_id"] if event["detail"].get("in_effect") is True else None
+        return changes
+
+    def service_down(self, health: Mapping[str, Any]) -> str | None:
+        """The event that reported a failed service a manifest repair restores, while it is down."""
+        for action in self.manifest.actions:
+            service = health["services"].get(action["target"])
+            if action["kind"] != "repair" or service is None or service["available"]:
+                continue
+            failures = [event["event_id"] for event in self.events if event["event_type"] == "health_condition"
+                        and event["detail"].get("service") == action["target"] and event["outcome"] == "failed"]
+            if failures:
+                return failures[-1]
+        return None
+
+
+def applied(manifest: Manifest, controls: Mapping[str, Any]) -> list[str]:
+    """The manifest's forward controls /controls shows in effect, least disruptive first."""
+    ordered = sorted(manifest.actions, key=lambda action: (action["disruption"], action["name"]))
+    return [action["name"] for action in ordered
+            if type(controls.get(action["name"])) is dict and controls[action["name"]].get("in_effect") is True]
+
+
+def sequence(event_id: str) -> int:
+    return int(event_id.rsplit("-", 1)[1])
+
+
+def own(manifest: Manifest, agent: Mapping[str, Mapping[str, Any]], scan: Mapping[str, Any],
+        names: Sequence[str] | None = None) -> dict[str, int]:
+    """The agent's verified controls still in effect, each with its own control event's sequence: in
+    effect now, the event still the last change of that control, and nothing lost since."""
+    events, active = scan["events"], {}
+    first = sequence(events[0]["event_id"]) if events else scan["latest_sequence"] + 1
+    reversals = {action["name"]: action["reversal"] for action in manifest.actions}
+    for action, record in agent.items():
+        if (action not in reversals or (names is not None and action not in names)
+                or record.get("run_id") != scan["run_id"] or action not in applied(manifest, scan["controls"])
+                or scan["control_events"].get(action) != record.get("control_event_id")):
+            continue
+        mark = sequence(record["control_event_id"])
+        if first > mark + 1 or any(event["event_type"] == "control_changed" and sequence(event["event_id"]) > mark
+                                   and event["detail"].get("action") in (action, reversals[action])
+                                   for event in events):
+            continue
+        active[action] = mark
+    return active
+
+
+class Wording:
+    """The watch's sentences about a contract system, from its manifest."""
+
+    def __init__(self, manifest: Manifest) -> None:
+        title = manifest.data["title"]
+        unit = manifest.data["business"]["unit"]
+        repair = next((action for action in manifest.actions if action["kind"] == "repair"), None)
+        self.system = title
+        self.unhealthy = (f"{title} is unhealthy: its mission isn't met, and the agent has nothing more it may "
+                          "propose; recover it with the system's own tools")
+        self.unhealthy_status = f"{title} is unhealthy: its mission isn't met."
+        self.mission_unhealthy = f"{title} reports its mission unhealthy"
+        self.mission_healthy = f"{title} reports its mission healthy again"
+        self.tail_gap = f"some events left {title}'s retained log before this scan"
+        what = repair["label"] if repair else "the repair"
+        self.repair_running = f"{what}, and verifying it"
+        self.repair_offer = what[0].lower() + what[1:]
+        self.repair_needed = f"a service has failed: the agent proposes {self.repair_offer}, for your approval"
+        self.repair_goal = self.repair_offer
+        self.repair_what = f"{self.repair_offer} of the failed service"
+        self.repair_refused = "the failed service stays down"
+        self._unit = unit
+
+    def health(self, scan: Mapping[str, Any]) -> str:
+        return f"{self.system} {'healthy' if scan['healthy'] else 'UNHEALTHY'}"
+
+    def status_line(self, scan: Mapping[str, Any], labels: list[str]) -> str:
+        count = scan.get("business")
+        return (f"{self.health(scan)} · {count if count is not None else '?'} {self._unit} · "
+                f"controls: {', '.join(labels) or 'none'}")
+
+    def mission_stopped(self, reverses: str) -> str:
+        return f"the mission stopped while {reverses} is in effect: the agent proposes its undo, for your approval"

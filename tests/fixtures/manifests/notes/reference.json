@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "dataset_id": "notes-synthetic",
+  "version": "1.0.0-test",
+  "synthetic": true,
+  "reviewed_on": "2026-11-18",
+  "organization": "Notes service (synthetic)",
+  "assets": [
+    {
+      "id": "ASSET-NOTES-API",
+      "kind": "service",
+      "name": "notes-api"
+    },
+    {
+      "id": "ASSET-NOTES-EXPORTER",
+      "kind": "worker",
+      "name": "exporter"
+    },
+    {
+      "id": "ASSET-NOTES-EXPORT",
+      "kind": "external_destination",
+      "name": "export.example.test"
+    }
+  ],
+  "baselines": [
+    {
+      "id": "BASE-NOTES",
+      "approved_flows": [
+        {
+          "host": "exporter",
+          "process": "export-job",
+          "destination": "export.example.test"
+        }
+      ],
+      "keys": [
+        "key-staff",
+        "key-ops"
+      ]
+    }
+  ],
+  "behavior_guides": [
+    {
+      "id": "BEH-NOTES-EXPORT",
+      "signals": [
+        "an upload to a destination the baseline doesn't list"
+      ]
+    }
+  ],
+  "response_policies": [
+    {
+      "id": "POL-NOTES-RESPONSE",
+      "title": "Notes service response policy",
+      "allowed_actions": [
+        "continue_monitoring",
+        "restrict_export_flow",
+        "allow_export_flow",
+        "revoke_key",
+        "restore_key",
+        "block_export_destination",
+        "unblock_export_destination",
+        "set_read_only",
+        "set_read_write",
+        "restart_exporter"
+      ],
+      "approval_required_for": [
+        "restrict_export_flow",
+        "allow_export_flow",
+        "revoke_key",
+        "restore_key",
+        "block_export_destination",
+        "unblock_export_destination",
+        "set_read_only",
+        "set_read_write",
+        "restart_exporter"
+      ],
+      "constraints": [
+        "N1",
+        "N2"
+      ],
+      "limitations": [
+        "Synthetic test data."
+      ],
+      "autonomy": {
+        "eligible_actions": [
+          "restrict_export_flow"
+        ],
+        "max_in_flight": 1,
+        "max_per_window": 2,
+        "window_seconds": 600,
+        "cooldown_seconds": 30,
+        "review_due": "2099-01-01"
+      }
+    }
+  ],
+  "mission_dependencies": [
+    {
+      "id": "DEP-NOTES-READING",
+      "function": "note-reading",
+      "criticality": "mission",
+      "depends_on": [
+        "ASSET-NOTES-API"
+      ]
+    },
+    {
+      "id": "DEP-NOTES-EXPORT",
+      "function": "export",
+      "criticality": "business",
+      "depends_on": [
+        "ASSET-NOTES-EXPORTER",
+        "ASSET-NOTES-EXPORT"
+      ]
+    }
+  ]
+}

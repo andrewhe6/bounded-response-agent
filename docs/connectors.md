@@ -112,6 +112,17 @@ the scan's business count is `business`.
    `tests/fixtures/`), add it to `tests/test_connectors.py`'s parametrized tests, and give each
    detection rule, control and verification its own test. The boundary test must still pass.
 
+## The contract connector
+
+A system that serves the [agent contract](contracts/agent-contract-v1/README.md) needs no
+connector of its own: `integrations/contract/` implements the interface once over the contract,
+configured by the system's reviewed manifest (decisions D19, D20). The `[contract]` settings table
+names the system and where it listens; `manifests/<system>/manifest.json` and its reference say what
+the agent knows about it, and `manifests/lock.json` pins both. A manifest that isn't pinned observes
+only. Every answer is checked against the contract's schema and the run; the scan, the capture,
+Monitor's tools and the reconciliation lookup (`/operations/{id}`) all read through
+`client.py`. The format of a manifest is in `integrations/contract/manifest.py`.
+
 ## The warehouse connector
 
 | Module | Role |

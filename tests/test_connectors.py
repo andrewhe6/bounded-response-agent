@@ -140,7 +140,7 @@ def test_installed_plugins_are_found_by_entry_point_and_never_replace_a_connecto
         registry.GROUP: [("kiosk", "fake_connector:KioskConnector"), ("warehouse", "fake_connector:KioskConnector"),
                          ("Bad Name", "fake_connector:KioskConnector"), ("odd", "not a path")],
         registry.SETUP_GROUP: [("kiosk", "fake_connector:KioskSetup")]}))
-    assert registry.names() == ("kiosk", "warehouse")
+    assert registry.names() == ("contract", "kiosk", "warehouse")
     assert isinstance(registry.load("kiosk"), KioskConnector)
     assert isinstance(registry.load("warehouse"), WarehouseConnector)  # a plugin can't take a built-in name
     hooks = registry.setup("kiosk")
@@ -151,7 +151,7 @@ def test_installed_plugins_are_found_by_entry_point_and_never_replace_a_connecto
     def broken(*, group):
         raise RuntimeError("damaged metadata")
     monkeypatch.setattr(registry.metadata, "entry_points", broken)
-    assert registry.names() == ("warehouse",)  # damaged metadata: no plugins, and the agent still runs
+    assert registry.names() == ("contract", "warehouse")  # damaged metadata: no plugins, and the agent still runs
 
 
 def test_the_warehouse_setup_hooks_load_with_the_standard_library_alone():

@@ -26,8 +26,10 @@ from typing import Any
 from product import integration_settings
 from product.integration import INTERFACE, Connector, ConnectorSetup
 
-BUILT_IN = {"warehouse": "integrations.warehouse.connector:WarehouseConnector"}
-BUILT_IN_SETUP = {"warehouse": "integrations.warehouse.setup:WarehouseSetup"}
+BUILT_IN = {"warehouse": "integrations.warehouse.connector:WarehouseConnector",
+            "contract": "integrations.contract.connector:ContractConnector"}
+BUILT_IN_SETUP = {"warehouse": "integrations.warehouse.setup:WarehouseSetup",
+                  "contract": "integrations.contract.setup:ContractSetup"}
 DEFAULT = "warehouse"
 GROUP, SETUP_GROUP = "bounded_response.connectors", "bounded_response.setup"
 NAME = integration_settings.CONNECTOR_NAME

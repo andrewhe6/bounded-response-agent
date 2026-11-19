@@ -1,0 +1,108 @@
+"""A contract system's action registry, from its pinned manifest (O5): what exists, never who may run it.
+
+The same checks the warehouse registry offers (product.integration's `catalog`), over the
+manifest's actions: monitoring, each forward control with its exact target and disruption rank,
+its reversal, and a repair. An action's tier comes from the reviewed policy; a manifest that isn't
+pinned makes nothing grantable.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from integrations.contract.manifest import AUTONOMY_KINDS, MONITOR, Manifest
+
+
+@dataclass(frozen=True)
+class Entry:
+    name: str
+    target: str               # the one exact target; empty for monitoring
+    control: str | None       # the contract action that applies it; None for monitoring
+    reversal: str | None      # a forward action's reversal
+    reverses: str | None      # a reversal's forward action; None marks a forward action
+    rank: int | None          # disruption rank among forward actions, least disruptive first
+    executable: bool
+    repair: bool = False
+    kind: str = "monitor"
+
+
+class Catalog:
+    """The registry of one manifest."""
+
+    MONITOR = MONITOR
+
+    def __init__(self, manifest: Manifest) -> None:
+        self.pinned = manifest.pinned
+        entries = [Entry(MONITOR, "", None, None, None, 0, True)]
+        self._labels = {MONITOR: "keep monitoring"}
+        for action in manifest.actions:
+            repair = action["kind"] == "repair"
+            entries.append(Entry(action["name"], action["target"], action["name"], action["reversal"], None,
+                                 None if repair else action["disruption"], action["executable"], repair,
+                                 action["kind"]))
+            self._labels[action["name"]] = action["label"][0].lower() + action["label"][1:]
+            if action["reversal"]:
+                entries.append(Entry(action["reversal"], action["target"], action["reversal"], None, action["name"],
+                                     None, action["executable"], False, "reversal"))
+                label = action["reversal_label"]
+                self._labels[action["reversal"]] = label[0].lower() + label[1:]
+        self.REGISTRY: dict[str, Entry] = {entry.name: entry for entry in entries}
+        self.FORWARD: tuple[Entry, ...] = tuple(sorted(
+            (entry for entry in entries if entry.reverses is None and not entry.repair),
+            key=lambda entry: (entry.rank, entry.name)))
+        repairs = [entry.name for entry in entries if entry.repair]
+        self.REPAIR = repairs[0] if repairs else None
+        # Decision D23: an action of an allowed kind that the pinned manifest lists for autonomy. The
+        # reviewed policy must list it too (the core's gate checks that).
+        self.AUTONOMY_ELIGIBLE = frozenset(
+            action["name"] for action in manifest.actions
+            if manifest.pinned and action["autonomy"] and action["kind"] in AUTONOMY_KINDS)
+
+    def forward(self, name: Any) -> Entry | None:
+        entry = self.REGISTRY.get(name) if type(name) is str else None
+        return entry if entry is not None and entry.reverses is None and not entry.repair else None
+
+    def repair(self, name: Any) -> Entry | None:
+        entry = self.REGISTRY.get(name) if type(name) is str else None
+        return entry if entry is not None and entry.repair else None
+
+    def label(self, name: Any) -> str:
+        known = self._labels.get(name) if type(name) is str else None
+        return known or (str(name)[:60] if name is not None else "?")
+
+    def policy_covers(self, policy: Any) -> bool:
+        """The reviewed policy and the registry agree: every policy action is registered, a reversal
+        comes with its action, monitoring is allowed, everything else needs approval, and nothing
+        executable lies outside the policy."""
+        if type(policy) is not dict:
+            return False
+        allowed, approval = policy.get("allowed_actions"), policy.get("approval_required_for")
+        if type(allowed) is not list or type(approval) is not list:
+            return False
+        if not set(allowed) <= set(self.REGISTRY) or MONITOR not in allowed:
+            return False
+        if set(allowed) - {MONITOR} != set(approval) - {MONITOR} or MONITOR in approval:
+            return False
+        for name in allowed:
+            entry = self.REGISTRY[name]
+            if entry.reverses is not None and entry.reverses not in allowed:
+                return False
+        executable = {entry.name for entry in self.REGISTRY.values() if entry.executable}
+        return executable <= set(allowed)
+
+    def selectable(self, name: Any, policy: Any) -> str | None:
+        entry = self.forward(name)
+        if entry is None or type(policy) is not dict or name not in (policy.get("allowed_actions") or []):
+            return "The recommended action is not policy-allowed."
+        if name != MONITOR and name not in (policy.get("approval_required_for") or []):
+            return "Containment lacks an approval requirement in policy."
+        if not entry.executable:
+            return "The recommended action is not executable in this build."
+        return None
+
+    def grantable(self, name: Any, target: Any, policy: Any) -> bool:
+        entry = self.forward(name)
+        return (self.pinned and entry is not None and name != MONITOR and entry.executable and target == entry.target
+                and self.policy_covers(policy) and name in policy["allowed_actions"]
+                and name in policy["approval_required_for"])
