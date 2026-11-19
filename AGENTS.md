@@ -4,8 +4,8 @@ Use these instructions whenever you work in this repository, whether you are a
 coding agent or a person reviewing agent-written changes.
 
 At the start of each task, read [CHECKLIST.md](CHECKLIST.md) for the current
-state of the plan (rev. 6: the course deliverable and the MVP are done, and
-section N, the product, is the active work), and the records under
+state of the plan (rev. 7: the course deliverable, the MVP and the product are
+done, and section O, connectable systems, is the active work), and the records under
 [docs/](docs/) that the task touches. The plan is context, not a standing
 request to implement, run, or deploy anything.
 
@@ -23,11 +23,12 @@ request to implement, run, or deploy anything.
   or stash.
 - One plan task per pull request. The other person reviews before merge. Any
   change to policy, tiers, contracts or interfaces needs both people.
-- Exceptions for the MVP ([CHECKLIST.md](CHECKLIST.md) section M, decision D8)
-  and the product (section N, decision D14): Person A approves alone, policy,
-  tier, contract and interface changes included. Each lands on one branch per
-  repository (`mvp`, then `product`), one commit per task, and one pull request
-  per repository.
+- Exceptions for the MVP ([CHECKLIST.md](CHECKLIST.md) section M, decision D8),
+  the product (section N, decision D14) and connectable systems (section O,
+  decision D18): Person A approves alone, policy, tier, contract, manifest and
+  interface changes included. Each lands on one branch per repository (`mvp`,
+  `product`, then `connect`), one commit per task, and one pull request per
+  repository.
 - When a plan task's work merges, tick its boxes in [CHECKLIST.md](CHECKLIST.md)
   in the same pull request.
 - After editing, summarize what changed, why, and how to verify it.
