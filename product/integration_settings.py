@@ -1,9 +1,11 @@
 """Strict loader for the private integration settings; no secrets live in this file.
 
-`~/.bounded-response-conf/integrations.toml` holds one required `[warehouse]` table (where the lab
-is), an optional `[watch]` table (the automatic watch's limits) and an optional `[detection]` table
-(the anomaly detector's warm-up and thresholds, N5c). Unknown tables or keys, wrong types and
-out-of-range values are refused, never guessed at.
+`integrations.toml`, in the private configuration folder (`BRA_CONFIG_DIR`, else
+`~/.bounded-response-conf`; product/paths.py), holds one required `[warehouse]` table (where the lab
+is), an optional `[watch]` table (the automatic watch's limits, and whether it may start an
+analysis with no dashboard open) and an optional `[detection]` table (the anomaly detector's
+warm-up and thresholds, N5c). Unknown tables or keys, wrong types and out-of-range values are
+refused, never guessed at.
 """
 
 from __future__ import annotations
@@ -14,15 +16,18 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from product import paths
 from product.detection.anomaly import DetectionSettings
 
-INTEGRATIONS_PATH = Path.home() / ".bounded-response-conf" / "integrations.toml"
+INTEGRATIONS_PATH = paths.config_dir() / "integrations.toml"
 DEFAULT_READ_URL = "http://127.0.0.1:8765"
 # The lab contract MAJOR this agent build speaks. The setting must name it exactly.
 SUPPORTED_CONTRACT = "3"
 WAREHOUSE_KEYS = {"read_url", "lab_dir", "contract"}
 # The watch's limits: (default, lowest, highest).
 WATCH_LIMITS = {"scan_seconds": (5, 2, 30), "undo_quiet_seconds": (30, 10, 600)}
+# The watch's switches, with their defaults (N8): an analysis may start with no dashboard open.
+WATCH_FLAGS = {"analyze_headless": False}
 # Keys an older template had, accepted and ignored so an existing file keeps working: the hourly
 # model-call cap was removed on 2026-11-16 (decision 0002's second amendment).
 RETIRED_WATCH_KEYS = {"hourly_model_calls"}
@@ -42,11 +47,13 @@ class WarehouseSettings:
 
 @dataclass(frozen=True)
 class WatchSettings:
-    """How often the watch scans, and how long nothing must be flagged before it proposes the undo
-    of a control. `retired` names the ignored keys the file still holds."""
+    """How often the watch scans, how long nothing must be flagged before it proposes the undo of a
+    control, and whether an analysis may start with no dashboard open (`analyze_headless`; the scan
+    runs either way). `retired` names the ignored keys the file still holds."""
     scan_seconds: int = WATCH_LIMITS["scan_seconds"][0]
     undo_quiet_seconds: int = WATCH_LIMITS["undo_quiet_seconds"][0]
     retired: tuple[str, ...] = ()
+    analyze_headless: bool = WATCH_FLAGS["analyze_headless"]
 
 
 def _read_url(value: object) -> str:
@@ -113,14 +120,19 @@ def _detection(table: dict[str, Any]) -> DetectionSettings:
 
 
 def _watch(table: dict[str, Any]) -> WatchSettings:
-    unknown = set(table) - set(WATCH_LIMITS) - RETIRED_WATCH_KEYS
+    unknown = set(table) - set(WATCH_LIMITS) - set(WATCH_FLAGS) - RETIRED_WATCH_KEYS
     if unknown:
         raise ValueError(f"[watch] has unknown keys: {', '.join(sorted(unknown))}.")
-    values = {}
+    values: dict[str, Any] = {}
     for key, (default, lowest, highest) in WATCH_LIMITS.items():
         value = table.get(key, default)
         if type(value) is not int or not lowest <= value <= highest:
             raise ValueError(f"[watch] {key} must be a whole number from {lowest} to {highest}.")
+        values[key] = value
+    for key, default in WATCH_FLAGS.items():
+        value = table.get(key, default)
+        if type(value) is not bool:
+            raise ValueError(f"[watch] {key} must be true or false.")
         values[key] = value
     return WatchSettings(**values, retired=tuple(sorted(RETIRED_WATCH_KEYS & set(table))))
 

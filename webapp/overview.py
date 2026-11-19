@@ -69,7 +69,7 @@ class Overview:
                 raise ValueError
         except ValueError:
             return JSONResponse({"error": "log_after must be a log sequence number."}, status_code=400)
-        self.watch.seen()  # the dashboard is open: the watch may scan
+        self.watch.seen()  # a dashboard is open: an operator can see what the agent does
         task = self.app.state.watch_task
         if self.watch_loop and (task is None or task.done()):
             self.start_watch_loop()
@@ -92,7 +92,7 @@ class Overview:
             "activity": watch.activity(snap),
             "watch": {"enabled": watch.enabled, "interval_seconds": watch.scan_seconds,
                       "undo_quiet_seconds": int(watch.undo_quiet.total_seconds()),
-                      "pending_alerts": len(watch.pending)},
+                      "pending_alerts": len(watch.pending), "analyze_headless": watch.settings.analyze_headless},
             "budgets": {"analysis": budget.view() if budget is not None else None},
             "incident": deepcopy(self.incidents.current),
             "analysis": {"running": self.analysis_running(),

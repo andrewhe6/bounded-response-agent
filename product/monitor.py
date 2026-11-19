@@ -15,8 +15,9 @@ from urllib.parse import urlparse
 
 from openai import AsyncOpenAI, OpenAIError
 
+from product import paths
 
-CONFIG_PATH = Path.home() / ".bounded-response-conf" / "overrides.toml"
+CONFIG_PATH = paths.config_dir() / "overrides.toml"  # BRA_CONFIG_DIR, else ~/.bounded-response-conf
 MAX_TOOL_RESULT_BYTES = 64 * 1024
 MAX_MODEL_JSON_BYTES = 12 * 1024
 TOOL_TIMEOUT_SECONDS = 8
@@ -201,9 +202,10 @@ def _url(value: Any, *, loopback_only: bool = False) -> str:
     return value
 
 
-def load_settings(path: Path = CONFIG_PATH) -> MonitorSettings:
-    """Read private metadata only; the key is loaded later when a run starts."""
-    path = Path(path)
+def load_settings(path: Path | None = None) -> MonitorSettings:
+    """Read private metadata only; the key is loaded later when a run starts. The default is the
+    configuration folder's overrides.toml, looked up at the call."""
+    path = Path(path or CONFIG_PATH)
     try:
         with path.open("rb") as source:
             raw = source.read(64 * 1024 + 1)

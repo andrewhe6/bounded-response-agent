@@ -158,12 +158,19 @@ class Execution:
                     for item in self.operations.recent(10)]}
 
     async def startup(self) -> None:
+        """The server is up: settle what a stopped server left, then start the watch, which scans
+        whether or not a dashboard is open (N8)."""
         try:
             await self.reconcile_operations()
         except Exception:
             self.watch.note("warn", "reconciling an earlier operation failed; the next scan tries again")
+        if self.watch_loop:
+            self.start_watch_loop()
 
     def shutdown(self) -> None:
+        task = getattr(self.app.state, "watch_task", None)
+        if task is not None and not task.done():
+            task.cancel()
         self.lease.release()
 
     async def call_control_tool(self, name: str, args: dict[str, Any]) -> dict[str, Any]:

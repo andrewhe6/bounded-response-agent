@@ -23,6 +23,7 @@ from integrations.warehouse.adapter import (events_path, read_docker, read_run_e
                                            validate_controls, validate_metrics)
 from integrations.warehouse.impact import EFFECTS, BaselineView, closes
 from integrations.warehouse.rules import DEFAULT_PACK, pack_for
+from product import paths
 from product import watch as generic
 # The generic loop's names, re-exported for the warehouse's callers and tests.
 from product.watch import (AUTO_MINUTES, AUTO_ROUNDS, BLOCKED, DASHBOARD_TIMEOUT, FINISHED, LOG_LIMIT,  # noqa: F401
@@ -208,7 +209,7 @@ def read_problem(error: Exception) -> LabProblem:
     if isinstance(error, LabProblem):
         return error
     if str(error).startswith("Warehouse settings invalid"):
-        return LabProblem("settings", f"{str(error)[:200]} Fix ~/.bounded-response-conf/integrations.toml.")
+        return LabProblem("settings", f"{str(error)[:200]} Fix integrations.toml in {paths.config_hint()}.")
     cause = error.__cause__ or error
     if isinstance(cause, HTTPError):
         return LabProblem("between_runs" if cause.code == 409 else "invalid")

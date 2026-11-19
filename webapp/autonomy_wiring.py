@@ -1,7 +1,9 @@
 """Bounded autonomy in the server (decision D11): the operator's switch, the gate and the policy grant.
 
-Autonomy acts only inside an analysis, right after Decision proposes, and analyses run only while
-the dashboard is open, so an operator is always watching. When every check of `autonomy.gate`
+Autonomy acts only inside an analysis, right after Decision proposes. Analyses run while a
+dashboard is open, so an operator is watching, unless the operator set `[watch] analyze_headless`
+(N8), which lets them run, and autonomy act, with no one watching; approval-only prevents that. When
+every check of `autonomy.gate`
 passes, trusted code asks the grant authority for a policy grant with a human grant's bindings,
 reserves the budget in the store's autonomy ledger, audits `autonomy_authorized` with the checks
 and starts the Executor. The grant authority reads the switch once more immediately before the

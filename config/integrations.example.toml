@@ -1,5 +1,6 @@
-# Copy this file to ~/.bounded-response-conf/integrations.toml outside the repository.
-# It holds no secrets. Every key is checked strictly; unknown keys are refused.
+# Copy this file to ~/.bounded-response-conf/integrations.toml outside the repository (or into the
+# folder BRA_CONFIG_DIR names). It holds no secrets. Every key is checked strictly; unknown keys
+# are refused.
 
 [warehouse]
 # The lab's read listener. Loopback only.
@@ -16,3 +17,15 @@ contract = "3"
 scan_seconds = 5
 # Seconds with nothing flagged before the agent proposes the undo of its control (10-600).
 undo_quiet_seconds = 30
+# The scan runs whenever the server runs. A model analysis of flagged activity starts with no
+# dashboard open only when this is true; bounded autonomy can then act with no one watching.
+analyze_headless = false
+
+# Optional: the anomaly detector over the lab's counters (GET /metrics). Leave it out for the defaults.
+[detection]
+# Seconds of normal work to learn each series' rate before judging it (30-3600).
+warmup_seconds = 120
+# A spike is this many standard deviations above the learned rate (2.0-10.0) ...
+spike_sigma = 4.0
+# ... and at least this many times the learned rate (1.5-20.0).
+spike_ratio = 3.0

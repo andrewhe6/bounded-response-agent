@@ -458,15 +458,17 @@ def test_an_unhealthy_mission_the_executor_reported_is_not_analyzed(reported):
     assert ("lab /health reports the mission unhealthy" in texts(watch, "alert")) is not reported
 
 
-def test_paused_off_unreachable_and_manual_analysis():
+def test_closed_off_unreachable_and_manual_analysis():
     reads, server, clock, watch = make()
-    clock.now += timedelta(seconds=30)  # the dashboard stopped polling
+    clock.now += timedelta(seconds=30)  # the dashboard stopped polling: the scan goes on (N8)
     asyncio.run(watch.tick())
-    assert watch.status == "paused" and reads.paths == []
+    assert watch.status == "watching" and reads.paths
+    reads.paths.clear()
+    scanned = len(texts(watch, "scan"))
     watch.set_enabled(False)
     tick(watch, clock)
     assert watch.status == "off" and reads.paths == [] and "watch switched off" in texts(watch)
-    assert texts(watch, "scan") == []
+    assert len(texts(watch, "scan")) == scanned  # nothing scanned while off
     watch.set_enabled(True)
 
     def down(path):
@@ -474,7 +476,8 @@ def test_paused_off_unreachable_and_manual_analysis():
     watch.reader = down
     tick(watch, clock)
     tick(watch, clock)
-    assert texts(watch, "scan") == ["Lab read failed. Retrying on the next scan.", "lab read failed (unreachable)"]
+    assert texts(watch, "scan")[scanned:] == ["Lab read failed. Retrying on the next scan.",
+                                              "lab read failed (unreachable)"]
     assert watch.status == "unreachable" and sum("isn't answering" in t for t in texts(watch, "warn")) == 1
     assert "docker compose up -d --wait" in watch.message
     assert "private diagnostic" not in str(watch.view())

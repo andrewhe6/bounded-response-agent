@@ -31,8 +31,11 @@ just finished reported.
 
 Everything that knows the system comes from the connector (product/integration.py): the scan, the
 rules, the echo, the problems a read can have, and the watch's own sentences about the system
-(`connector.wording`). The watch runs only while it is switched on, the dashboard is open (it
-polled recently) and the system answers. With the agent store (agent_store.py), its event cursor
+(`connector.wording`). The watch scans whenever the server runs, while it is switched on and the
+system answers (N8). It starts a model analysis only while a dashboard is open (it polled
+recently), unless the operator set `[watch] analyze_headless`; flagged activity otherwise waits,
+and says so. Before each scan the server reconciles any operation a stopped server left unsettled
+and renews its writer lease (product/operations.py). With the agent store (agent_store.py), its event cursor
 and unanalyzed flags, the restore candidates it already proposed and its model-call ledger survive
 a restart: a restarted server resumes the same run where it left off and analyzes nothing again
 (M1e).
@@ -60,6 +63,10 @@ UNDO_QUIET = timedelta(seconds=30)         # [watch] undo_quiet_seconds: quiet t
 RATE_WINDOW = timedelta(minutes=1)         # the dashboard's business rate per minute
 STALE = {"stale_evidence", "stale_run"}    # the system changed under an analysis: worth one more try
 BLOCKED = "Flagged activity can't be analyzed automatically yet; retrying every 30 seconds. See the log."
+# N8: the scan runs whether or not a dashboard is open; an analysis waits for one unless the
+# operator set [watch] analyze_headless.
+HEADLESS_WAIT = ("{count} flagged event(s) wait for an analysis: open the dashboard, or set [watch] "
+                 "analyze_headless to analyze without it.")
 FINISHED = {"executor": {"verified", "rolled_back", "failed", "denied"},
             "rollback": {"restored", "path_restored_mission_not_restored", "service_restored_mission_not_restored",
                          "failed", "denied"}}
@@ -224,8 +231,14 @@ class Watch:
         return self.connector.catalog.label(action)
 
     def seen(self) -> None:
-        """The dashboard polled; the watch may scan."""
+        """The dashboard polled: an operator can see what the agent does."""
         self.last_seen = self.clock()
+
+    def dashboard_open(self, now: datetime | None = None) -> bool:
+        """Whether a dashboard polled recently. The scan runs either way (N8); an analysis starts
+        without one only when `[watch] analyze_headless` is on."""
+        now = now or self.clock()
+        return self.last_seen is not None and now - self.last_seen <= DASHBOARD_TIMEOUT
 
     def note(self, kind: str, text: str) -> None:
         self.log_seq += 1
@@ -240,6 +253,7 @@ class Watch:
                 "pending_alerts": len(self.pending), "log": list(self.log),
                 "model_calls": {"used": self.ledger.used(now),
                                 "window_minutes": int(self.ledger.window.total_seconds() // 60)},
+                "analyze_headless": self.settings.analyze_headless, "dashboard_open": self.dashboard_open(now),
                 "detection": self.detector.view()}
 
     def activity(self, snap: dict[str, Any]) -> dict[str, Any]:
@@ -276,7 +290,9 @@ class Watch:
             return {"kind": "down", "text": self.words.unhealthy}
         if self.pending:
             return {"kind": "busy", "text": "Flagged activity can't be analyzed yet; retrying every 30 seconds"
-                    if self.status == "blocked"
+                    if self.status == "blocked" else
+                    f"{len(self.pending)} flagged event(s) wait for a dashboard before an analysis"
+                    if self.status == "headless"
                     else f"{len(self.pending)} flagged event(s): the analysis starts when the activity settles"}
         if self.last_scan is None:
             return {"kind": "scan", "text": "Starting the first health check"}
@@ -464,9 +480,6 @@ class Watch:
         if not self.enabled:
             self._set("off", "The automatic watch is off.")
             return
-        if self.last_seen is None or now - self.last_seen > DASHBOARD_TIMEOUT:
-            self._set("paused", "Paused while the dashboard is closed.")
-            return
         snap = self.stages()
         self._observe(snap, now)
         executing = snap["executor"]["status"] == "running"
@@ -632,6 +645,12 @@ class Watch:
             return
         if self.retry_at is not None and now < self.retry_at:
             self._set("blocked", BLOCKED)
+            return
+        if not self.dashboard_open(now) and not self.settings.analyze_headless:
+            if self.status != "headless":
+                self.note("info", "no dashboard is open, so the flagged activity waits for one before a model is "
+                                  "called; the scan goes on")
+            self._set("headless", HEADLESS_WAIT.format(count=len(self.pending)))
             return
         count = len(self.pending)
         # Only the agent's own second look (a retry, a proposal the system changed under, or the next

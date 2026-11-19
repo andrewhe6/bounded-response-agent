@@ -252,12 +252,30 @@ def test_a_failed_capture_keeps_the_flags_and_retries(lab, watched, monkeypatch)
     assert caps == [("monitor", 2, 60), ("decision", 2, None)] and watch.pending == []
 
 
-def test_the_watch_pauses_without_the_dashboard_and_resets_on_a_new_run(lab, watched):
+def test_without_a_dashboard_the_watch_scans_but_waits_to_analyze(lab, watched):
     browser, app, caps, _ = watched
     watch = app.state.watch
     watch.last_seen = None
+    browser.portal.call(watch.tick)  # the fixture's helper steps are flagged all the same (N8)
+    assert watch.status == "settling" and len(watch.pending) == 6 and caps == []
+    browser.portal.call(watch.tick)  # settled, but no dashboard is open and analyze_headless is off
+    assert watch.status == "headless" and caps == [] and len(watch.pending) == 6
+    assert watch.message.startswith("6 flagged event(s) wait for an analysis: open the dashboard")
+    assert watch.view()["activity"]["text"] == "6 flagged event(s) wait for a dashboard before an analysis"
+    assert sum("no dashboard is open" in text for text in log(browser, "info")) == 1
     browser.portal.call(watch.tick)
-    assert watch.status == "paused" and caps == []
+    assert sum("no dashboard is open" in text for text in log(browser, "info")) == 1  # said once
+    watch.settings = replace(watch.settings, analyze_headless=True)
+    watch.last_seen = None
+    browser.portal.call(watch.tick)
+    task = app.state.analysis_task
+    browser.portal.call(lambda: task)
+    assert [stage for stage, *_ in caps] == ["monitor", "decision"] and watch.pending == []
+
+
+def test_the_watch_resets_on_a_new_run(lab, watched):
+    browser, app, caps, _ = watched
+    watch = app.state.watch
     tick(browser, app)
     lab.run = lab.orders.reset()["run_id"]  # a new scenario from the lab CLI
     lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "orders"})

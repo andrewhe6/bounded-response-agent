@@ -1,8 +1,9 @@
 """The automatic watch's view of the stages, and what it may ask the server for.
 
-The watch (product/watch.py) scans the connected system every few seconds with no model call while
-the dashboard is open. It reads the stage snapshot here, may start one automatic analysis, and may
-ask for an undo or repair proposal; approval always stays with the operator.
+The watch (product/watch.py) scans the connected system every few seconds with no model call,
+from the server's start (N8). It reads the stage snapshot here, may start one automatic analysis
+(while a dashboard is open, or always with `[watch] analyze_headless`), and may ask for an undo or
+repair proposal; approval always stays with the operator.
 """
 
 from __future__ import annotations
@@ -25,7 +26,8 @@ class WatchWiring:
     """`/api/watch` and `/api/detection`; the stage snapshot and the hooks the watch calls."""
 
     def start_watch_loop(self) -> None:
-        """The watch's background loop; started by the dashboard's first poll, never in tests."""
+        """The watch's background loop: started with the server, and again by a poll if it ever
+        stopped; never in tests, which tick the watch themselves."""
         self.app.state.watch_task = asyncio.create_task(watch_loop.run_forever(self.watch))
 
     def build_watch(self) -> None:

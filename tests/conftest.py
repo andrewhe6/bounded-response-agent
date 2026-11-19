@@ -1,19 +1,42 @@
-"""Keep every test away from the developer's private settings and the agent's real database."""
+"""Keep every test away from the developer's private settings, the agent's real database, a lab
+running on this computer and the server's own watch loop."""
 
 import pytest
 
-from product import integration_settings
+from integrations.warehouse import deps as warehouse_deps
+from product import integration_settings, monitor
 from product.agent_store import AgentStore
 from webapp import deps
+from webapp.watch_wiring import WatchWiring
+
+REAL_WATCH_LOOP = WatchWiring.start_watch_loop
 
 
 @pytest.fixture(autouse=True)
 def no_private_integration_settings(tmp_path_factory, monkeypatch):
-    missing = tmp_path_factory.getbasetemp() / "private-settings-absent" / "integrations.toml"
-    monkeypatch.setattr(integration_settings, "INTEGRATIONS_PATH", missing)
+    """Both private files read as absent: no test reads the real ones, or the key they name."""
+    absent = tmp_path_factory.getbasetemp() / "private-settings-absent"
+    monkeypatch.setattr(integration_settings, "INTEGRATIONS_PATH", absent / "integrations.toml")
+    monkeypatch.setattr(monitor, "CONFIG_PATH", absent / "overrides.toml")
 
 
 @pytest.fixture(autouse=True)
 def private_agent_store(monkeypatch):
     """Each app a test creates gets its own empty in-memory store, never runtime/agent.sqlite3."""
     monkeypatch.setattr(deps, "open_store", AgentStore.in_memory)
+
+
+@pytest.fixture(autouse=True)
+def no_real_lab_or_watch_loop(monkeypatch):
+    """The connector's reader refuses, as an unreachable lab would, so no test reads a lab on this
+    computer; tests hand the watch the vendored lab's reader instead. No app starts its own watch
+    loop either: tests tick the watch themselves (`real_watch_loop` lets one start it)."""
+    def refused(path):
+        raise ValueError("Warehouse read unavailable or malformed: tests never read a real lab.") from OSError()
+    monkeypatch.setattr(warehouse_deps, "read_docker", refused)
+    monkeypatch.setattr(WatchWiring, "start_watch_loop", lambda self: None)
+
+
+@pytest.fixture
+def real_watch_loop(monkeypatch):
+    monkeypatch.setattr(WatchWiring, "start_watch_loop", REAL_WATCH_LOOP)
