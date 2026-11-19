@@ -33,7 +33,7 @@ from product import integration_settings
 
 NAME = "contract"
 KEYS = {"system", "read_url", "control_url", "read_token_file", "control_token_file", "control_via", "exec_dir",
-        "exec_service", "exec_program"}
+        "exec_service", "exec_program", "docker_project"}
 PROGRAM = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
 SERVICE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
 
@@ -49,6 +49,7 @@ class ContractSettings:
     exec_dir: Path | None = None
     exec_service: str | None = None
     exec_program: str | None = None
+    docker_project: str | None = None   # O10: read this opted-in local Compose project's runtime too
 
 
 def url(value: Any, key: str) -> str:
@@ -75,6 +76,12 @@ def _file(value: Any, key: str, base: Path) -> Path:
     return path if path.is_absolute() else base / path
 
 
+def _project(value: Any) -> str:
+    if type(value) is not str or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", value):
+        raise ValueError("contract.docker_project is a Compose project name.")
+    return value
+
+
 def validate(table: Mapping[str, Any], base: Path) -> ContractSettings:
     if not set(table) <= KEYS or not {"system", "read_url"} <= set(table):
         raise ValueError("[contract] has unknown keys, or lacks system or read_url.")
@@ -96,7 +103,8 @@ def validate(table: Mapping[str, Any], base: Path) -> ContractSettings:
         control_token_file=(_file(table["control_token_file"], "control_token_file", base)
                             if "control_token_file" in table else None),
         control_via=via, exec_dir=_file(table["exec_dir"], "exec_dir", base) if via == "exec" else None,
-        exec_service=table.get("exec_service"), exec_program=table.get("exec_program"))
+        exec_service=table.get("exec_service"), exec_program=table.get("exec_program"),
+        docker_project=_project(table["docker_project"]) if "docker_project" in table else None)
 
 
 def load_contract_settings(path: Path | None = None) -> ContractSettings:

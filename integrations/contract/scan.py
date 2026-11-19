@@ -61,8 +61,8 @@ def compatible(manifest: Manifest, capabilities: Mapping[str, Any]) -> bool:
 class Scanner:
     """An incremental reader of one contract system."""
 
-    def __init__(self, manifest: Manifest) -> None:
-        self.manifest = manifest
+    def __init__(self, manifest: Manifest, runtime: Any = None) -> None:
+        self.manifest, self.runtime = manifest, runtime
         self.forward = {action["name"]: action for action in manifest.actions}
         self.reversals = {action["reversal"]: action["name"] for action in manifest.actions if action["reversal"]}
         self.run_id: str | None = None
@@ -104,12 +104,17 @@ class Scanner:
         telemetry = health["telemetry"]
         complete = (not gap and not page["truncated"] and page["dropped_events"] == 0 and telemetry["healthy"]
                     and telemetry["dropped_events"] == 0)
+        series = list(metrics["series"]) if metrics is not None else None
+        runtime = self.runtime.read() if self.runtime is not None else None
+        if runtime is not None:  # O10: the opted-in project's container counters, after the system's own
+            series = ((series or []) + self.runtime.series(runtime))[:64]
         return {"run_id": run, "run_changed": changed, "latest_sequence": page["latest_sequence"],
                 "healthy": health["healthy"], "business": health["business"]["count"], "new": new, "gap": gap,
                 "events": list(self.events), "controls": {"run_id": run, **controls["controls"]},
                 "complete": complete, "control_events": self.control_events(), "health": health,
                 "service_down_event": self.service_down(health), "components": None,
-                "metrics": {"run_id": run, "series": metrics["series"]} if metrics is not None else None}
+                "metrics": {"run_id": run, "series": series} if series is not None else None,
+                "runtime": runtime}
 
     def control_events(self) -> dict[str, str | None]:
         """Each forward control's last change this run: the event that applied it, or None once a

@@ -26,6 +26,7 @@ from integrations.contract.detection import Detection, describe_series
 from integrations.contract.evidence import (ANALYSIS_TOOLS, ContractDecisionEvidence, ContractEvidence, dependencies,
                                             history_complete, state_of)
 from integrations.contract.manifest import MONITOR, Manifest, load
+from integrations.contract.runtime import RuntimeReader
 from integrations.contract.settings import ContractSettings, load_contract_settings
 from integrations.contract.executor import ContractExecutor, ContractGrantChecks, derived
 from integrations.contract.tools import ContractMcpClient, captures, register_control_tools, register_tools
@@ -66,6 +67,8 @@ class ContractConnector:
         # The clone's reviewed manifests; only a test names another folder.
         self.manifest = load(self.settings.system, manifests)
         self.client = ContractClient(self.settings, transport)
+        # O10 (decision D21): the opted-in project's Docker runtime, read-only, when the settings name it.
+        self.runtime = RuntimeReader(self.settings.docker_project) if self.settings.docker_project else None
         self.catalog = Catalog(self.manifest)
         self.title = self.manifest.data["title"]
         self.system = self.manifest.system
@@ -117,6 +120,8 @@ class ContractConnector:
                 "source": self.settings.read_url, "deployment": (scan or {}).get("run_id"),
                 "compatible": problem not in {"incompatible", "settings"}, "status": status,
                 "pinned": self.manifest.pinned, "business": dict(self.manifest.data["business"]),
+                "runtime": None if self.runtime is None else {
+                    "project": self.runtime.project, "status": self.runtime.problem or "read, read-only"},
                 "mission": self.manifest.data["mission"], "labels": labels}
 
     def system_key(self) -> str:
@@ -125,7 +130,7 @@ class ContractConnector:
     # ----- the watch's scan
 
     def scanner(self) -> scanning.Scanner:
-        return scanning.Scanner(self.manifest)
+        return scanning.Scanner(self.manifest, self.runtime)
 
     def reader(self) -> ContractClient:
         return self.client
