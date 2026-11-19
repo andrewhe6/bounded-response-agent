@@ -114,11 +114,26 @@ class Overview:
                           "result": deepcopy(self.executor_state.get("result"))},
             "restore": deepcopy(self.rollback_state),
             "autonomy": self.autonomy_view(),
-            "detection": watch.detector.view(),
+            "detection": self.detection_view(),
+            "map": self.map_model(),
             "operations": self.operations_view(),
             "store": self.store.status(),
             "log": deepcopy(log), "log_next": watch.log_seq,
         }, headers=NO_STORE)
+
+    def map_model(self) -> dict[str, Any] | None:
+        """The connector's map (N9): its topology, its state now, and its state after approving the
+        waiting proposal, from the same simulation Decision compared. It changes nothing."""
+        watch, decision = self.watch, self.decision_state
+        waiting = decision["status"] == "completed" and decision.get("operator_choice") is None
+        try:
+            view = self.connector.map_view(
+                scan=watch.last_scan, components=(watch.components or {}).get("components"),
+                flagged=self.flagged(), proposal=decision.get("proposal"),
+                effect=self.proposal_effect() if waiting else None, orders_per_minute=watch.rate_per_minute())
+            return {"topology": self.connector.topology(), **view}
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return None
 
     def flagged(self) -> list[dict[str, Any]]:
         """The flagged events waiting for an analysis or covered by the running one, as the map

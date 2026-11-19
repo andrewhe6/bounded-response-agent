@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Mapping, Sequence
 
-from integrations.warehouse import actions, control_tools, deps, metrics, operations, read_tools, watch
+from integrations.warehouse import actions, control_tools, deps, metrics, operations, read_tools, topology, watch
 from integrations.warehouse.decision import BASELINE_ID, POLICY_ID, reviewed_baseline
 from integrations.warehouse.grant import WarehouseGrantChecks, pinned_policy
 from integrations.warehouse.impact import BaselineView, anomalous_flows, simulate_response, suspicious_flows
@@ -244,3 +244,12 @@ class WarehouseConnector:
                          else detail.get("host") or event.get("source_asset"),
                          "destination": detail.get("destination")})
         return rows
+
+    def topology(self) -> dict[str, Any]:
+        return topology.topology()
+
+    def map_view(self, *, scan: Mapping[str, Any] | None, components: Any, flagged: list[dict[str, Any]],
+                 proposal: Mapping[str, Any] | None, effect: Mapping[str, Any] | None,
+                 orders_per_minute: Any) -> dict[str, Any]:
+        return topology.map_view(scan=scan, components=components, flagged=flagged, proposal=proposal,
+                                 effect=effect, orders_per_minute=orders_per_minute)

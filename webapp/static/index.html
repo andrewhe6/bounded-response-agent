@@ -21,11 +21,16 @@
       <div class="stat"><dt>Orders per minute</dt><dd id="lab-rate">–</dd></div>
       <div class="stat"><dt>Active controls</dt><dd id="lab-controls">–</dd></div>
       <div class="stat stat-autonomy">
-        <dt>Bounded autonomy</dt>
-        <dd><button type="button" class="switch" id="autonomy-switch" aria-label="Bounded autonomy" aria-pressed="false">–</button>
+        <dt>Mode</dt>
+        <dd><div class="modes" id="mode-group" role="group" aria-label="Agent mode">
+            <button type="button" class="mode" data-mode="bounded_autonomy" aria-pressed="false">Bounded autonomy</button>
+            <button type="button" class="mode" data-mode="approval_only" aria-pressed="false">Approval only</button>
+            <button type="button" class="mode" data-mode="observe_only" aria-pressed="false">Observe only</button>
+          </div>
           <details class="scope"><summary>Scope and limits</summary>
             <p class="sub" id="autonomy-budget"></p></details></dd>
       </div>
+      <div class="stat"><dt>Writes</dt><dd id="write-state">–</dd></div>
       <div class="stat stat-tools">
         <dt class="sr-only">View</dt>
         <dd><button type="button" class="ghost" id="explain-toggle" aria-pressed="false">Explain</button>
@@ -40,9 +45,10 @@
       <button type="button" id="analyze-now" hidden>Analyze now</button>
     </div>
     <p class="banner" id="lab-banner" role="alert" hidden></p>
-    <p class="explain">The agent checks the lab every few seconds without a model, and only while this page is open.
-      Flagged activity gets one analysis. Every change waits for you, except the one action bounded autonomy may
-      take.</p>
+    <p class="explain">The agent checks the system every few seconds without a model, whether or not this page is
+      open; it flags rule matches and unusual counts. Flagged activity gets one analysis while this page is open
+      (or always, with analyze_headless). Every change waits for you, except the one action bounded autonomy may
+      take; observe only stops every change.</p>
   </header>
 
   <main>
@@ -88,21 +94,15 @@
 
     <section class="panel" id="map-panel" aria-labelledby="map-title">
       <div class="panel-head">
-        <h2 id="map-title">Warehouse map</h2>
+        <h2 id="map-title">Map</h2>
         <label class="check" id="effect-toggle-label" hidden>
           <input type="checkbox" id="effect-toggle"> Preview: if you approve</label>
       </div>
       <p class="map-summary" id="map-summary" aria-live="polite"></p>
       <div class="map" id="map" role="img" aria-labelledby="map-summary"></div>
-      <ul class="legend" id="map-legend">
-        <li><span class="key key-flow"></span>Normal traffic</li>
-        <li><span class="key key-flagged"></span>Flagged</li>
-        <li><span class="key key-limited"></span>Restricted</li>
-        <li><span class="key key-stopped"></span>Stopped</li>
-        <li><span class="key key-preview"></span>Changes if you approve</li>
-      </ul>
-      <p class="explain">The lab's services and the paths between them, with live counts. The preview shows what
-        approving would change; it changes nothing.</p>
+      <ul class="legend" id="map-legend"></ul>
+      <p class="explain">The system as its connector draws it: its parts and the paths between them, with live
+        counts. The preview shows what approving would change; it changes nothing.</p>
     </section>
 
     <section class="panel" id="tabs-panel" aria-label="Details">
@@ -114,6 +114,7 @@
         <button type="button" role="tab" id="tab-evidence" aria-controls="pane-evidence" aria-selected="false" tabindex="-1">Evidence</button>
         <button type="button" role="tab" id="tab-audit" aria-controls="pane-audit" aria-selected="false" tabindex="-1">Audit</button>
         <button type="button" role="tab" id="tab-model" aria-controls="pane-model" aria-selected="false" tabindex="-1">Model use</button>
+        <button type="button" role="tab" id="tab-system" aria-controls="pane-system" aria-selected="false" tabindex="-1">System</button>
       </div>
       <div class="pane" role="tabpanel" id="pane-activity" aria-labelledby="tab-activity">
         <div class="filters" id="log-filters" aria-label="Show these log lines"></div>
@@ -135,9 +136,10 @@
           <label class="check"><input type="checkbox" id="evidence-cited"> Cited only</label>
           <span class="muted" id="evidence-note"></span>
         </div>
+        <div id="evidence-anomalies"></div>
         <div class="table-wrap"><table class="table" id="evidence-table"></table></div>
-        <p class="explain">The run's events as the watch last read them. A rule ID says why an event was flagged; a flag
-          means worth an analysis, never proof of intent.</p>
+        <p class="explain">The run's anomalies in the system's counters, and its events as the watch last read them. A
+          rule ID says why something was flagged; a flag means worth an analysis, never proof of intent.</p>
       </div>
       <div class="pane" role="tabpanel" id="pane-audit" aria-labelledby="tab-audit" hidden>
         <div class="filters">
@@ -153,6 +155,12 @@
         <div id="model-use"></div>
         <p class="explain">Each analysis is capped at 8 model calls and 150,000 tokens. There is no hourly cap.
           Bounded autonomy has its own budget and cooldown.</p>
+      </div>
+      <div class="pane" role="tabpanel" id="pane-system" aria-labelledby="tab-system" hidden>
+        <div id="system"></div>
+        <p class="explain">The connected system, the watch, anomalies in the system's counters, and every control,
+          undo and repair as the journal recorded it before it was sent. An anomaly is a measurement worth an
+          analysis, never proof of intent.</p>
       </div>
     </section>
   </main>
@@ -184,7 +192,15 @@
         <dt>Bounded autonomy</dt><dd>The policy lets trusted code restrict the helper's archive flow without a per-action
           approval, only when every deterministic check passes and within its budget. You can switch it off.</dd>
         <dt>Suspicious flow</dt><dd>A host, a process, its account and a destination that a completed upload used and the
-          reviewed baseline doesn't approve.</dd>
+          reviewed baseline doesn't approve, or an approved one whose volume an anomaly flags.</dd>
+        <dt>Anomaly</dt><dd>A measured deviation in the system's counters: a flow the warm-up never saw, a rate far above
+          the learned one, or a reviewed limit exceeded. It asks for an analysis; it proves nothing.</dd>
+        <dt>Observe only</dt><dd>The mode in which the agent watches, analyzes and proposes, and nothing is approved or
+          applied: every grant is refused.</dd>
+        <dt>Writer lease</dt><dd>Which agent instance may change the system. Another instance on the same store
+          observes only.</dd>
+        <dt>Operation</dt><dd>One control, undo or repair, recorded before it is sent. After a restart, an unfinished one
+          is checked against the system and never sent again.</dd>
       </dl>
       <div class="actions"><button type="submit" value="close">Close</button></div>
     </form>

@@ -61,23 +61,27 @@ class AutonomyWiring:
         """Whether any grant may be issued or consumed now (D17, N7)."""
         return self.write_refusal() is None
 
-    def write_refusal(self) -> str | None:
-        """Why this instance may not write now, or None: observe-only, no store to record a write
-        before it is sent, another instance holding the writer lease, or an operation from before a
-        restart not reconciled yet."""
+    def write_block(self) -> tuple[str, str] | None:
+        """Why this instance may not write now, as (code, sentence), or None: observe-only, no store
+        to record a write before it is sent, another instance holding the writer lease, or an
+        operation from before a restart not reconciled yet."""
         if self.autonomy_mode == autonomy.OBSERVE:
-            return OBSERVE_REFUSAL
+            return "observe_only", OBSERVE_REFUSAL
         if not self.store.available:
-            return ("The agent's store is unavailable, so no write can be recorded before it is sent: the agent "
-                    "observes only.")
+            return "no_store", ("The agent's store is unavailable, so no write can be recorded before it is sent: "
+                                "the agent observes only.")
         if not self.lease.hold():
             until = self.lease.view()["other_expires_at"]
-            return ("Another agent instance holds the writer lease" + (f" (until {until} unless it renews it)"
-                                                                         if until else "")
-                    + ": this one observes only.")
+            return "lease", ("Another agent instance holds the writer lease"
+                             + (f" (until {until} unless it renews it)" if until else "") + ": this one observes only.")
         if self.reconcile_pending:
-            return "An operation from before the restart is not reconciled yet: nothing new runs until it is."
+            return "reconciling", ("An operation from before the restart is not reconciled yet: nothing new runs "
+                                   "until it is.")
         return None
+
+    def write_refusal(self) -> str | None:
+        block = self.write_block()
+        return block[1] if block else None
 
     def reviewed_references(self) -> Any:
         evidence = self.proposal_evidence
@@ -93,9 +97,10 @@ class AutonomyWiring:
         now = datetime.now(timezone.utc)
         policy = self.connector.pinned_policy(self.reviewed_references())
         due = autonomy.review_due(policy)
-        refusal = self.write_refusal()
+        block = self.write_block()
         return {"mode": self.autonomy_mode, "modes": list(autonomy.MODES), "on": self.autonomy_on(),
-                "writes_allowed": refusal is None, "write_refusal": refusal, "store_available": self.store.available,
+                "writes_allowed": block is None, "write_block": block[0] if block else None,
+                "write_refusal": block[1] if block else None, "store_available": self.store.available,
                 "eligible_actions": autonomy.eligible_actions(policy, self.connector.catalog), "policy_pinned": policy is not None,
                 "review_due": due.isoformat() if due else None,
                 **autonomy.usage(policy, self.autonomy_ledger(now, policy), now),

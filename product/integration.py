@@ -198,3 +198,15 @@ class Connector(Protocol):
     # ----- presentation
     def flagged_rows(self, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """The flagged events as the dashboard's map highlights them: rule, host, destination."""
+
+    def topology(self) -> dict[str, Any]:
+        """The map's fixed parts, which the dashboard draws as given (N9): title, view_box,
+        node_size, nodes ({id: label, x, y, external}), edges ([{id, from, to, label, sides}]) and
+        legend ([{key, label}])."""
+
+    def map_view(self, *, scan: Mapping[str, Any] | None, components: Any, flagged: list[dict[str, Any]],
+                 proposal: Mapping[str, Any] | None, effect: Mapping[str, Any] | None,
+                 orders_per_minute: Any) -> dict[str, Any]:
+        """The map's state: {"now": {nodes: {id: {counts, classes, badges}}, edges: {id: {classes,
+        label}}, summary}, "after": the same after approving the waiting proposal (`effect`, the
+        simulation's prediction) with what changes marked `preview`, or None, "caption"}."""

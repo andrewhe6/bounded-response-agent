@@ -33,6 +33,10 @@ export const RULES = {
   R5: 'Control changed outside the agent',
   R6: 'Order service unavailable',
   I1: 'Approved change recorded',
+  A1: 'A flow or reader the warm-up never saw',
+  A2: 'A rate far above the learned one',
+  A3: 'A steady series that stopped',
+  A4: 'Over a reviewed limit',
 };
 
 export const FUNCTIONS = {

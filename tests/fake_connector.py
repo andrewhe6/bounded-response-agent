@@ -413,3 +413,25 @@ class KioskConnector:
         return [{"event_id": item["event"]["event_id"], "rule": item.get("rule"),
                  "host": item["event"]["source_asset"], "destination": item["event"]["detail"].get("destination")}
                 for item in items if item.get("event")]
+
+    def topology(self) -> dict[str, Any]:
+        return {"title": "Kiosk map", "view_box": "0 0 400 120", "node_size": [152, 66],
+                "nodes": {"kiosk": {"label": "Kiosk", "x": 20, "y": 20, "external": False},
+                          "sales": {"label": "Sales feed", "x": 220, "y": 20, "external": True}},
+                "edges": [{"id": "feed", "from": "kiosk", "to": "sales", "label": "sales", "sides": "rl"}],
+                "legend": [{"key": "flow", "label": "Sales"}, {"key": "stopped", "label": "Paused"}]}
+
+    def map_view(self, *, scan: Any, components: Any, flagged: list, proposal: Any, effect: Any,
+                 orders_per_minute: Any) -> dict[str, Any]:
+        def view(paused: bool) -> dict[str, Any]:
+            return {"nodes": {"kiosk": {"counts": [], "classes": [], "badges": []},
+                              "sales": {"counts": [], "classes": ["external"], "badges": ["paused"] if paused else []}},
+                    "edges": {"feed": {"classes": ["stopped" if paused else "active"],
+                                       "label": "paused" if paused else "sales"}},
+                    "summary": "The sales feed is paused." if paused else "The sales feed runs."}
+        paused = bool(((scan or {}).get("controls") or {}).get("feed", {}).get("paused"))
+        after = None
+        if effect:
+            after = view(True)
+            after["edges"]["feed"]["classes"].append("preview")
+        return {"now": view(paused), "after": after, "caption": "If you approve: pause the feed" if effect else None}

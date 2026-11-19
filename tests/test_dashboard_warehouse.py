@@ -33,7 +33,9 @@ def test_the_page_is_the_console_shell_with_a_strict_csp(review):
     assert re.findall(r"<script\b[^>]*>", html) == ['<script type="module" src="/static/app.js">']
     assert "<style" not in html and " style=" not in html and not re.search(r"\son[a-z]+=", html)
     for marker in ('id="status-strip"', 'id="lab-health"', 'id="lab-rate"', 'id="lab-controls"', 'id="incident-next"',
-                   'id="autonomy-switch"', 'id="explain-toggle"', 'id="now-line"', 'id="analyze-now"',
+                   'id="mode-group"', 'data-mode="observe_only"', 'id="write-state"', 'id="explain-toggle"',
+                   'id="now-line"', 'id="analyze-now"', 'id="tab-system"', 'id="system"', 'id="map-legend"',
+                   'id="evidence-anomalies"',
                    'id="review-action"', 'id="incident-steps"',
                    'id="pipeline"', 'id="map"', 'id="map-summary"', 'id="effect-toggle"', 'id="decision-body"',
                    'id="outcome-body"', 'id="restore-body"', 'id="tab-activity"', 'id="tab-incidents"',
@@ -78,10 +80,10 @@ def test_the_console_uses_the_routes_it_needs_and_no_removed_one():
     script = "\n".join(path.read_text(encoding="utf-8") for path in MODULES)
     for route in ("/api/overview", "/api/decision/review", "/api/decision/choose", "/api/rollback/request",
                   "/api/rollback/review", "/api/analysis/start", "/api/autonomy", "/api/incidents", "/api/evidence",
-                  "/api/audit", "/api/model-use", "log_after="):
+                  "/api/audit", "/api/model-use", "/api/detection", "log_after="):
         assert route in script, route
     for gone in ("/api/command", "/api/lab", "/api/state", "/api/monitor/start", "post('/api/watch'",
-                 "demo.py attack", "8767", "console-token"):
+                 "demo.py attack", "8767", "console-token", "autonomy-switch", "mode: 'warehouse'"):
         assert gone not in script, gone
     # An approval names the exact proposal, action and target, after an in-page confirmation.
     decision = (STATIC / "decision.js").read_text(encoding="utf-8")
@@ -151,6 +153,14 @@ def test_proposal_json_carries_what_the_table_shows(review):
                 "could_stop", "mission_disruption", "stops_flows", "leaves_open", "enables"} <= set(candidate)
     assert json.dumps(proposal).count("grant") == 0
     # The map's "effect of approval" overlay: the same simulation, on the proposal's own capture.
-    effect = browser.get("/api/overview").json()["decision"]["effect"]
+    overview = browser.get("/api/overview").json()
+    effect = overview["decision"]["effect"]
     assert effect["action"] == "block_one_destination" and effect["controls_after"]["destination"]["blocked"] is True
     assert effect["controls_before"]["destination"]["blocked"] is False and effect["flows"]
+    # The connector draws the map; the page only joins its topology and its state (N9).
+    drawn = overview["map"]
+    assert drawn["topology"]["title"] == "Warehouse map" and len(drawn["topology"]["edges"]) == 9
+    assert drawn["caption"] == "If you approve: Block archive.example.test"
+    assert drawn["after"]["edges"]["to-archive"]["classes"][0] == "stopped"
+    assert "preview" in drawn["after"]["edges"]["to-archive"]["classes"]
+    assert "stopped" not in drawn["now"]["edges"]["to-archive"]["classes"]
