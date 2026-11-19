@@ -8,8 +8,9 @@ when the grant is consumed, immediately before the executor's one write.
 
 A `human` grant follows an operator's exact approval. A `policy` grant follows bounded autonomy's
 deterministic gate (decision D11), with the same bindings, and is consumed only while the kill
-switch (`autonomy_allowed`) still allows it. Grants never leave memory: they are not stored, sent
-to the browser or shown to a model.
+switch (`autonomy_allowed`) still allows it. In observe-only mode (`writes_allowed` false, decision
+D17) no grant of any kind is issued or consumed: no control, undo or repair. Grants never leave
+memory: they are not stored, sent to the browser or shown to a model.
 """
 
 from __future__ import annotations
@@ -39,6 +40,15 @@ class GrantAuthority:
         # issued and once more in consume(), immediately before the Executor dispatches the
         # control. Unset, no policy grant is issued or consumed.
         self.autonomy_allowed: Callable[[], bool] = lambda: False
+        # The operator's mode, set by the server: false in observe-only (D17), when every grant is
+        # refused, at issue and again at consume. Unset, grants follow their own checks.
+        self.writes_allowed: Callable[[], bool] = lambda: True
+
+    def _writable(self) -> bool:
+        try:
+            return self.writes_allowed() is True
+        except Exception:
+            return False
 
     def _policy_grantable(self, proposal: dict, evidence: Any) -> bool:
         """A policy grant's own conditions: the registry and the reviewed policy both let this
@@ -68,7 +78,7 @@ class GrantAuthority:
             return False
 
     async def issue(self, proposal: dict, report: dict, evidence: Any, *, kind: str = "human") -> str | None:
-        if kind not in GRANT_KINDS or not await self._current(proposal, report, evidence):
+        if kind not in GRANT_KINDS or not self._writable() or not await self._current(proposal, report, evidence):
             return None
         if kind == "policy" and not self._policy_grantable(proposal, evidence):
             return None
@@ -99,7 +109,8 @@ class GrantAuthority:
                     and grant["proposal"] == proposal and grant["report"] == report
                     and await self._current(proposal, report, evidence)
                     and datetime.now(timezone.utc) < timestamp(grant["expires_at"])
-                    # The kill switch, last: the Executor dispatches the control right after this.
+                    # The mode and the kill switch, last: the Executor dispatches the control right after.
+                    and self._writable()
                     and (grant["kind"] == "human" or self._policy_grantable(proposal, evidence)))
         except (KeyError, TypeError, ValueError):
             return False
@@ -115,7 +126,7 @@ class GrantAuthority:
             return False
 
     def issue_rollback(self, rollback: dict, references: Any) -> str | None:
-        if not self._rollback_current(rollback, references):
+        if not self._writable() or not self._rollback_current(rollback, references):
             return None
         expires = min(timestamp(rollback["expires_at"]), datetime.now(timezone.utc) + GRANT_LIFETIME)
         grant_id = secrets.token_urlsafe(32)
@@ -133,7 +144,7 @@ class GrantAuthority:
         try:
             return (datetime.now(timezone.utc) < timestamp(grant["expires_at"])
                     and grant["rollback"] == rollback
-                    and self._rollback_current(rollback, grant["references"]))
+                    and self._rollback_current(rollback, grant["references"]) and self._writable())
         except (KeyError, TypeError, ValueError):
             return False
 
@@ -147,7 +158,7 @@ class GrantAuthority:
             return False
 
     def issue_repair(self, repair: dict, references: Any) -> str | None:
-        if not self._repair_current(repair, references):
+        if not self._writable() or not self._repair_current(repair, references):
             return None
         expires = min(timestamp(repair["expires_at"]), datetime.now(timezone.utc) + GRANT_LIFETIME)
         grant_id = secrets.token_urlsafe(32)
@@ -165,7 +176,7 @@ class GrantAuthority:
         try:
             return (datetime.now(timezone.utc) < timestamp(grant["expires_at"])
                     and grant["repair"] == repair
-                    and self._repair_current(repair, grant["references"]))
+                    and self._repair_current(repair, grant["references"]) and self._writable())
         except (KeyError, TypeError, ValueError):
             return False
 

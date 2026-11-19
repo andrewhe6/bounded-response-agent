@@ -343,6 +343,8 @@ class Watch:
         waited, self.awaiting = self.awaiting, decision.get("proposal_id") if decision.get("awaiting") else None
         if waited is None or self.awaiting is not None or decision["status"] not in STALE:
             return
+        if decision.get("stale_reason") == "authority_revoked":
+            return  # withdrawn by the server (N6), which logged and recorded why; analyzing again is the operator's call
         if decision.get("stale_reason") == "evidence_changed":
             self.note("warn", f"the {self.words.system} changed before {waited} was decided, so it no longer "
                               "applies; the agent analyzes the run again")

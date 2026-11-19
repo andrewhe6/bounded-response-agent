@@ -45,6 +45,7 @@ class WatchWiring:
         self.app.state.watch_task = None
 
     def watch_stages(self) -> dict[str, Any]:
+        self.check_authority()  # N6: a reference change revokes pending authority before anything reads it
         report = self.monitor_state.get("report") or {}
         proposal = self.decision_state.get("proposal") or {}
         self.sync_restore()

@@ -62,6 +62,16 @@ class ApprovalRequests:
         with self._lock:
             self._current = None
 
+    def withdraw(self, reason: str) -> bool:
+        """Expire the current request at once, saying why (N6: pending authority revoked). True if
+        a request that could still be approved was withdrawn."""
+        with self._lock:
+            current = self._current
+            if current is None or current["status"] not in (None, "pending"):
+                return False
+            current["status"], current["reason"] = "expired", reason[:200]
+            return True
+
     def resolve(self, proposal_id: str, choice: str) -> None:
         with self._lock:
             if self._current and self._current["proposal_id"] == proposal_id:
@@ -77,7 +87,8 @@ class ApprovalRequests:
             status = "expired"
         return {"status": status, "proposal_id": proposal_id, "action": current["action"],
                 "target": current["target"], "expires_at": current["expires_at"],
-                "limitations": ["An approval request grants nothing. Only an operator's exact approval in the "
+                "limitations": [*([f"Withdrawn: {current['reason']}."] if current.get("reason") else []),
+                                "An approval request grants nothing. Only an operator's exact approval in the "
                                 "dashboard, or bounded autonomy's deterministic checks for an eligible action, "
                                 "lets trusted code issue a one-use grant."]}
 

@@ -10,6 +10,12 @@ eligible.
 The gate is pure. The server passes in what it already read and checked, and the connector's
 action catalog; only trusted server code acts on the answer, by asking the grant authority for a
 policy grant with a human grant's bindings. The model never sees the gate, its answer or the grant.
+
+The operator picks one of three modes (decision D17): `bounded_autonomy` (the default, D11),
+`approval_only` (every control waits for an exact approval) and `observe_only` (the agent watches,
+analyzes and proposes, and the grant authority refuses every grant, human or policy). A switch to a
+mode that lets the agent do less takes effect at once; one that lets it do more must be recorded
+first.
 """
 
 from __future__ import annotations
@@ -19,8 +25,10 @@ from typing import Any
 
 from product.comparison import less_disruptive_eligible
 
-ON, OFF = "bounded_autonomy", "approval_only"
-MODES = (ON, OFF)
+ON, OFF, OBSERVE = "bounded_autonomy", "approval_only", "observe_only"
+MODES = (ON, OFF, OBSERVE)
+# How far each mode lets the agent act: a switch up this scale must be recorded before it applies.
+REACH = {OBSERVE: 0, OFF: 1, ON: 2}
 DEFAULT_MODE = ON          # a fresh store starts with bounded autonomy on (D11); the switch persists
 SETTING = "autonomy_mode"  # the agent store's setting that keeps the operator's switch
 CHECKS = ("mode", "policy_pinned", "review_due", "action_eligible", "eligible_now", "stops_activity",
@@ -117,6 +125,7 @@ def gate(*, mode: str, store_available: bool, policy: Any, policy_pinned: bool, 
     candidate = next((item for item in comparison.get("candidates") or [] if item.get("action") == action), {})
     rules = limits(policy) or {}
     check("mode", store_available and mode == ON, "bounded autonomy is on",
+          "the agent observes only, so no control runs" if mode == OBSERVE else
           "bounded autonomy is switched off" if store_available else
           "the agent's store is unavailable, so bounded autonomy is off")
     check("policy_pinned", policy_pinned, "the reviewed policy's digest and version are the pinned ones",

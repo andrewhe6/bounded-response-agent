@@ -8,8 +8,13 @@ and starts the Executor. The grant authority reads the switch once more immediat
 control is dispatched. Any failed check leaves the proposal on the normal approval card, with the
 reason. An undo or a repair always needs the operator's approval.
 
-The switch (`POST /api/autonomy`) is audited and kept in the agent store; a fresh store starts
-with bounded autonomy on, and without a working store it is off.
+The mode (`POST /api/autonomy`: bounded autonomy, approval-only or observe-only, decision D17) is
+audited and kept in the agent store; a fresh store starts with bounded autonomy on, and without a
+working store it is approval-only. In observe-only the grant authority refuses every grant.
+
+Pending authority is revoked (N6) when the reviewed reference changes under it, or when the
+operator switches to observe-only: held grants are cleared, the approval request expires, a waiting
+proposal or undo no longer applies, and the dashboard, the log and the audit say why.
 """
 
 from __future__ import annotations
@@ -28,6 +33,14 @@ from webapp import deps
 
 NO_STORE = {"Cache-Control": "no-store"}
 LEDGER_VIEW = timedelta(days=1)  # the ledger entries `GET /api/autonomy` lists
+OBSERVE_REFUSAL = ("The agent observes only: no control, undo or repair runs. Switch to approval-only or "
+                   "bounded autonomy to approve.")
+MODE_NOTES = {
+    autonomy.ON: None,  # built from the eligible actions
+    autonomy.OFF: "bounded autonomy switched off: every control waits for your approval",
+    autonomy.OBSERVE: ("observe-only: the agent watches, analyzes and proposes; no control, undo or repair runs "
+                       "until you switch back"),
+}
 
 
 class AutonomyWiring:
@@ -36,10 +49,15 @@ class AutonomyWiring:
     def init_autonomy(self) -> None:
         self.autonomy_mode = autonomy.stored_mode(self.store)
         self.grants.autonomy_allowed = self.autonomy_on
+        self.grants.writes_allowed = self.writes_allowed
 
     def autonomy_on(self) -> bool:
         """The kill switch as the grant authority reads it: on, with a store that keeps the ledger."""
         return self.autonomy_mode == autonomy.ON and self.store.available
+
+    def writes_allowed(self) -> bool:
+        """Whether any grant may be issued or consumed: not in observe-only (D17)."""
+        return self.autonomy_mode != autonomy.OBSERVE
 
     def reviewed_references(self) -> Any:
         evidence = self.proposal_evidence
@@ -55,7 +73,8 @@ class AutonomyWiring:
         now = datetime.now(timezone.utc)
         policy = self.connector.pinned_policy(self.reviewed_references())
         due = autonomy.review_due(policy)
-        return {"mode": self.autonomy_mode, "on": self.autonomy_on(), "store_available": self.store.available,
+        return {"mode": self.autonomy_mode, "modes": list(autonomy.MODES), "on": self.autonomy_on(),
+                "writes_allowed": self.writes_allowed(), "store_available": self.store.available,
                 "eligible_actions": autonomy.eligible_actions(policy, self.connector.catalog), "policy_pinned": policy is not None,
                 "review_due": due.isoformat() if due else None,
                 **autonomy.usage(policy, self.autonomy_ledger(now, policy), now),
@@ -68,11 +87,13 @@ class AutonomyWiring:
         return JSONResponse({**self.autonomy_view(), "ledger": ledger[-100:]}, headers=NO_STORE)
 
     async def autonomy_toggle(self, request: Request) -> Any:
-        """The operator's switch: `{"mode": "bounded_autonomy" | "approval_only"}`, audited.
+        """The operator's mode: `{"mode": "bounded_autonomy" | "approval_only" | "observe_only"}`, audited.
 
-        Switching off always takes effect at once, even if it can't be recorded, and a policy grant
-        already issued is then refused before its control is dispatched. Switching on needs a
-        store that keeps the choice and the ledger, and an audit entry.
+        A mode that lets the agent do less takes effect at once, even if it can't be recorded: a
+        policy grant already issued is then refused before its control is dispatched, and
+        observe-only also revokes every pending approval and held grant. A mode that lets it do
+        more takes effect only once its audit entry is written; bounded autonomy also needs a
+        store that keeps the choice and the ledger.
         """
         if not self.authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
@@ -81,14 +102,15 @@ class AutonomyWiring:
             if type(data) is not dict or set(data) != {"mode"} or data["mode"] not in autonomy.MODES:
                 raise ValueError
         except (ValueError, TypeError, UnicodeError):
-            return JSONResponse({"error": "Supply exactly {\"mode\": \"bounded_autonomy\"|\"approval_only\"}."},
-                                status_code=400)
+            return JSONResponse({"error": "Supply exactly {\"mode\": \"bounded_autonomy\"|\"approval_only\"|"
+                                          "\"observe_only\"}."}, status_code=400)
         mode, before = data["mode"], self.autonomy_mode
         if mode == autonomy.ON and not self.store.available:
             return JSONResponse({"error": "The agent's store is unavailable, so bounded autonomy stays off."},
                                 status_code=409)
-        if mode == autonomy.OFF:
-            self.autonomy_mode = mode  # first: the kill switch never waits for a record
+        looser = autonomy.REACH[mode] > autonomy.REACH[before]
+        if not looser:
+            self.autonomy_mode = mode  # first: a switch to less never waits for a record
         recorded = True
         try:
             deps.RuntimeJournal().append("audit", {
@@ -98,19 +120,112 @@ class AutonomyWiring:
                 "details": json.dumps({"from": before, "to": mode, "by": "operator"}, separators=(",", ":"))})
         except (OSError, ValueError):
             recorded = False
-        if mode == autonomy.ON:
-            if not recorded or not self.store.set_setting(autonomy.SETTING, mode):
-                return JSONResponse({"error": "The switch could not be recorded, so bounded autonomy stays off."},
+        if looser:
+            if not recorded or (mode == autonomy.ON and not self.store.set_setting(autonomy.SETTING, mode)):
+                return JSONResponse({"error": f"The switch could not be recorded, so the agent stays {before}."
+                                     if before != autonomy.OFF else
+                                     "The switch could not be recorded, so bounded autonomy stays off."},
                                     status_code=503)
+            if mode != autonomy.ON:
+                self.store.set_setting(autonomy.SETTING, mode)
             self.autonomy_mode = mode
         else:
             self.store.set_setting(autonomy.SETTING, mode)
+        if mode == autonomy.OBSERVE and before != autonomy.OBSERVE:
+            self.revoke_authority("the operator switched the agent to observe-only")
         if mode != before:
-            self.watch.note("agent", "bounded autonomy switched on: the agent may apply "
+            self.watch.note("agent", MODE_NOTES[mode] or "bounded autonomy switched on: the agent may apply "
                             f"{', '.join(self.autonomy_view()['eligible_actions']) or 'nothing'} by policy, "
-                            "within its limits" if mode == autonomy.ON else
-                            "bounded autonomy switched off: every control waits for your approval")
+                            "within its limits")
         return JSONResponse({**self.autonomy_view(), "recorded": recorded}, headers=NO_STORE)
+
+    # ----- revoking pending authority (N6) -----
+
+    def reference_refusal(self, references: Any, bound_sha256: Any = None) -> str | None:
+        """Why authority checked against these reviewed references no longer holds, or None."""
+        try:
+            catalog = references.catalog()
+        except Exception:
+            catalog = {}
+        if catalog.get("status") != "ok":
+            return "the reviewed reference can't be read"
+        if self.connector.pinned_policy(references) is None:
+            return "the reviewed policy is no longer the one this build pins"
+        if bound_sha256 is not None and catalog.get("sha256") != bound_sha256:
+            return "the reviewed reference changed"
+        return None
+
+    def pending_decision(self) -> dict[str, Any] | None:
+        """The control proposal that still holds authority: awaiting the operator, or approved with
+        its grant held and not yet spent."""
+        proposal = self.decision_state.get("proposal")
+        if proposal is None or proposal.get("approval_required") is not True:
+            return None
+        waiting = self.decision_state["status"] == "completed" and self.decision_state["operator_choice"] is None
+        approved = (self.decision_state["status"] == "reviewed" and self.decision_state["operator_choice"] == "approve"
+                    and self.executor_state["status"] == "ready")
+        return proposal if waiting or approved else None
+
+    def check_authority(self) -> None:
+        """Revoke pending authority if the reviewed reference changed under it. Cheap when nothing
+        is pending; called whenever the stages are read (each scan and each dashboard poll)."""
+        proposal, undo = self.pending_decision(), self.rollback_state.get("proposal")
+        reason = None
+        if proposal is not None:
+            references = (self.proposal_evidence.references if self.proposal_evidence is not None
+                          else self.connector.references())
+            reason = self.reference_refusal(references, proposal.get("policy_sha256"))
+        if reason is None and undo is not None and self.rollback_state["status"] == "proposed":
+            record = next((item for item in self.executions
+                           if item["control_event_id"] == undo.get("control_event_id")), None)
+            reason = self.reference_refusal((record or {}).get("references") or self.connector.references())
+        if reason is not None:
+            self.revoke_authority(reason)
+
+    def revoke_authority(self, reason: str) -> list[str]:
+        """Withdraw every pending authority, saying why: held grants are cleared, the approval
+        request expires, and a waiting or approved proposal and a waiting undo or repair no longer
+        apply. A control already dispatched is not stopped: it ends and is verified as usual.
+        Returns what was withdrawn."""
+        proposal, undo = self.pending_decision(), self.rollback_state.get("proposal")
+        withdrawn: list[str] = []
+        if self.grant is not None:
+            withdrawn.append("the held grant")
+        self.grant = None
+        self.grants.clear()
+        if approvals.withdraw(reason):
+            withdrawn.append("the approval request")
+        if proposal is not None:
+            withdrawn.append(proposal["proposal_id"])
+            self.decision_state.update({
+                "status": "stale_evidence", "proposal": None, "stale_reason": "authority_revoked",
+                "stale_awaiting": False, "approval_request": approvals.status(proposal["proposal_id"]),
+                "message": f"Withdrawn: {reason}. This proposal no longer applies; analyze again to propose "
+                           "under the current reference."})
+            if self.executor_state["status"] == "ready":
+                self.executor_state.update({"status": "blocked", "message": f"The approval was withdrawn: {reason}.",
+                                            "trace": [], "result": None})
+        if undo is not None and self.rollback_state["status"] == "proposed":
+            withdrawn.append(undo["rollback_id"])
+            self.rollback_state.update({"status": "denied", "proposal": None,
+                                        "message": f"Withdrawn: {reason}. Ask for the "
+                                                   f"{'repair' if undo.get('kind') == 'repair' else 'undo'} again."})
+        if not withdrawn:
+            return withdrawn
+        subject = (proposal["proposal_id"] if proposal is not None else
+                   undo["rollback_id"] if undo is not None and undo["rollback_id"] in withdrawn else "pending_authority")
+        audit_id = "AUD-" + secrets.token_hex(6).upper()
+        try:
+            deps.RuntimeJournal().append("audit", {
+                "audit_id": audit_id, "created_at": datetime.now(timezone.utc).isoformat(),
+                "event_type": "authority_revoked", "subject_id": subject,
+                "details": json.dumps({"reason": reason, "withdrawn": withdrawn}, separators=(",", ":"))[:1000]})
+        except (OSError, ValueError):
+            audit_id = None  # the revocation stands: it only ever takes authority away
+        self.watch.note("warn", f"pending authority withdrawn ({', '.join(withdrawn)}): {reason}")
+        self.incident("revoked", f"pending authority withdrawn: {reason}",
+                      refs={"audits": [audit_id]} if audit_id else None)
+        return withdrawn
 
     async def try_autonomy(self) -> bool:
         """After Decision: run the proposal under a policy grant if every gate check passes.

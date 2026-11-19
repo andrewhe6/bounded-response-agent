@@ -160,10 +160,17 @@ class Analysis:
                                   f"{proposal['target']}", stage="proposed", refs=refs, action=proposal["action"])
 
     async def request_approval(self) -> None:
-        """C6a: an approval-required proposal is put to the operator through MCP."""
+        """C6a: an approval-required proposal is put to the operator through MCP; in observe-only it
+        stays a proposal on the record (D17)."""
         proposal = self.decision_state["proposal"]
         if (self.decision_state["status"] != "completed" or proposal is None
                 or proposal.get("mode") != self.connector.id or proposal.get("approval_required") is not True):
+            return
+        if not self.writes_allowed():
+            self.watch.note("agent", f"observe-only: {proposal['action']} is proposed for the record; "
+                                     "nothing runs while the agent observes only")
+            self.incident("observed_only", f"observe-only: {proposal['action']} is proposed for the record; "
+                                           "no approval is requested", refs={"proposals": [proposal["proposal_id"]]})
             return
         try:
             async with Client(self.mcp) as mcp_client:

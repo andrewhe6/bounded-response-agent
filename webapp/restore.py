@@ -17,6 +17,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from webapp import deps
+from webapp.autonomy_wiring import OBSERVE_REFUSAL
 
 
 class Restore:
@@ -216,6 +217,8 @@ class Restore:
                     or any(data[key] != rollback[key] for key in ("rollback_id", "action", "target"))):
                 return JSONResponse({"error": "No matching rollback proposal is pending."}, status_code=409)
             repair = rollback["kind"] == "repair"
+            if data["choice"] == "approve" and not self.writes_allowed():
+                return JSONResponse({"error": OBSERVE_REFUSAL}, status_code=409)
             if data["choice"] == "reject":
                 try:
                     self.audit_rollback(f"{self.connector.id}_repair_rejected" if repair
