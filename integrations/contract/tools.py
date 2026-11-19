@@ -166,6 +166,25 @@ def register_tools(mcp: Any, connector: Any, registry: CaptureRegistry = capture
         return {"status": "not_found", "capture_id": capture_id,
                 "limitations": ["No accepted Monitor report matches this capture's evidence."]}
 
+    def analysis(capture_id: str, name: str, action: str) -> dict[str, Any]:
+        evidence = registry.get(capture_id)
+        if evidence is None:
+            return dict(NOT_FOUND)
+        try:
+            return evidence.analysis(name, action)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return {"status": "unavailable", "limitations": ["The capture's state cannot be analyzed."]}
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def analyze_mission_impact(capture_id: CaptureId, action: ActionName) -> dict[str, Any]:
+        """Analyze one action's effect on each business function, from the capture's state. Changes nothing."""
+        return analysis(capture_id, "analyze_mission_impact", action)
+
+    @mcp.tool(annotations=READ_ONLY)
+    async def simulate_response(capture_id: CaptureId, action: ActionName) -> dict[str, Any]:
+        """Predict the controls, the suspicious units left open and the mission after one action. Changes nothing."""
+        return analysis(capture_id, "simulate_response", action)
+
     @mcp.tool(annotations=READ_ONLY)
     async def get_audit_log(limit: AuditLimit = 20) -> dict[str, Any]:
         """Read the newest audit entries, newest first. Grants are never recorded in them."""

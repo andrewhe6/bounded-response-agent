@@ -42,6 +42,29 @@ def frozen_anomalies(anomalies: Any, run_id: str) -> list[dict[str, Any]]:
     return kept[-MAX_ANOMALIES:]
 
 
+ANALYSIS_TOOLS = ("analyze_mission_impact", "simulate_response")
+
+
+def state_of(controls: Any, health: Any) -> dict[str, Any] | None:
+    """A capture's /controls and /health as the comparison engine's state (product/comparison.py)."""
+    try:
+        return {"controls": {name: entry["in_effect"] is True for name, entry in controls["controls"].items()},
+                "services": {name: entry["available"] is True for name, entry in health["services"].items()},
+                "healthy": health["healthy"] is True}
+    except (KeyError, TypeError, AttributeError):
+        return None
+
+
+def dependencies(references: ReferenceStore) -> list[dict[str, Any]]:
+    """The reviewed mission-dependency records, in catalog order; empty if unavailable."""
+    catalog, records = references.catalog(), []
+    for identifier in (catalog.get("ids") or {}).get("mission_dependencies", []):
+        result = references.lookup("mission_dependencies", identifier)
+        if result.get("status") == "ok":
+            records.append(result["record"])
+    return records
+
+
 def history_complete(captured: dict[str, Any], context: dict[str, Any], events_result: dict[str, Any]) -> bool:
     """The whole run is in the capture: nothing truncated or dropped, sequences gapless from 1, and
     the system's telemetry healthy and agreeing on the count."""
@@ -149,6 +172,8 @@ class ContractEvidence:
             result = {"status": "ok", "mode": self.mode, "system": self.manifest.system, "run_id": self.run_id,
                       "captured_at": self.end.isoformat(), "mission": self.manifest.data["mission"],
                       "health": self.health, "controls": self.controls, "anomalies": self.anomalies,
+                      "reference_sha256": self.catalog["sha256"],
+                      "mission_dependencies": dependencies(self.references),
                       "limitations": ["Read-only evidence. Decision only proposes; a control runs only after an "
                                       "operator approves the exact proposal, or bounded autonomy's deterministic "
                                       "checks pass for an eligible action, and the deterministic Executor "
@@ -160,3 +185,36 @@ class ContractEvidence:
                           "get_behavior_guide": "behavior_guides"}[name]
             result = self.references.lookup(collection, next(iter(args.values())))
         return SimpleNamespace(is_error=False, structured_content=deepcopy(result))
+
+
+class ContractDecisionEvidence(ContractEvidence):
+    """Decision's view of a capture: Monitor's tools, the reviewed policy, and the impact analysis and
+    simulation of every comparable action, from the system's reviewed model. Read-only."""
+
+    @property
+    def model(self) -> Any:
+        return self.profile.model
+
+    def analysis(self, name: str, action: str) -> dict[str, Any]:
+        if name not in ANALYSIS_TOOLS or self.model is None:
+            raise ValueError("Unknown analysis tool.")
+        state = state_of(self.controls, self.health)
+        if name == "simulate_response":
+            units = self.model.units(self.data["events"], self.profile.baseline(self.references), self.anomalies)
+            return self.model.simulate(action, state, units)
+        return self.model.impact(action, state, dependencies(self.references))
+
+    async def list_tools(self) -> Any:
+        names = (*MONITOR_TOOL_NAMES, "get_response_policy", *(ANALYSIS_TOOLS if self.model is not None else ()))
+        return SimpleNamespace(tools=[SimpleNamespace(name=name, annotations=SimpleNamespace(read_only_hint=True))
+                                      for name in names])
+
+    async def call_tool(self, name: str, args: dict[str, Any]) -> Any:
+        if name == "get_response_policy":
+            return SimpleNamespace(is_error=False, structured_content=self.references.lookup(
+                "response_policies", args["policy_id"]))
+        if name in ANALYSIS_TOOLS:
+            if set(args) != {"action"}:
+                raise ValueError("Analysis tools take exactly one action.")
+            return SimpleNamespace(is_error=False, structured_content=self.analysis(name, args["action"]))
+        return await super().call_tool(name, args)

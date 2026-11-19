@@ -30,7 +30,15 @@
       "label": "Restrict the export job's flow",
       "reversal_label": "Lift the export flow restriction",
       "could_stop": "the export job's uploads to export.example.test",
-      "mission_disruption": "none: reads continue"
+      "mission_disruption": "none: reads continue",
+      "stops": [
+        {
+          "host": "exporter",
+          "process": "export-job",
+          "destination": "export.example.test"
+        }
+      ],
+      "target_observed": "units"
     },
     {
       "name": "revoke_key",
@@ -43,7 +51,13 @@
       "label": "Revoke the ops API key",
       "reversal_label": "Restore the ops API key",
       "could_stop": "everything done with key-ops",
-      "mission_disruption": "the ops team can't read notes"
+      "mission_disruption": "the ops team can't read notes",
+      "stops": [
+        {
+          "account": "key-ops"
+        }
+      ],
+      "target_observed": "units"
     },
     {
       "name": "block_export_destination",
@@ -56,7 +70,13 @@
       "label": "Block export.example.test",
       "reversal_label": "Unblock export.example.test",
       "could_stop": "every upload to export.example.test",
-      "mission_disruption": "the nightly export stops"
+      "mission_disruption": "the nightly export stops",
+      "stops": [
+        {
+          "destination": "export.example.test"
+        }
+      ],
+      "target_observed": "units"
     },
     {
       "name": "set_read_only",
@@ -69,7 +89,13 @@
       "label": "Switch the notes API to read-only",
       "reversal_label": "Switch the notes API back to read-write",
       "could_stop": "every write and export",
-      "mission_disruption": "no writes; reads continue"
+      "mission_disruption": "no writes; reads continue",
+      "stops": [
+        {
+          "host": "exporter"
+        }
+      ],
+      "target_observed": "units"
     },
     {
       "name": "restart_exporter",
@@ -285,5 +311,102 @@
         "unit": "notes"
       }
     }
+  },
+  "comparison": {
+    "units": {
+      "fields": [
+        "host",
+        "process",
+        "account",
+        "destination"
+      ],
+      "from": {
+        "match": {
+          "event_type": "export_upload",
+          "outcome": "allowed"
+        },
+        "fields": {
+          "host": "source_asset",
+          "process": "detail.process",
+          "account": "detail.account",
+          "destination": "detail.destination"
+        }
+      },
+      "approved": {
+        "table": "approved_flows",
+        "fields": [
+          "host",
+          "process",
+          "destination"
+        ]
+      },
+      "anomalies": {
+        "series": [
+          "bytes_out"
+        ],
+        "labels": {
+          "outcome": "allowed"
+        },
+        "fields": {
+          "host": "source",
+          "destination": "destination"
+        }
+      },
+      "label": "{host}/{process} as {account} > {destination}",
+      "unknown": "an unknown account"
+    },
+    "mission": {
+      "service": "notes-api"
+    },
+    "supported": {
+      "all": [
+        {
+          "healthy": true
+        },
+        {
+          "service": "notes-api"
+        }
+      ]
+    },
+    "functions": {
+      "note-reading": {
+        "works": {
+          "service": "notes-api"
+        }
+      },
+      "export": {
+        "works": {
+          "all": [
+            {
+              "not": {
+                "control": "restrict_export_flow"
+              }
+            },
+            {
+              "not": {
+                "control": "block_export_destination"
+              }
+            },
+            {
+              "not": {
+                "control": "set_read_only"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "requests": {
+      "event_type": "export_upload"
+    },
+    "completed": {
+      "outcome": "allowed"
+    },
+    "names": {
+      "suspicious": "suspicious_transfer_observed"
+    },
+    "uncertainties": [
+      "Synthetic notes service: a deviation is not proof of intent."
+    ]
   }
 }

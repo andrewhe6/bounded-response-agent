@@ -33,7 +33,7 @@ def transport_for(notes: NotesSystem):
 def connected(tmp_path: Path, notes: NotesSystem | None = None, *, manifests: Path = MANIFESTS) -> SimpleNamespace:
     notes = notes or NotesSystem()
     secrets = tmp_path / "secrets"
-    secrets.mkdir(exist_ok=True)
+    secrets.mkdir(parents=True, exist_ok=True)
     (secrets / "read.token").write_text(READ_TOKEN + "\n", encoding="utf-8")
     (secrets / "control.token").write_text(CONTROL_TOKEN + "\n", encoding="utf-8")
     settings = ContractSettings(system="notes", read_url=READ_URL, control_url=CONTROL_URL,

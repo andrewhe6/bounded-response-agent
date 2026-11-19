@@ -75,12 +75,14 @@ class NotesSystem:
         return outcome
 
     def export(self, size: int, *, probe: bool = False, process: str = "export-job",
-               destination: str = DESTINATION) -> str:
+               destination: str = DESTINATION, account: str = "svc-export") -> str:
         if not self.exporter_up:
             return "failed"
         flow_denied = self.restricted and process == "export-job" and destination == DESTINATION
-        outcome = "denied" if (flow_denied or (self.blocked and destination == DESTINATION) or self.read_only) else "allowed"
-        self.contract.record("export_upload", "exporter", outcome, process=process, account="svc-export",
+        key_denied = account in self.revoked
+        outcome = ("denied" if (flow_denied or key_denied or (self.blocked and destination == DESTINATION)
+                                or self.read_only) else "allowed")
+        self.contract.record("export_upload", "exporter", outcome, process=process, account=account,
                              destination=destination, bytes=size if outcome == "allowed" else 0, probe=probe)
         self.contract.count("bytes_out", size if outcome == "allowed" else 0, source="exporter",
                             destination=destination, outcome=outcome)

@@ -64,6 +64,23 @@ def faithful_choice(evidence, refs):
     return actions.MONITOR, {}
 
 
+@pytest.fixture(autouse=True)
+def generic_engine_agrees(monkeypatch):
+    """O7: at every Decision a matrix row runs, the declarative engine (tests/warehouse_model.py)
+    computes the same candidates, flows, requests and change records as the warehouse's comparison."""
+    from integrations.warehouse.profile import PROFILE
+    from warehouse_model import decisive, generic_comparison
+    coded, checked = PROFILE.comparison, []
+
+    def both(events, baseline, context, analyses=None):
+        result = coded(events, baseline, context, analyses)
+        assert decisive(generic_comparison(events, baseline, context)) == decisive(result)
+        checked.append(result)
+        return result
+    monkeypatch.setattr(PROFILE, "comparison", both)
+    yield checked
+
+
 @pytest.fixture
 def m(lab, monkeypatch):
     """The dashboard on a fresh lab run, with ambient traffic ticking during every control write

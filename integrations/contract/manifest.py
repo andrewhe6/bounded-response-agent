@@ -20,6 +20,9 @@ The manifest, strictly validated here (unknown keys are refused, so is any scena
   rules and preconditions, and the dashboard's map.
 - `checks`, `computed`, `rules`, `counters` (O6, detection.py): the named checks a rule pack may
   use, its computed summary fields, the default rule pack, and the anomaly detector's counters.
+- `comparison`, and each action's `stops`, `needs_suspicious`, `requires` and `target_observed`
+  (O7, product/comparison.py): the units suspicious activity groups into, what each control stops,
+  needs and enables, the mission and the business functions, and covering changes.
 
 The standard library only.
 """
@@ -44,9 +47,11 @@ AUTONOMY_KINDS = frozenset({"restrict_flow"})   # decision D23: the one kind the
 TOP_KEYS = {"manifest_version", "system", "title", "contract_major", "event_id_pattern", "reference", "business",
             "mission", "instructions", "actions", "probes", "functions", "labels", "map"}
 # Optional sections: detection (O6).
-OPTIONAL_KEYS = {"map", "checks", "computed", "rules", "counters"}
+OPTIONAL_KEYS = {"map", "checks", "computed", "rules", "counters", "comparison"}
 ACTION_KEYS = {"name", "kind", "target", "reversal", "disruption", "executable", "autonomy", "label",
                "reversal_label", "could_stop", "mission_disruption"}
+# An action's effect for the comparison (O7, product/comparison.py): optional, with `comparison`.
+EFFECT_KEYS = {"stops", "needs_suspicious", "requires", "target_observed"}
 MONITOR = "continue_monitoring"
 # Words a reviewed manifest never holds: what the lab's operators call their attacks and scenarios.
 SCENARIO_WORDS = re.compile(r"\b(scenarios?|attacks?|answer[_ ]key|expected[_ ]answers?)\b", re.IGNORECASE)
@@ -148,6 +153,12 @@ def validate(data: Any) -> None:
         _map(data["map"])
     from integrations.contract.detection import Detection
     Detection(data, lambda name: str(name))  # its checks, computed fields, default rules and counters
+    if "comparison" in data:
+        from product.comparison import Model
+        Model(data["comparison"], [action for action in data["actions"]], monitor=MONITOR,
+              policy_id=data["reference"]["policy_id"])
+    elif any(set(action) & EFFECT_KEYS for action in data["actions"]):
+        raise ValueError("An action's effect needs the manifest's comparison.")
     if SCENARIO_WORDS.search(json.dumps(data)):
         raise ValueError("A manifest names no scenario, attack or expected answer.")
 
@@ -157,7 +168,7 @@ def _actions(actions: Any) -> None:
         raise ValueError("actions lists 1 to 16 forward controls.")
     names: set[str] = set()
     for action in actions:
-        if type(action) is not dict or set(action) != ACTION_KEYS:
+        if type(action) is not dict or not ACTION_KEYS <= set(action) or set(action) - ACTION_KEYS - EFFECT_KEYS:
             raise ValueError("An action has missing or unknown fields.")
         name, reversal = action["name"], action["reversal"]
         if (type(name) is not str or not NAME.fullmatch(name) or name == MONITOR
