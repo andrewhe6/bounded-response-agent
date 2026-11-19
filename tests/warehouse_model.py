@@ -83,6 +83,11 @@ COMPARISON = {
         "bound": {"path": "detail.max_requests", "max": 36, "of": ["requests", "receipts"]},
         "limitation": "Recorded purpose is not independently verified; approval authenticity and payload remain unknown."},
     "names": {"suspicious": "suspicious_transfer_observed", "covered": "no_covering_change"},
+    # The warehouse comparison's own (integrations/warehouse/decision.py), the window's added by the engine.
+    "uncertainties": ["The warehouse baseline remains provisional pending operator/team review.",
+                      "Modeled processes and completed requests do not establish intent, payload safety or a clean host.",
+                      "Change purpose and approval authenticity are recorded claims, not independently verified.",
+                      "Predicted control effects come from the lab contract; the Executor verifies them with fresh probes."],
 }
 MODEL = Model(COMPARISON, ACTIONS, monitor=actions.MONITOR, policy_id=POLICY_ID)
 
@@ -116,7 +121,7 @@ CANDIDATE_FIELDS = ("action", "target", "disruption_rank", "exact_target_observe
                     "affected_functions", "preconditions_hold", "failed_preconditions", "executable", "could_stop",
                     "mission_disruption")
 TOP_FIELDS = ("completed_request_ids", "suspicious_flows", "suspicious_request_ids", "denied_or_failed_request_ids",
-              "receipt_ids", "request_count", "full_run_in_window")
+              "receipt_ids", "request_count", "full_run_in_window", "uncertainties")
 
 
 def decisive(checked: Mapping[str, Any]) -> dict[str, Any]:

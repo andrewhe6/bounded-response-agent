@@ -150,7 +150,7 @@ def validate(data: Any) -> None:
     if type(labels) is not dict or set(labels) - {"rules", "preconditions"}:
         raise ValueError("labels has rules and preconditions.")
     _strings_map(labels.get("rules", {}), "labels.rules", re.compile(r"[A-Z][0-9]{1,2}"))
-    _strings_map(labels.get("preconditions", {}), "labels.preconditions", re.compile(r"[a-z_ ()0-9]{1,60}"))
+    _strings_map(labels.get("preconditions", {}), "labels.preconditions", re.compile(r"[A-Za-z_ ()0-9]{1,60}"))
     if "map" in data:
         _map(data["map"])
     from integrations.contract.detection import Detection

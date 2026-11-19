@@ -472,7 +472,8 @@ class Model:
                 "denied_or_failed_request_ids": [e["event_id"] for e in requests if e not in completed],
                 "receipt_ids": [e["event_id"] for e in receipts], "change_records": changes,
                 "request_count": len(requests), "full_run_in_window": full_run, "candidates": candidates,
-                "uncertainties": [*self.uncertainties, *([] if full_run else [
+                # A reviewed model with no uncertainties of its own still names the one every prediction has.
+                "uncertainties": [*(self.uncertainties or [self.limitation]), *([] if full_run else [
                     "Earlier run activity is outside the window; a run-wide request bound cannot be confirmed."])]}
 
     def _plans(self, candidates: list[dict[str, Any]]) -> None:

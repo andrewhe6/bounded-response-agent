@@ -171,6 +171,11 @@
     },
     "mission": {"service": "portal-api"},
     "supported": {"all": [{"healthy": true}, {"service": "portal-api"}]},
+    "uncertainties": [
+      "The portal's baseline is a reviewed synthetic model of each key's ordinary use, not a record of it.",
+      "A process or a key outside the baseline does not establish intent, or what the documents held.",
+      "Predicted control effects come from the portal's reviewed manifest; the Executor verifies them with fresh probes."
+    ],
     "functions": {
       "document-reading": {"works": {"service": "portal-api"}},
       "staff-uploads": {"works": {"not": {"control": "set_read_only"}}},

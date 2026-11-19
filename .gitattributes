@@ -10,3 +10,4 @@ templates/** text eol=lf
 manifests/** text eol=lf
 tests/fixtures/manifests/** text eol=lf
 tests/fixtures/portal/** text eol=lf
+tests/fixtures/warehouse_adapter/** text eol=lf
