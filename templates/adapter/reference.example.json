@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "dataset_id": "wiki-example",
+  "version": "0.1.0-draft",
+  "synthetic": true,
+  "reviewed_on": "2026-11-19",
+  "organization": "Wiki (example)",
+  "assets": [
+    {
+      "id": "ASSET-WIKI-WEB",
+      "kind": "service",
+      "name": "web"
+    },
+    {
+      "id": "ASSET-WIKI-EXPORTER",
+      "kind": "worker",
+      "name": "exporter"
+    },
+    {
+      "id": "ASSET-WIKI-BACKUP",
+      "kind": "external_destination",
+      "name": "backup.example.test"
+    }
+  ],
+  "baselines": [
+    {
+      "id": "BASE-WIKI",
+      "approved_flows": [
+        {
+          "host": "exporter",
+          "process": "backup-job",
+          "destination": "backup.example.test"
+        }
+      ]
+    }
+  ],
+  "behavior_guides": [
+    {
+      "id": "BEH-WIKI-EXPORT",
+      "signals": [
+        "an upload to a destination the baseline doesn't list"
+      ]
+    }
+  ],
+  "response_policies": [
+    {
+      "id": "POL-WIKI-RESPONSE",
+      "title": "Wiki response policy (example)",
+      "allowed_actions": [
+        "continue_monitoring",
+        "restrict_export_flow",
+        "allow_export_flow",
+        "disable_account",
+        "enable_account",
+        "restart_exporter"
+      ],
+      "approval_required_for": [
+        "restrict_export_flow",
+        "allow_export_flow",
+        "disable_account",
+        "enable_account",
+        "restart_exporter"
+      ],
+      "constraints": [
+        "W1",
+        "W2",
+        "W3"
+      ],
+      "limitations": [
+        "An example: review before use."
+      ]
+    }
+  ],
+  "mission_dependencies": [
+    {
+      "id": "DEP-WIKI-EDITING",
+      "function": "editing",
+      "criticality": "mission",
+      "depends_on": [
+        "ASSET-WIKI-WEB"
+      ]
+    },
+    {
+      "id": "DEP-WIKI-EXPORT",
+      "function": "export",
+      "criticality": "business",
+      "depends_on": [
+        "ASSET-WIKI-EXPORTER",
+        "ASSET-WIKI-BACKUP"
+      ]
+    }
+  ]
+}

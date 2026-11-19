@@ -6,6 +6,8 @@
                               tools/check_setup.py: this computer's setup, printing no secret
     bra verify-system [--read-url URL] [--read-token-file F] [--system NAME]
                               tools/verify_system.py: a running system against the agent contract, read-only
+    bra connect --read-url URL [--read-token-file F]
+                              tools/connect_system.py: draft a manifest for a running system; never pinned
     bra version               the agent's version, its configuration folder and its runtime folder
 
 The configuration folder follows `BRA_CONFIG_DIR` and the runtime folder `BRA_RUNTIME_DIR`
@@ -28,6 +30,7 @@ from product import __version__, paths
 ROOT = Path(__file__).resolve().parents[1]
 CHECKER = ROOT / "tools" / "check_setup.py"
 VERIFIER = ROOT / "tools" / "verify_system.py"
+DRAFTER = ROOT / "tools" / "connect_system.py"
 
 
 def serve(port: int) -> int:
@@ -81,6 +84,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     verifying.add_argument("--read-token-file")
     verifying.add_argument("--system")
     verifying.add_argument("--config-dir", metavar="DIR")
+    connecting = commands.add_parser("connect", help="draft a manifest for a running system (never pinned)")
+    connecting.add_argument("--read-url", required=True)
+    connecting.add_argument("--read-token-file")
+    connecting.add_argument("--config-dir", metavar="DIR")
     commands.add_parser("version", help="print the version, the configuration folder and the runtime folder")
     args = parser.parse_args(argv)
     if args.command == "version":
@@ -95,6 +102,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return tool(VERIFIER, [*(["--read-url", args.read_url] if args.read_url else []),
                                *(["--read-token-file", args.read_token_file] if args.read_token_file else []),
                                *(["--system", args.system] if args.system else [])])
+    if args.command == "connect":
+        return tool(DRAFTER, ["--read-url", args.read_url,
+                              *(["--read-token-file", args.read_token_file] if args.read_token_file else [])])
     return serve(args.port)
 
 

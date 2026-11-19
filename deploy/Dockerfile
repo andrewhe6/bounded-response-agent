@@ -1,0 +1,27 @@
+# The bounded response agent as a container (O13d, decision D22): one agent for one system, joined to
+# that system's internal Compose network by deploy/compose.agent.yaml. Build it from a clone:
+#
+#     docker build -f deploy/Dockerfile -t bounded-response-agent:local .
+#
+# It is built locally and never pushed. It runs as a non-root user, never gets the Docker socket
+# (BRA_IN_CONTAINER makes the agent refuse every Docker command), and reads its private
+# configuration from a read-only mount at /config and keeps its store in a volume at /runtime.
+FROM python:3.14-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+    BRA_IN_CONTAINER=1 BRA_CONFIG_DIR=/config BRA_RUNTIME_DIR=/runtime
+RUN useradd --system --no-create-home --uid 10002 agent
+WORKDIR /agent
+COPY requirements.txt /agent/
+RUN pip install --no-cache-dir -r requirements.txt
+COPY server.py pyproject.toml /agent/
+COPY product/ /agent/product/
+COPY integrations/ /agent/integrations/
+COPY webapp/ /agent/webapp/
+COPY contract_kit/ /agent/contract_kit/
+COPY manifests/ /agent/manifests/
+COPY reference/ /agent/reference/
+USER 10002
+EXPOSE 8000
+# Listens on the container's interfaces; Compose publishes the port on 127.0.0.1 only.
+CMD ["python", "server.py", "--port", "8000", "--listen-all"]

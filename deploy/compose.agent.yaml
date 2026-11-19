@@ -1,0 +1,29 @@
+# Attach the agent to one system's Compose project (O13d, decision D22). From the system's folder:
+#
+#   AGENT_DIR=<agent clone> AGENT_CONFIG_DIR=<private folder> \
+#     docker compose -f compose.yaml -f <agent clone>/deploy/compose.agent.yaml up -d --build agent
+#
+# The private folder (outside every repository) holds integrations.toml with a [contract] table
+# whose URLs name the system's services on this network (http://<service>:<port>), the token files
+# it names, overrides.toml and the model key file. The dashboard is published on 127.0.0.1 only.
+# No Docker socket, no host network, no capability: the agent reaches the system only over HTTP.
+services:
+  agent:
+    build:
+      context: ${AGENT_DIR:?set AGENT_DIR to a clone of the agent}
+      dockerfile: deploy/Dockerfile
+    image: bounded-response-agent:local
+    read_only: true
+    user: "10002"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ${AGENT_CONFIG_DIR:?set AGENT_CONFIG_DIR to the agent's private folder}:/config:ro
+      - agent-runtime:/runtime
+    networks: [default]
+
+volumes:
+  agent-runtime: {}
