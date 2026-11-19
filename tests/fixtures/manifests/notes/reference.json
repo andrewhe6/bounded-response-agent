@@ -35,6 +35,68 @@
       "keys": [
         "key-staff",
         "key-ops"
+      ],
+      "detection_rules": [
+        {
+          "id": "N1",
+          "kind": "alert",
+          "title": "an upload on a flow the baseline doesn't approve",
+          "match": {
+            "event_type": "export_upload"
+          },
+          "check": "flow_unapproved",
+          "summary": "{detail.process}'s upload to {detail.destination} {outcome_text}; the baseline doesn't approve that path"
+        },
+        {
+          "id": "N2",
+          "kind": "alert",
+          "title": "a key the baseline doesn't list",
+          "match": {
+            "event_type": "key_use"
+          },
+          "check": "key_unknown",
+          "summary": "a request with {detail.key} {outcome_text}; {reason}"
+        },
+        {
+          "id": "N3",
+          "kind": "alert",
+          "title": "a request a control refused",
+          "match": {
+            "event_type": "key_use",
+            "outcome": "denied"
+          },
+          "summary": "a request with {detail.key} was refused"
+        },
+        {
+          "id": "N4",
+          "kind": "alert",
+          "title": "a control changed outside the agent",
+          "match": {
+            "event_type": "control_changed"
+          },
+          "summary": "a control changed outside the agent: {action_label} ({detail.target|80})"
+        },
+        {
+          "id": "N5",
+          "kind": "alert",
+          "title": "a service unavailable",
+          "match": {
+            "event_type": "health_condition",
+            "detail.available": false
+          },
+          "summary": "{detail.service} reports it is unavailable"
+        }
+      ],
+      "metric_limits": [
+        {
+          "id": "L1",
+          "series": "bytes_out",
+          "labels": {
+            "destination": "export.example.test"
+          },
+          "max_per_minute": 1048576,
+          "title": "Exports above 1 MiB a minute"
+        }
       ]
     }
   ],

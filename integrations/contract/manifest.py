@@ -18,6 +18,8 @@ The manifest, strictly validated here (unknown keys are refused, so is any scena
   bounded autonomy (decision D23: only `restrict_flow` may be; the pinned policy must agree).
 - `probes`, `functions`, `labels`, `map`: verification probes, business functions, plain words for
   rules and preconditions, and the dashboard's map.
+- `checks`, `computed`, `rules`, `counters` (O6, detection.py): the named checks a rule pack may
+  use, its computed summary fields, the default rule pack, and the anomaly detector's counters.
 
 The standard library only.
 """
@@ -41,6 +43,8 @@ FORWARD_KINDS = frozenset({"restrict_flow", "block_destination", "revoke_credent
 AUTONOMY_KINDS = frozenset({"restrict_flow"})   # decision D23: the one kind the code allows
 TOP_KEYS = {"manifest_version", "system", "title", "contract_major", "event_id_pattern", "reference", "business",
             "mission", "instructions", "actions", "probes", "functions", "labels", "map"}
+# Optional sections: detection (O6).
+OPTIONAL_KEYS = {"map", "checks", "computed", "rules", "counters"}
 ACTION_KEYS = {"name", "kind", "target", "reversal", "disruption", "executable", "autonomy", "label",
                "reversal_label", "could_stop", "mission_disruption"}
 MONITOR = "continue_monitoring"
@@ -87,7 +91,7 @@ def _strings_map(value: Any, key: str, pattern: re.Pattern[str] | None = None) -
 
 def validate(data: Any) -> None:
     """The manifest's shape and its internal consistency; ValueError says what is wrong."""
-    if type(data) is not dict or set(data) - TOP_KEYS or TOP_KEYS - {"map"} - set(data):
+    if type(data) is not dict or set(data) - TOP_KEYS - OPTIONAL_KEYS or TOP_KEYS - OPTIONAL_KEYS - set(data):
         raise ValueError("A manifest has missing or unknown fields.")
     if data["manifest_version"] != 1 or type(data["manifest_version"]) is not int:
         raise ValueError("This agent build reads manifest version 1.")
@@ -142,6 +146,8 @@ def validate(data: Any) -> None:
     _strings_map(labels.get("preconditions", {}), "labels.preconditions", re.compile(r"[a-z_ ()0-9]{1,60}"))
     if "map" in data:
         _map(data["map"])
+    from integrations.contract.detection import Detection
+    Detection(data, lambda name: str(name))  # its checks, computed fields, default rules and counters
     if SCENARIO_WORDS.search(json.dumps(data)):
         raise ValueError("A manifest names no scenario, attack or expected answer.")
 

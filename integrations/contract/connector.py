@@ -21,6 +21,7 @@ from typing import Any, Mapping, Sequence
 from integrations.contract import scan as scanning
 from integrations.contract.catalog import Catalog
 from integrations.contract.client import ContractClient, Transport, http_transport
+from integrations.contract.detection import Detection, describe_series
 from integrations.contract.evidence import ContractEvidence, history_complete
 from integrations.contract.manifest import MONITOR, Manifest, load
 from integrations.contract.settings import ContractSettings, load_contract_settings
@@ -107,6 +108,7 @@ class ContractConnector:
         self.policy_id = self.manifest.data["reference"]["policy_id"]
         self.baseline_id = self.manifest.data["reference"]["baseline_id"]
         self.wording = scanning.Wording(self.manifest)
+        self.detection = Detection(self.manifest.data, self.catalog.label)
         self._references = ReferenceStore(self.manifest.reference_path, _records(self.manifest))
         self.profile = SimpleNamespace(
             mode=self.id, event_id_pattern=self.manifest.data["event_id_pattern"],
@@ -159,7 +161,8 @@ class ContractConnector:
         return baseline
 
     def classify(self, event: Mapping[str, Any], view: Any) -> tuple[str, str, str] | None:
-        return None   # detection rules over a contract system are O6's
+        """The reviewed baseline's rule pack (or the manifest's default) over the manifest's checks."""
+        return self.detection.classify(event, view)
 
     def applied_controls(self, controls: Mapping[str, Any]) -> list[str]:
         return scanning.applied(self.manifest, controls)
@@ -179,16 +182,17 @@ class ContractConnector:
         return count if type(count) is int else None
 
     def metric_scope(self) -> dict[str, Any]:
-        return {}
+        return dict(self.detection.scope)
 
     def metric_ignore(self) -> dict[str, tuple[str, ...]]:
-        return {}
+        return dict(self.detection.ignore)
 
     def describe_series(self, name: str, labels: Mapping[str, str]) -> tuple[str, str]:
-        return name, "count"
+        return describe_series(self.detection.describe, name, labels)
 
     def metric_limits(self, baseline: Any) -> list[dict[str, Any]]:
-        return []
+        value = baseline.get("metric_limits") if type(baseline) is dict else None
+        return list(value) if type(value) is list else []
 
     # ----- evidence and analysis
 

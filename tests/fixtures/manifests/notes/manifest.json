@@ -102,7 +102,10 @@
   "labels": {
     "rules": {
       "N1": "Upload outside the baseline",
-      "N2": "A denied key"
+      "N2": "Unknown key",
+      "N3": "Refused request",
+      "N4": "Control changed outside the agent",
+      "N5": "Service unavailable"
     },
     "preconditions": {}
   },
@@ -148,5 +151,139 @@
         "label": "Uploads"
       }
     ]
+  },
+  "checks": {
+    "flow_unapproved": {
+      "cases": [
+        {
+          "when": {
+            "not": {
+              "row": {
+                "baseline": "approved_flows",
+                "fields": {
+                  "host": "source_asset",
+                  "process": "detail.process",
+                  "destination": "detail.destination"
+                }
+              }
+            }
+          },
+          "reason": "the baseline doesn't approve that path"
+        }
+      ]
+    },
+    "key_unknown": {
+      "cases": [
+        {
+          "when": {
+            "not": {
+              "in": {
+                "path": "detail.key",
+                "baseline": "keys"
+              }
+            }
+          },
+          "reason": "the baseline doesn't list that key"
+        }
+      ]
+    }
+  },
+  "computed": {
+    "outcome_text": {
+      "map": {
+        "path": "outcome",
+        "values": {
+          "allowed": "went through",
+          "denied": "was denied"
+        },
+        "default": "failed"
+      }
+    },
+    "action_label": {
+      "label": {
+        "path": "detail.action"
+      }
+    }
+  },
+  "rules": [
+    {
+      "id": "N1",
+      "kind": "alert",
+      "title": "an upload on a flow the baseline doesn't approve",
+      "match": {
+        "event_type": "export_upload"
+      },
+      "check": "flow_unapproved",
+      "summary": "{detail.process}'s upload to {detail.destination} {outcome_text}; the baseline doesn't approve that path"
+    },
+    {
+      "id": "N2",
+      "kind": "alert",
+      "title": "a key the baseline doesn't list",
+      "match": {
+        "event_type": "key_use"
+      },
+      "check": "key_unknown",
+      "summary": "a request with {detail.key} {outcome_text}; {reason}"
+    },
+    {
+      "id": "N3",
+      "kind": "alert",
+      "title": "a request a control refused",
+      "match": {
+        "event_type": "key_use",
+        "outcome": "denied"
+      },
+      "summary": "a request with {detail.key} was refused"
+    },
+    {
+      "id": "N4",
+      "kind": "alert",
+      "title": "a control changed outside the agent",
+      "match": {
+        "event_type": "control_changed"
+      },
+      "summary": "a control changed outside the agent: {action_label} ({detail.target|80})"
+    },
+    {
+      "id": "N5",
+      "kind": "alert",
+      "title": "a service unavailable",
+      "match": {
+        "event_type": "health_condition",
+        "detail.available": false
+      },
+      "summary": "{detail.service} reports it is unavailable"
+    }
+  ],
+  "counters": {
+    "scope": {
+      "bytes_out": {
+        "new": true,
+        "spike_floor": 100000,
+        "drop_floor": null
+      },
+      "reads": {
+        "new": false,
+        "spike_floor": null,
+        "drop_floor": 2
+      }
+    },
+    "ignore": {
+      "outcome": [
+        "denied",
+        "failed"
+      ]
+    },
+    "describe": {
+      "bytes_out": {
+        "text": "uploads from {source} to {destination}",
+        "unit": "bytes"
+      },
+      "reads": {
+        "text": "reads with {key}",
+        "unit": "notes"
+      }
+    }
   }
 }
