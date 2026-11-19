@@ -1,0 +1,24 @@
+{
+  "deployment_id": "portal-dep-3f9a2c41",
+  "run_id": "7c1e9b04d2a85f63e0b17a9c",
+  "series": [
+    {
+      "name": "bytes_out",
+      "labels": {
+        "source": "sync-worker",
+        "destination": "partner.example.test",
+        "outcome": "allowed"
+      },
+      "value": 91520
+    },
+    {
+      "name": "downloads",
+      "labels": {
+        "key": "key-reporting",
+        "outcome": "allowed"
+      },
+      "value": 128
+    }
+  ],
+  "truncated": false
+}

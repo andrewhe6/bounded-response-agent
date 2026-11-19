@@ -1,0 +1,50 @@
+{
+  "deployment_id": "portal-dep-3f9a2c41",
+  "run_id": "7c1e9b04d2a85f63e0b17a9c",
+  "latest_sequence": 3,
+  "first_retained": 1,
+  "dropped_events": 0,
+  "truncated": false,
+  "events": [
+    {
+      "event_id": "prt-000001",
+      "sequence": 1,
+      "timestamp": "2026-11-18T19:04:13Z",
+      "event_type": "key_use",
+      "source_asset": "portal-api",
+      "outcome": "allowed",
+      "detail": {
+        "key": "key-reporting",
+        "user": "reporting-service",
+        "operation": "list"
+      }
+    },
+    {
+      "event_id": "prt-000002",
+      "sequence": 2,
+      "timestamp": "2026-11-18T19:04:14Z",
+      "event_type": "document_download",
+      "source_asset": "portal-api",
+      "outcome": "allowed",
+      "detail": {
+        "key": "key-reporting",
+        "document": "doc-0042",
+        "bytes": 48213
+      }
+    },
+    {
+      "event_id": "prt-000003",
+      "sequence": 3,
+      "timestamp": "2026-11-18T19:04:15Z",
+      "event_type": "partner_upload",
+      "source_asset": "sync-worker",
+      "outcome": "allowed",
+      "detail": {
+        "process": "partner-sync",
+        "account": "svc-sync",
+        "destination": "partner.example.test",
+        "bytes": 91520
+      }
+    }
+  ]
+}

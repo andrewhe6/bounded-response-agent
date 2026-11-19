@@ -1,0 +1,5 @@
+{
+  "operation_id": "OP-1A2B3C4D5E6F",
+  "target": "sync-worker/partner-sync>partner.example.test",
+  "run_id": "7c1e9b04d2a85f63e0b17a9c"
+}

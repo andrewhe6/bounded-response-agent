@@ -1,0 +1,131 @@
+{
+  "deployment_id": "portal-dep-3f9a2c41",
+  "run_id": "7c1e9b04d2a85f63e0b17a9c",
+  "actions": [
+    {
+      "name": "restrict_sync_flow",
+      "kind": "restrict_flow",
+      "target": "sync-worker/partner-sync>partner.example.test",
+      "reversal": "allow_sync_flow",
+      "reverses": null,
+      "disruption": 1,
+      "description": "Deny the partner sync's uploads to partner.example.test; downloads and other syncs continue."
+    },
+    {
+      "name": "revoke_api_key",
+      "kind": "revoke_credential",
+      "target": "key-reporting",
+      "reversal": "restore_api_key",
+      "reverses": null,
+      "disruption": 2,
+      "description": "Revoke one API key; its holder can no longer read or write."
+    },
+    {
+      "name": "block_partner_destination",
+      "kind": "block_destination",
+      "target": "partner.example.test",
+      "reversal": "unblock_partner_destination",
+      "reverses": null,
+      "disruption": 3,
+      "description": "Block every upload to partner.example.test."
+    },
+    {
+      "name": "set_read_only",
+      "kind": "degrade",
+      "target": "portal-api",
+      "reversal": "set_read_write",
+      "reverses": null,
+      "disruption": 5,
+      "description": "Refuse every write and upload; reads continue."
+    },
+    {
+      "name": "allow_sync_flow",
+      "kind": "reversal",
+      "target": "sync-worker/partner-sync>partner.example.test",
+      "reversal": null,
+      "reverses": "restrict_sync_flow",
+      "disruption": 0,
+      "description": "Lift the sync flow restriction."
+    },
+    {
+      "name": "restore_api_key",
+      "kind": "reversal",
+      "target": "key-reporting",
+      "reversal": null,
+      "reverses": "revoke_api_key",
+      "disruption": 0,
+      "description": "Restore the revoked API key."
+    },
+    {
+      "name": "unblock_partner_destination",
+      "kind": "reversal",
+      "target": "partner.example.test",
+      "reversal": null,
+      "reverses": "block_partner_destination",
+      "disruption": 0,
+      "description": "Allow uploads to partner.example.test again."
+    },
+    {
+      "name": "set_read_write",
+      "kind": "reversal",
+      "target": "portal-api",
+      "reversal": null,
+      "reverses": "set_read_only",
+      "disruption": 0,
+      "description": "Accept writes again."
+    }
+  ],
+  "probes": [
+    {
+      "name": "partner_sync",
+      "description": "Run the partner sync once and report whether its upload was allowed."
+    },
+    {
+      "name": "key_read",
+      "description": "Read one document with the probed API key and report whether it was allowed."
+    }
+  ],
+  "event_types": [
+    "login",
+    "document_download",
+    "document_upload",
+    "partner_upload",
+    "key_use",
+    "control_changed",
+    "health_condition"
+  ],
+  "counters": [
+    {
+      "series": "bytes_out",
+      "labels": [
+        "source",
+        "destination",
+        "outcome"
+      ],
+      "unit": "bytes"
+    },
+    {
+      "series": "downloads",
+      "labels": [
+        "key",
+        "outcome"
+      ],
+      "unit": "documents"
+    }
+  ],
+  "functions": [
+    {
+      "id": "document-sharing",
+      "label": "Document sharing"
+    },
+    {
+      "id": "partner-sync",
+      "label": "Partner sync"
+    }
+  ],
+  "limits": {
+    "events_page": 100,
+    "retained_events": 1024,
+    "series": 64
+  }
+}

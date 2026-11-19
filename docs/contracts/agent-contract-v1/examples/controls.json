@@ -1,0 +1,26 @@
+{
+  "deployment_id": "portal-dep-3f9a2c41",
+  "run_id": "7c1e9b04d2a85f63e0b17a9c",
+  "controls": {
+    "restrict_sync_flow": {
+      "target": "sync-worker/partner-sync>partner.example.test",
+      "in_effect": false,
+      "changed_event": null
+    },
+    "revoke_api_key": {
+      "target": "key-reporting",
+      "in_effect": false,
+      "changed_event": null
+    },
+    "block_partner_destination": {
+      "target": "partner.example.test",
+      "in_effect": false,
+      "changed_event": null
+    },
+    "set_read_only": {
+      "target": "portal-api",
+      "in_effect": false,
+      "changed_event": null
+    }
+  }
+}

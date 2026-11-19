@@ -1,0 +1,10 @@
+{
+  "contract": "agent-contract",
+  "contract_version": "1.0.0",
+  "system": "portal",
+  "deployment_id": "portal-dep-3f9a2c41",
+  "run_id": "7c1e9b04d2a85f63e0b17a9c",
+  "ready": true,
+  "read_identity": "bearer",
+  "time": "2026-11-18T19:04:12Z"
+}

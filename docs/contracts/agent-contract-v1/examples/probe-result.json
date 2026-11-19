@@ -1,0 +1,9 @@
+{
+  "operation_id": "OP-7F6E5D4C3B2A",
+  "probe": "partner_sync",
+  "run_id": "7c1e9b04d2a85f63e0b17a9c",
+  "outcome": "denied",
+  "event_ids": [
+    "prt-000005"
+  ]
+}
