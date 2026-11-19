@@ -128,6 +128,24 @@ and cooldown; expand it only when explaining those limits.
   `tools/demo.py up` again. The System tab's operations list shows the control **reconciled after a
   restart**: the agent read the lab to see whether it took effect, and sent nothing again.
 
+## 12. A second system: the document portal
+
+Before the audience arrives, start the portal from the lab repository's `portal/` folder
+(`docker compose up -d --build --wait`) and a second agent for it on port 8001 with its own
+configuration and runtime folders (the README's [Connect another system](../README.md#connect-another-system)).
+Keep the warehouse's agent running: each system has its own agent.
+
+- Open the portal's console (`docker compose exec portal-api python demo.py console`) and its agent's
+  dashboard on port 8001. The map is the portal's, drawn from its manifest; the agent knows it only
+  through the agent contract and a reviewed, pinned manifest, with no Python of its own.
+- Click `rogue-upload`: an unapproved `share-helper` uploads `hr` documents to the partner. The agent
+  restricts that one flow by itself, as it did the warehouse helper's: the same kind, named by both
+  the portal's manifest and its policy.
+- Click `key-scrape`, then `mass-overwrite`: a key reading folders it never reads waits for your
+  approval to be revoked; mass overwrites wait for the read-only switch, which stops staff uploads
+  too, as the comparison says.
+- **Say:** the agent's core is the same for both systems; what differs is reviewed data.
+
 ## Wrapping up
 
 - The **Incidents** tab lists each incident with its timeline; the **Audit** tab every grant,

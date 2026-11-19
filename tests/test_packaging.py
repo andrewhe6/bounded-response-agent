@@ -88,7 +88,7 @@ def test_bra_prints_its_version_and_runs_the_checker_and_the_server(tmp_path, mo
 
 def test_pyproject_matches_the_pins_and_names_the_command():
     project = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    assert project["version"] == product.__version__ == "2.0.0"
+    assert project["version"] == product.__version__ == "3.0.0"
     assert project["requires-python"] == ">=3.14"
     assert project["scripts"] == {"bra": "product.cli:main"}
     pins = [line.strip() for line in (REPO / "requirements.txt").read_text(encoding="utf-8").splitlines()

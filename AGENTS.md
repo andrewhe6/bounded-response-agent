@@ -124,11 +124,16 @@ the `legacy-main` tag.
 ## Docker lab
 
 - The lab's read port (8765), control port (8766) and console (8767) bind to
-  loopback only.
+  loopback only, and so do its agent-contract adapter (8769, lab 3.2.0) and the
+  document portal's reads (8775), controls (8776, with provisioned identities
+  only) and console (8777).
 - No Docker socket mounts, privileged containers, host networking or
   unnecessary Linux capabilities.
 - Runtime credentials are generated at boot inside the lab and never returned to
-  the host, the dashboard or the model.
+  the host, the dashboard or the model. The adapter's scoped identity reaches
+  `/control` and three verification steps only. Operator-provisioned agent
+  tokens (the portal's `compose.identities.yaml`) live in a folder outside every
+  repository and are never printed.
 - Operator actions (scenarios, attacks, traffic, reset, fault) stay in the lab's
   own CLI and console, never in the agent dashboard. The console is served by
   the lab for operators only: the agent never reads, links to or proxies it. It

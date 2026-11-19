@@ -67,6 +67,46 @@ flowchart LR
   the watch's cursor, the agent's verified controls, the model and autonomy ledgers, the mode, the
   learned counter rates, the operations journal and the writer lease. Grants never leave memory.
 
+### Any system that serves the agent contract (revision 7)
+
+The same server, with the **contract connector** configured instead of the warehouse's, reaches
+any system that serves the [agent contract](contracts/agent-contract-v1/README.md) (decision D19).
+What the warehouse connector codes, a reviewed manifest states as data.
+
+```mermaid
+flowchart LR
+  subgraph agent["bounded-response-agent: one agent per system"]
+    core2["Generic core<br/>(as above)"]
+    subgraph contract["integrations/contract: one connector for every such system"]
+      client["client: every answer checked<br/>against the contract's schemas"]
+      model["detection and comparison<br/>from the manifest"]
+      exec2["Executor: one control, verified by<br/>readback, its event, a probe, the mission"]
+    end
+    manifest[("manifests/&lt;system&gt;/<br/>manifest and reference,<br/>pinned in lock.json")]
+  end
+  subgraph system["A Docker system"]
+    served["contract_kit (native)<br/>or an adapter container"]
+    app["the system's services"]
+  end
+  core2 --> contract
+  model -.-> manifest
+  client -- "GET /ready, /events, /health,<br/>/controls, /metrics" --> served
+  exec2 -- "POST /controls, /probes<br/>(HTTP with the control token,<br/>or docker compose exec of one program)" --> served
+  served --- app
+```
+
+- **A system** serves the contract natively, with the agent's vendored `contract_kit` (the lab
+  repository's document portal), or through an adapter container (the warehouse lab's, from lab
+  3.2.0). The agent only pulls; nothing on the agent listens for a system.
+- **A manifest** describes the system's actions (exact targets, kinds, reversals, the probe that
+  verifies each), its detection rules from a predicate library, its counters, the comparison model
+  (what each control stops and costs) and its wording. It and its reference are pinned in
+  `manifests/lock.json`; an unpinned or edited one observes only (D20).
+- **One agent per system** (D22): its own configuration folder, runtime folder and port; the writer
+  lease is named for the system, and a system lock keeps a second agent for it out. Bounded autonomy
+  applies only to an action of the `restrict_flow` kind that both the pinned manifest and the
+  pinned policy list (D23).
+
 ## From unusual activity to a verified control
 
 ```mermaid

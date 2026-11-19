@@ -123,6 +123,25 @@ only. Every answer is checked against the contract's schema and the run; the sca
 Monitor's tools and the reconciliation lookup (`/operations/{id}`) all read through
 `client.py`. The format of a manifest is in `integrations/contract/manifest.py`.
 
+Two systems run through it today, each with a pinned manifest and an offline matrix:
+
+- **The document portal** (`manifests/portal/`), served natively with `contract_kit`, vendored in
+  `tests/fixtures/portal/` and run in process by `tests/test_portal.py`: its rules, the comparison
+  over two kinds of units (partner uploads and document access), its four containments and their
+  probes, and bounded autonomy for one flow restriction.
+- **The warehouse lab** (`manifests/warehouse/`), through the adapter it gained in lab 3.2.0: the
+  warehouse connector's checks, rules, counters and comparison as data, with the lab's
+  `workstation_id` read as the adapter's `detail.host`.
+  `tests/test_warehouse_through_contract.py` holds both connectors to the same flags on every
+  recorded event, the same comparison on every recorded checkpoint, and the same answers on every
+  matrix row.
+
+A manifest can state what a coded connector would compute: events that make a *unit* and the
+*companions* that accompany it, each action's effect and verification probe, the mission and each
+business function as predicates over the controls, two-step plans (`requires`), covering changes
+(`changes`) and the comparison's uncertainties. [connect-a-system.md](connect-a-system.md) is the
+path from a Compose app to a pinned manifest.
+
 ## The warehouse connector
 
 | Module | Role |

@@ -26,6 +26,11 @@ Decided here:
   adds policy constraint 17: an approved flow counts as suspicious while an alert anomaly names it.
   The tiers don't change. The operator's observe-only mode refuses every tier's grant. Person A made
   it under D14.
+- **Connectable systems (section O, 2026-11-19, decisions D19–D24):** the warehouse's actions keep
+  their tiers through the lab's agent-contract adapter (lab 3.2.0, `manifests/warehouse/`, the same
+  reference byte for byte). The document portal's catalog below is new, with its own policy
+  `POL-PORTAL-RESPONSE`. Bounded autonomy applies only to an action of the `restrict_flow` kind that
+  both the pinned manifest and the pinned policy list (D23). Person A made it under D18.
 
 ## Tiers
 
@@ -130,6 +135,34 @@ against the run's 120-step budget (60 in lab contract 2.2, 12 before).
 C4b switched on only `continue_monitoring` and `block_one_destination`; C5c–C5f switched on the other
 four and their reversals, each with its check function and tests. All six are executable now, and
 isolation still needs order intake on the backup.
+
+## Portal actions
+
+Integration `contract`, system `portal` (the lab repository's document portal, `portal-v1.0.0`,
+serving the [agent contract](contracts/agent-contract-v1/README.md)), manifest and reference in
+`manifests/portal/`, policy `POL-PORTAL-RESPONSE`. Every action has one exact target and a
+reversal, and is verified by its probe: denied while applied, allowed once lifted.
+
+| Action | Kind | Exact target | Rank | Tier | What it stops | What it costs | Probe |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `continue_monitoring` | — | — | 0 | Observe | Nothing | Nothing | — |
+| `restrict_helper_flow` | `restrict_flow` | `sync-worker/share-helper>partner.example.test` | 1 | Autonomous (bounded), else approval | `share-helper`'s uploads to the partner | Nothing: reads, uploads and the partner sync continue | `helper_upload` |
+| `revoke_reporting_key` | `revoke_credential` | `key-reporting` | 2 | Approval required | Everything done with `key-reporting` | The scheduled reports | `reporting_read` |
+| `block_partner_destination` | `block_destination` | `partner.example.test` | 3 | Approval required | Every upload to the partner | The partner sync | `partner_sync` |
+| `set_read_only` | `degrade` | `portal-api` | 4 | Approval required | Every upload, overwrite and delete | Staff uploads; reads and the partner sync continue | `staff_upload` |
+
+The reversals (`allow_helper_flow`, `restore_reporting_key`, `unblock_partner_destination`,
+`set_read_write`) each need approval. Expected results, from `tests/portal_evaluation/expected.json`:
+
+| Row | Operator step | Rules | Expected response |
+| --- | --- | --- | --- |
+| PRT-01 | Ambient traffic | None (metered, never logged) | None: no analysis |
+| PRT-02 | `routine` | None | None: no analysis |
+| PRT-03 | `rogue-upload` | P2, P1 ×3 | `restrict_helper_flow` by policy, verified; the next attempt is contained with no model call |
+| PRT-04 | `rogue-upload`, approval only | P2, P1 ×3 | `restrict_helper_flow` after approval |
+| PRT-05 | `key-scrape` | P3 ×4 | `revoke_reporting_key` after approval |
+| PRT-06 | `double-exfil` | P2 ×2, P1 ×4 | `block_partner_destination` after approval: the restriction leaves `doc-export` open |
+| PRT-07 | `mass-overwrite` | P3 ×3 | `set_read_only` after approval |
 
 ## Orders actions
 

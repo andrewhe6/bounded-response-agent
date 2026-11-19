@@ -17,7 +17,7 @@ leaves the lab, and the agent's control token is an operator-provisioned file bo
 | --- | --- | --- |
 | `GET /ready` | `GET /ready` | `run_id` only when every peer agrees on it (else `null`, `ready: false`); `system` `warehouse`; `deployment_id` from the adapter's install; `contract_version` the agent contract's |
 | `GET /capabilities` | The contract's action table | Fixed: the eleven actions with their exact targets, kinds and reversals; the probes `helper`, `reconcile` and `orders`; the event types; the `/metrics` series; the business functions of the reviewed reference's mission dependencies |
-| `GET /events` | `GET /events?limit=100&after=N&order=oldest` | Events keep their `evt-NNNNNN` IDs and sequences; `workstation_id` moves into `detail.host`; `first_retained` is derived from the retained window; `truncated` and `dropped_events` carry over |
+| `GET /events` | `GET /events?limit=100&after=N&order=oldest` | Events keep their `evt-NNNNNN` IDs, sequences and timestamps; `workstation_id` moves into `detail.host` (unless the detail has a `host`); an outcome outside the agent contract's reads `failed`; a `control_changed` event's outcome is `changed`, with the adapter's `operation_id` (null for a control from elsewhere) and `in_effect`; a `health_condition` names its `service` and reads `failed` or `allowed`; the per-event `run_id`, `user_id` and `command` are dropped (every page names its run); `first_retained` is derived from the dropped count; `truncated` and `dropped_events` carry over |
 | `GET /health` | `GET /health` and `GET /components` | `healthy` and `mission.met` from `healthy`; `services` from `order_service.available` and the workstation; `business.count` the order service's accepted ambient orders (`/components`); `telemetry` as is |
 | `GET /controls` | `GET /controls` and `GET /rules` | One entry per forward control: the destination block, the flow restriction, the account disable, the backup intake and the isolation, each with its exact target, `in_effect`, and the event that last changed it |
 | `GET /metrics` | `GET /metrics` | Series and labels carry over; the series cap is the agent contract's |
@@ -33,7 +33,8 @@ leaves the lab, and the agent's control token is an operator-provisioned file bo
   never resent.
 - The lab's events name the host in `workstation_id`; the agent contract's event has one
   `source_asset` and a flat `detail`. The adapter moves the host into `detail.host`, and the
-  warehouse's manifest names `detail.host` among its entity keys.
+  warehouse's manifest names `detail.host` among its entity keys. A change record's request scope
+  drops the lab's per-event run, which a contract capture binds for every event at once.
 - The lab's control state is split between `/controls` and `/rules`; the adapter merges them.
 - The lab's probes are operator steps. The adapter exposes exactly the three verification
   probes, under the control identity, and nothing else of the operator surface: attacks,

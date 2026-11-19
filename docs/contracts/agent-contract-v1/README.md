@@ -82,7 +82,8 @@ the system could not record.
 
 **Health.** `healthy` is the mission requirement as the system measures it (`mission.met`);
 `business.count` is a cumulative count of the system's business work (downloads, orders), whose
-rate the dashboard shows; `telemetry.healthy` is false when the system's own event recording is
+rate the dashboard shows; it may move with every bit of ambient work, so the agent's evidence
+neither shows nor binds it; `telemetry.healthy` is false when the system's own event recording is
 impaired, which makes the agent's evidence incomplete.
 
 ## Controls
