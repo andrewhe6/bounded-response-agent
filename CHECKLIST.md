@@ -10,6 +10,11 @@ learned anomalies, and restricted autonomy that survives restarts, built on one
 others under [Decisions](#decisions-already-made-2026-11-09); D14 lets Person A
 approve alone.
 
+A revision 7 draft (2026-11-18) proposes [O. Connectable systems](#o-connectable-systems-proposed):
+what the agent still needs before it can connect to Docker systems other than
+the warehouse lab. Its decisions, D18–D22, are open, and no O task starts before
+Person A decides them; revision 6 stays the plan of record until then.
+
 Revision 5 (2026-11-15) added [M. MVP](#m-mvp): a living warehouse lab, a
 scenario-aware agent with bounded autonomy for one narrow control, and an
 operator console, built on one `mvp` branch per repository. Its decisions,
@@ -199,6 +204,105 @@ Revision 6's decisions (2026-11-18). Person A made them; D14 makes that enough.
 - [x] **D15. A connector core.** The agent connects to a system through a connector. P0.4's interface is implemented in `product/integration.py`, and a registry builds the configured connector; the warehouse lab is the first connector, in `integrations/warehouse/`. Generic code (`product/`, `webapp/`) never imports a connector, and a test fails if it does. A test-only fake connector shows the core works without the warehouse. The dashboard's map draws the connector's topology. The orders platform (P3) stays stretch.
 - [x] **D16. Detection of unusual activity.** Detection rules become reviewed data, a rule pack in the reviewed reference. The lab adds labeled counters for ambient and step work (`GET /metrics`, contract 3.1.0) and a `siphon` attack that only they reveal. The agent learns each series' normal rate during a warm-up, then flags first-seen series, spikes and drops; the reviewed baseline adds hard limits. A flag only starts an analysis: it is never proof of intent and never grants authority.
 - [x] **D17. Restricted autonomy, durably.** `restrict_network_flow` stays the only action eligible for bounded autonomy, which stays on for a fresh install (D11). A third mode, observe-only, refuses every write. Pending authority is revoked when the reviewed policy changes. Each control, undo and repair is recorded before dispatch; a restart reconciles an unfinished one through the connector and never resends it; a lease lets one agent instance write. The watch scans whenever the server runs, and a model analysis starts with no dashboard open only when `[watch] analyze_headless` is on. The configuration directory follows `BRA_CONFIG_DIR`, and `pyproject.toml` adds a `bra` command.
+
+Revision 7's proposed decisions (open). Person A decides each; until then they bind nothing.
+
+- [ ] **D18. Change control for section O.** As D14, or both people, since O changes the connector interface and adds a contract every system implements.
+- [ ] **D19. One agent contract.** A Docker system connects by implementing one versioned read and control contract, itself or through an adapter container it runs, and the agent ships one generic connector for it. A hand-written Python connector stays possible for a system that can't.
+- [ ] **D20. Reviewed manifests.** What the agent knows about a system (its actions and exact targets, how its activity groups into the units the comparison judges, its detection predicates, each action's effect and verification, its map and its model wording) is reviewed data whose digest is pinned, as the policy's is. An unpinned or edited manifest observes only.
+- [ ] **D21. Container-runtime reach.** Whether the agent may read the Docker runtime (fixed `docker compose ps`, `inspect` and `stats` reads of an opted-in local project) and whether it may ever apply container-level controls (disconnect from a network, pause, restart). Proposed: read-only allowed for projects carrying an opt-in label, controls not until a later decision; never a Docker socket in a container, never a remote Docker context.
+- [ ] **D22. One agent per system.** Each system gets its own agent instance, runtime folder and writer lease. One agent serving several systems at once stays out of scope.
+
+---
+
+## O. Connectable systems (proposed)
+
+A revision 7 draft. Owner and reviewer per D18; repo agent unless a task says
+otherwise. Nothing here starts before D18–D22 are decided.
+
+**Where the agent stands (v2).** Its core reaches a system only through a
+connector, but connecting a new Docker system still means writing a Python
+connector of about fifteen modules, and the system must already speak a contract
+shaped like the warehouse lab's. Concretely:
+
+- the settings require a `[warehouse]` table, and `product/registry.py` always
+  picks the warehouse connector, so no other connector can be configured;
+- the store and journals live in the clone's `runtime/`, and the writer lease is
+  one name, so a second agent for a second system observes only;
+- the core still knows the lab's vocabulary: Monitor cites only `evt-NNNNNN`
+  event IDs, the scan reports `orders`, the reference store validates
+  warehouse-shaped baselines, and the dashboard's labels and glossary name the
+  lab's actions and hosts;
+- the rules' checks, the checked comparison (which activity each action stops,
+  what it costs), the verification probes and the reconciliation lookup are all
+  warehouse code, and the policy digest is pinned in that code;
+- the setup checker and the launcher know only the lab.
+
+**What a Docker system needs on its side.** The agent contract (O4) on a
+loopback port or an internal management network, implemented natively or by an
+adapter container; its own control endpoint or program that holds its control
+identity inside; synthetic data and an opt-in label (D21); and a reviewed
+reference and manifest written for it (O5).
+
+O overlaps P4.4–P4.7 (a second read client, the adapter service, scoped
+identities, the product's Compose file): where they meet, O's task says so, and
+their boxes stay open for the orders platform.
+
+- [ ] **O0 Plan revision 7:** D18–D22 decided, this section revised to match, `AGENTS.md`'s layout and rules, `CLAUDE.md`.
+- [ ] **O1 Configure the connector.** Depends on O0.
+  - [ ] **O1a Settings name the connector.** `integrations.toml` holds one connector table (`[warehouse]`, `[kiosk]`, `[contract]`, …), which that connector validates through a new member; the core keeps `[watch]` and `[detection]`. `registry.configured_name()` reads the table instead of returning `warehouse`.
+  - [ ] **O1b Connectors as plugins.** Entry points (`bounded_response.connectors`) beside the built-in table, and an interface version every connector declares; an unknown or incompatible connector is refused, and `bra check` says which and how to fix it.
+  - [ ] **O1c Connector-aware setup.** The setup checker asks the connector for its own checks (today's lab checks move into the warehouse connector), and the launcher starts or stops a system only through a connector hook.
+  - **Done when:**
+    - [ ] The kiosk connector runs the real server from its settings alone.
+- [ ] **O2 One agent per system.** Depends on O0.
+  - [ ] **O2a Runtime folder.** `BRA_RUNTIME_DIR` (default `runtime/`) holds the store and the journals.
+  - [ ] **O2b A lease per system.** The lease names its connector and deployment, so agents for two systems both write, and two for one system still exclude each other.
+  - **Done when:**
+    - [ ] Two agents for two systems run side by side from one install.
+- [ ] **O3 No system vocabulary in the core.** Depends on O1.
+  - [ ] **O3a Evidence identifiers.** The event-ID pattern Monitor and Decision cite, the timestamp field and the run or deployment binding come from the connector's profile.
+  - [ ] **O3b Business count and labels.** The scan's `orders` becomes the connector's business count, with its name and unit; the dashboard takes action, precondition, rule and function labels from the connector (the catalog's labels, `describe()`), not `format.js`, and its glossary and Explain text name no lab.
+  - [ ] **O3c Reference envelope.** The reference store checks only the generic envelope (record IDs, collections, version, digest); each connector checks its own records.
+  - **Done when:**
+    - [ ] A grep test finds no warehouse vocabulary in `product/`, `webapp/` or `webapp/static/`, and the kiosk cites non-`evt-` IDs.
+- [ ] **O4 The agent contract.** Depends on O0 (D19). `docs/contracts/agent-contract-v1/`: a README, JSON Schemas and examples.
+  - [ ] **O4a Reads.** `/ready` (contract version, deployment ID), `/capabilities` (actions with exact targets and reversals, counters, event types), `/events` (cursor paging, retention and gap metadata, deployment binding, bounded detail), `/health` (the mission requirement), `/controls` (each control's state) and `/metrics` (labeled counters, a series cap).
+  - [ ] **O4b Controls.** `POST /controls/{action}` with an `operation_id` and the exact target, idempotent on the `operation_id`, and `GET /operations/{id}`; separate read and control identities; loopback or an internal network only; no secret or scenario name in any read.
+  - [ ] **O4c Mapping.** How warehouse contract 3.1 and orders v1 map onto it, and where they differ.
+  - **Done when:**
+    - [ ] Both existing contracts map onto it, or their differences are listed and accepted.
+- [ ] **O5 The contract connector.** Depends on O1, O3, O4 (D20). `integrations/contract/` implements the interface once over the agent contract, configured by a system's manifest.
+  - [ ] **O5a Manifest.** Endpoints and identities (files in the private folder), event types, the entity keys that group activity into the units the comparison judges (for the warehouse: host, process, account, destination), the action catalog (exact target, reversal, disruption rank, executable, autonomy eligibility), the map, and the model's wording. Strictly validated; scenario names refused.
+  - [ ] **O5b Pinning.** Each manifest and its reviewed reference have their digests in a committed lock that a test recomputes; an unpinned or edited one observes only and refuses every grant.
+  - [ ] **O5c Reads.** Every route validated against its schema, one consistent capture with its digest, honest limitations on gaps and stale reads.
+  - **Done when:**
+    - [ ] A second synthetic system, run in process by the tests, goes through the matrix's kinds of rows from a manifest with no Python.
+- [ ] **O6 Declarative detection.** Depends on O5a. A predicate library for rule packs (a field equals a value, is in or outside a baseline set, is over a bound, is new; a count in a window), so a manifest's rules need no code. The warehouse's pack evaluates identically through it, by an equivalence test over W01–W09 and the matrix.
+- [ ] **O7 Declarative comparison.** Depends on O5a. Each action's effect is declared as a match over entity attributes (the units it stops) and the business functions it interrupts (the reference's DEP records), and its preconditions over `/controls` and `/health`; `product/comparison.py` computes the candidates, the least disruptive action that stops every suspicious unit, and the gate's inputs.
+  - **Done when:**
+    - [ ] The generic engine reproduces the warehouse comparison exactly on W01–W09 and the matrix, and the gate's thirteen checks run unchanged.
+- [ ] **O8 Declarative verification and reconciliation.** Depends on O5a, O7. Per action: the readback on `/controls`, the expected control event, an optional probe route, event or counter expectations within a time bound, the mission requirement from `/health`, and the rollback when verification fails. Lookup by `GET /operations/{id}`, else the control event after the recorded sequence. The generic executor keeps one write, at most one rollback, and never a resend.
+  - **Done when:**
+    - [ ] Offline tests cover a verified control, a failed one rolled back, a lost response, and a stop in the middle of an execution, reconciled.
+- [ ] **O9 Transports and credentials.** Depends on O5. Two allowlisted transports: HTTP to the system's control endpoint with its control identity (read at dispatch, never printed), and today's `docker compose exec` of one fixed program in one fixed service. No free-form command, argument, URL or container operation. When the agent itself runs in a container (P4.7b), it reaches a system over an internal management network, never through the Docker socket. Carries P4.5's and P4.6's intent for any system.
+- [ ] **O10 Container-runtime signals, read-only.** Only if D21 allows it. For a system with little telemetry: fixed `docker compose ps`, `inspect` and `stats` reads of the declared project (state, health, restarts, network bytes), turned into events and counters for the rules and the anomaly detector. Refused for a remote Docker context or `DOCKER_HOST`, and for a project without the opt-in label.
+- [ ] **O11 Container-level controls.** Only if a later decision allows them. A fixed catalog per system (disconnect a service from a network, pause and resume it, restart it as a repair) with exact services from the pinned manifest, the opt-in label and a local context; always approval-required; verified by readback and the system's health.
+- [ ] **O12 Conformance.** Depends on O4, O5.
+  - [ ] **O12a System check.** `bra verify-system`, read-only: a running system against the agent contract (schemas, paging, deployment binding, ports bound to loopback, no secret or scenario name, the version). The agent's counterpart of the lab's `verify.py`.
+  - [ ] **O12b Connector suite.** Every registered connector passes the same parametrized tests: the boundary, honest limitations on malformed reads, no grant in any output, an idempotent lookup, a consistent map.
+  - **Done when:**
+    - [ ] The warehouse, the kiosk and the manifest system pass both.
+- [ ] **O13 Onboarding a system.** Depends on O5, O12. A template (a manifest, a reviewed reference, and an adapter container: a Dockerfile and a small server that implements the agent contract over an app's logs, health checks and counters, with its control identity inside) and `docs/connect-a-system.md`.
+  - **Done when:**
+    - [ ] Someone other than its author connects a new Compose app from the template without editing `product/` or `webapp/`.
+- [ ] **O14 Threat model.** With each task it covers: T19 an edited or unreviewed manifest; T20 a control aimed at the wrong system or deployment (deployment binding, opt-in label, local context); T21 container-runtime reach (no socket in a container, no remote context, fixed commands); T22 confusion between agents for different systems (their own store, lease and audit). Each gets a test.
+- [ ] **O15 A second real system.** Depends on O5–O9, O12. The orders platform (P3), or a smaller second Compose system in bounded-response-docker, connected through the contract connector, with live checks within a model-call cap D18 sets, recorded under `docs/releases/`.
+- **Done when:**
+  - [ ] A second Docker system connects with no Python in `integrations/` for it.
+  - [ ] Two agents for two systems run side by side from one install.
+  - [ ] The offline suite passes with every connector through the conformance suite.
+  - [ ] The second system's rows pass live within the cap.
 
 ---
 
