@@ -22,25 +22,25 @@
     {
       "name": "restrict_export_flow",
       "kind": "restrict_flow",
-      "target": "exporter/export-job>export.example.test",
+      "target": "exporter/export-helper>export.example.test",
       "reversal": "allow_export_flow",
       "disruption": 1,
       "executable": true,
       "autonomy": true,
-      "label": "Restrict the export job's flow",
+      "label": "Restrict the export helper's flow",
       "reversal_label": "Lift the export flow restriction",
-      "could_stop": "the export job's uploads to export.example.test",
+      "could_stop": "the export helper's uploads to export.example.test, and nothing else",
       "mission_disruption": "none: reads continue",
       "stops": [
         {
           "host": "exporter",
-          "process": "export-job",
+          "process": "export-helper",
           "destination": "export.example.test"
         }
       ],
       "target_observed": "units",
       "verify": {
-        "probe": "export",
+        "probe": "helper_export",
         "applied": "denied",
         "lifted": "allowed"
       }
@@ -137,6 +137,7 @@
   ],
   "probes": [
     "export",
+    "helper_export",
     "key_read"
   ],
   "functions": [
@@ -432,5 +433,8 @@
     "uncertainties": [
       "Synthetic notes service: a deviation is not proof of intent."
     ]
-  }
+  },
+  "repair_rules": [
+    "N5"
+  ]
 }

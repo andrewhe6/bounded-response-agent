@@ -20,6 +20,7 @@ The manifest, strictly validated here (unknown keys are refused, so is any scena
   rules and preconditions, and the dashboard's map.
 - `checks`, `computed`, `rules`, `counters` (O6, detection.py): the named checks a rule pack may
   use, its computed summary fields, the default rule pack, and the anomaly detector's counters.
+- `repair_rules`: the rules a repair answers at once, with no analysis (a failed service).
 - `comparison`, and each action's `stops`, `needs_suspicious`, `requires` and `target_observed`
   (O7, product/comparison.py): the units suspicious activity groups into, what each control stops,
   needs and enables, the mission and the business functions, and covering changes.
@@ -43,11 +44,11 @@ SYSTEM = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 FUNCTION = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 FORWARD_KINDS = frozenset({"restrict_flow", "block_destination", "revoke_credential", "disable_account",
                            "isolate_host", "failover", "degrade", "repair"})
-AUTONOMY_KINDS = frozenset({"restrict_flow"})   # decision D23: the one kind the code allows
+from product.autonomy import AUTONOMY_KINDS  # noqa: E402 - decision D23: the kinds the code allows
 TOP_KEYS = {"manifest_version", "system", "title", "contract_major", "event_id_pattern", "reference", "business",
             "mission", "instructions", "actions", "probes", "functions", "labels", "map"}
 # Optional sections: detection (O6).
-OPTIONAL_KEYS = {"map", "checks", "computed", "rules", "counters", "comparison"}
+OPTIONAL_KEYS = {"map", "checks", "computed", "rules", "counters", "comparison", "repair_rules"}
 ACTION_KEYS = {"name", "kind", "target", "reversal", "disruption", "executable", "autonomy", "label",
                "reversal_label", "could_stop", "mission_disruption"}
 # An action's effect for the comparison (O7, product/comparison.py): optional, with `comparison`.
@@ -154,6 +155,11 @@ def validate(data: Any) -> None:
         _map(data["map"])
     from integrations.contract.detection import Detection
     Detection(data, lambda name: str(name))  # its checks, computed fields, default rules and counters
+    repairs = data.get("repair_rules", [])
+    if (type(repairs) is not list or len(repairs) > 8 or not all(type(rule) is str and re.fullmatch(r"[A-Z][0-9]{1,2}", rule)
+                                                              for rule in repairs)
+            or (repairs and not any(action["kind"] == "repair" for action in data["actions"]))):
+        raise ValueError("repair_rules names the rules a repair answers, and needs a repair action.")
     for action in data["actions"]:
         probe = (action.get("verify") or {}).get("probe")
         if probe is not None and probe not in data["probes"]:

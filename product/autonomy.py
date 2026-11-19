@@ -25,6 +25,11 @@ from typing import Any
 
 from product.comparison import less_disruptive_eligible
 
+# Decision D23: the kinds of action this build lets run under bounded autonomy, whatever the system:
+# restricting one exact flow (reversible, the narrowest scope, verified by readback). A connector's
+# registry names an action eligible only if its kind is here; the reviewed policy must name it too.
+AUTONOMY_KINDS = frozenset({"restrict_flow"})
+
 ON, OFF, OBSERVE = "bounded_autonomy", "approval_only", "observe_only"
 MODES = (ON, OFF, OBSERVE)
 # How far each mode lets the agent act: a switch up this scale must be recorded before it applies.

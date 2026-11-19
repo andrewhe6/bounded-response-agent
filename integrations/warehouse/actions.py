@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from product.autonomy import AUTONOMY_KINDS
+
 DESTINATION = "archive.example.test"
 FLOW = "workstation-07/warehouse-helper>archive.example.test"
 ACCOUNT = "svc-warehouse-helper"
@@ -65,12 +67,16 @@ _ENTRIES = (
 REGISTRY: dict[str, Action] = {entry.name: entry for entry in _ENTRIES}
 FORWARD: tuple[Action, ...] = tuple(entry for entry in _ENTRIES if entry.reverses is None and not entry.repair)
 PROBES = frozenset(probe for entry in _ENTRIES for probe in entry.probes)
-# Bounded autonomy (decision D11): the one forward action this build may run under a policy grant,
-# and only while the reviewed policy names it too. A reversal, an undo or a repair never may.
-AUTONOMY_ELIGIBLE = frozenset({"restrict_network_flow"})
+# Each forward control's kind, as the agent contract names kinds (docs/contracts/agent-contract-v1).
+KINDS = {"restrict_network_flow": "restrict_flow", "block_one_destination": "block_destination",
+         "disable_account": "disable_account", "activate_backup": "failover", "isolate_workstation": "isolate_host"}
+# Bounded autonomy (decisions D11, D23): the forward actions whose kind this build lets run under a
+# policy grant (today the flow restriction alone), and only while the reviewed policy names them
+# too. A reversal, an undo or a repair never may.
+AUTONOMY_ELIGIBLE = frozenset(name for name, kind in KINDS.items() if kind in AUTONOMY_KINDS)
 
 # Plain names for the activity log and the dashboard's status line, written to follow "to".
-# The dashboard's own copy is webapp/static/format.js ACTIONS.
+# The dashboard's plain names are in integrations/warehouse/labels.py.
 LABELS = {
     MONITOR: "keep monitoring",
     "restrict_network_flow": "restrict the helper's archive flow",

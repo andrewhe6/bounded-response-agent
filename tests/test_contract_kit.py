@@ -90,7 +90,7 @@ def test_a_control_needs_its_exact_target_and_the_current_run_and_records_its_ev
                                "in_effect": True}
     assert get(notes, "/controls")[1]["controls"]["restrict_export_flow"] == {
         "target": FLOW, "in_effect": True, "changed_event": result["control_event_id"]}
-    assert notes.export(512) == "denied" and notes.export(512, destination="other.example.test") == "allowed"
+    assert notes.export(512, process="export-helper") == "denied" and notes.export(512) == "allowed"
     again = control(notes, "restrict_export_flow", FLOW, operation="OP-000000000002")[1]
     assert again["status"] == "already_in_effect" and again["control_event_id"] is None
     lifted = control(notes, "allow_export_flow", FLOW, operation="OP-000000000003")[1]

@@ -63,7 +63,7 @@ def test_each_shape_of_activity_has_its_least_disruptive_control(tmp_path):
         {"id": "DEP-NOTES-EXPORT", "function": "export", "effect": "interrupted"}]
 
 
-def test_an_approved_flow_an_anomaly_flags_is_restricted_first(tmp_path):
+def test_an_approved_flow_an_anomaly_flags_is_suspicious(tmp_path):
     env = connected(tmp_path)
     env.notes.export(8 * 1024 * 1024)
     evidence = asyncio.run(env.connector.decision_capture(5, end=None))
@@ -73,8 +73,10 @@ def test_an_approved_flow_an_anomaly_flags_is_restricted_first(tmp_path):
     context["latest_sequence"] = evidence.data["latest_sequence"]
     checked = env.connector.comparison(evidence.data["events"], env.connector.reviewed_baseline(), context)
     candidates = {item["action"]: item for item in checked["candidates"]}
-    assert least(candidates) == "restrict_export_flow" and candidates["restrict_export_flow"]["target"] == FLOW
-    assert env.connector.catalog.AUTONOMY_ELIGIBLE == {"restrict_export_flow"}
+    assert checked["suspicious_flows"][0]["process"] == "export-job"
+    assert least(candidates) == "block_export_destination"  # the helper's restriction doesn't reach the job
+    assert candidates["restrict_export_flow"]["target"] == FLOW and env.connector.catalog.AUTONOMY_ELIGIBLE == {
+        "restrict_export_flow"}
 
 
 def test_already_in_effect_and_an_unhealthy_mission_refuse(tmp_path):

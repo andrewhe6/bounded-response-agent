@@ -72,6 +72,8 @@ class ContractConnector:
         self.policy_id = self.manifest.data["reference"]["policy_id"]
         self.baseline_id = self.manifest.data["reference"]["baseline_id"]
         self.wording = scanning.Wording(self.manifest)
+        # The rules a repair proposal answers at once, never an analysis (a failed service).
+        self.repair_rules = frozenset(self.manifest.data.get("repair_rules", []))
         self.detection = Detection(self.manifest.data, self.catalog.label)
         self._references = ReferenceStore(self.manifest.reference_path, _records(self.manifest))
         # The comparison model (O7): without one, monitoring is the only candidate.

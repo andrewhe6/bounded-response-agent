@@ -54,7 +54,7 @@ def test_it_implements_the_interface_and_describes_the_system(tmp_path):
     assert isinstance(connector, Connector) and connector.id == "contract" and connector.manifest.pinned
     described = connector.describe()
     assert described["title"] == "Notes service (test system)" and described["pinned"] is True
-    assert described["labels"]["actions"]["restrict_export_flow"] == "Restrict the export job's flow"
+    assert described["labels"]["actions"]["restrict_export_flow"] == "Restrict the export helper's flow"
     assert described["labels"]["actions"]["allow_export_flow"] == "Lift the export flow restriction"
     assert described["business"] == {"label": "Reads per minute", "unit": "reads"}
     assert connector.catalog.AUTONOMY_ELIGIBLE == {"restrict_export_flow"}

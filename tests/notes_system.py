@@ -12,7 +12,7 @@ from contract_kit.system import Action, ContractSystem, Health, Probe, Refused
 
 READ_TOKEN = "notes-read-token-0123456789"
 CONTROL_TOKEN = "notes-control-token-9876543210"
-FLOW = "exporter/export-job>export.example.test"
+FLOW = "exporter/export-helper>export.example.test"  # a helper the baseline never approved
 DESTINATION = "export.example.test"
 KEYS = ("key-staff", "key-ops")
 
@@ -32,7 +32,7 @@ class NotesSystem:
                       {"series": "reads", "labels": ["key", "outcome"], "unit": "notes"}],
             event_types=["key_use", "note_read", "export_upload", "health_condition"])
         add = self.contract.add_action
-        add(Action("restrict_export_flow", "restrict_flow", FLOW, "Deny the export job's uploads.", 1,
+        add(Action("restrict_export_flow", "restrict_flow", FLOW, "Deny the export helper's uploads.", 1,
                    lambda on: setattr(self, "restricted", on), lambda: self.restricted, "allow_export_flow"))
         add(Action("revoke_key", "revoke_credential", "key-ops", "Revoke the ops API key.", 2,
                    self._revoke, lambda: "key-ops" in self.revoked, "restore_key"))
@@ -42,6 +42,8 @@ class NotesSystem:
                    lambda on: setattr(self, "read_only", on), lambda: self.read_only, "set_read_write"))
         add(Action("restart_exporter", "repair", "exporter", "Restart the export job's worker.", 1, self._restart))
         self.contract.add_probe(Probe("export", "Run the export once.", lambda: self.export(1024, probe=True)))
+        self.contract.add_probe(Probe("helper_export", "Run the export helper once.",
+                                      lambda: self.export(1024, probe=True, process="export-helper")))
         self.contract.add_probe(Probe("key_read", "Read one note with the ops key.", lambda: self.read("key-ops")))
         self.reset()
 
@@ -78,7 +80,7 @@ class NotesSystem:
                destination: str = DESTINATION, account: str = "svc-export") -> str:
         if not self.exporter_up:
             return "failed"
-        flow_denied = self.restricted and process == "export-job" and destination == DESTINATION
+        flow_denied = self.restricted and process == "export-helper" and destination == DESTINATION
         key_denied = account in self.revoked
         outcome = ("denied" if (flow_denied or key_denied or (self.blocked and destination == DESTINATION)
                                 or self.read_only) else "allowed")
