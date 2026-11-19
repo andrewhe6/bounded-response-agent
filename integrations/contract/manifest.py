@@ -51,7 +51,8 @@ OPTIONAL_KEYS = {"map", "checks", "computed", "rules", "counters", "comparison"}
 ACTION_KEYS = {"name", "kind", "target", "reversal", "disruption", "executable", "autonomy", "label",
                "reversal_label", "could_stop", "mission_disruption"}
 # An action's effect for the comparison (O7, product/comparison.py): optional, with `comparison`.
-EFFECT_KEYS = {"stops", "needs_suspicious", "requires", "target_observed"}
+EFFECT_KEYS = {"stops", "needs_suspicious", "requires", "target_observed", "verify"}
+OUTCOMES = {"allowed", "denied", "failed"}
 MONITOR = "continue_monitoring"
 # Words a reviewed manifest never holds: what the lab's operators call their attacks and scenarios.
 SCENARIO_WORDS = re.compile(r"\b(scenarios?|attacks?|answer[_ ]key|expected[_ ]answers?)\b", re.IGNORECASE)
@@ -153,11 +154,15 @@ def validate(data: Any) -> None:
         _map(data["map"])
     from integrations.contract.detection import Detection
     Detection(data, lambda name: str(name))  # its checks, computed fields, default rules and counters
+    for action in data["actions"]:
+        probe = (action.get("verify") or {}).get("probe")
+        if probe is not None and probe not in data["probes"]:
+            raise ValueError(f"Action {action['name']!r} is verified by a probe the manifest doesn't list.")
     if "comparison" in data:
         from product.comparison import Model
         Model(data["comparison"], [action for action in data["actions"]], monitor=MONITOR,
               policy_id=data["reference"]["policy_id"])
-    elif any(set(action) & EFFECT_KEYS for action in data["actions"]):
+    elif any(set(action) & (EFFECT_KEYS - {"verify"}) for action in data["actions"]):
         raise ValueError("An action's effect needs the manifest's comparison.")
     if SCENARIO_WORDS.search(json.dumps(data)):
         raise ValueError("A manifest names no scenario, attack or expected answer.")
@@ -178,6 +183,12 @@ def _actions(actions: Any) -> None:
                 or type(action["disruption"]) is not int or not 1 <= action["disruption"] <= 9
                 or type(action["executable"]) is not bool or type(action["autonomy"]) is not bool):
             raise ValueError(f"Action {name!r} is malformed (a repair alone has no reversal).")
+        verify = action.get("verify")
+        if verify is not None and (type(verify) is not dict or set(verify) - {"probe", "applied", "lifted"}
+                                   or any(verify.get(key) not in OUTCOMES | {None} for key in ("applied", "lifted"))
+                                   or (action["kind"] == "repair" and verify.get("lifted") is not None)):
+            raise ValueError(f"Action {name!r}'s verify names a probe and the outcome expected once applied and "
+                             "once lifted.")
         if action["autonomy"] and action["kind"] not in AUTONOMY_KINDS:
             raise ValueError(f"Action {name!r} claims bounded autonomy, which only the restrict_flow kind may have.")
         _text(action["target"], 200, f"{name}.target")

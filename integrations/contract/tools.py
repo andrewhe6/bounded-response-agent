@@ -196,6 +196,62 @@ def register_tools(mcp: Any, connector: Any, registry: CaptureRegistry = capture
                 "limitations": [f"Newest entries first, for {title}."]}
 
 
+# Records a request, or changes one control after an exact grant. Never offered to a model.
+RECORDS = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
+CONTROL = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False)
+ProposalId = Annotated[str, Field(min_length=5, max_length=48, pattern=r"^DEC-[A-Z0-9-]+$")]
+RollbackId = Annotated[str, Field(min_length=5, max_length=48, pattern=r"^RBK-[A-Z0-9-]+$")]
+RepairId = Annotated[str, Field(min_length=5, max_length=48, pattern=r"^RPR-[A-Z0-9-]+$")]
+GrantId = Annotated[str, Field(min_length=32, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")]
+Target = Annotated[str, Field(min_length=1, max_length=200)]
+UNKNOWN = {"status": "failed", "message": "Outcome unknown; inspect the system.", "reason": "inconclusive_execution_error",
+           "control_took_effect": None, "mission_requirements_met": None}
+
+
+def register_control_tools(mcp: Any, connector: Any) -> None:
+    """The approval request and the grant-bound control tools (O8). Only trusted server code calls a
+    control tool, through the in-process MCP client, with the grant it holds; without the matching
+    unspent grant a call is denied and changes nothing."""
+    from product.approvals import approvals, denied, desk
+
+    @mcp.tool(annotations=RECORDS)
+    def request_operator_approval(proposal_id: ProposalId) -> dict[str, Any]:
+        """Ask the operator to review the current proposal. This never grants anything."""
+        return approvals.request(proposal_id)
+
+    @mcp.tool(annotations=CONTROL)
+    async def apply_control(grant_id: GrantId, proposal_id: ProposalId, action: ActionName,
+                            target: Target) -> dict[str, Any]:
+        """Apply one approved control of the system's reviewed manifest to its exact target."""
+        entry = connector.catalog.forward(action)
+        if desk.execute is None or entry is None or not entry.executable or target != entry.target:
+            return denied()
+        try:
+            return await desk.execute(grant_id, proposal_id, action, target)
+        except Exception:  # noqa: BLE001 - never relay a transport's text
+            return dict(UNKNOWN)
+
+    @mcp.tool(annotations=CONTROL)
+    async def rollback_action(grant_id: GrantId, proposal_id: RollbackId, target: Target) -> dict[str, Any]:
+        """Rollback: apply the reviewed reversal of a verified control in effect."""
+        if desk.rollback is None:
+            return denied()
+        try:
+            return await desk.rollback(grant_id, proposal_id, target)
+        except Exception:  # noqa: BLE001
+            return {**UNKNOWN, "path_restored": None}
+
+    @mcp.tool(annotations=CONTROL)
+    async def restart_service(grant_id: GrantId, proposal_id: RepairId, target: Target) -> dict[str, Any]:
+        """Repair: the reviewed repair of a failed service. Refused while it runs."""
+        if desk.repair is None:
+            return denied()
+        try:
+            return await desk.repair(grant_id, proposal_id, target)
+        except Exception:  # noqa: BLE001
+            return {**UNKNOWN, "path_restored": None}
+
+
 class ContractMcpClient:
     """Monitor's or Decision's view of one capture, read through real MCP tool calls."""
 

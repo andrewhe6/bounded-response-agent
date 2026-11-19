@@ -190,6 +190,9 @@ class OperationLog:
             now = self.clock()
             step = {"action": str(action)[:64], "sequence": int(sequence), "at": now.isoformat()}
             return self.store.dispatch_operation(operation_id, step, self.lease.binding(), now) is True
+        # A system that is idempotent on an operation ID (the agent contract) is sent this one, so a
+        # lost answer is reconciled by it (O8).
+        before_write.operation_id = operation_id
         return before_write
 
     def finish(self, operation_id: str, result: Mapping[str, Any] | None) -> bool:

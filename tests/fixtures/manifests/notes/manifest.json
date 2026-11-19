@@ -38,7 +38,12 @@
           "destination": "export.example.test"
         }
       ],
-      "target_observed": "units"
+      "target_observed": "units",
+      "verify": {
+        "probe": "export",
+        "applied": "denied",
+        "lifted": "allowed"
+      }
     },
     {
       "name": "revoke_key",
@@ -57,7 +62,12 @@
           "account": "key-ops"
         }
       ],
-      "target_observed": "units"
+      "target_observed": "units",
+      "verify": {
+        "probe": "key_read",
+        "applied": "denied",
+        "lifted": "allowed"
+      }
     },
     {
       "name": "block_export_destination",
@@ -76,7 +86,12 @@
           "destination": "export.example.test"
         }
       ],
-      "target_observed": "units"
+      "target_observed": "units",
+      "verify": {
+        "probe": "export",
+        "applied": "denied",
+        "lifted": "allowed"
+      }
     },
     {
       "name": "set_read_only",
@@ -95,7 +110,12 @@
           "host": "exporter"
         }
       ],
-      "target_observed": "units"
+      "target_observed": "units",
+      "verify": {
+        "probe": "export",
+        "applied": "denied",
+        "lifted": "allowed"
+      }
     },
     {
       "name": "restart_exporter",
@@ -108,7 +128,11 @@
       "label": "Restart the export worker",
       "reversal_label": null,
       "could_stop": "nothing: it repairs a failed worker",
-      "mission_disruption": "none"
+      "mission_disruption": "none",
+      "verify": {
+        "probe": "export",
+        "applied": "allowed"
+      }
     }
   ],
   "probes": [

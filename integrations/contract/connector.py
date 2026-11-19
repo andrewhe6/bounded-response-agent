@@ -7,8 +7,9 @@ actions and their exact targets, its wording, its map, its labels. Settings name
 where it listens (`[contract]`, settings.py). A manifest that isn't pinned observes only: no grant,
 human or policy, is ever issued for it.
 
-This build reads, scans, captures and analyzes a contract system. Comparing containments (O7)
-and executing them (O8) come next; until then its grant checks refuse every grant.
+It reads, scans, captures and analyzes a contract system, compares its containments from the
+manifest's model (O7), and executes one approved control, undo or repair, verified, with at most one
+rollback (O8, executor.py).
 """
 
 from __future__ import annotations
@@ -26,7 +27,8 @@ from integrations.contract.evidence import (ANALYSIS_TOOLS, ContractDecisionEvid
                                             history_complete, state_of)
 from integrations.contract.manifest import MONITOR, Manifest, load
 from integrations.contract.settings import ContractSettings, load_contract_settings
-from integrations.contract.tools import ContractMcpClient, captures, register_tools
+from integrations.contract.executor import ContractExecutor, ContractGrantChecks, derived
+from integrations.contract.tools import ContractMcpClient, captures, register_control_tools, register_tools
 from product.comparison import Model
 from product.comparison import matches as scanning_matches
 from product.detection.rules import lookup
@@ -47,48 +49,6 @@ def _records(manifest: Manifest):
         if not any(record["id"] == reference["baseline_id"] for record in data["baselines"]):
             raise ValueError("The reference lacks the manifest's baseline.")
     return check
-
-
-class ContractGrantChecks:
-    """The connector's half of a grant. Until O8 executes contract controls, it holds no grant."""
-
-    def __init__(self, catalog: Catalog) -> None:
-        self.catalog = catalog
-
-    async def current(self, proposal: dict, report: dict, evidence: Any) -> bool:
-        return False
-
-    def rollback_current(self, rollback: dict, references: Any) -> bool:
-        return False
-
-    def repair_current(self, repair: dict, references: Any) -> bool:
-        return False
-
-    def policy_record(self, evidence: Any) -> dict | None:
-        return None
-
-
-class ContractExecutor:
-    """Refuses: nothing is written to a contract system before O8's executor."""
-
-    def __init__(self, grants: Any, journal: Any, before_write: Any = None) -> None:
-        self.grants, self.journal, self.before_write = grants, journal, before_write
-
-    async def execute(self, grant_id: str, proposal: dict, report: dict, evidence: Any) -> dict:
-        return {"status": "denied", "reason": "not_executable", "message": "This build doesn't execute contract "
-                "controls yet.", "control_took_effect": False, "mission_requirements_met": None}
-
-    async def rollback(self, grant_id: str, rollback: dict) -> dict:
-        return await self.execute(grant_id, rollback, {}, None)
-
-    async def repair(self, grant_id: str, repair: dict) -> dict:
-        return await self.execute(grant_id, repair, {}, None)
-
-    async def check_rollback(self, rollback: dict) -> str | None:
-        return "This build doesn't execute contract controls yet."
-
-    async def check_repair(self, repair: dict) -> str | None:
-        return "This build doesn't execute contract controls yet."
 
 
 class ContractConnector:
@@ -316,10 +276,16 @@ class ContractConnector:
             return False
 
     def pinned_policy(self, references: Any) -> dict | None:
+        """The reviewed policy, only while the manifest is pinned and the reference read is the
+        pinned one, byte for byte."""
         if not self.manifest.pinned:
             return None
+        catalog = references.catalog()
         result = references.lookup("response_policies", self.policy_id)
-        return result["record"] if result.get("status") == "ok" else None
+        if (catalog.get("status") != "ok" or catalog.get("sha256") != self.manifest.reference_digest
+                or result.get("status") != "ok"):
+            return None
+        return result["record"]
 
     def proposal_effect(self, proposal: dict, evidence: Any) -> dict | None:
         """What approving the proposal would change, from the same model Decision compared. It
@@ -340,10 +306,10 @@ class ContractConnector:
     # ----- authority and execution
 
     def grant_checks(self) -> ContractGrantChecks:
-        return ContractGrantChecks(self.catalog)
+        return ContractGrantChecks(self)
 
     def executor(self, grants: Any, journal: Any, before_write: Any = None) -> ContractExecutor:
-        return ContractExecutor(grants, journal, before_write)
+        return ContractExecutor(self, grants, journal, before_write)
 
     async def lookup(self, operation: Mapping[str, Any]) -> dict[str, Any]:
         """What became of an unsettled operation, from `/operations/{id}` (read-only)."""
@@ -355,14 +321,18 @@ class ContractConnector:
             return {"verdict": "not_applied", "detail": f"the system reports it {found['state'].replace('_', ' ')}",
                     "control_event_id": None, "in_effect": None}
         reversed_since = found["in_effect"] is False and self.catalog.forward(found["action"]) is not None
+        if len(operation.get("dispatches") or []) > 1:  # its rollback was dispatched too
+            back = await asyncio.to_thread(self.client.read, f"/operations/{derived(operation['operation_id'], 'rollback')}")
+            reversed_since = reversed_since or back["state"] == "applied"
         return {"verdict": "reversed" if reversed_since else "applied", "detail": "the system recorded it",
                 "control_event_id": found["control_event_id"], "in_effect": found["in_effect"]}
 
     def control_tool_call(self, action: str, grant_id: str, proposal_id: str, target: str) -> tuple[str, dict]:
-        raise ValueError("This build doesn't execute contract controls yet.")
+        return "apply_control", {"grant_id": grant_id, "proposal_id": proposal_id, "action": action, "target": target}
 
     def register_tools(self, mcp: Any) -> None:
         register_tools(mcp, self)
+        register_control_tools(mcp, self)
 
     def live_executions(self, scan: Mapping[str, Any], executions: list[dict[str, Any]]) -> list[dict]:
         run, applied = scan.get("run_id"), scan.get("applied") or []
@@ -371,7 +341,25 @@ class ContractConnector:
                                          or scan["sequence"] < scanning.sequence(record["control_event_id"])))]
 
     def restore_candidates(self, scan: Mapping[str, Any], executions: list[dict[str, Any]]) -> list[dict]:
-        return []
+        """What would bring the system back, most urgent first: the repair of a failed service, the
+        undo of the agent's newest control, then of controls applied outside it."""
+        run, found = scan.get("run_id"), []
+        if scan.get("service_down_event") and self.catalog.REPAIR:
+            entry = self.catalog.REGISTRY[self.catalog.REPAIR]
+            found.append({"key": scan["service_down_event"], "kind": "repair", "origin": "agent", "action": entry.name,
+                          "target": entry.target, "reverses": None, "run_id": run, "proposal_id": None})
+        if executions:
+            top = executions[-1]
+            found.append({"key": top["control_event_id"], "kind": "rollback", "origin": "agent",
+                          "action": top["reversal"], "target": top["target"], "reverses": top["action"],
+                          "run_id": top["run_id"], "proposal_id": top["proposal_id"]})
+        mine = {record["action"] for record in executions}
+        for name, event_id in (scan.get("outside_events") or {}).items():
+            entry = self.catalog.forward(name)
+            if event_id and entry is not None and entry.reversal and name not in mine:
+                found.append({"key": event_id, "kind": "rollback", "origin": "outside", "action": entry.reversal,
+                              "target": entry.target, "reverses": name, "run_id": run, "proposal_id": None})
+        return found
 
     # ----- presentation
 
