@@ -10,10 +10,10 @@ from __future__ import annotations
 
 from typing import Any, Mapping, Sequence
 
-from integrations.warehouse import actions, control_tools, deps, read_tools, watch
+from integrations.warehouse import actions, control_tools, deps, metrics, read_tools, watch
 from integrations.warehouse.decision import BASELINE_ID, POLICY_ID, reviewed_baseline
 from integrations.warehouse.grant import WarehouseGrantChecks, pinned_policy
-from integrations.warehouse.impact import BaselineView, simulate_response, suspicious_flows
+from integrations.warehouse.impact import BaselineView, anomalous_flows, simulate_response, suspicious_flows
 from product.integration_settings import SUPPORTED_CONTRACT, load_warehouse_settings
 
 
@@ -80,14 +80,29 @@ class WarehouseConnector:
     def business_count(self, scan: Mapping[str, Any]) -> int | None:
         return watch.business_count(dict(scan))
 
+    # ----- the anomaly detector's view of the lab's counters (lab contract 3.1.0)
+
+    def metric_scope(self) -> dict[str, Any]:
+        return dict(metrics.SCOPE)
+
+    def metric_ignore(self) -> dict[str, tuple[str, ...]]:
+        return dict(metrics.IGNORE)
+
+    def describe_series(self, name: str, labels: Mapping[str, str]) -> tuple[str, str]:
+        return metrics.describe(name, labels)
+
+    def metric_limits(self, baseline: Any) -> list[dict[str, Any]]:
+        return metrics.limits(baseline)
+
     # ----- evidence and analysis
 
-    async def capture(self, minutes: int, *, end: Any = None):
-        evidence = deps.WarehouseEvidence()
-        return await (evidence.capture(minutes) if end is None else evidence.capture(minutes, end=end))
+    async def capture(self, minutes: int, *, end: Any = None, anomalies: Any = None):
+        options = {key: value for key, value in (("end", end), ("anomalies", anomalies)) if value}
+        return await deps.WarehouseEvidence().capture(minutes, **options)
 
-    async def decision_capture(self, minutes: int, *, end: Any):
-        return await deps.WarehouseDecisionEvidence().capture(minutes, end=end)
+    async def decision_capture(self, minutes: int, *, end: Any, anomalies: Any = None):
+        options = {"anomalies": anomalies} if anomalies else {}
+        return await deps.WarehouseDecisionEvidence().capture(minutes, end=end, **options)
 
     def references(self) -> Any:
         return deps.WarehouseEvidence().references
@@ -140,7 +155,8 @@ class WarehouseConnector:
         if not proposal or evidence is None or proposal.get("mode") != self.id:
             return None
         try:
-            flows = suspicious_flows(evidence.data["events"], reviewed_baseline(evidence.references))
+            flows = suspicious_flows(evidence.data["events"], reviewed_baseline(evidence.references),
+                                     flagged=anomalous_flows(getattr(evidence, "anomalies", None)))
             predicted = simulate_response(proposal["action"], {
                 "controls": evidence.controls,
                 "order_service_available": evidence.health["order_service"]["available"]}, flows=flows)
@@ -205,7 +221,14 @@ class WarehouseConnector:
     def flagged_rows(self, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         rows = []
         for item in items:
-            event = item.get("event")
+            event, anomaly = item.get("event"), item.get("anomaly")
+            if event is None and type(anomaly) is dict:
+                # An anomaly in the counters (N5c): its labels name the host and the destination.
+                labels = anomaly.get("labels") or {}
+                rows.append({"event_id": None, "anomaly_id": anomaly.get("anomaly_id"), "rule": item.get("rule"),
+                             "host": labels.get("host") or labels.get("station"),
+                             "destination": labels.get("destination")})
+                continue
             if event is None:
                 continue
             detail = event.get("detail") or {}

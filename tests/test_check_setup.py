@@ -194,7 +194,8 @@ def test_the_agent_store_is_checked_read_only(tmp_path):
     agent_store.AgentStore(path).close()
     before = path.read_bytes()
     result = checker.check_store(path)
-    assert result.status == "OK" and "schema 1" in result.detail and path.read_bytes() == before
+    assert (result.status == "OK" and f"schema {agent_store.SCHEMA_VERSION}" in result.detail
+            and path.read_bytes() == before)
     import sqlite3
     with sqlite3.connect(path) as db:
         db.execute("PRAGMA user_version = 99")

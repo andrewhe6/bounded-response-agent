@@ -271,6 +271,23 @@ def validate_metrics(data, run_id=None):
     return data
 
 
+# An anomaly the watch's detector found (product/detection/anomaly.py), as a capture holds it.
+ANOMALY_KEYS = {"anomaly_id", "rule", "kind", "run_id", "series", "labels", "observed_per_minute",
+                "learned_per_minute", "limit", "interval_seconds", "summary"}
+MAX_ANOMALIES = 20
+
+
+def frozen_anomalies(anomalies, run_id):
+    """This run's alert anomalies of the right shape, newest 20, as plain data: what a capture keeps."""
+    kept = []
+    for item in anomalies or ():
+        if (type(item) is dict and set(item) == ANOMALY_KEYS and item["run_id"] == run_id and item["kind"] == "alert"
+                and type(item["anomaly_id"]) is str and re.fullmatch(r"ANOM-[A-F0-9]{12}", item["anomaly_id"])
+                and type(item["summary"]) is str and len(item["summary"]) <= 240):
+            kept.append(json.loads(json.dumps(item)))
+    return kept[-MAX_ANOMALIES:]
+
+
 class WarehouseEvidence:
     mode = "warehouse"
 
@@ -285,7 +302,9 @@ class WarehouseEvidence:
         self.references = references or ReferenceStore(
             Path(__file__).parents[2] / "reference" / "warehouse_reference.json")
 
-    async def capture(self, minutes, *, end=None):
+    async def capture(self, minutes, *, end=None, anomalies=None):
+        """One consistent capture of the run. `anomalies` are the watch's alert anomalies (N5c) at the
+        analysis's start: frozen into the capture, bound by its digest, shown to Monitor and Decision."""
         if type(minutes) is not int or not 1 <= minutes <= 60:
             raise ValueError("Monitor window must be 1-60 minutes.")
         # Sequence before and after the multi-endpoint read closes the capture race.
@@ -295,6 +314,7 @@ class WarehouseEvidence:
             raise ValueError("Warehouse window cannot end in the future.")
         self.minutes = minutes
         self.run_id = self.data["run_id"]
+        self.anomalies = frozen_anomalies(anomalies, self.run_id)
         self.health = await asyncio.to_thread(self.reader, "/health")
         self.rules = await asyncio.to_thread(self.reader, "/rules")
         validate_state(self.health, self.rules, self.run_id)
@@ -326,7 +346,8 @@ class WarehouseEvidence:
         return hashlib.sha256(json.dumps({"mode": self.mode, "events": self.data,
             "health": self.health, "rules": self.rules, "controls": self.controls,
             "window_end": self.end.isoformat(),
-            "minutes": self.minutes, "references": self.catalog["sha256"]},
+            "minutes": self.minutes, "references": self.catalog["sha256"],
+            "anomalies": getattr(self, "anomalies", [])},
             sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
     async def list_tools(self):
@@ -366,7 +387,7 @@ class WarehouseEvidence:
         elif name == "get_it_environment":
             result = {"status": "ok", "mode": self.mode, "run_id": self.run_id,
                       "captured_at": self.end.isoformat(), "health": self.health, "rules": self.rules,
-                      "controls": self.controls,
+                      "controls": self.controls, "anomalies": getattr(self, "anomalies", []),
                       "limitations": ["Read-only evidence. Decision only proposes; a control runs only after an "
                                       "operator approves the exact proposal, or bounded autonomy's deterministic "
                                       "checks pass for the one eligible action, and the deterministic Executor "

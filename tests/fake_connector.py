@@ -324,13 +324,25 @@ class KioskConnector:
     def read_problem(self, error: Exception) -> Exception:
         return error if isinstance(error, KioskProblem) else KioskProblem()
 
+    def metric_scope(self) -> dict[str, Any]:
+        return {}
+
+    def metric_ignore(self) -> dict[str, tuple[str, ...]]:
+        return {}
+
+    def describe_series(self, name: str, labels: Mapping[str, str]) -> tuple[str, str]:
+        return name, "counts"
+
+    def metric_limits(self, baseline: Any) -> list[dict[str, Any]]:
+        return []
+
     def business_count(self, scan: Mapping[str, Any]) -> int | None:
         return sum(1 for event in scan.get("events", []) if event["event_type"] == "sale")
 
-    async def capture(self, minutes: int, *, end: Any = None) -> KioskEvidence:
+    async def capture(self, minutes: int, *, end: Any = None, anomalies: Any = None) -> KioskEvidence:
         return KioskEvidence(self.system).capture(minutes, end)
 
-    async def decision_capture(self, minutes: int, *, end: Any) -> KioskEvidence:
+    async def decision_capture(self, minutes: int, *, end: Any, anomalies: Any = None) -> KioskEvidence:
         return KioskEvidence(self.system).capture(minutes, end)
 
     def references(self) -> KioskReferences:

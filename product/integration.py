@@ -131,14 +131,31 @@ class Connector(Protocol):
         """A cumulative count of the system's business work (for the warehouse, accepted orders),
         for the dashboard's rate per minute; None when the scan doesn't have it."""
 
+    # The anomaly detector's view of the system's counters (product/detection/anomaly.py). A
+    # connector without counters returns an empty scope and no limits.
+    def metric_scope(self) -> Mapping[str, Any]:
+        """Series name -> SeriesRule: which series to learn, and what about each is worth a flag."""
+
+    def metric_ignore(self) -> Mapping[str, Sequence[str]]:
+        """Label values that mark a control's effect, never an anomaly (e.g. denied outcomes)."""
+
+    def describe_series(self, name: str, labels: Mapping[str, str]) -> tuple[str, str]:
+        """A series in words, and its unit (bytes, rows, ...)."""
+
+    def metric_limits(self, baseline: Any) -> list[dict[str, Any]]:
+        """The reviewed baseline's hard limits over a minute (A4)."""
+
     problem_kinds: frozenset[str]       # every `kind` read_problem may give
     transient_problems: frozenset[str]  # kinds worth one quiet retry
     repair_rules: frozenset[str]        # rules answered by a repair proposal, never by an analysis
     wording: Any                        # the watch's sentences about the system (see product/watch.py)
 
     # ----- evidence and analysis
-    async def capture(self, minutes: int, *, end: Any = None) -> Evidence: ...
-    async def decision_capture(self, minutes: int, *, end: Any) -> Evidence: ...
+    async def capture(self, minutes: int, *, end: Any = None, anomalies: Any = None) -> Evidence:
+        """One consistent capture. `anomalies`, the watch's alert anomalies when the analysis starts,
+        are frozen into it and bound by its digest (N5c)."""
+
+    async def decision_capture(self, minutes: int, *, end: Any, anomalies: Any = None) -> Evidence: ...
     def references(self) -> Any: ...
     def evidence_client(self, session: Any, evidence: Evidence) -> Any:
         """Monitor's or Decision's capture-bound view of `evidence`, read through MCP tools."""

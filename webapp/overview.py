@@ -24,8 +24,8 @@ AUDIT_LIMIT = 100      # audit entries `/api/audit` reads
 LOG_DEFAULT = 200      # log lines in an overview without log_after
 EVIDENCE_LIMIT = 1024  # a run's retained events (lab contract 2.2)
 REPORT_FIELDS = ("report_id", "created_at", "run_id", "risk_level", "confidence", "assessment", "observations",
-                 "hypotheses", "missing_evidence", "event_ids", "reference_ids", "decision_review", "limitations",
-                 "window_start", "window_end", "event_sequence", "model")
+                 "hypotheses", "missing_evidence", "event_ids", "reference_ids", "anomaly_ids", "decision_review",
+                 "limitations", "window_start", "window_end", "event_sequence", "model")
 
 
 class Overview:
@@ -114,6 +114,7 @@ class Overview:
                           "result": deepcopy(self.executor_state.get("result"))},
             "restore": deepcopy(self.rollback_state),
             "autonomy": self.autonomy_view(),
+            "detection": watch.detector.view(),
             "store": self.store.status(),
             "log": deepcopy(log), "log_next": watch.log_seq,
         }, headers=NO_STORE)
@@ -195,7 +196,8 @@ class Overview:
         }, headers=NO_STORE)
 
     async def evidence(self, request: Request) -> Any:
-        """The run's events from the watch's latest scan, each with the rule it matched and its citations."""
+        """The run's events from the watch's latest scan, each with the rule it matched and its citations,
+        and the run's anomalies in the system's counters (N5c), with theirs."""
         if not self.authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
         scan = self.watch.last_scan or {}
@@ -203,6 +205,8 @@ class Overview:
         report = self.monitor_state.get("report") or {}
         proposal = self.decision_state.get("proposal") or {}
         cited = {"report": set(report.get("event_ids") or []), "proposal": set(proposal.get("event_ids") or [])}
+        cited_anomalies = {"report": set(report.get("anomaly_ids") or []),
+                           "proposal": set(proposal.get("anomaly_ids") or [])}
         rows = []
         view = self.connector.baseline_view(self.watch.baseline())
         for event in events:
@@ -216,4 +220,8 @@ class Overview:
         return JSONResponse({"run_id": scan.get("run_id"), "sequence": scan.get("sequence"),
                              "complete": scan.get("complete"), "scanned_at": scan.get("time"),
                              "report_id": report.get("report_id"), "proposal_id": proposal.get("proposal_id"),
-                             "events": rows}, headers=NO_STORE)
+                             "events": rows,
+                             "anomalies": [{**anomaly, "cited_by": [name for name, ids in cited_anomalies.items()
+                                                                    if anomaly["anomaly_id"] in ids]}
+                                           for anomaly in self.watch.detector.evidence(scan.get("run_id") or "")]},
+                            headers=NO_STORE)

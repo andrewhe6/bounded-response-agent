@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import secrets
 from copy import deepcopy
+from datetime import datetime, timezone
 from typing import Any
 
 from starlette.requests import Request
@@ -20,7 +22,7 @@ from webapp import deps
 
 
 class WatchWiring:
-    """`/api/watch`; the stage snapshot and the hooks the watch calls."""
+    """`/api/watch` and `/api/detection`; the stage snapshot and the hooks the watch calls."""
 
     def start_watch_loop(self) -> None:
         """The watch's background loop; started by the dashboard's first poll, never in tests."""
@@ -31,10 +33,14 @@ class WatchWiring:
             settings = deps.load_watch_settings()
         except ValueError:
             settings = None  # the defaults; the scans report the invalid settings file
+        try:
+            detection = deps.load_detection_settings()
+        except ValueError:
+            detection = None
         self.watch = watch_loop.Watch(connector=self.connector, stages=self.watch_stages,
                                       start_analysis=self.watch_start_analysis,
                                       propose_undo=self.watch_propose_undo, incidents=self.incidents,
-                                      store=self.store, settings=settings)
+                                      store=self.store, settings=settings, detection=detection)
         self.app.state.watch = self.watch
         self.app.state.watch_task = None
 
@@ -130,3 +136,52 @@ class WatchWiring:
             return JSONResponse({"error": "Supply exactly {\"enabled\": true|false}."}, status_code=400)
         self.watch.set_enabled(data["enabled"])
         return JSONResponse(self.watch.view(), headers={"Cache-Control": "no-store"})
+
+    def detection_view(self) -> dict[str, Any]:
+        """The anomaly detector (N5c): learning or ready, the warm-up, this run's alert anomalies,
+        and the reviewed limits it checks whether or not it has learned."""
+        try:
+            limits = self.connector.metric_limits(self.watch.baseline())
+        except (KeyError, TypeError, ValueError, AttributeError):
+            limits = []
+        settings = self.watch.detector.settings
+        return {**self.watch.detector.view(), "limits": deepcopy(limits),
+                "settings": {"warmup_seconds": settings.warmup_seconds, "spike_sigma": settings.spike_sigma,
+                             "spike_ratio": settings.spike_ratio}}
+
+    async def detection_status(self, request: Request) -> Any:
+        if not self.authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        return JSONResponse(self.detection_view(), headers={"Cache-Control": "no-store"})
+
+    async def detection_relearn(self, request: Request) -> Any:
+        """The operator's `{"relearn": true}`: forget the learned rates and learn them again, audited.
+
+        While it learns, only first-seen series, spikes and drops wait: the reviewed limits and the
+        event rules keep flagging. Because relearning weakens detection for a while, it happens only
+        once the audit entry is written.
+        """
+        if not self.authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        try:
+            data = await self.read_body(request, 64)
+            if type(data) is not dict or set(data) != {"relearn"} or data["relearn"] is not True:
+                raise ValueError
+        except (ValueError, TypeError, UnicodeError):
+            return JSONResponse({"error": "Supply exactly {\"relearn\": true}."}, status_code=400)
+        detector = self.watch.detector
+        try:
+            deps.RuntimeJournal().append("audit", {
+                "audit_id": "AUD-" + secrets.token_hex(6).upper(),
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "event_type": "detection_relearned", "subject_id": "anomaly_detector",
+                "details": json.dumps({"by": "operator", "state_before": detector.state,
+                                       "series_forgotten": len(detector.profile["series"])},
+                                      separators=(",", ":"))})
+        except (OSError, ValueError):
+            return JSONResponse({"error": "The request could not be recorded, so the learned rates stay."},
+                                status_code=503)
+        detector.relearn()
+        self.watch.note("agent", "the operator asked the detector to learn the counters' rates again: until it "
+                                 "is ready, only the reviewed limits and the event rules flag")
+        return JSONResponse(self.detection_view(), headers={"Cache-Control": "no-store"})

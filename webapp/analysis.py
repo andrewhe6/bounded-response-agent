@@ -240,7 +240,10 @@ class Analysis:
                                    "message": f"Capturing {mode} evidence.", "api_rounds": 0,
                                    "model_tool_calls": 0, "model": settings.model})
         try:
-            evidence = await self.connector.capture(minutes)
+            # The run's anomalies so far are frozen into this analysis's evidence (N5c); Decision's
+            # capture gets the same ones, so both bind one digest.
+            self.analysis_anomalies = self.watch.detector.evidence(self.watch.scanner.run_id or "")
+            evidence = await self.connector.capture(minutes, anomalies=self.analysis_anomalies)
         except (ValueError, OSError, KeyError, TypeError) as error:
             self.clear_decision(f"{mode.capitalize()} investigation only.")
             self.monitor_state.update({"status": "unavailable", "mode": mode, "report": None,
@@ -361,7 +364,8 @@ class Analysis:
         self.clear_decision("Decision is reading evidence.")
         self.decision_state.update({"status": "running", "model": settings.model})
         try:
-            evidence = await self.connector.decision_capture(report["window_minutes"], end=report["window_end"])
+            evidence = await self.connector.decision_capture(report["window_minutes"], end=report["window_end"],
+                                                             anomalies=self.analysis_anomalies)
             digest = evidence.digest()
             if (report.get("evidence_digest") != digest
                     or report["run_id"] != evidence.run_id):

@@ -46,6 +46,7 @@ from datetime import datetime, timedelta, timezone
 from time import monotonic
 from typing import Any, Awaitable, Callable
 
+from product.detection.anomaly import AnomalyDetector, DetectionSettings
 from product.integration_settings import WatchSettings
 
 # The defaults; the private settings' [watch] table may change the two marked (M1f).
@@ -108,7 +109,8 @@ class Watch:
                  reader: Callable[[str], dict] | None = None,
                  clock: Callable[[], datetime] = now_utc, incidents: Any = None, store: Any = None,
                  settings: WatchSettings | None = None,
-                 baseline: Callable[[], dict[str, Any] | None] | None = None) -> None:
+                 baseline: Callable[[], dict[str, Any] | None] | None = None,
+                 detection: DetectionSettings | None = None) -> None:
         self.connector, self.words = connector, connector.wording
         self.stages, self.start_analysis, self.clock = stages, start_analysis, clock
         self.reader = reader or connector.reader()
@@ -120,6 +122,10 @@ class Watch:
         self.store = store                     # an agent_store.AgentStore, or None: nothing persists
         self.propose_undo = propose_undo      # asks the server for an undo proposal; None, or why not
         self.scanner = connector.scanner()
+        # Anomalies in the system's counters (N5c): rates learned during a warm-up, and reviewed limits.
+        self.detector = AnomalyDetector(scope=connector.metric_scope(), ignore=connector.metric_ignore(),
+                                        describe=connector.describe_series, settings=detection, store=store,
+                                        key=connector.id)
         self.ledger = CallLedger(store=store, now=clock())
         self.enabled = True
         self.last_seen: datetime | None = None
@@ -184,7 +190,8 @@ class Watch:
 
     def _hand_over(self) -> None:
         """An analysis starts and covers every flag: the map keeps showing them until it ends."""
-        self.analyzed = [item for item in self.pending if item.get("event") is not None]
+        self.analyzed = [item for item in self.pending
+                         if item.get("event") is not None or item.get("anomaly") is not None]
         self.pending.clear()
 
     def mark_resync(self) -> None:
@@ -230,7 +237,8 @@ class Watch:
                 "undo_quiet_seconds": int(self.undo_quiet.total_seconds()),
                 "pending_alerts": len(self.pending), "log": list(self.log),
                 "model_calls": {"used": self.ledger.used(now),
-                                "window_minutes": int(self.ledger.window.total_seconds() // 60)}}
+                                "window_minutes": int(self.ledger.window.total_seconds() // 60)},
+                "detection": self.detector.view()}
 
     def activity(self, snap: dict[str, Any]) -> dict[str, Any]:
         """What the agent is doing now, as {"kind", "text"}; a wait also carries "expires_at".
@@ -484,6 +492,7 @@ class Watch:
         if self.status in self.connector.problem_kinds:
             self._set("watching", f"The {system} answers again.")
         new = scan["new"]
+        rebased = False  # the agent's own writes ran since the last scan: its counters aren't judged
         if self.quiet_since is None:
             self.quiet_since = now
         if self.resumed is not None:
@@ -510,6 +519,8 @@ class Watch:
                               "were not scanned")
             self.skipped.update(event["event_id"] for event in new)  # the evidence view says so
             new = []
+            self.detector.rebaseline(scan["run_id"], scan.get("metrics"), now)
+            rebased = True
             if scan["healthy"] is False and snap.get("mission_failed"):
                 # The execution or rollback that just finished reported this; an analysis can't restore it.
                 if self.healthy is not False:
@@ -518,9 +529,13 @@ class Watch:
                 self.healthy = False
         if scan["gap"] and new:
             self.note("warn", words.tail_gap)
-        view = self.connector.baseline_view(self.baseline())
+        record = self.baseline()
+        view = self.connector.baseline_view(record)
         matches = [(event, self.connector.classify(event, view)) for event in new]
-        alerts = sum(1 for _, match in matches if match and match[1] == "alert")
+        anomalies = [] if rebased else self.detector.observe(
+            scan["run_id"], scan.get("metrics"), now, self.connector.metric_limits(record))
+        alerts = (sum(1 for _, match in matches if match and match[1] == "alert")
+                  + sum(1 for item in anomalies if item["kind"] == "alert"))
         # One line per tick: the health check, under what the agent was doing when it ran.
         applied = self.connector.applied_controls(scan["controls"])
         # Applied controls this agent did not apply and verify itself: it can't propose their undo.
@@ -550,6 +565,18 @@ class Watch:
                 self._incident("flagged", line, stage="detected", run_id=scan["run_id"],
                                open_as="activity", title=f"Flagged: {summary}",
                                refs={"events": [event["event_id"]], "rules": [rule]})
+        for anomaly in anomalies:
+            # An anomaly in the counters (N5c): an alert waits for an analysis like a flagged event;
+            # a note (a drop) is only logged.
+            line = (f"{'flagged' if anomaly['kind'] == 'alert' else 'noted'}: {anomaly['summary']} · "
+                    f"{anomaly['rule']}, {anomaly['anomaly_id']}")
+            self.note(anomaly["kind"], line)
+            if anomaly["kind"] == "alert":
+                self.pending.append({"id": anomaly["anomaly_id"], "event": None, "anomaly": anomaly,
+                                     "rule": anomaly["rule"]})
+                self._incident("flagged", line, stage="detected", run_id=scan["run_id"],
+                               open_as="activity", title=f"Flagged: {anomaly['summary']}",
+                               refs={"anomalies": [anomaly["anomaly_id"]], "rules": [anomaly["rule"]]})
         if self.healthy is not False and scan["healthy"] is False:
             # Not analyzed: with the mission down no containment is eligible. The restore below answers it.
             self.note("alert", words.mission_unhealthy)

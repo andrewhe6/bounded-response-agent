@@ -78,7 +78,9 @@ class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, Autono
                 Route("/api/watch", self.watch_status),
                 Route("/api/watch", self.watch_toggle, methods=["POST"]),
                 Route("/api/autonomy", self.autonomy_status),
-                Route("/api/autonomy", self.autonomy_toggle, methods=["POST"])]
+                Route("/api/autonomy", self.autonomy_toggle, methods=["POST"]),
+                Route("/api/detection", self.detection_status),
+                Route("/api/detection", self.detection_relearn, methods=["POST"])]
 
     def authorized(self, request: Request, *, require_token: bool = True) -> bool:
         return (request.headers.get("host") in self.allowed_hosts

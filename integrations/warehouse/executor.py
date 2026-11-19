@@ -21,7 +21,7 @@ from product.runtime_store import RuntimeJournal
 from integrations.warehouse.decision import reviewed_baseline
 from integrations.warehouse.adapter import read_run_events, timestamp, validate_controls, validate_state
 from integrations.warehouse.control import BLOCK, UNBLOCK, DESTINATION, WarehouseControl, probe_operation, valid_run
-from integrations.warehouse.impact import BACKUP, EFFECTS, WORKSTATION, closes, suspicious_flows
+from integrations.warehouse.impact import BACKUP, EFFECTS, WORKSTATION, anomalous_flows, closes, suspicious_flows
 
 # Lab contract version 3 (integrations/warehouse/contract/): 3.0 or any later 3.x release, for the
 # six peers, the 120-step run and /components, on top of version 2's repair control and paging.
@@ -176,11 +176,13 @@ class Check:
 
 def suspicious_evidence(action):
     """The containment evidence for `action`: a completed transfer in this run on a flow the
-    reviewed baseline doesn't approve, within this control's scope (M3d). Without the baseline,
-    there is none."""
+    reviewed baseline doesn't approve, or on an approved flow the capture's anomalies flag (N5c),
+    within this control's scope (M3d). Without the baseline, there is none."""
     def check(snapshot, baseline):
+        flagged = anomalous_flows(snapshot.get("anomalies"))
         return baseline is not None and any(
-            closes(action, flow) for flow in suspicious_flows(snapshot["data"]["events"], baseline))
+            closes(action, flow) for flow in suspicious_flows(snapshot["data"]["events"], baseline,
+                                                              flagged=flagged))
     return check
 
 
@@ -414,7 +416,8 @@ class WarehouseExecutor:
             steps = initial["health"]["workstation"]["completed_steps"]
             if (not mission_healthy(initial["health"], initial["controls"])
                     or steps + len(entry.probes) + len(reversal.probes) > MAX_STEPS
-                    or not CHECKS[entry.name].precondition(initial, reviewed_baseline(evidence.references))
+                    or not CHECKS[entry.name].precondition({**initial, "anomalies": getattr(evidence, "anomalies", [])},
+                                                          reviewed_baseline(evidence.references))
                     or initial != {"data": evidence.data, "health": evidence.health, "rules": evidence.rules,
                                    "controls": evidence.controls}):
                 raise Stopped("denied_precondition")

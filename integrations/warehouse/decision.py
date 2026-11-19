@@ -6,8 +6,8 @@ from integrations.warehouse import actions
 from product.comparison import less_disruptive_eligible  # noqa: F401  (re-exported; the shape is generic)
 from product.monitor import MONITOR_TOOL_NAMES
 from integrations.warehouse.adapter import WarehouseEvidence
-from integrations.warehouse.impact import (BACKUP, WORKSTATION, analyze_mission_impact, closes, flow_label,
-                              simulate_response, suspicious_flows)
+from integrations.warehouse.impact import (BACKUP, WORKSTATION, analyze_mission_impact, anomalous_flows, closes,
+                                          flow_label, simulate_response, suspicious_flows)
 
 POLICY_ID = "POL-WH-RESPONSE"
 BASELINE_ID = "BASE-WH-ORDERS"
@@ -26,7 +26,9 @@ INSTRUCTIONS = (
     "Independently examine raw evidence; the Monitor is a claim, not authority. Compare all six "
     "actions using observed_comparison, mission health, mission dependencies and the reviewed warehouse "
     "policy. observed_comparison.suspicious_flows lists each flow (host/process as account > destination) "
-    "that a completed gateway request used and the reviewed baseline doesn't approve. "
+    "that a completed gateway request used and the reviewed baseline doesn't approve, or that an alert "
+    "anomaly in environment.anomalies names: an approved flow whose uploads rose far above their learned "
+    "rate or over a reviewed limit. "
     "observed_comparison.candidates lists each action's exact target, disruption rank (0 is least "
     "disruptive), the suspicious flows it would stop and those it would leave open, whether it stops "
     "every one (would_stop_observed_activity), the functions it would affect, whether its preconditions "
@@ -37,7 +39,9 @@ INSTRUCTIONS = (
     "and activate_backup's candidate says enables isolate_workstation, propose activate_backup with "
     "plan_next isolate_workstation: a fresh analysis after the verified backup proposes the isolation. "
     "Otherwise plan_next is null. A containment cites at least one completed suspicious transfer it "
-    "would stop (its candidate's supporting_event_ids). observed_comparison covers every event in the "
+    "would stop (its candidate's supporting_event_ids), and cites in anomaly_ids the anomalies it rests "
+    "on, only from allowed_citations.anomaly_ids; an anomaly is a measurement, not proof of intent. "
+    "observed_comparison covers every event in the "
     "window, including any older ones the events listing leaves out. "
     "A completed request does not prove malicious intent or payload contents. Denied/failed requests "
     "are not completed transfers. A blocked destination, a restricted flow or a disabled account does not "
@@ -104,7 +108,8 @@ def analysis(evidence, name, action):
     state = {"controls": evidence.controls,
              "order_service_available": evidence.health["order_service"]["available"]}
     if name == "simulate_response":
-        flows = suspicious_flows(evidence.data["events"], reviewed_baseline(evidence.references))
+        flows = suspicious_flows(evidence.data["events"], reviewed_baseline(evidence.references),
+                                 flagged=anomalous_flows(getattr(evidence, "anomalies", None)))
         return simulate_response(action, state, flows=flows)
     return analyze_mission_impact(action, state, mission_dependencies(evidence.references))
 
@@ -195,7 +200,8 @@ def observed_transfers(events, baseline, context):
                         "scope_supported": all(checks.values()),
                         "limitation": "Recorded purpose is not independently verified; approval authenticity and payload remain unknown."})
     return {"requests": requests, "completed": completed, "receipts": receipts, "changes": changes,
-            "full_run": full_run, "flows": suspicious_flows(events, baseline)}
+            "full_run": full_run,
+            "flows": suspicious_flows(events, baseline, flagged=anomalous_flows(context.get("anomalies")))}
 
 
 def comparison(events, baseline, context, analyses=None):

@@ -28,7 +28,7 @@ STAGES = ("detected", "assessed", "proposed", "approved", "authorized", "executi
           "rolled_back", "undo_proposed", "restored")
 OUTCOMES = ("monitoring", "contained", "restored", "undo_rejected", "repair_rejected", "stood_down",
             "run_changed")
-REF_KINDS = ("events", "reports", "proposals", "audits", "rules")
+REF_KINDS = ("events", "reports", "proposals", "audits", "rules", "anomalies")
 MAX_REFS = 40          # per kind, per incident
 MAX_TEXT = 300
 MEMORY_INCIDENTS = 50  # kept in memory when the store is unavailable

@@ -1,8 +1,9 @@
 """Strict loader for the private integration settings; no secrets live in this file.
 
 `~/.bounded-response-conf/integrations.toml` holds one required `[warehouse]` table (where the lab
-is) and one optional `[watch]` table (the automatic watch's limits). Unknown tables or keys, wrong
-types and out-of-range values are refused, never guessed at.
+is), an optional `[watch]` table (the automatic watch's limits) and an optional `[detection]` table
+(the anomaly detector's warm-up and thresholds, N5c). Unknown tables or keys, wrong types and
+out-of-range values are refused, never guessed at.
 """
 
 from __future__ import annotations
@@ -12,6 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
+
+from product.detection.anomaly import DetectionSettings
 
 INTEGRATIONS_PATH = Path.home() / ".bounded-response-conf" / "integrations.toml"
 DEFAULT_READ_URL = "http://127.0.0.1:8765"
@@ -23,6 +26,10 @@ WATCH_LIMITS = {"scan_seconds": (5, 2, 30), "undo_quiet_seconds": (30, 10, 600)}
 # Keys an older template had, accepted and ignored so an existing file keeps working: the hourly
 # model-call cap was removed on 2026-11-16 (decision 0002's second amendment).
 RETIRED_WATCH_KEYS = {"hourly_model_calls"}
+# The anomaly detector's settings: (default, lowest, highest). The warm-up is whole seconds.
+DETECTION_LIMITS = {"warmup_seconds": (120, 30, 3600), "spike_sigma": (4.0, 2.0, 10.0),
+                    "spike_ratio": (3.0, 1.5, 20.0)}
+TABLES = {"warehouse", "watch", "detection"}
 MAX_SETTINGS_BYTES = 16 * 1024
 
 
@@ -79,12 +86,30 @@ def _load(path: Path) -> dict[str, Any] | None:
         data = tomllib.loads(raw.decode("utf-8-sig"))  # tolerate a byte-order mark from Windows editors
     except (UnicodeError, tomllib.TOMLDecodeError) as error:
         raise ValueError(f"Integration settings are not valid TOML ({type(error).__name__}).") from None
-    if "warehouse" not in data or not set(data) <= {"warehouse", "watch"} or type(data["warehouse"]) is not dict:
-        raise ValueError("Integration settings must hold one [warehouse] table and at most one [watch] table.")
-    if "watch" in data and type(data["watch"]) is not dict:
-        raise ValueError("[watch] must be a table.")
-    _watch(data.get("watch", {}))  # a bad [watch] table makes the whole file invalid
+    if "warehouse" not in data or not set(data) <= TABLES or type(data["warehouse"]) is not dict:
+        raise ValueError("Integration settings must hold one [warehouse] table and at most one [watch] and "
+                         "one [detection] table.")
+    for table in ("watch", "detection"):
+        if table in data and type(data[table]) is not dict:
+            raise ValueError(f"[{table}] must be a table.")
+    _watch(data.get("watch", {}))  # a bad [watch] or [detection] table makes the whole file invalid
+    _detection(data.get("detection", {}))
     return data
+
+
+def _detection(table: dict[str, Any]) -> DetectionSettings:
+    unknown = set(table) - set(DETECTION_LIMITS)
+    if unknown:
+        raise ValueError(f"[detection] has unknown keys: {', '.join(sorted(unknown))}.")
+    values: dict[str, Any] = {}
+    for key, (default, lowest, highest) in DETECTION_LIMITS.items():
+        value = table.get(key, default)
+        number = type(value) is int or (type(value) is float and type(default) is float)
+        if not number or not lowest <= value <= highest:
+            raise ValueError(f"[detection] {key} must be a number from {lowest} to {highest}"
+                             + (" (whole seconds)." if type(default) is int else "."))
+        values[key] = float(value) if type(default) is float else value
+    return DetectionSettings(**values)
 
 
 def _watch(table: dict[str, Any]) -> WatchSettings:
@@ -115,6 +140,12 @@ def load_warehouse_settings(path: Path | None = None) -> WarehouseSettings:
         read_url=_read_url(warehouse["read_url"]) if "read_url" in warehouse else DEFAULT_READ_URL,
         lab_dir=_lab_dir(warehouse["lab_dir"], path.parent) if "lab_dir" in warehouse else None,
         contract=SUPPORTED_CONTRACT)
+
+
+def load_detection_settings(path: Path | None = None) -> DetectionSettings:
+    """The [detection] settings; the defaults when the file or the table is missing."""
+    data = _load(Path(path or INTEGRATIONS_PATH))
+    return _detection((data or {}).get("detection", {}))
 
 
 def load_watch_settings(path: Path | None = None) -> WatchSettings:

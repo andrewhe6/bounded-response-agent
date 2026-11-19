@@ -21,7 +21,7 @@ from product.grants import GRANT_KINDS, GRANT_LIFETIME, GrantAuthority  # noqa: 
 from product.timeutil import timestamp
 
 # Updating the active policy requires deliberate review and a new pinned digest.
-REVIEWED_POLICY_SHA256 = "20da1cdb0fc81b05133cd29df0351d9e4750a5af6d247cef363e59142e8dc88b"
+REVIEWED_POLICY_SHA256 = "9578e52a7023f6cfe381c11f1232b0a0786e1093d699fca6f20ad8682ad7487a"
 REVIEWED_REFERENCE_VERSION = "0.7.0-reviewed"
 # Containment that needs a suspicious transfer the action stops, cited by the proposal, that no
 # approved change covers (reference 0.6.0).
@@ -114,7 +114,8 @@ class WarehouseGrantChecks:
             checked = comparison(events, baseline["record"], {
                 "latest_sequence": evidence.data["latest_sequence"], "run_id": evidence.run_id,
                 "health": evidence.health, "rules": evidence.rules, "controls": evidence.controls,
-                "mission_dependencies": mission_dependencies(evidence.references)})
+                "mission_dependencies": mission_dependencies(evidence.references),
+                "anomalies": getattr(evidence, "anomalies", [])})
             if (proposal["observed_comparison"] != checked
                     or not checked["full_run_in_window"] or not checked["mission"]["mission_supported"]
                     or not preconditions_hold(proposal, checked, evidence)):

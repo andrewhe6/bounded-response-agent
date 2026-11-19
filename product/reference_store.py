@@ -25,7 +25,7 @@ RECORD_KEYS = {
     # its detection rules (decision D16).
     "baselines": ({"id", "scope", "workflow", "known_destination", "limitations"},
                   {"usual_report_count", "expected_orders_per_step", "processes", "approved_flows", "inventory_reads",
-                   "detection_rules"}),
+                   "detection_rules", "metric_limits"}),
     "behavior_guides": ({"id", "title", "signals", "benign_explanations", "additional_evidence", "conclusion_limit"}, set()),
     # Reference 0.6.0 adds the policy's bounded-autonomy limits.
     "response_policies": ({"id", "title", "allowed_actions", "approval_required_for", "constraints", "limitations"},
@@ -99,6 +99,26 @@ def _detection_rules(value: Any) -> bool:
     return True
 
 
+def _metric_limits(value: Any) -> bool:
+    """1-12 reviewed hard limits on a counter series over a minute (A4, N5c): an ID like L1, a series
+    name, label values to match, a maximum, and a title of at most 240 characters."""
+    if type(value) is not list or not 1 <= len(value) <= 12:
+        return False
+    ids = []
+    for limit in value:
+        if (type(limit) is not dict or set(limit) != {"id", "series", "labels", "max_per_minute", "title"}
+                or type(limit["id"]) is not str or not re.fullmatch(r"L[0-9]{1,2}", limit["id"])
+                or type(limit["series"]) is not str or not re.fullmatch(r"[a-z_]{1,60}", limit["series"])
+                or type(limit["labels"]) is not dict or len(limit["labels"]) > 6
+                or any(type(key) is not str or not re.fullmatch(r"[a-z_]{1,40}", key)
+                       or type(item) is not str or not 0 < len(item) <= 80 for key, item in limit["labels"].items())
+                or type(limit["max_per_minute"]) is not int or not 0 <= limit["max_per_minute"] <= 10**12
+                or type(limit["title"]) is not str or not 0 < len(limit["title"]) <= 240):
+            return False
+        ids.append(limit["id"])
+    return len(ids) == len(set(ids))
+
+
 def _autonomy(value: Any) -> bool:
     if (type(value) is not dict or set(value) != AUTONOMY_KEYS
             or not _strings(value["eligible_actions"], maximum=4)
@@ -146,7 +166,7 @@ def _validate(data: Any) -> None:
                            "constraints", "requires", "depends_on"}:
                     # A policy's action lists name every registered action, and its constraints
                     # every rule, with room to grow.
-                    if not _strings(value, maximum=16 if key in {"allowed_actions", "approval_required_for",
+                    if not _strings(value, maximum=20 if key in {"allowed_actions", "approval_required_for",
                                                                  "constraints"} else 12):
                         raise ValueError(f"Invalid reference field: {key}.")
                 elif key == "processes":
@@ -165,6 +185,9 @@ def _validate(data: Any) -> None:
                 elif key == "detection_rules":
                     if not _detection_rules(value):
                         raise ValueError("Invalid baseline detection rules.")
+                elif key == "metric_limits":
+                    if not _metric_limits(value):
+                        raise ValueError("Invalid baseline metric limits.")
                 elif key in {"usual_report_count", "expected_orders_per_step"}:
                     if type(value) is not int or not 1 <= value <= 1000:
                         raise ValueError("Invalid usual report count.")

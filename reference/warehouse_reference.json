@@ -130,6 +130,9 @@
         {"id": "R6", "kind": "alert", "title": "the order service unavailable", "match": {"event_type": "health_condition", "detail.available": false}, "summary": "the order service reports it is unavailable"},
         {"id": "I1", "kind": "info", "title": "an approved change recorded", "match": {"event_type": "change_record", "detail.status": "approved"}, "summary": "approved change {detail.change_id} recorded for {detail.process}: {detail.purpose|80}"}
       ],
+      "metric_limits": [
+        {"id": "L1", "series": "gateway_bytes_total", "labels": {"host": "workstation-07", "process": "inventory-reconciler", "destination": "archive.example.test", "outcome": "observed"}, "max_per_minute": 1048576, "title": "inventory-reconciler's uploads to the archive above 1 MiB in a minute; reconciliation sends about 55 KiB"}
+      ],
       "limitations": [
         "Configuration proposal derived from the warehouse lab's routine order workflow (bounded-response-docker, warehouse/docs/lab-guide.md); refine with operators.",
         "Counts describe attempts per step, not a fixed count per review window.",
@@ -243,7 +246,8 @@
         "Check approved changes against run, asset scope, process, destination, purpose and request bound. Only one-time inventory reconciliation is a recognized purpose; its record is work evidence, not response approval.",
         "restart_order_service (target order-service) restarts the order service only while it has failed, after approval of the exact proposal. It changes no control and has no reversal; an orders probe verifies it.",
         "Bounded autonomy: an action in autonomy.eligible_actions may run without a per-action approval only while the operator's switch allows it, before review_due and within the limits. Reversals and repairs always need approval.",
-        "An autonomous action must stop every suspicious flow with no less disruptive eligible option, on complete and current evidence, with a healthy mission and nothing else executing; any failed check falls back to approval."
+        "An autonomous action must stop every suspicious flow with no less disruptive eligible option, on complete and current evidence, with a healthy mission and nothing else executing; any failed check falls back to approval.",
+        "An approved flow counts as suspicious too while an alert anomaly names it: its uploads far above their learned rate, or over a reviewed limit. An anomaly is evidence to weigh, never proof of intent."
       ],
       "autonomy": {
         "eligible_actions": [

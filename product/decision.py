@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
@@ -29,10 +30,19 @@ MISSION_IMPACT_MAX_CHARS = 1000
 DECISION_TOOLS = {**MONITOR_TOOLS, "get_response_policy": _tool(
     "get_response_policy", "Read the reviewed response planning policy; this does not grant approval.",
     {"policy_id": {"type": "string", "description": "A policy ID returned by the catalog."}})}
-# A proposal may leave out plan_next, which then means no next step.
-OPTIONAL_FIELDS = {"plan_next"}
+# A proposal may leave out plan_next, which then means no next step, and anomaly_ids, which then
+# means it cites no anomaly.
+OPTIONAL_FIELDS = {"plan_next", "anomaly_ids"}
 FIELDS = ("action", "target", "reason", "alternatives", "mission_impact", "uncertainties", "preconditions",
-          "event_ids", "reference_ids", "plan_next")
+          "event_ids", "reference_ids", "anomaly_ids", "plan_next")
+ANOMALY_ID = {"type": "string", "pattern": "^ANOM-[0-9A-F]{12}$"}
+ANOMALY_ID_RE = re.compile(r"ANOM-[0-9A-F]{12}")
+
+
+def captured_anomalies(context: dict[str, Any]) -> set[str]:
+    """The IDs of the anomalies the capture froze (N5c): the only ones a proposal may cite."""
+    return {item["anomaly_id"] for item in context.get("anomalies") or []
+            if type(item) is dict and type(item.get("anomaly_id")) is str}
 
 
 def decision_schema(profile: Any) -> dict[str, Any]:
@@ -54,6 +64,7 @@ def decision_schema(profile: Any) -> dict[str, Any]:
                 "event_ids": {"type": "array", "minItems": 1, "maxItems": 12,
                               "items": {"type": "string", "minLength": 1, "maxLength": 300}},
                 "reference_ids": {"type": "array", "items": {"type": "string"}},
+                "anomaly_ids": {"type": "array", "maxItems": 12, "items": ANOMALY_ID},
                 "plan_next": {"type": ["string", "null"], "enum": [*profile.plan_next_options, None]},
             },
             "required": list(FIELDS)}
@@ -100,6 +111,7 @@ def routine_selection(report: dict[str, Any], comparison: dict[str, Any],
                               "and an exact operator approval."],
             "event_ids": list(report["event_ids"][:12]) or [events[-1]["event_id"]],
             "reference_ids": sorted({profile.policy_id, profile.baseline_id}),
+            "anomaly_ids": list(report.get("anomaly_ids") or [])[:12],
             "plan_next": None}
 
 
@@ -124,6 +136,7 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
     if not set(FIELDS) - OPTIONAL_FIELDS <= set(proposal) <= set(FIELDS):
         raise ValueError("The Decision proposal has missing or unknown fields.")
     proposal.setdefault("plan_next", None)
+    proposal.setdefault("anomaly_ids", [])
     names, system = profile.actions, profile.mode
     action = proposal["action"]
     if type(action) is not str or action not in names or action not in policy["allowed_actions"]:
@@ -185,6 +198,11 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
         raise DecisionCitationError("The proposal cited unknown or no events.")
     if not set(proposal["reference_ids"]) <= references:
         raise DecisionCitationError("The proposal cited unopened reference records.")
+    if not _strings(proposal["anomaly_ids"]) or any(not ANOMALY_ID_RE.fullmatch(item)
+                                                    for item in proposal["anomaly_ids"]):
+        raise DecisionCitationError("Decision anomaly_ids must be unique ANOM- IDs, at most 12.")
+    if not set(proposal["anomaly_ids"]) <= captured_anomalies(context):
+        raise DecisionCitationError("The proposal cited anomaly IDs the capture does not hold.")
     if not {profile.policy_id, profile.baseline_id} <= set(proposal["reference_ids"]):
         raise DecisionCitationError(f"{system.capitalize()} proposals must cite the checked {system} policy "
                                     "and baseline.")
@@ -380,7 +398,8 @@ class DecisionRunner:
                                  "baseline": baseline_result, "observed_comparison": comparison,
                                  "reference_records": reference_records,
                                  "allowed_citations": {"event_ids": citable,
-                                                       "opened_reference_ids": sorted(references)},
+                                                       "opened_reference_ids": sorted(references),
+                                                       "anomaly_ids": sorted(captured_anomalies(context))},
                                  "exact_targets": {name: profile.catalog.REGISTRY[name].target
                                                    for name in profile.actions}},
                                 ensure_ascii=False)
@@ -459,6 +478,7 @@ class DecisionRunner:
                             "error": reason,
                             "observed_event_ids": citable,
                             "opened_reference_ids": sorted(references),
+                            "captured_anomaly_ids": sorted(captured_anomalies(context)),
                         }, ensure_ascii=False)
                         continue
                     return self._result("model_output_invalid", f"Decision proposal rejected: {reason}",

@@ -141,10 +141,13 @@ REPORT_SCHEMA = {"type": "object", "additionalProperties": False,
         "reference_ids": {"type": "array", "maxItems": 12,
                           "items": {"type": "string",
                                     "pattern": "^(ASSET|BASE|BEH)-[A-Z0-9-]{1,40}$"}},
+        # The capture's anomalies in the system's counters (N5c) that the report relies on; often none.
+        "anomaly_ids": {"type": "array", "maxItems": 12,
+                        "items": {"type": "string", "pattern": "^ANOM-[0-9A-F]{12}$"}},
         "decision_review": {"type": "boolean"},
     },
     "required": ["assessment", "risk_level", "confidence", "observations", "hypotheses",
-                 "missing_evidence", "event_ids", "reference_ids", "decision_review"]}
+                 "missing_evidence", "event_ids", "reference_ids", "anomaly_ids", "decision_review"]}
 
 # The default instructions. A connector's capture usually brings its own (`profile.monitor_instructions`),
 # which names the system; these name none.
@@ -159,7 +162,10 @@ INSTRUCTIONS = (
     "Report missing or window-limited evidence honestly. Do not claim approval or take response actions. "
     "Return one concise JSON report matching the specified schema. Cite only observed event IDs and "
     "reference IDs you actually retrieved. Cite no more than 12 unique, representative event IDs; do not "
-    "cite every repetitive event. Use decision_review for a case warranting Decision Agent review. "
+    "cite every repetitive event. The environment may list anomalies in the system's counters, measured "
+    "deviations from learned rates or reviewed limits: cite one in anomaly_ids only when it is listed and "
+    "bears on the assessment. An anomaly is a measurement, not proof of intent. "
+    "Use decision_review for a case warranting Decision Agent review. "
     "This is investigation only. Decision proposes; only an operator approval, or bounded autonomy's "
     "deterministic checks for the one eligible action, lets the deterministic Executor apply a control. "
     "The captured review window cannot be widened; use its fixed end."
@@ -273,7 +279,8 @@ class ReportCitationError(ValueError):
     """A report cites evidence outside the records available to this run."""
 
 
-def _validate_report(raw: str, events: set[str], references: set[str]) -> dict[str, Any]:
+def _validate_report(raw: str, events: set[str], references: set[str],
+                     anomalies: set[str] | frozenset[str] = frozenset()) -> dict[str, Any]:
     report = _json_object(raw, MAX_MODEL_JSON_BYTES)
     if set(report) != set(REPORT_SCHEMA["properties"]):
         raise ValueError("The model report has missing or unknown fields.")
@@ -285,7 +292,7 @@ def _validate_report(raw: str, events: set[str], references: set[str]) -> dict[s
         raise ValueError("Invalid confidence or review value.")
     if type(report["assessment"]) is not str or not 1 <= len(report["assessment"]) <= 500:
         raise ValueError("Invalid assessment.")
-    for key in ("observations", "hypotheses", "missing_evidence", "event_ids", "reference_ids"):
+    for key in ("observations", "hypotheses", "missing_evidence", "event_ids", "reference_ids", "anomaly_ids"):
         values = report[key]
         if (type(values) is not list or len(values) > 12
                 or any(type(item) is not str or not 1 <= len(item) <= 300 for item in values)
@@ -295,6 +302,8 @@ def _validate_report(raw: str, events: set[str], references: set[str]) -> dict[s
         raise ReportCitationError("The model cited event IDs outside the retrieved events.")
     if not set(report["reference_ids"]) <= references:
         raise ReportCitationError("The model cited reference IDs it did not open.")
+    if not set(report["anomaly_ids"]) <= set(anomalies):
+        raise ReportCitationError("The model cited anomaly IDs the capture does not hold.")
     if report["risk_level"] != "insufficient_evidence" and (not report["event_ids"] or not report["reference_ids"]):
         raise ReportCitationError("The model must cite events and opened reference records.")
     if report["risk_level"] == "routine" and report["decision_review"]:
@@ -388,6 +397,9 @@ class MonitorRunner:
             if environment.get("run_id") not in {None, run_id}:
                 return self._result("stale_run", "The simulation changed before monitoring began.")
             context.update({"reference_records": records, "environment": environment})
+            # The anomalies the capture froze (N5c), which the report may cite.
+            anomaly_ids = {item["anomaly_id"] for item in environment.get("anomalies") or []
+                           if type(item) is dict and type(item.get("anomaly_id")) is str}
             next_input: Any = json.dumps(context, ensure_ascii=False)
             previous_id: str | None = None
             seen_call_ids: set[str] = set()
@@ -443,7 +455,7 @@ class MonitorRunner:
                     return self._result("model_output_invalid", "A model-selected tool call was rejected.",
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                 try:
-                    report = _validate_report(response.output_text, evidence_events, reference_ids)
+                    report = _validate_report(response.output_text, evidence_events, reference_ids, anomaly_ids)
                 except ReportCitationError as error:
                     reason = str(error)
                     can_retry = (citation_retries == 0 and api_rounds < self.settings.max_api_rounds
@@ -456,8 +468,9 @@ class MonitorRunner:
                             "validation_feedback": reason,
                             "allowed_event_ids": sorted(evidence_events),
                             "opened_reference_ids": sorted(reference_ids),
+                            "allowed_anomaly_ids": sorted(anomaly_ids),
                             "instruction": "Correct the citations in your own report, citing only the allowed "
-                                           "event IDs and the opened reference IDs. "
+                                           "event IDs, the opened reference IDs and the allowed anomaly IDs. "
                                            "Do not invent event or reference IDs. Return a complete assessment of "
                                            "the observed activity, not a report about citation validity."})
                         continue

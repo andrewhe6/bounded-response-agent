@@ -52,7 +52,8 @@ def faithful_choice(evidence, refs):
     isolation, with its plan; else continued monitoring."""
     checked = comparison(evidence.data["events"], reviewed_baseline(refs), {
         "latest_sequence": evidence.data["latest_sequence"], "run_id": evidence.run_id, "health": evidence.health,
-        "rules": evidence.rules, "controls": evidence.controls, "mission_dependencies": mission_dependencies(refs)})
+        "rules": evidence.rules, "controls": evidence.controls, "mission_dependencies": mission_dependencies(refs),
+        "anomalies": evidence.anomalies})
     items = {item["action"]: item for item in checked["candidates"]}
     stopping = [item for item in checked["candidates"] if item["action"] != actions.MONITOR
                 and item["preconditions_hold"] and item["executable"] and item["would_stop_observed_activity"]]
@@ -83,7 +84,9 @@ def m(lab, monkeypatch):
     async def fake_monitor(client, run_id, minutes, progress):
         calls.append("monitor")
         effective = monitor.capped(replace(settings(), max_api_rounds=8))
-        return await MonitorRunner(model_for(**says), client, effective, progress).run(run_id=run_id, minutes=minutes)
+        cited = [item["anomaly_id"] for item in client.evidence.anomalies][:12]  # any the capture froze
+        return await MonitorRunner(model_for(anomaly_ids=cited, **says), client, effective, progress).run(
+            run_id=run_id, minutes=minutes)
 
     async def fake_decision(client, report, digest, progress):
         effective = monitor.capped(replace(settings(), max_api_rounds=8))
@@ -96,10 +99,11 @@ def m(lab, monkeypatch):
         flows = comparison(client.data["events"], reviewed_baseline(refs), {
             "latest_sequence": client.data["latest_sequence"], "run_id": client.run_id,
             "health": client.evidence.health, "rules": client.evidence.rules,
-            "controls": client.evidence.controls})["suspicious_flows"]
+            "controls": client.evidence.controls, "anomalies": client.evidence.anomalies})["suspicious_flows"]
         cited = [event_id for flow in flows if closes(action, flow) for event_id in flow["event_ids"]]
+        anomalies = [item["anomaly_id"] for item in client.evidence.anomalies][:12]
         model = FakeModel(final(selection(action, event_ids=cited[-12:] or [client.data["events"][-1]["event_id"]],
-                                          **fields)))
+                                          anomaly_ids=anomalies, **fields)))
         return await DecisionRunner(model, client, effective, progress).run(report=report, evidence_digest=digest)
 
     monkeypatch.setattr(deps, "run_live_monitor", fake_monitor)
@@ -334,6 +338,41 @@ def test_mx09_a_fault_rolls_the_autonomous_restriction_back_and_the_repair_waits
     assert (pending["kind"], pending["action"]) == ("repair", row["restore"])  # waits for the operator
     result = restore(m.browser, m.app)
     assert result["status"] == "restored" and result["result"]["mission_requirements_met"] is True
+    assert m.calls == ["monitor", "decision"]
+
+
+def test_mx10_the_siphon_is_flagged_by_its_volume_and_blocked_after_approval(m):
+    """N's row: the approved reconciler, on its approved flow, uploads six oversized batches. No event
+    rule matches. The detector is still learning here, as on a fresh install, so the reviewed limit L1
+    flags the volume; the analysis cites the anomaly, and blocking the archive, the least disruptive
+    control that stops the flow, waits for approval."""
+    row = VARIANTS["MX-10"]
+    tick(m.browser, m.app)  # the counters' starting point: a rate needs two scans
+    trigger(m, "siphon")
+    tick(m.browser, m.app)
+    flagged = log(m.browser, "alert")
+    assert len(flagged) == 1 and " · R" not in flagged[0]  # no rule: the counters flag it
+    assert flagged[0].startswith("flagged: inventory-reconciler's uploads from workstation-07 to archive.example.test "
+                                 "reached ") and "over the reviewed limit L1 of 1.0 MiB · A4, ANOM-" in flagged[0]
+    anomaly_id = flagged[0].rsplit(", ", 1)[1]
+    ambient_tick(m.lab.labs, 2)
+    tick(m.browser, m.app)
+    wait_executor(m)
+    overview = m.browser.get("/api/overview").json()
+    decision, proposal = overview["decision"], overview["decision"]["proposal"]
+    assert [proposal["action"]] == row["decision"]["actions"] and decision["status"] == "completed"
+    assert "always needs your approval" in decision["autonomy"]["reason"] and sent(m) == []
+    assert overview["analysis"]["monitor"]["report"]["anomaly_ids"] == proposal["anomaly_ids"] == [anomaly_id]
+    # Only the anomaly makes the approved flow suspicious; the restriction would leave it open.
+    assert candidate(proposal, "restrict_network_flow")["failed_preconditions"] == ["suspicious_transfer_observed"]
+    assert {name: "interrupted" for name in row["business_impact"]} == effects(candidate(proposal, proposal["action"]))
+    evidence = m.browser.get("/api/evidence").json()
+    assert [(item["anomaly_id"], item["rule"], item["cited_by"]) for item in evidence["anomalies"]] == [
+        (anomaly_id, "A4", ["report", "proposal"])]
+    assert not any(event["flag"] == "alert" for event in evidence["events"])
+    incident = m.browser.get(f"/api/incidents/{overview['incident']['incident_id']}").json()
+    assert incident["refs"]["anomalies"] == [anomaly_id] and incident["refs"]["rules"] == ["A4"]
+    assert approve(m)["status"] == "verified" and sent(m) == row["decision"]["actions"]
     assert m.calls == ["monitor", "decision"]
 
 

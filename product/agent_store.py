@@ -9,6 +9,7 @@ What it keeps, so a restarted server neither repeats work nor forgets what it di
 - `model_ledger`: model calls the agent's analyses spent, shown for the last hour (not a cap).
 - `autonomy_ledger`: what bounded autonomy did, for its budget and cooldown.
 - `incidents` and `incident_events`: each incident and its timeline.
+- `metric_profiles` (schema 2): each connector's learned counter rates (product/detection/anomaly.py).
 
 Grants are never stored: they live only in server memory, and a restart drops them. The audit and
 report journals stay JSONL (`product/runtime_store.py`). If the database can't be opened or written, the
@@ -26,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_PATH = Path(__file__).parents[1] / "runtime" / "agent.sqlite3"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 MAX_INCIDENTS = 200            # newest kept; older ones and their timelines are pruned
 MAX_INCIDENT_EVENTS = 200      # per incident
 LEDGER_RETENTION = timedelta(days=2)
@@ -53,6 +54,11 @@ MIGRATIONS = {
                                          at TEXT NOT NULL, kind TEXT NOT NULL, record TEXT NOT NULL)""",
         "CREATE INDEX incident_events_by_incident ON incident_events (incident_id, id)",
         "CREATE INDEX model_ledger_by_time ON model_ledger (kind, at)",
+    ],
+    # N5c: the anomaly detector's learned rates, one profile per connector.
+    2: [
+        """CREATE TABLE metric_profiles (connector TEXT PRIMARY KEY, profile TEXT NOT NULL,
+                                         updated_at TEXT NOT NULL)""",
     ],
 }
 
@@ -179,6 +185,21 @@ class AgentStore:
             db.execute("INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) "
                        "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
                        (key, _dump(value), _now()))
+            return True
+        return self._run(False, work)
+
+    # ----- learned counter rates (N5c) -----
+
+    def load_profile(self, connector: str) -> dict[str, Any] | None:
+        row = self._run(None, lambda db: db.execute("SELECT profile FROM metric_profiles WHERE connector = ?",
+                                                    (connector,)).fetchone())
+        return None if row is None else _load(row[0], None)
+
+    def save_profile(self, connector: str, profile: dict[str, Any]) -> bool:
+        def work(db):
+            db.execute("INSERT INTO metric_profiles (connector, profile, updated_at) VALUES (?, ?, ?) "
+                       "ON CONFLICT(connector) DO UPDATE SET profile = excluded.profile, updated_at = excluded.updated_at",
+                       (connector, _dump(profile), _now()))
             return True
         return self._run(False, work)
 

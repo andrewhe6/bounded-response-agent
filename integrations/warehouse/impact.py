@@ -74,14 +74,32 @@ def flow_label(flow: dict[str, Any]) -> str:
             f"> {flow['destination']}")
 
 
+# The counter series an anomaly names a flow on (lab contract 3.1.0).
+FLOW_SERIES = ("gateway_bytes_total", "gateway_requests_total")
+
+
+def anomalous_flows(anomalies: Any) -> set[tuple[Any, Any, Any]]:
+    """The flows, as (host, process, destination), that an alert anomaly on the gateway's counters
+    names (N5c): an approved flow far above its learned rate, or over a reviewed limit."""
+    flagged = set()
+    for anomaly in anomalies or ():
+        labels = anomaly.get("labels") if type(anomaly) is dict else None
+        if (type(labels) is dict and anomaly.get("kind") == "alert" and anomaly.get("series") in FLOW_SERIES
+                and labels.get("outcome") == "observed"):
+            flagged.add((labels.get("host"), labels.get("process"), labels.get("destination")))
+    return flagged
+
+
 def suspicious_flows(events: list[dict[str, Any]], baseline: Any = None,
-                     covered: Any = None) -> list[dict[str, Any]]:
+                     covered: Any = None, flagged: Any = None) -> list[dict[str, Any]]:
     """The run's suspicious flows, in order of first use: each completed gateway request on a flow
-    the baseline doesn't approve, unless `covered(event)` says an approved change covers it.
+    the baseline doesn't approve, or on an approved flow an anomaly flagged (`flagged`, from
+    `anomalous_flows`), unless `covered(event)` says an approved change covers it.
 
     A flow's account comes from the latest start of its process that names one (lab contract
     3.0.0), else from the baseline's processes, else it is unknown (None).
     """
+    flagged = flagged or set()
     view = baseline if isinstance(baseline, BaselineView) else BaselineView(baseline)
     started: dict[tuple[Any, Any], str] = {}
     flows: dict[tuple[Any, ...], dict[str, Any]] = {}
@@ -94,7 +112,8 @@ def suspicious_flows(events: list[dict[str, Any]], baseline: Any = None,
                 or event["outcome"] != "observed" or detail.get("connection") != "completed"):
             continue
         host, process, destination = event.get("workstation_id"), detail.get("process"), detail.get("destination")
-        if (host, process, destination) in view.flows or (covered is not None and covered(event)):
+        if (((host, process, destination) in view.flows and (host, process, destination) not in flagged)
+                or (covered is not None and covered(event))):
             continue
         account = started.get((host, process)) or view.account(host, process)
         flow = flows.setdefault((host, process, account, destination), {

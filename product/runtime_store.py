@@ -31,14 +31,14 @@ class RuntimeJournal:
         if kind not in SCHEMAS:
             raise ValueError("Unknown journal kind.")
         fields, prefix = SCHEMAS[kind]
-        optional = {"mode", "event_sequence", "evidence_digest"} if kind == "reports" else set()
+        optional = {"mode", "event_sequence", "evidence_digest", "anomaly_ids"} if kind == "reports" else set()
         if type(record) is not dict or not fields <= set(record) or set(record) - fields - optional:
             raise ValueError("Invalid journal record fields.")
         identifier = record["report_id" if kind == "reports" else "audit_id"]
         if type(identifier) is not str or not re.fullmatch(prefix + r"-[A-Z0-9-]{1,40}", identifier):
             raise ValueError("Invalid journal identifier.")
         for key, value in record.items():
-            if key in {"event_ids", "reference_ids", "observations", "hypotheses",
+            if key in {"event_ids", "reference_ids", "anomaly_ids", "observations", "hypotheses",
                        "missing_evidence", "limitations"}:
                 if (type(value) is not list or len(value) > 20 or
                         any(type(item) is not str or len(item) > 300 for item in value)):
