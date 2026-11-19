@@ -8,6 +8,7 @@ allows only same-origin scripts and styles, and the token reaches it in a `<meta
 
 from __future__ import annotations
 
+import contextlib
 import json
 import secrets
 from pathlib import Path
@@ -134,4 +135,16 @@ def create_app(*, port: int = 8000, watch_loop: bool = True, connector: Any = No
     dashboard = Dashboard(app, port, watch_loop, connector, server)
     app.state.dashboard = dashboard
     app.router.routes.extend(dashboard.routes())
+    original = app.router.lifespan_context
+
+    @contextlib.asynccontextmanager
+    async def lifespan(scope_app: Any):
+        """The MCP session manager's lifespan, plus N7's: reconcile at startup, release the lease at the end."""
+        async with original(scope_app) as state:
+            await dashboard.startup()
+            try:
+                yield state
+            finally:
+                dashboard.shutdown()
+    app.router.lifespan_context = lifespan
     return app

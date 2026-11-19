@@ -228,6 +228,9 @@ class WarehouseExecutor:
         self.transport = transport or WarehouseControl()
         self.journal = journal or RuntimeJournal()
         self.audit_failed = False
+        # The core's dispatch hook (N7): called with the action and the newest event sequence
+        # immediately before each control write; anything but True means nothing is sent.
+        self.before_write = None
 
     def audit(self, proposal, phase, **details):
         # Fixed fields and bounded IDs only; never persist transport output/errors.
@@ -308,6 +311,9 @@ class WarehouseExecutor:
         if forward and (expires_at is None or datetime.now(timezone.utc) >= min(
                 timestamp(expires_at), timestamp(proposal["expires_at"]))):
             raise Stopped("denied_grant_expired")
+        # The write is recorded as dispatched, under the writer lease, before it is sent (N7).
+        if self.before_write is not None and self.before_write(action, before["data"]["latest_sequence"]) is not True:
+            raise Stopped("denied_not_recorded")
         response = await self.write(proposal, action)
         after = await self.snapshot(proposal["run_id"])
         events = since(before, after)

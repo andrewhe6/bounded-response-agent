@@ -115,6 +115,7 @@ class Overview:
             "restore": deepcopy(self.rollback_state),
             "autonomy": self.autonomy_view(),
             "detection": watch.detector.view(),
+            "operations": self.operations_view(),
             "store": self.store.status(),
             "log": deepcopy(log), "log_next": watch.log_seq,
         }, headers=NO_STORE)

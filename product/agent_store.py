@@ -10,6 +10,9 @@ What it keeps, so a restarted server neither repeats work nor forgets what it di
 - `autonomy_ledger`: what bounded autonomy did, for its budget and cooldown.
 - `incidents` and `incident_events`: each incident and its timeline.
 - `metric_profiles` (schema 2): each connector's learned counter rates (product/detection/anomaly.py).
+- `operations` (schema 3): every control, undo and repair, written before it is dispatched and
+  settled when it ends or, after a restart, by reconciliation (product/operations.py).
+- `lease` (schema 3): which agent instance may write; the others only observe.
 
 Grants are never stored: they live only in server memory, and a restart drops them. The audit and
 report journals stay JSONL (`product/runtime_store.py`). If the database can't be opened or written, the
@@ -27,12 +30,14 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_PATH = Path(__file__).parents[1] / "runtime" / "agent.sqlite3"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 MAX_INCIDENTS = 200            # newest kept; older ones and their timelines are pruned
 MAX_INCIDENT_EVENTS = 200      # per incident
 LEDGER_RETENTION = timedelta(days=2)
 AUTONOMY_RETENTION = timedelta(days=7)
 MAX_VALUE_BYTES = 256 * 1024   # a JSON value in any column
+MAX_OPERATIONS = 500           # settled operations kept, newest first
+UNSETTLED = ("started", "dispatched")  # an operation's states before it is settled
 
 MIGRATIONS = {
     1: [
@@ -59,6 +64,14 @@ MIGRATIONS = {
     2: [
         """CREATE TABLE metric_profiles (connector TEXT PRIMARY KEY, profile TEXT NOT NULL,
                                          updated_at TEXT NOT NULL)""",
+    ],
+    # N7: the operations journal and the single-writer lease.
+    3: [
+        """CREATE TABLE operations (operation_id TEXT PRIMARY KEY, created_at TEXT NOT NULL,
+                                    state TEXT NOT NULL, record TEXT NOT NULL)""",
+        "CREATE INDEX operations_by_state ON operations (state, created_at)",
+        """CREATE TABLE lease (name TEXT PRIMARY KEY, holder TEXT NOT NULL, acquired_at TEXT NOT NULL,
+                               renewed_at TEXT NOT NULL, expires_at TEXT NOT NULL)""",
     ],
 }
 
@@ -202,6 +215,95 @@ class AgentStore:
                        (connector, _dump(profile), _now()))
             return True
         return self._run(False, work)
+
+    # ----- the write lease (N7) -----
+
+    @staticmethod
+    def _claim(db: sqlite3.Connection, name: str, holder: str, now: datetime, ttl: timedelta) -> tuple[bool, str, str]:
+        """Acquire or renew the lease inside the caller's transaction: (held, holder, expires_at)."""
+        row = db.execute("SELECT holder, acquired_at, expires_at FROM lease WHERE name = ?", (name,)).fetchone()
+        if row is not None and row[0] != holder and datetime.fromisoformat(row[2]) > now:
+            return False, row[0], row[2]
+        acquired = row[1] if row is not None and row[0] == holder else now.isoformat()
+        expires = (now + ttl).isoformat()
+        db.execute("INSERT INTO lease (name, holder, acquired_at, renewed_at, expires_at) VALUES (?, ?, ?, ?, ?) "
+                   "ON CONFLICT(name) DO UPDATE SET holder = excluded.holder, acquired_at = excluded.acquired_at, "
+                   "renewed_at = excluded.renewed_at, expires_at = excluded.expires_at",
+                   (name, holder, acquired, now.isoformat(), expires))
+        return True, holder, expires
+
+    def claim_lease(self, name: str, holder: str, now: datetime, ttl: timedelta) -> tuple[bool, str, str] | None:
+        """Take the lease if it is free or expired, or renew it if `holder` has it. None without a store."""
+        return self._run(None, lambda db: self._claim(db, name, holder, now, ttl))
+
+    def release_lease(self, name: str, holder: str) -> bool:
+        def work(db):
+            return db.execute("DELETE FROM lease WHERE name = ? AND holder = ?", (name, holder)).rowcount == 1
+        return self._run(False, work)
+
+    # ----- the operations journal (N7) -----
+
+    def begin_operation(self, record: dict[str, Any]) -> str | None:
+        """Write an operation before anything is dispatched. Refused (None) while another operation
+        is unsettled: nothing new goes out until an earlier one is accounted for."""
+        def work(db):
+            if db.execute("SELECT 1 FROM operations WHERE state IN (?, ?) LIMIT 1", UNSETTLED).fetchone():
+                return None
+            db.execute("INSERT INTO operations (operation_id, created_at, state, record) VALUES (?, ?, ?, ?)",
+                       (record["operation_id"], record["created_at"], "started", _dump({**record, "state": "started"})))
+            return record["operation_id"]
+        return self._run(None, work)
+
+    def dispatch_operation(self, operation_id: str, step: dict[str, Any], lease: tuple[str, str, timedelta],
+                           now: datetime) -> bool:
+        """Record one write as dispatched, in the same transaction that renews the lease: False (and
+        nothing written) unless this instance still holds the lease and no other operation is unsettled."""
+        name, holder, ttl = lease
+
+        def work(db):
+            if not self._claim(db, name, holder, now, ttl)[0]:
+                return False
+            if db.execute("SELECT 1 FROM operations WHERE state IN (?, ?) AND operation_id != ? LIMIT 1",
+                          (*UNSETTLED, operation_id)).fetchone():
+                return False
+            row = db.execute("SELECT record FROM operations WHERE operation_id = ? AND state IN (?, ?)",
+                             (operation_id, *UNSETTLED)).fetchone()
+            record = None if row is None else _load(row[0])
+            if type(record) is not dict:
+                return False
+            record = {**record, "state": "dispatched", "dispatched_at": record.get("dispatched_at") or now.isoformat(),
+                      "dispatches": [*(record.get("dispatches") or []), step][:8]}
+            db.execute("UPDATE operations SET state = 'dispatched', record = ? WHERE operation_id = ?",
+                       (_dump(record), operation_id))
+            return True
+        return self._run(False, work)
+
+    def settle_operation(self, operation_id: str, state: str, fields: dict[str, Any]) -> bool:
+        """Settle an operation once: as it ended, or as reconciliation found it."""
+        def work(db):
+            row = db.execute("SELECT record FROM operations WHERE operation_id = ? AND state IN (?, ?)",
+                             (operation_id, *UNSETTLED)).fetchone()
+            record = None if row is None else _load(row[0])
+            if type(record) is not dict:
+                return False
+            db.execute("UPDATE operations SET state = ?, record = ? WHERE operation_id = ?",
+                       (state, _dump({**record, **fields, "state": state, "ended_at": _now()}), operation_id))
+            stale = db.execute("SELECT operation_id FROM operations WHERE state NOT IN (?, ?) "
+                               "ORDER BY created_at DESC LIMIT -1 OFFSET ?", (*UNSETTLED, MAX_OPERATIONS)).fetchall()
+            for (identifier,) in stale:
+                db.execute("DELETE FROM operations WHERE operation_id = ?", (identifier,))
+            return True
+        return self._run(False, work)
+
+    def unsettled_operations(self) -> list[dict[str, Any]]:
+        rows = self._run([], lambda db: db.execute(
+            "SELECT record FROM operations WHERE state IN (?, ?) ORDER BY created_at", UNSETTLED).fetchall())
+        return [record for record in (_load(row[0]) for row in rows) if type(record) is dict]
+
+    def recent_operations(self, limit: int = 20) -> list[dict[str, Any]]:
+        rows = self._run([], lambda db: db.execute(
+            "SELECT record FROM operations ORDER BY created_at DESC LIMIT ?", (max(1, min(limit, 100)),)).fetchall())
+        return [record for record in (_load(row[0]) for row in rows) if type(record) is dict]
 
     # ----- the watch -----
 

@@ -59,14 +59,20 @@ def restartable(lab, monkeypatch):
     monkeypatch.setattr(deps, "run_live_monitor", fake_monitor)
     monkeypatch.setattr(deps, "run_live_decision", fake_decision)
     with contextlib.ExitStack() as stack:
+        started = []
+
         def start():
             # Each start is a new server: fresh memory, a fresh grant authority, the same database.
+            # The one before it stopped cleanly, so its writer lease is released (N7).
+            for previous in started:
+                previous.state.dashboard.shutdown()
             grants = WarehouseGrantAuthority()
             monkeypatch.setattr(deps, "grant_authority", lambda connector: grants)
             monkeypatch.setattr(warehouse_deps, "WarehouseExecutor",
                                 lambda *a, **k: WarehouseExecutor(grants, lab.transport, lab.journal))
             app = server.create_app(watch_loop=False)
             app.state.watch.reader = lab.transport.reader
+            started.append(app)
             warehouse_mcp.captures.clear()
             browser = stack.enter_context(TestClient(app, base_url="http://127.0.0.1:8000"))
             browser.headers["X-Dashboard-Token"] = app.state.dashboard_token

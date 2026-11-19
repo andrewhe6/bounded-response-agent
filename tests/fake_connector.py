@@ -219,13 +219,20 @@ class KioskChecks:
 class KioskExecutor:
     """Applies `pause_feed` after consuming its grant, then checks the feed is paused."""
 
-    def __init__(self, system: KioskSystem, grants: Any) -> None:
-        self.system, self.grants = system, grants
+    def __init__(self, system: KioskSystem, grants: Any, before_write: Any = None) -> None:
+        self.system, self.grants, self.before_write = system, grants, before_write
+
+    def recorded(self, action: str) -> bool:
+        """The core's dispatch hook (N7), immediately before the write."""
+        return self.before_write is None or self.before_write(action, len(self.system.events)) is True
 
     async def execute(self, grant_id: str, proposal: dict, report: dict, evidence: Any) -> dict:
         if not await self.grants.consume(grant_id, proposal, report, evidence):
             return {"status": "denied", "message": "No matching unspent grant.", "control_took_effect": None,
                     "mission_requirements_met": None}
+        if not self.recorded(proposal["action"]):
+            return {"status": "denied", "message": "The write could not be recorded.", "reason": "denied_not_recorded",
+                    "control_took_effect": None, "mission_requirements_met": None}
         event = self.system.control(proposal["action"])
         took = self.system.read("/controls")["feed"]["paused"] is True
         return {"status": "verified" if took else "failed", "message": "The feed is paused." if took else "",
@@ -235,6 +242,8 @@ class KioskExecutor:
     async def rollback(self, grant_id: str, rollback: dict) -> dict:
         if not await self.grants.consume_rollback(grant_id, rollback):
             return {"status": "denied", "message": "No matching unspent grant."}
+        if not self.recorded(RESUME):
+            return {"status": "denied", "message": "The write could not be recorded."}
         self.system.control(RESUME)
         return {"status": "restored", "message": "The feed runs again."}
 
@@ -367,8 +376,21 @@ class KioskConnector:
     def grant_checks(self) -> KioskChecks:
         return KioskChecks()
 
-    def executor(self, grants: Any, journal: Any) -> KioskExecutor:
-        return KioskExecutor(self.system, grants)
+    def executor(self, grants: Any, journal: Any, before_write: Any = None) -> KioskExecutor:
+        return KioskExecutor(self.system, grants, before_write)
+
+    async def lookup(self, operation: Mapping[str, Any]) -> dict[str, Any]:
+        """The kiosk's own control event after the dispatch, if any; read-only."""
+        steps = operation.get("dispatches") or []
+        if not steps or operation.get("run_id") != self.system.run_id:
+            return {"verdict": "unknown", "detail": "another run", "control_event_id": None, "in_effect": None}
+        found = [e for e in self.system.events if int(e["event_id"][4:]) > steps[0]["sequence"]
+                 and e["event_type"] == "control_changed" and e["detail"].get("action") == steps[0]["action"]]
+        if not found:
+            return {"verdict": "not_applied", "detail": "no control event", "control_event_id": None,
+                    "in_effect": self.system.paused if steps[0]["action"] == PAUSE else None}
+        return {"verdict": "applied", "detail": "the feed's control event", "control_event_id": found[0]["event_id"],
+                "in_effect": self.system.paused if steps[0]["action"] == PAUSE else None}
 
     def control_tool_call(self, action: str, grant_id: str, proposal_id: str, target: str) -> tuple[str, dict]:
         return "pause_feed", {"grant_id": grant_id, "proposal_id": proposal_id, "target": target}

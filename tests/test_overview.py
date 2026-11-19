@@ -28,7 +28,8 @@ def test_the_overview_is_one_snapshot_with_new_log_lines_only(lab, watched):
     browser, app, _, _ = watched
     first = browser.get("/api/overview").json()
     assert set(first) == {"server_time", "connector", "lab", "activity", "watch", "budgets", "incident", "analysis",
-                          "decision", "execution", "restore", "autonomy", "detection", "store", "log", "log_next"}
+                          "decision", "execution", "restore", "autonomy", "detection", "operations", "store", "log",
+                          "log_next"}
     assert first["store"]["available"] is True and first["watch"]["interval_seconds"] == 5
     assert first["connector"]["id"] == "warehouse" and first["connector"]["compatible"] is True
     assert set(first["budgets"]) == {"analysis"}  # the per-analysis cap; there is no hourly one

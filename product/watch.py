@@ -110,7 +110,8 @@ class Watch:
                  clock: Callable[[], datetime] = now_utc, incidents: Any = None, store: Any = None,
                  settings: WatchSettings | None = None,
                  baseline: Callable[[], dict[str, Any] | None] | None = None,
-                 detection: DetectionSettings | None = None) -> None:
+                 detection: DetectionSettings | None = None,
+                 prepare: Callable[[], Awaitable[None]] | None = None) -> None:
         self.connector, self.words = connector, connector.wording
         self.stages, self.start_analysis, self.clock = stages, start_analysis, clock
         self.reader = reader or connector.reader()
@@ -121,6 +122,7 @@ class Watch:
         self.incidents = incidents             # an incidents.IncidentLog, or None
         self.store = store                     # an agent_store.AgentStore, or None: nothing persists
         self.propose_undo = propose_undo      # asks the server for an undo proposal; None, or why not
+        self.prepare = prepare                # the server's work before each scan (N7: reconciliation, the lease)
         self.scanner = connector.scanner()
         # Anomalies in the system's counters (N5c): rates learned during a warm-up, and reviewed limits.
         self.detector = AnomalyDetector(scope=connector.metric_scope(), ignore=connector.metric_ignore(),
@@ -448,6 +450,11 @@ class Watch:
 
     async def tick(self) -> None:
         try:
+            if self.prepare is not None:
+                try:
+                    await self.prepare()
+                except Exception:
+                    self.note("warn", "the server's work before this scan failed; it is tried again next scan")
             await self._tick()
         finally:
             self._persist()

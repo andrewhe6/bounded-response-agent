@@ -40,7 +40,8 @@ class WatchWiring:
         self.watch = watch_loop.Watch(connector=self.connector, stages=self.watch_stages,
                                       start_analysis=self.watch_start_analysis,
                                       propose_undo=self.watch_propose_undo, incidents=self.incidents,
-                                      store=self.store, settings=settings, detection=detection)
+                                      store=self.store, settings=settings, detection=detection,
+                                      prepare=self.reconcile_operations)
         self.app.state.watch = self.watch
         self.app.state.watch_task = None
 

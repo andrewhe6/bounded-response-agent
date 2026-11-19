@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Iterable
+
+
+def now_utc() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 def timestamp(value: Any) -> datetime:

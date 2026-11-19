@@ -19,7 +19,6 @@ from starlette.responses import JSONResponse
 from product.approvals import approvals
 from product.comparison import less_disruptive_eligible
 from webapp import deps
-from webapp.autonomy_wiring import OBSERVE_REFUSAL
 
 FOLLOW_UP_FIELDS = ("selected_by", "replaces_selected_by", "after_rejection", "agent_note", "rejected_actions")
 
@@ -203,8 +202,9 @@ class Review:
         choice = data["choice"]
         # Only a registered control gets a grant; monitoring is acknowledged without one.
         control_approval = choice == "approve" and proposal["action"] != self.connector.catalog.MONITOR
-        if control_approval and not self.writes_allowed():
-            return JSONResponse({"error": OBSERVE_REFUSAL}, status_code=409)
+        refusal = self.write_refusal() if control_approval else None
+        if refusal is not None:
+            return JSONResponse({"error": refusal}, status_code=409)
         if control_approval:
             self.grant = await self.grants.issue(proposal, self.monitor_state["report"],
                                                             self.proposal_evidence)

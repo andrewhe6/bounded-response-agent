@@ -171,7 +171,16 @@ class Connector(Protocol):
 
     # ----- authority and execution
     def grant_checks(self) -> GrantChecks: ...
-    def executor(self, grants: Any, journal: Any) -> Executor: ...
+    def executor(self, grants: Any, journal: Any, before_write: Callable[[str, int], bool] | None = None) -> Executor:
+        """The executor for one run. `before_write(action, sequence)` is called immediately before
+        each control write, with the system's newest event sequence; unless it returns True the
+        executor sends nothing (N7: the write is recorded as dispatched, under the writer lease)."""
+
+    async def lookup(self, operation: Mapping[str, Any]) -> dict[str, Any]:
+        """What became of an operation a stopped server left unsettled (N7), from read-only reads:
+        {"verdict": applied | reversed | not_applied | unknown, "detail", "control_event_id",
+        "in_effect"}. It never writes; raising ValueError or OSError means "can't tell now, ask again"."""
+
     def control_tool_call(self, action: str, grant_id: str, proposal_id: str,
                           target: str) -> tuple[str, dict[str, Any]]: ...
     def register_tools(self, mcp: Any) -> None:

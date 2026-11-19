@@ -235,7 +235,7 @@ def test_a_schema_1_store_gains_the_profiles_table_and_keeps_its_data(tmp_path, 
     assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 1
     monkeypatch.undo()
     store = AgentStore(path)
-    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == agent_store.SCHEMA_VERSION == 2
+    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == agent_store.SCHEMA_VERSION >= 2
     assert store.get_setting("autonomy_mode") == "approval_only"
     assert store.load_profile("warehouse") is None
     assert store.save_profile("warehouse", fresh_profile()) and store.load_profile("warehouse") == fresh_profile()

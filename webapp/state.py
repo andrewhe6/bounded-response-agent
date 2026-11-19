@@ -12,6 +12,7 @@ from typing import Any
 
 from product.approvals import approvals
 from product.incidents import IncidentLog
+from product.operations import Lease, OperationLog
 from webapp import deps
 
 # What a saved execution record holds (State.persist_controls).
@@ -32,6 +33,12 @@ class State:
         # Each episode of flagged activity or restore need, with its timeline (M1d).
         self.incidents = IncidentLog(self.store)
         app.state.incidents = self.incidents
+        # N7: one instance writes, under a lease in the store; every write is journaled before it is
+        # sent, and what a stopped server left unsettled is reconciled before anything new runs.
+        self.lease = Lease(self.store if self.store.available else None)
+        self.operations = OperationLog(self.store if self.store.available else None, self.lease)
+        self.lease.hold()
+        self.reconcile_pending = bool(self.operations.unsettled())
         self.grants = deps.grant_authority(connector)
         self.grant: str | None = None
         self.proposal_evidence = None  # the capture the waiting proposal is bound to

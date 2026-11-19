@@ -8,9 +8,10 @@ core reaches them, through `product.registry`.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Mapping, Sequence
 
-from integrations.warehouse import actions, control_tools, deps, metrics, read_tools, watch
+from integrations.warehouse import actions, control_tools, deps, metrics, operations, read_tools, watch
 from integrations.warehouse.decision import BASELINE_ID, POLICY_ID, reviewed_baseline
 from integrations.warehouse.grant import WarehouseGrantChecks, pinned_policy
 from integrations.warehouse.impact import BaselineView, anomalous_flows, simulate_response, suspicious_flows
@@ -173,8 +174,14 @@ class WarehouseConnector:
     def grant_checks(self) -> WarehouseGrantChecks:
         return WarehouseGrantChecks()
 
-    def executor(self, grants: Any, journal: Any):
-        return deps.WarehouseExecutor(grants, journal=journal)
+    def executor(self, grants: Any, journal: Any, before_write: Any = None):
+        executor = deps.WarehouseExecutor(grants, journal=journal)
+        executor.before_write = before_write
+        return executor
+
+    async def lookup(self, operation: Mapping[str, Any]) -> dict[str, Any]:
+        reader = deps.WarehouseEvidence().reader
+        return await asyncio.to_thread(operations.lookup, reader, dict(operation))
 
     def control_tool_call(self, action: str, grant_id: str, proposal_id: str, target: str) -> tuple[str, dict]:
         return control_tools.tool_call(action, grant_id, proposal_id, target)

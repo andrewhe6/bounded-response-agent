@@ -18,7 +18,7 @@ from mcp import Client
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from product import monitor
+from product import autonomy, monitor
 from product import watch as watch_loop
 from product.approvals import approvals
 from webapp import deps
@@ -166,7 +166,7 @@ class Analysis:
         if (self.decision_state["status"] != "completed" or proposal is None
                 or proposal.get("mode") != self.connector.id or proposal.get("approval_required") is not True):
             return
-        if not self.writes_allowed():
+        if self.autonomy_mode == autonomy.OBSERVE:
             self.watch.note("agent", f"observe-only: {proposal['action']} is proposed for the record; "
                                      "nothing runs while the agent observes only")
             self.incident("observed_only", f"observe-only: {proposal['action']} is proposed for the record; "

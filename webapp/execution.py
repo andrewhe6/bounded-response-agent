@@ -20,6 +20,9 @@ from starlette.responses import JSONResponse
 from product.approvals import denied, desk
 from webapp import deps
 
+NOT_RECORDED = ("The operation could not be recorded before it was sent, or an earlier one is not settled yet; "
+                "nothing changed.")
+
 
 class Execution:
     """`/api/executor` and its start; the control-tool handlers bound to the MCP desk."""
@@ -56,8 +59,11 @@ class Execution:
                 or context["proposal"].get("action") != action or context["proposal"].get("target") != target):
             return denied()
         self.held["execution"] = None
-        return await self.connector.executor(self.grants, deps.RuntimeJournal()).execute(
-            grant_id, context["proposal"], context["report"], context["evidence"])
+        proposal = context["proposal"]
+        return await self.journaled("control", proposal["proposal_id"], proposal["action"], proposal["target"],
+                                    proposal.get("run_id"), self.executor_state.get("authorized_by") or "operator",
+                                    lambda executor: executor.execute(grant_id, proposal, context["report"],
+                                                                      context["evidence"]))
 
     async def rollback_held(self, grant_id: str, rollback_id: str, target: str) -> dict[str, Any]:
         context = self.held["rollback"]
@@ -66,8 +72,10 @@ class Execution:
                 or context["rollback"].get("target") != target):
             return denied()
         self.held["rollback"] = None
-        return await self.connector.executor(self.grants, deps.RuntimeJournal()).rollback(
-            grant_id, context["rollback"])
+        rollback = context["rollback"]
+        return await self.journaled("rollback", rollback["rollback_id"], rollback["action"], rollback["target"],
+                                    rollback.get("run_id"), "operator",
+                                    lambda executor: executor.rollback(grant_id, rollback))
 
     async def repair_held(self, grant_id: str, repair_id: str, target: str) -> dict[str, Any]:
         context = self.held["repair"]
@@ -76,8 +84,87 @@ class Execution:
                 or context["repair"].get("target") != target):
             return denied()
         self.held["repair"] = None
-        return await self.connector.executor(self.grants, deps.RuntimeJournal()).repair(
-            grant_id, context["repair"])
+        repair = context["repair"]
+        return await self.journaled("repair", repair["rollback_id"], repair["action"], repair["target"],
+                                    repair.get("run_id"), "operator",
+                                    lambda executor: executor.repair(grant_id, repair))
+
+    async def journaled(self, kind: str, subject_id: str, action: str, target: str, run_id: Any,
+                        authorized_by: str, run: Any) -> dict[str, Any]:
+        """Run one executor call as a journaled operation (N7): written before anything is sent,
+        each write marked dispatched under the lease immediately before it goes, settled as it ends.
+        If it raises, the operation stays unsettled and is reconciled through the connector."""
+        operation = self.operations.begin(kind=kind, subject_id=subject_id, action=action, target=target,
+                                          run_id=run_id, authorized_by=authorized_by)
+        if operation is None:
+            return denied(NOT_RECORDED)
+        executor = self.connector.executor(self.grants, deps.RuntimeJournal(),
+                                           before_write=self.operations.dispatcher(operation))
+        try:
+            result = await run(executor)
+        except BaseException:
+            self.reconcile_pending = True
+            raise
+        if not self.operations.finish(operation, result):
+            self.reconcile_pending = True
+        return result
+
+    async def reconcile_operations(self) -> None:
+        """Settle what a stopped server left unsettled, through the connector's read-only lookup
+        (N7); never resend. Runs at startup and before each scan until nothing is left. It renews
+        this instance's lease too, and leaves the reconciling to the instance that holds it."""
+        if not self.lease.hold() or not self.reconcile_pending:
+            return
+        if self.executor_state["status"] == "running" or self.rollback_state["status"] == "running":
+            return  # this server's own operation is in flight, not left over
+        for operation in self.operations.unsettled():
+            found = None
+            if operation.get("dispatches"):
+                try:
+                    found = await self.connector.lookup(operation)
+                except (ValueError, OSError, KeyError, TypeError):
+                    return  # the system can't be read now; the next scan asks again
+            fields = self.operations.reconcile(operation, found)
+            self.note_reconciled(operation, fields)
+        self.reconcile_pending = bool(self.operations.unsettled())
+
+    def note_reconciled(self, operation: dict[str, Any], fields: dict[str, Any]) -> None:
+        verdict = fields["verdict"] if operation.get("dispatches") else "not_sent"
+        outside = verdict == "applied" and fields.get("in_effect") is True
+        text = (f"reconciled {operation['operation_id']} ({operation['kind']} {operation['action']}) left by a "
+                f"stopped server: {verdict.replace('_', ' ')}: {fields['detail']}"
+                + ("; it counts as a control outside the agent, which you may lift" if outside else "")
+                + "; nothing was sent again")
+        audit_id = "AUD-" + secrets.token_hex(6).upper()
+        try:
+            deps.RuntimeJournal().append("audit", {
+                "audit_id": audit_id, "created_at": datetime.now(timezone.utc).isoformat(),
+                "event_type": "operation_reconciled", "subject_id": operation["operation_id"],
+                "details": json.dumps({"verdict": verdict, "kind": operation["kind"], "action": operation["action"],
+                                       "subject": operation["subject_id"],
+                                       "control_event_id": fields.get("control_event_id")},
+                                      separators=(",", ":"))})
+        except (OSError, ValueError):
+            audit_id = None
+        self.watch.note("warn" if verdict in ("applied", "unknown") else "info", text)
+        self.incident("reconciled", text, refs={"audits": [audit_id]} if audit_id else None)
+
+    def operations_view(self) -> dict[str, Any]:
+        """The journal and the lease, as the overview shows them."""
+        return {"lease": self.lease.view(), "reconcile_pending": self.reconcile_pending,
+                "recent": [{key: item.get(key) for key in (
+                    "operation_id", "kind", "action", "target", "subject_id", "authorized_by", "state", "outcome",
+                    "reason", "verdict", "detail", "created_at", "dispatched_at", "ended_at", "control_event_id")}
+                    for item in self.operations.recent(10)]}
+
+    async def startup(self) -> None:
+        try:
+            await self.reconcile_operations()
+        except Exception:
+            self.watch.note("warn", "reconciling an earlier operation failed; the next scan tries again")
+
+    def shutdown(self) -> None:
+        self.lease.release()
 
     async def call_control_tool(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         async with Client(self.mcp) as mcp_client:
