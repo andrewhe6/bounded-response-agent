@@ -15,6 +15,7 @@ function learned(detection) {
 
 function leaseText(lease = {}) {
   if (lease.held) return `held by this instance (${lease.instance}) until ${localTime(lease.expires_at)}, renewed while it runs`;
+  if (lease.other_agent) return 'another agent on this computer writes to this system: this one observes only';
   if (lease.other_expires_at) return `held by another instance until ${localTime(lease.other_expires_at)}: this one observes only`;
   return 'not held: this instance observes only';
 }

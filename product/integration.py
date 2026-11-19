@@ -157,6 +157,11 @@ class Connector(Protocol):
         title, contract, deployment, compatible, status. Never raises for an incompatible system;
         it says so."""
 
+    def system_key(self) -> str:
+        """Which system this connector is configured for, the same for every agent configured for
+        it (an address, never a secret). The writer lease and the system lock are named for it
+        (O2b), so a second agent for the same system observes only."""
+
     # ----- reading the system: the watch's model-free scan
     def scanner(self) -> Any:
         """A fresh incremental reader whose `scan(reader)` returns one tick's view of the system."""

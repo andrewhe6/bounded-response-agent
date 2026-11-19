@@ -5,7 +5,9 @@ one with `monkeypatch.setattr(deps, name, fake)`. The connected system itself is
 through the connector (product/integration.py); its own test seams are the connector's.
 """
 
+from product import paths
 from product.agent_store import AgentStore
+from product.operations import SystemLock
 from product.decision import run_live_decision
 from product.grants import GrantAuthority
 from product.integration_settings import load_detection_settings, load_watch_settings
@@ -24,10 +26,15 @@ def connector():
     return load_connector()
 
 
+def system_lock(connector_id: str, system_key: str) -> SystemLock:
+    """The lock that lets one agent on this computer write to this system (O2b); tests use their own folder."""
+    return SystemLock(connector_id, system_key, paths.lock_dir())
+
+
 def grant_authority(connector) -> GrantAuthority:
     """The one-use grant authority over the connector's grant checks."""
     return GrantAuthority(connector.grant_checks())
 
 
 __all__ = ["AgentStore", "RuntimeJournal", "connector", "grant_authority", "load_detection_settings", "load_settings",
-           "load_watch_settings", "open_store", "run_live_decision", "run_live_monitor"]
+           "load_watch_settings", "open_store", "run_live_decision", "run_live_monitor", "system_lock"]

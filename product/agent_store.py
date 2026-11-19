@@ -1,4 +1,5 @@
-"""The agent's durable state: SQLite under the ignored `runtime/` folder (decision D10).
+"""The agent's durable state: SQLite in the agent's runtime folder (decision D10; O2a: `BRA_RUNTIME_DIR`,
+else the ignored `runtime/`).
 
 What it keeps, so a restarted server neither repeats work nor forgets what it did:
 
@@ -29,7 +30,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-DEFAULT_PATH = Path(__file__).parents[1] / "runtime" / "agent.sqlite3"
+from product import paths
+
+DEFAULT_PATH = paths.runtime_dir() / "agent.sqlite3"  # BRA_RUNTIME_DIR, else the clone's runtime/ (O2a)
 SCHEMA_VERSION = 3
 MAX_INCIDENTS = 200            # newest kept; older ones and their timelines are pruned
 MAX_INCIDENT_EVENTS = 200      # per incident
@@ -200,6 +203,25 @@ class AgentStore:
                        (key, _dump(value), _now()))
             return True
         return self._run(False, work)
+
+    def bind_connector(self, connector: str) -> bool:
+        """O2b: a runtime folder serves the agent of one connector. The first agent to open the
+        store records its connector; for another connector the store closes, says why and returns
+        False, and the server refuses to start on it."""
+        def work(db):
+            row = db.execute("SELECT value FROM settings WHERE key = 'connector'").fetchone()
+            if row is None:
+                db.execute("INSERT INTO settings (key, value, updated_at) VALUES ('connector', ?, ?)",
+                           (_dump(connector), _now()))
+                return connector
+            return _load(row[0])
+        owner = self._run(connector, work)
+        if owner == connector:
+            return True
+        self.close()
+        self.problem = (f"This runtime folder belongs to the {owner} connector's agent. Give the {connector} "
+                        "agent its own runtime folder (BRA_RUNTIME_DIR, or bra serve --runtime-dir).")
+        return False
 
     # ----- learned counter rates (N5c) -----
 

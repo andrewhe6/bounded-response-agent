@@ -35,7 +35,7 @@ if str(ROOT) not in sys.path:
 
 from product import localhost, paths  # noqa: E402 - the standard library only
 
-RUNTIME = ROOT / "runtime"
+RUNTIME = paths.runtime_dir()  # BRA_RUNTIME_DIR, else the clone's runtime/ (O2a)
 PID_FILE, LOG_FILE = RUNTIME / "dashboard.json", RUNTIME / "dashboard.log"
 DASHBOARD_PORTS = tuple(range(8000, 8100))
 CONFIG = paths.config_dir()  # BRA_CONFIG_DIR, else ~/.bounded-response-conf

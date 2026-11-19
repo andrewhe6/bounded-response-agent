@@ -67,9 +67,11 @@ def test_the_server_starts_its_watch_and_stops_it_with_its_lease(real_watch_loop
 
 def test_bra_prints_its_version_and_runs_the_checker_and_the_server(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv(paths.ENV, raising=False)
+    monkeypatch.delenv(paths.RUNTIME_ENV, raising=False)
     assert cli.main(["version"]) == 0
     assert capsys.readouterr().out.splitlines() == [f"bounded-response-agent {product.__version__}",
-                                                    "configuration folder: ~/.bounded-response-conf"]
+                                                    "configuration folder: ~/.bounded-response-conf",
+                                                    "runtime folder: runtime/"]
     checker = tmp_path / "check_setup.py"
     checker.write_text("def main(argv):\n    print('checked', argv)\n    return 3\n", encoding="utf-8")
     monkeypatch.setattr(cli, "CHECKER", checker)

@@ -12,7 +12,7 @@ from typing import Any
 
 from product.approvals import approvals
 from product.incidents import IncidentLog
-from product.operations import Lease, OperationLog
+from product.operations import Lease, OperationLog, lease_name
 from webapp import deps
 
 # What a saved execution record holds (State.persist_controls).
@@ -28,14 +28,21 @@ class State:
         self.connector, self.mcp = connector, mcp
         app.state.connector = connector
         # Durable state (M1c). Without a usable database the app still runs, with nothing persisted.
+        # A runtime folder serves one connector's agent (O2b): another connector's refuses to start.
         self.store = deps.open_store()
+        if not self.store.bind_connector(connector.id):
+            raise ValueError(self.store.problem)
         app.state.store = self.store
         # Each episode of flagged activity or restore need, with its timeline (M1d).
         self.incidents = IncidentLog(self.store)
         app.state.incidents = self.incidents
         # N7: one instance writes, under a lease in the store; every write is journaled before it is
         # sent, and what a stopped server left unsettled is reconciled before anything new runs.
-        self.lease = Lease(self.store if self.store.available else None)
+        # O2b: the lease is named for the system, and its lock keeps a second agent for the same
+        # system out, whatever its runtime folder.
+        system = connector.system_key()
+        self.lease = Lease(self.store if self.store.available else None, name=lease_name(connector.id, system),
+                           lock=deps.system_lock(connector.id, system))
         self.operations = OperationLog(self.store if self.store.available else None, self.lease)
         self.lease.hold()
         self.reconcile_pending = bool(self.operations.unsettled())

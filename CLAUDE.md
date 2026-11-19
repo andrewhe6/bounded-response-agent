@@ -25,7 +25,7 @@ The examples are for Windows PowerShell; on bash use `.venv/bin/python`.
 | Offline suite (about 2–3 minutes, nothing deselected) | `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider` |
 | One test file | `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider tests\test_autonomy.py` |
 | Setup checker, without or with the lab | `.venv\Scripts\python.exe tools\check_setup.py --no-lab` |
-| The `bra` command, once `pip install -e .` ran | `bra version`, `bra check --no-lab`, `bra serve` |
+| The `bra` command, once `pip install -e .` ran | `bra version`, `bra check --no-lab`, `bra serve`; one agent per system: `bra serve --port 8001 --config-dir <conf> --runtime-dir <runtime>` |
 | Lab and dashboard together | `.venv\Scripts\python.exe tools\demo.py up`, then `status` and `down` |
 | The lab's own checks, from `bounded-response-docker\warehouse` | `python verify.py --in-process`, `python verify.py --local`, and in Docker `docker compose exec orders python verify.py` |
 
@@ -45,7 +45,8 @@ the tests in `tests/js/`.
 - Private settings and the model key live outside the repository, in `~/.bounded-response-conf/`
   (or the folder `BRA_CONFIG_DIR` names). Never print, copy or commit them; `tools/check_setup.py`
   checks them without printing the key. Tests never read them.
-- Runtime state (`runtime/agent.sqlite3`, the JSONL journals) is ignored by git and never committed.
+- Runtime state (`runtime/agent.sqlite3`, the JSONL journals, or the folder `BRA_RUNTIME_DIR` names) is
+  ignored by git and never committed.
 
 ### Working habits that fit this repository
 

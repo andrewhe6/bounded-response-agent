@@ -21,8 +21,7 @@ from integrations.warehouse import settings as warehouse_settings
 from product import localhost, paths
 from product.integration import Check
 
-ROOT = Path(__file__).resolve().parents[2]
-RUNTIME = ROOT / "runtime"
+RUNTIME = paths.runtime_dir()  # BRA_RUNTIME_DIR, else the clone's runtime/ (O2a)
 LAB_FILE = RUNTIME / "lab.json"  # the console port the launcher started the lab with
 LAB_PORTS = (8765, 8766)
 # The lab's operator console (lab contract 3.0.0): 8767, or LAB_CONSOLE_PORT, or the free port the

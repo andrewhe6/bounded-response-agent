@@ -14,6 +14,7 @@ import pytest  # noqa: E402
 from integrations.warehouse import deps as warehouse_deps  # noqa: E402
 from product import integration_settings, monitor  # noqa: E402
 from product.agent_store import AgentStore  # noqa: E402
+from product.operations import SystemLock  # noqa: E402
 from webapp import deps  # noqa: E402
 from webapp.watch_wiring import WatchWiring  # noqa: E402
 
@@ -29,9 +30,11 @@ def no_private_integration_settings(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def private_agent_store(monkeypatch):
-    """Each app a test creates gets its own empty in-memory store, never runtime/agent.sqlite3."""
+def private_agent_store(monkeypatch, tmp_path):
+    """Each app a test creates gets its own empty in-memory store, never runtime/agent.sqlite3, and
+    its system locks live in the test's own folder, never the one real agents share."""
     monkeypatch.setattr(deps, "open_store", AgentStore.in_memory)
+    monkeypatch.setattr(deps, "system_lock", lambda connector, key: SystemLock(connector, key, tmp_path / "locks"))
 
 
 @pytest.fixture(autouse=True)

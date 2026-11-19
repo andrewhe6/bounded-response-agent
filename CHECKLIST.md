@@ -276,11 +276,11 @@ Their boxes stay open for the orders platform (P3), which stays stretch.
   - [x] **O1c Connector-aware setup.** The setup checker asks the connector for its own checks (today's lab checks move into the warehouse connector), and the launcher starts or stops a system only through a connector hook.
   - **Done when:**
     - [x] The kiosk connector runs the real server from its settings alone (`tests/test_connectors.py`, as an installed plugin with a `[kiosk]` table).
-- [ ] **O2 One agent per system.** Depends on O0 (D22).
-  - [ ] **O2a Runtime folder.** `BRA_RUNTIME_DIR` (default `runtime/`) holds the store and the journals; `bra serve` takes it with the configuration folder and the port, so each system's agent is one pair of folders and one port.
-  - [ ] **O2b A lease per system.** The lease names its connector and deployment, so agents for two systems both write, and two for one system still exclude each other. A runtime folder records the connector that created it, and an agent for another connector refuses to open it.
+- [x] **O2 One agent per system.** Depends on O0 (D22).
+  - [x] **O2a Runtime folder.** `BRA_RUNTIME_DIR` (default `runtime/`) holds the store and the journals; `bra serve` takes it with the configuration folder and the port, so each system's agent is one pair of folders and one port.
+  - [x] **O2b A lease per system.** The lease names its connector and deployment, so agents for two systems both write, and two for one system still exclude each other. A runtime folder records the connector that created it, and an agent for another connector refuses to open it. As built: the lease is named for the connector's `system_key()`, and a system lock (an OS file lock in a folder the agents of this user share) keeps a second agent for the same system out across runtime folders; agents on other computers or in containers aren't covered.
   - **Done when:**
-    - [ ] Two agents for two systems run side by side from one install.
+    - [x] Two agents for two systems run side by side from one install (`tests/test_agents_per_system.py`).
 - [ ] **O3 No system vocabulary in the core.** Depends on O1.
   - [ ] **O3a Evidence identifiers.** The event-ID pattern Monitor and Decision cite, the timestamp field and the run or deployment binding come from the connector's profile.
   - [ ] **O3b Business count and labels.** The scan's `orders` becomes the connector's business count, with its name and unit; the dashboard takes action, precondition, rule and function labels from the connector (the catalog's labels, `describe()`), not `format.js`, and its glossary and Explain text name no lab.

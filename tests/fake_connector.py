@@ -328,6 +328,9 @@ class KioskConnector:
                 "deployment": (scan or {}).get("run_id"), "compatible": True,
                 "status": problem or ("connected" if scan else "waiting for the first scan")}
 
+    def system_key(self) -> str:
+        return f"memory:{self.system.run_id}"
+
     def scanner(self) -> KioskScanner:
         return KioskScanner()
 

@@ -18,6 +18,7 @@ file. `bra check` runs it too.
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sqlite3
 import subprocess
@@ -200,9 +201,10 @@ def check_watch_settings() -> Result:
     return Result("OK", "Watch settings", detail)
 
 
-def check_store(path: Path | None = None) -> Result:
-    """The agent's SQLite store (M1c): its folder takes files, and an existing database opens read
-    only at a schema this build knows. Nothing is created or changed."""
+def check_store(path: Path | None = None, connector: str | None = None) -> Result:
+    """The agent's SQLite store (M1c) in its runtime folder (O2a): the folder takes files, and an
+    existing database opens read only at a schema this build knows and belongs to this connector's
+    agent (O2b). Nothing is created or changed."""
     from product import agent_store
 
     path = Path(path or agent_store.DEFAULT_PATH)
@@ -220,12 +222,21 @@ def check_store(path: Path | None = None) -> Result:
     try:
         with sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, timeout=2) as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
+            row = db.execute("SELECT value FROM settings WHERE key = 'connector'").fetchone() if version else None
     except sqlite3.Error as error:
         return Result("WARN", "Agent store", f"{path.name} doesn't open ({type(error).__name__})",
                       f"Stop the dashboard and move {path.name} aside; a new one is created at the next start.")
     if version > agent_store.SCHEMA_VERSION:
         return Result("FAIL", "Agent store", f"{path.name} is from a newer build (schema {version})",
                       "Run the agent build that created it, or move the file aside.")
+    try:
+        owner = json.loads(row[0]) if row else None
+    except ValueError:
+        owner = None
+    if connector and type(owner) is str and owner != connector:
+        return Result("FAIL", "Agent store", f"{folder.name}/{path.name} belongs to the {owner} connector's agent",
+                      f"Give the {connector} agent its own runtime folder: set BRA_RUNTIME_DIR, or run "
+                      "bra serve --runtime-dir <folder>.")
     return Result("OK", "Agent store", f"{folder.name}/{path.name}, schema {version}")
 
 
@@ -240,7 +251,8 @@ def check_dashboard_port() -> Result:
 def checks(*, lab: bool = True) -> list[Result]:
     connector, hooks = connector_setup()
     results = [check_python(), check_requirements(), check_config_dir(), *check_model_settings(),
-               connector, check_watch_settings(), check_store(), check_dashboard_port()]
+               connector, check_watch_settings(), check_store(connector=getattr(hooks, "id", None)),
+               check_dashboard_port()]
     if hooks is not None:
         results += [Result(*check) for check in hooks.checks(live=lab)]
     return results

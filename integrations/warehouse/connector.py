@@ -47,6 +47,13 @@ class WarehouseConnector:
                 "compatible": problem not in {"incompatible", "settings"},
                 "status": problem or ("connected" if scan else "waiting for the first scan")}
 
+    def system_key(self) -> str:
+        """The lab this connector reads: its read listener's loopback address."""
+        try:
+            return load_warehouse_settings().read_url
+        except ValueError:
+            return "settings-invalid"
+
     # ----- the watch's model-free scan
 
     def scanner(self) -> watch.Scanner:
