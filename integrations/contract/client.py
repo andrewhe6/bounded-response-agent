@@ -18,6 +18,7 @@ from typing import Any, Callable
 
 import contract_kit
 
+from integrations.contract import docker_local
 from integrations.contract.settings import ContractSettings, read_token
 
 MAX_ANSWER = 256 * 1024
@@ -65,8 +66,9 @@ def http_transport(method: str, url: str, headers: dict[str, str], body: bytes) 
 class ContractClient:
     """One system's reads and controls, over a transport."""
 
-    def __init__(self, settings: ContractSettings, transport: Transport = http_transport) -> None:
-        self.settings, self.transport = settings, transport
+    def __init__(self, settings: ContractSettings, transport: Transport = http_transport,
+                 runner: docker_local.Runner = docker_local.run) -> None:
+        self.settings, self.transport, self.runner = settings, transport, runner
 
     def _headers(self, token_file: Any) -> dict[str, str]:
         try:
@@ -115,14 +117,40 @@ class ContractClient:
         if kind not in {"controls", "probes"} or not re.fullmatch(r"[a-z][a-z0-9_]{0,39}", name):
             raise ContractProblem("invalid", "Not a control route of the agent contract.")
         payload = json.dumps(body, separators=(",", ":")).encode()
-        status, answer = self.transport("POST", f"{self.settings.control_url}/{kind}/{name}",
-                                        self._headers(self.settings.control_token_file), payload)
+        if self.settings.control_via == "exec":
+            status, answer = self.exec_control(kind, name, payload)
+        else:
+            status, answer = self.transport("POST", f"{self.settings.control_url}/{kind}/{name}",
+                                            self._headers(self.settings.control_token_file), payload)
         if status != 200:
             raise self._failure(status, answer)
         try:
             return contract_kit.check(answer, "control-result" if kind == "controls" else "probe-result")
         except ValueError:
             raise ContractProblem("invalid", "The system's control answer is outside the agent contract.") from None
+
+    def exec_control(self, kind: str, name: str, payload: bytes) -> tuple[int, Any]:
+        """The fixed program in the fixed service of the system's local Compose project (O9):
+        `docker compose exec -T <service> <program> <kind> <name>`, the request on standard input,
+        one JSON answer on standard output. Never a shell, never another engine."""
+        refused = docker_local.refusal(self.runner)
+        compose = self.settings.exec_dir / "compose.yaml" if self.settings.exec_dir else None
+        if refused or compose is None or not compose.is_file():
+            raise ContractProblem("settings", refused or "contract.exec_dir has no compose.yaml.")
+        command = ["docker", "compose", "exec", "-T", self.settings.exec_service, self.settings.exec_program, kind, name]
+        try:
+            result = self.runner(command, cwd=self.settings.exec_dir, input=payload.decode(), timeout=30)
+        except (OSError, ValueError):
+            raise ContractProblem("unreachable", "The control program didn't run.") from None
+        try:
+            answer = json.loads(result.stdout) if len(result.stdout or "") <= MAX_ANSWER else None
+        except ValueError:
+            answer = None
+        if result.returncode == 0:
+            return 200, answer
+        code = answer.get("error") if type(answer) is dict else None
+        return {"stale_run": 409, "operation_conflict": 409, "invalid_target": 422, "unknown_action": 422,
+                "forbidden": 403, "unauthorized": 401}.get(code, 503), answer
 
     @staticmethod
     def _failure(status: int, answer: Any) -> ContractProblem:

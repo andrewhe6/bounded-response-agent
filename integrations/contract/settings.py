@@ -10,6 +10,15 @@
 A URL is `http://` to `127.0.0.1`, `localhost` or one Compose service name (an agent in a container
 reaches its system over the project's internal network), with a port and no path, query or
 credentials. The token files are read when they are needed and never printed. Standard library only.
+
+Controls go over HTTP by default (O9). A system that keeps its control identity in a program
+instead says so, and the agent then runs that one program in that one service of the system's
+local Compose project, with the request on standard input, and nothing else:
+
+    control_via = "exec"
+    exec_dir = "C:/path/to/the/system"      # the folder with its compose.yaml
+    exec_service = "portal-api"
+    exec_program = "contract-control"       # a program on that service's PATH
 """
 
 from __future__ import annotations
@@ -23,7 +32,9 @@ from urllib.parse import urlparse
 from product import integration_settings
 
 NAME = "contract"
-KEYS = {"system", "read_url", "control_url", "read_token_file", "control_token_file"}
+KEYS = {"system", "read_url", "control_url", "read_token_file", "control_token_file", "control_via", "exec_dir",
+        "exec_service", "exec_program"}
+PROGRAM = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
 SERVICE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
 
 
@@ -34,6 +45,10 @@ class ContractSettings:
     control_url: str
     read_token_file: Path | None
     control_token_file: Path | None
+    control_via: str = "http"
+    exec_dir: Path | None = None
+    exec_service: str | None = None
+    exec_program: str | None = None
 
 
 def url(value: Any, key: str) -> str:
@@ -66,12 +81,22 @@ def validate(table: Mapping[str, Any], base: Path) -> ContractSettings:
     if type(table["system"]) is not str or not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", table["system"]):
         raise ValueError("contract.system must name a reviewed manifest (a short lowercase name).")
     read = url(table["read_url"], "read_url")
+    via = table.get("control_via", "http")
+    exec_keys = {"exec_dir", "exec_service", "exec_program"}
+    if via not in {"http", "exec"} or (via == "exec") != (exec_keys <= set(table)) or (
+            via == "http" and exec_keys & set(table)):
+        raise ValueError('contract.control_via is "http", or "exec" with exec_dir, exec_service and exec_program.')
+    if via == "exec" and (type(table["exec_service"]) is not str or not SERVICE.fullmatch(table["exec_service"])
+                          or type(table["exec_program"]) is not str or not PROGRAM.fullmatch(table["exec_program"])):
+        raise ValueError("contract.exec_service is a Compose service name and exec_program one program name.")
     return ContractSettings(
         system=table["system"], read_url=read,
         control_url=url(table["control_url"], "control_url") if "control_url" in table else read,
         read_token_file=_file(table["read_token_file"], "read_token_file", base) if "read_token_file" in table else None,
         control_token_file=(_file(table["control_token_file"], "control_token_file", base)
-                            if "control_token_file" in table else None))
+                            if "control_token_file" in table else None),
+        control_via=via, exec_dir=_file(table["exec_dir"], "exec_dir", base) if via == "exec" else None,
+        exec_service=table.get("exec_service"), exec_program=table.get("exec_program"))
 
 
 def load_contract_settings(path: Path | None = None) -> ContractSettings:
