@@ -256,7 +256,30 @@ grant's bindings, only when every check passes:
 
 Any failed check gives the normal approval card, which says why autonomy declined. The kill switch
 is checked again immediately before dispatch. Autonomy only acts inside an analysis, and analyses
-run only while the dashboard is open. Every reversal and the repair stay approval-required.
+run only while the dashboard is open, unless the operator sets `[watch] analyze_headless` (third
+amendment, below). Every reversal and the repair stay approval-required.
+
+**Third amendment (2026-11-18, plan revision 6, decision D17; Person A under D14).**
+
+- *Modes.* The switch has three positions: `bounded_autonomy` (unchanged, the default for a fresh
+  store), `approval_only` and `observe_only`. Observe-only refuses every grant, human or policy, at
+  issue and at consume. A switch to a mode that lets the agent do less applies at once; one that lets
+  it do more applies only once its audit entry is written.
+- *Revocation.* When the reviewed reference changes under pending authority, or the operator
+  switches to observe-only, the held grant is cleared, the approval request expires with its reason
+  and the proposal no longer applies (`authority_revoked`, audited).
+- *Durability.* Every control, undo and repair is recorded before it is sent and marked dispatched
+  under the writer lease; a stopped server's unsettled operation is reconciled read-only and never
+  resent, and nothing new is sent until it is. The gate's `nothing_executing` check is joined by the
+  server's write refusal: no store, another instance holding the lease, or an unreconciled operation
+  declines autonomy with that reason.
+- *Headless.* The watch scans whenever the server runs. An analysis, and so bounded autonomy, starts
+  with no dashboard open only when the operator sets `[watch] analyze_headless`; approval-only
+  prevents unattended autonomy.
+- *Reference.* `POL-WH-RESPONSE` is in reference `0.7.0-reviewed`, pinned
+  `9578e52a7023f6cfe381c11f1232b0a0786e1093d699fca6f20ad8682ad7487a` in
+  `integrations/warehouse/grant.py`. Constraint 17 adds anomaly-flagged approved flows to the
+  suspicious flows; the eligible action, the limits and the review date are unchanged.
 
 ## Model budget
 
@@ -308,7 +331,8 @@ dashboard no longer shows a "model calls this hour" counter. What still bounds m
 
 - the run cap (8 calls, 150,000 tokens) on every analysis, manual or automatic;
 - the watch analyzes only flagged activity, once it settles, and only while the dashboard is open
-  and the lab answers; a refused or failed analysis is retried once, never in a loop;
+  (or always, with `[watch] analyze_headless`) and the lab answers; a refused or failed analysis is
+  retried once, never in a loop;
 - routine activity and containment echoes need no model call.
 
 The agent store's model ledger still records every analysis's calls, and the dashboard's Model use

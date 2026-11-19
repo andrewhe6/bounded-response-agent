@@ -1,12 +1,14 @@
 # Architecture
 
-How the MVP fits together: the components, the path from a flagged event to a verified control,
-and where trust changes hands. [design.md](design.md) has every part's detailed behavior;
+How the agent fits together: the components, the path from unusual activity to a verified
+control, what survives a restart, and where trust changes hands. [design.md](design.md) has every
+part's detailed behavior, [connectors.md](connectors.md) the interface a system plugs into, and
 [threat-model.md](threat-model.md) the threats each boundary answers.
 
 ## Components
 
-Two repositories, two processes on the operator's computer, and the lab's seven containers.
+The agent is one loopback server. Its core knows no system; the warehouse lab is reached through
+its connector. The lab is a separate repository and seven containers.
 
 ```mermaid
 flowchart LR
@@ -14,51 +16,58 @@ flowchart LR
     console["Agent dashboard<br/>webapp/static"]
     labconsole["Lab console<br/>(operator only)"]
   end
-  subgraph agent["bounded-response-agent: server.py on 127.0.0.1:8000"]
-    routes["webapp: routes, overview,<br/>analysis, review, execution, restore"]
-    watch["warehouse_watch<br/>5-second scan, no model"]
-    monitor["Monitor<br/>(one model call)"]
-    decision["Decision<br/>(one model call)"]
-    gate["autonomy.py<br/>13-check gate"]
-    grants["warehouse_grant<br/>one-use grants"]
-    executor["warehouse_executor"]
-    mcp["MCP server /mcp<br/>read and control tools"]
-    store[("runtime/agent.sqlite3<br/>incidents, cursor, ledgers")]
-    reference[("reference/<br/>baseline and policy, pinned")]
+  subgraph agent["bounded-response-agent: one server on 127.0.0.1"]
+    subgraph core["Generic core: product/ and webapp/"]
+      routes["webapp: routes, overview, analysis,<br/>review, execution, restore"]
+      watch["product/watch.py<br/>scan every 5 s, no model"]
+      detect["detection: reviewed rules<br/>and anomalies in counters"]
+      monitor["Monitor<br/>(bounded model calls)"]
+      decision["Decision<br/>(bounded model calls)"]
+      gate["autonomy.py<br/>modes and 13-check gate"]
+      grants["grants.py<br/>one-use grants"]
+      ops["operations.py<br/>journal and writer lease"]
+      mcp["MCP server /mcp<br/>read and control tools"]
+      store[("runtime/agent.sqlite3")]
+    end
+    subgraph connector["integrations/warehouse: the lab's connector"]
+      adapter["adapter, scanner,<br/>rules, metrics"]
+      checks["grant checks,<br/>pinned policy digest"]
+      executor["Executor and<br/>read-only lookup"]
+      topo["profile and map"]
+    end
+    reference[("reference/<br/>baseline, rules, limits, policy")]
   end
   subgraph lab["bounded-response-docker/warehouse (Docker)"]
     orders["orders: coordinator<br/>read 8765, control 8766, console 8767"]
-    ws07["workstation-07 (lane A)<br/>and backup-station-01"]
-    ws08["workstation-08 (lane B)"]
-    inventory["inventory"]
-    reporting["reporting"]
-    gateway["gateway"]
-    external["external: archive and drop sites"]
+    services["workstations, inventory,<br/>reporting, gateway, external"]
   end
   console -- "token, loopback" --> routes
   labconsole -- "per-boot token" --> orders
-  routes --> watch & monitor & decision & executor & store
+  routes --> watch & monitor & decision & ops & store
+  watch --> detect
   monitor & decision -- "read-only tools" --> mcp
-  decision --> gate --> grants --> executor
+  decision --> gate --> grants --> ops --> executor
+  grants -. "asks" .-> checks
+  watch & mcp -- "GET only" --> adapter --> orders
   executor -- "docker compose exec<br/>(control credential stays inside)" --> orders
-  watch & mcp -- "GET only" --> orders
   monitor & decision -. "HTTPS" .-> llm["OpenAI-compatible gateway"]
-  orders --- ws07 & ws08 & inventory & reporting & gateway
-  gateway --- external
+  orders --- services
   class llm outside
   classDef outside stroke-dasharray: 4 4
 ```
 
-- **The lab** runs by itself: business traffic every 3 seconds, counted on `GET /components`,
-  never logged as events. Steps, attacks, controls and probes are itemized events on `GET /events`.
-  The lab console triggers attacks; the agent never reads, links to or proxies it.
-- **The agent** is one loopback server. The watch reads the lab's fixed GET routes; Monitor and
-  Decision see only read-only MCP tools; only trusted server code calls a control, with a grant.
+- **The lab** runs by itself: business traffic every 3 seconds, counted on `GET /components` and
+  on labeled counters at `GET /metrics` (contract 3.1.0), never logged as events. Steps, attacks,
+  controls and probes are itemized events on `GET /events`. The lab console triggers attacks; the
+  agent never reads, links to or proxies it.
+- **The core** never imports a connector: the registry builds the configured one, and everything
+  the core does with the lab goes through it. The watch reads only fixed GET routes; Monitor and
+  Decision see only read-only MCP tools; only trusted code calls a control, with a grant.
 - **State** that must survive a restart lives in SQLite under the ignored `runtime/`: incidents,
-  the watch's cursor, the agent's verified controls, the model and autonomy ledgers, and the
-  autonomy switch. Grants never leave memory.
+  the watch's cursor, the agent's verified controls, the model and autonomy ledgers, the mode, the
+  learned counter rates, the operations journal and the writer lease. Grants never leave memory.
 
-## From flagged event to verified control
+## From unusual activity to a verified control
 
 ```mermaid
 sequenceDiagram
@@ -66,24 +75,29 @@ sequenceDiagram
   participant Watch
   participant Monitor
   participant Decision
-  participant Gate as Autonomy gate
+  participant Gate as Mode and gate
   participant Operator
+  participant Journal as Operations journal
   participant Executor
-  Watch->>Lab: GET /ready, /health, /controls, /events (every 5 s)
-  Watch->>Watch: rules R1-R6 against the reviewed baseline
-  Note over Watch: activity settles
-  Watch->>Monitor: analyze the run
-  Monitor->>Decision: report (cites events and references)
+  Watch->>Lab: GET /ready, /health, /controls, /events, /components, /metrics (every 5 s)
+  Watch->>Watch: reviewed rules (R1-R6, I1) and anomalies (A1-A4)
+  Note over Watch: activity settles; a dashboard is open, or analyze_headless is on
+  Watch->>Monitor: analyze the run (its anomalies frozen into the capture)
+  Monitor->>Decision: report (cites events, references and anomalies)
   Decision->>Decision: checked comparison: flows each action stops, business cost
   Decision->>Gate: proposal
-  alt restrict_network_flow and all 13 checks pass
+  alt bounded autonomy, restrict_network_flow and all 13 checks pass
     Gate->>Executor: policy grant (kill switch rechecked before dispatch)
+  else observe-only
+    Gate->>Operator: the proposal, for the record: nothing runs
   else anything else
     Gate->>Operator: approval card, with why autonomy declined
     Operator->>Executor: approval of the exact proposal (human grant)
   end
+  Executor->>Journal: record the write as dispatched, under the writer lease
   Executor->>Lab: POST /control, then probes
   Executor->>Executor: verify effect and mission separately; roll back once on failure
+  Executor->>Journal: settle the operation
   Note over Watch,Operator: after 30 quiet seconds the watch proposes the undo; a failed order service gets a repair proposal at once
 ```
 
@@ -93,38 +107,54 @@ only isolation would stop every suspicious flow, Decision proposes the backup fi
 `plan_next: isolate_workstation`; after the backup is verified, the watch starts one more analysis,
 which proposes the isolation from fresh evidence.
 
+## After a restart
+
+The server reconciles before anything else. An operation the stopped server left unsettled is
+looked up through the connector, read-only: the lab's own control event after the recorded
+dispatch, and the control state now, say whether it was applied, reversed, not applied or can't be
+told. It is recorded as such and never sent again; an applied but unverified control then counts as
+one outside the agent, which the operator may lift. Until nothing is unsettled, no new write goes
+out. The watch resumes from its saved cursor and analyzes nothing again. A second agent instance on
+the same store finds the writer lease held and observes only.
+
 ## Trust boundaries
 
 ```mermaid
 flowchart TB
   subgraph untrusted["Untrusted data"]
-    events["Lab events, field values, log text"]
+    events["Lab events, counters, field values"]
     model["Model output"]
     mcpargs["MCP arguments"]
   end
   subgraph trusted["Trusted code (deterministic)"]
     validate["Validation: citations, schema, policy, exact targets"]
-    checks["Comparison, preconditions, autonomy gate"]
+    checks["Comparison, preconditions, mode and autonomy gate"]
     grant["Grant authority: binds proposal, run, evidence and policy digest"]
+    journal["Operations journal and writer lease"]
     exec["Executor: rechecks, applies one control, verifies"]
   end
   subgraph reviewed["Reviewed and pinned"]
-    policy["POL-WH-RESPONSE 0.6.0 (digest pinned in code)"]
+    policy["POL-WH-RESPONSE, reference 0.7.0 (digest pinned in code)"]
     registry["Action registry and AUTONOMY_ELIGIBLE"]
+    rules["Detection rules and metric limits"]
   end
   events --> validate
   model --> validate
   mcpargs --> validate
-  validate --> checks --> grant --> exec
+  validate --> checks --> grant --> journal --> exec
   policy --> checks
   registry --> checks
+  rules --> validate
 ```
 
-- **Tiers come from the reviewed policy**, never from model confidence. An action runs without
-  a per-action approval only if both the code registry and the pinned policy list it as
-  eligible; today that is `restrict_network_flow` alone.
+- **Tiers come from the reviewed policy**, never from model confidence. An action runs without a
+  per-action approval only if both the code registry and the pinned policy list it as eligible and
+  the mode is bounded autonomy; today that is `restrict_network_flow` alone.
 - **Grants** are one-use, short-lived, held by the server and bound to the exact proposal, target,
-  run, evidence digest and policy digest. The browser and the model never see one.
+  run, evidence digest and policy digest. The browser and the model never see one. Observe-only
+  refuses every grant, and a change of the reviewed reference revokes the pending ones.
+- **Detection asks; it never authorizes.** A rule match or an anomaly opens an incident and asks
+  for an analysis. Neither is proof of intent.
 - **The lab's control credential** is generated inside the lab and never leaves its `orders`
   container: the Executor reaches the control API through `docker compose exec` from `lab_dir`.
 - **The dashboard** accepts only loopback Host and same-origin requests, and every API call needs

@@ -1,6 +1,13 @@
 # Generic integration interface (P0.4)
 
-**Status: draft for review, 2026-11-09.** P4.1 implements this as Python protocols in
+**Status: implemented, 2026-11-18 (plan task N2, decision D15).** The interface as built is the
+`Connector` protocol in `product/integration.py`, described in [../connectors.md](../connectors.md);
+where this draft and the code differ, the code and that page win. The draft's eight methods map onto
+the protocol as its docstring says: `describe` stays; `capture` and `is_current` belong to the
+capture (`Evidence`); `preconditions` run inside the grant checks and the executor; `execute`,
+`verify` and `reversal` are the executor's; and `lookup` reconciles an operation a stopped server
+left unsettled, read-only (N7). The rest of this page is the original draft, kept for the orders
+platform's later implementation. Draft text: P4.1 implements this as Python protocols in
 `product/integration.py`. With it, the core (Monitor, Decision, the policy gate, the execution
 coordinator and verification bookkeeping) never branches on which application it is looking at.
 Each integration implements it in-process during development, or behind the adapter service in

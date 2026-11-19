@@ -25,6 +25,7 @@ The examples are for Windows PowerShell; on bash use `.venv/bin/python`.
 | Offline suite (about 2–3 minutes, nothing deselected) | `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider` |
 | One test file | `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider tests\test_autonomy.py` |
 | Setup checker, without or with the lab | `.venv\Scripts\python.exe tools\check_setup.py --no-lab` |
+| The `bra` command, once `pip install -e .` ran | `bra version`, `bra check --no-lab`, `bra serve` |
 | Lab and dashboard together | `.venv\Scripts\python.exe tools\demo.py up`, then `status` and `down` |
 | The lab's own checks, from `bounded-response-docker\warehouse` | `python verify.py --in-process`, `python verify.py --local`, and in Docker `docker compose exec orders python verify.py` |
 

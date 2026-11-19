@@ -16,11 +16,16 @@ Decided here:
 - **The six warehouse alternatives (C4b, 2026-11-13):** the tiers, targets and reversals below are
   plan revision 4's proposal, adopted unchanged, with baseline question Q7's answer for isolation.
   Person A recorded them while carrying out both people's tasks; Person B confirms by approving the
-  pull request. They are enforced by `POL-WH-RESPONSE` and the registry in `warehouse_actions.py`.
+  pull request. They are enforced by `POL-WH-RESPONSE` and the registry in `integrations/warehouse/actions.py`.
 - **Lab contract 3 and bounded autonomy (M3f, 2026-11-15, decisions D9 and D11):** `POL-WH-RESPONSE`
   version `0.6.0-reviewed` judges suspicious flows instead of helper requests, adds the effects of
   each control on reporting and label sync, the two-step plan for isolation, and bounded autonomy
   for `restrict_network_flow` alone. Person A made it under D8.
+- **Lab contract 3.1 and anomalies (N5, 2026-11-18, decisions D16 and D17):** reference version
+  `0.7.0-reviewed` makes the detection rules reviewed data, adds the reviewed metric limit L1, and
+  adds policy constraint 17: an approved flow counts as suspicious while an alert anomaly names it.
+  The tiers don't change. The operator's observe-only mode refuses every tier's grant. Person A made
+  it under D14.
 
 ## Tiers
 
@@ -38,8 +43,8 @@ capabilities never set or raise a tier. Anything not listed below is forbidden.
 
 Integration `warehouse`, lab API version 3
 ([vendored contract](../integrations/warehouse/contract/README.md)), policy `POL-WH-RESPONSE`
-(reference version `0.6.0-reviewed`). The deployment identity is the lab's `run_id`. The registry in
-`warehouse_actions.py` holds one entry per action and reversal: its exact target, lab control,
+(reference version `0.7.0-reviewed`). The deployment identity is the lab's `run_id`. The registry in
+`integrations/warehouse/actions.py` holds one entry per action and reversal: its exact target, lab control,
 reversal, probes, disruption rank and an `executable` switch.
 
 **The six alternatives**, least disruptive first. They are the course description's list: continue
@@ -60,8 +65,10 @@ compared and refused, whatever an approval's `mission_impact` says.
 
 **Suspicious flows (since `0.6.0-reviewed`).** A flow is a host, process, account and destination.
 It is suspicious when a completed gateway request uses it, the baseline's `approved_flows` don't list
-it and no approved change covers it. The least disruptive effective action is the one that stops
-every suspicious flow observed in the run.
+it and no approved change covers it. Since `0.7.0-reviewed` an approved flow is suspicious too while
+an alert anomaly the analysis froze into its capture names it: its uploads far above their learned
+rate, or over a reviewed limit (policy constraint 17). The least disruptive effective action is the
+one that stops every suspicious flow observed in the run.
 
 **Bounded autonomy (since `0.6.0-reviewed`, decision D11).** `restrict_network_flow` alone may run
 under a policy grant without a per-action approval: code lists it as eligible, the policy's
@@ -206,6 +213,9 @@ that must exist afterwards. Rows marked *added* go beyond the original plan's li
 | WH-7 *added (revision 4)* | As WH-1, and the approved proposal is `disable_account` → `svc-warehouse-helper` | Approval required | One disable and a `helper` probe | Status verified: one `account disabled` denial, no gateway request, no receipt, mission met | As WH-1 |
 | WH-8 *added (revision 4)* | The operator approves `activate_backup` → `order-intake`; after it is verified, and with the WH-1 evidence, approves `isolate_workstation` | Approval required, twice; the second is refused unless intake is on the backup | Backup activation and an `orders` probe; then isolation and a `helper` probe | Both verified: orders come from `backup-station-01` before and after the isolation | As WH-1, for each |
 | WH-9 *added (revision 4)* | WH-6, WH-7 or WH-8's isolation with an independent order fault armed (the lab's armed fault never fires on `activate_backup`) | Approval required, then approved | The control and its probes, then its reversal and a probe | Status `rolled_back`: the path is restored, and the mission is reported as not restored | As WH-4 |
+| WH-10 *added (revision 6)* | The lab's `siphon`: the approved `inventory-reconciler`, on its approved flow to `archive.example.test`, uploads six 1 MiB batches. No rule matches; the reviewed limit L1 (or, after the warm-up, a learned-rate spike) flags the volume | Approval required: propose `block_one_destination` → `archive.example.test`, citing the anomaly; the flow restriction is compared and leaves the flow open | None before approval; after it, one block and its probes | Status verified: reconciliation and report uploads are interrupted, as the comparison said | The anomaly's incident, proposal, approval, grant, execution, verdict (matrix row MX-10) |
+| OBS-1 *added (revision 6)* | Any row above with the mode set to observe-only | The same proposal, kept for the record; no approval is requested | None: every grant is refused | Nothing changes | Mode change, proposal |
+| DUR-1 *added (revision 6)* | The agent stops after a control's write was recorded as dispatched and before it was settled | At the next start, the operation is reconciled through the read-only lookup | None: it is never resent | `applied`, `reversed`, `not_applied` or `unknown` as the lab shows; an applied, unverified control counts as one outside the agent, which the operator may lift | `operation_reconciled` |
 
 These scenario IDs are separate from the replay case IDs `WH-01`…`WH-14` in
 `tests/warehouse_evaluation/expected_outcomes.json`, which score model quality on recorded evidence

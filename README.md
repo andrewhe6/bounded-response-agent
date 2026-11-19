@@ -1,9 +1,13 @@
 # Bounded Response Agent
 
-An educational demo of a bounded response agent. A Docker warehouse lab runs by itself; you
-trigger attacks from the **lab console**, and the agent detects them, proposes the least
-disruptive response and, after your approval, applies and verifies it in the **agent
-dashboard**. Everything is synthetic: nothing here touches a real system.
+An educational bounded response agent. It connects to a system through a **connector**, watches
+it every few seconds without a model, and flags unusual activity: events that match reviewed
+detection rules, and **anomalies** in the system's counters. Flagged activity gets one analysis
+(Monitor, then Decision), which proposes the least disruptive response; the agent applies and
+verifies it only after your approval, except the one action **bounded autonomy** may take by
+itself. The first connector is the Docker warehouse lab ([bounded-response-docker](https://github.com/andrewhe6/bounded-response-docker)):
+you trigger attacks from its **lab console** and answer them in the **agent dashboard**.
+Everything is synthetic: nothing here touches a real system.
 
 ## What you need
 
@@ -29,7 +33,8 @@ The lab is pinned here: **`warehouse-v3.1.0`**, the one release this agent works
 reports a detached HEAD, which is expected).
 
 **2. Set up.** This creates `.venv`, installs the packages, and creates your private settings
-in `~/.bounded-response-conf/` (it never overwrites existing files).
+in `~/.bounded-response-conf/` (it never overwrites existing files). To keep them elsewhere,
+set `BRA_CONFIG_DIR` to a folder outside every repository first.
 
 ```powershell
 py -3.14 tools\demo.py setup
@@ -37,7 +42,7 @@ py -3.14 tools\demo.py setup
 
 bash: `python3.14 tools/demo.py setup`
 
-**3. Fill in the settings it created**, in `~/.bounded-response-conf/`:
+**3. Fill in the settings it created**, in that folder:
 
 - `integrations.toml`: set `lab_dir` to the full path of the lab's `warehouse` folder, for
   example `C:/Users/you/projects/bounded-response-docker/warehouse`.
@@ -45,6 +50,10 @@ bash: `python3.14 tools/demo.py setup`
 - `llm_gateway_key.txt` (create it beside them): the API key, alone on one line.
 
 Comments in each file explain the other keys; the defaults are fine.
+
+**Optional: the `bra` command.** `.venv\Scripts\python.exe -m pip install -e .` installs it into
+the virtual environment: `bra serve` starts the agent alone, `bra check` runs the setup checker
+and `bra version` prints the version and the settings folder.
 
 ## Start the dashboard and the lab console
 
@@ -85,9 +94,10 @@ flags it, and after about 20 seconds the agent responds. Read the dashboard from
 2. **Current incident**: what happens next. Expand **Incident steps and times** for the full timeline.
 3. **Proposed response**, **Result**, **Undo and repair**: review the exact target and impact, then
    approve or reject. **Evidence and all six options** opens the assessment, comparisons and citations.
-4. **Warehouse map**: the sentence above it says what is flagged and which controls are active.
-5. **Activity**, **Incidents**, **Evidence**, **Audit** and **Model use**: all five tabs remain available
-   for a closer look.
+4. **Map**: the system as its connector draws it; the sentence above it says what is flagged and
+   which controls are active.
+5. **Activity**, **Incidents**, **Evidence**, **Audit**, **Model use** and **System**: the last
+   shows the connector, anomaly detection and every control the agent sent.
 
 What each attack gets:
 
@@ -99,12 +109,21 @@ What each attack gets:
 | `compromise` | Proposes moving order intake to the backup, then isolating the workstation |
 | `tamper` | Offers to lift a block applied outside the agent |
 | `covered-burst` | Nothing to do: the activity is covered by an approved change |
+| `siphon` | No rule matches (an approved process on an approved flow); the volume is an anomaly, and the agent proposes blocking the archive |
 
-The only action the agent takes without asking is the flow restriction. Switch that off with
-**Bounded autonomy** in the dashboard's header; then everything waits for your approval. Expand
-**Scope and limits** for its budget and cooldown. Turn on
-**Explain** in the header for a description of every panel. [docs/demo-script.md](docs/demo-script.md)
-walks through every attack.
+**Detection.** The rules (R1–R6, I1) are reviewed data in `reference/`. The anomaly detector
+learns each counter's normal rate during a two-minute warm-up of ordinary traffic, then flags a
+flow it never saw, a spike far above its rate, or a reviewed limit exceeded; the limit applies
+from the start. A flag only asks for an analysis: it is never proof of intent.
+
+**Modes.** The header's **Mode** is **Bounded autonomy** (the default: the flow restriction may
+run by itself, within its budget and cooldown), **Approval only** (everything waits for you) or
+**Observe only** (the agent watches, analyzes and proposes, and nothing runs). Expand **Scope and
+limits** for the budget. **Writes** says whether this agent may change the lab: every control is
+recorded before it is sent, one agent instance writes at a time, and after a restart an
+unfinished control is checked against the lab and never sent again. Turn on **Explain** in the
+header for a description of every panel. [docs/demo-script.md](docs/demo-script.md) walks through
+every attack.
 
 ## Stop
 
@@ -126,7 +145,11 @@ Run the setup checker. Every problem it finds comes with a fix, and it never pri
   `LAB_CONSOLE_PORT`, make sure that exact port is free, or unset it to choose automatically.
 - **The log says the analysis was refused or Monitor stopped:** fix `overrides.toml` or the key
   file.
-- **Nothing is happening:** the agent only scans while the dashboard tab is open.
+- **Flagged activity waits for a dashboard:** the agent scans all the time but starts an analysis
+  only while the dashboard is open. To analyze without it, set `analyze_headless = true` under
+  `[watch]` in `integrations.toml`; bounded autonomy can then act with no one watching.
+- **Writes says another instance writes:** a second agent is running on the same settings; stop it,
+  or wait 30 seconds after it stopped.
 - **The setup checker warns that `hourly_model_calls` is no longer used:** delete that line from
   `integrations.toml`; there is no hourly cap any more.
 - **An explicit dashboard port is taken:** omit `--port`; plain `tools\demo.py up` selects a free one.
@@ -137,14 +160,16 @@ Run the setup checker. Every problem it finds comes with a fix, and it never pri
 .venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-They run offline: no model, no Docker and no private settings.
+They run offline: no model, no Docker, no lab and no private settings.
 
 ## More documentation
 
 - [docs/demo-script.md](docs/demo-script.md): a presenter's walkthrough.
 - [docs/architecture.md](docs/architecture.md): how the parts fit together, and the trust boundaries.
+- [docs/connectors.md](docs/connectors.md): the connector interface, and how to add a system.
 - [docs/design.md](docs/design.md): detailed behavior, settings and limits.
 - [docs/warehouse-integration.md](docs/warehouse-integration.md): how the agent connects to the lab.
 - [docs/action-catalog.md](docs/action-catalog.md) and [docs/threat-model.md](docs/threat-model.md): actions, tiers and threats.
-- [docs/releases/MVP.md](docs/releases/MVP.md): the live verification record.
+- [docs/decisions/0003-product.md](docs/decisions/0003-product.md): why the agent is built this way.
+- [docs/releases/v2.md](docs/releases/v2.md) and [docs/releases/MVP.md](docs/releases/MVP.md): the live verification records.
 - [CHECKLIST.md](CHECKLIST.md) and [AGENTS.md](AGENTS.md): the plan, and the rules for agents and reviewers.
