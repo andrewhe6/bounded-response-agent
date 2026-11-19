@@ -32,11 +32,68 @@ Proposals and reports name the system in the same fields for every connector: `m
 connector's `id`, `run_id` its deployment's current run, `event_sequence` the newest event a
 capture covers, and `evidence_digest` the capture both are bound to. A comparison's candidates
 follow `product/comparison.py`.
+
+Every connector declares the interface version it implements (`interface`, O1b); the registry
+refuses one that doesn't declare `INTERFACE`. Beside the connector, a connector may offer its
+setup hooks (`ConnectorSetup`): its settings table's validation, its setup checks and its
+launcher. They load with the standard library alone, because the setup checker and the launcher
+run before the agent's packages are installed.
 """
 
 from __future__ import annotations
 
-from typing import Any, Callable, Mapping, Protocol, Sequence, runtime_checkable
+from pathlib import Path
+from typing import Any, Callable, Mapping, NamedTuple, Protocol, Sequence, runtime_checkable
+
+# The connector interface this build speaks. A change that breaks a connector raises it.
+INTERFACE = 1
+
+
+class Check(NamedTuple):
+    """One setup check's answer, as `bra check` prints it. Never a secret in any field."""
+    status: str      # "OK", "WARN" or "FAIL"
+    name: str
+    detail: str
+    fix: str = ""
+
+
+@runtime_checkable
+class Launcher(Protocol):
+    """How `tools/demo.py` starts and stops a system on this computer. It never sends an operator
+    action (an attack, a scenario, a fault) to the system: those stay in the system's own tools."""
+
+    console_name: str    # what the operator calls the system's own console ("the lab console")
+    console_hint: str    # how to open that console by hand when its link can't be read
+
+    def start(self, say: Callable[[str], None]) -> bool:
+        """Start the system unless it already runs, and wait until it is ready; say why not."""
+
+    def stop(self, *, volumes: bool, say: Callable[[str], None]) -> bool: ...
+    def status(self) -> tuple[bool, str]:
+        """(whether the system is ready, one line about it)."""
+
+    def console(self) -> str | None:
+        """The system console's link for this boot (it may carry a token: opened, never printed)."""
+
+
+@runtime_checkable
+class ConnectorSetup(Protocol):
+    """A connector's setup hooks, importable with the standard library alone."""
+
+    id: str
+
+    def settings(self, table: Mapping[str, Any], base: Path) -> Any:
+        """Validate the connector's own table of integrations.toml (`base`: where relative paths
+        resolve); raise ValueError saying what is wrong. Without a settings file the connector runs
+        with its defaults, and this isn't called."""
+
+    def checks(self, *, live: bool) -> list[Check]:
+        """The connector's own setup checks; with `live`, also the running system. Read-only: no
+        write to the system, no model call, no secret printed."""
+
+    def launcher(self) -> Launcher | None:
+        """How the launcher starts and stops this system; None when the operator does it. Raise
+        ValueError with the fix when the settings can't say where the system is."""
 
 
 @runtime_checkable
@@ -89,6 +146,7 @@ class Connector(Protocol):
 
     # ----- identity and the reviewed records
     id: str                    # a short name; a proposal's and a report's `mode`, and the audit prefix
+    interface: int             # the interface version it implements; the registry needs INTERFACE
     title: str                 # what the dashboard calls the system
     policy_id: str             # the reviewed response policy this connector's actions answer to
     baseline_id: str           # the reviewed baseline its detection rules read

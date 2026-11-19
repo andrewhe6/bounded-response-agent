@@ -16,7 +16,7 @@ import server
 from integrations.warehouse import control
 from integrations.warehouse import executor as execution
 from product.decision import DecisionRunner
-from product.integration_settings import WarehouseSettings
+from integrations.warehouse.settings import WarehouseSettings
 from product.monitor import MonitorRunner
 from product.reference_store import ReferenceStore
 from product.runtime_store import RuntimeJournal

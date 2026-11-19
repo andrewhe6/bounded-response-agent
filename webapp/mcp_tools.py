@@ -32,5 +32,9 @@ def mcp_for(connector: Any) -> MCPServer:
     return server
 
 
-# The configured connector's server: what `server.mcp` names and what tests open sessions on.
-mcp = mcp_for(registry.load())
+def __getattr__(name: str) -> Any:
+    """`mcp`: the configured connector's server, what `server.mcp` names and what tests open
+    sessions on. It is built on first use, so importing the web app reads no settings (O1a)."""
+    if name == "mcp":
+        return mcp_for(registry.load())
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

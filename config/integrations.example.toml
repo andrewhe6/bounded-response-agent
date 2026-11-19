@@ -1,6 +1,10 @@
 # Copy this file to ~/.bounded-response-conf/integrations.toml outside the repository (or into the
 # folder BRA_CONFIG_DIR names). It holds no secrets. Every key is checked strictly; unknown keys
 # are refused.
+#
+# The file holds exactly one connector table, named for the connector it configures; the agent runs
+# that connector. Its keys are that connector's own (`bra check` validates them). This one is the
+# warehouse lab's. [watch] and [detection] below are the agent's own, for any connector.
 
 [warehouse]
 # The lab's read listener. Loopback only.

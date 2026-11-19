@@ -1,60 +1,134 @@
-"""Which connector the agent runs with (decision D15): built from a name, never imported by the core.
+"""Which connector the agent runs with (decisions D15, D19): built from a name, never imported by the core.
 
 Each connector has a name and a dotted path (`package.module:Class`), loaded only when the agent
-asks for it, so nothing in `product/` or `webapp/` imports a connector module. `BUILT_IN` holds the
-one connector this build ships; `register` adds another (the tests register a fake one). The
-private settings choose the connector by the table they hold: `[warehouse]`, or no settings file at
-all, is the warehouse lab, today the only connector.
+asks for it, so nothing in `product/` or `webapp/` imports a connector module. A connector may also
+name its setup hooks (`product.integration.ConnectorSetup`), which load with the standard library
+alone. Three sources, in order:
+
+- `BUILT_IN`: the connectors this build ships. Their names can't be taken by another source.
+- `register`: a connector added at run time (the tests register a fake one).
+- Plugins (O1b): an installed package's entry points in the `bounded_response.connectors` group
+  (the connector class) and, optionally, `bounded_response.setup` (its setup hooks).
+
+The private settings choose the connector by the one connector table they hold (O1a); without a
+settings file the agent runs the default connector. A connector that is unknown, isn't a connector
+or implements another interface version is refused with what to do about it.
 """
 
 from __future__ import annotations
 
 import importlib
 import re
+from importlib import metadata
+from pathlib import Path
 from typing import Any
 
-from product.integration import Connector
+from product import integration_settings
+from product.integration import INTERFACE, Connector, ConnectorSetup
 
 BUILT_IN = {"warehouse": "integrations.warehouse.connector:WarehouseConnector"}
+BUILT_IN_SETUP = {"warehouse": "integrations.warehouse.setup:WarehouseSetup"}
 DEFAULT = "warehouse"
-NAME = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+GROUP, SETUP_GROUP = "bounded_response.connectors", "bounded_response.setup"
+NAME = integration_settings.CONNECTOR_NAME
 PATH = re.compile(r"^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)*:[A-Za-z_][A-Za-z0-9_]*$")
 
 _connectors: dict[str, str] = dict(BUILT_IN)
+_setups: dict[str, str] = dict(BUILT_IN_SETUP)
 
 
-def register(name: str, path: str) -> None:
-    """Add a connector by name; a built-in name can't be replaced."""
-    if not NAME.fullmatch(name or "") or not PATH.fullmatch(path or ""):
+class ConnectorProblem(ValueError):
+    """A connector the agent can't run: unknown, not a connector, or another interface version.
+    The message says which connector and how to fix it."""
+
+
+def register(name: str, path: str, setup: str | None = None) -> None:
+    """Add a connector by name, with its setup hooks if it has them; a built-in name can't be replaced."""
+    if not NAME.fullmatch(name or "") or not PATH.fullmatch(path or "") or (
+            setup is not None and not PATH.fullmatch(setup)):
         raise ValueError("A connector needs a short lowercase name and a module:Class path.")
-    if name in BUILT_IN and path != BUILT_IN[name]:
+    if name in BUILT_IN and (path != BUILT_IN[name] or setup not in (None, BUILT_IN_SETUP.get(name))):
         raise ValueError(f"{name} is a built-in connector.")
     _connectors[name] = path
+    if setup is not None:
+        _setups[name] = setup
 
 
 def unregister(name: str) -> None:
     """Remove a connector `register` added; built-in connectors stay."""
     if name not in BUILT_IN:
         _connectors.pop(name, None)
+        _setups.pop(name, None)
+
+
+def _plugins(group: str) -> dict[str, str]:
+    """Installed entry points in `group`, by name. A malformed one, or one that would take a
+    built-in or registered name, is left out: an installed package never replaces a connector."""
+    try:
+        points = metadata.entry_points(group=group)
+    except Exception:  # a broken installation's metadata must not stop the agent: no plugins then
+        return {}
+    found: dict[str, str] = {}
+    for point in points:
+        if NAME.fullmatch(point.name) and PATH.fullmatch(point.value) and point.name not in _connectors:
+            found.setdefault(point.name, point.value)
+    return found
+
+
+def _path(name: str) -> str | None:
+    return _connectors.get(name) or _plugins(GROUP).get(name)
 
 
 def names() -> tuple[str, ...]:
-    return tuple(sorted(_connectors))
+    return tuple(sorted(set(_connectors) | set(_plugins(GROUP))))
 
 
-def configured_name() -> str:
-    """The connector the private settings describe. Each connector reads its own table; the only
-    table a valid settings file can hold today is `[warehouse]`, so the answer is the warehouse."""
-    return DEFAULT
+def configured_name(path: Path | None = None) -> str:
+    """The connector the private settings name (their one connector table); the default when there
+    is no settings file. A file that names no connector, or two, raises ValueError."""
+    return integration_settings.connector_table(path).name or DEFAULT
+
+
+def _unknown(name: str) -> ConnectorProblem:
+    return ConnectorProblem(
+        f"Unknown connector: {name}. This build knows {', '.join(names())}. Name one of them as the settings' "
+        f"connector table, or install the package that provides {name} (entry point group {GROUP}).")
+
+
+def _attribute(path: str) -> Any:
+    module_name, attribute = path.split(":")
+    return getattr(importlib.import_module(module_name), attribute)
 
 
 def connector_class(name: str | None = None) -> type:
+    """The named (or configured) connector's class, once it declares this build's interface."""
     name = name or configured_name()
-    path = _connectors.get(name)
+    path = _path(name)
     if path is None:
-        raise ValueError(f"Unknown connector: {name}.")
-    module_name, attribute = path.split(":")
-    return getattr(importlib.import_module(module_name), attribute)
+        raise _unknown(name)
+    cls = _attribute(path)
+    declared = getattr(cls, "interface", None)
+    if declared != INTERFACE:
+        raise ConnectorProblem(
+            f"The {name} connector implements connector interface {declared!r}; this agent build speaks "
+            f"interface {INTERFACE}. Install a {name} connector built for interface {INTERFACE}, or an agent "
+            "build that speaks its interface.")
+    return cls
+
+
+def setup(name: str | None = None) -> ConnectorSetup | None:
+    """The named (or configured) connector's setup hooks, without importing the connector itself;
+    None when the connector offers none."""
+    name = name or configured_name()
+    if _path(name) is None:
+        raise _unknown(name)
+    path = _setups.get(name) or (None if name in _connectors else _plugins(SETUP_GROUP).get(name))
+    if path is None:
+        return None
+    hooks = _attribute(path)()
+    if not isinstance(hooks, ConnectorSetup) or hooks.id != name:
+        raise ConnectorProblem(f"The {name} connector's setup hooks don't implement the setup interface.")
+    return hooks
 
 
 def load(name: str | None = None, **options: Any) -> Connector:
@@ -62,7 +136,7 @@ def load(name: str | None = None, **options: Any) -> Connector:
     name = name or configured_name()
     connector = connector_class(name)(**options)
     if not isinstance(connector, Connector):
-        raise TypeError(f"{name} does not implement the connector interface.")
+        raise ConnectorProblem(f"{name} does not implement the connector interface.")
     if connector.id != name:
-        raise ValueError(f"The {name} connector reports the id {connector.id!r}.")
+        raise ConnectorProblem(f"The {name} connector reports the id {connector.id!r}.")
     return connector

@@ -10,11 +10,44 @@ core in the tests to prove the core needs nothing else.
 
 ## Choosing the connector
 
-`product/registry.py` builds the configured connector by name. The built-in table maps
-`warehouse` to `integrations.warehouse.connector:WarehouseConnector`; a dotted path
-`module:Class` loads another. The dashboard and the watch get the connector they are handed, and
-`tests/test_product_boundary.py` fails if any module under `product/` or `webapp/` imports
-`integrations.*`.
+The private `integrations.toml` holds exactly one connector table, named for the connector it
+configures (`[warehouse]`, a plugin's own), beside the agent's own `[watch]` and `[detection]`
+tables. `product/registry.py` builds the connector that table names; without a settings file it
+builds the default, the warehouse. The core never reads the connector table's keys: the connector
+validates its own.
+
+The registry finds a connector by name in three places, in order:
+
+- **Built in**: `warehouse` → `integrations.warehouse.connector:WarehouseConnector`.
+- **Registered** at run time with `registry.register(name, "module:Class", setup="module:Class")`
+  (the tests register the kiosk this way).
+- **Plugins**: an installed package's entry points in the group `bounded_response.connectors` (the
+  connector class) and, optionally, `bounded_response.setup` (its setup hooks). A plugin never
+  takes a built-in or registered name, and damaged package metadata means no plugins, not a crash.
+
+Every connector declares the connector interface it implements, `interface = 1`
+(`product.integration.INTERFACE`). The registry refuses an unknown connector, one built for another
+interface, and one that doesn't implement the protocol, with a message that names it and says what
+to do; `bra check` prints it, and `bra serve` stops with it. The dashboard and the watch get the
+connector they are handed, and `tests/test_product_boundary.py` fails if any module under
+`product/` or `webapp/` imports `integrations.*`.
+
+## Setup hooks
+
+The setup checker (`bra check`) and the launcher (`tools/demo.py`) run before the agent's packages
+are installed, so a connector's setup hooks (`ConnectorSetup` in `product/integration.py`) load
+with the standard library alone, apart from the connector:
+
+| Member | What it does |
+| --- | --- |
+| `id` | The connector's name |
+| `settings(table, base)` | Validates the connector's own table of `integrations.toml`; `ValueError` says what is wrong |
+| `checks(live=)` | The connector's own setup checks (`Check(status, name, detail, fix)`), read-only; with `live`, the running system too |
+| `launcher()` | How `tools/demo.py up`, `down` and `status` start, stop and describe the system, or None when the operator does it |
+
+The warehouse's are in `integrations/warehouse/setup.py`: its settings (`settings.py`), the lab
+folder, Docker, the lab's read-only routes and its ports, and a launcher that runs `docker compose`
+in the lab folder. Loopback ports and fixed local commands for both come from `product/localhost.py`.
 
 ## The rules every connector follows
 
@@ -36,7 +69,7 @@ core in the tests to prove the core needs nothing else.
 
 | Group | Members | What the core does with them |
 | --- | --- | --- |
-| Identity | `id`, `title`, `policy_id`, `baseline_id`, `catalog`, `describe(scan, problem)` | Names the system in proposals (`mode`), the audit and the dashboard |
+| Identity | `id`, `interface`, `title`, `policy_id`, `baseline_id`, `catalog`, `describe(scan, problem)` | Names the system in proposals (`mode`), the audit and the dashboard |
 | The watch's scan | `scanner()`, `reader()`, `reviewed_baseline()`, `baseline_view()`, `classify(event, view)`, `applied_controls()`, `own_controls()`, `contained()`, `read_problem()`, `business_count()`, `problem_kinds`, `transient_problems`, `repair_rules`, `wording` | The model-free scan every few seconds: new events, the rule each matches (rules are reviewed data, `product/detection/rules.py`), the containment echo that needs no analysis, and the watch's own sentences |
 | Counters | `metric_scope()`, `metric_ignore()`, `describe_series()`, `metric_limits(baseline)` | The anomaly detector (`product/detection/anomaly.py`): which series to learn and judge, which labels mark a control's effect, how to word a series, and the reviewed hard limits |
 | Evidence | `capture(minutes, end=, anomalies=)`, `decision_capture()`, `references()`, `evidence_client()`, `proposal_current()`, `pinned_policy()`, `proposal_effect()` | One consistent capture bound by a digest, with the watch's anomalies frozen into it; Monitor's and Decision's read-only MCP view of it; whether a waiting proposal still holds |
@@ -59,7 +92,10 @@ IDs, the checked comparison, and the system's own rules for a proposal.
 3. **Implement the connector** in `integrations/<system>/`, delegating to modules beside it the way
    the warehouse does. Start from `tests/fake_connector.py`: it implements every member in a few
    lines.
-4. **Register it** in `product/registry.py` or name it by dotted path.
+4. **Register it**: declare `interface = 1`, write its setup hooks, and either add both to
+   `product/registry.py`'s built-in tables or publish them as entry points of a package
+   (`bounded_response.connectors`, `bounded_response.setup`). Its settings go in its own table of
+   `integrations.toml`.
 5. **Test it offline**: run the system in process if you can (the warehouse vendors its lab under
    `tests/fixtures/`), add it to `tests/test_connectors.py`'s parametrized tests, and give each
    detection rule, control and verification its own test. The boundary test must still pass.
@@ -69,6 +105,7 @@ IDs, the checked comparison, and the system's own rules for a proposal.
 | Module | Role |
 | --- | --- |
 | `connector.py` | The protocol, over the modules below |
+| `settings.py`, `setup.py` | The `[warehouse]` settings table, and the setup hooks: the lab's setup checks and its launcher |
 | `adapter.py` | Strict read adapter: fixed GET routes on the loopback read port, every shape validated |
 | `watch.py`, `rules.py`, `metrics.py` | The scanner, the rules' checks and default pack, and the counters the detector judges |
 | `actions.py`, `impact.py`, `decision.py`, `profile.py` | The action registry, mission impact and simulation, the checked comparison, and the analysis profile |

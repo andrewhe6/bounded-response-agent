@@ -210,6 +210,7 @@ def test_http_boundary_and_response_limits(monkeypatch):
 
 def test_configured_read_url_and_invalid_settings(monkeypatch, tmp_path):
     from product import integration_settings
+    from integrations.warehouse import settings as warehouse_settings
     from integrations.warehouse import control as warehouse_control
     opened = []
     def opener(*_handlers):
@@ -219,12 +220,12 @@ def test_configured_read_url_and_invalid_settings(monkeypatch, tmp_path):
     path = tmp_path / "integrations.toml"
     monkeypatch.setattr(integration_settings, "INTEGRATIONS_PATH", path)
     path.write_text(f'[warehouse]\nread_url = "http://localhost:9765"\n'
-                    f'contract = "{integration_settings.SUPPORTED_CONTRACT}"\n')
+                    f'contract = "{warehouse_settings.SUPPORTED_CONTRACT}"\n')
     warehouse.read_docker("/rules")
     warehouse_control.WarehouseControl().read("ready", RUN)
     assert opened == ["http://localhost:9765/rules", "http://localhost:9765/ready"]
     path.write_text('[warehouse]\nread_url = "http://192.0.2.1:8765"\n'
-                    f'contract = "{integration_settings.SUPPORTED_CONTRACT}"\n')
+                    f'contract = "{warehouse_settings.SUPPORTED_CONTRACT}"\n')
     with pytest.raises(ValueError, match="settings invalid"):
         warehouse.read_docker("/rules")
     with pytest.raises(ValueError, match="read_unavailable"):

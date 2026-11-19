@@ -12,7 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.request import ProxyHandler, HTTPRedirectHandler, build_opener
 
-from product.integration_settings import load_warehouse_settings
+from integrations.warehouse.settings import load_warehouse_settings
 from product.monitor import MONITOR_TOOL_NAMES
 from product.reference_store import ReferenceStore
 from product.timeutil import in_window, timestamp  # noqa: F401  (re-exported for the warehouse modules)

@@ -46,7 +46,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     serving = commands.add_parser("serve", help="start the dashboard and its MCP endpoint on loopback")
     serving.add_argument("--port", type=int, default=8000, help="loopback HTTP port (default: 8000)")
     checking = commands.add_parser("check", help="check this computer's setup; prints no secret")
-    checking.add_argument("--no-lab", action="store_true", help="skip the lab checks, before the lab is started")
+    checking.add_argument("--no-lab", action="store_true",
+                          help="skip the connected system's live checks, before it is started")
     commands.add_parser("version", help="print the version and the configuration folder")
     args = parser.parse_args(argv)
     if args.command == "version":

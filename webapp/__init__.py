@@ -14,7 +14,14 @@ combines them over the shared state in `state.State`:
 - `deps`: what the app reaches outside itself, in one place so tests can replace it.
 """
 
-from webapp.mcp_tools import mcp
 from webapp.routes import create_app
 
 __all__ = ["create_app", "mcp"]
+
+
+def __getattr__(name: str):
+    """`mcp`, the configured connector's MCP server, built on first use (webapp/mcp_tools.py)."""
+    if name == "mcp":
+        from webapp import mcp_tools
+        return mcp_tools.mcp
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

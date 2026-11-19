@@ -9,16 +9,27 @@ from __future__ import annotations
 import argparse
 from typing import Sequence
 
-from webapp import create_app, mcp
+from webapp import create_app
 
 __all__ = ["create_app", "main", "mcp"]
+
+
+def __getattr__(name: str):
+    """`mcp`, the configured connector's MCP server, built on first use (webapp/mcp_tools.py)."""
+    if name == "mcp":
+        import webapp
+        return webapp.mcp
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8000, help="Loopback HTTP port (default: 8000)")
     args = parser.parse_args(argv)
-    app = create_app(port=args.port)
+    try:
+        app = create_app(port=args.port)
+    except ValueError as error:  # e.g. settings that name no connector this build can run (O1)
+        raise SystemExit(f"The dashboard can't start: {error} Run `bra check` for the fix.") from None
     import uvicorn
     print(f"{app.state.connector.title} dashboard: http://127.0.0.1:{args.port}")
     print(f"MCP endpoint: http://127.0.0.1:{args.port}/mcp")

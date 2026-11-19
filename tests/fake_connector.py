@@ -280,10 +280,39 @@ class KioskWording:
         return f"sales stopped while {reverses} is in effect"
 
 
+class KioskSetup:
+    """The kiosk's setup hooks (O1c): its `[kiosk]` table may name the run, and it has no checks
+    and no launcher (nothing here starts a real system)."""
+
+    id = "kiosk"
+
+    def settings(self, table: Mapping[str, Any], base: Any) -> dict[str, str]:
+        if not set(table) <= {"run_id"}:
+            raise ValueError("[kiosk] has unknown keys.")
+        run_id = table.get("run_id", "kiosk-run-1")
+        if type(run_id) is not str or not 1 <= len(run_id) <= 40:
+            raise ValueError("[kiosk] run_id must be a short string.")
+        return {"run_id": run_id}
+
+    def checks(self, *, live: bool) -> list:
+        return []
+
+    def launcher(self) -> None:
+        return None
+
+
+def kiosk_settings() -> dict[str, str]:
+    """The kiosk's settings from integrations.toml, as a connector reads its own table."""
+    from product import integration_settings
+    found = integration_settings.connector_table()
+    return KioskSetup().settings(found.table if found.name == "kiosk" else {}, found.base)
+
+
 class KioskConnector:
     """The kiosk, as the core sees it."""
 
     id, title = "kiosk", "Kiosk (test system)"
+    interface = 1
     policy_id, baseline_id = POLICY_ID, BASELINE_ID
     catalog = KioskCatalog
     problem_kinds = frozenset({"unreachable"})
@@ -292,7 +321,7 @@ class KioskConnector:
     wording = KioskWording()
 
     def __init__(self, system: KioskSystem | None = None) -> None:
-        self.system = system or KioskSystem()
+        self.system = system or KioskSystem(kiosk_settings()["run_id"])
 
     def describe(self, scan: Mapping[str, Any] | None = None, problem: str | None = None) -> dict[str, Any]:
         return {"id": self.id, "title": self.title, "contract": "1.x", "source": "memory",

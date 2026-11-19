@@ -270,12 +270,12 @@ Their boxes stay open for the orders platform (P3), which stays stretch.
    O18 → O19. Each of O14's threats lands with the task it covers.
 
 - [x] **O0 Plan revision 7:** D18–D24, this section, `AGENTS.md`'s change control and `CLAUDE.md`. `AGENTS.md`'s layout and safety boundaries change with the tasks that change them, and O18 checks them.
-- [ ] **O1 Configure the connector.** Depends on O0.
-  - [ ] **O1a Settings name the connector.** `integrations.toml` holds one connector table (`[warehouse]`, `[contract]`, a plugin's own), which that connector validates through a new member; the core keeps `[watch]` and `[detection]`. `registry.configured_name()` reads the table instead of returning `warehouse`; no settings file still means the warehouse.
-  - [ ] **O1b Connectors as plugins.** Entry points (`bounded_response.connectors`) beside the built-in table, and an interface version every connector declares; an unknown or incompatible connector is refused, and `bra check` says which and how to fix it.
-  - [ ] **O1c Connector-aware setup.** The setup checker asks the connector for its own checks (today's lab checks move into the warehouse connector), and the launcher starts or stops a system only through a connector hook.
+- [x] **O1 Configure the connector.** Depends on O0.
+  - [x] **O1a Settings name the connector.** `integrations.toml` holds one connector table (`[warehouse]`, `[contract]`, a plugin's own), which that connector validates through a new member; the core keeps `[watch]` and `[detection]`. `registry.configured_name()` reads the table instead of returning `warehouse`; no settings file still means the warehouse.
+  - [x] **O1b Connectors as plugins.** Entry points (`bounded_response.connectors`) beside the built-in table, and an interface version every connector declares; an unknown or incompatible connector is refused, and `bra check` says which and how to fix it.
+  - [x] **O1c Connector-aware setup.** The setup checker asks the connector for its own checks (today's lab checks move into the warehouse connector), and the launcher starts or stops a system only through a connector hook.
   - **Done when:**
-    - [ ] The kiosk connector runs the real server from its settings alone.
+    - [x] The kiosk connector runs the real server from its settings alone (`tests/test_connectors.py`, as an installed plugin with a `[kiosk]` table).
 - [ ] **O2 One agent per system.** Depends on O0 (D22).
   - [ ] **O2a Runtime folder.** `BRA_RUNTIME_DIR` (default `runtime/`) holds the store and the journals; `bra serve` takes it with the configuration folder and the port, so each system's agent is one pair of folders and one port.
   - [ ] **O2b A lease per system.** The lease names its connector and deployment, so agents for two systems both write, and two for one system still exclude each other. A runtime folder records the connector that created it, and an agent for another connector refuses to open it.

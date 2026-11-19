@@ -15,13 +15,14 @@ from integrations.warehouse import actions, control_tools, deps, metrics, operat
 from integrations.warehouse.decision import BASELINE_ID, POLICY_ID, reviewed_baseline
 from integrations.warehouse.grant import WarehouseGrantChecks, pinned_policy
 from integrations.warehouse.impact import BaselineView, anomalous_flows, simulate_response, suspicious_flows
-from product.integration_settings import SUPPORTED_CONTRACT, load_warehouse_settings
+from integrations.warehouse.settings import SUPPORTED_CONTRACT, load_warehouse_settings
 
 
 class WarehouseConnector:
     """The warehouse lab, as the core sees it."""
 
     id = "warehouse"
+    interface = 1
     title = "Warehouse lab"
     policy_id = POLICY_ID
     baseline_id = BASELINE_ID
