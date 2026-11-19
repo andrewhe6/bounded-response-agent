@@ -18,6 +18,7 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from product import autonomy
 from product import watch as watch_loop
 from webapp import deps
 
@@ -68,6 +69,8 @@ class WatchWiring:
                              "expires_at": proposal.get("expires_at"),
                              # Bounded autonomy (D11) authorized it: no operator decision is awaited.
                              "authorized_by_policy": self.decision_state.get("operator_choice") == "policy",
+                             # Observe-only (D17): a waiting proposal is kept for the record; nothing runs.
+                             "observe_only": self.autonomy_mode == autonomy.OBSERVE,
                              # A control the operator has not decided on yet.
                              "awaiting": (self.decision_state["status"] == "completed"
                                           and self.decision_state["operator_choice"] is None

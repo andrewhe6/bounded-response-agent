@@ -210,6 +210,18 @@ def test_the_agents_own_writes_and_a_new_run_start_over_without_judging():
     assert [item["rule"] for item in fresh.scan()] == ["A1"]  # flagged again on the new run
 
 
+
+def test_a_new_runs_first_scan_is_judged_from_zero():
+    """An attack that resets the lab first starts a new run: its counters start from zero after the
+    old run's last scan, so the first scan of the new run already shows the attack."""
+    learned, counters = warmed(limits=[LIMIT])
+    fresh = Counters(learned, run=OTHER_RUN)
+    fresh.at = counters.at
+    fresh.add("bytes", 2000, flow="f1", outcome="observed")  # 6,000 a minute, in the run's first 20 seconds
+    assert [(item["rule"], item["run_id"]) for item in fresh.scan(limits=[LIMIT])] == [("A4", OTHER_RUN)]
+    restarted = detector()  # after a restart there is no earlier scan: the first is only a starting point
+    assert Counters(restarted, run=OTHER_RUN).scan(limits=[LIMIT]) == []
+
 def test_the_learned_profile_survives_a_restart_and_relearning_forgets_it(tmp_path):
     path = tmp_path / "agent.sqlite3"
     store = AgentStore(path)

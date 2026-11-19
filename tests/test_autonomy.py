@@ -400,6 +400,10 @@ def test_observe_only_watches_and_proposes_but_nothing_runs(lab, autonomous, mon
     assert decision["approval_request"] is None  # none requested: nothing could approve it
     assert any(text.startswith("observe-only: restrict_network_flow is proposed for the record")
                for text in log(browser, "agent"))
+    assert any("kept for the record, since the agent observes only" in text for text in log(browser, "alert"))
+    assert not any("awaiting your approval" in text for text in log(browser, "alert"))
+    activity = browser.get("/api/overview").json()["activity"]
+    assert activity["kind"] == "scan" and activity["text"].startswith("Observing only: the proposal to")
     refused = browser.post("/api/decision/review", json=exact(decision["proposal"], execute=True))
     assert refused.status_code == 409 and "observes only" in refused.json()["error"]
     assert app.state.grants._grants == {} and lab.transport.sent == []

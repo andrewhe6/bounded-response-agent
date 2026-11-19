@@ -150,8 +150,14 @@ class AnomalyDetector:
 
     def _run(self, run_id: str | None) -> None:
         if run_id != self.run_id:
+            # A new run's counters start from zero, after the last scan of the run before: its first
+            # scan is judged against zero over that interval, so activity that starts a run (an
+            # attack that resets the lab first) is seen. With no earlier scan, as after a restart,
+            # the first scan is only a starting point.
+            follows = self.run_id is not None and self.last_at is not None
             self.run_id = run_id
-            self.last, self.last_at = None, None
+            self.last = {} if follows else None
+            self.last_at = self.last_at if follows else None
             self.window.clear()
             self.noted.clear()
             self.dropped.clear()

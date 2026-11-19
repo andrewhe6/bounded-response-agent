@@ -278,6 +278,9 @@ class Watch:
             return {"kind": "busy", "text": "Monitor is reading the evidence"}
         if self.status in self.connector.problem_kinds:
             return {"kind": "down", "text": self.message}
+        if decision.get("awaiting") and decision.get("observe_only"):
+            return {"kind": "scan", "text": "Observing only: the proposal to " + self.label(decision.get("action"))
+                                            + " is kept for the record, and nothing runs"}
         if decision.get("awaiting"):
             return {"kind": "wait", "text": "Your turn: approve or reject the proposal to "
                                             + self.label(decision.get("action")),
@@ -433,6 +436,9 @@ class Watch:
             if decision["action"] == self.connector.catalog.MONITOR:
                 self.note("agent", f"Monitor rates the risk {monitor.get('risk_level')}; Decision: keep monitoring, "
                                    f"no action needed · {decision['proposal_id']}, {calls} model calls")
+            elif decision.get("observe_only"):
+                self.note("alert", f"Decision proposes to {self.label(decision['action'])}: kept for the record, "
+                                   f"since the agent observes only · {decision['proposal_id']}, {calls} model calls")
             else:
                 self.note("alert", f"Decision proposes to {self.label(decision['action'])}: awaiting your "
                                    f"approval · {decision['proposal_id']}, {calls} model calls")

@@ -245,11 +245,11 @@ describe the orders platform's version.
 - [x] **N8 Headless and packaging:** the scan runs whenever the server runs, and an analysis starts with no dashboard open only when `analyze_headless` is on. `BRA_CONFIG_DIR`. `pyproject.toml` (version 2.0.0) and `bra serve|check|version`. The launcher, the setup checker (which fails a configuration folder inside a repository) and the templates follow; `[detection]` and `analyze_headless` are in the template.
 - [x] **N9 Dashboard:** the map draws the connector's topology (`topology` and `map_view`, the warehouse's in `integrations/warehouse/topology.py`); the header has the three-way mode and whether this instance may write; a System tab shows the connector, the watch and whether analyses run headless, detection (the warm-up, anomalies, limits and an audited relearn), and the operations journal with reconciliation and the lease; the evidence tab lists the run's anomalies and who cites them.
 - [x] **N10 Docs:** the README, the architecture, the design notes (the removed reporting demo's sections go), the interface doc as built, `docs/connectors.md`, decision 0003, the threat model (T15–T18), the warehouse integration, the action catalog's expected results, the demo script and 0002.
-- [ ] **N11 Verification and release:** the suite after every task; live checks within 40 model calls, recorded in `docs/releases/v2.md`; the agent pull request. Left for Person A: review and merge it, after which `v2.0.0` is tagged.
+- [x] **N11 Verification and release:** the suite after every task; live checks within 40 model calls, recorded in `docs/releases/v2.md`; the agent pull request. Left for Person A: review and merge it, after which `v2.0.0` is tagged. Evidence: [docs/releases/v2.md](docs/releases/v2.md) (2026-11-18: every matrix row and `siphon` live, a restart mid-execution reconciled without a resend, 28 model calls) and this branch's pull request.
 - **Done when:**
-  - [ ] The offline suite passes with nothing deselected, including the fake connector and the boundary test.
-  - [ ] Every row of M's matrix and N's `siphon` row pass live, within 40 model calls.
-  - [ ] A restart in the middle of an execution is reconciled live, without resending.
+  - [x] The offline suite passes with nothing deselected, including the fake connector and the boundary test.
+  - [x] Every row of M's matrix and N's `siphon` row pass live, within 40 model calls.
+  - [x] A restart in the middle of an execution is reconciled live, without resending.
 
 ---
 
