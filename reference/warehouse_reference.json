@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "dataset_id": "warehouse-configuration-proposal",
-  "version": "0.6.0-reviewed",
+  "version": "0.7.0-reviewed",
   "synthetic": true,
-  "reviewed_on": "2026-11-15; lab contract 3: two intake lanes, flows, inventory reads, bounded autonomy; synthetic demo",
+  "reviewed_on": "2026-11-18; lab contract 3.1: detection rules as reviewed data; synthetic demo",
   "organization": "Warehouse lab: configuration proposal for operator and teammate review",
   "assets": [
     {
@@ -120,6 +120,16 @@
         "readers": ["inventory-reconciler", "report-builder"],
         "max_rows": 100
       },
+      "detection_rules": [
+        {"id": "R1", "kind": "alert", "title": "a process outside the baseline, with unknown approval, or as an unexpected account", "match": {"event_type": "process_start"}, "check": "process_unexpected", "summary": "new process {detail.process} started on {source_asset}{as_account}; {reason}"},
+        {"id": "R2", "kind": "alert", "title": "an upload on a flow the baseline doesn't approve", "match": {"event_type": "network_connection", "source_asset": "gateway"}, "check": "flow_unapproved", "summary": "{detail.process}'s upload to {detail.destination} {outcome_text}; the baseline doesn't approve that path"},
+        {"id": "R4", "kind": "alert", "title": "a control refused or denied activity", "match": {"event_type": "network_connection", "source_asset": "gateway", "outcome": ["denied", "failed"]}, "summary": "approved upload by {detail.process} to {detail.destination} {outcome_text}"},
+        {"id": "R3", "kind": "alert", "title": "an inventory read beyond the baseline's readers or bound", "match": {"event_type": "db_query"}, "check": "read_unallowed", "summary": "{detail.process} as {detail.account} read {detail.rows} rows of {detail.table} ({detail.query}); the baseline doesn't allow that read"},
+        {"id": "R4", "kind": "alert", "title": "a control refused or denied activity", "match": {"event_type": "control_denial"}, "summary": "{source_asset} refused an activity: {detail.reason}"},
+        {"id": "R5", "kind": "alert", "title": "a control changed outside the agent", "match": {"event_type": "control_changed"}, "summary": "a control changed outside the agent: {action_label} ({detail.target|80})"},
+        {"id": "R6", "kind": "alert", "title": "the order service unavailable", "match": {"event_type": "health_condition", "detail.available": false}, "summary": "the order service reports it is unavailable"},
+        {"id": "I1", "kind": "info", "title": "an approved change recorded", "match": {"event_type": "change_record", "detail.status": "approved"}, "summary": "approved change {detail.change_id} recorded for {detail.process}: {detail.purpose|80}"}
+      ],
       "limitations": [
         "Configuration proposal derived from the warehouse lab's routine order workflow (bounded-response-docker, warehouse/docs/lab-guide.md); refine with operators.",
         "Counts describe attempts per step, not a fixed count per review window.",

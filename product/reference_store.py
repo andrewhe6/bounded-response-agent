@@ -21,9 +21,11 @@ TOP_KEYS = {"schema_version", "dataset_id", "version", "synthetic", "reviewed_on
             "organization", *COLLECTIONS}
 RECORD_KEYS = {
     "assets": ({"id", "kind", "name"}, {"role", "purpose", "requires"}),
-    # Reference 0.6.0 adds the baseline's approved processes, flows and inventory reads.
+    # Reference 0.6.0 adds the baseline's approved processes, flows and inventory reads, and 0.7.0
+    # its detection rules (decision D16).
     "baselines": ({"id", "scope", "workflow", "known_destination", "limitations"},
-                  {"usual_report_count", "expected_orders_per_step", "processes", "approved_flows", "inventory_reads"}),
+                  {"usual_report_count", "expected_orders_per_step", "processes", "approved_flows", "inventory_reads",
+                   "detection_rules"}),
     "behavior_guides": ({"id", "title", "signals", "benign_explanations", "additional_evidence", "conclusion_limit"}, set()),
     # Reference 0.6.0 adds the policy's bounded-autonomy limits.
     "response_policies": ({"id", "title", "allowed_actions", "approval_required_for", "constraints", "limitations"},
@@ -66,6 +68,35 @@ def _inventory_reads(value: Any) -> bool:
             and type(value["table"]) is str and 0 < len(value["table"]) <= 80
             and _strings(value["readers"]) and value["readers"] != []
             and type(value["max_rows"]) is int and 1 <= value["max_rows"] <= 1_000_000)
+
+
+# A detection rule's shape (product/detection/rules.py checks it against its connector's checks).
+RULE_KEYS, RULE_OPTIONAL_KEYS = {"id", "kind", "title", "match", "summary"}, {"check"}
+
+
+def _detection_rules(value: Any) -> bool:
+    """1-24 rule records of the right shape: an ID like R2, a kind, a title and a summary of at most 240
+    characters, an optional check name, and a match of 1-6 dotted fields with simple values."""
+    def simple(item: Any) -> bool:
+        return (type(item) is str and 0 < len(item) <= 80) or type(item) in (bool, int)
+
+    if type(value) is not list or not 1 <= len(value) <= 24:
+        return False
+    for rule in value:
+        if (type(rule) is not dict or not RULE_KEYS <= set(rule) or set(rule) - RULE_KEYS - RULE_OPTIONAL_KEYS
+                or type(rule["id"]) is not str or not re.fullmatch(r"[A-Z][0-9]{1,2}", rule["id"])
+                or rule["kind"] not in {"alert", "info"}
+                or any(type(rule[key]) is not str or not 0 < len(rule[key]) <= 240 for key in ("title", "summary"))
+                or ("check" in rule and (type(rule["check"]) is not str
+                                         or not re.fullmatch(r"[a-z_]{1,40}", rule["check"])))
+                or type(rule["match"]) is not dict or not 1 <= len(rule["match"]) <= 6):
+            return False
+        for path, expected in rule["match"].items():
+            values = expected if type(expected) is list else [expected]
+            if (not re.fullmatch(r"[a-z_]{1,40}(\.[a-z_]{1,40})?", path) or not 1 <= len(values) <= 8
+                    or not all(simple(item) for item in values)):
+                return False
+    return True
 
 
 def _autonomy(value: Any) -> bool:
@@ -131,6 +162,9 @@ def _validate(data: Any) -> None:
                 elif key == "autonomy":
                     if not _autonomy(value):
                         raise ValueError("Invalid policy autonomy.")
+                elif key == "detection_rules":
+                    if not _detection_rules(value):
+                        raise ValueError("Invalid baseline detection rules.")
                 elif key in {"usual_report_count", "expected_orders_per_step"}:
                     if type(value) is not int or not 1 <= value <= 1000:
                         raise ValueError("Invalid usual report count.")

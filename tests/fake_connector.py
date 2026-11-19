@@ -15,11 +15,29 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping, Sequence
 
+from product.detection.rules import RulePack
 from product.timeutil import timestamp
 
 POLICY_ID, BASELINE_ID = "POL-KIOSK", "BASE-KIOSK"
 FEED = "sales-feed"
 MONITOR, PAUSE, RESUME = "continue_monitoring", "pause_feed", "resume_feed"
+# The kiosk's detection rules, as data for the generic engine (decision D16).
+KIOSK_RULES = [
+    {"id": "K1", "kind": "alert", "title": "a login the baseline doesn't list", "match": {"event_type": "login"},
+     "check": "user_unlisted", "summary": "a login by {detail.user}, who the baseline doesn't list"},
+    {"id": "K2", "kind": "alert", "title": "an upload the baseline doesn't approve",
+     "match": {"event_type": "upload", "outcome": "observed"}, "check": "upload_unapproved",
+     "summary": "an upload to {detail.destination} the baseline doesn't approve"},
+]
+
+
+def user_unlisted(event: Mapping[str, Any], view: Any) -> str | None:
+    return None if event["detail"].get("user") in (view or {}).get("approved_users", []) else "unlisted"
+
+
+def upload_unapproved(event: Mapping[str, Any], view: Any) -> str | None:
+    pair = [event["source_asset"], event["detail"].get("destination")]
+    return None if pair in (view or {}).get("approved_uploads", []) else "unapproved"
 
 
 @dataclass(frozen=True)
@@ -284,14 +302,11 @@ class KioskConnector:
     def baseline_view(self, baseline: Any) -> Any:
         return baseline or {}
 
+    rules = RulePack(KIOSK_RULES, {"user_unlisted": user_unlisted, "upload_unapproved": upload_unapproved},
+                     lambda event: {}, ())
+
     def classify(self, event: Mapping[str, Any], view: Any) -> tuple[str, str, str] | None:
-        detail = event["detail"]
-        if event["event_type"] == "login" and detail.get("user") not in (view or {}).get("approved_users", []):
-            return "K1", "alert", f"a login by {detail.get('user')}, who the baseline doesn't list"
-        if (event["event_type"] == "upload" and event["outcome"] == "observed"
-                and [event["source_asset"], detail.get("destination")] not in (view or {}).get("approved_uploads", [])):
-            return "K2", "alert", f"an upload to {detail.get('destination')} the baseline doesn't approve"
-        return None
+        return self.rules.classify(event, view)
 
     def applied_controls(self, controls: Mapping[str, Any]) -> list[str]:
         return [PAUSE] if controls["feed"]["paused"] else []

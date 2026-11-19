@@ -55,6 +55,8 @@ class BaselineView:
         reads = baseline.get("inventory_reads") or {}
         self.table, self.readers = reads.get("table"), set(reads.get("readers") or ())
         self.max_rows = reads.get("max_rows") or 0
+        # The reviewed detection rules (reference 0.7.0); integrations/warehouse/rules.py runs them.
+        self.rules = baseline.get("detection_rules") or None
 
     def account(self, host: Any, process: Any) -> str | None:
         """The account the baseline knows this process runs as, approved or not."""

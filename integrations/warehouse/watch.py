@@ -22,6 +22,7 @@ from integrations.warehouse import actions
 from integrations.warehouse.adapter import (events_path, read_docker, read_run_events, validate_components,
                                            validate_controls, validate_metrics)
 from integrations.warehouse.impact import EFFECTS, BaselineView, closes
+from integrations.warehouse.rules import DEFAULT_PACK, pack_for
 from product import watch as generic
 # The generic loop's names, re-exported for the warehouse's callers and tests.
 from product.watch import (AUTO_MINUTES, AUTO_ROUNDS, BLOCKED, DASHBOARD_TIMEOUT, FINISHED, LOG_LIMIT,  # noqa: F401
@@ -34,18 +35,10 @@ UNHEALTHY = ("the lab is unhealthy: orders are not being processed, and the agen
              "recover it in the lab (`demo.py fault clear`, or `demo.py reset` for a fresh run)")
 
 
-# The watch's review rules (M3b). Every flag names its rule, in the log, the incident and the
-# evidence view. The reviewed baseline's approved processes, flows and inventory reads (reference
-# 0.6.0) decide R1-R3; the others need no baseline.
-RULES = {
-    "R1": "a process outside the baseline, with unknown approval, or as an unexpected account",
-    "R2": "an upload on a flow the baseline doesn't approve",
-    "R3": "an inventory read beyond the baseline's readers or bound",
-    "R4": "a control refused or denied activity",
-    "R5": "a control changed outside the agent",
-    "R6": "the order service unavailable",
-    "I1": "an approved change recorded",
-}
+# The watch's review rules (M3b) are reviewed data since N5b (decision D16): the reviewed baseline's
+# `detection_rules`, or the warehouse's default pack (integrations/warehouse/rules.py), which repeats
+# them. Every flag names its rule, in the log, the incident and the evidence view.
+RULES = DEFAULT_PACK.titles
 
 
 def reviewed_baseline() -> dict[str, Any] | None:
@@ -66,45 +59,7 @@ def classify(event: dict[str, Any], baseline: BaselineView | dict[str, Any] | No
     is plain language; the log adds the rule and the event ID after it.
     """
     view = baseline if isinstance(baseline, BaselineView) else BaselineView(baseline)
-    kind, detail, source = event["event_type"], event["detail"], event["source_asset"]
-    if kind == "process_start":
-        process, account = detail.get("process"), detail.get("account")
-        why = ("its approval is unknown" if detail.get("approved_status") == "unknown" else
-               "the baseline doesn't list it" if not view.approved(source, process) else
-               "the baseline doesn't expect that account"
-               if account is not None and account != view.account(source, process) else None)
-        if why is None:
-            return None
-        named = f" as {_text(account)}" if account is not None else ""
-        return "R1", "alert", f"new process {_text(process)} started on {_text(source)}{named}; {why}"
-    if kind == "network_connection" and source == "gateway":
-        process, destination = detail.get("process"), detail.get("destination")
-        outcome = {"observed": "went through", "denied": "was denied at the gateway"}.get(event["outcome"], "failed")
-        if (event.get("workstation_id"), process, destination) not in view.flows:
-            return "R2", "alert", (f"{_text(process)}'s upload to {_text(destination)} {outcome}; the baseline "
-                                   "doesn't approve that path")
-        if event["outcome"] != "observed":
-            return "R4", "alert", f"approved upload by {_text(process)} to {_text(destination)} {outcome}"
-        return None
-    if kind == "db_query":
-        rows = detail.get("rows")
-        if (detail.get("process") in view.readers and detail.get("table") == view.table
-                and detail.get("query") != "bulk_export" and type(rows) is int and rows <= view.max_rows):
-            return None
-        return "R3", "alert", (f"{_text(detail.get('process'))} as {_text(detail.get('account'))} read "
-                               f"{_text(rows)} rows of {_text(detail.get('table'))} ({_text(detail.get('query'))}); "
-                               "the baseline doesn't allow that read")
-    if kind == "control_denial":
-        return "R4", "alert", f"{_text(source)} refused an activity: {_text(detail.get('reason'))}"
-    if kind == "control_changed":
-        return "R5", "alert", (f"a control changed outside the agent: {actions.label(detail.get('action'))} "
-                               f"({_text(detail.get('target'), 80)})")
-    if kind == "health_condition" and detail.get("available") is False:
-        return "R6", "alert", "the order service reports it is unavailable"
-    if kind == "change_record" and detail.get("status") == "approved":
-        return "I1", "info", (f"approved change {_text(detail.get('change_id'))} recorded for "
-                              f"{_text(detail.get('process'))}: {_text(detail.get('purpose'), 80)}")
-    return None
+    return pack_for(view).classify(event, view)
 
 
 # The controls whose effect shows up as a stopped attempt: an upload the gateway denied, or an

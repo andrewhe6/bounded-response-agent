@@ -19,6 +19,7 @@ import pytest
 
 from product.reference_store import ReferenceStore
 from integrations.warehouse.decision import comparison
+from integrations.warehouse.grant import REVIEWED_REFERENCE_VERSION
 
 REPO = Path(__file__).resolve().parents[1]
 EVAL = REPO / "tests" / "warehouse_evaluation"
@@ -134,7 +135,7 @@ def test_mission_impact_text_is_not_authorization() -> None:
     # order intake is on the backup station, so the C12 gate still has no authorized disruption.
     policy = ReferenceStore(REPO / "reference" / "warehouse_reference.json").lookup(
         "response_policies", "POL-WH-RESPONSE")
-    assert policy["status"] == "ok" and policy["version"] == "0.6.0-reviewed"
+    assert policy["status"] == "ok" and policy["version"] == REVIEWED_REFERENCE_VERSION
     assert "isolate_workstation" in policy["record"]["approval_required_for"]
     gate = next(rule for rule in policy["record"]["constraints"] if "rule C12" in rule)
     assert "only while order intake is on backup-station-01" in gate
