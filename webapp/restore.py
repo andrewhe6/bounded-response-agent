@@ -1,4 +1,4 @@
-"""Bringing the lab back to normal: the undo of a control in effect, or the order-service repair.
+"""Bringing the system back to normal: the undo of a control in effect, or the repair of a failed service.
 
 Trusted code builds each proposal from the execution records and the watch's latest scan, with
 no model call; it runs only after the operator approves that exact proposal.
@@ -140,7 +140,7 @@ class Restore:
                                                          if candidate["origin"] == "outside" else ""))
         self.incident("undo_proposed", f"{'the agent' if proposed_by == 'agent' else 'the operator'} asked for "
                                        f"{what}: {proposal['action']}, awaiting approval", stage="undo_proposed",
-                      open_as="restore", run_id=candidate["run_id"], title=f"Restore the lab: {what}",
+                      open_as="restore", run_id=candidate["run_id"], title=f"Restore the system: {what}",
                       refs={"proposals": [proposal["rollback_id"]], "events": [candidate["key"]]})
         self.sync_restore()
         return 200, None
@@ -149,8 +149,8 @@ class Restore:
         """Add an undo's or a repair's reported outcome to the open incident; a full restore closes it."""
         status = result["status"]
         if status == "restored":
-            self.incident("restored", f"{kind} restored the lab: {result.get('message', '')}", stage="restored")
-            self.close_incident("restored", "the lab is back to normal")
+            self.incident("restored", f"{kind} restored the system: {result.get('message', '')}", stage="restored")
+            self.close_incident("restored", "the system is back to normal")
         else:
             self.incident(f"{kind}_{status}", f"{kind}: {status}: {result.get('message', '')}")
 
@@ -160,7 +160,7 @@ class Restore:
             result = await self.call_control_tool("rollback_action", {
                 "grant_id": grant, "proposal_id": rollback["rollback_id"], "target": rollback["target"]})
         except Exception:
-            result = {"status": "failed", "message": "Rollback outcome unknown; inspect the lab.",
+            result = {"status": "failed", "message": "Rollback outcome unknown; inspect the system.",
                       "reason": "inconclusive_execution_error"}
         finally:
             self.held["rollback"] = None
@@ -171,7 +171,7 @@ class Restore:
         if result["status"] in {"restored", "path_restored_mission_not_restored"}:
             self.agent_controls.pop(rollback["reverses"], None)  # the path is restored: no longer in effect
         if result["status"] != "denied":
-            # Undone, or in an unknown state: either way the record no longer describes the lab.
+            # Undone, or in an unknown state: either way the record no longer describes the system.
             self.executions[:] = [record for record in self.executions
                                   if record["control_event_id"] != rollback.get("control_event_id")]
             self.monitor_state.update({"status": "stale_evidence",
@@ -185,7 +185,7 @@ class Restore:
             result = await self.call_control_tool("restart_service", {
                 "grant_id": grant, "proposal_id": repair["rollback_id"], "target": repair["target"]})
         except Exception:
-            result = {"status": "failed", "message": "Repair outcome unknown; inspect the lab.",
+            result = {"status": "failed", "message": "Repair outcome unknown; inspect the system.",
                       "reason": "inconclusive_execution_error"}
         finally:
             self.held["repair"] = None

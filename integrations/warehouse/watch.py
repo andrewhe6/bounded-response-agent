@@ -44,10 +44,10 @@ RULES = DEFAULT_PACK.titles
 
 def reviewed_baseline() -> dict[str, Any] | None:
     """The reviewed baseline record the rules read, or None when the reference is unavailable."""
-    from product.reference_store import ReferenceStore
+    from integrations.warehouse.reference import WarehouseReferenceStore
     from integrations.warehouse.decision import BASELINE_ID
 
-    result = ReferenceStore().lookup("baselines", BASELINE_ID)
+    result = WarehouseReferenceStore().lookup("baselines", BASELINE_ID)
     return result["record"] if result.get("status") == "ok" else None
 
 
@@ -296,7 +296,7 @@ class Scanner:
         complete = (not data["truncated"] and data["dropped_events"] == 0
                     and health["telemetry"].get("dropped_events") == 0 and len(events) == data["latest_sequence"])
         return {"run_id": run_id, "run_changed": changed, "latest_sequence": data["latest_sequence"],
-                "healthy": health["healthy"], "orders": health["order_service"].get("processed_orders"),
+                "healthy": health["healthy"], "business": health["order_service"].get("processed_orders"),
                 "new": new, "gap": gap, "events": events, "controls": controls, "complete": complete,
                 "control_events": changes, "service_down_event": None if available else down,
                 "components": components, "metrics": metrics}
@@ -324,7 +324,7 @@ class Wording:
 
     @classmethod
     def status_line(cls, scan: dict[str, Any], labels: list[str]) -> str:
-        return f"{cls.health(scan)} · {_text(scan['orders'])} orders · controls: {', '.join(labels) or 'none'}"
+        return f"{cls.health(scan)} · {_text(scan['business'])} orders · controls: {', '.join(labels) or 'none'}"
 
     @staticmethod
     def mission_stopped(reverses: str) -> str:

@@ -30,7 +30,7 @@ export function writeState(autonomy = {}) {
 }
 
 const DOWN = new Set(['unreachable', 'no_run', 'between_runs', 'incompatible', 'settings', 'invalid']);
-const TAGS = { scan: 'WATCHING', busy: 'WORKING', wait: 'YOUR TURN', down: 'LAB DOWN', off: 'OFF' };
+const TAGS = { scan: 'WATCHING', busy: 'WORKING', wait: 'YOUR TURN', down: 'SYSTEM DOWN', off: 'OFF' };
 
 // Navigation only: approval still happens in the exact proposal's confirmation dialog.
 export function reviewDestination(overview) {
@@ -47,26 +47,29 @@ export function reviewDestination(overview) {
 }
 
 export function renderHeader(overview, now = new Date()) {
-  const lab = overview.lab || {};
-  const scan = lab.last_scan;
-  const health = byId('lab-health');
+  const system = overview.system || {};
+  const connector = overview.connector || {};
+  const scan = system.last_scan;
+  const health = byId('system-health');
   health.title = '';
-  if (DOWN.has(lab.status)) {
+  if (DOWN.has(system.status)) {
     health.textContent = 'Not reachable';
     health.className = 'health-bad';
   } else if (!scan) {
     health.textContent = 'Waiting for a scan';
     health.className = 'health-wait';
   } else {
-    health.textContent = scan.healthy ? 'Healthy' : 'Unhealthy: orders stopped';
+    health.textContent = scan.healthy ? 'Healthy' : 'Unhealthy: the mission is not met';
     health.title = `Run ${scan.run_id || ''}`;
     health.className = scan.healthy ? 'health-ok' : 'health-bad';
   }
-  const traffic = lab.traffic;
-  byId('lab-rate').textContent = traffic && traffic.enabled === false ? 'traffic paused' : rate(lab.orders_per_minute);
+  const traffic = system.traffic;
+  const business = connector.business || {};
+  byId('business-label').textContent = business.label || 'Business work per minute';
+  byId('business-rate').textContent = traffic && traffic.enabled === false ? 'traffic paused' : rate(system.business_per_minute);
   const applied = (scan && [...(scan.applied || [])]) || [];
   const outside = new Set((scan && scan.outside) || []);
-  byId('lab-controls').textContent = applied.length
+  byId('system-controls').textContent = applied.length
     ? applied.map((name) => `${actionLabel(name)}${outside.has(name) ? ' (outside the agent)' : ''}`).join(' · ') : 'none';
 
   const activity = overview.activity || { kind: 'scan', text: '' };
@@ -86,11 +89,11 @@ export function renderHeader(overview, now = new Date()) {
     byId(id).classList.toggle('needs-attention', destination?.id === id);
   }
   const watch = overview.watch || {};
-  const waiting = lab.status === 'blocked' && watch.pending_alerts > 0;
+  const waiting = system.status === 'blocked' && watch.pending_alerts > 0;
   show(byId('analyze-now'), waiting && !(overview.analysis && overview.analysis.running));
 
-  const banner = byId('lab-banner');
-  const problem = DOWN.has(lab.status) ? lab.message : scan && scan.healthy === false ? lab.message : null;
+  const banner = byId('system-banner');
+  const problem = DOWN.has(system.status) ? system.message : scan && scan.healthy === false ? system.message : null;
   show(banner, Boolean(problem));
   banner.textContent = problem || '';
 

@@ -26,7 +26,7 @@ from product.decision import DecisionRunner, model_free
 from fakes import FakeModel, final, settings
 from lab_fixture import tick as ambient_tick
 from product.monitor import MonitorRunner
-from product.reference_store import ReferenceStore
+from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from test_dashboard_watch import log, quiet, restore, tick
 from test_warehouse import default_controls, model_for
 from test_warehouse_decision import selection

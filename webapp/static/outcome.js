@@ -40,7 +40,7 @@ export function renderOutcome(overview) {
     h('dl', { class: 'facts' },
       h('dt', null, 'Approved'), h('dd', null, execution.authorized_by === 'policy' ? 'by policy (bounded autonomy)' : 'by you'),
       h('dt', null, 'Control took effect'), h('dd', null, answer(result.control_took_effect, 'yes, shown by a fresh probe', 'no')),
-      h('dt', null, 'Orders still flow'), h('dd', null, answer(result.mission_requirements_met, 'yes', 'no')),
+      h('dt', null, 'Mission still holds'), h('dd', null, answer(result.mission_requirements_met, 'yes', 'no')),
       result.rollback ? h('dt', null, 'Rollback') : null,
       result.rollback ? h('dd', null, humanize(result.rollback)) : null),
     result.audit_persisted === false ? h('p', { class: 'notice bad' }, 'The audit could not be recorded.') : null,
@@ -61,7 +61,7 @@ export function renderRestore(overview, act) {
     fill(body,
       h('p', { class: 'lead' }, actionLabel(proposal.action)),
       h('p', { class: 'target' }, 'Target ', h('code', null, proposal.target)),
-      h('p', null, repair ? 'The order service has failed. The agent proposes restarting it; no control changes.'
+      h('p', null, repair ? `A service has failed. The agent proposes ${actionLabel(proposal.action).toLowerCase()}; no control changes.`
         : `It undoes ${actionLabel(proposal.reverses)}${proposal.origin === 'outside' ? ', applied outside the agent' : ''}.`),
       h('div', { class: 'actions' },
         h('button', { type: 'button', id: 'restore-approve', onclick: () => act.restore(proposal, 'approve') },
@@ -76,7 +76,7 @@ export function renderRestore(overview, act) {
     return;
   }
   if (restore.status === 'running') {
-    fill(body, h('p', null, restore.message || 'The Executor is restoring the lab.'));
+    fill(body, h('p', null, restore.message || 'The Executor is restoring the system.'));
     return;
   }
   const source = restore.source;
@@ -85,10 +85,10 @@ export function renderRestore(overview, act) {
     result ? h('div', null, h('p', { class: 'lead' }, humanize(result.status)), h('p', null, result.message),
       h('dl', { class: 'facts' },
         h('dt', null, 'Path restored'), h('dd', null, answer(result.path_restored, 'yes', 'no')),
-        h('dt', null, 'Orders still flow'), h('dd', null, answer(result.mission_requirements_met, 'yes', 'no')))) : null,
+        h('dt', null, 'Mission still holds'), h('dd', null, answer(result.mission_requirements_met, 'yes', 'no')))) : null,
     !result && !source ? h('p', { class: 'muted' }, restore.message || 'Nothing to restore.') : null,
     source ? h('div', null,
-      h('p', null, source.kind === 'repair' ? 'The order service has failed.'
+      h('p', null, source.kind === 'repair' ? 'A service has failed.'
         : `${actionLabel(source.reverses)} is in effect${source.origin === 'outside' ? ', applied outside the agent' : ''}.`),
       h('div', { class: 'actions' }, h('button', { type: 'button', class: 'ghost', id: 'restore-request', onclick: () => act.requestRestore(source) },
         `Propose: ${actionLabel(source.action)}`))) : null);

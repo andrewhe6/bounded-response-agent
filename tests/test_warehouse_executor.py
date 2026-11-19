@@ -18,7 +18,7 @@ from integrations.warehouse import executor as execution
 from product.decision import DecisionRunner
 from integrations.warehouse.settings import WarehouseSettings
 from product.monitor import MonitorRunner
-from product.reference_store import ReferenceStore
+from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from product.runtime_store import RuntimeJournal
 from fakes import FakeModel, final, settings
 from lab_fixture import start_lab

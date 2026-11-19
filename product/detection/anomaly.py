@@ -1,6 +1,6 @@
 """Anomalies in a connected system's counters (decision D16): learned rates, and reviewed limits.
 
-A connector that reports labeled cumulative counters (for the warehouse lab, `GET /metrics`) lets
+A connector that reports labeled cumulative counters (its system's `/metrics`, say) lets
 the watch see volume that no single event shows. Each scan's counters become per-series deltas and
 rates per minute. The detector then:
 
@@ -13,7 +13,7 @@ rates per minute. The detector then:
 - **A4** flags a reviewed hard limit exceeded over the last minute. Limits come from the reviewed
   baseline and apply during the warm-up too, so activity during learning can't hide behind it.
 
-Series whose labels show a control's effect (for the warehouse, denied or failed outcomes) are
+Series whose labels show a control's effect (denied or failed outcomes, as the connector says) are
 ignored: the rules and the containment echo already answer those. A flag only asks for an
 analysis: it is never proof of intent and never grants authority. The learned profile can be
 poisoned by activity during the warm-up; the reviewed limits and the event rules stand regardless,
@@ -152,7 +152,7 @@ class AnomalyDetector:
         if run_id != self.run_id:
             # A new run's counters start from zero, after the last scan of the run before: its first
             # scan is judged against zero over that interval, so activity that starts a run (an
-            # attack that resets the lab first) is seen. With no earlier scan, as after a restart,
+            # attack that resets the system first) is seen. With no earlier scan, as after a restart,
             # the first scan is only a starting point.
             follows = self.run_id is not None and self.last_at is not None
             self.run_id = run_id

@@ -14,7 +14,7 @@ from urllib.request import ProxyHandler, HTTPRedirectHandler, build_opener
 
 from integrations.warehouse.settings import load_warehouse_settings
 from product.monitor import MONITOR_TOOL_NAMES
-from product.reference_store import ReferenceStore
+from integrations.warehouse.reference import WarehouseReferenceStore
 from product.timeutil import in_window, timestamp  # noqa: F401  (re-exported for the warehouse modules)
 
 
@@ -299,8 +299,7 @@ class WarehouseEvidence:
 
     def __init__(self, reader=read_docker, references=None):
         self.reader = reader
-        self.references = references or ReferenceStore(
-            Path(__file__).parents[2] / "reference" / "warehouse_reference.json")
+        self.references = references or WarehouseReferenceStore()
 
     async def capture(self, minutes, *, end=None, anomalies=None):
         """One consistent capture of the run. `anomalies` are the watch's alert anomalies (N5c) at the

@@ -10,7 +10,7 @@ import pytest
 
 from integrations.warehouse import actions
 from product.decision import DecisionRunner
-from product.reference_store import ReferenceStore
+from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from fakes import FakeModel, final, settings
 from test_warehouse import DockerReads
 from test_warehouse_decision import capture, selection

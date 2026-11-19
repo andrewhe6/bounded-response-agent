@@ -24,7 +24,7 @@ const NEXT = {
   approved: 'Next: the Executor applies the change and checks it.',
   authorized: 'Next: the Executor applies the change and checks it.',
   executing: 'Now: the Executor is applying the change and checking it.',
-  verified: 'Done: the change holds and orders still flow. After a quiet period the agent offers to undo it.',
+  verified: 'Done: the change holds and the mission still holds. After a quiet period the agent offers to undo it.',
   rolled_back: 'The change did not hold, so it was undone at once. See Result.',
   undo_proposed: 'Next: your answer to the undo, under Undo and repair.',
   restored: 'Back to normal.',

@@ -21,7 +21,7 @@ from integrations.warehouse import read_tools as warehouse_mcp
 from product.agent_store import AgentStore
 from product.decision import DecisionRunner
 from product.monitor import MonitorRunner
-from product.reference_store import ReferenceStore
+from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from product.runtime_store import RuntimeJournal
 from fakes import FakeModel, final, settings
 from test_dashboard_watch import log, tick

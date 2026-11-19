@@ -1,8 +1,8 @@
 """The dashboard's read APIs (M1g): one overview snapshot, the incidents, and the run's evidence.
 
 `GET /api/overview` replaces the page's per-stage polls with one read. It is cheap: it reads the
-watch's latest scan instead of the lab, and checks whether the waiting proposal is still current at
-most once per scan, so a page polling every second costs one full lab read per scan, not one per
+watch's latest scan instead of the system, and checks whether the waiting proposal is still current
+at most once per scan, so a page polling every second costs one full system read per scan, not one per
 poll. Approval always rechecks the proposal against a fresh read, whatever the overview said.
 """
 
@@ -22,7 +22,7 @@ NO_STORE = {"Cache-Control": "no-store"}
 ID = re.compile(r"[A-Z]{3}-[A-Z0-9]{4,24}")  # DEC-, RBK-, RPR-, INC- and AUD- record IDs
 AUDIT_LIMIT = 100      # audit entries `/api/audit` reads
 LOG_DEFAULT = 200      # log lines in an overview without log_after
-EVIDENCE_LIMIT = 1024  # a run's retained events (lab contract 2.2)
+EVIDENCE_LIMIT = 1024  # a run's retained events, at most
 REPORT_FIELDS = ("report_id", "created_at", "run_id", "risk_level", "confidence", "assessment", "observations",
                  "hypotheses", "missing_evidence", "event_ids", "reference_ids", "anomaly_ids", "decision_review",
                  "limitations", "window_start", "window_end", "event_sequence", "model")
@@ -35,14 +35,14 @@ class Overview:
     _effect: tuple[tuple[Any, int], dict[str, Any] | None] | None = None
 
     def mark_stale(self, proposal: dict[str, Any]) -> None:
-        """The waiting proposal no longer applies: its time ran out, or the lab changed under it."""
+        """The waiting proposal no longer applies: its time ran out, or the system changed under it."""
         if self.decision_state["proposal"] is proposal and self.decision_state["status"] == "completed":
             self.decision_state.update({"status": "stale_evidence",
                                         "proposal": None, "stale_reason": self.stale_reason(proposal),
                                         # Whether the operator still owed it an answer; a lapsed monitoring
                                         # recommendation needs no notice.
                                         "stale_awaiting": bool(proposal.get("approval_required")),
-                                        "message": "This proposal expired or the lab changed under it, so it no "
+                                        "message": "This proposal expired or the system changed under it, so it no "
                                                    "longer applies."})
 
     async def proposal_currency(self) -> bool | None:
@@ -83,11 +83,11 @@ class Overview:
             log = log[-LOG_DEFAULT:]
         return JSONResponse({
             "server_time": now.isoformat(),
-            "lab": {"status": watch.status, "message": watch.message, "problem": watch.problem,
-                    "last_scan": deepcopy(watch.last_scan),
-                    "components": deepcopy((watch.components or {}).get("components")),
-                    "traffic": deepcopy((watch.components or {}).get("traffic")),
-                    "orders_per_minute": watch.rate_per_minute(), "flagged": self.flagged()},
+            "system": {"status": watch.status, "message": watch.message, "problem": watch.problem,
+                       "last_scan": deepcopy(watch.last_scan),
+                       "components": deepcopy((watch.components or {}).get("components")),
+                       "traffic": deepcopy((watch.components or {}).get("traffic")),
+                       "business_per_minute": watch.rate_per_minute(), "flagged": self.flagged()},
             "connector": self.connector.describe(watch.last_scan, watch.problem),
             "activity": watch.activity(snap),
             "watch": {"enabled": watch.enabled, "interval_seconds": watch.scan_seconds,
@@ -130,7 +130,7 @@ class Overview:
             view = self.connector.map_view(
                 scan=watch.last_scan, components=(watch.components or {}).get("components"),
                 flagged=self.flagged(), proposal=decision.get("proposal"),
-                effect=self.proposal_effect() if waiting else None, orders_per_minute=watch.rate_per_minute())
+                effect=self.proposal_effect() if waiting else None, business_per_minute=watch.rate_per_minute())
             return {"topology": self.connector.topology(), **view}
         except (KeyError, TypeError, ValueError, AttributeError):
             return None

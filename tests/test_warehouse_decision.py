@@ -12,7 +12,7 @@ from starlette.testclient import TestClient
 import server
 from product.decision import DecisionRunner
 from product.monitor import MonitorRunner
-from product.reference_store import ReferenceStore
+from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from fakes import FakeModel, final, proposal, settings
 from test_warehouse import DockerReads, RUN, model_for
 from integrations.warehouse.adapter import WarehouseEvidence

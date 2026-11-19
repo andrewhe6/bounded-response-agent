@@ -12,7 +12,7 @@ import server
 from integrations.warehouse import actions
 from integrations.warehouse import control
 from integrations.warehouse.grant import REVIEWED_REFERENCE_VERSION
-from product.reference_store import ReferenceStore
+from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from fakes import settings
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
 from test_warehouse_isolate import on_backup

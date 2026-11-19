@@ -70,8 +70,8 @@ class State:
         self.executor_state: dict[str, Any] = {"status": "idle", "message": "Approve a Decision proposal first.",
                                                "trace": [], "result": None}
         app.state.executor_state = self.executor_state
-        # Restoring the lab (P2.6, extended): the operator-approved undo of a control in effect, or the
-        # repair of a failed order service (lab contract 2.2). `source` is the first thing that could be
+        # Restoring the system (P2.6, extended): the operator-approved undo of a control in effect, or the
+        # repair of a failed service. `source` is the first thing that could be
         # restored, for the dashboard's request button; `candidates` lists them all, most urgent first.
         self.rollback_state: dict[str, Any] = {"status": "idle", "message": "Nothing to restore.",
                                                "available": False, "proposal": None, "result": None,
@@ -80,11 +80,11 @@ class State:
         # The agent's verified controls still in effect, oldest first: an undo reverses the newest.
         # Server-held; never sent to the browser as is.
         self.executions: list[dict[str, Any]] = []
-        self.control_runs = {"execution": 0, "rollback": 0}  # lab writes started; the watch skips their probes
+        self.control_runs = {"execution": 0, "rollback": 0}  # system writes started; the watch skips their probes
         # Controls this agent applied and verified, by forward action: the run and the agent's own control
         # event. A restored rollback removes one. The watch uses them to recognize attempts they stopped.
         self.agent_controls: dict[str, dict[str, str]] = {}
-        app.state.analysis_budget = None  # the current warehouse analysis's model budget (monitor.RunBudget)
+        app.state.analysis_budget = None  # the current analysis's model budget (monitor.RunBudget)
         # The most recently finished execution or rollback. A new analysis clears the Outcome panel but not
         # this, so the watch logs every outcome and knows when the one that just ended failed the mission.
         self.finished: dict[str, Any] = {"last": None}
@@ -120,7 +120,7 @@ class State:
         """After a restart, the agent's own verified controls and execution stack, as last saved (M1e).
 
         They count again only once the watch's next scan shows them on the same run and still in
-        effect (warehouse_watch.own_controls and restore.restore_candidates check that). A restored
+        effect (the connector's own_controls and restore_candidates check that). A restored
         execution keeps no reference store; its undo is checked against the current reviewed one.
         """
         controls, executions = self.store.load_controls()

@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from product.reference_store import REFERENCE_PATH, ReferenceStore
+from integrations.warehouse.reference import REFERENCE_PATH, WarehouseReferenceStore as ReferenceStore
 from product.runtime_store import RuntimeJournal
 
 
@@ -150,3 +150,27 @@ def test_audit_details_may_reach_their_own_limit(tmp_path):
     for field, size in (("details", MAX_DETAILS_CHARS + 1), ("subject_id", 501)):
         with pytest.raises(ValueError):
             journal.append("audit", {**entry, "details": "d", field: "x" * size})
+
+
+def test_the_core_checks_the_envelope_and_the_records_it_reads(tmp_path):
+    # O3c: another system's reference passes the core's checks; the warehouse's own checks refuse it.
+    from product.reference_store import ReferenceStore as CoreReferenceStore
+    document = {"schema_version": 1, "dataset_id": "kiosk", "version": "1.0.0", "synthetic": True,
+                "reviewed_on": "2026-11-18", "organization": "Kiosk (synthetic)",
+                "assets": [{"id": "ASSET-K-TILL", "kind": "till", "label": "Till 1"}],
+                "baselines": [{"id": "BASE-K", "approved_users": ["clerk"]}],
+                "behavior_guides": [{"id": "BEH-K-LOGIN", "note": "a login outside opening hours"}],
+                "response_policies": [{"id": "POL-K", "title": "Kiosk policy", "allowed_actions": ["pause_feed"],
+                                       "approval_required_for": ["pause_feed"], "constraints": [], "limitations": []}],
+                "mission_dependencies": [{"id": "DEP-K-SALES", "function": "sales", "criticality": "business",
+                                          "depends_on": ["ASSET-K-TILL"]}]}
+    path = tmp_path / "kiosk.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    assert CoreReferenceStore(path).catalog()["status"] == "ok"
+    assert ReferenceStore(path).catalog()["status"] == "unavailable"
+    for change in ({"response_policies": [{**document["response_policies"][0], "approval_required_for": ["other"]}]},
+                   {"mission_dependencies": [{**document["mission_dependencies"][0], "depends_on": ["ASSET-K-NONE"]}]},
+                   {"baselines": [{"id": "BASE-K", "detection_rules": []}]},
+                   {"assets": [{"id": "BAD-ID"}]}):
+        path.write_text(json.dumps({**document, **change}), encoding="utf-8")
+        assert CoreReferenceStore(path).catalog()["status"] == "unavailable", change

@@ -9,7 +9,7 @@ import pytest
 
 from integrations.warehouse import actions
 from lab_fixture import start_lab
-from product.reference_store import ReferenceStore
+from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from integrations.warehouse.impact import (analyze_mission_impact, flow_label, open_under, simulate_response,
                               suspicious_flows)
 

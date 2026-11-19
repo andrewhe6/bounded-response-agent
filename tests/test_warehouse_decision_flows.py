@@ -15,7 +15,7 @@ from product.decision import DecisionRunner
 from fakes import FakeModel, final, final_report, settings
 from lab_fixture import start_lab, tick
 from product.monitor import MonitorRunner
-from product.reference_store import ReferenceStore
+from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from test_warehouse_decision import selection
 from integrations.warehouse.adapter import WarehouseEvidence
 from integrations.warehouse.decision import NEEDS_SUSPICIOUS_TRANSFER, WarehouseDecisionEvidence, reviewed_baseline

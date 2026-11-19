@@ -2,8 +2,8 @@
 per-action approval.
 
 An action qualifies only when the connector's registry (`catalog.AUTONOMY_ELIGIBLE`, code) and
-the reviewed policy's `autonomy.eligible_actions` (data) both name it: for the warehouse lab,
-`restrict_network_flow` alone. Every check in `gate` must pass; one failure leaves the proposal to
+the reviewed policy's `autonomy.eligible_actions` (data) both name it: today one action, the narrow
+flow restriction of the first connector. Every check in `gate` must pass; one failure leaves the proposal to
 the operator's normal approval, with the reason shown. A reversal, an undo or a repair is never
 eligible.
 

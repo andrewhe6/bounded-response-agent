@@ -13,7 +13,7 @@ from starlette.testclient import TestClient
 import server
 from integrations.warehouse import adapter as warehouse
 from product.monitor import MonitorRunner
-from product.reference_store import ReferenceStore
+from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from product.runtime_store import RuntimeJournal
 from fakes import FakeModel, final_report, monitor_settings as settings, monitor_tool_call as tool_call
 from webapp import deps

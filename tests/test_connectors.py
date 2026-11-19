@@ -184,7 +184,7 @@ def test_the_kiosk_runs_the_real_server_from_its_settings_alone(tmp_path, monkey
     asyncio.run(app.state.watch.tick())
     overview = browser.get("/api/overview").json()
     assert overview["connector"]["id"] == "kiosk" and overview["connector"]["deployment"] == "kiosk-from-settings"
-    assert [row["rule"] for row in overview["lab"]["flagged"]] == ["K1"]
+    assert [row["rule"] for row in overview["system"]["flagged"]] == ["K1"]
     # Settings that name no connector this build can run stop the server with the fix.
     path.write_text('[orders]\n', encoding="utf-8")
     with pytest.raises(SystemExit, match="Unknown connector: orders.*bra check"):

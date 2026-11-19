@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
+import re
 import secrets
 import tomllib
 from contextvars import ContextVar
@@ -126,6 +128,10 @@ MONITOR_TOOLS = {
     "get_behavior_guide": _tool("get_behavior_guide", "Read investigation signals and benign explanations.", {"guide_id": ID_SCHEMA}),
 }
 
+# The event IDs a report may cite, when the capture's analysis profile names no pattern of its own
+# (O3a: the connector's profile gives its system's, `event_id_pattern`).
+EVENT_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
+
 REPORT_SCHEMA = {"type": "object", "additionalProperties": False,
     "properties": {
         "assessment": {"type": "string", "minLength": 1, "maxLength": 500},
@@ -138,7 +144,7 @@ REPORT_SCHEMA = {"type": "object", "additionalProperties": False,
         "missing_evidence": {"type": "array", "maxItems": 12,
                              "items": {"type": "string", "minLength": 1, "maxLength": 300}},
         "event_ids": {"type": "array", "maxItems": 12,
-                      "items": {"type": "string", "pattern": "^evt-[0-9]{6,}$"}},
+                      "items": {"type": "string", "pattern": EVENT_ID_PATTERN}},
         "reference_ids": {"type": "array", "maxItems": 12,
                           "items": {"type": "string",
                                     "pattern": "^(ASSET|BASE|BEH)-[A-Z0-9-]{1,40}$"}},
@@ -149,6 +155,21 @@ REPORT_SCHEMA = {"type": "object", "additionalProperties": False,
     },
     "required": ["assessment", "risk_level", "confidence", "observations", "hypotheses",
                  "missing_evidence", "event_ids", "reference_ids", "anomaly_ids", "decision_review"]}
+
+def report_schema(event_id_pattern: Any = None) -> dict[str, Any]:
+    """The report schema, with the event IDs the capture's system uses (a short regular expression
+    from its analysis profile); the generic pattern when it names none or a malformed one."""
+    pattern = EVENT_ID_PATTERN
+    if type(event_id_pattern) is str and 0 < len(event_id_pattern) <= 200:
+        try:
+            re.compile(event_id_pattern)
+            pattern = event_id_pattern
+        except re.error:
+            pass
+    schema = copy.deepcopy(REPORT_SCHEMA)
+    schema["properties"]["event_ids"]["items"]["pattern"] = pattern
+    return schema
+
 
 # The default instructions. A connector's capture usually brings its own (`profile.monitor_instructions`),
 # which names the system; these name none.
@@ -361,7 +382,9 @@ class MonitorRunner:
             mode = getattr(self.mcp_client, "mode", None)
             if type(mode) is not str or not mode:
                 return self._result("unavailable", "The Monitor reads connector captures only.")
-            instructions = getattr(getattr(self.mcp_client, "profile", None), "monitor_instructions", INSTRUCTIONS)
+            profile = getattr(self.mcp_client, "profile", None)
+            instructions = getattr(profile, "monitor_instructions", INSTRUCTIONS)
+            schema = report_schema(getattr(profile, "event_id_pattern", None))
             listing = await asyncio.wait_for(self.mcp_client.list_tools(), TOOL_TIMEOUT_SECONDS)
             available = {item.name: item for item in listing.tools if item.name in MONITOR_TOOL_NAMES}
             if set(available) != set(MONITOR_TOOL_NAMES) or any(
@@ -412,7 +435,7 @@ class MonitorRunner:
                 request: dict[str, Any] = {"model": self.settings.model, "instructions": instructions,
                     "input": next_input, "max_output_tokens": self.settings.max_output_tokens,
                     "text": {"format": {"type": "json_schema", "name": "monitor_report",
-                                        "schema": REPORT_SCHEMA, "strict": True}}}
+                                        "schema": schema, "strict": True}}}
                 if previous_id is not None:
                     request["previous_response_id"] = previous_id
                 if self.settings.model.startswith(("gpt-4.1", "gpt-4o")):

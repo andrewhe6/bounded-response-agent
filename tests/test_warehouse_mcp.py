@@ -10,7 +10,7 @@ import server
 from integrations.warehouse import read_tools as warehouse_mcp
 from product.decision import DecisionRunner
 from product.monitor import MonitorRunner
-from product.reference_store import ReferenceStore
+from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from fakes import FakeModel, final, settings
 from test_warehouse import DockerReads, RUN, model_for
 from test_warehouse_decision import selection

@@ -78,8 +78,17 @@ in the lab folder. Loopback ports and fixed local commands for both come from `p
 
 The analysis profile a capture carries (`evidence.profile`; for the warehouse,
 `integrations/warehouse/profile.py`) tells Monitor and Decision what they need about the system:
-the model instructions, the comparable actions and their exact targets, the policy and baseline
-IDs, the checked comparison, and the system's own rules for a proposal.
+the model instructions, the event IDs a report may cite (`event_id_pattern`; the warehouse's are
+`evt-NNNNNN`, the kiosk's `ksk-NNNNN`), the comparable actions and their exact targets, the policy
+and baseline IDs, the checked comparison, and the system's own rules for a proposal.
+
+**No system in the core (O3).** The core and the dashboard name no system: a test fails if
+`product/`, `webapp/` or the page holds the warehouse's vocabulary. Whatever the page shows about a
+system comes from its connector: `describe()` carries `business` (what its business count's rate is
+called), `mission` (one sentence) and `labels` (plain words for its actions, preconditions, rules
+and business functions). Events reach the core in one normalized shape (`event_id`, `timestamp`,
+`event_type`, `source_asset`, `outcome`, `detail`), bound to the run the scan names (`run_id`);
+the scan's business count is `business`.
 
 ## Adding a system
 
@@ -88,7 +97,10 @@ IDs, the checked comparison, and the system's own rules for a proposal.
    out of everything the agent reads.
 2. **Write a reviewed reference.** A baseline (with its detection rules and any `metric_limits`), a
    response policy (allowed actions, which need approval, autonomy limits if any) and the records
-   Monitor and Decision may cite. Pin the policy's digest in the connector's grant checks.
+   Monitor and Decision may cite. The core checks the envelope and the records it reads
+   (`product/reference_store.py`); the connector checks its own (`ReferenceStore(path, records=…)`;
+   the warehouse's are in `integrations/warehouse/reference.py`). Pin the policy's digest in the
+   connector's grant checks.
 3. **Implement the connector** in `integrations/<system>/`, delegating to modules beside it the way
    the warehouse does. Start from `tests/fake_connector.py`: it implements every member in a few
    lines.
@@ -106,6 +118,7 @@ IDs, the checked comparison, and the system's own rules for a proposal.
 | --- | --- |
 | `connector.py` | The protocol, over the modules below |
 | `settings.py`, `setup.py` | The `[warehouse]` settings table, and the setup hooks: the lab's setup checks and its launcher |
+| `reference.py`, `labels.py` | The reviewed reference's own record checks, and what the dashboard calls the lab's actions, rules and functions |
 | `adapter.py` | Strict read adapter: fixed GET routes on the loopback read port, every shape validated |
 | `watch.py`, `rules.py`, `metrics.py` | The scanner, the rules' checks and default pack, and the counters the detector judges |
 | `actions.py`, `impact.py`, `decision.py`, `profile.py` | The action registry, mission impact and simulation, the checked comparison, and the analysis profile |

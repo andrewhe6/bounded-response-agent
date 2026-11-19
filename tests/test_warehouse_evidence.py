@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from integrations.warehouse import actions
-from product.reference_store import REFERENCE_PATH, ReferenceStore
+from integrations.warehouse.reference import REFERENCE_PATH, WarehouseReferenceStore as ReferenceStore
 
 REPO = Path(__file__).resolve().parents[1]
 PACKAGE = REPO / "warehouse"

@@ -13,7 +13,7 @@ from product import monitor
 import server
 from product.decision import DecisionRunner, run_live_decision
 from product.monitor import RUN_BUDGET, MonitorRunner, RunBudget
-from product.reference_store import ReferenceStore
+from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from product.runtime_store import RuntimeJournal
 from fakes import FakeModel, final, settings
 from fakes import final_report

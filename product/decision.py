@@ -143,7 +143,7 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
         raise DecisionPolicyError("The recommended action is not policy-allowed.")
     if (action != profile.monitor_action and action not in policy["approval_required_for"]):
         raise DecisionPolicyError("Containment lacks an approval requirement in policy.")
-    # The connector's own rules for an action (for the warehouse, rule C12 on isolation).
+    # The connector's own rules for an action (its profile's `refuse_action`).
     refusal = profile.refuse_action(action, comparison)
     if refusal:
         raise DecisionPolicyError(refusal)

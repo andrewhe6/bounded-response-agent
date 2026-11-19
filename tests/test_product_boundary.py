@@ -6,6 +6,8 @@ shares no code with the warehouse, runs through the generic watch and a whole da
 
 import ast
 import asyncio
+import json
+import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -13,6 +15,7 @@ from starlette.testclient import TestClient
 
 from fake_connector import PAUSE, KioskConnector, KioskSystem
 from product import watch as watch_loop
+from product.monitor import EVENT_ID_PATTERN, _validate_report, report_schema
 from webapp import create_app
 
 REPO = Path(__file__).resolve().parents[1]
@@ -31,6 +34,52 @@ def test_generic_code_imports_no_connector():
     for path in files:
         bad = sorted(name for name in imported_modules(path) if name.split(".")[0] == "integrations")
         assert bad == [], f"{path.relative_to(REPO)} imports {bad}"
+
+
+# The warehouse lab's vocabulary (O3): its name, its event IDs, its hosts, accounts, destinations,
+# functions, actions and rules. The core and the page name none of it; only the registry's
+# built-in table names the warehouse connector.
+WAREHOUSE_WORDS = re.compile(
+    r"warehouse|(?<![-_a-z])labs?(?![-_a-z])|\borders\b|evt-|workstation|archive\.example|drop\.example"
+    r"|order[- ]intake|order service|helper's|svc-|backup-station|restrict_network_flow|block_one_destination"
+    r"|isolate_workstation|disable_account|activate_backup|restart_order_service|\bC12\b",
+    re.IGNORECASE)
+VOCABULARY_EXEMPT = {"product/registry.py"}
+
+
+def test_the_core_and_the_page_name_no_system():
+    files = [path for path in (*(REPO / "product").rglob("*.py"), *(REPO / "webapp").rglob("*.py"),
+                               *(REPO / "webapp" / "static").rglob("*"), REPO / "server.py")
+             if path.is_file() and path.suffix in {".py", ".js", ".html", ".css"}]
+    assert len(files) > 40
+    found = []
+    for path in files:
+        name = path.relative_to(REPO).as_posix()
+        if name in VOCABULARY_EXEMPT:
+            continue
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            # `--no-lab` names the checker's option, not a system.
+            for match in WAREHOUSE_WORDS.finditer(line.replace("--no-lab", "").replace("no_lab", "")):
+                found.append(f"{name}:{number}: {match.group(0)}")
+    assert found == []
+
+
+def test_the_kiosk_cites_its_own_event_ids():
+    # O3a: a Monitor report's event IDs follow the pattern the capture's profile names; the kiosk's
+    # are ksk- IDs, and a report citing them is accepted.
+    system = KioskSystem()
+    event = system.emit("login", "till-1", user="stranger")
+    connector = KioskConnector(system)
+    capture = asyncio.run(connector.capture(5))
+    pattern = connector.evidence_client(None, capture).profile.event_id_pattern
+    assert report_schema(pattern)["properties"]["event_ids"]["items"]["pattern"] == pattern
+    assert event["event_id"] == "ksk-00001" and re.fullmatch(pattern, event["event_id"])
+    assert not re.fullmatch(r"^evt-[0-9]{6,}$", event["event_id"]) and re.fullmatch(EVENT_ID_PATTERN, event["event_id"])
+    report = {"assessment": "An unlisted login.", "risk_level": "needs_review", "confidence": "medium",
+              "observations": ["stranger logged in"], "hypotheses": [], "missing_evidence": [],
+              "event_ids": [event["event_id"]], "reference_ids": ["BASE-KIOSK"], "anomaly_ids": [],
+              "decision_review": True}
+    assert _validate_report(json.dumps(report), {event["event_id"]}, {"BASE-KIOSK"})["event_ids"] == ["ksk-00001"]
 
 
 class Stages:
@@ -103,7 +152,7 @@ def test_a_whole_dashboard_runs_over_the_kiosk():
     asyncio.run(app.state.watch.tick())
     overview = browser.get("/api/overview").json()
     assert overview["connector"]["deployment"] == system.run_id
-    assert [row["rule"] for row in overview["lab"]["flagged"]] == ["K1"]
+    assert [row["rule"] for row in overview["system"]["flagged"]] == ["K1"]
     evidence = browser.get("/api/evidence").json()
     assert [row["rule"] for row in evidence["events"]] == ["K1"]
     # The autonomy view reads the kiosk's catalog and reviewed policy.

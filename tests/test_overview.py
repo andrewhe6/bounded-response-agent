@@ -27,7 +27,7 @@ def test_every_read_needs_the_token_and_the_loopback_host(route):
 def test_the_overview_is_one_snapshot_with_new_log_lines_only(lab, watched):
     browser, app, _, _ = watched
     first = browser.get("/api/overview").json()
-    assert set(first) == {"server_time", "connector", "lab", "activity", "watch", "budgets", "incident", "analysis",
+    assert set(first) == {"server_time", "connector", "system", "activity", "watch", "budgets", "incident", "analysis",
                           "decision", "execution", "restore", "autonomy", "detection", "operations", "map", "store",
                           "log", "log_next"}
     assert first["store"]["available"] is True and first["watch"]["interval_seconds"] == 5
@@ -37,7 +37,7 @@ def test_the_overview_is_one_snapshot_with_new_log_lines_only(lab, watched):
     seen = first["log_next"]
     after = browser.get(f"/api/overview?log_after={seen}").json()
     assert after["log"] and all(entry["seq"] > seen for entry in after["log"])
-    assert after["lab"]["last_scan"]["healthy"] is True and after["incident"]["stages"].keys() == {"detected"}
+    assert after["system"]["last_scan"]["healthy"] is True and after["incident"]["stages"].keys() == {"detected"}
     assert browser.get(f"/api/overview?log_after={after['log_next']}").json()["log"] == []
     for bad in ("-1", "x", "1.5"):
         assert browser.get(f"/api/overview?log_after={bad}").status_code == 400
@@ -117,16 +117,16 @@ def test_the_overview_carries_business_traffic_flags_and_the_effect_of_approval(
     for route in ROUTES_M4:
         assert browser.get(route, headers={"X-Dashboard-Token": "wrong"}).status_code == 403
     tick(browser, app)  # the fixture's helper steps are flagged
-    lab_view = browser.get("/api/overview").json()["lab"]
+    lab_view = browser.get("/api/overview").json()["system"]
     assert set(lab_view["components"]) >= {"workstation-07", "order-service", "gateway", "archive.example.test"}
-    assert lab_view["traffic"]["enabled"] is True and lab_view["orders_per_minute"] is None  # one sample so far
+    assert lab_view["traffic"]["enabled"] is True and lab_view["business_per_minute"] is None  # one sample so far
     assert {(row["host"], row["rule"]) for row in lab_view["flagged"]} >= {("workstation-07", "R1"),
                                                                            ("workstation-07", "R2")}
     app.state.watch.rate_samples[0] = (app.state.watch.rate_samples[0][0].replace(year=2000), 0)
     ambient(lab.labs, 5)  # ten more accepted orders before the next scan
     tick(browser, app)  # settled: the analysis runs and proposes the restriction
     overview = browser.get("/api/overview").json()
-    assert overview["lab"]["orders_per_minute"] is not None and overview["lab"]["flagged"] == []
+    assert overview["system"]["business_per_minute"] is not None and overview["system"]["flagged"] == []
     effect = overview["decision"]["effect"]
     assert effect["action"] == "restrict_network_flow" and effect["controls_after"]["flow"]["restricted"] is True
     assert [item["open_after"] for item in effect["flows"]] == [False]

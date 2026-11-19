@@ -286,7 +286,7 @@ class Analysis:
         if not self.authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
         proposal = self.decision_state["proposal"]
-        # The check reads the lab, so a review or a choice can replace the proposal meanwhile: only
+        # The check reads the system, so a review or a choice can replace the proposal meanwhile: only
         # the proposal that was checked may be marked stale, never its successor (mark_stale checks).
         if self.decision_state["status"] == "completed" and not await self.proposal_is_current():
             self.mark_stale(proposal)

@@ -18,7 +18,7 @@ from integrations.warehouse.impact import BaselineView
 from integrations.warehouse.watch import RULES, classify, reviewed_baseline
 from product.detection.rules import RulePack
 from product.detection.rules import text as _text
-from product.reference_store import ReferenceStore
+from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 
 REPO = Path(__file__).resolve().parents[1]
 CONTRACT = REPO / "integrations" / "warehouse" / "contract" / "examples"

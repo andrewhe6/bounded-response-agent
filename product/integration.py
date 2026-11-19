@@ -4,8 +4,8 @@ A connector is the code that knows one connected system: how to read it, what it
 counters mean against the reviewed baseline, which actions exist and what each would change, how
 to apply and verify one, and how to draw it. The core (`product/`, `webapp/`) never imports a
 connector: `product.registry` builds the configured one, and everything the core does with the
-system goes through the members below. The warehouse lab's connector is
-`integrations/warehouse/connector.py`; `tests/fake_connector.py` is a small synthetic one that
+system goes through the members below. The built-in connectors live under `integrations/`;
+`tests/fake_connector.py` is a small synthetic one that
 shows the core needs nothing else.
 
 P0.4 drafted eight methods (describe, capture, is_current, preconditions, execute, lookup, verify,
@@ -62,7 +62,7 @@ class Launcher(Protocol):
     """How `tools/demo.py` starts and stops a system on this computer. It never sends an operator
     action (an attack, a scenario, a fault) to the system: those stay in the system's own tools."""
 
-    console_name: str    # what the operator calls the system's own console ("the lab console")
+    console_name: str    # what the operator calls the system's own console ("the system console")
     console_hint: str    # how to open that console by hand when its link can't be read
 
     def start(self, say: Callable[[str], None]) -> bool:
@@ -154,8 +154,10 @@ class Connector(Protocol):
 
     def describe(self, scan: Mapping[str, Any] | None = None, problem: str | None = None) -> dict[str, Any]:
         """The connector's status for the dashboard, from the watch's latest scan and problem: id,
-        title, contract, deployment, compatible, status. Never raises for an incompatible system;
-        it says so."""
+        title, contract, deployment, compatible, status; and what the page calls the system's
+        things (O3b): `business` ({label, unit} of the business count's rate), `mission` (one
+        sentence) and `labels` ({actions, preconditions, rules, functions}: name -> plain words).
+        Never raises for an incompatible system; it says so."""
 
     def system_key(self) -> str:
         """Which system this connector is configured for, the same for every agent configured for
@@ -191,8 +193,8 @@ class Connector(Protocol):
         """Classify a failed scan: an exception with a `kind` the watch shows, and its fix."""
 
     def business_count(self, scan: Mapping[str, Any]) -> int | None:
-        """A cumulative count of the system's business work (for the warehouse, accepted orders),
-        for the dashboard's rate per minute; None when the scan doesn't have it."""
+        """A cumulative count of the system's business work, for the dashboard's rate per minute
+        (named by `describe()`'s `business`); None when the scan doesn't have it."""
 
     # The anomaly detector's view of the system's counters (product/detection/anomaly.py). A
     # connector without counters returns an empty scope and no limits.
@@ -269,7 +271,7 @@ class Connector(Protocol):
 
     def map_view(self, *, scan: Mapping[str, Any] | None, components: Any, flagged: list[dict[str, Any]],
                  proposal: Mapping[str, Any] | None, effect: Mapping[str, Any] | None,
-                 orders_per_minute: Any) -> dict[str, Any]:
+                 business_per_minute: Any) -> dict[str, Any]:
         """The map's state: {"now": {nodes: {id: {counts, classes, badges}}, edges: {id: {classes,
         label}}, summary}, "after": the same after approving the waiting proposal (`effect`, the
         simulation's prediction) with what changes marked `preview`, or None, "caption"}."""

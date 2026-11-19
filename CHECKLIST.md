@@ -281,12 +281,12 @@ Their boxes stay open for the orders platform (P3), which stays stretch.
   - [x] **O2b A lease per system.** The lease names its connector and deployment, so agents for two systems both write, and two for one system still exclude each other. A runtime folder records the connector that created it, and an agent for another connector refuses to open it. As built: the lease is named for the connector's `system_key()`, and a system lock (an OS file lock in a folder the agents of this user share) keeps a second agent for the same system out across runtime folders; agents on other computers or in containers aren't covered.
   - **Done when:**
     - [x] Two agents for two systems run side by side from one install (`tests/test_agents_per_system.py`).
-- [ ] **O3 No system vocabulary in the core.** Depends on O1.
-  - [ ] **O3a Evidence identifiers.** The event-ID pattern Monitor and Decision cite, the timestamp field and the run or deployment binding come from the connector's profile.
-  - [ ] **O3b Business count and labels.** The scan's `orders` becomes the connector's business count, with its name and unit; the dashboard takes action, precondition, rule and function labels from the connector (the catalog's labels, `describe()`), not `format.js`, and its glossary and Explain text name no lab.
-  - [ ] **O3c Reference envelope.** The reference store checks only the generic envelope (record IDs, collections, version, digest); each connector checks its own records.
+- [x] **O3 No system vocabulary in the core.** Depends on O1.
+  - [x] **O3a Evidence identifiers.** The event-ID pattern Monitor and Decision cite, the timestamp field and the run or deployment binding come from the connector's profile. As built: the profile's `event_id_pattern` sets the report schema; the timestamp and the run binding are the core's normalized event and scan shape (`timestamp`, `run_id`), which every connector, and the agent contract (O4), produce.
+  - [x] **O3b Business count and labels.** The scan's `orders` becomes the connector's business count, with its name and unit; the dashboard takes action, precondition, rule and function labels from the connector (the catalog's labels, `describe()`), not `format.js`, and its glossary and Explain text name no lab.
+  - [x] **O3c Reference envelope.** The reference store checks only the generic envelope (record IDs, collections, version, digest); each connector checks its own records.
   - **Done when:**
-    - [ ] A grep test finds no warehouse vocabulary in `product/`, `webapp/` or `webapp/static/`, and the kiosk cites non-`evt-` IDs.
+    - [x] A grep test finds no warehouse vocabulary in `product/`, `webapp/` or `webapp/static/`, and the kiosk cites non-`evt-` IDs (`tests/test_product_boundary.py`).
 - [ ] **O4 The agent contract.** Depends on O0 (D19). `docs/contracts/agent-contract-v1/`: a README, JSON Schemas and examples, versioned on its own (`1.0.0`).
   - [ ] **O4a Reads.** `/ready` (contract version, deployment ID), `/capabilities` (actions with exact targets, reversals and kinds, counters, event types), `/events` (cursor paging, retention and gap metadata, deployment binding, bounded detail), `/health` (the mission requirement), `/controls` (each control's state) and `/metrics` (labeled counters, a series cap).
   - [ ] **O4b Controls.** `POST /controls/{action}` with an `operation_id` and the exact target, idempotent on the `operation_id`, and `GET /operations/{id}`; separate read and control identities; loopback or an internal network only; no secret or scenario name in any read.

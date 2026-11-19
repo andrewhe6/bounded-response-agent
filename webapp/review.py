@@ -49,7 +49,7 @@ class Review:
                 "alternatives": [{"action": item["action"], "tradeoff": item["mission_disruption"][:300]}
                                  for item in others],
                 "event_ids": (candidate["supporting_event_ids"] or proposal["event_ids"])[:12],
-                "preconditions": ["The fresh lab state still equals the approved capture.",
+                "preconditions": ["The fresh system state still equals the approved capture.",
                                   f"{candidate['action']} is not already in effect.",
                                   "The Executor rechecks the policy, the grant and this action's own "
                                   "preconditions before any write."],
