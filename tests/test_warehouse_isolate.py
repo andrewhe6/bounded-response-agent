@@ -2,13 +2,13 @@
 
 import pytest
 
-import warehouse_actions as actions
-import warehouse_control as control
-import warehouse_executor as execution
-from reference_store import ReferenceStore
+from integrations.warehouse import actions
+from integrations.warehouse import control
+from integrations.warehouse import executor as execution
+from product.reference_store import ReferenceStore
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
 from warehouse_e2e import arm_fault, assert_nothing_changes, execute, fresh_run, sent_controls
-from warehouse_decision import reviewed_baseline
+from integrations.warehouse.decision import reviewed_baseline
 
 ACTION = "isolate_workstation"
 HELPER = control.probe_operation("helper")

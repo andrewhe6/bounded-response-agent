@@ -9,24 +9,25 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-import monitor
+from product import monitor
 import server
-import warehouse_mcp
-import warehouse_watch
-from agent_store import AgentStore
-from decision import DecisionRunner
+from integrations.warehouse import read_tools as warehouse_mcp
+from integrations.warehouse import watch as warehouse_watch
+from product.agent_store import AgentStore
+from product.decision import DecisionRunner
 from fakes import FakeModel, final, settings
-from monitor import MonitorRunner
-from reference_store import ReferenceStore
+from product.monitor import MonitorRunner
+from product.reference_store import ReferenceStore
 from test_dashboard_watch import exact, tick
 from test_warehouse import model_for
 from test_warehouse_decision import selection
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
-from warehouse_adapter import WarehouseEvidence
-from warehouse_decision import WarehouseDecisionEvidence
-from warehouse_executor import WarehouseExecutor
-from warehouse_grant import WarehouseGrantAuthority
+from integrations.warehouse.adapter import WarehouseEvidence
+from integrations.warehouse.decision import WarehouseDecisionEvidence
+from integrations.warehouse.executor import WarehouseExecutor
+from integrations.warehouse.grant import WarehouseGrantAuthority
 from webapp import deps
+from integrations.warehouse import deps as warehouse_deps
 
 
 @pytest.fixture
@@ -37,8 +38,8 @@ def restartable(lab, monkeypatch):
     store = AgentStore.in_memory()
     calls = []
     monkeypatch.setattr(deps, "open_store", lambda: store)
-    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: WarehouseEvidence(lab.transport.reader, refs))
-    monkeypatch.setattr(deps, "WarehouseDecisionEvidence",
+    monkeypatch.setattr(warehouse_deps, "WarehouseEvidence", lambda: WarehouseEvidence(lab.transport.reader, refs))
+    monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence",
                         lambda: WarehouseDecisionEvidence(lab.transport.reader, refs))
     monkeypatch.setattr(deps, "RuntimeJournal", lambda: lab.journal)
     monkeypatch.setattr(deps, "load_settings", settings)
@@ -58,14 +59,20 @@ def restartable(lab, monkeypatch):
     monkeypatch.setattr(deps, "run_live_monitor", fake_monitor)
     monkeypatch.setattr(deps, "run_live_decision", fake_decision)
     with contextlib.ExitStack() as stack:
+        started = []
+
         def start():
             # Each start is a new server: fresh memory, a fresh grant authority, the same database.
+            # The one before it stopped cleanly, so its writer lease is released (N7).
+            for previous in started:
+                previous.state.dashboard.shutdown()
             grants = WarehouseGrantAuthority()
-            monkeypatch.setattr(deps, "WarehouseGrantAuthority", lambda: grants)
-            monkeypatch.setattr(deps, "WarehouseExecutor",
+            monkeypatch.setattr(deps, "grant_authority", lambda connector: grants)
+            monkeypatch.setattr(warehouse_deps, "WarehouseExecutor",
                                 lambda *a, **k: WarehouseExecutor(grants, lab.transport, lab.journal))
             app = server.create_app(watch_loop=False)
             app.state.watch.reader = lab.transport.reader
+            started.append(app)
             warehouse_mcp.captures.clear()
             browser = stack.enter_context(TestClient(app, base_url="http://127.0.0.1:8000"))
             browser.headers["X-Dashboard-Token"] = app.state.dashboard_token

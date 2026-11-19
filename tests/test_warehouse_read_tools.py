@@ -7,17 +7,17 @@ import pytest
 from mcp import Client
 
 import server
-import warehouse_actions
-import warehouse_mcp
-from decision import DecisionRunner
-from monitor import MonitorRunner
-from runtime_store import RuntimeJournal
+from integrations.warehouse import actions as warehouse_actions
+from integrations.warehouse import read_tools as warehouse_mcp
+from product.decision import DecisionRunner
+from product.monitor import MonitorRunner
+from product.runtime_store import RuntimeJournal
 from fakes import FakeModel, final, settings
 from test_warehouse import DockerReads, RUN, model_for
 from test_warehouse_decision import selection
-from warehouse_adapter import WarehouseEvidence
-from warehouse_decision import ACTIONS, ANALYSIS_TOOLS, WarehouseDecisionEvidence, comparison, reviewed_baseline
-from warehouse_impact import analyze_mission_impact, simulate_response, suspicious_flows
+from integrations.warehouse.adapter import WarehouseEvidence
+from integrations.warehouse.decision import ACTIONS, ANALYSIS_TOOLS, WarehouseDecisionEvidence, comparison, reviewed_baseline
+from integrations.warehouse.impact import analyze_mission_impact, simulate_response, suspicious_flows
 
 
 @pytest.fixture(autouse=True)
@@ -55,7 +55,7 @@ def test_findings_are_the_accepted_report_for_the_capture(isolated):
         result = await MonitorRunner(model_for(), warehouse_mcp.WarehouseMcpClient(session, capture_id),
                                      settings()).run(run_id=RUN)
         assert result["status"] == "completed"
-        other = {**result["report"], "report_id": "RPT-OTHER", "warehouse_evidence_digest": "0" * 64}
+        other = {**result["report"], "report_id": "RPT-OTHER", "evidence_digest": "0" * 64}
         RuntimeJournal(isolated).append("reports", result["report"])
         RuntimeJournal(isolated).append("reports", other)  # newer, but for other evidence
         found = await call(session, "get_investigation_findings", {"capture_id": capture_id})

@@ -11,15 +11,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from decision import DecisionRunner
+from product.decision import DecisionRunner
 from fakes import FakeModel, final, final_report, settings
 from lab_fixture import start_lab, tick
-from monitor import MonitorRunner
-from reference_store import ReferenceStore
+from product.monitor import MonitorRunner
+from product.reference_store import ReferenceStore
 from test_warehouse_decision import selection
-from warehouse_adapter import WarehouseEvidence
-from warehouse_decision import NEEDS_SUSPICIOUS_TRANSFER, WarehouseDecisionEvidence, reviewed_baseline
-from warehouse_impact import closes, suspicious_flows
+from integrations.warehouse.adapter import WarehouseEvidence
+from integrations.warehouse.decision import NEEDS_SUSPICIOUS_TRANSFER, WarehouseDecisionEvidence, reviewed_baseline
+from integrations.warehouse.impact import closes, suspicious_flows
 
 REFERENCE = Path(__file__).resolve().parents[1] / "reference" / "warehouse_reference.json"
 # Each attack's answer: the least disruptive eligible action that stops every suspicious flow of

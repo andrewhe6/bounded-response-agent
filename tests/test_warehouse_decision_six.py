@@ -7,17 +7,17 @@ from pathlib import Path
 
 import pytest
 
-import warehouse_actions as actions
-import warehouse_decision
-from decision import DecisionRunner
-from monitor import MonitorRunner
-from reference_store import ReferenceStore
+from integrations.warehouse import actions
+from integrations.warehouse import decision as warehouse_decision
+from product.decision import DecisionRunner
+from product.monitor import MonitorRunner
+from product.reference_store import ReferenceStore
 from fakes import FakeModel, final, settings
 from test_warehouse import DockerReads, model_for
 from test_warehouse_decision import capture, selection
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
-from warehouse_adapter import WarehouseEvidence
-from warehouse_decision import WarehouseDecisionEvidence
+from integrations.warehouse.adapter import WarehouseEvidence
+from integrations.warehouse.decision import WarehouseDecisionEvidence
 
 SIX = ["continue_monitoring", "restrict_network_flow", "block_one_destination", "disable_account",
        "activate_backup", "isolate_workstation"]

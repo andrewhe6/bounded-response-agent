@@ -8,22 +8,23 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-import monitor
+from product import monitor
 import server
-import warehouse_mcp
-import warehouse_watch
-from decision import DecisionRunner
-from monitor import MonitorRunner
-from reference_store import ReferenceStore
+from integrations.warehouse import read_tools as warehouse_mcp
+from integrations.warehouse import watch as warehouse_watch
+from product.decision import DecisionRunner
+from product.monitor import MonitorRunner
+from product.reference_store import ReferenceStore
 from fakes import FakeModel, final, settings
 from test_warehouse import model_for
 from test_warehouse_decision import selection
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
-from warehouse_adapter import WarehouseEvidence
-from warehouse_decision import WarehouseDecisionEvidence
-from warehouse_executor import WarehouseExecutor
-from warehouse_grant import WarehouseGrantAuthority
+from integrations.warehouse.adapter import WarehouseEvidence
+from integrations.warehouse.decision import WarehouseDecisionEvidence
+from integrations.warehouse.executor import WarehouseExecutor
+from integrations.warehouse.grant import WarehouseGrantAuthority
 from webapp import deps
+from integrations.warehouse import deps as warehouse_deps
 
 
 @pytest.fixture
@@ -32,11 +33,11 @@ def watched(lab, monkeypatch):
     lab.refs.write_bytes(Path("reference/warehouse_reference.json").read_bytes())
     refs = ReferenceStore(lab.refs)
     grants = WarehouseGrantAuthority()
-    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: WarehouseEvidence(lab.transport.reader, refs))
-    monkeypatch.setattr(deps, "WarehouseDecisionEvidence",
+    monkeypatch.setattr(warehouse_deps, "WarehouseEvidence", lambda: WarehouseEvidence(lab.transport.reader, refs))
+    monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence",
                         lambda: WarehouseDecisionEvidence(lab.transport.reader, refs))
-    monkeypatch.setattr(deps, "WarehouseGrantAuthority", lambda: grants)
-    monkeypatch.setattr(deps, "WarehouseExecutor", lambda *a, **k: WarehouseExecutor(grants, lab.transport, lab.journal))
+    monkeypatch.setattr(deps, "grant_authority", lambda connector: grants)
+    monkeypatch.setattr(warehouse_deps, "WarehouseExecutor", lambda *a, **k: WarehouseExecutor(grants, lab.transport, lab.journal))
     monkeypatch.setattr(deps, "RuntimeJournal", lambda: lab.journal)
     monkeypatch.setattr(deps, "load_settings", settings)
     caps, choices = [], []
@@ -229,21 +230,21 @@ def test_rollback_stays_requestable_after_a_later_automatic_analysis(lab, watche
 
 def test_a_failed_capture_keeps_the_flags_and_retries(lab, watched, monkeypatch):
     browser, app, caps, _ = watched
-    real = deps.WarehouseEvidence
+    real = warehouse_deps.WarehouseEvidence
     captures = []
 
     class FailingCapture:
         async def capture(self, minutes):
             captures.append(minutes)
             raise ValueError("Warehouse evidence changed while capturing; rerun Monitor.")
-    monkeypatch.setattr(deps, "WarehouseEvidence", FailingCapture)
+    monkeypatch.setattr(warehouse_deps, "WarehouseEvidence", FailingCapture)
     watch = app.state.watch
     tick(browser, app)  # flagged
     tick(browser, app)  # settled: the capture fails, so nothing starts
     assert captures == [60] and caps == [] and watch.status == "blocked" and watch.pending
     assert sum("could not be captured" in text for text in log(browser, "warn")) == 1
     assert not any("changed while capturing" in text for text in log(browser))  # a fixed message only
-    monkeypatch.setattr(deps, "WarehouseEvidence", real)
+    monkeypatch.setattr(warehouse_deps, "WarehouseEvidence", real)
     tick(browser, app)  # within the pause: no new attempt
     assert caps == [] and watch.status == "blocked"
     watch.retry_at = watch.clock()  # the 30 seconds have passed
@@ -251,12 +252,30 @@ def test_a_failed_capture_keeps_the_flags_and_retries(lab, watched, monkeypatch)
     assert caps == [("monitor", 2, 60), ("decision", 2, None)] and watch.pending == []
 
 
-def test_the_watch_pauses_without_the_dashboard_and_resets_on_a_new_run(lab, watched):
+def test_without_a_dashboard_the_watch_scans_but_waits_to_analyze(lab, watched):
     browser, app, caps, _ = watched
     watch = app.state.watch
     watch.last_seen = None
+    browser.portal.call(watch.tick)  # the fixture's helper steps are flagged all the same (N8)
+    assert watch.status == "settling" and len(watch.pending) == 6 and caps == []
+    browser.portal.call(watch.tick)  # settled, but no dashboard is open and analyze_headless is off
+    assert watch.status == "headless" and caps == [] and len(watch.pending) == 6
+    assert watch.message.startswith("6 flagged event(s) wait for an analysis: open the dashboard")
+    assert watch.view()["activity"]["text"] == "6 flagged event(s) wait for a dashboard before an analysis"
+    assert sum("no dashboard is open" in text for text in log(browser, "info")) == 1
     browser.portal.call(watch.tick)
-    assert watch.status == "paused" and caps == []
+    assert sum("no dashboard is open" in text for text in log(browser, "info")) == 1  # said once
+    watch.settings = replace(watch.settings, analyze_headless=True)
+    watch.last_seen = None
+    browser.portal.call(watch.tick)
+    task = app.state.analysis_task
+    browser.portal.call(lambda: task)
+    assert [stage for stage, *_ in caps] == ["monitor", "decision"] and watch.pending == []
+
+
+def test_the_watch_resets_on_a_new_run(lab, watched):
+    browser, app, caps, _ = watched
+    watch = app.state.watch
     tick(browser, app)
     lab.run = lab.orders.reset()["run_id"]  # a new scenario from the lab CLI
     lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "orders"})
@@ -551,8 +570,8 @@ def test_a_failed_order_service_is_repaired_after_approval(lab, watched):
 
 def test_a_repair_grant_runs_nothing_else(lab, watched):
     browser, app, caps, _ = watched
-    grants = app.state.warehouse_grants
-    refs = deps.WarehouseEvidence().references
+    grants = app.state.grants
+    refs = warehouse_deps.WarehouseEvidence().references
     repair = {"rollback_id": "RPR-ABC", "mode": "warehouse", "kind": "repair", "action": "restart_order_service",
               "target": "order-service", "run_id": lab.run, "origin": "agent",
               "expires_at": "2099-01-01T00:00:00+00:00"}
@@ -567,7 +586,7 @@ def test_a_repair_grant_runs_nothing_else(lab, watched):
 
 
 def test_the_watch_follows_the_private_watch_limits(monkeypatch, tmp_path):
-    import integration_settings
+    from product import integration_settings
     private = tmp_path / "integrations.toml"
     private.write_text('[warehouse]\ncontract = "2"\n[watch]\nscan_seconds = 2\nundo_quiet_seconds = 45\n',
                        encoding="utf-8")

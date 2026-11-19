@@ -12,23 +12,24 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-import monitor
+from product import monitor
 import server
-import warehouse_mcp
-from decision import DecisionRunner
-from monitor import MonitorRunner
-from reference_store import ReferenceStore
+from integrations.warehouse import read_tools as warehouse_mcp
+from product.decision import DecisionRunner
+from product.monitor import MonitorRunner
+from product.reference_store import ReferenceStore
 from fakes import FakeModel, final, settings
 from test_dashboard_watch import log, tick
 from test_warehouse import model_for
 from test_warehouse_decision import selection
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
-from warehouse_adapter import WarehouseEvidence
-from warehouse_decision import WarehouseDecisionEvidence, reviewed_baseline
-from warehouse_executor import WarehouseExecutor
-from warehouse_grant import WarehouseGrantAuthority
-from warehouse_impact import closes, suspicious_flows
+from integrations.warehouse.adapter import WarehouseEvidence
+from integrations.warehouse.decision import WarehouseDecisionEvidence, reviewed_baseline
+from integrations.warehouse.executor import WarehouseExecutor
+from integrations.warehouse.grant import WarehouseGrantAuthority
+from integrations.warehouse.impact import closes, suspicious_flows
 from webapp import deps
+from integrations.warehouse import deps as warehouse_deps
 
 PLAN = ("activate_backup", {"plan_next": "isolate_workstation"})
 
@@ -42,11 +43,11 @@ def planned(lab, monkeypatch):
     lab.refs.write_bytes(Path("reference/warehouse_reference.json").read_bytes())
     refs = ReferenceStore(lab.refs)
     grants = WarehouseGrantAuthority()
-    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: WarehouseEvidence(lab.transport.reader, refs))
-    monkeypatch.setattr(deps, "WarehouseDecisionEvidence",
+    monkeypatch.setattr(warehouse_deps, "WarehouseEvidence", lambda: WarehouseEvidence(lab.transport.reader, refs))
+    monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence",
                         lambda: WarehouseDecisionEvidence(lab.transport.reader, refs))
-    monkeypatch.setattr(deps, "WarehouseGrantAuthority", lambda: grants)
-    monkeypatch.setattr(deps, "WarehouseExecutor", lambda *a, **k: WarehouseExecutor(grants, lab.transport, lab.journal))
+    monkeypatch.setattr(deps, "grant_authority", lambda connector: grants)
+    monkeypatch.setattr(warehouse_deps, "WarehouseExecutor", lambda *a, **k: WarehouseExecutor(grants, lab.transport, lab.journal))
     monkeypatch.setattr(deps, "RuntimeJournal", lambda: lab.journal)
     monkeypatch.setattr(deps, "load_settings", settings)
     calls, choices = [], []

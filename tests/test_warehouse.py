@@ -11,12 +11,13 @@ import pytest
 from starlette.testclient import TestClient
 
 import server
-import warehouse_adapter as warehouse
-from monitor import MonitorRunner
-from reference_store import ReferenceStore
-from runtime_store import RuntimeJournal
+from integrations.warehouse import adapter as warehouse
+from product.monitor import MonitorRunner
+from product.reference_store import ReferenceStore
+from product.runtime_store import RuntimeJournal
 from fakes import FakeModel, final_report, monitor_settings as settings, monitor_tool_call as tool_call
 from webapp import deps
+from integrations.warehouse import deps as warehouse_deps
 
 
 RUN = "a" * 24
@@ -67,7 +68,7 @@ LAB_PEERS = ("workstation", "workstation-08", "gateway", "external", "inventory"
 
 def default_components(run_id):
     """Contract 3.0.0's GET /components after a new run, with the traffic on and no tick yet."""
-    from warehouse_adapter import COMPONENTS
+    from integrations.warehouse.adapter import COMPONENTS
 
     return {"run_id": run_id, "traffic": {"enabled": True, "interval_seconds": 3, "ticks": 0},
             "components": {name: dict.fromkeys(keys, 0) for name, keys in COMPONENTS.items()}}
@@ -109,7 +110,7 @@ def test_mapping_and_citations(kind, tmp_path):
 
 def test_model_visible_text_matches_capability():
     # P2.2a: approved warehouse controls do execute, so no model-visible text may say otherwise.
-    from warehouse_decision import WarehouseDecisionEvidence, comparison
+    from integrations.warehouse.decision import WarehouseDecisionEvidence, comparison
     async def check():
         reads = DockerReads("suspicious")
         client = await warehouse.WarehouseEvidence(reads).capture(5)
@@ -208,8 +209,8 @@ def test_http_boundary_and_response_limits(monkeypatch):
 
 
 def test_configured_read_url_and_invalid_settings(monkeypatch, tmp_path):
-    import integration_settings
-    import warehouse_control
+    from product import integration_settings
+    from integrations.warehouse import control as warehouse_control
     opened = []
     def opener(*_handlers):
         return SimpleNamespace(open=lambda url, timeout: opened.append(url) or BytesIO(b'{"run_id": null}'))
@@ -234,7 +235,7 @@ def test_configured_read_url_and_invalid_settings(monkeypatch, tmp_path):
 @pytest.mark.parametrize("change", ["reset", "new_event", "references"])
 def test_changes_during_model_reject_report(change, tmp_path):
     ref = tmp_path / "reference.json"
-    ref.write_bytes((warehouse.Path(warehouse.__file__).with_name("reference") / "warehouse_reference.json").read_bytes())
+    ref.write_bytes((warehouse.Path(warehouse.__file__).parents[2] / "reference" / "warehouse_reference.json").read_bytes())
     reads = DockerReads()
     async def check():
         client = await warehouse.WarehouseEvidence(reads, ReferenceStore(ref)).capture(5)
@@ -269,7 +270,7 @@ def test_reporting_citations_cannot_enter_warehouse():
 
 def test_dashboard_warehouse_run_and_response_boundary(monkeypatch):
     reads = DockerReads()
-    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: warehouse.WarehouseEvidence(reads))
+    monkeypatch.setattr(warehouse_deps, "WarehouseEvidence", lambda: warehouse.WarehouseEvidence(reads))
     monkeypatch.setattr(deps, "load_settings", settings)
     async def run(client, run_id, minutes, progress):
         assert run_id == RUN

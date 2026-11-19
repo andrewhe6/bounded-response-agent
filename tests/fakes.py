@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from monitor import MonitorSettings
+from product.monitor import MonitorSettings
 
 
 def settings() -> MonitorSettings:
@@ -59,7 +59,7 @@ def final_report(**changes) -> SimpleNamespace:
               "risk_level": "routine", "confidence": "medium", "observations": ["Orders were submitted"],
               "hypotheses": ["Routine order activity"], "missing_evidence": [],
               "event_ids": ["evt-000003", "evt-000004"], "reference_ids": ["BASE-WH-ORDERS"],
-              "decision_review": False}
+              "anomaly_ids": [], "decision_review": False}
     report.update(changes)
     return SimpleNamespace(id="response-2", status="completed", output=[],
                            output_text=json.dumps(report))

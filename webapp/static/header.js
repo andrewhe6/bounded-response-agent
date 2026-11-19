@@ -1,8 +1,33 @@
-// The header: lab health, live orders per minute, active controls, what the agent is doing now,
-// and the bounded-autonomy switch.
+// The header: the system's health, live business rate, active controls, what the agent is doing
+// now, the agent's mode (bounded autonomy, approval only or observe only) and whether it may write.
 
 import { byId, show } from './dom.js';
 import { actionLabel, countdown, localTime, rate } from './format.js';
+
+export const MODES = [
+  { mode: 'bounded_autonomy', label: 'Bounded autonomy' },
+  { mode: 'approval_only', label: 'Approval only' },
+  { mode: 'observe_only', label: 'Observe only' },
+];
+
+// Pure: the three mode buttons: which one is on, and which can be chosen (bounded autonomy needs
+// the agent's store, which keeps its ledger).
+export function modeView(autonomy = {}) {
+  return MODES.map((item) => ({ ...item, pressed: autonomy.mode === item.mode,
+    disabled: item.mode === 'bounded_autonomy' && autonomy.store_available === false }));
+}
+
+const BLOCKS = { observe_only: 'observe only', no_store: 'no store: observing', lease: 'another instance writes',
+  reconciling: 'reconciling a write' };
+
+// Pure: whether this instance may write now, in a few words, with the server's sentence as the title.
+export function writeState(autonomy = {}) {
+  if (autonomy.writes_allowed) {
+    return { text: 'allowed', title: 'This instance holds the writer lease; each write is journaled before it is sent.',
+      ok: true };
+  }
+  return { text: BLOCKS[autonomy.write_block] || 'refused', title: autonomy.write_refusal || '', ok: false };
+}
 
 const DOWN = new Set(['unreachable', 'no_run', 'between_runs', 'incompatible', 'settings', 'invalid']);
 const TAGS = { scan: 'WATCHING', busy: 'WORKING', wait: 'YOUR TURN', down: 'LAB DOWN', off: 'OFF' };
@@ -70,12 +95,20 @@ export function renderHeader(overview, now = new Date()) {
   banner.textContent = problem || '';
 
   const autonomy = overview.autonomy || {};
-  const button = byId('autonomy-switch');
-  button.setAttribute('aria-pressed', autonomy.on ? 'true' : 'false');
-  button.textContent = autonomy.on ? 'On' : 'Off';
-  button.disabled = !autonomy.store_available;
+  for (const item of modeView(autonomy)) {
+    const button = document.querySelector(`#mode-group [data-mode="${item.mode}"]`);
+    if (!button) continue;
+    button.setAttribute('aria-pressed', item.pressed ? 'true' : 'false');
+    button.disabled = item.disabled;
+  }
+  const writes = writeState(autonomy);
+  const state = byId('write-state');
+  state.textContent = writes.text;
+  state.title = writes.title;
+  state.className = writes.ok ? 'health-ok' : 'health-wait';
   const budget = byId('autonomy-budget');
-  if (!autonomy.store_available) budget.textContent = 'off: the agent store is unavailable';
+  if (autonomy.mode === 'observe_only') budget.textContent = 'nothing runs: the agent watches, analyzes and proposes';
+  else if (!autonomy.store_available) budget.textContent = 'off: the agent store is unavailable';
   else if (!autonomy.on) budget.textContent = 'every change waits for you';
   else {
     const cooling = autonomy.cooldown_until ? ` · cooldown until ${localTime(autonomy.cooldown_until)}` : '';

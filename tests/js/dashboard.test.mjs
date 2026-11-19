@@ -5,24 +5,24 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { actionLabel, countdown, localTime, preconditionLabel, rate, shortId, zoneLabel } from '../../webapp/static/format.js';
-import { reviewDestination } from '../../webapp/static/header.js';
+import { modeView, reviewDestination, writeState } from '../../webapp/static/header.js';
 import { mapModel } from '../../webapp/static/map.js';
 import { nextStep, pipelineSteps } from '../../webapp/static/pipeline.js';
+import { systemModel } from '../../webapp/static/tabs/system.js';
 
-const OPEN = {
-  destination: { name: 'archive.example.test', blocked: false },
-  flow: { id: 'workstation-07/warehouse-helper>archive.example.test', restricted: false },
-  account: { id: 'svc-warehouse-helper', enabled: true },
-  workstation: { id: 'workstation-07', connected: true },
-  order_intake: { active: 'workstation-07' },
+// A connector's map as the overview carries it (N9): the topology, and the state now and after.
+const TOPOLOGY = {
+  title: 'Kiosk map', view_box: '0 0 400 120', node_size: [152, 66],
+  nodes: { kiosk: { label: 'Kiosk', x: 20, y: 20, external: false }, sales: { label: 'Sales feed', x: 220, y: 20, external: true } },
+  edges: [{ id: 'feed', from: 'kiosk', to: 'sales', label: 'sales', sides: 'rl' },
+    { id: 'ghost', from: 'kiosk', to: 'nowhere', label: 'dropped', sides: 'rl' }],
+  legend: [{ key: 'flow', label: 'Sales' }],
 };
 
-function overview(controls = {}, extra = {}) {
-  return {
-    lab: { last_scan: { controls: { ...structuredClone(OPEN), ...controls }, service_down_event: null }, components: null,
-      flagged: [], orders_per_minute: 40, ...extra.lab },
-    decision: extra.decision || {},
-  };
+function view(paused, preview = false) {
+  return { nodes: { sales: { counts: ['12 sales'], classes: ['external'], badges: paused ? ['paused'] : [] } },
+    edges: { feed: { classes: [paused ? 'stopped' : 'active', ...(preview ? ['preview'] : [])], label: paused ? 'paused' : 'sales' } },
+    summary: paused ? 'The sales feed is paused.' : 'The sales feed runs.' };
 }
 
 function edge(model, id) {
@@ -106,46 +106,69 @@ test('the review shortcut follows the pending response, undo or repair and disap
   assert.equal(reviewDestination({}), null);
 });
 
-test('the map shows each control as an overlay', () => {
-  const calm = mapModel(overview());
-  assert.ok(edge(calm, 'lane-a').classes.includes('active') && edge(calm, 'lane-a-backup').classes.includes('idle'));
-  assert.equal(calm.summary, 'No control is in effect. Lane A orders come from workstation 07. 40 orders per minute.');
-  const blocked = mapModel(overview({ destination: { name: 'archive.example.test', blocked: true } }));
-  assert.deepEqual([edge(blocked, 'to-archive').classes, edge(blocked, 'to-archive').label], [['stopped'], 'blocked']);
-  const restricted = mapModel(overview({ flow: { ...OPEN.flow, restricted: true } }));
-  assert.ok(edge(restricted, 'uploads').classes.includes('limited'));
-  const disabled = mapModel(overview({ account: { id: 'svc-warehouse-helper', enabled: false } }));
-  assert.deepEqual(disabled.nodes['workstation-08'].badges, ['label sync account disabled']);
-  const isolated = mapModel(overview({ workstation: { id: 'workstation-07', connected: false },
-    order_intake: { active: 'backup-station-01' } }));
-  assert.ok(isolated.nodes['workstation-07'].classes.includes('isolated'));
-  assert.ok(edge(isolated, 'lane-a').classes.includes('idle') && edge(isolated, 'lane-a-backup').classes.includes('active'));
-  assert.ok(edge(isolated, 'uploads').classes.includes('stopped'));
-  assert.match(isolated.summary, /workstation 07 is isolated\. Lane A orders come from the backup station\./);
-  const down = mapModel(overview({}, { lab: { last_scan: { controls: OPEN, service_down_event: 'evt-000009' } } }));
-  assert.ok(down.nodes['order-service'].classes.includes('down'));
+test('the map joins the connector topology with its state, and knows no system', () => {
+  const model = mapModel({ map: { topology: TOPOLOGY, now: view(false), after: null, caption: null } });
+  assert.equal(model.title, 'Kiosk map');
+  assert.deepEqual(Object.keys(model.nodes), ['kiosk', 'sales']);
+  assert.deepEqual(model.nodes.sales.counts, ['12 sales']);
+  assert.deepEqual(model.nodes.kiosk.classes, []);  // a node without state is drawn plain
+  assert.deepEqual(model.edges.map((item) => item.id), ['feed']);  // a path to an unknown node is dropped
+  assert.deepEqual([edge(model, 'feed').classes, edge(model, 'feed').label], [['active'], 'sales']);
+  assert.equal(model.summary, 'The sales feed runs.');
+  assert.equal(model.caption, null);
+  assert.equal(model.previewable, false);
+  const empty = mapModel({});
+  assert.deepEqual([empty.nodes, empty.edges, empty.summary], [{}, [], '']);
 });
 
-test('flagged hosts and paths come from the flags and the proposal flows', () => {
-  const model = mapModel(overview({}, {
-    lab: { last_scan: { controls: OPEN }, flagged: [{ event_id: 'evt-000004', rule: 'R1', host: 'workstation-07', destination: null }] },
-    decision: { proposal: { observed_comparison: { suspicious_flows: [
-      { host: 'workstation-07', process: 'warehouse-helper', destination: 'drop.example.test', event_ids: [] }] } } },
-  }));
-  assert.ok(model.nodes['workstation-07'].classes.includes('flagged'));
-  assert.ok(model.nodes['drop.example.test'].classes.includes('flagged'));
-  assert.ok(edge(model, 'to-drop').classes.includes('flagged') && edge(model, 'uploads').classes.includes('flagged'));
-  assert.ok(!edge(model, 'to-archive').classes.includes('flagged'));
-  assert.match(model.summary, /^Flagged: Workstation 07, drop\.example\.test\./);
-});
-
-test('the effect of approval previews the simulated controls, and only what changes', () => {
-  const after = { ...structuredClone(OPEN), destination: { name: 'archive.example.test', blocked: true } };
-  const data = overview({}, { decision: { effect: { action: 'block_one_destination', controls_after: after } } });
-  assert.equal(mapModel(data).caption, null);
+test('the effect of approval shows the after state only when asked', () => {
+  const data = { map: { topology: TOPOLOGY, now: view(false), after: view(true, true), caption: 'If you approve: pause the feed' } };
+  const now = mapModel(data);
+  assert.equal(now.caption, null);
+  assert.equal(now.previewable, true);
+  assert.ok(!edge(now, 'feed').classes.includes('preview'));
   const preview = mapModel(data, { effect: true });
-  assert.equal(preview.caption, 'If you approve: Block archive.example.test');
-  assert.ok(edge(preview, 'to-archive').classes.includes('preview'));
-  assert.ok(!edge(preview, 'lane-a').classes.includes('preview'));
-  assert.match(preview.summary, /^Preview of approving Block archive\.example\.test\./);
+  assert.equal(preview.caption, 'If you approve: pause the feed');
+  assert.deepEqual(edge(preview, 'feed').classes, ['stopped', 'preview']);
+  assert.deepEqual(preview.nodes.sales.badges, ['paused']);
+  assert.equal(preview.summary, 'The sales feed is paused.');
+});
+
+test('the three modes show which is on, and bounded autonomy needs the store', () => {
+  const on = modeView({ mode: 'observe_only', store_available: true });
+  assert.deepEqual(on.map((item) => [item.mode, item.pressed, item.disabled]), [
+    ['bounded_autonomy', false, false], ['approval_only', false, false], ['observe_only', true, false]]);
+  assert.equal(modeView({ mode: 'approval_only', store_available: false })[0].disabled, true);
+  assert.deepEqual(writeState({ writes_allowed: true }).text, 'allowed');
+  for (const [block, text] of [['observe_only', 'observe only'], ['lease', 'another instance writes'],
+    ['reconciling', 'reconciling a write'], ['no_store', 'no store: observing'], ['other', 'refused']]) {
+    const state = writeState({ writes_allowed: false, write_block: block, write_refusal: 'Because.' });
+    assert.deepEqual([state.text, state.title, state.ok], [text, 'Because.', false]);
+  }
+});
+
+test('the system tab reads the connector, the watch, detection and the operations', () => {
+  const model = systemModel({
+    connector: { id: 'kiosk', title: 'Kiosk', contract: '1.x', deployment: 'abcdef0123456789', compatible: true, status: 'connected' },
+    watch: { interval_seconds: 5, analyze_headless: true },
+    detection: { state: 'learning', learned_seconds: 40.4, warmup_seconds: 120, intervals: 8, series_learned: 3,
+      limits: [{ id: 'L1', series: 'bytes', title: 'Uploads above 1 MiB a minute' }],
+      recent: [{ anomaly_id: 'ANOM-000000000001', rule: 'A4', summary: 'uploads reached 6.0 MiB a minute' },
+        { anomaly_id: 'ANOM-000000000002', rule: 'A1', summary: 'a new flow' }] },
+    operations: { lease: { held: false, other_expires_at: null }, reconcile_pending: true,
+      recent: [{ operation_id: 'OP-1', kind: 'control', action: 'restrict_network_flow', state: 'reconciled',
+        verdict: 'not_applied', authorized_by: 'operator', detail: 'nothing changed', control_event_id: null }] },
+  });
+  assert.deepEqual(model.connector[0], ['System', 'Kiosk']);
+  assert.equal(model.connector[3][1], 'run abcdef01…');
+  assert.match(model.watch[1][1], /no dashboard open/);
+  assert.match(model.detection[0][1], /^learning: 40 of 120 seconds \(8 scans\)/);
+  assert.equal(model.detection[2][1], 'L1: Uploads above 1 MiB a minute');
+  assert.deepEqual(model.anomalies.map((item) => [item.id, item.rule]), [
+    ['ANOM-000000000002', 'A1 first seen'], ['ANOM-000000000001', 'A4 over a reviewed limit']]);
+  assert.equal(model.lease, 'not held: this instance observes only');
+  assert.equal(model.reconciling, true);
+  assert.deepEqual([model.operations[0].what, model.operations[0].outcome, model.operations[0].event],
+    ["control: Restrict the helper's archive flow", 'reconciled after a restart: not applied', '–']);
+  assert.equal(systemModel({}).detection[0][1].startsWith('learning'), true);
 });

@@ -13,27 +13,28 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-import autonomy
-import monitor
+from product import autonomy
+from product import monitor
 import server
-import warehouse_actions as actions
-import warehouse_mcp
-from agent_store import AgentStore
-from decision import DecisionRunner
-from monitor import MonitorRunner
-from reference_store import ReferenceStore
-from runtime_store import RuntimeJournal
+from integrations.warehouse import actions
+from integrations.warehouse import read_tools as warehouse_mcp
+from product.agent_store import AgentStore
+from product.decision import DecisionRunner
+from product.monitor import MonitorRunner
+from product.reference_store import ReferenceStore
+from product.runtime_store import RuntimeJournal
 from fakes import FakeModel, final, settings
 from test_dashboard_watch import log, tick
 from test_warehouse import model_for
 from test_warehouse_decision import selection
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
-from warehouse_adapter import WarehouseEvidence
-from warehouse_decision import WarehouseDecisionEvidence, reviewed_baseline
-from warehouse_executor import WarehouseExecutor
-from warehouse_grant import WarehouseGrantAuthority
-from warehouse_impact import closes, suspicious_flows
+from integrations.warehouse.adapter import WarehouseEvidence
+from integrations.warehouse.decision import WarehouseDecisionEvidence, reviewed_baseline
+from integrations.warehouse.executor import WarehouseExecutor
+from integrations.warehouse.grant import WarehouseGrantAuthority
+from integrations.warehouse.impact import closes, suspicious_flows
 from webapp import deps
+from integrations.warehouse import deps as warehouse_deps
 from warehouse_e2e import propose
 
 REFERENCE = Path(__file__).resolve().parents[1] / "reference" / "warehouse_reference.json"
@@ -60,7 +61,7 @@ def gate_inputs(**changes):
                                         "mission": {"mission_supported": True}}}
     inputs = {"mode": autonomy.ON, "store_available": True, "policy": deepcopy(POLICY), "policy_pinned": True,
               "proposal": proposal, "report": {"risk_level": "needs_review"}, "current": True,
-              "executing": False, "ledger": [], "now": NOW}
+              "executing": False, "ledger": [], "now": NOW, "catalog": actions}
     inputs.update(changes)
     return inputs
 
@@ -118,13 +119,13 @@ def test_each_failed_check_declines_and_says_why(name):
 
 
 def test_the_registry_and_the_policy_must_both_name_the_action():
-    assert actions.AUTONOMY_ELIGIBLE == {RESTRICT} and autonomy.eligible_actions(POLICY) == [RESTRICT]
+    assert actions.AUTONOMY_ELIGIBLE == {RESTRICT} and autonomy.eligible_actions(POLICY, actions) == [RESTRICT]
     widened = deepcopy(POLICY)
     widened["autonomy"]["eligible_actions"] = [RESTRICT, "isolate_workstation"]
-    assert autonomy.eligible_actions(widened) == [RESTRICT]  # the policy alone can't widen it
+    assert autonomy.eligible_actions(widened, actions) == [RESTRICT]  # the policy alone can't widen it
     for action in ("block_one_destination", "allow_network_flow", "restart_order_service"):
-        assert "always needs your approval" in autonomy.policy_refusal(action, POLICY, NOW.date())
-    assert autonomy.policy_refusal(RESTRICT, POLICY, NOW.date()) is None
+        assert "always needs your approval" in autonomy.policy_refusal(action, POLICY, NOW.date(), actions)
+    assert autonomy.policy_refusal(RESTRICT, POLICY, NOW.date(), actions) is None
 
 
 def test_the_ledger_sets_budget_and_cooldown():
@@ -219,11 +220,11 @@ def autonomous(lab, monkeypatch):
     lab.refs.write_bytes(REFERENCE.read_bytes())
     refs = ReferenceStore(lab.refs)
     grants = WarehouseGrantAuthority()
-    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: WarehouseEvidence(lab.transport.reader, refs))
-    monkeypatch.setattr(deps, "WarehouseDecisionEvidence",
+    monkeypatch.setattr(warehouse_deps, "WarehouseEvidence", lambda: WarehouseEvidence(lab.transport.reader, refs))
+    monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence",
                         lambda: WarehouseDecisionEvidence(lab.transport.reader, refs))
-    monkeypatch.setattr(deps, "WarehouseGrantAuthority", lambda: grants)
-    monkeypatch.setattr(deps, "WarehouseExecutor", lambda *a, **k: WarehouseExecutor(grants, lab.transport, lab.journal))
+    monkeypatch.setattr(deps, "grant_authority", lambda connector: grants)
+    monkeypatch.setattr(warehouse_deps, "WarehouseExecutor", lambda *a, **k: WarehouseExecutor(grants, lab.transport, lab.journal))
     monkeypatch.setattr(deps, "RuntimeJournal", lambda: lab.journal)
     monkeypatch.setattr(deps, "load_settings", settings)
     calls, choices = [], []
@@ -343,3 +344,133 @@ def test_the_switch_needs_the_token(autonomous):
     assert browser.get("/api/autonomy").status_code == 403
     assert browser.post("/api/autonomy", json={"mode": autonomy.OFF}).status_code == 403
     assert app.state.dashboard.autonomy_mode == autonomy.ON
+
+
+# ----- the three modes and revocation (N6, decision D17) -----
+
+class RefusingJournal:
+    def __init__(self, journal):
+        self.journal = journal
+
+    def append(self, kind, record):
+        raise OSError("disk full")
+
+    def tail(self, kind, limit):
+        return self.journal.tail(kind, limit)
+
+
+def exact(proposal, choice="approve", **extra):
+    return {"proposal_id": proposal["proposal_id"], "action": proposal["action"], "target": proposal["target"],
+            "choice": choice, **extra}
+
+
+def test_observe_only_refuses_every_grant_at_issue_and_at_consume(lab):
+    async def run():
+        proposal, report, evidence = await propose(lab, RESTRICT)
+        grants = WarehouseGrantAuthority()
+        grants.autonomy_allowed = lambda: True
+        mode = {"writes": False}
+        grants.writes_allowed = lambda: mode["writes"]
+        refused = [await grants.issue(proposal, report, evidence, kind=kind) for kind in ("human", "policy")]
+        mode["writes"] = True
+        grant = await grants.issue(proposal, report, evidence)
+        mode["writes"] = False  # the operator switches to observe-only before the Executor runs
+        executor = WarehouseExecutor(grants, lab.transport, lab.journal)
+        return refused, grant, await executor.execute(grant, proposal, report, evidence)
+    refused, grant, result = asyncio.run(run())
+    assert refused == [None, None] and grant is not None
+    assert result["status"] == "denied" and result["reason"] == "denied_grant" and lab.transport.sent == []
+    broken = WarehouseGrantAuthority()
+    broken.writes_allowed = lambda: 1 / 0  # an unreadable mode refuses too
+    assert broken._writable() is False
+    assert broken.issue_rollback({}, None) is None and broken.issue_repair({}, None) is None
+
+
+def test_observe_only_watches_and_proposes_but_nothing_runs(lab, autonomous, monkeypatch):
+    browser, app, calls, _ = autonomous
+    switched = browser.post("/api/autonomy", json={"mode": autonomy.OBSERVE})
+    assert switched.status_code == 200 and switched.json()["mode"] == autonomy.OBSERVE
+    assert switched.json()["writes_allowed"] is False and switched.json()["modes"] == list(autonomy.MODES)
+    assert app.state.store.get_setting(autonomy.SETTING) == autonomy.OBSERVE
+    analyze(browser, app)
+    assert calls == ["monitor", "decision"]
+    decision = browser.get("/api/overview").json()["decision"]
+    assert decision["status"] == "completed" and decision["proposal"]["action"] == RESTRICT
+    assert decision["autonomy"]["reason"] == "the agent observes only, so no control runs"
+    assert decision["approval_request"] is None  # none requested: nothing could approve it
+    assert any(text.startswith("observe-only: restrict_network_flow is proposed for the record")
+               for text in log(browser, "agent"))
+    assert any("kept for the record, since the agent observes only" in text for text in log(browser, "alert"))
+    assert not any("awaiting your approval" in text for text in log(browser, "alert"))
+    activity = browser.get("/api/overview").json()["activity"]
+    assert activity["kind"] == "scan" and activity["text"].startswith("Observing only: the proposal to")
+    refused = browser.post("/api/decision/review", json=exact(decision["proposal"], execute=True))
+    assert refused.status_code == 409 and "observes only" in refused.json()["error"]
+    assert app.state.grants._grants == {} and lab.transport.sent == []
+    # Back to approval-only: the switch lets the agent do more, so it waits for its record.
+    monkeypatch.setattr(deps, "RuntimeJournal", lambda: RefusingJournal(lab.journal))
+    assert browser.post("/api/autonomy", json={"mode": autonomy.OFF}).status_code == 503
+    assert app.state.dashboard.autonomy_mode == autonomy.OBSERVE
+    monkeypatch.setattr(deps, "RuntimeJournal", lambda: lab.journal)
+    assert browser.post("/api/autonomy", json={"mode": autonomy.OFF}).json()["mode"] == autonomy.OFF
+    approved = browser.post("/api/decision/review", json=exact(decision["proposal"], execute=True))
+    assert approved.status_code == 200, approved.text
+    task = app.state.executor_task
+    browser.portal.call(lambda: task)
+    assert browser.get("/api/overview").json()["execution"]["status"] == "verified"
+    assert [json.loads(entry["details"])["to"] for entry in audits(lab, "autonomy_mode_changed")] == [
+        autonomy.OBSERVE, autonomy.OFF]
+
+
+def test_switching_to_observe_only_withdraws_an_approval_and_its_held_grant(lab, autonomous):
+    browser, app, _, _ = autonomous
+    assert browser.post("/api/autonomy", json={"mode": autonomy.OFF}).status_code == 200
+    analyze(browser, app)
+    proposal = browser.get("/api/decision").json()["proposal"]
+    assert browser.get("/api/decision").json()["approval_request"]["status"] == "pending"
+    held = browser.post("/api/decision/review", json=exact(proposal))  # approved, not yet executed
+    assert held.status_code == 200 and app.state.grants._grants
+    assert browser.post("/api/autonomy", json={"mode": autonomy.OBSERVE}).status_code == 200
+    overview = browser.get("/api/overview").json()
+    assert overview["decision"]["status"] == "stale_evidence"
+    assert overview["decision"]["stale_reason"] == "authority_revoked"
+    assert overview["decision"]["proposal"] is None and overview["execution"]["status"] == "blocked"
+    assert app.state.grants._grants == {} and app.state.dashboard.grant is None
+    revoked = audits(lab, "authority_revoked")
+    assert len(revoked) == 1 and revoked[0]["subject_id"] == proposal["proposal_id"]
+    assert json.loads(revoked[0]["details"]) == {"reason": "the operator switched the agent to observe-only",
+                                                 "withdrawn": ["the held grant", proposal["proposal_id"]]}
+    assert any(text.startswith("pending authority withdrawn (the held grant, DEC-") for text in log(browser, "warn"))
+    assert browser.post("/api/executor/start", json={"proposal_id": proposal["proposal_id"]}).status_code in (400, 409)
+    assert lab.transport.sent == []
+
+
+def edit_reference(lab, change):
+    data = json.loads(lab.refs.read_text(encoding="utf-8"))
+    change(data)
+    lab.refs.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+@pytest.mark.parametrize("change,reason", [
+    (lambda data: data.update(reviewed_on="2026-11-19; re-reviewed"), "the reviewed reference changed"),
+    (lambda data: data["response_policies"][0]["constraints"].append("A constraint this build does not pin."),
+     "the reviewed policy is no longer the one this build pins"),
+], ids=["reference", "policy"])
+def test_a_reference_change_revokes_a_waiting_approval(lab, autonomous, change, reason):
+    browser, app, _, _ = autonomous
+    assert browser.post("/api/autonomy", json={"mode": autonomy.OFF}).status_code == 200
+    analyze(browser, app)
+    proposal = browser.get("/api/decision").json()["proposal"]
+    assert browser.get("/api/overview").json()["decision"]["status"] == "completed"  # nothing changed yet
+    edit_reference(lab, change)
+    decision = browser.get("/api/overview").json()["decision"]
+    assert decision["status"] == "stale_evidence" and decision["stale_reason"] == "authority_revoked"
+    assert decision["message"].startswith(f"Withdrawn: {reason}.")
+    request = decision["approval_request"]
+    assert request["status"] == "expired" and request["limitations"][0] == f"Withdrawn: {reason}."
+    assert json.loads(audits(lab, "authority_revoked")[0]["details"])["reason"] == reason
+    refused = browser.post("/api/decision/review", json=exact(proposal))
+    assert refused.status_code == 409 and app.state.grants._grants == {} and lab.transport.sent == []
+    tick(browser, app)  # the watch neither re-analyzes on its own nor logs it as an expiry
+    assert not any("expired without a decision" in text for text in log(browser))
+    assert app.state.watch.pending == []

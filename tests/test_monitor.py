@@ -12,7 +12,8 @@ from pathlib import Path
 import pytest
 
 from fakes import report_dict
-from monitor import INSTRUCTIONS, REPORT_SCHEMA, _validate_report, load_settings
+from integrations.warehouse.profile import PROFILE
+from product.monitor import INSTRUCTIONS, REPORT_SCHEMA, _validate_report, load_settings
 
 
 def test_report_schema_matches_application_limits() -> None:
@@ -26,7 +27,10 @@ def test_report_schema_matches_application_limits() -> None:
     assert properties["event_ids"]["items"]["pattern"] == "^evt-[0-9]{6,}$"
     assert properties["reference_ids"]["maxItems"] == 12
     assert "representative event IDs" in INSTRUCTIONS
-    assert "warehouse" in INSTRUCTIONS and "reporting" not in INSTRUCTIONS
+    # The default names no system; the warehouse connector brings its own, which names the lab.
+    assert "warehouse" not in INSTRUCTIONS and "reporting" not in INSTRUCTIONS
+    assert "representative event IDs" in PROFILE.monitor_instructions
+    assert "warehouse" in PROFILE.monitor_instructions and "reporting" not in PROFILE.monitor_instructions
 
 
 def test_report_validator_accepts_boundaries_and_rejects_excess() -> None:
@@ -60,7 +64,7 @@ def test_private_settings_validate_without_reading_key(tmp_path) -> None:
 
 def test_private_files_may_carry_a_byte_order_mark(tmp_path) -> None:
     # Windows PowerShell 5.1's Set-Content -Encoding utf8 writes one; the loaders accept it.
-    from monitor import load_api_key
+    from product.monitor import load_api_key
     config = tmp_path / "overrides.toml"
     config.write_text('\n'.join([
         'model = "synthetic-test-model"', 'base_url = "https://gateway.example.test/v1"',

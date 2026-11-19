@@ -27,9 +27,11 @@ def test_every_read_needs_the_token_and_the_loopback_host(route):
 def test_the_overview_is_one_snapshot_with_new_log_lines_only(lab, watched):
     browser, app, _, _ = watched
     first = browser.get("/api/overview").json()
-    assert set(first) == {"server_time", "lab", "activity", "watch", "budgets", "incident", "analysis", "decision",
-                          "execution", "restore", "autonomy", "store", "log", "log_next"}
+    assert set(first) == {"server_time", "connector", "lab", "activity", "watch", "budgets", "incident", "analysis",
+                          "decision", "execution", "restore", "autonomy", "detection", "operations", "map", "store",
+                          "log", "log_next"}
     assert first["store"]["available"] is True and first["watch"]["interval_seconds"] == 5
+    assert first["connector"]["id"] == "warehouse" and first["connector"]["compatible"] is True
     assert set(first["budgets"]) == {"analysis"}  # the per-analysis cap; there is no hourly one
     tick(browser, app)
     seen = first["log_next"]
@@ -61,7 +63,7 @@ def test_currency_is_checked_once_per_scan_and_approval_still_rechecks(lab, watc
     assert browser.get("/api/overview").json()["decision"]["current"] is True
     response = browser.post("/api/decision/review", json={**exact(proposal), "choice": "approve"})
     assert response.status_code == 409 and len(checks) == 2
-    assert app.state.warehouse_grants._grants == {}  # no grant was issued
+    assert app.state.grants._grants == {}  # no grant was issued
 
 
 def test_a_new_scan_shows_a_proposal_the_lab_changed_under_as_stale(lab, watched):
@@ -120,7 +122,7 @@ def test_the_overview_carries_business_traffic_flags_and_the_effect_of_approval(
     assert lab_view["traffic"]["enabled"] is True and lab_view["orders_per_minute"] is None  # one sample so far
     assert {(row["host"], row["rule"]) for row in lab_view["flagged"]} >= {("workstation-07", "R1"),
                                                                            ("workstation-07", "R2")}
-    app.state.watch.order_samples[0] = (app.state.watch.order_samples[0][0].replace(year=2000), 0)
+    app.state.watch.rate_samples[0] = (app.state.watch.rate_samples[0][0].replace(year=2000), 0)
     ambient(lab.labs, 5)  # ten more accepted orders before the next scan
     tick(browser, app)  # settled: the analysis runs and proposes the restriction
     overview = browser.get("/api/overview").json()

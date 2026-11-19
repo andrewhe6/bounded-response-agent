@@ -17,10 +17,11 @@ from mcp import Client
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-import warehouse_actions
-import warehouse_mcp_control
+from product.approvals import denied, desk
 from webapp import deps
-from webapp.mcp_tools import mcp
+
+NOT_RECORDED = ("The operation could not be recorded before it was sent, or an earlier one is not settled yet; "
+                "nothing changed.")
 
 
 class Execution:
@@ -28,22 +29,22 @@ class Execution:
 
     def bind_desk(self) -> None:
         """Route the MCP control tools to this app's held contexts."""
-        warehouse_mcp_control.desk.bind(execute=self.execute_held, rollback=self.rollback_held,
+        desk.bind(execute=self.execute_held, rollback=self.rollback_held,
                                         repair=self.repair_held)
 
     async def executor_status(self, request: Request) -> Any:
         if not self.authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
-        if self.executor_state["status"] == "ready" and self.warehouse_grant is not None:
-            checked = self.warehouse_grant
-            available = await self.warehouse_grants.available(checked, self.decision_state["proposal"],
+        if self.executor_state["status"] == "ready" and self.grant is not None:
+            checked = self.grant
+            available = await self.grants.available(checked, self.decision_state["proposal"],
                                                               self.monitor_state["report"],
-                                                              self.warehouse_proposal_evidence)
-            if not available and self.warehouse_grant == checked and self.executor_state["status"] == "ready":
-                self.warehouse_grant = None
-                self.warehouse_grants.clear()
+                                                              self.proposal_evidence)
+            if not available and self.grant == checked and self.executor_state["status"] == "ready":
+                self.grant = None
+                self.grants.clear()
                 self.executor_state.update({"status": "denied",
-                                            "message": "Warehouse approval expired or evidence changed."})
+                                            "message": f"{self.connector.id.capitalize()} approval expired or evidence changed."})
         try:  # C6b: the newest audit entries, read-only, for the dashboard's audit list
             recent_audit = deps.RuntimeJournal().tail("audit", 15)
         except (OSError, ValueError, AttributeError):
@@ -56,48 +57,139 @@ class Execution:
         if (context is None or not secrets.compare_digest(grant_id, context["grant"])
                 or context["proposal"].get("proposal_id") != proposal_id
                 or context["proposal"].get("action") != action or context["proposal"].get("target") != target):
-            return warehouse_mcp_control.denied()
+            return denied()
         self.held["execution"] = None
-        return await deps.WarehouseExecutor(self.warehouse_grants, journal=deps.RuntimeJournal()).execute(
-            grant_id, context["proposal"], context["report"], context["evidence"])
+        proposal = context["proposal"]
+        return await self.journaled("control", proposal["proposal_id"], proposal["action"], proposal["target"],
+                                    proposal.get("run_id"), self.executor_state.get("authorized_by") or "operator",
+                                    lambda executor: executor.execute(grant_id, proposal, context["report"],
+                                                                      context["evidence"]))
 
     async def rollback_held(self, grant_id: str, rollback_id: str, target: str) -> dict[str, Any]:
         context = self.held["rollback"]
         if (context is None or not secrets.compare_digest(grant_id, context["grant"])
                 or context["rollback"].get("rollback_id") != rollback_id
                 or context["rollback"].get("target") != target):
-            return warehouse_mcp_control.denied()
+            return denied()
         self.held["rollback"] = None
-        return await deps.WarehouseExecutor(self.warehouse_grants, journal=deps.RuntimeJournal()).rollback(
-            grant_id, context["rollback"])
+        rollback = context["rollback"]
+        return await self.journaled("rollback", rollback["rollback_id"], rollback["action"], rollback["target"],
+                                    rollback.get("run_id"), "operator",
+                                    lambda executor: executor.rollback(grant_id, rollback))
 
     async def repair_held(self, grant_id: str, repair_id: str, target: str) -> dict[str, Any]:
         context = self.held["repair"]
         if (context is None or not secrets.compare_digest(grant_id, context["grant"])
                 or context["repair"].get("rollback_id") != repair_id
                 or context["repair"].get("target") != target):
-            return warehouse_mcp_control.denied()
+            return denied()
         self.held["repair"] = None
-        return await deps.WarehouseExecutor(self.warehouse_grants, journal=deps.RuntimeJournal()).repair(
-            grant_id, context["repair"])
+        repair = context["repair"]
+        return await self.journaled("repair", repair["rollback_id"], repair["action"], repair["target"],
+                                    repair.get("run_id"), "operator",
+                                    lambda executor: executor.repair(grant_id, repair))
+
+    async def journaled(self, kind: str, subject_id: str, action: str, target: str, run_id: Any,
+                        authorized_by: str, run: Any) -> dict[str, Any]:
+        """Run one executor call as a journaled operation (N7): written before anything is sent,
+        each write marked dispatched under the lease immediately before it goes, settled as it ends.
+        If it raises, the operation stays unsettled and is reconciled through the connector."""
+        operation = self.operations.begin(kind=kind, subject_id=subject_id, action=action, target=target,
+                                          run_id=run_id, authorized_by=authorized_by)
+        if operation is None:
+            return denied(NOT_RECORDED)
+        executor = self.connector.executor(self.grants, deps.RuntimeJournal(),
+                                           before_write=self.operations.dispatcher(operation))
+        try:
+            result = await run(executor)
+        except BaseException:
+            self.reconcile_pending = True
+            raise
+        if not self.operations.finish(operation, result):
+            self.reconcile_pending = True
+        return result
+
+    async def reconcile_operations(self) -> None:
+        """Settle what a stopped server left unsettled, through the connector's read-only lookup
+        (N7); never resend. Runs at startup and before each scan until nothing is left. It renews
+        this instance's lease too, and leaves the reconciling to the instance that holds it."""
+        if not self.lease.hold() or not self.reconcile_pending:
+            return
+        if self.executor_state["status"] == "running" or self.rollback_state["status"] == "running":
+            return  # this server's own operation is in flight, not left over
+        for operation in self.operations.unsettled():
+            found = None
+            if operation.get("dispatches"):
+                try:
+                    found = await self.connector.lookup(operation)
+                except (ValueError, OSError, KeyError, TypeError):
+                    return  # the system can't be read now; the next scan asks again
+            fields = self.operations.reconcile(operation, found)
+            self.note_reconciled(operation, fields)
+        self.reconcile_pending = bool(self.operations.unsettled())
+
+    def note_reconciled(self, operation: dict[str, Any], fields: dict[str, Any]) -> None:
+        verdict = fields["verdict"] if operation.get("dispatches") else "not_sent"
+        outside = verdict == "applied" and fields.get("in_effect") is True
+        text = (f"reconciled {operation['operation_id']} ({operation['kind']} {operation['action']}) left by a "
+                f"stopped server: {verdict.replace('_', ' ')}: {fields['detail']}"
+                + ("; it counts as a control outside the agent, which you may lift" if outside else "")
+                + "; nothing was sent again")
+        audit_id = "AUD-" + secrets.token_hex(6).upper()
+        try:
+            deps.RuntimeJournal().append("audit", {
+                "audit_id": audit_id, "created_at": datetime.now(timezone.utc).isoformat(),
+                "event_type": "operation_reconciled", "subject_id": operation["operation_id"],
+                "details": json.dumps({"verdict": verdict, "kind": operation["kind"], "action": operation["action"],
+                                       "subject": operation["subject_id"],
+                                       "control_event_id": fields.get("control_event_id")},
+                                      separators=(",", ":"))})
+        except (OSError, ValueError):
+            audit_id = None
+        self.watch.note("warn" if verdict in ("applied", "unknown") else "info", text)
+        self.incident("reconciled", text, refs={"audits": [audit_id]} if audit_id else None)
+
+    def operations_view(self) -> dict[str, Any]:
+        """The journal and the lease, as the overview shows them."""
+        return {"lease": self.lease.view(), "reconcile_pending": self.reconcile_pending,
+                "recent": [{key: item.get(key) for key in (
+                    "operation_id", "kind", "action", "target", "subject_id", "authorized_by", "state", "outcome",
+                    "reason", "verdict", "detail", "created_at", "dispatched_at", "ended_at", "control_event_id")}
+                    for item in self.operations.recent(10)]}
+
+    async def startup(self) -> None:
+        """The server is up: settle what a stopped server left, then start the watch, which scans
+        whether or not a dashboard is open (N8)."""
+        try:
+            await self.reconcile_operations()
+        except Exception:
+            self.watch.note("warn", "reconciling an earlier operation failed; the next scan tries again")
+        if self.watch_loop:
+            self.start_watch_loop()
+
+    def shutdown(self) -> None:
+        task = getattr(self.app.state, "watch_task", None)
+        if task is not None and not task.done():
+            task.cancel()
+        self.lease.release()
 
     async def call_control_tool(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
-        async with Client(mcp) as mcp_client:
+        async with Client(self.mcp) as mcp_client:
             response = await mcp_client.call_tool(name, args)
         if response.is_error or type(response.structured_content) is not dict:
             raise RuntimeError("Control tool failed.")
         return response.structured_content
 
-    async def run_warehouse_executor(self, grant, proposal, report, evidence):
+    async def run_executor(self, grant, proposal, report, evidence):
         try:
             self.held["execution"] = {"grant": grant, "proposal": proposal, "report": report, "evidence": evidence}
-            name, args = warehouse_mcp_control.tool_call(proposal["action"], grant, proposal["proposal_id"],
+            name, args = self.connector.control_tool_call(proposal["action"], grant, proposal["proposal_id"],
                                                          proposal["target"])
             result = await self.call_control_tool(name, args)
             self.executor_state.update({"status": result["status"], "message": result["message"],
-                "result": result, "trace": [{"stage": "warehouse_execution_result", "result": result}]})
+                "result": result, "trace": [{"stage": f"{self.connector.id}_execution_result", "result": result}]})
             if result["status"] == "verified" and result.get("control_event_id"):
-                entry = warehouse_actions.forward(result["action"])
+                entry = self.connector.catalog.forward(result["action"])
                 self.agent_controls[entry.name] = {"run_id": result["run_id"],
                                                    "control_event_id": result["control_event_id"]}
                 self.executions.append({"proposal_id": result["proposal_id"], "run_id": result["run_id"],
@@ -110,13 +202,13 @@ class Execution:
                                                   "after an exact operator approval."})
         except Exception:
             # No exception text, credentials or control responses enter dashboard traces.
-            self.executor_state.update({"status": "failed", "message": "Warehouse outcome unknown; inspect the lab.",
+            self.executor_state.update({"status": "failed", "message": "Outcome unknown; inspect the system.",
                                         "result": None})
         finally:
             self.held["execution"] = None
-            self.warehouse_grants.clear()
+            self.grants.clear()
             self.monitor_state.update({"status": "stale_evidence",
-                                       "message": "Warehouse execution ended. Rerun Monitor."})
+                                       "message": "Execution ended. Rerun Monitor."})
             self.record_finished("executor", self.executor_state, self.control_runs["execution"])
             self.note_execution_outcome(proposal)
             self.note_autonomy_outcome(proposal)
@@ -165,30 +257,30 @@ class Execution:
             self.incident("execution_" + status, f"Executor: {status}: {self.executor_state.get('message', '')}",
                           refs=refs)
 
-    def start_warehouse_execution(self, proposal: dict[str, Any], *, authorized_by: str = "operator") -> None:
-        """Called under review_lock after an exact warehouse approval, or bounded autonomy's policy
+    def start_execution(self, proposal: dict[str, Any], *, authorized_by: str = "operator") -> None:
+        """Called under review_lock after an exact approval, or bounded autonomy's policy
         authorization (`authorized_by="policy"`), is established."""
-        grant, self.warehouse_grant = self.warehouse_grant, None
+        grant, self.grant = self.grant, None
         # A pending undo or repair proposal no longer describes the lab once a new control runs.
         self.rollback_state.update({"status": "idle", "proposal": None, "result": None,
                                     "message": "Nothing to restore."})
-        self.executor_state.update({"status": "running", "message": "Checking warehouse approval and readiness.",
+        self.executor_state.update({"status": "running", "message": f"Checking {self.connector.id} approval and readiness.",
                                     "trace": [], "result": None, "authorized_by": authorized_by})
         self.watch.mark_resync()
         self.incident("executing", f"Executor is applying {proposal['action']} -> {proposal['target']} and "
                                    "verifying it", stage="executing", refs={"proposals": [proposal["proposal_id"]]})
         self.control_runs["execution"] += 1
-        self.app.state.executor_task = asyncio.create_task(self.run_warehouse_executor(
-            grant, deepcopy(proposal), deepcopy(self.monitor_state["report"]), self.warehouse_proposal_evidence))
+        self.app.state.executor_task = asyncio.create_task(self.run_executor(
+            grant, deepcopy(proposal), deepcopy(self.monitor_state["report"]), self.proposal_evidence))
 
-    async def warehouse_executor_start(self, request: Request) -> Any:
+    async def executor_start_checked(self, request: Request) -> Any:
         async with self.review_lock:
-            if (self.executor_state["status"] != "ready" or self.warehouse_grant is None
+            if (self.executor_state["status"] != "ready" or self.grant is None
                     or self.rollback_state["status"] == "running"
-                    or self.monitor_state.get("mode") != "warehouse"
+                    or self.monitor_state.get("mode") != self.connector.id
                     or self.decision_state["status"] != "reviewed"
                     or self.decision_state["operator_choice"] != "approve"):
-                return JSONResponse({"error": "No matching unspent warehouse approval exists."}, status_code=409)
+                return JSONResponse({"error": f"No matching unspent {self.connector.id} approval exists."}, status_code=409)
             body = bytearray()
             async for chunk in request.stream():
                 if len(body) + len(chunk) > 512:
@@ -202,16 +294,16 @@ class Execution:
                     raise ValueError
             except (ValueError, TypeError, UnicodeError):
                 return JSONResponse({"error": "Invalid Executor request."}, status_code=400)
-            entry = warehouse_actions.forward((proposal or {}).get("action"))
-            if (proposal is None or proposal.get("mode") != "warehouse"
+            entry = self.connector.catalog.forward((proposal or {}).get("action"))
+            if (proposal is None or proposal.get("mode") != self.connector.id
                     or entry is None or entry.control is None or not entry.executable
                     or proposal.get("target") != entry.target
                     or any(data[k] != proposal[k] for k in data)):
                 return JSONResponse({"error": "Executor request does not match the approved action."}, status_code=409)
-            self.start_warehouse_execution(proposal)
+            self.start_execution(proposal)
             return JSONResponse(deepcopy(self.executor_state), status_code=202, headers={"Cache-Control": "no-store"})
 
     async def executor_start(self, request: Request) -> Any:
         if not self.authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
-        return await self.warehouse_executor_start(request)
+        return await self.executor_start_checked(request)

@@ -10,17 +10,18 @@ from openai import AuthenticationError, InternalServerError
 from starlette.testclient import TestClient
 
 import server
-from decision import DecisionRunner
-from monitor import MonitorRunner
-from reference_store import ReferenceStore
-from runtime_store import RuntimeJournal
+from product.decision import DecisionRunner
+from product.monitor import MonitorRunner
+from product.reference_store import ReferenceStore
+from product.runtime_store import RuntimeJournal
 from fakes import FakeModel, final, settings
 from test_warehouse import DockerReads, model_for
 from test_warehouse_decision import selection
-from warehouse_adapter import WarehouseEvidence
-from warehouse_decision import WarehouseDecisionEvidence
+from integrations.warehouse.adapter import WarehouseEvidence
+from integrations.warehouse.decision import WarehouseDecisionEvidence
 from pathlib import Path
 from webapp import deps
+from integrations.warehouse import deps as warehouse_deps
 
 
 @pytest.fixture
@@ -32,8 +33,8 @@ def analysis(monkeypatch, tmp_path):
     journal = RuntimeJournal(tmp_path / "runtime")
     control = SimpleNamespace(action="continue_monitoring", fault=None, calls=[], gate=None,
                               entered=None, reference=reference, outcomes={}, pause_attempt=None)
-    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: WarehouseEvidence(reads, refs))
-    monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads, refs))
+    monkeypatch.setattr(warehouse_deps, "WarehouseEvidence", lambda: WarehouseEvidence(reads, refs))
+    monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads, refs))
     monkeypatch.setattr(deps, "load_settings", settings)
     monkeypatch.setattr(deps, "RuntimeJournal", lambda: journal)
 
@@ -89,7 +90,7 @@ def analysis(monkeypatch, tmp_path):
                 raise OSError("Evidence unavailable")
             return await super().capture(*args, **kwargs)
 
-    monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: DecisionEvidence(reads, refs))
+    monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence", lambda: DecisionEvidence(reads, refs))
 
     async def decision(client, report, digest, progress):
         control.calls.append("decision")
@@ -144,7 +145,7 @@ def test_combined_analysis_keeps_stages_audit_and_manual_approval(analysis, kind
     assert p["approval_required"] == (kind == "suspicious")
     assert control.calls == ["monitor", "decision"]
     assert state["operator_choice"] is None
-    assert app.state.warehouse_grants._grants == {}
+    assert app.state.grants._grants == {}
     assert browser.get("/api/executor").json()["status"] == "idle"
     exact = {key: p[key] for key in ("proposal_id", "action", "target")}
     assert browser.post("/api/executor/start", json=exact).status_code == 409
@@ -161,7 +162,7 @@ def test_combined_analysis_keeps_stages_audit_and_manual_approval(analysis, kind
         assert p["target"] == "archive.example.test"
         reviewed = browser.post("/api/decision/review", json={**exact, "choice": "approve"})
         assert reviewed.status_code == 200 and reviewed.json()["approval_request"]["status"] == "approved"
-        assert len(app.state.warehouse_grants._grants) == 1
+        assert len(app.state.grants._grants) == 1
         assert browser.get("/api/executor").json()["status"] == "ready"
         assert browser.post("/api/decision/review", json={**exact, "choice": "approve"}).status_code == 409
     assert (reads.events, reads.health, reads.rules) == before
@@ -194,7 +195,7 @@ def test_analysis_stops_on_failure_and_clears_previous_results(analysis, fault, 
         assert app.state.monitor_state["status"] != "completed"
     else:
         assert app.state.monitor_state["report"]["report_id"] != old["report_id"]
-    assert app.state.warehouse_grants._grants == {}
+    assert app.state.grants._grants == {}
     assert browser.post("/api/executor/start", json=exact).status_code == 409
 
 
@@ -250,7 +251,7 @@ def test_a_failed_stage_is_not_retried(analysis, stage, failure):
     assert not (journal.directory / "audit.jsonl").exists()
     assert browser.post("/api/decision/review", json={"proposal_id": "none", "action": "block_one_destination",
         "target": "archive.example.test", "choice": "approve", "execute": True}).status_code == 409
-    assert app.state.warehouse_grants._grants == {}
+    assert app.state.grants._grants == {}
     assert browser.get("/api/executor").json()["status"] == "idle"
     assert (reads.events, reads.health, reads.rules) == before
     assert set(reads.paths) <= {"/events?limit=100&after=0", "/health", "/rules", "/controls"}
@@ -322,5 +323,5 @@ def test_progress_and_overlap_guard(analysis, stage):
     assert decision["status"] == "completed"
     assert decision["proposal"]["approval_required"] is True
     assert decision["operator_choice"] is None
-    assert app.state.warehouse_grants._grants == {}
+    assert app.state.grants._grants == {}
     assert browser.get("/api/executor").json()["status"] == "idle"

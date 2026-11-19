@@ -10,14 +10,15 @@ import pytest
 from starlette.testclient import TestClient
 
 import server
-from decision import DecisionRunner
-from monitor import MonitorRunner
-from reference_store import ReferenceStore
+from product.decision import DecisionRunner
+from product.monitor import MonitorRunner
+from product.reference_store import ReferenceStore
 from fakes import FakeModel, final, proposal, settings
 from test_warehouse import DockerReads, RUN, model_for
-from warehouse_adapter import WarehouseEvidence
-from warehouse_decision import WarehouseDecisionEvidence
+from integrations.warehouse.adapter import WarehouseEvidence
+from integrations.warehouse.decision import WarehouseDecisionEvidence
 from webapp import deps
+from integrations.warehouse import deps as warehouse_deps
 from pathlib import Path
 
 
@@ -95,8 +96,8 @@ def test_citation_error_does_not_retry_invalid_target():
 
 def selection(action="continue_monitoring", **changes):
     """A fake model proposal for warehouse mode: one of the six, with the other five compared."""
-    import warehouse_actions
-    import warehouse_decision
+    from integrations.warehouse import actions as warehouse_actions
+    from integrations.warehouse import decision as warehouse_decision
     entry = warehouse_actions.REGISTRY.get(action)
     data = proposal(action=action, target=entry.target if entry else "",
         event_ids=["evt-000003"] if action in warehouse_decision.NEEDS_SUSPICIOUS_TRANSFER else ["evt-000001"],
@@ -113,7 +114,7 @@ async def capture(reads, references=None):
     assert result["status"] == "completed"
     report = result["report"]
     decision = await WarehouseDecisionEvidence(reads, references).capture(5, end=report["window_end"])
-    assert decision is not monitor and decision.digest() == report["warehouse_evidence_digest"]
+    assert decision is not monitor and decision.digest() == report["evidence_digest"]
     return report, decision
 
 
@@ -305,8 +306,8 @@ def test_dashboard_warehouse_handoff_display_freshness_and_disabled_authority(ch
     ref = tmp_path / "warehouse.json"
     ref.write_bytes(Path("reference/warehouse_reference.json").read_bytes())
     refs = ReferenceStore(ref)
-    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: WarehouseEvidence(reads, refs))
-    monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads, refs))
+    monkeypatch.setattr(warehouse_deps, "WarehouseEvidence", lambda: WarehouseEvidence(reads, refs))
+    monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads, refs))
     monkeypatch.setattr(deps, "load_settings", settings)
     monkeypatch.setattr(deps.RuntimeJournal, "append", lambda *args: None)
     async def monitor(client, run_id, minutes, progress):
@@ -327,7 +328,7 @@ def test_dashboard_warehouse_handoff_display_freshness_and_disabled_authority(ch
         assert p["proposal_only"] is True
         assert browser.post("/api/decision/review", json={}).status_code == 400
         assert browser.post("/api/executor/start", json={}).status_code == 409
-        assert app.state.warehouse_grants._grants == {}
+        assert app.state.grants._grants == {}
         if change == "reset": reads.events.update(run_id="b" * 24, events=[], latest_sequence=0)
         elif change == "events": reads.events["latest_sequence"] += 1
         elif change == "health": reads.health["workstation"]["connected"] = False

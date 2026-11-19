@@ -8,13 +8,13 @@ from pathlib import Path
 
 import pytest
 
-import warehouse_actions as actions
-from decision import DecisionRunner
-from reference_store import ReferenceStore
+from integrations.warehouse import actions
+from product.decision import DecisionRunner
+from product.reference_store import ReferenceStore
 from fakes import FakeModel, final, settings
 from test_warehouse import DockerReads
 from test_warehouse_decision import capture, selection
-from warehouse_grant import WarehouseGrantAuthority
+from integrations.warehouse.grant import WarehouseGrantAuthority
 
 REPO = Path(__file__).resolve().parents[1]
 POLICY = ReferenceStore(REPO / "reference" / "warehouse_reference.json").lookup(
@@ -39,7 +39,7 @@ def test_reviewed_policy_lists_the_six_actions_five_reversals_and_the_repair():
 
 
 def test_pinned_policy_digest_and_version_are_recomputed_from_the_file():
-    import warehouse_grant
+    from integrations.warehouse import grant as warehouse_grant
     data = json.loads((REPO / "reference" / "warehouse_reference.json").read_text(encoding="utf-8"))
     record = next(item for item in data["response_policies"] if item["id"] == "POL-WH-RESPONSE")
     assert warehouse_grant._digest(record) == warehouse_grant.REVIEWED_POLICY_SHA256
@@ -101,7 +101,7 @@ def test_the_repair_is_no_alternative_and_has_no_reversal():
 
 
 def test_registry_is_plain_data_without_io():
-    tree = ast.parse((REPO / "warehouse_actions.py").read_text(encoding="utf-8"))
+    tree = ast.parse((REPO / "integrations" / "warehouse" / "actions.py").read_text(encoding="utf-8"))
     imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
     imported |= {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
     assert imported == {"__future__", "dataclasses"}

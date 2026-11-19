@@ -1,0 +1,44 @@
+# The bounded response agent as an installable command (plan task N8, decision D17).
+#
+# Install it from a clone, into the agent's virtual environment, as an editable package: the
+# reviewed reference (reference/) and the setup checker (tools/) stay in the clone, beside it.
+#
+#     .venv\Scripts\python.exe -m pip install -e .
+#
+# Then `bra serve`, `bra check [--no-lab]` and `bra version`. The runtime pins match
+# requirements.txt, which stays the way to install them without the command.
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bounded-response-agent"
+version = "2.0.0"
+description = "Watches a connected system, detects unusual activity and responds with restricted autonomy; an educational lab agent."
+readme = "README.md"
+requires-python = ">=3.14"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = [
+    "mcp==2.2.0",
+    "openai==3.19.2",
+    "starlette==1.7.0",
+    "uvicorn==0.54.0",
+]
+
+[project.optional-dependencies]
+test = ["pytest==9.1.1"]
+
+[project.scripts]
+bra = "product.cli:main"
+
+[tool.setuptools]
+py-modules = ["server"]
+
+[tool.setuptools.packages.find]
+include = ["product*", "integrations*", "webapp*"]
+
+[tool.setuptools.package-data]
+webapp = ["static/*", "static/**/*"]
+"integrations.warehouse" = ["contract/*", "contract/**/*"]

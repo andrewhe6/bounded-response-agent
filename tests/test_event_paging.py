@@ -6,12 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from reference_store import ReferenceStore
+from product.reference_store import ReferenceStore
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
-from warehouse_adapter import WarehouseEvidence, events_path, read_docker, read_run_events
-from warehouse_executor import WarehouseExecutor
-from warehouse_grant import WarehouseGrantAuthority
-from warehouse_watch import Scanner
+from integrations.warehouse.adapter import WarehouseEvidence, events_path, read_docker, read_run_events
+from integrations.warehouse.executor import WarehouseExecutor
+from integrations.warehouse.grant import WarehouseGrantAuthority
+from integrations.warehouse.watch import Scanner
 
 
 def long_run(lab, steps=20):

@@ -16,9 +16,8 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-import warehouse_actions
-import warehouse_decision
-import warehouse_mcp_control
+from product.approvals import approvals
+from product.comparison import less_disruptive_eligible
 from webapp import deps
 
 FOLLOW_UP_FIELDS = ("selected_by", "replaces_selected_by", "after_rejection", "agent_note", "rejected_actions")
@@ -58,7 +57,7 @@ class Review:
                 # The two-step plan comes from the checked comparison, never from the replaced proposal.
                 "plan_next": candidate.get("enables"),
                 "replaces_proposal_id": proposal["proposal_id"],
-                "less_disruptive_eligible": warehouse_decision.less_disruptive_eligible(
+                "less_disruptive_eligible": less_disruptive_eligible(
                     comparison, candidate["action"]),
                 **fields}
 
@@ -70,17 +69,17 @@ class Review:
         there is none, the agent's own recommendation once more; rejecting that ends it. An action
         the operator chose themselves is never suggested back to them. No model is called.
         """
-        if (proposal.get("mode") != "warehouse" or proposal["action"] == warehouse_actions.MONITOR
-                or proposal.get("after_rejection") == "resuggested" or self.warehouse_proposal_evidence is None):
+        if (proposal.get("mode") != self.connector.id or proposal["action"] == self.connector.catalog.MONITOR
+                or proposal.get("after_rejection") == "resuggested" or self.proposal_evidence is None):
             return None
         comparison = proposal["observed_comparison"]
         rejected = [*proposal.get("rejected_actions", []), proposal["action"]]
-        policy = self.warehouse_proposal_evidence.references.lookup("response_policies", "POL-WH-RESPONSE")
+        policy = self.proposal_evidence.references.lookup("response_policies", self.connector.policy_id)
         if policy.get("status") != "ok":
             return None
-        lesser = set(warehouse_decision.less_disruptive_eligible(comparison, proposal["action"])) - set(rejected)
+        lesser = set(less_disruptive_eligible(comparison, proposal["action"])) - set(rejected)
         eligible = [item for item in comparison["candidates"] if item["action"] in lesser
-                    and warehouse_actions.selectable(item["action"], policy["record"]) is None]
+                    and self.connector.catalog.selectable(item["action"], policy["record"]) is None]
         if eligible:
             candidate = max(eligible, key=lambda item: item["disruption_rank"])
             return self.alternative_proposal(
@@ -119,19 +118,19 @@ class Review:
             except (ValueError, TypeError, UnicodeError):
                 return JSONResponse({"error": "Invalid operator selection."}, status_code=400)
             proposal = self.decision_state["proposal"]
-            if (self.decision_state["status"] != "completed" or proposal is None or proposal.get("mode") != "warehouse"
+            if (self.decision_state["status"] != "completed" or proposal is None or proposal.get("mode") != self.connector.id
                     or self.decision_state["operator_choice"] is not None or self.executor_state["status"] == "running"
                     or self.rollback_state["status"] == "running"
                     or data["proposal_id"] != proposal["proposal_id"]):
-                return JSONResponse({"error": "No pending warehouse proposal to choose from."}, status_code=409)
+                return JSONResponse({"error": f"No pending {self.connector.id} proposal to choose from."}, status_code=409)
             comparison = proposal["observed_comparison"]
             candidate = next((item for item in comparison["candidates"] if item["action"] == data["action"]), None)
-            policy = self.warehouse_proposal_evidence.references.lookup("response_policies", "POL-WH-RESPONSE") \
-                if self.warehouse_proposal_evidence is not None else {}
-            if (candidate is None or data["action"] in {proposal["action"], warehouse_actions.MONITOR}
+            policy = self.proposal_evidence.references.lookup("response_policies", self.connector.policy_id) \
+                if self.proposal_evidence is not None else {}
+            if (candidate is None or data["action"] in {proposal["action"], self.connector.catalog.MONITOR}
                     or data["target"] != candidate["target"] or not candidate["preconditions_hold"]
                     or not candidate["executable"] or policy.get("status") != "ok"
-                    or warehouse_actions.selectable(data["action"], policy["record"]) is not None):
+                    or self.connector.catalog.selectable(data["action"], policy["record"]) is not None):
                 return JSONResponse({"error": "That alternative is not eligible now."}, status_code=409)
             if not await self.proposal_is_current():
                 return JSONResponse({"error": "Proposal expired or evidence changed."}, status_code=409)
@@ -149,7 +148,7 @@ class Review:
                 deps.RuntimeJournal().append("audit", {
                     "audit_id": "AUD-" + secrets.token_hex(6).upper(),
                     "created_at": datetime.now(timezone.utc).isoformat(),
-                    "event_type": "warehouse_operator_selected", "subject_id": chosen["proposal_id"],
+                    "event_type": f"{self.connector.id}_operator_selected", "subject_id": chosen["proposal_id"],
                     "details": json.dumps({"selected_by": "operator", "action": chosen["action"],
                                            "target": chosen["target"], "replaced_proposal": proposal["proposal_id"],
                                            "replaced_action": proposal["action"],
@@ -158,7 +157,7 @@ class Review:
                                           separators=(",", ":"))})
             except (OSError, ValueError):
                 return JSONResponse({"error": "Operator selection could not be recorded."}, status_code=503)
-            warehouse_mcp_control.approvals.offer(chosen, deps.RuntimeJournal())
+            approvals.offer(chosen, deps.RuntimeJournal())
             self.decision_state.update({"proposal": chosen, "approval_request": None,
                                         "message": f"Operator selected {chosen['action']}. Approve it to execute, "
                                               "or reject it."})
@@ -202,24 +201,27 @@ class Review:
             return JSONResponse({"error": "Proposal expired or evidence changed."}, status_code=409)
         choice = data["choice"]
         # Only a registered control gets a grant; monitoring is acknowledged without one.
-        warehouse_approval = choice == "approve" and proposal["action"] != warehouse_actions.MONITOR
-        if warehouse_approval:
-            self.warehouse_grant = await self.warehouse_grants.issue(proposal, self.monitor_state["report"],
-                                                            self.warehouse_proposal_evidence)
-            if self.warehouse_grant is None or not await self.proposal_is_current():
-                self.warehouse_grant = None
-                self.warehouse_grants.clear()
+        control_approval = choice == "approve" and proposal["action"] != self.connector.catalog.MONITOR
+        refusal = self.write_refusal() if control_approval else None
+        if refusal is not None:
+            return JSONResponse({"error": refusal}, status_code=409)
+        if control_approval:
+            self.grant = await self.grants.issue(proposal, self.monitor_state["report"],
+                                                            self.proposal_evidence)
+            if self.grant is None or not await self.proposal_is_current():
+                self.grant = None
+                self.grants.clear()
                 return JSONResponse({"error": "Reviewed policy, proposal, or evidence changed."}, status_code=409)
-        event_type = "warehouse_" + ("decision_rejected" if choice == "reject" else
+        event_type = f"{self.connector.id}_" + ("decision_rejected" if choice == "reject" else
                                      "decision_approved" if proposal["approval_required"] else "decision_acknowledged")
         details = json.dumps({"choice": choice,
             "run": proposal["run_id"], "report": proposal["report_id"],
             "action": proposal["action"], "target": proposal["target"],
             "evidence": proposal["evidence_digest"], "sequence": proposal["event_sequence"],
-            "policy": "POL-WH-RESPONSE", "version": proposal["policy_version"],
+            "policy": self.connector.policy_id, "version": proposal["policy_version"],
             "sha256": proposal["policy_sha256"], "policy_reviewed": True,
-            "grant_issued": warehouse_approval,
-            "grant_expires_at": self.warehouse_grants.expiry(self.warehouse_grant) if warehouse_approval else None,
+            "grant_issued": control_approval,
+            "grant_expires_at": self.grants.expiry(self.grant) if control_approval else None,
             **({"selected_by": "operator"} if proposal.get("selected_by") == "operator" else {})},
             separators=(",", ":"))
         audit_id = "AUD-" + secrets.token_hex(6).upper()
@@ -230,13 +232,13 @@ class Review:
                 "event_type": event_type, "subject_id": proposal["proposal_id"],
                 "details": details})
         except (OSError, ValueError):
-            if warehouse_approval:
-                self.warehouse_grant = None
-                self.warehouse_grants.clear()
+            if control_approval:
+                self.grant = None
+                self.grants.clear()
             return JSONResponse({"error": "Operator decision could not be recorded."}, status_code=503)
-        warehouse_mcp_control.approvals.resolve(proposal["proposal_id"], choice)
+        approvals.resolve(proposal["proposal_id"], choice)
         refs = {"proposals": [proposal["proposal_id"]], "audits": [audit_id]}
-        if warehouse_approval:
+        if control_approval:
             self.incident("approved", f"the operator approved {proposal['action']} -> {proposal['target']}; "
                                       "a one-use grant is held by the server", stage="approved", refs=refs)
         elif choice == "approve":
@@ -244,20 +246,20 @@ class Review:
         else:
             self.incident("rejected", f"the operator rejected {proposal['action']}", refs=refs)
         if self.decision_state.get("approval_request"):
-            self.decision_state["approval_request"] = warehouse_mcp_control.approvals.status(proposal["proposal_id"])
+            self.decision_state["approval_request"] = approvals.status(proposal["proposal_id"])
         self.decision_state.update({"status": "reviewed", "operator_choice": choice,
-                                    "message": (f"Exact warehouse {proposal['action']} approved; a one-use grant is "
+                                    "message": (f"Exact {self.connector.id} {proposal['action']} approved; a one-use grant is "
                                                 "held by the server. Run Executor to apply and verify it."
-                                                if warehouse_approval else
-                                                "Warehouse review recorded. No control grant issued.")})
-        self.executor_state.update({"status": "ready" if warehouse_approval else "blocked",
+                                                if control_approval else
+                                                f"{self.connector.id.capitalize()} review recorded. No control grant issued.")})
+        self.executor_state.update({"status": "ready" if control_approval else "blocked",
                                     "message": f"Approved exact {proposal['action']} is ready for Executor."
-                                    if warehouse_approval else "No warehouse control grant issued.",
+                                    if control_approval else f"No {self.connector.id} control grant issued.",
                                     "trace": [], "result": None})
-        if warehouse_approval and data.get("execute", False):
-            self.start_warehouse_execution(proposal)
+        if control_approval and data.get("execute", False):
+            self.start_execution(proposal)
             self.decision_state["message"] = (
-                f"Exact warehouse {proposal['action']} approved and Executor started. "
+                f"Exact {self.connector.id} {proposal['action']} approved and Executor started. "
                 "See Outcome for its checks and result.")
             self.watch.note("agent", f"operator approved {proposal['action']}; Executor started")
         elif choice == "reject":
@@ -265,8 +267,8 @@ class Review:
         return JSONResponse(deepcopy(self.decision_state), headers={"Cache-Control": "no-store"})
 
     def answer_rejection(self, proposal: dict[str, Any]) -> None:
-        """Offer the agent's follow-up to a rejected warehouse proposal, under review_lock."""
-        if proposal["action"] == warehouse_actions.MONITOR:
+        """Offer the agent's follow-up to a rejected proposal, under review_lock."""
+        if proposal["action"] == self.connector.catalog.MONITOR:
             return  # nothing was proposed to change, so there is nothing to step down from
         followup = self.after_rejection(proposal)
         audit_id = "AUD-" + secrets.token_hex(6).upper()
@@ -276,7 +278,7 @@ class Review:
                 deps.RuntimeJournal().append("audit", {
                     "audit_id": audit_id,
                     "created_at": datetime.now(timezone.utc).isoformat(),
-                    "event_type": "warehouse_followup_proposed", "subject_id": followup["proposal_id"],
+                    "event_type": f"{self.connector.id}_followup_proposed", "subject_id": followup["proposal_id"],
                     "details": json.dumps({"after_rejection": followup["after_rejection"],
                                            "action": followup["action"], "target": followup["target"],
                                            "rejected_proposal": proposal["proposal_id"],
@@ -292,7 +294,7 @@ class Review:
                                      "keeps monitoring")
             self.close_incident("stood_down", "the agent stands down and keeps monitoring")
             return
-        warehouse_mcp_control.approvals.offer(followup, deps.RuntimeJournal())
+        approvals.offer(followup, deps.RuntimeJournal())
         self.decision_state.update({"status": "completed", "operator_choice": None, "proposal": followup,
                                     "approval_request": None, "message": followup["agent_note"]})
         self.executor_state.update({"status": "idle", "message": "Approve a Decision proposal first.",

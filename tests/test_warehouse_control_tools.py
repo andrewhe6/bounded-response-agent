@@ -8,16 +8,17 @@ from mcp import Client
 from starlette.testclient import TestClient
 
 import server
-import warehouse_actions as actions
-import warehouse_mcp
-import warehouse_mcp_control as control_tools
+from integrations.warehouse import actions
+from integrations.warehouse import read_tools as warehouse_mcp
+from integrations.warehouse import control_tools
 from fakes import settings
 from test_warehouse import DockerReads
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
-from warehouse_adapter import WarehouseEvidence
-from warehouse_decision import WarehouseDecisionEvidence
+from integrations.warehouse.adapter import WarehouseEvidence
+from integrations.warehouse.decision import WarehouseDecisionEvidence
 from warehouse_e2e import approve, sent_controls
 from webapp import deps
+from integrations.warehouse import deps as warehouse_deps
 
 # The tools table under "Course description coverage" in CHECKLIST.md, one row per capability.
 DESCRIPTION_TOOLS = {
@@ -62,8 +63,8 @@ def test_no_control_tool_is_offered_to_monitor_or_decision():
                         await warehouse_mcp.WarehouseMcpClient(session, capture).call_tool(name, {})
     asyncio.run(check())
     assert not CONTROLS & set(warehouse_mcp.TOOL_MAP) and not CONTROLS & set(warehouse_mcp.TOOL_MAP.values())
-    import decision
-    import monitor
+    from product import decision
+    from product import monitor
     assert not CONTROLS & set(decision.DECISION_TOOLS) and not CONTROLS & set(monitor.MONITOR_TOOLS)
 
 
@@ -99,10 +100,10 @@ def test_calls_without_the_held_grant_are_denied_and_validated():
 
 def dashboard(lab, monkeypatch, action="block_one_destination"):
     executor, grant, proposal, report, evidence = asyncio.run(approve(lab, action))
-    monkeypatch.setattr(deps, "WarehouseGrantAuthority", lambda: executor.grants)
-    monkeypatch.setattr(deps, "WarehouseExecutor", lambda *a, **k: executor)
+    monkeypatch.setattr(deps, "grant_authority", lambda connector: executor.grants)
+    monkeypatch.setattr(warehouse_deps, "WarehouseExecutor", lambda *a, **k: executor)
     monkeypatch.setattr(deps, "RuntimeJournal", lambda: lab.journal)
-    monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: evidence)
+    monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence", lambda: evidence)
     monkeypatch.setattr(deps, "load_settings", settings)
     async def decision(*_):
         return {"status": "completed", "message": "Reviewed", "proposal": proposal, "trace": [],
@@ -159,4 +160,4 @@ def test_a_tool_called_with_another_actions_grant_is_denied(lab, monkeypatch):
     assert state["status"] == "denied", state
     assert calls == [("execute", (proposal["proposal_id"], "disable_account", actions.ACCOUNT))]
     assert lab.transport.sent == [] and not lab.labs["gateway"].blocked
-    assert app.state.warehouse_grants._grants == {}  # the held grant is dropped, never reused
+    assert app.state.grants._grants == {}  # the held grant is dropped, never reused

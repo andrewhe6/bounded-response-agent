@@ -35,12 +35,14 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from product import paths  # noqa: E402 - the standard library only
+
 RUNTIME = ROOT / "runtime"
 PID_FILE, LOG_FILE = RUNTIME / "dashboard.json", RUNTIME / "dashboard.log"
 LAB_FILE = RUNTIME / "lab.json"  # the console port the lab was started with
 DASHBOARD_PORTS = tuple(range(8000, 8100))
 CONSOLE_PORTS = (8767, *range(8768, 8800))  # the lab's default first, then the fallbacks
-CONFIG = Path.home() / ".bounded-response-conf"
+CONFIG = paths.config_dir()  # BRA_CONFIG_DIR, else ~/.bounded-response-conf
 TEMPLATES = {"integrations.toml": ROOT / "config" / "integrations.example.toml",
              "overrides.toml": ROOT / "config" / "overrides.example.toml"}
 LAB_WAIT, DASHBOARD_WAIT = 180, 60  # seconds
@@ -70,14 +72,14 @@ def agent_python() -> str:
 
 def lab_settings():
     """(lab folder, read URL) from integrations.toml; SystemExit with the fix when unusable."""
-    import integration_settings
+    from product import integration_settings
 
     try:
         settings = integration_settings.load_warehouse_settings()
     except ValueError as error:
         raise SystemExit(f"integrations.toml: {error} Run: python tools/demo.py setup") from None
     if settings.lab_dir is None or not (settings.lab_dir / "compose.yaml").is_file():
-        raise SystemExit("Set lab_dir in ~/.bounded-response-conf/integrations.toml to the warehouse folder of a "
+        raise SystemExit(f"Set lab_dir in integrations.toml in {paths.config_hint()} to the warehouse folder of a "
                          "bounded-response-docker clone (the folder with compose.yaml).")
     return settings.lab_dir, settings.read_url
 

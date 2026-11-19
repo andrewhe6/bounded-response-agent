@@ -1,0 +1,173 @@
+"""Bounded autonomy (decision D11): the deterministic gate for one containment without a
+per-action approval.
+
+An action qualifies only when the connector's registry (`catalog.AUTONOMY_ELIGIBLE`, code) and
+the reviewed policy's `autonomy.eligible_actions` (data) both name it: for the warehouse lab,
+`restrict_network_flow` alone. Every check in `gate` must pass; one failure leaves the proposal to
+the operator's normal approval, with the reason shown. A reversal, an undo or a repair is never
+eligible.
+
+The gate is pure. The server passes in what it already read and checked, and the connector's
+action catalog; only trusted server code acts on the answer, by asking the grant authority for a
+policy grant with a human grant's bindings. The model never sees the gate, its answer or the grant.
+
+The operator picks one of three modes (decision D17): `bounded_autonomy` (the default, D11),
+`approval_only` (every control waits for an exact approval) and `observe_only` (the agent watches,
+analyzes and proposes, and the grant authority refuses every grant, human or policy). A switch to a
+mode that lets the agent do less takes effect at once; one that lets it do more must be recorded
+first.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+from typing import Any
+
+from product.comparison import less_disruptive_eligible
+
+ON, OFF, OBSERVE = "bounded_autonomy", "approval_only", "observe_only"
+MODES = (ON, OFF, OBSERVE)
+# How far each mode lets the agent act: a switch up this scale must be recorded before it applies.
+REACH = {OBSERVE: 0, OFF: 1, ON: 2}
+DEFAULT_MODE = ON          # a fresh store starts with bounded autonomy on (D11); the switch persists
+SETTING = "autonomy_mode"  # the agent store's setting that keeps the operator's switch
+CHECKS = ("mode", "policy_pinned", "review_due", "action_eligible", "eligible_now", "stops_activity",
+          "least_disruptive", "monitor_needs_review", "evidence_current", "mission_healthy",
+          "nothing_executing", "budget", "cooldown")
+
+
+def stored_mode(store: Any) -> str:
+    """The operator's switch as saved: on for a fresh store, off whenever the store can't keep it."""
+    if store is None or not getattr(store, "available", False):
+        return OFF
+    value = store.get_setting(SETTING, DEFAULT_MODE)
+    return value if value in MODES else OFF
+
+
+def limits(policy: Any) -> dict[str, Any] | None:
+    """The reviewed policy's autonomy limits, or None."""
+    value = policy.get("autonomy") if type(policy) is dict else None
+    return value if type(value) is dict else None
+
+
+def eligible_actions(policy: Any, catalog: Any) -> list[str]:
+    """The actions both this build's registry and the reviewed policy let run under a policy grant."""
+    return [name for name in (limits(policy) or {}).get("eligible_actions") or []
+            if name in catalog.AUTONOMY_ELIGIBLE and catalog.forward(name) is not None]
+
+
+def review_due(policy: Any) -> date | None:
+    try:
+        return date.fromisoformat(limits(policy)["review_due"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def policy_refusal(action: Any, policy: Any, today: date, catalog: Any) -> str | None:
+    """Why the registry and the reviewed policy don't let `action` run under a policy grant today,
+    or None when they do."""
+    if limits(policy) is None:
+        return "the reviewed policy sets no autonomy limits"
+    if action not in eligible_actions(policy, catalog):
+        allowed = ", ".join(eligible_actions(policy, catalog)) or "no action"
+        return f"{action} always needs your approval; only {allowed} may run under bounded autonomy"
+    due = review_due(policy)
+    if due is None:
+        return "the policy's autonomy review date is unreadable"
+    if today > due:
+        return f"the policy's autonomy review was due on {due.isoformat()}"
+    return None
+
+
+def authorized_at(ledger: list[dict[str, Any]]) -> list[datetime]:
+    """When bounded autonomy authorized an action, oldest first (the store's autonomy ledger)."""
+    times = []
+    for entry in ledger:
+        if entry.get("outcome") == "authorized":
+            try:
+                times.append(datetime.fromisoformat(entry["at"]))
+            except (KeyError, TypeError, ValueError):
+                continue
+    return sorted(times)
+
+
+def usage(policy: Any, ledger: list[dict[str, Any]], now: datetime) -> dict[str, Any]:
+    """Bounded autonomy's budget and cooldown now, from the ledger and the policy's limits."""
+    rules = limits(policy) or {}
+    window = timedelta(seconds=rules.get("window_seconds") or 0)
+    cooldown = timedelta(seconds=rules.get("cooldown_seconds") or 0)
+    times = authorized_at(ledger)
+    recent = [at for at in times if now - at < window]
+    last = times[-1] if times else None
+    return {"used": len(recent), "limit": rules.get("max_per_window"), "window_seconds": int(window.total_seconds()),
+            "cooldown_seconds": int(cooldown.total_seconds()), "max_in_flight": rules.get("max_in_flight"),
+            "last_authorized_at": last.isoformat() if last else None,
+            "cooldown_until": (last + cooldown).isoformat() if last and now < last + cooldown else None,
+            "budget_frees_at": (recent[0] + window).isoformat()
+                               if recent and len(recent) >= (rules.get("max_per_window") or 0) else None}
+
+
+def gate(*, mode: str, store_available: bool, policy: Any, policy_pinned: bool, proposal: dict[str, Any],
+         report: dict[str, Any], current: bool, executing: bool, ledger: list[dict[str, Any]],
+         now: datetime, catalog: Any) -> dict[str, Any]:
+    """Every check bounded autonomy needs, in order, and whether all passed.
+
+    Returns {"authorized", "checks": [{"check", "passed", "detail"}], "reason"}, where `reason` is
+    the first failed check's detail: what the approval card shows as "Autonomy declined".
+    """
+    checks: list[dict[str, Any]] = []
+
+    def check(name: str, passed: Any, ok: str, failed: str) -> None:
+        checks.append({"check": name, "passed": bool(passed), "detail": ok if passed else failed})
+
+    action = proposal.get("action")
+    comparison = proposal.get("observed_comparison") or {}
+    candidate = next((item for item in comparison.get("candidates") or [] if item.get("action") == action), {})
+    rules = limits(policy) or {}
+    check("mode", store_available and mode == ON, "bounded autonomy is on",
+          "the agent observes only, so no control runs" if mode == OBSERVE else
+          "bounded autonomy is switched off" if store_available else
+          "the agent's store is unavailable, so bounded autonomy is off")
+    check("policy_pinned", policy_pinned, "the reviewed policy's digest and version are the pinned ones",
+          "the policy is not the pinned reviewed one")
+    due = review_due(policy)
+    check("review_due", due is not None and now.date() <= due,
+          f"the policy's autonomy review is due on {due.isoformat() if due else '?'}",
+          f"the policy's autonomy review was due on {due.isoformat()}" if due else
+          "the policy's autonomy review date is unreadable")
+    refusal = policy_refusal(action, policy, now.date(), catalog)
+    check("action_eligible", action in eligible_actions(policy, catalog),
+          f"{action} is autonomy-eligible in this build and the reviewed policy",
+          refusal or f"{action} is not autonomy-eligible")
+    check("eligible_now", candidate.get("preconditions_hold") is True and candidate.get("executable") is True,
+          "its preconditions hold now and it is executable",
+          "its preconditions don't hold now: " + ", ".join(candidate.get("failed_preconditions") or ["unknown"]))
+    check("stops_activity", candidate.get("would_stop_observed_activity") is True,
+          "it stops every observed suspicious flow",
+          "it would not stop every observed suspicious flow: " + (", ".join(candidate.get("leaves_open") or [])
+                                                                   or "no open flow it closes"))
+    try:
+        lesser = less_disruptive_eligible(comparison, action)
+    except (KeyError, StopIteration, TypeError):
+        lesser = ["unknown"]
+    check("least_disruptive", not lesser, "no less disruptive eligible option would stop the activity",
+          "a less disruptive eligible option exists: " + ", ".join(lesser))
+    check("monitor_needs_review", report.get("risk_level") == "needs_review",
+          "Monitor assessed the activity as needing review",
+          f"Monitor assessed the activity as {report.get('risk_level') or 'unknown'}, not needs_review")
+    check("evidence_current", current and comparison.get("full_run_in_window") is True,
+          "the evidence is complete and current", "the evidence is incomplete or changed since the proposal")
+    check("mission_healthy", (comparison.get("mission") or {}).get("mission_supported") is True,
+          "the mission is healthy", "the mission is not healthy")
+    in_flight = 1 if executing else 0
+    check("nothing_executing", in_flight < (rules.get("max_in_flight") or 0),
+          "nothing else is executing", "another execution or rollback is running")
+    seen = usage(policy, ledger, now)
+    check("budget", seen["limit"] is not None and seen["used"] < seen["limit"],
+          f"{seen['used']} of {seen['limit']} autonomous actions used in {seen['window_seconds']} seconds",
+          f"the budget of {seen['limit']} autonomous actions per {seen['window_seconds']} seconds is used up")
+    check("cooldown", seen["cooldown_until"] is None,
+          f"the {seen['cooldown_seconds']}-second cooldown has passed",
+          f"the cooldown runs until {seen['cooldown_until']}")
+    failed = next((item for item in checks if not item["passed"]), None)
+    return {"authorized": failed is None, "checks": checks, "reason": failed["detail"] if failed else None}

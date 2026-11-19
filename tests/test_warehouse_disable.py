@@ -2,7 +2,7 @@
 
 import pytest
 
-import warehouse_control as control
+from integrations.warehouse import control
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
 from warehouse_e2e import arm_fault, assert_nothing_changes, execute, sent_controls
 

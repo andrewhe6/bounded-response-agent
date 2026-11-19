@@ -13,23 +13,24 @@ import pytest
 from starlette.testclient import TestClient
 
 import server
-import warehouse_control as control
-import warehouse_executor as execution
-from decision import DecisionRunner
-from integration_settings import WarehouseSettings
-from monitor import MonitorRunner
-from reference_store import ReferenceStore
-from runtime_store import RuntimeJournal
+from integrations.warehouse import control
+from integrations.warehouse import executor as execution
+from product.decision import DecisionRunner
+from product.integration_settings import WarehouseSettings
+from product.monitor import MonitorRunner
+from product.reference_store import ReferenceStore
+from product.runtime_store import RuntimeJournal
 from fakes import FakeModel, final, settings
 from lab_fixture import start_lab
 from test_warehouse import model_for
 from test_warehouse_approval import review  # noqa: F401 - shared dashboard fixture
 from test_warehouse_decision import selection
-from warehouse_adapter import WarehouseEvidence
-from warehouse_decision import WarehouseDecisionEvidence
-from warehouse_executor import WarehouseExecutor
-from warehouse_grant import WarehouseGrantAuthority
+from integrations.warehouse.adapter import WarehouseEvidence
+from integrations.warehouse.decision import WarehouseDecisionEvidence
+from integrations.warehouse.executor import WarehouseExecutor
+from integrations.warehouse.grant import WarehouseGrantAuthority
 from webapp import deps
+from integrations.warehouse import deps as warehouse_deps
 
 
 PROBE = control.probe_operation("helper")
@@ -530,11 +531,11 @@ def test_dashboard_disables_stale_or_spent_grant(review, fault):
     request = propose(review)
     assert browser.post("/api/decision/review", json=request).status_code == 200
     assert browser.get("/api/executor").json()["status"] == "ready"
-    grant = next(iter(app.state.warehouse_grants._grants.values()))
+    grant = next(iter(app.state.grants._grants.values()))
     if fault == "expired": grant["expires_at"] = "2000-01-01T00:00:00+00:00"
     elif fault == "events": reads.events["latest_sequence"] += 1
     elif fault == "policy": ref.write_text(ref.read_text().replace("0.6.0-reviewed", "9.9.9-test"))
-    else: app.state.warehouse_grants.clear()
+    else: app.state.grants.clear()
     assert browser.get("/api/executor").json()["status"] == "denied"
     assert browser.post("/api/executor/start", json={k: request[k] for k in request if k != "choice"}).status_code == 409
 
@@ -555,14 +556,14 @@ def test_dashboard_executes_server_held_grant_once(lab, monkeypatch, automatic, 
             lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "orders"})
         return await original_execute(*args)
     monkeypatch.setattr(executor, "execute", execute)
-    monkeypatch.setattr(deps, "WarehouseGrantAuthority", lambda: executor.grants)
-    monkeypatch.setattr(deps, "WarehouseExecutor", lambda *a, **k: executor)
+    monkeypatch.setattr(deps, "grant_authority", lambda connector: executor.grants)
+    monkeypatch.setattr(warehouse_deps, "WarehouseExecutor", lambda *a, **k: executor)
     monkeypatch.setattr(deps, "RuntimeJournal", lambda: lab.journal)
     app = server.create_app()
     app.state.monitor_state.update(status="completed", mode="warehouse", report=report)
     app.state.decision_state.update(status="completed", proposal=proposal, operator_choice=None)
     # Populate the normal evidence handoff through the real dashboard Decision path.
-    monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: evidence)
+    monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence", lambda: evidence)
     monkeypatch.setattr(deps, "load_settings", settings)
     async def decision(*_):
         return {"status": "completed", "message": "Reviewed", "proposal": proposal, "trace": [],

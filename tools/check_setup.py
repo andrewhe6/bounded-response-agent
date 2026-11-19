@@ -6,9 +6,11 @@ Plan task P2.1a. Run it from the repository root, in the agent window:
     .venv\\Scripts\\python.exe tools\\check_setup.py --no-lab   # before the lab is started
 
 Each check prints OK, WARN or FAIL, and every failure says how to fix it. The exit code is 1 if
-any check failed. It reads the two private files in ~/.bounded-response-conf, checks that the
-API key file holds a key without printing it, and reads the lab only through its fixed read-only
+any check failed. It reads the two private files in the configuration folder (`BRA_CONFIG_DIR`,
+else ~/.bounded-response-conf), checks that the folder is outside every repository and that the API
+key file holds a key without printing it, and reads the lab only through its fixed read-only
 routes. It never calls a model, never writes to the lab, never opens the lab console and never changes a file.
+`bra check` runs it too.
 """
 
 from __future__ import annotations
@@ -31,13 +33,15 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from product import paths  # noqa: E402 - the standard library only, so it loads before the requirements
+
 PYTHON = (3, 14)
 DASHBOARD_PORT, LAB_PORTS = 8000, (8765, 8766)
 # The lab's operator console (lab contract 3.0.0): 8767, or LAB_CONSOLE_PORT, or the free port
 # `tools/demo.py up` chose and recorded in runtime/lab.json when 8767 was taken.
 CONSOLE_PORT = 8767
 LAB_FILE = ROOT / "runtime" / "lab.json"
-CONFIG_HINT = "~/.bounded-response-conf"
+CONFIG_HINT = paths.config_hint()
 
 
 def recorded_console_port() -> int | None:
@@ -130,7 +134,7 @@ def check_requirements() -> Result:
 def check_model_settings() -> list[Result]:
     """overrides.toml, strictly validated, and the key file it names, never printed."""
     try:
-        import monitor
+        from product import monitor
         settings = monitor.load_settings(monitor.CONFIG_PATH)
     except ImportError:
         return [Result("FAIL", "Model settings", "the agent's modules can't be imported",
@@ -152,13 +156,36 @@ def check_model_settings() -> list[Result]:
     return results
 
 
+def check_config_dir() -> Result:
+    """The private configuration folder: present, and outside every git repository (no secret in a
+    clone). Only the folder is looked at here; its files are read by the checks below."""
+    try:
+        from product import integration_settings
+        folder = Path(integration_settings.INTEGRATIONS_PATH).parent
+    except ImportError:
+        folder = paths.config_dir()
+    fix = (f"Create {CONFIG_HINT} outside every repository and copy the two templates in config/ into it "
+           "(README step 3); or point BRA_CONFIG_DIR at such a folder.")
+    if not folder.is_dir():
+        return Result("FAIL", "Config folder", f"{CONFIG_HINT} doesn't exist", fix)
+    try:
+        resolved = folder.resolve()
+    except OSError:
+        return Result("FAIL", "Config folder", f"{CONFIG_HINT} can't be resolved", fix)
+    if any((parent / ".git").exists() for parent in (resolved, *resolved.parents)):
+        return Result("FAIL", "Config folder", f"{CONFIG_HINT} is inside a git repository",
+                      "Keep private settings outside every repository: move the folder, then set BRA_CONFIG_DIR "
+                      "to it if it isn't ~/.bounded-response-conf.")
+    return Result("OK", "Config folder", f"{CONFIG_HINT}, outside every repository")
+
+
 def check_lab_settings() -> Result:
     """integrations.toml, strictly validated, and the lab folder it names."""
     fix = (f"Rerun the first block of README step 3, or edit {CONFIG_HINT}/integrations.toml so lab_dir is "
            "the lab clone's warehouse folder.")
     try:
-        import integration_settings
-        import warehouse_control
+        from product import integration_settings
+        from integrations.warehouse import control as warehouse_control
         settings = integration_settings.load_warehouse_settings()
     except ImportError:
         return Result("FAIL", "Lab settings", "the agent's modules can't be imported",
@@ -177,7 +204,7 @@ def check_lab_settings() -> Result:
 def check_watch_settings() -> Result:
     """The optional [watch] table of integrations.toml: the watch's scan interval and limits."""
     try:
-        import integration_settings
+        from product import integration_settings
         watch = integration_settings.load_watch_settings()
     except ImportError:
         return Result("FAIL", "Watch settings", "the agent's modules can't be imported",
@@ -186,7 +213,9 @@ def check_watch_settings() -> Result:
         return Result("FAIL", "Watch settings", f"integrations.toml: {error}",
                       f"Fix or remove the [watch] table in {CONFIG_HINT}/integrations.toml; "
                       "config/integrations.example.toml shows the keys and their ranges.")
-    detail = f"scan every {watch.scan_seconds} s; undo proposed after {watch.undo_quiet_seconds} quiet s"
+    detail = (f"scan every {watch.scan_seconds} s; undo proposed after {watch.undo_quiet_seconds} quiet s; "
+              + ("analyses run with no dashboard open (analyze_headless)" if watch.analyze_headless
+                 else "analyses wait for an open dashboard"))
     if watch.retired:
         return Result("WARN", "Watch settings", detail + f"; [watch] {', '.join(watch.retired)} is no longer used",
                       f"Remove it from {CONFIG_HINT}/integrations.toml; it is ignored.")
@@ -215,8 +244,8 @@ def check_lab(read: Callable[[str], dict] | None = None) -> tuple[Result, bool]:
     Also returns whether the lab answered at all, which the ports check needs.
     """
     try:
-        import warehouse_adapter
-        import warehouse_watch
+        from integrations.warehouse import adapter as warehouse_adapter
+        from integrations.warehouse import watch as warehouse_watch
     except ImportError:
         return Result("FAIL", "Lab", "the agent's modules can't be imported", "Install the requirements first."), False
     read = read or warehouse_adapter.read_docker
@@ -299,7 +328,7 @@ def check_console_port(lab_answers: bool | None) -> Result:
 def check_store(path: Path | None = None) -> Result:
     """The agent's SQLite store (M1c): its folder takes files, and an existing database opens read
     only at a schema this build knows. Nothing is created or changed."""
-    import agent_store
+    from product import agent_store
 
     path = Path(path or agent_store.DEFAULT_PATH)
     folder = path.parent
@@ -308,8 +337,9 @@ def check_store(path: Path | None = None) -> Result:
         with tempfile.TemporaryFile(dir=folder):
             pass
     except OSError:
-        return Result("WARN", "Agent store", f"{folder.name}/ isn't writable: the agent runs without persistence, "
-                      "and bounded autonomy stays off", f"Make {folder} writable.")
+        return Result("WARN", "Agent store", f"{folder.name}/ isn't writable: the agent runs without persistence "
+                      "and observes only, since no write can be recorded before it is sent",
+                      f"Make {folder} writable.")
     if not path.exists():
         return Result("OK", "Agent store", f"{folder.name}/{path.name} will be created at the first start")
     try:
@@ -325,8 +355,8 @@ def check_store(path: Path | None = None) -> Result:
 
 
 def checks(*, lab: bool = True) -> list[Result]:
-    results = [check_python(), check_requirements(), *check_model_settings(), check_lab_settings(),
-               check_watch_settings(), check_docker(), check_store()]
+    results = [check_python(), check_requirements(), check_config_dir(), *check_model_settings(),
+               check_lab_settings(), check_watch_settings(), check_docker(), check_store()]
     lab_answers = None
     if lab:
         reach, lab_answers = check_lab()

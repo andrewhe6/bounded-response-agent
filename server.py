@@ -1,4 +1,4 @@
-"""Start the local warehouse dashboard and its MCP endpoint on loopback.
+"""Start the local dashboard and its MCP endpoint on loopback, for the configured connector.
 
 The app itself lives in the `webapp` package; this module keeps the command line and re-exports
 `create_app` and `mcp` for callers that import `server`.
@@ -20,7 +20,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = parser.parse_args(argv)
     app = create_app(port=args.port)
     import uvicorn
-    print(f"Warehouse dashboard: http://127.0.0.1:{args.port}")
+    print(f"{app.state.connector.title} dashboard: http://127.0.0.1:{args.port}")
     print(f"MCP endpoint: http://127.0.0.1:{args.port}/mcp")
     uvicorn.run(app, host="127.0.0.1", port=args.port, access_log=False)
 

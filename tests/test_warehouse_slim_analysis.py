@@ -5,14 +5,14 @@ import asyncio
 import json
 from dataclasses import replace
 
-import monitor
-from decision import DecisionRunner
-from monitor import MonitorRunner
+from product import monitor
+from product.decision import DecisionRunner
+from product.monitor import MonitorRunner
 from fakes import FakeModel, final, settings
 from fakes import final_report
 from test_warehouse import DockerReads, RUN
 from test_warehouse_decision import capture, selection
-from warehouse_adapter import WarehouseEvidence
+from integrations.warehouse.adapter import WarehouseEvidence
 
 ALL_REFERENCES = {"BASE-WH-ORDERS", "BEH-WH-HELPER"}
 

@@ -7,16 +7,17 @@ import pytest
 from mcp import Client
 
 import server
-import warehouse_mcp
-from decision import DecisionRunner
-from monitor import MonitorRunner
-from reference_store import ReferenceStore
+from integrations.warehouse import read_tools as warehouse_mcp
+from product.decision import DecisionRunner
+from product.monitor import MonitorRunner
+from product.reference_store import ReferenceStore
 from fakes import FakeModel, final, settings
 from test_warehouse import DockerReads, RUN, model_for
 from test_warehouse_decision import selection
-from warehouse_adapter import WarehouseEvidence
-from warehouse_decision import WarehouseDecisionEvidence
+from integrations.warehouse.adapter import WarehouseEvidence
+from integrations.warehouse.decision import WarehouseDecisionEvidence
 from webapp import deps
+from integrations.warehouse import deps as warehouse_deps
 
 WRITE_TOOLS = {"request_operator_approval", "block_network_flow", "disable_account",
                "isolate_endpoint", "activate_backup_system", "rollback_action", "restart_service"}
@@ -200,7 +201,7 @@ def test_monitor_and_decision_run_over_mcp_tool_calls():
         result = await MonitorRunner(model_for(), monitor_client, settings()).run(run_id=RUN)
         assert result["status"] == "completed", result
         report = result["report"]
-        assert report["mode"] == "warehouse" and report["warehouse_evidence_digest"] == monitor_evidence.digest()
+        assert report["mode"] == "warehouse" and report["evidence_digest"] == monitor_evidence.digest()
         # Warehouse Monitor reads every reference record and the environment up front (no model round).
         assert set(monitor_client.calls) == {"get_warehouse_events", "get_warehouse_reference_catalog",
                                              "get_warehouse_reference_baseline", "get_warehouse_reference_asset",
@@ -249,8 +250,8 @@ def test_dashboard_warehouse_runs_use_mcp_tool_calls(monkeypatch, change):
     # and changed evidence is still stale_evidence.
     from starlette.testclient import TestClient
     reads = DockerReads("suspicious")
-    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: WarehouseEvidence(reads))
-    monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads))
+    monkeypatch.setattr(warehouse_deps, "WarehouseEvidence", lambda: WarehouseEvidence(reads))
+    monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads))
     monkeypatch.setattr(deps, "load_settings", settings)
     monkeypatch.setattr(deps.RuntimeJournal, "append", lambda *args: None)
     clients = {}

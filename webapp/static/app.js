@@ -7,7 +7,7 @@ import { approvalBody, renderDecision } from './decision.js';
 import { confirmDialog } from './dialog.js';
 import { setupExplain } from './explain.js';
 import { actionLabel, countdown, zoneLabel } from './format.js';
-import { renderHeader } from './header.js';
+import { MODES, renderHeader } from './header.js';
 import { renderMap } from './map.js';
 import { renderOutcome, renderRestore } from './outcome.js';
 import { renderPipeline } from './pipeline.js';
@@ -16,10 +16,12 @@ import { loadAudit } from './tabs/audit.js';
 import { highlight, loadEvidence } from './tabs/evidence.js';
 import { loadIncidents } from './tabs/incidents.js';
 import { loadModelUse } from './tabs/model.js';
+import { loadSystem } from './tabs/system.js';
 
 const POLL_MS = 1000;
 const TAB_REFRESH_MS = 5000;
-const TABS = { activity: null, incidents: loadIncidents, evidence: loadEvidence, audit: loadAudit, model: loadModelUse };
+const TABS = { activity: null, incidents: loadIncidents, evidence: loadEvidence, audit: loadAudit, model: loadModelUse,
+  system: (data) => loadSystem(data, actions) };
 let overview = null;
 let activeTab = 'activity';
 let tabLoaded = 0;
@@ -78,6 +80,22 @@ const actions = {
     highlight(ids);
     selectTab('evidence');
   },
+  relearn: () => act(async () => {
+    const ok = await confirmDialog({ title: 'Learn the rates again?', confirm: 'Learn again',
+      body: [h('p', null, 'The detector forgets the rates it learned and learns them again from the next scans. '
+        + 'Until it is ready, only the reviewed limits and the rules flag. This is recorded in the audit.')] });
+    if (!ok) return;
+    await post('/api/detection', { relearn: true });
+  }),
+};
+
+const MODE_NOTES = {
+  bounded_autonomy: "The agent may then restrict the helper's archive flow by itself, when every check passes and "
+    + "within the policy's budget and cooldown. Everything else, and every undo, still waits for you.",
+  approval_only: 'Every control, undo and repair waits for your approval. A control already authorized by policy is '
+    + 'stopped before it is applied.',
+  observe_only: 'The agent keeps watching, analyzing and proposing, and nothing is approved or applied. Pending '
+    + 'approvals are withdrawn.',
 };
 
 // Each panel is redrawn only when what it shows changed, so focus and open details survive the
@@ -103,13 +121,10 @@ function render() {
   once('pipeline', [overview.incident, overview.activity],
     () => renderPipeline(overview.incident, overview.activity));
   const decision = overview.decision || {};
-  const previewable = Boolean(decision.effect && decision.status === 'completed' && !decision.operator_choice);
+  const previewable = Boolean(overview.map && overview.map.after);
   show(byId('effect-toggle-label'), previewable);
   const preview = previewable && byId('effect-toggle').checked;
-  const lab = overview.lab || {};
-  once('map', [lab.last_scan && lab.last_scan.controls, lab.last_scan && lab.last_scan.service_down_event, lab.components,
-    lab.flagged, lab.orders_per_minute, decision.effect, decision.proposal && decision.proposal.observed_comparison
-      && decision.proposal.observed_comparison.suspicious_flows, preview], () => renderMap(overview, preview));
+  once('map', [overview.map, preview], () => renderMap(overview, preview));
   once('decision', [decision, overview.analysis && overview.analysis.monitor && overview.analysis.monitor.report],
     () => renderDecision(overview, actions));
   once('outcome', overview.execution, () => renderOutcome(overview));
@@ -191,18 +206,18 @@ function setupHeader() {
   });
 
   byId('analyze-now').addEventListener('click', () => act(async () => {
-    await post('/api/analysis/start', { minutes: 60, mode: 'warehouse' });
+    await post('/api/analysis/start', { minutes: 60, mode: (overview && overview.connector && overview.connector.id) || '' });
   }));
-  byId('autonomy-switch').addEventListener('click', () => act(async () => {
-    const on = Boolean(overview && overview.autonomy && overview.autonomy.on);
-    const ok = await confirmDialog({
-      title: on ? 'Switch bounded autonomy off?' : 'Switch bounded autonomy on?', confirm: on ? 'Switch off' : 'Switch on',
-      body: on ? [h('p', null, 'Every control will wait for your approval. A control already authorized by policy is stopped before it is applied.')]
-        : [h('p', null, "The agent may then restrict the helper's archive flow by itself, when every check passes "
-          + 'and within the policy\'s budget and cooldown. Everything else, and every undo, still waits for you.')] });
-    if (!ok) return;
-    await post('/api/autonomy', { mode: on ? 'approval_only' : 'bounded_autonomy' });
-  }));
+  for (const item of MODES) {
+    const button = document.querySelector(`#mode-group [data-mode="${item.mode}"]`);
+    button.addEventListener('click', () => act(async () => {
+      if (overview && overview.autonomy && overview.autonomy.mode === item.mode) return;
+      const ok = await confirmDialog({ title: `Switch to ${item.label.toLowerCase()}?`, confirm: item.label,
+        body: [h('p', null, MODE_NOTES[item.mode])] });
+      if (!ok) return;
+      await post('/api/autonomy', { mode: item.mode });
+    }));
+  }
 }
 
 function start() {

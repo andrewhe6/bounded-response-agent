@@ -1,4 +1,5 @@
-// Evidence: the run's events as the watch last read them, with the rule each matched and who cites it.
+// Evidence: the run's anomalies in the system's counters (N5c) and its events as the watch last read
+// them, each with the rule it matched and who cites it.
 
 import { get } from '../api.js';
 import { byId, fill, h } from '../dom.js';
@@ -23,6 +24,15 @@ export async function loadEvidence() {
   const flaggedOnly = byId('evidence-flagged').checked;
   const citedOnly = byId('evidence-cited').checked;
   const rows = data.events.filter((event) => (!flaggedOnly || event.rule) && (!citedOnly || event.cited_by.length));
+  const anomalies = data.anomalies || [];
+  fill(byId('evidence-anomalies'), anomalies.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'table' },
+    h('caption', null, 'Anomalies in the counters'),
+    h('thead', null, h('tr', null, ['Anomaly', 'Rule', 'What was measured', 'Cited by'].map((name) => h('th', { scope: 'col' }, name)))),
+    h('tbody', null, anomalies.slice().reverse().map((item) => h('tr', { class: 'flagged' },
+      h('td', { class: 'mono' }, item.anomaly_id),
+      h('td', null, h('span', { title: RULES[item.rule] || '' }, `${item.rule} ${RULES[item.rule] || ''}`)),
+      h('td', null, item.summary),
+      h('td', null, (item.cited_by || []).join(', ') || '–')))))) : null);
   byId('evidence-note').textContent = data.run_id
     ? `Run ${data.run_id.slice(0, 8)}… · ${data.events.length} events${data.complete === false ? ' · incomplete' : ''} · read ${localTime(data.scanned_at)}`
     : 'No scan yet.';

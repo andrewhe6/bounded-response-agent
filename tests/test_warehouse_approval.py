@@ -9,18 +9,19 @@ import pytest
 from starlette.testclient import TestClient
 
 import server
-from decision import DecisionRunner
-from monitor import MonitorRunner
-from reference_store import ReferenceStore
-from runtime_store import RuntimeJournal
+from product.decision import DecisionRunner
+from product.monitor import MonitorRunner
+from product.reference_store import ReferenceStore
+from product.runtime_store import RuntimeJournal
 from fakes import FakeModel, final, settings
 from test_warehouse import DockerReads, model_for
 from test_warehouse_decision import capture, selection
-from warehouse_adapter import WarehouseEvidence
-from warehouse_decision import WarehouseDecisionEvidence
-from warehouse_grant import WarehouseGrantAuthority
+from integrations.warehouse.adapter import WarehouseEvidence
+from integrations.warehouse.decision import WarehouseDecisionEvidence
+from integrations.warehouse.grant import WarehouseGrantAuthority
 from pathlib import Path
 from webapp import deps
+from integrations.warehouse import deps as warehouse_deps
 
 
 @pytest.fixture
@@ -29,8 +30,8 @@ def review(monkeypatch, tmp_path):
     ref = tmp_path / "warehouse.json"
     ref.write_bytes(Path("reference/warehouse_reference.json").read_bytes())
     refs = ReferenceStore(ref)
-    monkeypatch.setattr(deps, "WarehouseEvidence", lambda: WarehouseEvidence(reads, refs))
-    monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads, refs))
+    monkeypatch.setattr(warehouse_deps, "WarehouseEvidence", lambda: WarehouseEvidence(reads, refs))
+    monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads, refs))
     monkeypatch.setattr(deps, "load_settings", settings)
     journal = RuntimeJournal(tmp_path / "runtime")
     monkeypatch.setattr(deps, "RuntimeJournal", lambda: journal)
@@ -93,7 +94,7 @@ def test_choice_audited_and_only_block_approval_gets_grant(review, action, choic
         assert browser.post("/api/executor/start", json={k: request[k] for k in request if k != "choice"}).status_code == 409
     assert browser.get("/api/executor").json()["status"] == (
         "ready" if executable else "idle" if followed else "blocked")
-    assert len(app.state.warehouse_grants._grants) == int(choice == "approve" and action == "block_one_destination")
+    assert len(app.state.grants._grants) == int(choice == "approve" and action == "block_one_destination")
     records = audit(journal)
     if followed:
         assert records.pop()["event_type"] == "warehouse_followup_proposed"
@@ -108,7 +109,7 @@ def test_choice_audited_and_only_block_approval_gets_grant(review, action, choic
         "policy": "POL-WH-RESPONSE", "version": proposal["policy_version"],
         "sha256": proposal["policy_sha256"], "policy_reviewed": True,
         "grant_issued": choice == "approve" and action == "block_one_destination",
-        "grant_expires_at": (next(iter(app.state.warehouse_grants._grants.values()))["expires_at"]
+        "grant_expires_at": (next(iter(app.state.grants._grants.values()))["expires_at"]
                              if choice == "approve" and action == "block_one_destination" else None)}
     assert ref.read_bytes() == before_ref
     assert set(reads.paths) == {"/events?limit=100&after=0", "/health", "/rules", "/controls"}
@@ -127,30 +128,30 @@ def current_grant_evidence(review):
 def test_grant_is_short_lived_server_held_and_one_use(review):
     browser, app, _, _, _ = review
     request = propose(review)
-    assert app.state.warehouse_grants._grants == {}
+    assert app.state.grants._grants == {}
     response = browser.post("/api/decision/review", json=request)
     assert response.status_code == 200
     assert "grant_id" not in response.text
-    grant_id, grant = next(iter(app.state.warehouse_grants._grants.items()))
+    grant_id, grant = next(iter(app.state.grants._grants.items()))
     assert datetime.now(timezone.utc) < datetime.fromisoformat(grant["expires_at"])
     assert datetime.fromisoformat(grant["expires_at"]) <= datetime.now(timezone.utc) + timedelta(minutes=5)
     proposal = app.state.decision_state["proposal"]
     report = app.state.monitor_state["report"]
     evidence = current_grant_evidence(review)
-    assert asyncio.run(app.state.warehouse_grants.consume(grant_id, proposal, report, evidence)) is True
-    assert asyncio.run(app.state.warehouse_grants.consume(grant_id, proposal, report, evidence)) is False
-    assert app.state.warehouse_grants._grants == {}
+    assert asyncio.run(app.state.grants.consume(grant_id, proposal, report, evidence)) is True
+    assert asyncio.run(app.state.grants.consume(grant_id, proposal, report, evidence)) is False
+    assert app.state.grants._grants == {}
 
 
 def test_simultaneous_grant_claims_allow_one_use(review):
     browser, app, _, _, _ = review
     assert browser.post("/api/decision/review", json=propose(review)).status_code == 200
-    grant_id = next(iter(app.state.warehouse_grants._grants))
+    grant_id = next(iter(app.state.grants._grants))
     proposal = app.state.decision_state["proposal"]
     report = app.state.monitor_state["report"]
     evidence = current_grant_evidence(review)
     async def claim_twice():
-        return await asyncio.gather(*(app.state.warehouse_grants.consume(
+        return await asyncio.gather(*(app.state.grants.consume(
             grant_id, proposal, report, evidence) for _ in range(2)))
     assert sorted(asyncio.run(claim_twice())) == [False, True]
 
@@ -158,9 +159,9 @@ def test_simultaneous_grant_claims_allow_one_use(review):
 def test_new_monitor_clears_unspent_warehouse_grant(review):
     browser, app, _, _, _ = review
     assert browser.post("/api/decision/review", json=propose(review)).status_code == 200
-    assert len(app.state.warehouse_grants._grants) == 1
+    assert len(app.state.grants._grants) == 1
     assert browser.portal.call(app.state.monitor_only, 5).status_code == 202
-    assert app.state.warehouse_grants._grants == {}
+    assert app.state.grants._grants == {}
     browser.portal.call(lambda: app.state.monitor_task)
 
 
@@ -184,21 +185,21 @@ def test_new_proposal_under_modified_policy_cannot_get_grant(tmp_path):
 def test_grant_claim_fails_closed_and_consumes_on_mismatch(review, fault):
     browser, app, reads, ref, _ = review
     assert browser.post("/api/decision/review", json=propose(review)).status_code == 200
-    grant_id = next(iter(app.state.warehouse_grants._grants))
+    grant_id = next(iter(app.state.grants._grants))
     proposal = dict(app.state.decision_state["proposal"])
     report = dict(app.state.monitor_state["report"])
     evidence = current_grant_evidence(review)
     if fault == "proposal": proposal["target"] = "other.test"
     elif fault == "report": report["report_id"] = "MON-OTHER"
     elif fault == "expiry":
-        app.state.warehouse_grants._grants[grant_id]["expires_at"] = "2000-01-01T00:00:00+00:00"
+        app.state.grants._grants[grant_id]["expires_at"] = "2000-01-01T00:00:00+00:00"
     elif fault == "events": reads.events["latest_sequence"] += 1
     elif fault == "health": reads.health["order_service"]["available"] = False
     else: ref.write_text(ref.read_text().replace("0.6.0-reviewed", "9.9.9-test"))
-    assert asyncio.run(app.state.warehouse_grants.consume(grant_id, proposal, report, evidence)) is False
-    assert asyncio.run(app.state.warehouse_grants.consume(grant_id, app.state.decision_state["proposal"],
+    assert asyncio.run(app.state.grants.consume(grant_id, proposal, report, evidence)) is False
+    assert asyncio.run(app.state.grants.consume(grant_id, app.state.decision_state["proposal"],
                                                      app.state.monitor_state["report"], evidence)) is False
-    assert app.state.warehouse_grants._grants == {}
+    assert app.state.grants._grants == {}
 
 
 @pytest.mark.parametrize("field,value", [("proposal_id", "DEC-OTHER"),
@@ -232,7 +233,7 @@ def test_stale_incomplete_unavailable_and_cross_mode_reviews_denied(review, monk
         def unavailable(*_): raise OSError("Unavailable")
         monkeypatch.setattr(DockerReads, "__call__", unavailable)
     elif fault == "incomplete": reads.events["truncated"] = True
-    elif fault == "missing_binding": del app.state.monitor_state["report"]["warehouse_evidence_digest"]
+    elif fault == "missing_binding": del app.state.monitor_state["report"]["evidence_digest"]
     elif fault == "monitor_mode": app.state.monitor_state["mode"] = "reporting"
     elif fault == "report_mode": app.state.monitor_state["report"]["mode"] = "reporting"
     elif fault == "proposal_mode": p["mode"] = "reporting"
@@ -242,7 +243,7 @@ def test_stale_incomplete_unavailable_and_cross_mode_reviews_denied(review, monk
     assert browser.post("/api/decision/review", json=request).status_code == 409
     assert app.state.decision_state["operator_choice"] is None
     assert len(audit(journal)) == 1
-    assert app.state.warehouse_grants._grants == {}
+    assert app.state.grants._grants == {}
 
 
 @pytest.mark.parametrize("execute", [False, True])
@@ -254,7 +255,7 @@ def test_audit_failure_fails_closed(review, monkeypatch, execute):
     assert browser.post("/api/decision/review", json=request).status_code == 503
     assert app.state.decision_state["status"] == "completed"
     assert app.state.decision_state["operator_choice"] is None
-    assert app.state.warehouse_grants._grants == {}
+    assert app.state.grants._grants == {}
     assert browser.post("/api/executor/start", json={}).status_code == 409
     assert not hasattr(app.state, "executor_task")
 
@@ -265,7 +266,7 @@ def test_approve_execute_never_executes_monitoring_or_rejection(review, action, 
     browser, app, _, _, _ = review
     request = {**propose(review, action), "choice": choice, "execute": True}
     assert browser.post("/api/decision/review", json=request).status_code == 200
-    assert app.state.warehouse_grants._grants == {}
+    assert app.state.grants._grants == {}
     # A rejected block is answered with a new proposal, which again waits for an approval.
     assert app.state.executor_state["status"] == ("idle" if action == "block_one_destination" else "blocked")
     assert not hasattr(app.state, "executor_task")
@@ -287,7 +288,7 @@ def test_approve_execute_rejects_invalid_or_unauthorized_requests(review, fault)
     else:
         headers, status = {"X-Dashboard-Token": "wrong"}, 403
     assert browser.post("/api/decision/review", json=request, headers=headers).status_code == status
-    assert app.state.warehouse_grants._grants == {}
+    assert app.state.grants._grants == {}
     assert not hasattr(app.state, "executor_task")
     assert len(audit(journal)) == 1
 

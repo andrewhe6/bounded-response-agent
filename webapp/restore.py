@@ -16,7 +16,6 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-import warehouse_actions
 from webapp import deps
 
 
@@ -42,42 +41,21 @@ class Restore:
                 or self.decision_state["status"] == "running")
 
     def restore_candidates(self) -> list[dict[str, Any]]:
-        """What would bring the lab back to normal, most urgent first; trusted code, no model.
+        """What would bring the system back to normal, most urgent first; trusted code, no model.
 
-        From the watch's latest scan and the agent's verified controls: the repair of a failed
-        order service, then the undo of the agent's newest verified control, then the undo of each
-        control applied outside the agent. Each has a stable key: the event it answers. Proposing
-        one still rechecks it against a fresh read of the lab.
+        From the watch's latest scan and the agent's verified controls, as the connector reads them:
+        the repair of a failed service, then the undo of the agent's newest verified control, then
+        the undo of each control applied outside the agent. Each has a stable key: the event it
+        answers. Proposing one still rechecks it against a fresh read of the system.
         """
         scan = self.watch.last_scan or {}
-        run, applied = scan.get("run_id"), scan.get("applied") or []
-        # A record stops counting once a scan after its control event shows the control gone (an
-        # undo from the lab CLI, or a reset): the scan must have seen the event to judge it.
+        # A record stops counting once a scan shows its control gone (an undo outside the agent, or
+        # a reset); the connector judges it.
         before = len(self.executions)
-        self.executions[:] = [record for record in self.executions if not scan or (
-            record["run_id"] == run and (record["action"] in applied
-                                         or scan["sequence"] < int(record["control_event_id"][4:])))]
+        self.executions[:] = self.connector.live_executions(scan, self.executions)
         if len(self.executions) != before:
             self.persist_controls()
-        found = []
-        if scan.get("service_down_event"):
-            entry = warehouse_actions.REGISTRY[warehouse_actions.REPAIR]
-            found.append({"key": scan["service_down_event"], "kind": "repair", "origin": "agent",
-                          "action": entry.name, "target": entry.target, "reverses": None,
-                          "run_id": run, "proposal_id": None})
-        if self.executions:
-            top = self.executions[-1]
-            found.append({"key": top["control_event_id"], "kind": "rollback", "origin": "agent",
-                          "action": top["reversal"], "target": top["target"], "reverses": top["action"],
-                          "run_id": top["run_id"], "proposal_id": top["proposal_id"]})
-        mine = {record["action"] for record in self.executions}
-        for name, event_id in (scan.get("outside_events") or {}).items():
-            entry = warehouse_actions.forward(name)
-            if event_id and entry is not None and name not in mine:
-                found.append({"key": event_id, "kind": "rollback", "origin": "outside",
-                              "action": entry.reversal, "target": entry.target, "reverses": name,
-                              "run_id": run, "proposal_id": None})
-        return found
+        return self.connector.restore_candidates(scan, self.executions)
 
     def sync_restore(self) -> None:
         """Refresh what the dashboard and the watch see could be restored."""
@@ -128,11 +106,11 @@ class Restore:
         if candidate is None:
             return 409, "Nothing matching can be restored now."
         created = datetime.now(timezone.utc)
-        common = {"mode": "warehouse", "kind": candidate["kind"], "action": candidate["action"],
+        common = {"mode": self.connector.id, "kind": candidate["kind"], "action": candidate["action"],
                   "target": candidate["target"], "run_id": candidate["run_id"], "origin": candidate["origin"],
                   "created_at": created.isoformat(), "expires_at": (created + timedelta(minutes=15)).isoformat(),
                   "approval_required": True, "proposed_by": proposed_by}
-        executor = deps.WarehouseExecutor(self.warehouse_grants, journal=deps.RuntimeJournal())
+        executor = self.connector.executor(self.grants, deps.RuntimeJournal())
         if candidate["kind"] == "repair":
             proposal = {"rollback_id": "RPR-" + secrets.token_hex(6).upper(), **common,
                         "reverses": None, "failure_event_id": candidate["key"]}
@@ -148,15 +126,16 @@ class Restore:
                                         "message": f"{noun} unavailable: {refusal}."})
             return 409, f"{noun} unavailable: {refusal}."
         try:
-            self.audit_rollback("warehouse_repair_proposed" if candidate["kind"] == "repair"
-                                else "warehouse_rollback_proposed", proposal, proposed_by=proposed_by)
+            self.audit_rollback(f"{self.connector.id}_repair_proposed" if candidate["kind"] == "repair"
+                                else f"{self.connector.id}_rollback_proposed", proposal,
+                                proposed_by=proposed_by)
         except (OSError, ValueError):
             return 503, f"{noun} request could not be recorded."
         self.rollback_state.update({"status": "proposed", "proposal": proposal, "result": None,
-                                    "message": f"Approve the exact {proposal['action']} to restart the order service."
+                                    "message": f"Approve the exact {proposal['action']} to {self.connector.wording.repair_goal}."
                                     if candidate["kind"] == "repair" else
                                     f"Approve the exact {proposal['action']} to undo {proposal['reverses']}."})
-        what = ("the restart of the failed order service" if candidate["kind"] == "repair" else
+        what = (self.connector.wording.repair_what if candidate["kind"] == "repair" else
                 f"the undo of {proposal['reverses']}" + (" (applied outside the agent)"
                                                          if candidate["origin"] == "outside" else ""))
         self.incident("undo_proposed", f"{'the agent' if proposed_by == 'agent' else 'the operator'} asked for "
@@ -185,7 +164,7 @@ class Restore:
                       "reason": "inconclusive_execution_error"}
         finally:
             self.held["rollback"] = None
-            self.warehouse_grants.clear()
+            self.grants.clear()
         self.rollback_state.update({"status": result["status"], "message": result["message"], "result": result})
         self.record_finished("rollback", self.rollback_state, self.control_runs["rollback"])
         self.note_restore_outcome("undo", result)
@@ -196,7 +175,7 @@ class Restore:
             self.executions[:] = [record for record in self.executions
                                   if record["control_event_id"] != rollback.get("control_event_id")]
             self.monitor_state.update({"status": "stale_evidence",
-                                       "message": "Warehouse rollback ended. Rerun Monitor."})
+                                       "message": "Rollback ended. Rerun Monitor."})
         self.persist_controls()
         self.sync_restore()
 
@@ -210,13 +189,13 @@ class Restore:
                       "reason": "inconclusive_execution_error"}
         finally:
             self.held["repair"] = None
-            self.warehouse_grants.clear()
+            self.grants.clear()
         self.rollback_state.update({"status": result["status"], "message": result["message"], "result": result})
         self.record_finished("rollback", self.rollback_state, self.control_runs["rollback"])
         self.note_restore_outcome("repair", result)
         if result["status"] != "denied":
             self.monitor_state.update({"status": "stale_evidence",
-                                       "message": "Warehouse repair ended. Rerun Monitor."})
+                                       "message": "Repair ended. Rerun Monitor."})
         self.sync_restore()
 
     async def rollback_review(self, request: Request) -> Any:
@@ -237,37 +216,41 @@ class Restore:
                     or any(data[key] != rollback[key] for key in ("rollback_id", "action", "target"))):
                 return JSONResponse({"error": "No matching rollback proposal is pending."}, status_code=409)
             repair = rollback["kind"] == "repair"
+            refusal = self.write_refusal() if data["choice"] == "approve" else None
+            if refusal is not None:
+                return JSONResponse({"error": refusal}, status_code=409)
             if data["choice"] == "reject":
                 try:
-                    self.audit_rollback("warehouse_repair_rejected" if repair else "warehouse_rollback_rejected",
+                    self.audit_rollback(f"{self.connector.id}_repair_rejected" if repair
+                                        else f"{self.connector.id}_rollback_rejected",
                                         rollback, grant_issued=False)
                 except (OSError, ValueError):
                     return JSONResponse({"error": "Rollback review could not be recorded."}, status_code=503)
                 self.rollback_state.update({"status": "rejected", "proposal": None,
                                             "message": "Operator rejected the repair. Nothing changed." if repair else
                                                   "Operator rejected the rollback. No control changed."})
-                self.watch.note("agent", "operator rejected the repair; the order service stays down" if repair else
+                self.watch.note("agent", f"operator rejected the repair; {self.connector.wording.repair_refused}" if repair else
                                 f"operator rejected the undo; {rollback['reverses']} stays in effect")
                 self.close_incident("repair_rejected" if repair else "undo_rejected",
-                                    "the operator rejected the repair; the order service stays down" if repair else
+                                    f"the operator rejected the repair; {self.connector.wording.repair_refused}" if repair else
                                     f"the operator kept {rollback['reverses']} in effect")
                 self.sync_restore()
                 return JSONResponse(deepcopy(self.rollback_state), headers={"Cache-Control": "no-store"})
             # The references the agent's own control was checked against, or the current ones.
             record = next((item for item in self.executions
                            if item["control_event_id"] == rollback.get("control_event_id")), None)
-            references = (record or {}).get("references") or deps.WarehouseEvidence().references
-            grant = (self.warehouse_grants.issue_repair(rollback, references) if repair
-                     else self.warehouse_grants.issue_rollback(rollback, references))
+            references = (record or {}).get("references") or self.connector.references()
+            grant = (self.grants.issue_repair(rollback, references) if repair
+                     else self.grants.issue_rollback(rollback, references))
             if grant is None:
                 self.rollback_state.update({"status": "denied", "proposal": None,
                                             "message": "Rollback proposal expired or policy changed."})
                 return JSONResponse({"error": "Rollback proposal expired or policy changed."}, status_code=409)
             try:
-                self.audit_rollback("warehouse_rollback_approved", rollback, grant_issued=True,
-                                    grant_expires_at=self.warehouse_grants.expiry(grant))
+                self.audit_rollback(f"{self.connector.id}_rollback_approved", rollback, grant_issued=True,
+                                    grant_expires_at=self.grants.expiry(grant))
             except (OSError, ValueError):
-                self.warehouse_grants.clear()
+                self.grants.clear()
                 return JSONResponse({"error": "Rollback review could not be recorded."}, status_code=503)
             self.rollback_state.update({"status": "running", "result": None,
                                         "message": f"Exact {rollback['action']} approved; Executor is applying it."})

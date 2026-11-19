@@ -7,8 +7,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-import agent_store
-from agent_store import AgentStore
+from product import agent_store
+from product.agent_store import AgentStore
 
 NOW = datetime(2026, 11, 15, 12, 0, tzinfo=timezone.utc)
 

@@ -16,9 +16,6 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-import warehouse_decision
-import warehouse_impact
-import warehouse_watch
 from webapp import deps
 
 NO_STORE = {"Cache-Control": "no-store"}
@@ -27,8 +24,8 @@ AUDIT_LIMIT = 100      # audit entries `/api/audit` reads
 LOG_DEFAULT = 200      # log lines in an overview without log_after
 EVIDENCE_LIMIT = 1024  # a run's retained events (lab contract 2.2)
 REPORT_FIELDS = ("report_id", "created_at", "run_id", "risk_level", "confidence", "assessment", "observations",
-                 "hypotheses", "missing_evidence", "event_ids", "reference_ids", "decision_review", "limitations",
-                 "window_start", "window_end", "event_sequence", "model")
+                 "hypotheses", "missing_evidence", "event_ids", "reference_ids", "anomaly_ids", "decision_review",
+                 "limitations", "window_start", "window_end", "event_sequence", "model")
 
 
 class Overview:
@@ -72,7 +69,7 @@ class Overview:
                 raise ValueError
         except ValueError:
             return JSONResponse({"error": "log_after must be a log sequence number."}, status_code=400)
-        self.watch.seen()  # the dashboard is open: the watch may scan
+        self.watch.seen()  # a dashboard is open: an operator can see what the agent does
         task = self.app.state.watch_task
         if self.watch_loop and (task is None or task.done()):
             self.start_watch_loop()
@@ -90,11 +87,12 @@ class Overview:
                     "last_scan": deepcopy(watch.last_scan),
                     "components": deepcopy((watch.components or {}).get("components")),
                     "traffic": deepcopy((watch.components or {}).get("traffic")),
-                    "orders_per_minute": watch.orders_per_minute(), "flagged": self.flagged()},
+                    "orders_per_minute": watch.rate_per_minute(), "flagged": self.flagged()},
+            "connector": self.connector.describe(watch.last_scan, watch.problem),
             "activity": watch.activity(snap),
             "watch": {"enabled": watch.enabled, "interval_seconds": watch.scan_seconds,
                       "undo_quiet_seconds": int(watch.undo_quiet.total_seconds()),
-                      "pending_alerts": len(watch.pending)},
+                      "pending_alerts": len(watch.pending), "analyze_headless": watch.settings.analyze_headless},
             "budgets": {"analysis": budget.view() if budget is not None else None},
             "incident": deepcopy(self.incidents.current),
             "analysis": {"running": self.analysis_running(),
@@ -116,44 +114,43 @@ class Overview:
                           "result": deepcopy(self.executor_state.get("result"))},
             "restore": deepcopy(self.rollback_state),
             "autonomy": self.autonomy_view(),
+            "detection": self.detection_view(),
+            "map": self.map_model(),
+            "operations": self.operations_view(),
             "store": self.store.status(),
             "log": deepcopy(log), "log_next": watch.log_seq,
         }, headers=NO_STORE)
 
+    def map_model(self) -> dict[str, Any] | None:
+        """The connector's map (N9): its topology, its state now, and its state after approving the
+        waiting proposal, from the same simulation Decision compared. It changes nothing."""
+        watch, decision = self.watch, self.decision_state
+        waiting = decision["status"] == "completed" and decision.get("operator_choice") is None
+        try:
+            view = self.connector.map_view(
+                scan=watch.last_scan, components=(watch.components or {}).get("components"),
+                flagged=self.flagged(), proposal=decision.get("proposal"),
+                effect=self.proposal_effect() if waiting else None, orders_per_minute=watch.rate_per_minute())
+            return {"topology": self.connector.topology(), **view}
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return None
+
     def flagged(self) -> list[dict[str, Any]]:
         """The flagged events waiting for an analysis or covered by the running one, as the map
-        highlights them."""
-        rows = []
-        for item in (self.watch.analyzed + self.watch.pending)[-20:]:
-            event = item.get("event")
-            if event is None:
-                continue
-            detail = event.get("detail") or {}
-            rows.append({"event_id": event.get("event_id"), "rule": item.get("rule"),
-                         "host": event.get("workstation_id") if event.get("source_asset") == "gateway"
-                         else detail.get("host") or event.get("source_asset"),
-                         "destination": detail.get("destination")})
-        return rows
+        highlights them (the connector says which host and destination each touches)."""
+        return self.connector.flagged_rows((self.watch.analyzed + self.watch.pending)[-20:])
 
     def proposal_effect(self) -> dict[str, Any] | None:
         """What approving the waiting proposal would change, from the same pure simulation Decision
-        compared (`simulate_response`), on the proposal's own capture. It changes nothing."""
-        proposal, evidence = self.decision_state.get("proposal"), self.warehouse_proposal_evidence
-        if not proposal or evidence is None or proposal.get("mode") != "warehouse":
+        compared, on the proposal's own capture (the connector's `proposal_effect`). It changes nothing."""
+        proposal, evidence = self.decision_state.get("proposal"), self.proposal_evidence
+        if not proposal or evidence is None or proposal.get("mode") != self.connector.id:
             return None
         key = (proposal.get("proposal_id"), id(evidence))
         if self._effect is not None and self._effect[0] == key:
             return deepcopy(self._effect[1])
         try:
-            flows = warehouse_impact.suspicious_flows(evidence.data["events"],
-                                                      warehouse_decision.reviewed_baseline(evidence.references))
-            predicted = warehouse_impact.simulate_response(proposal["action"], {
-                "controls": evidence.controls,
-                "order_service_available": evidence.health["order_service"]["available"]}, flows=flows)
-            effect = ({"action": proposal["action"], "controls_before": predicted["controls_before"],
-                       "controls_after": predicted["controls_after"], "flows": predicted.get("flows", []),
-                       "mission_requirement_met": predicted["mission_requirement_met"]}
-                      if predicted.get("status") == "ok" else None)
+            effect = self.connector.proposal_effect(proposal, evidence)
         except (KeyError, TypeError, ValueError, AttributeError):
             effect = None
         self._effect = (key, effect)
@@ -215,7 +212,8 @@ class Overview:
         }, headers=NO_STORE)
 
     async def evidence(self, request: Request) -> Any:
-        """The run's events from the watch's latest scan, each with the rule it matched and its citations."""
+        """The run's events from the watch's latest scan, each with the rule it matched and its citations,
+        and the run's anomalies in the system's counters (N5c), with theirs."""
         if not self.authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
         scan = self.watch.last_scan or {}
@@ -223,11 +221,13 @@ class Overview:
         report = self.monitor_state.get("report") or {}
         proposal = self.decision_state.get("proposal") or {}
         cited = {"report": set(report.get("event_ids") or []), "proposal": set(proposal.get("event_ids") or [])}
+        cited_anomalies = {"report": set(report.get("anomaly_ids") or []),
+                           "proposal": set(proposal.get("anomaly_ids") or [])}
         rows = []
-        view = warehouse_watch.BaselineView(self.watch.baseline())
+        view = self.connector.baseline_view(self.watch.baseline())
         for event in events:
             # Events written while the agent's own control or probes ran were never scanned: no rule.
-            match = None if event["event_id"] in self.watch.skipped else warehouse_watch.classify(event, view)
+            match = None if event["event_id"] in self.watch.skipped else self.connector.classify(event, view)
             rows.append({**deepcopy(event),
                          "rule": match[0] if match else None, "flag": match[1] if match else None,
                          "summary": match[2] if match else None,
@@ -236,4 +236,8 @@ class Overview:
         return JSONResponse({"run_id": scan.get("run_id"), "sequence": scan.get("sequence"),
                              "complete": scan.get("complete"), "scanned_at": scan.get("time"),
                              "report_id": report.get("report_id"), "proposal_id": proposal.get("proposal_id"),
-                             "events": rows}, headers=NO_STORE)
+                             "events": rows,
+                             "anomalies": [{**anomaly, "cited_by": [name for name, ids in cited_anomalies.items()
+                                                                    if anomaly["anomaly_id"] in ids]}
+                                           for anomaly in self.watch.detector.evidence(scan.get("run_id") or "")]},
+                            headers=NO_STORE)

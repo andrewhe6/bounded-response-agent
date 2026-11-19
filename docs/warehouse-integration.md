@@ -4,9 +4,10 @@ The warehouse lab lives in the `warehouse/` folder of
 [bounded-response-docker](https://github.com/andrewhe6/bounded-response-docker),
 the repository that holds both applications; it was split out of
 `environments/docker_demo/` in P1.2. Its `warehouse/contract/` folder specifies
-the lab's API (warehouse API version 3). This page holds the notes for agent developers
-that used to sit in the lab's README: what the agent may call, how it handles
-the credential and the run ID, and how the Executor verifies a response.
+the lab's API (warehouse API version 3, contract 3.1.0). This page holds the notes for agent
+developers that used to sit in the lab's README: what the agent may call, how it handles
+the credential and the run ID, and how the Executor verifies a response. The agent reaches the lab
+only through its connector, `integrations/warehouse/` ([connectors.md](connectors.md)).
 
 The agent repo holds no lab code. P1.3g removed its frozen copy, `environments/docker_demo/`;
 the offline tests run the vendored lab in `tests/fixtures/warehouse_lab/` through
@@ -15,8 +16,9 @@ only in bounded-response-docker.
 
 Start the lab from the `warehouse/` folder of a bounded-response-docker
 checkout, as the README's Quick start says.
-The agent finds it through the private `~/.bounded-response-conf/integrations.toml`
-(template: `config/integrations.example.toml`, loader: `integration_settings.py`):
+The agent finds it through the private `integrations.toml` in `~/.bounded-response-conf/` or
+the folder `BRA_CONFIG_DIR` names (template: `config/integrations.example.toml`, loader:
+`product/integration_settings.py`):
 
 - `read_url` is the lab's read listener, loopback only, default
   `http://127.0.0.1:8765`. Every agent read uses it.
@@ -32,9 +34,9 @@ The agent finds it through the private `~/.bounded-response-conf/integrations.to
 | --- | --- |
 | Lab repository | `andrewhe6/bounded-response-docker`, folder `warehouse/` |
 | Lab commit for agent commit `cb27139` | `6ac60dbb3f6874ac07ce03c7d19bbae5f470d985`, the subtree split of `environments/docker_demo` at agent `main` `2e5776f`; its files then moved from the repository root into `warehouse/` |
-| Releases | `warehouse-v1.0.0` (lab commit `0256c2b`, 2026-11-10), with lab code byte-identical to `cb27139`; `warehouse-v1.0.1` (lab commit `af45c40`) adds only the `verify.py --local` fix; `warehouse-v2.0.0` (lab merge commit `0980d1a`, lab #6, 2026-11-12; tagged and released 2026-11-13) adopts lab gaps G1, G2 and G4 as contract version 2; `warehouse-v2.1.0` (lab commit `7adb097` on the lab's `andrew-changes` branch, 2026-11-13) adds the six response controls, `GET /controls` and the `reconcile` step as contract 2.1.0; `warehouse-v2.1.0` and `warehouse-v2.2.0` (the repair and event paging) were published on 2026-11-15. `warehouse-v3.0.0` (the living lab: seven services, ambient traffic on `GET /components`, three new attacks and the operator console) is tagged on the merge of the lab's MVP pull request |
+| Releases | `warehouse-v1.0.0` (lab commit `0256c2b`, 2026-11-10), with lab code byte-identical to `cb27139`; `warehouse-v1.0.1` (lab commit `af45c40`) adds only the `verify.py --local` fix; `warehouse-v2.0.0` (lab merge commit `0980d1a`, lab #6, 2026-11-12; tagged and released 2026-11-13) adopts lab gaps G1, G2 and G4 as contract version 2; `warehouse-v2.1.0` (lab commit `7adb097` on the lab's `andrew-changes` branch, 2026-11-13) adds the six response controls, `GET /controls` and the `reconcile` step as contract 2.1.0; `warehouse-v2.1.0` and `warehouse-v2.2.0` (the repair and event paging) were published on 2026-11-15. `warehouse-v3.0.0` (the living lab: seven services, ambient traffic on `GET /components`, three new attacks and the operator console) is tagged on the merge of the lab's MVP pull request; `warehouse-v3.1.0` (lab PR #10, merge `a3ec880`, 2026-11-18) adds labeled counters on `GET /metrics` and the `siphon` attack |
 | Contract | The lab's `warehouse/contract/`, vendored at [integrations/warehouse/contract](../integrations/warehouse/contract/README.md) with its `SOURCE.json`. The agent's earlier copy, [contracts/warehouse-v1](contracts/warehouse-v1/README.md), is superseded |
-| Test fixture | The lab's `warehouse/service.py`, `components.py` and `traffic.py` (contract 3.0.0), vendored at `tests/fixtures/warehouse_lab/` from the same commit; offline tests run them in process through `tests/lab_fixture.py`, and ambient business traffic advances only when a test calls its `tick()`. No application module imports them |
+| Test fixture | The lab's `warehouse/service.py`, `components.py` and `traffic.py` (contract 3.1.0), vendored at `tests/fixtures/warehouse_lab/` from the same commit; offline tests run them in process through `tests/lab_fixture.py`, and ambient business traffic advances only when a test calls its `tick()`. No application module imports them |
 
 **Line endings.** The lab repo pins LF line endings, and its contract lists LF
 SHA-256 values with git blob IDs. The vendored copies (C2a, C5a) pin LF bytes in
@@ -44,14 +46,19 @@ still holds the CRLF values of such a checkout.
 
 ## What the agent may call
 
-The contract's "What the agent may call" table (contract 3.0) is the rule:
+The contract's "What the agent may call" table (contract 3.1) is the rule:
 
 - Monitor and Decision, through read-only tools: `GET /events?limit=100&after=0`,
-  `/health`, `/rules` and `/controls`.
-- The automatic watch, every 5 seconds while the dashboard is open:
-  `GET /ready`, `/health`, `/controls` and `/events?limit=100&after=0` only,
-  through the same read-only adapter. The setup checker (`tools/check_setup.py`)
-  reads the same routes once, plus `/rules` and `/components`.
+  `/health`, `/rules` and `/controls`, and the anomalies the analysis froze into
+  its capture (never `/metrics` itself).
+- The automatic watch, every 5 seconds whenever the server runs:
+  `GET /ready`, `/health`, `/controls`, `/components`, `/metrics` and the event
+  pages, through the same read-only adapter. `/metrics` is read strictly: the exact
+  key sets, the bound run, the series and label values this build knows, and at
+  most 256 series; anything else fails closed. The setup checker
+  (`tools/check_setup.py`) reads the same routes once, plus `/rules`.
+- Reconciliation after a restart (`integrations/warehouse/operations.py`): the
+  same reads, never a write.
 - The Executor: those reads, with the `run_id` guard on `/events`, plus `/ready`.
   Under a grant only, `POST /control` with one of the registry's ten pairs, each
   with its one exact target:
@@ -79,14 +86,14 @@ The dashboard's MCP server (`/mcp` on the dashboard port, loopback only) offers 
 course description's tools. Monitor and Decision get only the read tools, through a
 capture-bound client; no model ever holds a control tool or a grant.
 
-- **Read** (`warehouse_mcp.py`, each bound to a server-held capture ID where it
+- **Read** (`integrations/warehouse/read_tools.py`, each bound to a server-held capture ID where it
   reads evidence): the `get_warehouse_*` evidence and reference reads,
   `get_response_policy`, `get_investigation_findings`, `get_mission_dependencies`,
   `verify_system_state`, `analyze_mission_impact`, `simulate_response` and
   `get_audit_log`.
-- **Approval** (`warehouse_mcp_control.py`): `request_operator_approval` records a
+- **Approval** (`integrations/warehouse/control_tools.py`): `request_operator_approval` records a
   pending request for the current proposal and never grants anything.
-- **Control** (`warehouse_mcp_control.py`): `block_network_flow` (`scope`
+- **Control** (`integrations/warehouse/control_tools.py`): `block_network_flow` (`scope`
   `destination` or `flow`), `disable_account`, `isolate_endpoint`,
   `activate_backup_system` and `rollback_action`. Only the server's trusted code
   calls them, with the one-use grant it holds; without the matching grant a call
@@ -139,6 +146,24 @@ checks fresh observations instead:
 - Reconcile a lost `/control` response from the `control_changed` event plus a
   rules read-back. Never resend blindly.
 
-`warehouse_executor.py` implements these checks (`probe` and `recover`). Its
+`integrations/warehouse/executor.py` implements these checks (`probe` and `recover`). Before each
+control write it calls the core's `before_write` hook, so the write is journaled as dispatched,
+under the writer lease, before it is sent. Its
 exact checks and verdicts are defined in the test-only
 [response verification contract](../tests/warehouse_evaluation/response_verification_contract.md).
+
+## Counters and anomalies (contract 3.1.0)
+
+`GET /metrics` carries labeled cumulative counters of all the lab's work, ambient and step alike:
+`gateway_requests_total` and `gateway_bytes_total` per flow and outcome (modeled sizes: reconciler
+8 KiB, report-builder 16 KiB, helper 256 KiB, archive-sync 2 MiB, a siphon batch 1 MiB),
+`process_runs_total`, `inventory_rows_read_total`, `orders_total` per station and outcome, and
+`control_denials_total`. `integrations/warehouse/metrics.py` tells the core's anomaly detector what
+to judge: a new or spiking upload flow, a new or spiking stock reader, and a lane whose orders
+stopped (a note). Denied and failed outcomes are a control's effect and are never judged. The
+reviewed baseline's `metric_limits` holds L1, the reconciler's archive uploads above 1 MiB a minute.
+
+The `siphon` attack is the approved `inventory-reconciler`, on its approved flow, uploading six
+1 MiB batches: no event rule matches it, and only the counters show it. The agent answers it with a
+proposal to block the archive, which needs approval (matrix row MX-10).
+

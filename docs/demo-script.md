@@ -1,7 +1,7 @@
 # Demo script
 
-A presenter's walkthrough of the MVP, about 20 minutes, following the demo matrix in
-[CHECKLIST.md](../CHECKLIST.md#m-mvp). Each step says what to click, what the audience sees, and
+A presenter's walkthrough, about 25 minutes, following the demo matrix in
+[CHECKLIST.md](../CHECKLIST.md#m-mvp) and the product's rows in [section N](../CHECKLIST.md#n-product). Each step says what to click, what the audience sees, and
 what to say. The agent's wording varies from run to run; its checks don't. The offline suite runs
 every step without Docker or a model (`tests/test_matrix.py`).
 
@@ -11,16 +11,19 @@ every step without Docker or a model (`tests/test_matrix.py`).
    are selected automatically for both interfaces). It opens two tabs: the **agent dashboard**
    and the **lab console**. Put them side by side.
 2. Check the dashboard's header: **Lab** healthy, **Orders per minute** about 40, **Active
-   controls** none, **Bounded autonomy** On, and **The agent now** says WATCHING. There is no
-   hourly limit on model calls; each analysis has its own cap.
-3. In the lab console, open **More** and click **New run** for a clean history. Switch **Explain**
+   controls** none, **Mode** Bounded autonomy, **Writes** allowed, and **The agent now** says
+   WATCHING. There is no hourly limit on model calls; each analysis has its own cap.
+3. Let the lab's ordinary traffic run for two minutes before the `siphon` step: the **System** tab's
+   detection reads **ready** once the agent has learned each counter's normal rate.
+4. In the lab console, open **More** and click **New run** for a clean history. Switch **Explain**
    on in the dashboard if the audience is new to the system: every panel then says what it shows.
 
 The dashboard reads top to bottom: **The agent now** (what it is doing, and a **Review** shortcut
 when it needs you), **Current incident** (what happens next; expand **Incident steps and times**
 for the timeline), then **Proposed response**, **Result**, and **Undo and repair**. The
-**Warehouse map** follows, with a sentence saying what is flagged and what is in effect.
-All five detail tabs remain below it. **Scope and limits** in the header shows autonomy's budget
+**Warehouse map** follows, with a sentence saying what is flagged and what is in effect; the
+connector draws it. Six detail tabs remain below it, the last, **System**, showing the connector,
+detection and every control the agent sent. **Scope and limits** in the header shows autonomy's budget
 and cooldown; expand it only when explaining those limits.
 
 ## 1. A living warehouse (no attack)
@@ -48,14 +51,14 @@ and cooldown; expand it only when explaining those limits.
 - About 30 quiet seconds later the **Undo and repair** card proposes lifting the restriction.
   The status line says YOUR TURN. **Approve** it: **Undone**. Every undo needs a person.
 
-## 3. Autonomy off: the same attack waits for you
+## 3. Approval only: the same attack waits for you
 
-- In the header, switch **Bounded autonomy** off and confirm. Click `burst` in the console.
+- In the header's **Mode**, click **Approval only** and confirm. Click `burst` in the console.
 - This time the status line says YOUR TURN and the **Proposed response** card shows **Approve
   and execute: Restrict the helper's archive flow**, with why and the business impact; Monitor's
   assessment and alternatives are under **Evidence and all six options**. Tick **Preview: if you approve** to
   see it on the map. Approve in the dialog; then approve the undo when it is proposed. Switch
-  autonomy back on.
+  back to **Bounded autonomy**.
 
 ## 4. `covered-burst`: a benign lookalike
 
@@ -104,9 +107,31 @@ and cooldown; expand it only when explaining those limits.
   **restart order service** at once. Approve it: the lab is healthy again.
 - **Say:** the agent reports what it verified, never what it hoped. A repair always needs a person.
 
+## 10. `siphon`: unusual volume on an approved flow
+
+- **Click** `siphon`. The approved `inventory-reconciler` sends six oversized batches to the
+  archive on its approved flow: no rule matches, so the Evidence tab shows no flagged event. The
+  counters do: the Activity tab shows **flagged** with A4 (over the reviewed limit L1) or A2 (far
+  above the learned rate), and the System and Evidence tabs list the anomaly.
+- Monitor and Decision cite the anomaly's `ANOM-` ID. The restriction would leave this flow open,
+  so Decision proposes blocking the archive, which needs your approval: reconciliation and reports
+  pay for it, as the comparison says. Approve it, then the undo.
+- **Say:** an anomaly is a measurement worth an analysis, never proof of intent; the reviewed limit
+  catches this even before the agent has learned anything.
+
+## 11. Observe only, and a restart
+
+- In **Mode**, click **Observe only**. Click `exfil`: the agent flags, analyzes and proposes the
+  restriction, but nothing runs and no approval is asked for; **Writes** says observe only. Switch
+  back to **Bounded autonomy**.
+- Stop the agent while it applies a control (Ctrl+C in the agent window during **Applying**), then
+  `tools/demo.py up` again. The System tab's operations list shows the control **reconciled after a
+  restart**: the agent read the lab to see whether it took effect, and sent nothing again.
+
 ## Wrapping up
 
 - The **Incidents** tab lists each incident with its timeline; the **Audit** tab every grant,
-  approval and outcome (never a grant itself); the **Evidence** tab every event with the rule it
-  matched and what cited it.
+  approval, mode change, revocation and outcome (never a grant itself); the **Evidence** tab every
+  anomaly and event with the rule it matched and what cited it; the **System** tab every control the
+  agent sent, as its journal recorded it.
 - `tools/demo.py down` stops the dashboard and the lab.

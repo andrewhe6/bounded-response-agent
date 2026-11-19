@@ -1,0 +1,255 @@
+"""The warehouse lab connector (decision D15): `product.integration.Connector` for bounded-response-docker.
+
+The lab (`warehouse/` in bounded-response-docker, contract 3) is read over its loopback read
+listener and changed only through the fixed `docker compose exec` control program, after a grant.
+Every member here delegates to the warehouse modules beside it; this class is the one place the
+core reaches them, through `product.registry`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any, Mapping, Sequence
+
+from integrations.warehouse import actions, control_tools, deps, metrics, operations, read_tools, topology, watch
+from integrations.warehouse.decision import BASELINE_ID, POLICY_ID, reviewed_baseline
+from integrations.warehouse.grant import WarehouseGrantChecks, pinned_policy
+from integrations.warehouse.impact import BaselineView, anomalous_flows, simulate_response, suspicious_flows
+from product.integration_settings import SUPPORTED_CONTRACT, load_warehouse_settings
+
+
+class WarehouseConnector:
+    """The warehouse lab, as the core sees it."""
+
+    id = "warehouse"
+    title = "Warehouse lab"
+    policy_id = POLICY_ID
+    baseline_id = BASELINE_ID
+    catalog = actions
+    problem_kinds = frozenset(watch.LAB_DOWN)
+    transient_problems = frozenset(watch.TRANSIENT)
+    # R6, a failed order service, is answered by the repair, never by an analysis.
+    repair_rules = frozenset({"R6"})
+    wording = watch.Wording()
+
+    # ----- identity
+
+    def describe(self, scan: Mapping[str, Any] | None = None, problem: str | None = None) -> dict[str, Any]:
+        """The lab's connection as the dashboard shows it. No secret, and no lab read: it reports
+        what the watch's latest scan and problem already say."""
+        try:
+            source = load_warehouse_settings().read_url
+        except ValueError:
+            source, problem = None, problem or "settings"
+        return {"id": self.id, "title": self.title, "contract": f"{SUPPORTED_CONTRACT}.x", "source": source,
+                "deployment": (scan or {}).get("run_id"),
+                "compatible": problem not in {"incompatible", "settings"},
+                "status": problem or ("connected" if scan else "waiting for the first scan")}
+
+    # ----- the watch's model-free scan
+
+    def scanner(self) -> watch.Scanner:
+        return watch.Scanner()
+
+    def reader(self):
+        return deps.read_docker
+
+    def reviewed_baseline(self) -> dict[str, Any] | None:
+        return watch.reviewed_baseline()
+
+    def baseline_view(self, baseline: Any) -> BaselineView:
+        return baseline if isinstance(baseline, BaselineView) else BaselineView(baseline)
+
+    def classify(self, event: Mapping[str, Any], view: Any) -> tuple[str, str, str] | None:
+        return watch.classify(dict(event), self.baseline_view(view))
+
+    def applied_controls(self, controls: Mapping[str, Any]) -> list[str]:
+        return watch.applied_controls(dict(controls))
+
+    def own_controls(self, agent: Mapping[str, Any], scan: Mapping[str, Any],
+                     names: Sequence[str] | None = None) -> dict[str, int]:
+        if names is None:
+            return watch.own_controls(dict(agent), dict(scan))
+        return watch.own_controls(dict(agent), dict(scan), tuple(names))
+
+    def contained(self, flagged: list[dict[str, Any]], own: Mapping[str, int], view: Any) -> list[str] | None:
+        return watch.contained(flagged, dict(own), self.baseline_view(view))
+
+    def read_problem(self, error: Exception) -> Exception:
+        return watch.read_problem(error)
+
+    def business_count(self, scan: Mapping[str, Any]) -> int | None:
+        return watch.business_count(dict(scan))
+
+    # ----- the anomaly detector's view of the lab's counters (lab contract 3.1.0)
+
+    def metric_scope(self) -> dict[str, Any]:
+        return dict(metrics.SCOPE)
+
+    def metric_ignore(self) -> dict[str, tuple[str, ...]]:
+        return dict(metrics.IGNORE)
+
+    def describe_series(self, name: str, labels: Mapping[str, str]) -> tuple[str, str]:
+        return metrics.describe(name, labels)
+
+    def metric_limits(self, baseline: Any) -> list[dict[str, Any]]:
+        return metrics.limits(baseline)
+
+    # ----- evidence and analysis
+
+    async def capture(self, minutes: int, *, end: Any = None, anomalies: Any = None):
+        options = {key: value for key, value in (("end", end), ("anomalies", anomalies)) if value}
+        return await deps.WarehouseEvidence().capture(minutes, **options)
+
+    async def decision_capture(self, minutes: int, *, end: Any, anomalies: Any = None):
+        options = {"anomalies": anomalies} if anomalies else {}
+        return await deps.WarehouseDecisionEvidence().capture(minutes, end=end, **options)
+
+    def references(self) -> Any:
+        return deps.WarehouseEvidence().references
+
+    def evidence_client(self, session: Any, evidence: Any) -> read_tools.WarehouseMcpClient:
+        return read_tools.WarehouseMcpClient(session, read_tools.captures.register(evidence))
+
+    async def proposal_current(self, proposal: dict, report: dict, evidence: Any) -> bool:
+        """The proposal's bindings to its capture, the capture's completeness, the reviewed policy,
+        and a fresh read of the lab that still equals the capture."""
+        try:
+            if evidence is None or evidence.mode != self.id:
+                return False
+            captured, health = evidence.data, evidence.health
+            catalog = evidence.references.catalog()
+            policy = evidence.references.lookup("response_policies", POLICY_ID)
+            entry = actions.forward(proposal["action"])
+            return (proposal.get("proposal_only") is True
+                    and entry is not None and proposal["target"] == entry.target
+                    and bool(proposal["mission_impact"])
+                    and report["report_id"] == proposal["report_id"]
+                    and report["run_id"] == proposal["run_id"] == evidence.run_id
+                    and report["evidence_digest"] == proposal["evidence_digest"] == evidence.digest()
+                    and report["event_sequence"] == proposal["event_sequence"] == str(captured["latest_sequence"])
+                    and report["window_end"] == proposal["window_end"] == evidence.end.isoformat()
+                    and report["window_start"] == proposal["window_start"]
+                    and report["window_minutes"] == evidence.minutes
+                    and not captured["truncated"] and captured["dropped_events"] == 0
+                    and bool(captured["events"]) and len(captured["events"]) == captured["latest_sequence"]
+                    and all(e["event_id"] == f"evt-{i:06d}" for i, e in enumerate(captured["events"], 1))
+                    and health["telemetry"]["healthy"]
+                    and health["telemetry"]["retained_events"] == len(captured["events"])
+                    and health["telemetry"]["dropped_events"] == 0
+                    and catalog.get("status") == policy.get("status") == "ok"
+                    and report["reference_sha256"] == proposal["policy_sha256"] == catalog["sha256"]
+                    == policy["sha256"]
+                    and proposal["policy_version"] == catalog["version"]
+                    and policy["record"]["id"] == POLICY_ID
+                    and proposal["action"] in policy["record"]["allowed_actions"]
+                    and await evidence.is_current())
+        except (ValueError, OSError, KeyError, TypeError, AttributeError):
+            return False
+
+    def pinned_policy(self, references: Any) -> dict | None:
+        return pinned_policy(references)
+
+    def proposal_effect(self, proposal: dict, evidence: Any) -> dict | None:
+        """What approving the proposal would change, from the same pure simulation Decision
+        compared (`simulate_response`), on the proposal's own capture. It changes nothing."""
+        if not proposal or evidence is None or proposal.get("mode") != self.id:
+            return None
+        try:
+            flows = suspicious_flows(evidence.data["events"], reviewed_baseline(evidence.references),
+                                     flagged=anomalous_flows(getattr(evidence, "anomalies", None)))
+            predicted = simulate_response(proposal["action"], {
+                "controls": evidence.controls,
+                "order_service_available": evidence.health["order_service"]["available"]}, flows=flows)
+            if predicted.get("status") != "ok":
+                return None
+            return {"action": proposal["action"], "controls_before": predicted["controls_before"],
+                    "controls_after": predicted["controls_after"], "flows": predicted.get("flows", []),
+                    "mission_requirement_met": predicted["mission_requirement_met"]}
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return None
+
+    # ----- authority and execution
+
+    def grant_checks(self) -> WarehouseGrantChecks:
+        return WarehouseGrantChecks()
+
+    def executor(self, grants: Any, journal: Any, before_write: Any = None):
+        executor = deps.WarehouseExecutor(grants, journal=journal)
+        executor.before_write = before_write
+        return executor
+
+    async def lookup(self, operation: Mapping[str, Any]) -> dict[str, Any]:
+        reader = deps.WarehouseEvidence().reader
+        return await asyncio.to_thread(operations.lookup, reader, dict(operation))
+
+    def control_tool_call(self, action: str, grant_id: str, proposal_id: str, target: str) -> tuple[str, dict]:
+        return control_tools.tool_call(action, grant_id, proposal_id, target)
+
+    def register_tools(self, mcp: Any) -> None:
+        """The reviewed policy, the capture-bound read tools (P2.3a, C7a), the approval request (C6a)
+        and the grant-bound control tools (C7b). No control tool is ever offered to a model."""
+        read_tools.register_policy_tool(mcp)
+        read_tools.register_tools(mcp)
+        control_tools.register_tools(mcp)
+
+    def live_executions(self, scan: Mapping[str, Any], executions: list[dict[str, Any]]) -> list[dict]:
+        """A record stops counting once a scan after its control event shows the control gone (an
+        undo from the lab CLI, or a reset): the scan must have seen the event to judge it."""
+        run, applied = scan.get("run_id"), scan.get("applied") or []
+        return [record for record in executions if not scan or (
+            record["run_id"] == run and (record["action"] in applied
+                                         or scan["sequence"] < int(record["control_event_id"][4:])))]
+
+    def restore_candidates(self, scan: Mapping[str, Any], executions: list[dict[str, Any]]) -> list[dict]:
+        run = scan.get("run_id")
+        found = []
+        if scan.get("service_down_event"):
+            entry = actions.REGISTRY[actions.REPAIR]
+            found.append({"key": scan["service_down_event"], "kind": "repair", "origin": "agent",
+                          "action": entry.name, "target": entry.target, "reverses": None,
+                          "run_id": run, "proposal_id": None})
+        if executions:
+            top = executions[-1]
+            found.append({"key": top["control_event_id"], "kind": "rollback", "origin": "agent",
+                          "action": top["reversal"], "target": top["target"], "reverses": top["action"],
+                          "run_id": top["run_id"], "proposal_id": top["proposal_id"]})
+        mine = {record["action"] for record in executions}
+        for name, event_id in (scan.get("outside_events") or {}).items():
+            entry = actions.forward(name)
+            if event_id and entry is not None and name not in mine:
+                found.append({"key": event_id, "kind": "rollback", "origin": "outside",
+                              "action": entry.reversal, "target": entry.target, "reverses": name,
+                              "run_id": run, "proposal_id": None})
+        return found
+
+    # ----- presentation
+
+    def flagged_rows(self, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        rows = []
+        for item in items:
+            event, anomaly = item.get("event"), item.get("anomaly")
+            if event is None and type(anomaly) is dict:
+                # An anomaly in the counters (N5c): its labels name the host and the destination.
+                labels = anomaly.get("labels") or {}
+                rows.append({"event_id": None, "anomaly_id": anomaly.get("anomaly_id"), "rule": item.get("rule"),
+                             "host": labels.get("host") or labels.get("station"),
+                             "destination": labels.get("destination")})
+                continue
+            if event is None:
+                continue
+            detail = event.get("detail") or {}
+            rows.append({"event_id": event.get("event_id"), "rule": item.get("rule"),
+                         "host": event.get("workstation_id") if event.get("source_asset") == "gateway"
+                         else detail.get("host") or event.get("source_asset"),
+                         "destination": detail.get("destination")})
+        return rows
+
+    def topology(self) -> dict[str, Any]:
+        return topology.topology()
+
+    def map_view(self, *, scan: Mapping[str, Any] | None, components: Any, flagged: list[dict[str, Any]],
+                 proposal: Mapping[str, Any] | None, effect: Mapping[str, Any] | None,
+                 orders_per_minute: Any) -> dict[str, Any]:
+        return topology.map_view(scan=scan, components=components, flagged=flagged, proposal=proposal,
+                                 effect=effect, orders_per_minute=orders_per_minute)

@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 
-import warehouse_actions as actions
+from integrations.warehouse import actions
 from lab_fixture import start_lab
-from reference_store import ReferenceStore
-from warehouse_impact import (analyze_mission_impact, flow_label, open_under, simulate_response,
+from product.reference_store import ReferenceStore
+from integrations.warehouse.impact import (analyze_mission_impact, flow_label, open_under, simulate_response,
                               suspicious_flows)
 
 REPO = Path(__file__).resolve().parents[1]
@@ -146,10 +146,10 @@ def test_simulation_changes_nothing_and_does_no_io():
         simulate_response(action, given)
         analyze_mission_impact(action, given, DEPENDENCIES)
     assert given == snapshot
-    tree = ast.parse((REPO / "warehouse_impact.py").read_text(encoding="utf-8"))
+    tree = ast.parse((REPO / "integrations" / "warehouse" / "impact.py").read_text(encoding="utf-8"))
     imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
     imported |= {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
-    assert imported == {"__future__", "copy", "typing", "warehouse_actions"}
+    assert imported == {"__future__", "copy", "typing", "integrations.warehouse"}
     json.dumps(analyze_mission_impact("isolate_workstation", given, DEPENDENCIES))
 
 

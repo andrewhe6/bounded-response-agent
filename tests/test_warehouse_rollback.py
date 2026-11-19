@@ -9,14 +9,16 @@ import pytest
 from starlette.testclient import TestClient
 
 import server
-import warehouse_actions as actions
-import warehouse_control as control
-from reference_store import ReferenceStore
+from integrations.warehouse import actions
+from integrations.warehouse import control
+from integrations.warehouse.grant import REVIEWED_REFERENCE_VERSION
+from product.reference_store import ReferenceStore
 from fakes import settings
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
 from test_warehouse_isolate import on_backup
 from warehouse_e2e import approve, sent_controls
 from webapp import deps
+from integrations.warehouse import deps as warehouse_deps
 
 FORWARD = ["restrict_network_flow", "block_one_destination", "disable_account", "activate_backup",
            "isolate_workstation"]
@@ -148,7 +150,7 @@ def test_a_changed_policy_gets_no_rollback_grant(lab, tmp_path):
         executor, result, _ = await verified(lab, "block_one_destination")
         changed = tmp_path / "changed.json"
         changed.write_text(Path("reference/warehouse_reference.json").read_text(encoding="utf-8")
-                           .replace("0.6.0-reviewed", "9.9.9-test"), encoding="utf-8")
+                           .replace(REVIEWED_REFERENCE_VERSION, "9.9.9-test"), encoding="utf-8")
         assert executor.grants.issue_rollback(rollback_for(result), ReferenceStore(changed)) is None
     asyncio.run(run())
 
@@ -157,10 +159,10 @@ def test_a_changed_policy_gets_no_rollback_grant(lab, tmp_path):
 def dashboard(lab, monkeypatch):
     """A verified block through the dashboard, with the lab's Executor and journal."""
     executor, grant, proposal, report, evidence = asyncio.run(approve(lab, "block_one_destination"))
-    monkeypatch.setattr(deps, "WarehouseGrantAuthority", lambda: executor.grants)
-    monkeypatch.setattr(deps, "WarehouseExecutor", lambda *a, **k: executor)
+    monkeypatch.setattr(deps, "grant_authority", lambda connector: executor.grants)
+    monkeypatch.setattr(warehouse_deps, "WarehouseExecutor", lambda *a, **k: executor)
     monkeypatch.setattr(deps, "RuntimeJournal", lambda: lab.journal)
-    monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: evidence)
+    monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence", lambda: evidence)
     monkeypatch.setattr(deps, "load_settings", settings)
     async def decision(*_):
         return {"status": "completed", "message": "Reviewed", "proposal": proposal, "trace": [],
@@ -221,7 +223,7 @@ def test_dashboard_rejection_changes_nothing(lab, dashboard):
     rollback = browser.post("/api/rollback/request", json=app.state.undo_request).json()["proposal"]
     review = {k: rollback[k] for k in ("rollback_id", "action", "target")}
     assert browser.post("/api/rollback/review", json={**review, "choice": "reject"}).json()["status"] == "rejected"
-    assert app.state.warehouse_grants._grants == {}
+    assert app.state.grants._grants == {}
     assert sent_controls(lab) == ["block_one_destination"] and lab.labs["gateway"].blocked
     assert "warehouse_rollback_rejected" in audit_types(lab)
     # The operator may ask again later.
@@ -240,7 +242,7 @@ def test_dashboard_refuses_a_rollback_after_a_foreign_control(lab, dashboard):
 def test_nothing_else_starts_while_a_rollback_runs(lab, dashboard, monkeypatch):
     # A running rollback holds the lab: no new analysis, review, choice or execution may start.
     browser, app, exact = dashboard
-    executor = deps.WarehouseExecutor()
+    executor = warehouse_deps.WarehouseExecutor()
     original, release = executor.rollback, []
     async def paused(*args):
         while not release:

@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-import integration_settings
-import monitor
-import warehouse_adapter
+from product import integration_settings
+from product import monitor
+from integrations.warehouse import adapter as warehouse_adapter
 from test_warehouse import LAB_PEERS, DockerReads
 
 REPO = Path(__file__).resolve().parents[1]
@@ -140,12 +140,14 @@ def test_the_watch_limits_are_checked_and_shown(setup, capsys):
     checker, conf, _, _ = setup
     path = conf / "integrations.toml"
     assert checker.main(["--no-lab"]) == 0
-    assert "[ OK ] Watch settings: scan every 5 s; undo proposed after 30 quiet s" in capsys.readouterr().out
+    assert ("[ OK ] Watch settings: scan every 5 s; undo proposed after 30 quiet s; analyses wait for an open "
+            "dashboard") in capsys.readouterr().out
     # The retired hourly cap is ignored, with a hint to remove it.
-    path.write_text(path.read_text(encoding="utf-8") + "[watch]\nhourly_model_calls = 2\n", encoding="utf-8")
+    path.write_text(path.read_text(encoding="utf-8") + "[watch]\nhourly_model_calls = 2\nanalyze_headless = true\n",
+                    encoding="utf-8")
     assert checker.main(["--no-lab"]) == 0
-    assert "[WARN] Watch settings: scan every 5 s; undo proposed after 30 quiet s; [watch] hourly_model_calls " \
-           "is no longer used" in capsys.readouterr().out
+    assert ("[WARN] Watch settings: scan every 5 s; undo proposed after 30 quiet s; analyses run with no dashboard "
+            "open (analyze_headless); [watch] hourly_model_calls is no longer used") in capsys.readouterr().out
     path.write_text(path.read_text(encoding="utf-8").replace("hourly_model_calls = 2", "scan_seconds = 99"),
                     encoding="utf-8")
     assert checker.main(["--no-lab"]) == 1
@@ -190,11 +192,12 @@ def test_the_agent_store_is_checked_read_only(tmp_path):
     checker = load_checker()
     path = tmp_path / "runtime" / "agent.sqlite3"
     assert checker.check_store(path).status == "OK" and not path.exists()  # nothing is created
-    import agent_store
+    from product import agent_store
     agent_store.AgentStore(path).close()
     before = path.read_bytes()
     result = checker.check_store(path)
-    assert result.status == "OK" and "schema 1" in result.detail and path.read_bytes() == before
+    assert (result.status == "OK" and f"schema {agent_store.SCHEMA_VERSION}" in result.detail
+            and path.read_bytes() == before)
     import sqlite3
     with sqlite3.connect(path) as db:
         db.execute("PRAGMA user_version = 99")

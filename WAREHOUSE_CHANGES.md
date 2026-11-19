@@ -5,8 +5,10 @@ Every change in the original package was in files that package added; it did not
 policy, MCP or lab files. The agent has since grown to the six response alternatives (plan tasks
 C4–C7, against lab `warehouse-v2.1.0`); this page describes only the evidence package.
 
-**Active reference.** Warehouse runs load `reference/warehouse_reference.json` (schema v1,
-`0.4.0-reviewed`). Its policy, `POL-WH-RESPONSE`, was reviewed for this demo on 2026-11-04 and
+**Active reference.** Warehouse runs load `reference/warehouse_reference.json` (schema v1, now
+`0.7.0-reviewed`: `0.5.0` added the repair, `0.6.0` lab contract 3 and bounded autonomy, and
+`0.7.0` the detection rules as reviewed data, the metric limit L1 and constraint 17 on
+anomaly-flagged flows). When this package was proposed it was `0.4.0-reviewed`. Its policy, `POL-WH-RESPONSE`, was reviewed for this demo on 2026-11-04 and
 extended on 2026-11-13 (plan task C4b) to the six response alternatives and their reversals. Its
 baseline, `BASE-WH-ORDERS`, was reviewed on 2026-11-12 (P2.2b) and keeps its provisional wording. This package's schema v2 reference and lab patches
 are optional drafts.

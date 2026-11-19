@@ -8,12 +8,13 @@ import pytest
 from starlette.testclient import TestClient
 
 import server
-import warehouse_actions as actions
+from integrations.warehouse import actions
 from fakes import settings
 from test_warehouse_approval import audit, propose, review  # noqa: F401 - shared dashboard fixture
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
 from warehouse_e2e import propose as lab_propose, sent_controls
 from webapp import deps
+from integrations.warehouse import deps as warehouse_deps
 
 
 def choose(browser, proposal, action):
@@ -44,13 +45,13 @@ def test_operator_choice_builds_a_proposal_from_the_same_evidence(review):
     assert record["event_type"] == "warehouse_operator_selected" and record["subject_id"] == chosen["proposal_id"]
     assert json.loads(record["details"])["selected_by"] == "operator"
     # Nothing is approved yet; the old proposal is gone, and the new one needs the normal approval.
-    assert app.state.warehouse_grants._grants == {}
+    assert app.state.grants._grants == {}
     assert browser.post("/api/decision/review", json={"proposal_id": model["proposal_id"], "action": model["action"],
                                                       "target": model["target"], "choice": "approve"}).status_code == 409
     approved = browser.post("/api/decision/review", json={"proposal_id": chosen["proposal_id"],
         "action": chosen["action"], "target": chosen["target"], "choice": "approve"})
     assert approved.status_code == 200, approved.text
-    assert len(app.state.warehouse_grants._grants) == 1
+    assert len(app.state.grants._grants) == 1
     details = json.loads(audit(journal)[-1]["details"])
     assert details["selected_by"] == "operator" and details["grant_issued"] is True
 
@@ -94,7 +95,7 @@ def test_choice_after_monitoring_and_after_a_review(review):
     assert browser.post("/api/decision/review", json={"proposal_id": chosen["proposal_id"], "action": chosen["action"],
         "target": chosen["target"], "choice": "reject"}).status_code == 200
     assert choose(browser, chosen, "restrict_network_flow").status_code == 409  # already reviewed
-    assert app.state.warehouse_grants._grants == {}
+    assert app.state.grants._grants == {}
     assert exact["action"] == "continue_monitoring"
 
 
@@ -102,14 +103,14 @@ def test_an_operator_chosen_backup_then_isolation_runs_on_the_vendored_lab(lab, 
     """P2.7b's fourth run, offline: backup first, then isolation, both chosen by the operator."""
     def through_dashboard(action):
         proposal, report, evidence = asyncio.run(lab_propose(lab, "continue_monitoring"))
-        from warehouse_executor import WarehouseExecutor
-        from warehouse_grant import WarehouseGrantAuthority
+        from integrations.warehouse.executor import WarehouseExecutor
+        from integrations.warehouse.grant import WarehouseGrantAuthority
         grants = WarehouseGrantAuthority()
         executor = WarehouseExecutor(grants, lab.transport, lab.journal)
-        monkeypatch.setattr(deps, "WarehouseGrantAuthority", lambda: grants)
-        monkeypatch.setattr(deps, "WarehouseExecutor", lambda *a, **k: executor)
+        monkeypatch.setattr(deps, "grant_authority", lambda connector: grants)
+        monkeypatch.setattr(warehouse_deps, "WarehouseExecutor", lambda *a, **k: executor)
         monkeypatch.setattr(deps, "RuntimeJournal", lambda: lab.journal)
-        monkeypatch.setattr(deps, "WarehouseDecisionEvidence", lambda: evidence)
+        monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence", lambda: evidence)
         monkeypatch.setattr(deps, "load_settings", settings)
         async def decision(*_):
             return {"status": "completed", "message": "Reviewed", "proposal": proposal, "trace": [],

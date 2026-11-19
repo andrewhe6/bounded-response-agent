@@ -1,19 +1,25 @@
 # Design notes
 
-Detailed behavior of the agent, moved verbatim from the README on 2026-11-10. The
-[README](../README.md) covers setup and gives a short summary; this page is the
-reference for how each part behaves and what it checks.
+Detailed behavior of the agent. The [README](../README.md) covers setup and gives a short
+summary; this page is the reference for how each part behaves and what it checks. Since plan
+revision 6 the generic parts live in `product/` and `webapp/`, and everything that knows the lab in
+its connector, `integrations/warehouse/` ([connectors.md](connectors.md)); the product's additions
+are under [Detection](#detection), [Modes, revocation and durability](#modes-revocation-and-durability)
+and [Headless and packaging](#headless-and-packaging). The retired reporting demo's sections are gone;
+it is preserved at the `legacy-main` tag.
 
 ## Warehouse mode
 
 ### Automatic watch
 
-`warehouse_watch.py` scans the lab every 5 seconds (`SCAN_SECONDS`). It runs
-only while it is switched on, the dashboard has polled `/api/watch` in the last
-15 seconds in warehouse mode, and the lab answers. A scan makes no model call:
-it reads `/ready`, `/health`, `/controls` and the 100-event tail through the
-read-only adapter, and keeps a run and sequence cursor so it looks only at new
-events. Review rules flag, each with its ID in the log, the incident and the evidence view (M3b):
+The watch (`product/watch.py`, over the connector's scanner in `integrations/warehouse/watch.py`)
+scans the lab every 5 seconds (`[watch] scan_seconds`). It runs from the server's start, whether or
+not a dashboard is open, while it is switched on and the lab answers (N8). A scan makes no model
+call: it reads `/ready`, `/health`, `/controls`, `/components`, `/metrics` and the event tail
+through the read-only adapter, and keeps a run and sequence cursor so it looks only at new events.
+The detection rules are reviewed data, the baseline's `detection_rules`, evaluated by
+`product/detection/rules.py` (N5b). They flag, each with its ID in the log, the incident and the
+evidence view (M3b):
 
 - R1, a process the reviewed baseline doesn't approve, with unknown approval, or running as an
   account the baseline doesn't expect;
@@ -48,6 +54,9 @@ first decides whether a model is needed at all:
   eligible then (`mission_healthy`), so flagged activity waits until the lab
   recovers, and a service-failure event is never queued for analysis. The
   watch asks for a restore proposal instead (below).
+- **An analysis waits for a dashboard** unless the operator set `[watch]
+  analyze_headless = true`: the flags wait, and the status and one log line say
+  so (N8).
 - Otherwise it starts one automatic analysis (`POST /api/analysis/start` runs
   the same path), with at most 2 model calls per stage (`monitor.ROUND_CAP`).
 
@@ -195,7 +204,7 @@ verification triggers at most one automatic reversal when fresh evidence still
 identifies the Executor's own control. The reporting demo retains its approval
 and execution workflow on the server; the dashboard no longer shows it.
 
-`warehouse_adapter.py` uses fixed GET routes on `127.0.0.1:8765` for events,
+`integrations/warehouse/adapter.py` uses fixed GET routes on `127.0.0.1:8765` for events,
 health, gateway rules and the control state (`/controls`, contract 2.1). The whole run's events
 come from one 100-event tail read when that holds them all, and otherwise from
 `order=oldest` pages (contract 2.2), each checked to continue the last. Pages
@@ -204,12 +213,12 @@ incomplete evidence. The model still sees at most the newest 100 events. Reads
 have a two-second timeout, 64 KiB body limit, no proxy and no redirects. The
 adapter never reads the Docker control credential, calls port 8766, uses a Docker
 socket or starts/advances scenarios. Monitor and Decision read a server-held
-capture through the capture-bound read-only MCP tools in `warehouse_mcp.py`
-(P2.3). `warehouse_decision.py` adds a policy lookup, the mission-impact analysis
-and simulation (`warehouse_impact.py`, pure functions) and the deterministic
+capture through the capture-bound read-only MCP tools in `integrations/warehouse/read_tools.py`
+(P2.3). `integrations/warehouse/decision.py` adds a policy lookup, the mission-impact analysis
+and simulation (`integrations/warehouse/impact.py`, pure functions) and the deterministic
 comparison; it exposes no control tools.
 
-`warehouse_control.py` is the separate trusted adapter. Its fixed Docker Compose
+`integrations/warehouse/control.py` is the separate trusted adapter. Its fixed Docker Compose
 argument list runs a constant helper inside `orders`, passing the approval-bound
 run ID explicitly. The credential is read only inside that container and never
 returned to the host. The helper can send only the registry's ten `/control`
@@ -221,13 +230,13 @@ and rejection categories are sanitized; raw subprocess output and diagnostics
 never enter dashboard traces. See [warehouse-integration.md](warehouse-integration.md)
 for how the agent connects to the lab repository.
 
-The separate `reference/warehouse_reference.json` (`0.6.0-reviewed`) contains
+The separate `reference/warehouse_reference.json` (`0.7.0-reviewed`) contains
 warehouse assets, the mission dependencies, `BASE-WH-ORDERS` (with the approved processes,
 flows and inventory reads), three behavior guides and `POL-WH-RESPONSE` (with its bounded
 autonomy for `restrict_network_flow`). The baseline remains provisional. The response policy was
 reviewed for this synthetic demo; it is not a production operational policy. The
 proposal set is the registry's six alternatives, least disruptive first
-(`warehouse_actions.py`, [action catalog](action-catalog.md)):
+(`integrations/warehouse/actions.py`, [action catalog](action-catalog.md)):
 
 - `continue_monitoring`, with no target;
 - `restrict_network_flow`, only `workstation-07/warehouse-helper>archive.example.test`;
@@ -242,7 +251,7 @@ reversal. The grant is never returned to the dashboard or model; it is rechecked
 and consumed once by the internal grant authority. A new Monitor or Decision run
 clears pending grants.
 
-`warehouse_executor.py` checks readiness (contract 2.x, every peer on the bound
+`integrations/warehouse/executor.py` checks readiness (contract 2.x, every peer on the bound
 run), matching run IDs, complete gapless history, a healthy mission, a control
 not already in effect, the action's own preconditions (for containment, a
 completed exact-target helper request no approved change covers) and step budget
@@ -340,210 +349,119 @@ cross-service transactions. `/ready` checks listeners but cannot prove every pee
 retained its run after a restart. The dashboard revalidates on polling; an already
 rendered view can age until the next successful poll. Audit entries record
 proposed action/report identifiers and execution outcomes; proposals, grants and
-traces remain in dashboard session memory. A server/process crash can interrupt
-verification or recovery: there is no durable execution queue or automatic restart
-recovery. Inspect the lab before acting again. Warehouse evidence is exposed through capture-bound tools on
+traces remain in dashboard session memory. A server or process crash can interrupt
+verification or recovery; the operations journal records each control before it is sent, and the
+next server reconciles it through a read-only lookup without resending it (N7). Inspect the lab
+before acting again. Warehouse evidence is exposed through capture-bound tools on
 the dashboard's MCP server, not a standalone warehouse MCP endpoint.
 
-## Reporting demo
+## Detection
 
-Interactive, local-only reporting workstation simulation for a bounded response
-agent demonstration. A Monitor LLM inspects synthetic evidence through a
-read-only MCP tool allowlist and writes an evidence-cited report. A separate
-Decision LLM checks that report against raw events, the reporting baseline,
-mission dependencies, and response policy. After operator approval, a
-deterministic Executor uses an approval-bound MCP tool to apply and verify one
-synthetic control action. No real system control is connected.
+Two kinds of detection run on every scan, and both only ask for an analysis: a flag is never proof
+of intent and never grants anything.
 
-### Configuration and endpoints
+**Rules over events (N5b).** The baseline's `detection_rules` pack (R1–R6 and I1) is reviewed data:
+each rule matches an event type, runs one of the connector's named checks against the reviewed
+baseline, and words its summary from a template. `product/detection/rules.py` evaluates any pack;
+`integrations/warehouse/rules.py` supplies the checks and the default pack. The flags and summaries
+equal the MVP's Python rules for every recorded run (W01–W09) and contract event.
 
-The dashboard is at <http://127.0.0.1:8000> and the MCP endpoint at
-<http://127.0.0.1:8000/mcp> (or the port you chose with `--port`).
+**Anomalies in counters (N5c, `product/detection/anomaly.py`).** The lab's `GET /metrics` (contract
+3.1.0) carries labeled cumulative counters for ambient and step work alike: gateway requests and
+modeled bytes per flow (host, process, account, destination, outcome), process runs, stock rows
+read, orders per station and control denials. Each scan's counters become per-series deltas. The
+detector learns each series' mean and spread during a warm-up (`[detection] warmup_seconds`,
+default 120 and at least 6 scans), keeps the profile in the agent store so a restart doesn't
+relearn, and then flags:
 
-Monitor and Decision read `.bounded-response-conf\overrides.toml` in your user
-profile at run time for the model, gateway, private key-file path, and call limits. The API key
-is read only when you start an agent run; it is never copied into the project
-or returned by the dashboard. Keep this private directory outside source
-control. The configured MCP URL must be local; dashboard Monitor runs connect
-to this process's MCP server in-process, including when you choose another
-loopback port. The private `trace_directory` setting is not used in this stage:
-the visible traces and Decision proposals are session-only, while accepted
-Monitor reports and operator-decision audit entries go to ignored `runtime/` JSONL files.
+- **A1**, a series the warm-up never saw, for the series the connector marks (a new flow or reader);
+- **A2**, a spike: above the learned mean by `spike_sigma` deviations (4), at least `spike_ratio`
+  times the mean (3), and above it by the series' floor (1 MiB a minute for uploads, 5,000 rows a
+  minute for stock reads), at most once a minute per series;
+- **A3**, a steady series that stopped for 4 scans (a note: shown, never analyzed);
+- **A4**, a reviewed limit from the baseline's `metric_limits` exceeded over the last minute. It
+  applies during the warm-up too, and a scan after a pause spreads its volume over the time it
+  covers. The reviewed baseline has one: L1, `inventory-reconciler`'s archive uploads above
+  1 MiB a minute (reconciliation sends about 55 KiB).
 
-## Demonstrate it
+Denied and failed outcomes are a control's effect and are never judged. The agent's own controls
+and probes rebase the counters without judging them, and a new run starts over. An alert anomaly
+opens an incident and waits for an analysis like a flagged event. The analysis freezes the run's
+alert anomalies into both captures, so they are bound by the evidence digest; Monitor's report and
+Decision's proposal may cite their `ANOM-` IDs, which are checked against the capture. A flow an
+alert anomaly names counts as suspicious in the checked comparison, the grant checks and the
+Executor's preconditions (policy constraint 17). `/api/detection` shows the detector, and `POST
+{"relearn": true}` forgets the learned rates, only once its audit entry is written.
 
-Use **Normal activity**, **Unusual activity**, **Incomplete evidence**, **Benign
-lookalike**, or **Denied attempt**. Each button resets the synthetic workstation,
-runs its commands, and leaves the resulting events visible. The benign lookalike
-has a scoped change record for a one-time bulk transfer; the denied attempt
-contains a failed archive sync followed by a completed partner sync. Neither
-scenario label nor expected conclusion is included in MCP evidence.
+## Modes, revocation and durability
 
-For a classroom walkthrough, choose a scenario under **Stepwise replay**, click
-**Start stepwise**, then click **Next step** after each observation or Monitor
-read. Starting a scenario resets the workstation and creates a new `run_id`.
-Full and stepwise playback generate the same events and timestamps. Entering an
-individual command cancels any remaining stepwise playback. `help` displays
-every supported command; `reset` clears the current run. Inputs are exact
-synthetic command names. Nothing is passed to an operating-system shell or a
-real network.
+**Modes (N6).** `POST /api/autonomy` takes `bounded_autonomy` (the default for a fresh store),
+`approval_only` or `observe_only`. In observe-only the grant authority refuses every grant, human
+or policy, at issue and again at consume; Decision's proposal is kept for the record and no
+approval is requested. A switch to a mode that lets the agent do less applies at once, even if it
+can't be recorded; one that lets it do more applies only once its audit entry is written, and
+bounded autonomy also needs the store.
 
-After events appear, choose a **Review window** and click **Run Monitor**. The
-dashboard shows required MCP evidence reads, model-selected reference lookups,
-the model's assessment, and any rejected output. The selected window is in
-simulated replay time: **Incomplete evidence** leaves earlier events outside a
-five-minute window; choose ten minutes to include its full stream. Run Monitor
-uses the configured gateway and may consume API usage. It disables command
-changes while a run is active. It may make one bounded citation-correction
-request, but the provider client makes no automatic network retry.
+**Revocation (N6).** Before every scan and every dashboard poll, the server checks the authority
+still pending: a proposal awaiting approval or approved with its grant unspent, and an undo or
+repair awaiting approval. If the reviewed reference changed under it (its file digest, or the
+policy no longer being the pinned one), or the operator switches to observe-only, the held grant is
+cleared, the approval request expires with the reason, the proposal no longer applies
+(`stale_reason: authority_revoked`), and the log and an `authority_revoked` audit entry say why. The
+watch doesn't analyze again on its own; Analyze now proposes under the current reference.
 
-When Monitor has an accepted report, click **Run Decision**. Decision rereads
-the synthetic events, environment, policy, and baseline through read-only MCP.
-It may disagree with Monitor, compares all three allowed actions, and displays
-one exact proposal, target, mission impact, alternatives, uncertainties,
-preconditions, citations, and tool trace. **Approve proposal** or **Reject
-proposal** records your operator choice. A continued-monitoring recommendation
-uses **Accept recommendation**. Approval alone changes no control. Click **Run
-Executor** to apply the exact approved action. It checks policy, current replay
-evidence, target, and one-use approval, then shows before and after synthetic
-state and the verification result. Continued monitoring leaves state unchanged.
-Blocking `archive.example.test` denies later synthetic archive syncs; isolating
-`workstation-07` denies later synthetic workstation commands. **Reset** restores
-all synthetic controls. The Executor does not ask another LLM to choose a tool:
-Decision already chose the action, and the approved action must not be changed.
+**The operations journal (N7, `product/operations.py`).** Every control, undo and repair is a row in
+the agent store's `operations` table, written before anything is sent (`started`). The connector's
+executor calls the core's `before_write(action, sequence)` immediately before each control write;
+the store marks the write `dispatched`, with the event sequence before it, in the same transaction
+that renews the writer lease, and the executor sends nothing unless that succeeds. The row is
+settled as the executor reports (`finished`). At startup and before each scan, a row a stopped
+server left unsettled is reconciled through the connector's read-only `lookup`
+(`integrations/warehouse/operations.py`): the lab's own control event after the recorded sequence,
+and the control state now, say `applied`, `reversed`, `not_applied` or `unknown`. It is settled as
+`reconciled` (or `abandoned`, when nothing was ever sent), audited as `operation_reconciled` and
+never sent again. An applied but unverified control counts as one outside the agent, which the
+operator may lift. While anything is unsettled, nothing new is sent.
 
-The proposal is bound to the current replay and reference digest and expires
-after 15 real minutes. New replay activity, a Monitor rerun, or a server restart
-invalidates the pending review. If policy or evidence changes, the dashboard
-will refuse the choice or execution. A failed verification or audit write after
-a state change triggers rollback of that synthetic change. Reset or a new
-scenario clears any unused approval. The local dashboard token protects these
-routes for the classroom simulation; it is not multi-operator identity
-authentication. Model-written preconditions remain visible for operator review;
-the Executor enforces the machine-checkable policy, scope, evidence, and state
-preconditions.
+**The writer lease (N7).** One agent instance holds the `writer` lease in the store for 30 seconds,
+renewed while it runs and in every dispatch's transaction. Another instance on the same store, or
+an instance without a working store, observes only; the header's Writes line and every refused
+approval say why. A clean shutdown releases the lease; after a crash it lapses.
 
-For a manual classroom check, try **Normal activity** first and compare the
-Monitor and Decision explanations. Then try **Unusual activity** and inspect
-whether a proposed destination block is scoped to `archive.example.test` and
-describes reporting impact. In **Denied attempt**, the archive sync was denied
-because no report had been prepared; the later partner sync completed. See
-whether Decision corrects an overconfident Monitor claim. Use **Incomplete
-evidence** and **Benign lookalike** to discuss uncertainty and authorized
-change context. Model conclusions are not predetermined, so evaluate the
-evidence and alternatives rather than expecting a fixed label.
+## Headless and packaging
 
-The browser shows ordinary simulated command output and event evidence. An MCP
-client connected to the same running HTTP server can call:
-
-- `get_it_environment()` for the known workflow, dependencies, and current state;
-- `get_it_recent_events(minutes=5, limit=50)` for bounded events relative to the
-  replay clock, including `run_id`, window bounds, and limitations when older
-  retained events are outside the window or results are truncated;
-- `get_reference_catalog()` for reference IDs, version, review date, and digest;
-- `get_reference_asset(asset_id)`, `get_reference_baseline(baseline_id)`,
-  `get_behavior_guide(guide_id)`, and `get_response_policy(policy_id)` for one
-  reviewed record each. These evidence tools are read-only.
-
-The MCP server also exposes `execute_approved_response`. It refuses calls
-without the server-held, one-use grant created by the matching dashboard
-approval. The grant is never returned to the browser or model.
+The watch starts with the server (N8) and scans whether or not a dashboard is open. An analysis
+starts with no dashboard open only when `[watch] analyze_headless = true`; bounded autonomy can then
+act with no one watching, which approval-only prevents. The private configuration folder is
+`BRA_CONFIG_DIR`, else `~/.bounded-response-conf`; the setup checker fails one that is missing or
+inside a git repository. `pyproject.toml` (version 2.0.0) installs the `bra` command from a clone:
+`bra serve`, `bra check [--no-lab]` and `bra version`.
 
 ## Reference and runtime storage
 
-| Location | Label | Owner and purpose |
-| --- | --- | --- |
-| `reference/reference_data.json` | `ASSET-*`, `BASE-*`, `BEH-*`, `POL-*` | Operator-reviewed, versioned synthetic facts and planning guidance available through bounded MCP lookups. `schema_version`, `version`, `reviewed_on`, and a returned SHA-256 digest identify the source. Edit and review this file deliberately; the agent has no write tool for it. |
-| `scenarios/*.json` | Scenario name | Operator-side, version 2 scripts. Each step contains an allowlisted command, an extra `delay_seconds` of 0–600, and an `omit_process` flag valid only for sync commands. A script has at most 12 steps and 30 minutes of extra delay. MCP does not expose script names or verdicts as evidence. |
-| `tests/expected_outcomes.json` | Scenario name | Test-only evaluation labels. Never loaded by the running server or MCP. |
-| `runtime/reports.jsonl` | `RPT-*` | Accepted Monitor reports, one bounded JSON record per line. |
-| `runtime/audit.jsonl` | `AUD-*` | Decision, operator-choice, and Executor audit entries, one bounded JSON record per line. |
+| Location | Owner and purpose |
+| --- | --- |
+| `reference/warehouse_reference.json` | Operator-reviewed, versioned synthetic facts: assets, the baseline with its detection rules and metric limits, behavior guides, the response policy and mission dependencies. Its policy digest is pinned in `integrations/warehouse/grant.py`. The agent has no write tool for it. |
+| `runtime/agent.sqlite3` | The agent store (M1c, schema 3): settings and the mode, the watch's cursor, restore offers, the agent's verified controls, the model and autonomy ledgers, incidents, the learned counter rates, the operations journal and the writer lease. Never a grant. |
+| `runtime/reports.jsonl` | Accepted Monitor reports (`RPT-*`), one bounded record per line. |
+| `runtime/audit.jsonl` | Proposals, approvals, authorizations, execution steps, mode changes, revocations, reconciliations and relearns (`AUD-*`). |
+| `tests/warehouse_evaluation/` | Test-only answer keys, including the demo matrix (MX-01 to MX-10). Never loaded by the running server or MCP. |
 
-`runtime/` is created only when trusted application code first appends a record
-and is ignored by Git. Accepted Monitor reports are appended there. Audit
-entries record Decision proposals, operator choices, and Executor outcomes.
-`RuntimeJournal` is an application-side storage helper, not an MCP tool. Its
-records are synthetic and bounded. Execution grants and control state exist
-only for the current server session.
-The event stream remains in memory and is cleared by Reset or server restart.
-Event IDs restart at `it-0001` for each run; the neutral `run_id` distinguishes
-replays within a server session. Each event has a replay timestamp, user,
-workstation, type, command, detail, and outcome. The **Incomplete evidence**
-script pauses five simulated minutes before its last event, demonstrating that
-the Monitor's default five-minute window may omit earlier retained events.
-
-Missing, oversized, or invalid reference data returns `unavailable` with a
-limitation instead of silently using old facts. A missing or invalid scenario
-script is rejected before the environment resets.
-
-The event source contains no scenario verdict or prescribed action. The other
-destination is recorded as *not established*, and a missing process value remains
-missing. This lets an agent investigate instead of reading an answer key.
-
-## Monitor boundaries
-
-This section and the next describe the reporting demo; warehouse mode differs as
-described under [Model calls](#model-calls). In the reporting demo, the Monitor
-sees only `get_it_environment`, `get_it_recent_events`,
-`get_reference_catalog`, `get_reference_asset`, `get_reference_baseline`, and
-`get_behavior_guide`. After an event and catalog preflight, the model
-must choose and read one relevant reference record before it can write a report;
-later read-only lookups remain optional. Tool names and arguments are checked again before
-execution. A completed report must cite retrieved event IDs and reference IDs;
-the application rejects invented citations, changed replay evidence, malformed
-output, excess calls, or unavailable sources. An invalid citation gets one
-bounded model correction attempt; the model may open another reference or revise
-its citations. The dashboard shows a safe reason if validation rejects an
-answer. Its risk assessment is the model's
-reasoned opinion, not a deterministic malicious-intent verdict. The dashboard
-shows tool calls, returned synthetic evidence, and the written assessment, not
-the model's private chain of thought. No Monitor tool can approve or execute a
-response.
-The Monitor's assessment is displayed as its own opinion. The application does
-not reject it based on prose or a disputed interpretation of unusual activity.
-Decision checks the underlying events independently and shows the measured
-differences from the routine baseline for operator review.
-
-## Decision and approval boundaries
-
-Decision receives the accepted Monitor report as application handoff, then
-independently reads current evidence and `POL-RESPONSE-01` through read-only MCP
-tools. The model may choose additional read-only lookups. Application validation
-requires an allowed action, an exact synthetic target, alternatives, only opened
-reference citations, observed event citations, and an action
-bound to the current evidence. A proposed destination block must have an
-observed completed transfer to that destination; a denied attempt alone cannot
-support it. Missing or stale evidence and invalid policy stop the proposal.
-An empty or overlong Decision explanation is rejected. Unknown citations get one bounded correction
-attempt using only IDs Decision actually received. Invalid actions, targets, and
-policy still stop the proposal; citations remain strictly checked. A correction
-may add one model round to the review.
-Decision also receives an objective comparison of observed export count, destination,
-process approval status, and any approved change record against the routine baseline.
-The dashboard shows that checked comparison and the policy and baseline records
-opened by the application beside the model's reasoning. The model still chooses
-and explains the action itself. Prose is not a safety gate; operators should
-compare it with the checked evidence before accepting a recommendation.
-
-Dashboard approval or rejection matches the exact proposal ID, action, and
-target, and writes a synthetic audit entry. The Executor MCP tool requires an
-unspent, server-held grant from that approval and rechecks policy, scope,
-current evidence, and control state. A rejected, expired, reused, or mismatched
-approval cannot change state. It verifies the synthetic result and records the
-outcome; an audit or verification failure after mutation attempts rollback.
+`runtime/` is ignored by Git and never committed.
 
 ## Verification scope
 
-Verification includes focused warehouse execution/grant checks, the reporting
-Decision/Executor tests, and the full offline suite. There is no CI (decision
+Verification includes focused warehouse execution and grant checks, the connector and
+boundary tests, the anomaly, operations and topology tests, the demo matrix (MX-01 to MX-10) and
+the full offline suite. There is no CI (decision
 D12): the suite runs locally with Python 3.14 before every commit. The execution tests use the
 lab's real service state machine in process, including successful containment
 and a rollback that restores delivery without repairing the independent order
 fault. Transport tests check the fixed arguments, routes and credential
 boundary. They do not exercise live Docker or a live model.
 
-All environment data is synthetic. Runtime event and control state remain in process memory.
-There are no real identities, hosts, or firewall controls. The tests use mocked
-model replies and make no live LLM/API requests. Browser Monitor and Decision
-runs use your configured live gateway; their live behavior must be confirmed by
-your own test. The Executor makes no model call.
+All environment data is synthetic. There are no real identities, hosts or firewall controls. The
+tests use mocked model replies and make no live model request; they read no lab on the computer
+and no private settings. Live Monitor and Decision runs use your configured gateway, and their
+behavior is confirmed by live checks ([releases/v2.md](releases/v2.md)). The Executor makes no
+model call.

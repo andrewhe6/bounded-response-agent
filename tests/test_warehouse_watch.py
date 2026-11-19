@@ -6,9 +6,10 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-import warehouse_watch as watch_module
+from integrations.warehouse import watch as watch_module
+from product import watch as watch_core
 from test_warehouse import LAB_PEERS, DockerReads, RUN
-from warehouse_watch import BaselineView, CallLedger, Scanner, Watch, classify, reviewed_baseline
+from integrations.warehouse.watch import BaselineView, CallLedger, Scanner, Watch, classify, reviewed_baseline
 
 T0 = datetime(2026, 11, 13, 20, 0, tzinfo=timezone.utc)
 
@@ -193,7 +194,7 @@ def test_scanner_reads_only_new_events_and_resets_on_a_new_run():
     assert [e["event_id"] for e in scan["new"]] == ["evt-000002", "evt-000003", "evt-000004"]
     assert scan["complete"] is True and scan["controls"]["flow"]["restricted"] is False
     # Read-only, fixed routes; /components (business traffic, lab 3.0) is shown, never analyzed.
-    assert set(reads.paths) == {"/ready", "/health", "/events?limit=100&after=0", "/controls", "/components"}
+    assert set(reads.paths) == {"/ready", "/health", "/events?limit=100&after=0", "/controls", "/components", "/metrics"}
     assert scan["components"]["components"]["order-service"] == {"accepted": 0, "failed": 0}
     reads.components["components"]["mystery"] = {}  # malformed business traffic: left out, the scan stands
     assert scanner.scan(reads)["components"] is None
@@ -275,7 +276,7 @@ def test_anything_the_agents_control_does_not_explain_is_analyzed(case):
 
 
 def test_containment_rules_cover_each_control_that_stops_an_attempt():
-    from warehouse_watch import contained, own_controls
+    from integrations.warehouse.watch import contained, own_controls
 
     def flagged(*events):
         return [{"id": e["event_id"], "event": e} for e in events]
@@ -325,7 +326,7 @@ def test_containment_rules_cover_each_control_that_stops_an_attempt():
 
 
 def test_containment_echoes_follow_each_flow_and_the_controls_scope():
-    from warehouse_watch import contained
+    from integrations.warehouse.watch import contained
 
     def flagged(*events):
         return [{"id": e["event_id"], "event": e} for e in events]
@@ -457,15 +458,17 @@ def test_an_unhealthy_mission_the_executor_reported_is_not_analyzed(reported):
     assert ("lab /health reports the mission unhealthy" in texts(watch, "alert")) is not reported
 
 
-def test_paused_off_unreachable_and_manual_analysis():
+def test_closed_off_unreachable_and_manual_analysis():
     reads, server, clock, watch = make()
-    clock.now += timedelta(seconds=30)  # the dashboard stopped polling
+    clock.now += timedelta(seconds=30)  # the dashboard stopped polling: the scan goes on (N8)
     asyncio.run(watch.tick())
-    assert watch.status == "paused" and reads.paths == []
+    assert watch.status == "watching" and reads.paths
+    reads.paths.clear()
+    scanned = len(texts(watch, "scan"))
     watch.set_enabled(False)
     tick(watch, clock)
     assert watch.status == "off" and reads.paths == [] and "watch switched off" in texts(watch)
-    assert texts(watch, "scan") == []
+    assert len(texts(watch, "scan")) == scanned  # nothing scanned while off
     watch.set_enabled(True)
 
     def down(path):
@@ -473,7 +476,8 @@ def test_paused_off_unreachable_and_manual_analysis():
     watch.reader = down
     tick(watch, clock)
     tick(watch, clock)
-    assert texts(watch, "scan") == ["Lab read failed. Retrying on the next scan.", "lab read failed (unreachable)"]
+    assert texts(watch, "scan")[scanned:] == ["Lab read failed. Retrying on the next scan.",
+                                              "lab read failed (unreachable)"]
     assert watch.status == "unreachable" and sum("isn't answering" in t for t in texts(watch, "warn")) == 1
     assert "docker compose up -d --wait" in watch.message
     assert "private diagnostic" not in str(watch.view())
@@ -626,7 +630,7 @@ def test_a_single_failed_read_is_retried_before_it_is_reported():
 
 def test_read_failures_are_classified_by_their_cause():
     from urllib.error import HTTPError, URLError
-    from warehouse_watch import LabProblem, read_problem
+    from integrations.warehouse.watch import LabProblem, read_problem
 
     def wrapped(cause):
         try:
@@ -645,7 +649,7 @@ def test_read_failures_are_classified_by_their_cause():
 
 
 def test_capture_names_a_lab_without_a_run():
-    from warehouse_adapter import validate_events
+    from integrations.warehouse.adapter import validate_events
     with pytest.raises(ValueError, match="no active run"):
         validate_events({"run_id": None, "events": [], "latest_sequence": 0, "dropped_events": 0,
                          "truncated": False, "retention_limit": 256})
@@ -722,7 +726,7 @@ def test_loop_counts_scan_time_towards_the_five_second_interval(monkeypatch):
             raise asyncio.CancelledError
 
     monkeypatch.setattr(watch, "tick", scan)
-    monkeypatch.setattr(watch_module, "monotonic", lambda: elapsed)
+    monkeypatch.setattr(watch_core, "monotonic", lambda: elapsed)
     monkeypatch.setattr(asyncio, "sleep", sleep)
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(watch_module.run_forever(watch))

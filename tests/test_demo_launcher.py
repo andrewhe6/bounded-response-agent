@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import integration_settings
+from product import integration_settings
 
 REPO = Path(__file__).resolve().parents[1]
 TOKEN = "console-token-never-printed-5c1e"
