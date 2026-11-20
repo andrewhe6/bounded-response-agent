@@ -67,8 +67,10 @@ class ContractConnector:
         self.settings = settings or load_contract_settings()
         # The clone's reviewed manifests; only a test names another folder.
         self.manifest = load(self.settings.system, manifests)
-        # S3: the reviewed map beside it, which counts only when its lock pins it.
+        # S3: the reviewed map beside it, which counts only when its lock pins it; S5: then the
+        # comparison weighs each option against it.
         self.map = load_map(self.manifest, manifests)
+        self.reviewed_map = self.map["map"] if self.map["status"] == "pinned" else None
         self.client = ContractClient(self.settings, transport)
         # O10 (decision D21): the opted-in project's Docker runtime, read-only, when the settings name it.
         self.runtime = RuntimeReader(self.settings.docker_project) if self.settings.docker_project else None
@@ -101,6 +103,7 @@ class ContractConnector:
             needs_suspicious_transfer=tuple(entry["name"] for entry in (self.model.actions[1:] if self.model else ())
                                             if entry["needs_suspicious"]),
             catalog=self.catalog, comparison=self.comparison, model=self.model, baseline=self._baseline,
+            reviewed_map=self.reviewed_map,
             history_complete=history_complete, refuse_action=self.refuse_action,
             routine_mission_impact=lambda comparison: (
                 "No control changes; the mission is " + ("supported" if comparison["mission"]["mission_supported"]
@@ -267,7 +270,7 @@ class ContractConnector:
         checked = self.model.compare(events, baseline, {
             "state": state_of(context.get("controls"), context.get("health")), "run_id": context["run_id"],
             "latest_sequence": context["latest_sequence"], "dependencies": context.get("mission_dependencies") or [],
-            "anomalies": context.get("anomalies"), "controls": context.get("controls")})
+            "anomalies": context.get("anomalies"), "controls": context.get("controls"), "map": self.reviewed_map})
         return {"baseline_id": baseline["id"], **checked}
 
     def refuse_action(self, action: str, comparison: Mapping[str, Any]) -> str | None:

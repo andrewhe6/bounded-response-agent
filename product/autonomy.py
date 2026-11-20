@@ -153,6 +153,10 @@ def gate(*, mode: str, store_available: bool, policy: Any, policy_pinned: bool, 
                                                                    or "no open flow it closes"))
     try:
         lesser = less_disruptive_eligible(comparison, action)
+        # S5: where a pinned map reranked the options, the manifest's own ranking must agree too, so
+        # a map never makes autonomy pick an option the manifest ranks above a lighter eligible one.
+        if any("manifest_rank" in item for item in comparison.get("candidates") or []):
+            lesser = list(dict.fromkeys([*lesser, *less_disruptive_eligible(comparison, action, "manifest_rank")]))
     except (KeyError, StopIteration, TypeError):
         lesser = ["unknown"]
     check("least_disruptive", not lesser, "no less disruptive eligible option would stop the activity",

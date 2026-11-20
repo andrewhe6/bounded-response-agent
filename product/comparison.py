@@ -36,6 +36,13 @@ A state is `{"controls": {action: in effect}, "services": {service: available}, 
 a state predicate is `{"control": name}`, `{"service": name}`, `{"healthy": true}`, `not`, `any`,
 `all`. The engine never selects an action and never infers intent: it predicts what each control
 would stop and cost, from the capture, and changes nothing.
+
+**A pinned map (S5, decision D28).** With `context["map"]`, a map a person reviewed and pinned
+(product/flowmap.py), its business functions stand in for the manifest's of the same name: each
+works while its services are available and no control that may cut one of its flows is in effect.
+The options are then ranked by the functions each interrupts, most critical first, and each keeps
+the manifest's order as `manifest_rank`; bounded autonomy's least-disruptive check must hold by
+both rankings. An unreviewed map never reaches the engine.
 """
 
 from __future__ import annotations
@@ -46,17 +53,25 @@ from typing import Any, Callable, Mapping, Sequence
 
 from product.detection.predicates import predicate as event_predicate
 from product.detection.rules import PATH, lookup, same
+from product.flowgraph import may_match
 
 NAME = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
 State = Mapping[str, Any]
 
 
-def less_disruptive_eligible(checked: Mapping[str, Any], chosen: str) -> list[str]:
-    """Eligible, executable candidates that would stop the activity and rank below the chosen action."""
-    rank = next(item["disruption_rank"] for item in checked["candidates"] if item["action"] == chosen)
+def less_disruptive_eligible(checked: Mapping[str, Any], chosen: str, rank: str = "disruption_rank") -> list[str]:
+    """Eligible, executable candidates that would stop the activity and rank below the chosen action.
+    `rank` may name the manifest's own order (`manifest_rank`, S5) where a pinned map reordered them."""
+    def place(item: Mapping[str, Any]) -> Any:
+        return item.get(rank, item["disruption_rank"])
+    mine = place(next(item for item in checked["candidates"] if item["action"] == chosen))
     return [item["action"] for item in checked["candidates"]
             if item["preconditions_hold"] and item["executable"] and item["would_stop_observed_activity"]
-            and item["disruption_rank"] < rank]
+            and place(item) < mine]
+
+
+# S5: how much each business function's interruption weighs when a pinned map ranks the options.
+CRITICALITY_WEIGHT = {"mission": 3, "business": 2, "supporting": 1}
 
 
 # ----- predicates over a control state -----
@@ -359,11 +374,50 @@ class Model:
                                               and not any(item["open_after"] for item in outcomes))
         return result
 
-    def impact(self, name: Any, state: State | None, dependencies: Any) -> dict[str, Any]:
-        """Each business function's effect from one action: interrupted, moved, none, or unknown."""
+    def mapped(self, reviewed: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """S5: a pinned map's business functions as this model's own, with their dependency records.
+        A function works while the services it needs are available (those the system reports) and
+        no control in effect may cut one of its flows (an action's `stops` matching the flow, where
+        a key the flow lacks counts as a match); a function the manifest also models keeps its move
+        to a backup. The map's functions replace the manifest's of the same name, so a person's
+        reviewed map can show an option more or less disruptive than the manifest said."""
+        flows = {item["id"]: item["fields"] for item in reviewed.get("flows") or []}
+        functions, records = {}, []
+        for item in reviewed.get("functions") or []:
+            values = [flows[flow] for flow in item.get("flows") or [] if flow in flows]
+            cutters = tuple(action["name"] for action in self.actions[1:] if action["repair"] is None and any(
+                may_match(stop, fields) for stop in action["stops"] for fields in values))
+            services = tuple(item.get("services") or ())
+
+            def works(state: State, services: tuple = services, cutters: tuple = cutters) -> bool:
+                known = state.get("services") or {}
+                return (all(known[name] is True for name in services if name in known)
+                        and not any((state.get("controls") or {}).get(name) is True for name in cutters))
+            moved = (self.functions.get(item["function"]) or (None, None))[1]
+            functions[item["function"]] = (works, moved, "map")
+            records.append({"id": "DEP-MAP-" + item["function"].upper(), "function": item["function"],
+                            "criticality": item["criticality"]})
+        return functions, records
+
+    def _effective(self, dependencies: Any, reviewed: Mapping[str, Any] | None) -> tuple[dict[str, Any], Any]:
+        """The functions and dependency records a comparison uses: the manifest's, or with a pinned
+        map's in place of the ones it names."""
+        if not reviewed:
+            return self.functions, dependencies
+        functions, records = self.mapped(reviewed)
+        if type(dependencies) is list:
+            dependencies = [record for record in dependencies
+                            if not (type(record) is dict and record.get("function") in functions)] + records
+        return {**self.functions, **functions}, dependencies
+
+    def impact(self, name: Any, state: State | None, dependencies: Any,
+               reviewed: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        """Each business function's effect from one action: interrupted, moved, none, or unknown.
+        With a pinned map (`reviewed`, S5), its functions stand in for the manifest's."""
         prediction = self.simulate(name, state)
         if prediction["status"] != "ok":
             return prediction
+        functions, dependencies = self._effective(dependencies, reviewed)
         if (type(dependencies) is not list or not dependencies
                 or any(type(record) is not dict or not {"id", "function", "criticality"} <= set(record)
                        for record in dependencies)):
@@ -372,13 +426,16 @@ class Model:
         before, after = prediction["state_before"], prediction["state_after"]
         affected, limitations = [], list(prediction["limitations"])
         for record in dependencies:
-            model = self.functions.get(record["function"])
+            model = functions.get(record["function"])
             if model is None:
                 effect = None
                 limitations.append(f"No impact model for function {str(record['function'])[:60]}; effect unknown.")
             else:
-                works, moved = model
-                if works(before) and not works(after):
+                works, moved = model[0], model[1]
+                if len(model) > 2 and moved and moved[1](after):
+                    # A mapped function on its backup no longer needs the primary's flows.
+                    effect = moved[2] if moved[0](before) else "none"
+                elif works(before) and not works(after):
                     effect = "interrupted"
                 elif moved and moved[0](before) and moved[1](after):
                     effect = moved[2]
@@ -454,12 +511,13 @@ class Model:
         covered = any(change["scope_supported"] for change in changes)
         supported = state is not None and self.supported(state)
         dependencies = context.get("dependencies") or []
+        reviewed = context.get("map")  # S5: a pinned map, or None
         candidates = []
         for action in [self.actions[0], *sorted((item for item in self.actions[1:] if item["repair"] is None),
                                                 key=lambda item: item["rank"])]:
             name = action["name"]
             prediction = self.simulate(name, state)
-            impact = self.impact(name, state, dependencies)
+            impact = self.impact(name, state, dependencies, reviewed)
             outcomes = self.simulate(name, state, units).get("flows", []) if prediction["status"] == "ok" else []
             stopped = [unit for unit, item in zip(units, outcomes) if item["open_before"] and not item["open_after"]]
             scoped = [unit for unit in units if name != self.monitor and self.stops(name, unit)]
@@ -484,7 +542,14 @@ class Model:
                 "mission_disruption": action["mission_disruption"],
                 "limitations": impact.get("limitations", [])[:3]})
         self._plans(candidates)
-        return {"policy_id": self.policy_id, "provisional": True,
+        mapped = None
+        if reviewed:
+            _, effective = self._effective(dependencies, reviewed)
+            self._rank(candidates, {str(record.get("function")): record.get("criticality")
+                                    for record in effective if type(record) is dict} if type(effective) is list else {})
+            mapped = {"reviewed_on": reviewed.get("reviewed_on"),
+                      "functions": [item["function"] for item in reviewed.get("functions") or []]}
+        return {"policy_id": self.policy_id, "provisional": True, **({"map": mapped} if mapped else {}),
                 "mission": {"mission_supported": supported}, "controls": context.get("controls"),
                 "completed_request_ids": [e["event_id"] for e in completed],
                 "suspicious_flows": [{**{field: unit[field] for field in self.unit_fields},
@@ -495,7 +560,25 @@ class Model:
                 "request_count": len(requests), "full_run_in_window": full_run, "candidates": candidates,
                 # A reviewed model with no uncertainties of its own still names the one every prediction has.
                 "uncertainties": [*(self.uncertainties or [self.limitation]), *([] if full_run else [
-                    "Earlier run activity is outside the window; a run-wide request bound cannot be confirmed."])]}
+                    "Earlier run activity is outside the window; a run-wide request bound cannot be confirmed."]),
+                    *([] if not mapped else [
+                        f"Business functions and disruption ranks follow the map a person reviewed on "
+                        f"{mapped['reviewed_on']}; each option keeps the manifest's order as its manifest_rank."])]}
+
+    @staticmethod
+    def _rank(candidates: list[dict[str, Any]], criticality: Mapping[str, Any]) -> None:
+        """S5: with a pinned map, rank the options by the business functions each interrupts (the
+        most critical first, then how many), then by the manifest's order, which each keeps as
+        `manifest_rank`. An unknown effect weighs like an interruption; a move to a backup lightly."""
+        def weight(item: Mapping[str, Any]) -> int:
+            if item["effect"] in ("interrupted", None):
+                return CRITICALITY_WEIGHT.get(criticality.get(item["function"]), 2)
+            return 1
+        ranked = sorted((item for item in candidates if item["disruption_rank"] != 0), key=lambda item: (
+            max((weight(hit) for hit in item["affected_functions"]), default=0), len(item["affected_functions"]),
+            item["disruption_rank"]))
+        for position, item in enumerate(ranked, 1):
+            item["manifest_rank"], item["disruption_rank"] = item["disruption_rank"], position
 
     def _plans(self, candidates: list[dict[str, Any]]) -> None:
         """A two-step plan: the first step enables the second when only the second would stop every
