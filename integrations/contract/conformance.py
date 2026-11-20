@@ -3,9 +3,11 @@
 The agent's counterpart of a lab's own `verify.py`: every read route against its schema, the
 deployment and the run named the same everywhere, event paging (`after`, `limit`, `truncated`,
 the retention fields), the listener on loopback or one Compose service, the read identity enforced
-when the system says it is, no token, secret or scenario word in any answer, and the contract
-MAJOR. With the system's pinned manifest, also that the capabilities offer every action and probe
-the manifest names. It sends nothing but GETs, and prints no token.
+when the system says it is, no token, secret or scenario word in any answer, the contract MAJOR,
+and the 1.1.0 rules (targeted actions name a target format; standard events keep their shape; a
+system with no actions is observed only). With the system's pinned manifest, also that the
+capabilities offer every action and probe the manifest names. It sends nothing but GETs, and
+prints no token.
 """
 
 from __future__ import annotations
@@ -13,6 +15,8 @@ from __future__ import annotations
 import json
 import re
 from typing import Any
+
+import contract_kit
 
 from integrations.contract.client import ContractClient, ContractProblem
 from integrations.contract.manifest import Manifest
@@ -74,6 +78,12 @@ def verify(settings: ContractSettings, client: ContractClient | None = None, man
     results.append(Check("FAIL" if scenario else "OK", "No scenario", "an answer names a scenario or an attack"
                          if scenario else "no scenario or attack word in any answer",
                          "Keep scenario names and expected answers out of the reads."))
+    if "/capabilities" in answers:
+        results.append(_actions(answers["/capabilities"]["actions"]))
+    if "/events" in answers:
+        standard = _standard_events(answers["/events"]["events"])
+        if standard is not None:
+            results.append(standard)
     if manifest is not None and "/capabilities" in answers:
         same = ready["system"] == manifest.system and compatible(manifest, answers["/capabilities"])
         results.append(Check("OK" if same else "FAIL", "Manifest", f"the capabilities offer every action and probe of "
@@ -87,6 +97,42 @@ def _token(path: Any) -> str | None:
         return read_token(path)
     except ValueError:
         return None
+
+
+def _actions(actions: list[dict[str, Any]]) -> Check:
+    """1.1.0: a targeted action and its reversal name a target format; a parameter's bounds are in
+    order; a system with no actions is observed only."""
+    if not actions:
+        return Check("OK", "Actions", "none: the agent observes this system only")
+    forward = {action["name"]: action for action in actions if action["kind"] != "reversal"}
+    problems = []
+    for action in actions:
+        owner = forward.get(action["reverses"]) if action["kind"] == "reversal" else action
+        targeted = owner is not None and "target_type" in owner
+        if targeted != ("target_type" in action) or ("target_type" in action) != ("target_format" in action):
+            problems.append(action["name"])
+        elif any(item["minimum"] > item["maximum"] for item in (action.get("parameters") or {}).values()):
+            problems.append(action["name"])
+    if problems:
+        return Check("FAIL", "Actions", f"{', '.join(sorted(problems)[:4])} break the 1.1.0 rules",
+                     "A targeted action and its reversal name a target type and format; a parameter's minimum is at "
+                     "most its maximum.")
+    targeted = sum(1 for action in forward.values() if "target_type" in action)
+    temporary = sum(1 for action in forward.values() if "max_duration_seconds" in action)
+    return Check("OK", "Actions", f"{len(forward)} forward action(s): {targeted} targeted, {temporary} temporary")
+
+
+def _standard_events(events: list[dict[str, Any]]) -> Check | None:
+    """1.1.0: the standard events a system reports keep their shape; None when it reports none."""
+    seen = [event for event in events if event["event_type"] in contract_kit.STANDARD_EVENTS]
+    if not seen:
+        return None
+    problems = [problem for problem in map(contract_kit.standard_problem, seen) if problem]
+    if problems:
+        return Check("FAIL", "Standard events", problems[0], "Keep a standard event to its shape (the contract's "
+                     "Standard events), or report it under another type.")
+    kinds = sorted({event["event_type"] for event in seen})
+    return Check("OK", "Standard events", f"{', '.join(kinds)} events keep their shape")
 
 
 def _paging(client: ContractClient, run: str | None) -> Check:

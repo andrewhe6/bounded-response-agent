@@ -1,7 +1,8 @@
-# Agent contract 1.0.0
+# Agent contract 1.1.0
 
 What a Docker system serves so the bounded response agent can watch it and, with authority the
-agent's reviewed policy gives, contain it (decision D19). The agent repository owns this contract.
+agent's reviewed policy gives, contain it (decisions D19 and D32). The agent repository owns this
+contract.
 A system serves it natively (the document portal does, through `contract_kit`) or through an
 adapter container in its own Compose project (the warehouse lab does). The agent's generic
 connector (`integrations/contract/`) reads every route below and validates every answer against
@@ -13,10 +14,23 @@ system.
 
 ## Versions
 
-`contract_version` is `MAJOR.MINOR.PATCH`. This document is 1.0.0. A MINOR release adds optional
+`contract_version` is `MAJOR.MINOR.PATCH`. This document is 1.1.0. A MINOR release adds optional
 fields or routes; the agent ignores neither, so it refuses a system whose MAJOR differs from the
 one its connector speaks, and reads a newer MINOR only for the fields it knows (every schema here
 refuses unknown fields, so a newer MINOR means a newer agent build).
+
+**What 1.1.0 adds** (revision 9, decision D32), every field optional, so a 1.0.0 answer is still a
+valid 1.1.0 answer (the examples named `<route>.json` are 1.0.0 answers; `<route>.targeted.json`
+show the new shapes):
+
+- *Targeted actions.* An action may take its target from the request instead of naming one
+  (`target_type`, `target_format`), with bounded integer `parameters`.
+- *Temporary controls.* An action may declare `max_duration_seconds`; its request names
+  `duration_seconds`, and the system lifts the control itself when the time is up.
+- *Observe-only systems.* A system may declare no actions; the agent then only watches it.
+- *Standard events.* A `login` event has a fixed shape, so one rule reads every source that
+  reports one (see [Standard events](#standard-events)).
+- *A `rate_limit` kind*, and the error `invalid_parameters`.
 
 ## Listeners, identities and limits
 
@@ -35,11 +49,13 @@ refuses unknown fields, so a newer MINOR means a newer agent build).
   scenario name, attack name or expected answer appears in any route's answer, header or error.
 - **Sizes.** An answer is at most 256 KiB. An events page holds at most 100 events, a `detail`
   at most 16 fields, a string at most 200 characters unless its schema says otherwise, `/metrics`
-  at most 64 series of at most 6 labels.
+  at most 64 series of at most 6 labels, an action at most 4 parameters, and `/controls` at most
+  64 targets per targeted action.
 - **Errors.** Any failure answers `{"error": "<code>", "message": "<short, safe>"}`
   ([`error.schema.json`](schemas/error.schema.json)) with status 400 (`invalid_request`), 401
   (`unauthorized`), 403 (`forbidden`), 404 (`not_found`), 409 (`operation_conflict`,
-  `stale_run`), 422 (`invalid_target`, `unknown_action`) or 503 (`unavailable`, `no_run`).
+  `stale_run`), 422 (`invalid_target`, `unknown_action`, `invalid_parameters`) or 503
+  (`unavailable`, `no_run`).
 
 ## Identity of a system and a run
 
@@ -65,20 +81,51 @@ refuses unknown fields, so a newer MINOR means a newer agent build).
 **Capabilities are information.** They say what exists, never who may run it: an action's tier
 comes from the agent's reviewed policy, and an action the system's pinned manifest doesn't list
 doesn't exist for the agent. An action's `kind` is one of `restrict_flow`, `block_destination`,
-`revoke_credential`, `disable_account`, `isolate_host`, `failover`, `degrade`, `repair` or
-`reversal` (a reversal also names what it `reverses`). Bounded autonomy is possible only for the
-`restrict_flow` kind, and only when the agent's code, the pinned manifest and the pinned policy all
-allow it (decision D23).
+`revoke_credential`, `disable_account`, `isolate_host`, `rate_limit` (limit how often one target
+may do something), `failover`, `degrade`, `repair` or `reversal` (a reversal also names what it
+`reverses`). Bounded autonomy is possible only for the kinds the agent's code allows (decisions
+D23 and D33: `restrict_flow`, and `rate_limit` on one eligible target for a limited time), and only
+when the agent's code, the pinned manifest and the pinned policy all allow it. A system may list
+no actions at all: the agent then observes it only.
+
+**Targeted actions (1.1.0).** An action with a `target_type` (such as `client` or `account`) takes
+its target from the request: its `target` describes what it may take, and a request names one
+target in its `target_format`: `ip_address` (an IPv4 or IPv6 address, written as Python's
+`ipaddress` writes it) or `identifier` (a letter or digit, then up to 63 letters, digits, `.`,
+`_`, `@` or `-`). The system refuses a target it won't take (a protected account, an address
+outside its test range) as `422 invalid_target`, whatever the agent's policy says. Its
+`parameters` map each name to `{"type": "integer", "minimum", "maximum", "description"}`; a request
+names every one, within its bounds. Its reversal names the same target and no parameters.
+
+**Temporary controls (1.1.0).** An action with `max_duration_seconds` is temporary: its request
+names `duration_seconds` (1 to that maximum), the answer, `/controls` and `/operations/{id}` give
+`expires_at`, and the system lifts the control itself when the time is up, with or without an
+agent, recording a `control_changed` event with `"reason": "expired"`. No other request names a
+duration.
 
 **Events.** Each event has an `event_id` (a short prefix and the zero-padded sequence, such as
 `prt-000042`), its `sequence`, a UTC `timestamp`, an `event_type` the capabilities list, the
 `source_asset` that reported it, an `outcome` (`observed`, `allowed`, `denied`, `failed` or
 `changed`) and a flat `detail` of at most 16 fields (strings, integers, booleans or null). A
 control's effect is an event of type `control_changed` whose detail names the `action`, the
-`target`, the `operation_id` and `in_effect`. `first_retained` is the oldest sequence the system
+`target`, the `operation_id` and `in_effect`, and for a temporary control `expires_at`; a
+temporary control's end is one too, naming the operation that applied it, with `"reason":
+"expired"` and `in_effect` false. `first_retained` is the oldest sequence the system
 still holds: when it is above `after + 1`, events were lost, and the agent says so instead of
 guessing. `truncated` is true when more events follow this page. `dropped_events` counts events
 the system could not record.
+
+### Standard events
+
+A standard event type (1.1.0) has one meaning and one shape whatever system reports it, so the
+agent's detection rules for it work on every source. A system that reports one keeps to its shape;
+`bounded-agent verify-system` checks it.
+
+| `event_type` | What it is | `outcome` | `detail` (at least) |
+| --- | --- | --- | --- |
+| `login` | One attempt to sign in | `allowed` (signed in), `denied` (refused: a wrong password, an unknown or locked account, a limit) or `failed` (the system couldn't decide) | `user` (the name tried, a string, or null when there was none) and `address` (the client's address as the system saw it, a string); optionally `method` (`password`, `key`, `token` or another short word) |
+
+`contract_kit` refuses to record a standard event that breaks its shape (`standard_problem`).
 
 **Health.** `healthy` is the mission requirement as the system measures it (`mission.met`);
 `business.count` is a cumulative count of the system's business work (downloads, orders), whose
@@ -95,21 +142,29 @@ Every control route needs the control identity.
 | `POST /controls/{action}` | `control-request` → `control-result` | Applies one capability action to its exact target, for the run named |
 | `POST /probes/{probe}` | `probe-request` → `probe-result` | Exercises one capability probe once, so the agent can verify a control's effect; it changes no control |
 
-- **Exact target.** The request names the action's exact target from `/capabilities`; any other
-  target is refused (`422 invalid_target`) and nothing changes.
+- **Target.** The request names the action's exact target from `/capabilities`, or, for a
+  targeted action, one target in its format that the system accepts; any other target is refused
+  (`422 invalid_target`) and nothing changes.
+- **Parameters and duration (1.1.0).** A targeted action's request names each of its parameters
+  within its bounds, and a temporary control's request names its duration within its maximum;
+  anything else, including parameters or a duration where none belongs, is refused (`422
+  invalid_parameters`) and nothing changes.
 - **Run binding.** The request names the run it was approved for; another run is refused
   (`409 stale_run`) and nothing changes.
 - **Idempotent on `operation_id`.** The agent gives every control and probe a fresh
   `operation_id` (`OP-` and 12 hexadecimal digits). The same request with the same ID returns the
-  first answer again and has no second effect. The same ID with a different action, target or run
-  is refused (`409 operation_conflict`). `GET /operations/{operation_id}` answers what the
+  first answer again and has no second effect. The same ID with a different action, target,
+  parameters, duration or run is refused (`409 operation_conflict`). `GET /operations/{operation_id}` answers what the
   operation did, so an agent that lost an answer (a timeout, a restart) reconciles instead of
   resending: `applied` (with `in_effect` now), `refused`, `pending`, or `not_found` when the system
   never received it.
 - **Statuses.** `applied` (the control now holds), `already_in_effect` (it held already: nothing
-  changed), `refused` (with a `reason`: nothing changed). A reversal is a control like any other.
+  changed, and a temporary control keeps its end), `refused` (with a `reason`: nothing changed). A
+  reversal is a control like any other.
 - **Effect.** A control changes only its target. Each applied control and reversal records a
   `control_changed` event, which the result names (`control_event_id`).
+- **Scoped identity.** The control identity reaches only the actions `/capabilities` lists: a
+  system serves no other control to it.
 
 ## What the agent does with it
 
@@ -124,4 +179,5 @@ a control whose outcome it doesn't know: it asks `/operations/{operation_id}`.
 
 `bounded-agent verify-system` (O12a) checks a running system against this contract, read-only: every read
 against its schema, paging and the deployment binding, loopback-only listeners, and no secret or
-scenario name in any answer.
+scenario name in any answer; since 1.1.0, also that every targeted action names a target format and
+that the standard events it reports keep their shape.

@@ -186,8 +186,8 @@ def validate(data: Any) -> None:
 
 
 def _actions(actions: Any) -> None:
-    if type(actions) is not list or not 1 <= len(actions) <= 16:
-        raise ValueError("actions lists 1 to 16 forward controls.")
+    if type(actions) is not list or not 0 <= len(actions) <= 16:
+        raise ValueError("actions lists 0 to 16 forward controls (none: the system is observed only).")
     names: set[str] = set()
     for action in actions:
         if type(action) is not dict or not ACTION_KEYS <= set(action) or set(action) - ACTION_KEYS - EFFECT_KEYS:

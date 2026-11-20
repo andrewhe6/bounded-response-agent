@@ -143,6 +143,15 @@ business function as predicates over the controls, two-step plans (`requires`), 
 (`changes`) and the comparison's uncertainties. [connect-a-system.md](connect-a-system.md) is the
 path from a Compose app to a pinned manifest.
 
+**Contract 1.1.0 (revision 9, D32).** The connector reads 1.0.0 and 1.1.0 systems alike: a 1.0.0
+answer is a valid 1.1.0 answer. What 1.1.0 adds reaches the agent in steps. Today (Q9): the client
+validates and sends targeted, temporary controls (a target the request names, bounded parameters, a
+duration the system enforces itself, `expires_at` in `/controls`), the system check
+(`verify-system`) checks that targeted actions name a target format and that standard events (a
+`login`) keep their shape, and a manifest may list no actions, so its system is observed only
+whatever it offers. Next: the manifest's targeted actions and one policy gate over every request
+(Q11), and the Response agent's own options (Q13).
+
 **Its flows and its map (section S).** The connector's flow evidence (`integrations/contract/flows.py`)
 comes from the same model: every event a unit comes from is a flow (the first unit field is where it
 starts, the last where it goes), the counters `units.anomalies` names meter flows, and an opted-in

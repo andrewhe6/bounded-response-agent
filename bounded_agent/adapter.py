@@ -38,6 +38,8 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlsplit
 
+import contract_kit
+
 from bounded_agent import private, systems, vendoring
 from bounded_agent.ask import Asker
 from bounded_agent.identities import secrets_folder, up_command, yaml_path
@@ -223,27 +225,58 @@ def _event_name(value: str) -> str:
 
 
 def json_log(service: str, asker: Asker) -> dict[str, Any]:
-    """A service's JSON lines: the kinds the person names, each an event of its own."""
+    """A service's JSON lines: the kinds the person names, each an event of its own. A kind that names
+    a standard event type (a `login`, contract 1.1.0) keeps the standard's shape, so the agent's rules
+    read it like every other source's: it needs a field that says how it went, and each field the
+    standard names comes from a field of the line (guessed from the kept fields, and asked)."""
     kind_field = asker.text(f"json_kind_field_{service}", f"  Which field of {service}'s lines says what happened? "
                                                            "(a.b for a nested field)", default="event", check=_field)
     kinds = asker.text(f"json_kinds_{service}", f"  Which values of {kind_field} should become events? "
                                                 "(comma-separated, such as login,upload)",
                        check=lambda value: ",".join(_kinds(value)))
+    standard = {kind for kind in _kinds(kinds) if _event_name(kind) in contract_kit.STANDARD_EVENTS}
     outcome_field = asker.text(f"json_outcome_field_{service}", "  Which field says how it went? (ok, success, "
                                                                 "denied, forbidden, failed, error ...; blank: none)",
-                               default="", check=lambda value: _field(value) if value else "")
+                               default="", check=lambda value: _field(value) if value else _no_outcome(standard))
     keep = asker.text(f"json_detail_{service}", "  Which fields should each event keep? (comma-separated, up to 16)",
                       default="user,ip,path,status", check=lambda value: ",".join(_fields(value)))
     rules = {}
     for kind in _kinds(kinds):
-        rule: dict[str, Any] = {"event_type": _event_name(kind), "source_asset": service,
-                                "detail": {_event_name(path): path for path in keep.split(",")}}
+        detail = {_event_name(path): path for path in keep.split(",")}
+        if kind in standard:
+            detail = _standard_detail(_event_name(kind), service, keep.split(","), detail, asker)
+        rule: dict[str, Any] = {"event_type": _event_name(kind), "source_asset": service, "detail": detail}
         if outcome_field:
             rule.update(outcome_field=outcome_field, outcomes=dict(OUTCOME_WORDS))
         else:
             rule["outcome"] = "observed"
         rules[kind] = rule
     return {"gelf": service, "type_field": kind_field, "patterns": [], "map": rules}
+
+
+def _no_outcome(standard: set[str]) -> str:
+    if standard:
+        raise ValueError(f"A {_event_name(sorted(standard)[0])} event says how it went: name the field that does.")
+    return ""
+
+
+# Words in a field's name that suggest it holds a standard detail field, for the default answer.
+STANDARD_HINTS = {"user": ("user", "login", "account", "name"), "address": ("ip", "addr", "client", "remote", "host")}
+
+
+def _standard_detail(event_type: str, service: str, paths: list[str], detail: dict[str, str],
+                     asker: Asker) -> dict[str, str]:
+    """A standard event's detail: each field the standard names, from the field of the line the
+    person names, beside the other kept fields (at most 16 in all)."""
+    chosen: dict[str, str] = {}
+    for name in contract_kit.STANDARD_EVENTS[event_type]["detail"]:
+        guess = next((path for path in paths if any(hint in path.lower().rsplit(".", 1)[-1]
+                                                    for hint in STANDARD_HINTS.get(name, (name,)))), None)
+        chosen[name] = asker.text(f"json_{event_type}_{name}_{service}",
+                                  f"  Which field of {service}'s {event_type} lines holds the {name}?",
+                                  default=guess, check=_field)
+    kept = [(key, path) for key, path in detail.items() if path not in chosen.values() and key not in chosen]
+    return {**dict(kept[:16 - len(chosen)]), **chosen}
 
 
 def _kinds(value: str) -> list[str]:

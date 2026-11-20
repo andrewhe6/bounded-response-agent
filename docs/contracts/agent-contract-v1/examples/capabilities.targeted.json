@@ -1,0 +1,72 @@
+{
+  "deployment_id": "dep-signin-1",
+  "run_id": "35f56e1ecc897493571fa1c7",
+  "actions": [
+    {
+      "name": "rate_limit_logins",
+      "kind": "rate_limit",
+      "target": "one client address, named in the request",
+      "reversal": "lift_login_limit",
+      "reverses": null,
+      "disruption": 1,
+      "description": "Limit how often one client may try to sign in, for a while.",
+      "target_type": "client",
+      "target_format": "ip_address",
+      "parameters": {
+        "per_minute": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30,
+          "description": "Sign-in attempts allowed per minute"
+        }
+      },
+      "max_duration_seconds": 300
+    },
+    {
+      "name": "disable_account",
+      "kind": "disable_account",
+      "target": "one demo account, named in the request",
+      "reversal": "enable_account",
+      "reverses": null,
+      "disruption": 3,
+      "description": "Disable one demo account.",
+      "target_type": "account",
+      "target_format": "identifier",
+      "parameters": {}
+    },
+    {
+      "name": "lift_login_limit",
+      "kind": "reversal",
+      "target": "one client address, named in the request",
+      "reversal": null,
+      "reverses": "rate_limit_logins",
+      "disruption": 0,
+      "description": "Lift one client's sign-in limit.",
+      "target_type": "client",
+      "target_format": "ip_address"
+    },
+    {
+      "name": "enable_account",
+      "kind": "reversal",
+      "target": "one demo account, named in the request",
+      "reversal": null,
+      "reverses": "disable_account",
+      "disruption": 0,
+      "description": "Enable the account again.",
+      "target_type": "account",
+      "target_format": "identifier"
+    }
+  ],
+  "probes": [],
+  "event_types": [
+    "control_changed",
+    "login"
+  ],
+  "counters": [],
+  "functions": [],
+  "limits": {
+    "events_page": 100,
+    "retained_events": 1024,
+    "series": 64
+  }
+}

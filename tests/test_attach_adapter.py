@@ -151,6 +151,25 @@ def test_the_template_refuses_what_the_answers_get_wrong(home, monkeypatch):
             adapter.plan(found, Asker(given, interactive=False), lambda text: None, "notes")
 
 
+def test_a_standard_kind_keeps_the_standard_shape(home):
+    """Q9 (contract 1.1.0): a login kind from JSON lines says how it went, and its user and address
+    come from the fields the person names (guessed where a name suggests one), so the agent's rules
+    read it like every other source's."""
+    found, _ = location(home)
+    given = answers(home, actions=[], log_services="worker", log_format_worker="json", json_kinds_worker="login,export",
+                    json_outcome_field_worker="", json_detail_worker="who,remote_addr,path")
+    del given["logs"], given["app_admin_token_file"]
+    with pytest.raises(ValueError, match="says how it went"):
+        adapter.plan(found, Asker(given, interactive=False), lambda text: None, "notes")
+    given["json_outcome_field_worker"] = "result"
+    with pytest.raises(ValueError):  # nothing in "who" says it holds the user: the person names it
+        adapter.plan(found, Asker(given, interactive=False), lambda text: None, "notes")
+    given["json_login_user_worker"] = "who"
+    rules = adapter.plan(found, Asker(given, interactive=False), lambda text: None, "notes")["logs"][0]["map"]
+    assert rules["login"]["detail"] == {"path": "path", "user": "who", "address": "remote_addr"}
+    assert rules["export"]["detail"] == {"who": "who", "remote_addr": "remote_addr", "path": "path"}
+
+
 def test_the_log_formats_need_no_regular_expression(home, tmp_path):
     """Q7: a web access log or JSON lines, chosen by name, become contract events in the template adapter."""
     found, _ = location(home)
@@ -183,7 +202,7 @@ def test_the_log_formats_need_no_regular_expression(home, tmp_path):
                                            "path": "/user/login", "status": 401}),
         ("http_request", "api", "allowed", {"client": "172.18.0.1", "user": None, "method": "GET",
                                             "path": "/notes/1", "status": 200}),
-        ("login", "worker", "denied", {"user": "bob", "client_ip": "10.0.0.9"}),
+        ("login", "worker", "denied", {"user": "bob", "address": "10.0.0.9"}),  # the standard shape (Q9)
         ("export", "worker", "observed", {"user": "bob", "client_ip": None})]
     assert "abc123" not in json.dumps(events)  # a query string never reaches the agent
     assert app.business_count == 1 and {key[1]: value for key, value in app.contract._metrics.items()} == {
