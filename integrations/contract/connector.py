@@ -26,7 +26,7 @@ from integrations.contract.client import ContractClient, Transport, http_transpo
 from integrations.contract.detection import Detection, describe_series
 from integrations.contract.evidence import (ANALYSIS_TOOLS, ContractDecisionEvidence, ContractEvidence, dependencies,
                                             history_complete, state_of)
-from integrations.contract.manifest import MONITOR, Manifest, load
+from integrations.contract.manifest import MONITOR, Manifest, load, load_map
 from integrations.contract.runtime import RuntimeReader
 from integrations.contract.settings import ContractSettings, load_contract_settings
 from integrations.contract.executor import ContractExecutor, ContractGrantChecks, derived
@@ -67,6 +67,8 @@ class ContractConnector:
         self.settings = settings or load_contract_settings()
         # The clone's reviewed manifests; only a test names another folder.
         self.manifest = load(self.settings.system, manifests)
+        # S3: the reviewed map beside it, which counts only when its lock pins it.
+        self.map = load_map(self.manifest, manifests)
         self.client = ContractClient(self.settings, transport)
         # O10 (decision D21): the opted-in project's Docker runtime, read-only, when the settings name it.
         self.runtime = RuntimeReader(self.settings.docker_project) if self.settings.docker_project else None
@@ -220,6 +222,10 @@ class ContractConnector:
         """The manifest's units as flows, its counters and the opted-in project's networks (flows.py)."""
         return flow_evidence.evidence(self.model, self._baseline(self._references), self._references, events,
                                       metrics, runtime)
+
+    def pinned_map(self) -> dict[str, Any]:
+        """The reviewed map beside the manifest, as loaded at the start (S3)."""
+        return dict(self.map)
 
     # ----- evidence and analysis
 

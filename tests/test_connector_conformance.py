@@ -95,6 +95,9 @@ def test_the_flow_evidence_builds_a_bounded_graph(connector):
     assert graph["fields"] and graph["source"] in graph["fields"] and graph["target"] in graph["fields"]
     assert set(graph["scopes"]) <= {entry.name for entry in connector.catalog.FORWARD}
     assert "grant" not in json.dumps(graph).lower()
+    reviewed = connector.pinned_map()
+    assert reviewed["status"] in {"pinned", "none", "unpinned", "invalid"} and type(reviewed["detail"]) is str
+    assert (reviewed["map"] is None) == (reviewed["status"] != "pinned")
 
 
 def test_a_running_system_passes_the_contract_check(tmp_path):

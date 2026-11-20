@@ -229,6 +229,12 @@ class Connector(Protocol):
         outside the system; and which flows each forward action would cut. The agent's own probes
         are left out. Read-only and model-free; ValueError if the evidence can't be read."""
 
+    def pinned_map(self) -> dict[str, Any]:
+        """The system's reviewed map (S3, product/flowmap.py): {"status": "pinned", "map", "digest",
+        "detail"} when a lock pins exactly its bytes; otherwise "none" (there is none), "unpinned"
+        (it isn't pinned, or changed since) or "invalid", with "map" None. Only a pinned map counts;
+        without one, an unreviewed flow only adds caution. Read-only."""
+
     problem_kinds: frozenset[str]       # every `kind` read_problem may give
     transient_problems: frozenset[str]  # kinds worth one quiet retry
     repair_rules: frozenset[str]        # rules answered by a repair proposal, never by an analysis

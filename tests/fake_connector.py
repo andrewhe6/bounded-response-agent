@@ -326,6 +326,12 @@ class KioskConnector:
 
     def __init__(self, system: KioskSystem | None = None) -> None:
         self.system = system or KioskSystem(kiosk_settings()["run_id"])
+        self.reviewed_map: dict[str, Any] | None = None  # a test pins one (S3)
+
+    def pinned_map(self) -> dict[str, Any]:
+        if self.reviewed_map is None:
+            return {"status": "none", "map": None, "digest": None, "detail": "No reviewed kiosk map."}
+        return {"status": "pinned", "map": self.reviewed_map, "digest": "kiosk-map", "detail": "pinned by the test"}
 
     def describe(self, scan: Mapping[str, Any] | None = None, problem: str | None = None) -> dict[str, Any]:
         return {"id": self.id, "title": self.title, "contract": "1.x", "source": "memory",

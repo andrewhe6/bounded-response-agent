@@ -112,6 +112,13 @@ class WarehouseConnector:
         """The lab's flows in these events and counters (flows.py); it has no container reads."""
         return flows.evidence(events, metrics, self.reviewed_baseline())
 
+    def pinned_map(self) -> dict[str, Any]:
+        """The lab's own connector keeps no reviewed map: the Mapper drafts one, and a flow no
+        reviewed baseline covers only adds caution (S4). The lab's map is pinned for its
+        agent-contract adapter (manifests/warehouse/)."""
+        return {"status": "none", "map": None, "digest": None,
+                "detail": "The warehouse connector keeps no reviewed map; its adapter's manifest does."}
+
     # ----- evidence and analysis
 
     async def capture(self, minutes: int, *, end: Any = None, anomalies: Any = None):

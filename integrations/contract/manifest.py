@@ -39,6 +39,7 @@ from typing import Any
 
 MANIFESTS = Path(__file__).resolve().parents[2] / "manifests"
 MAX_BYTES = 128 * 1024
+MAP_FILE, MAX_MAP_BYTES = "map.json", 256 * 1024  # S3: the reviewed map beside the manifest
 NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 SYSTEM = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 FUNCTION = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
@@ -231,8 +232,38 @@ def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def load_map(manifest: Manifest, folder: Path | None = None) -> dict[str, Any]:
+    """The system's reviewed map beside its manifest (S3): pinned only when the manifest is pinned
+    and the lock's `map` digest is exactly the file's. product/flowmap.py checks it."""
+    from product.flowmap import validate_map
+
+    path = manifest.folder / MAP_FILE
+    absent = {"map": None, "digest": None}
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return {"status": "none", **absent, "detail": f"No reviewed map beside the {manifest.system} manifest."}
+    try:
+        if len(raw) > MAX_MAP_BYTES:
+            raise ValueError("The map exceeds its size limit.")
+        data = validate_map(json.loads(raw.decode("utf-8")))
+        if data["system"] != manifest.system:
+            raise ValueError("The map names another system than its manifest.")
+    except (UnicodeError, ValueError) as error:
+        return {"status": "invalid", **absent, "detail": f"The {manifest.system} map is refused: {str(error)[:200]}"}
+    digest = hashlib.sha256(raw).hexdigest()
+    entry = lock(Path(folder or manifest.folder.parent)).get(manifest.system) or {}
+    if not manifest.pinned or entry.get("map") != digest:
+        return {"status": "unpinned", **absent,
+                "detail": f"The {manifest.system} map isn't pinned in lock.json (or changed since): it only adds "
+                          "caution, like no map."}
+    return {"status": "pinned", "map": data, "digest": digest,
+            "detail": f"The {manifest.system} map reviewed on {data['reviewed_on']}, pinned in lock.json."}
+
+
 def lock(folder: Path = MANIFESTS) -> dict[str, Any]:
-    """The pinned digests: {system: {"manifest": sha256, "reference": sha256}}."""
+    """The pinned digests: {system: {"manifest": sha256, "reference": sha256, and "map" when one is
+    pinned}}."""
     try:
         data = json.loads((folder / "lock.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -268,7 +299,9 @@ def load(system: str, folder: Path | None = None) -> Manifest:
     except OSError:
         raise ValueError("The manifest's reviewed reference is missing.") from None
     digest = hashlib.sha256(raw).hexdigest()
-    pinned = lock(folder).get(system) == {"manifest": digest, "reference": reference_digest}
+    entry = lock(folder).get(system)
+    pinned = (type(entry) is dict and set(entry) <= {"manifest", "reference", "map"}
+              and entry.get("manifest") == digest and entry.get("reference") == reference_digest)
     return Manifest(data, path.parent, digest, reference_digest, pinned,
                     None if pinned else f"The {system} manifest or its reference isn't pinned in "
                                         f"{folder.name}/lock.json: the agent observes only.")
