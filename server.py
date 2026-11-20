@@ -38,9 +38,42 @@ def main(argv: Sequence[str] | None = None) -> None:
     except ValueError as error:  # e.g. settings that name no connector this build can run (O1)
         raise SystemExit(f"The dashboard can't start: {error} Run `bounded-agent check` for the fix.") from None
     import uvicorn
-    print(f"{app.state.connector.title} dashboard: http://127.0.0.1:{args.port}")
-    print(f"MCP endpoint: http://127.0.0.1:{args.port}/mcp")
-    uvicorn.run(app, host=host, port=args.port, access_log=False)
+    print(f"{app.state.connector.title} dashboard: http://127.0.0.1:{args.port}", flush=True)
+    print(f"MCP endpoint: http://127.0.0.1:{args.port}/mcp", flush=True)
+    server = uvicorn.Server(uvicorn.Config(app, host=host, port=args.port, access_log=False))
+    watch_stop_request(server)
+    server.run()
+
+
+STOP_FILE = "stop"
+
+
+def watch_stop_request(server, interval: float = 1.0) -> None:
+    """Stop gracefully (the lease released, the journal settled) when `bounded-agent stop` leaves a
+    `stop` file in this agent's runtime folder (Q2e): a background agent has no terminal to stop it."""
+    import threading
+    from pathlib import Path
+
+    from product import paths
+
+    request = Path(paths.runtime_dir()) / STOP_FILE
+    try:
+        request.unlink()  # a request left from an earlier run doesn't stop this one
+    except OSError:
+        pass
+
+    def watch() -> None:
+        while not server.should_exit:
+            if request.exists():
+                server.should_exit = True
+                try:
+                    request.unlink()
+                except OSError:
+                    pass
+                return
+            threading.Event().wait(interval)
+
+    threading.Thread(target=watch, name="stop-request", daemon=True).start()
 
 
 if __name__ == "__main__":

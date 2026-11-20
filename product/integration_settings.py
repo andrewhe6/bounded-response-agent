@@ -1,7 +1,8 @@
 """Strict loader for the private integration settings; no secrets live in this file.
 
 `integrations.toml`, in the private configuration folder (`BRA_CONFIG_DIR`, else
-`~/.bounded-response-conf`; product/paths.py), holds exactly one connector table, named for the
+`~/.bounded-response-conf`; product/paths.py), or in an attached system's folder of it
+(`systems/<system>/`, when `BRA_SYSTEM` names one), holds exactly one connector table, named for the
 connector it configures (O1a), an optional `[watch]` table (the automatic watch's limits, and
 whether it may start an analysis with no dashboard open) and an optional `[detection]` table (the
 anomaly detector's warm-up and thresholds, N5c). The core reads only its own two tables and which
@@ -22,7 +23,7 @@ from typing import Any, Mapping
 from product import paths
 from product.detection.anomaly import DetectionSettings
 
-INTEGRATIONS_PATH = paths.config_dir() / "integrations.toml"
+INTEGRATIONS_PATH = paths.settings_dir() / "integrations.toml"  # an attached system's own folder (Q2)
 # The core's own tables; every other table names a connector.
 CORE_TABLES = frozenset({"watch", "detection"})
 CONNECTOR_NAME = re.compile(r"^[a-z][a-z0-9_]{0,31}$")

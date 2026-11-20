@@ -1,22 +1,23 @@
-"""The `bounded-agent` command (plan tasks N8, O2a, Q1, decision D26).
+"""The `bounded-agent` command (plan tasks N8, O2a, Q1, Q2; decision D26).
 
-    bounded-agent setup [--config-dir DIR]
-                              the private configuration folder, the model settings and key, then the checker
-    bounded-agent check [--no-lab] [--config-dir DIR] [--runtime-dir DIR]
-                              this computer's setup, printing no secret
-    bounded-agent serve [--port 8000] [--config-dir DIR] [--runtime-dir DIR]
-                              the dashboard and its MCP endpoint, on loopback only
-    bounded-agent verify-system [--read-url URL] [--read-token-file F] [--system NAME]
-                              a running system against the agent contract, read-only
-    bounded-agent draft --read-url URL [--read-token-file F]
-                              draft a manifest for a running system; never pinned
-    bounded-agent version     the agent's version, its configuration folder and its runtime folder
+    bounded-agent setup                         the private configuration folder, the model settings and key
+    bounded-agent attach [LOCATION]             attach the agent to a system, guided (bounded_agent/attach.py)
+    bounded-agent list                          the attached systems, their agents and their pin state
+    bounded-agent start SYSTEM | stop SYSTEM    one system's agent, in the background
+    bounded-agent detach SYSTEM                 stop it and, after asking, remove its folders
+    bounded-agent identities SYSTEM             attach's step: the agent's tokens and their override
+    bounded-agent verify-system [SYSTEM]        attach's step: the system against the agent contract, read-only
+    bounded-agent draft SYSTEM                  attach's step: a draft manifest from the system; never pinned
+    bounded-agent check [SYSTEM] [--no-lab]     this computer's setup, printing no secret
+    bounded-agent serve [SYSTEM] [--port N]     the dashboard and its MCP endpoint, on loopback, in this terminal
+    bounded-agent version                       the version and the folders
 
 The configuration folder follows `BRA_CONFIG_DIR` and the runtime folder `BRA_RUNTIME_DIR`
-(product/paths.py); `--config-dir` and `--runtime-dir` set them for this run, so an agent for each
-system is one pair of folders and one port (decision D22). Nothing here calls a model or writes to
-a connected system; `serve` starts the same server as `python server.py`. The command was `bra`
-until v4.0.0.
+(product/paths.py); `--config-dir` and `--runtime-dir` set them for this run. A SYSTEM names an
+attached system: its agent reads its settings from its own folder of the configuration and keeps
+its runtime in its own folder (`BRA_SYSTEM`), so each system has its own agent (decision D22).
+Nothing here calls a model, and nothing but an agent's own reads reaches a system before its
+manifest is pinned. The command was `bra` until v4.0.0.
 """
 
 from __future__ import annotations
@@ -45,6 +46,11 @@ def folders(args: argparse.Namespace) -> None:
         value = getattr(args, option, None)
         if value is not None:
             os.environ[variable] = str(Path(value).expanduser().resolve())
+    system = getattr(args, "system", None)
+    if system:
+        if not paths.SYSTEM_NAME.fullmatch(system):
+            raise SystemExit(f"{PROG}: a system is named by a short lowercase name, such as portal.")
+        os.environ[paths.SYSTEM_ENV] = system
 
 
 def folder_options(command: argparse.ArgumentParser, *, runtime: bool = True) -> None:
@@ -52,7 +58,12 @@ def folder_options(command: argparse.ArgumentParser, *, runtime: bool = True) ->
                          help="the private configuration folder (default: BRA_CONFIG_DIR, else ~/.bounded-response-conf)")
     if runtime:
         command.add_argument("--runtime-dir", metavar="DIR",
-                             help="the agent's store and journals (default: BRA_RUNTIME_DIR, else runtime/)")
+                             help="the agent's store and journals (default: BRA_RUNTIME_DIR, else its system's or runtime/)")
+
+
+def answers_option(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--answers", type=Path, metavar="FILE",
+                         help="a JSON file of answers, for scripts: no question is asked (secrets only from files)")
 
 
 def parser() -> argparse.ArgumentParser:
@@ -65,24 +76,69 @@ def parser() -> argparse.ArgumentParser:
     setting_up.add_argument("--key-file", type=Path,
                             help="copy the model key from this file instead of asking for it (never printed)")
     folder_options(setting_up, runtime=False)
+
+    attaching = commands.add_parser("attach", help="attach the agent to a system: a Compose project, its folder, or "
+                                                   "a contract URL; or continue with an attached system")
+    attaching.add_argument("location", nargs="?", help="a Compose project, a folder of one, a loopback contract URL, "
+                                                       "or an attached system's name (default: choose a project)")
+    attaching.add_argument("--name", help="the system's short name, when the system doesn't say it")
+    attaching.add_argument("--port", type=int, help="the agent's loopback port (default: a free one from 8001)")
+    attaching.add_argument("--container", action="store_true",
+                           help="run the agent as a container on the system's network instead of on this computer")
+    answers_option(attaching)
+    folder_options(attaching, runtime=False)
+
+    commands.add_parser("list", help="the attached systems, their agents and their pin state")
+    for verb, text in (("start", "start a system's agent in the background"), ("stop", "stop a system's agent"),
+                       ("identities", "make a system's agent tokens and the override that mounts them"),
+                       ("detach", "stop a system's agent and, after asking, remove its folders")):
+        command = commands.add_parser(verb, help=text)
+        command.add_argument("system")
+        if verb == "start":
+            command.add_argument("--port", type=int)
+        if verb == "detach":
+            answers_option(command)
+        folder_options(command, runtime=False)
+
     checking = commands.add_parser("check", help="check this computer's setup; prints no secret")
+    checking.add_argument("system", nargs="?", help="an attached system (default: the single-system settings)")
     checking.add_argument("--no-lab", action="store_true",
                           help="skip the connected system's live checks, before it is started")
     folder_options(checking)
-    serving = commands.add_parser("serve", help="start the dashboard and its MCP endpoint on loopback")
-    serving.add_argument("--port", type=int, default=8000, help="loopback HTTP port (default: 8000)")
+    serving = commands.add_parser("serve", help="run an agent in this terminal: its dashboard and MCP endpoint")
+    serving.add_argument("system", nargs="?", help="an attached system (default: the single-system settings)")
+    serving.add_argument("--port", type=int, help="loopback HTTP port (default: the system's, else 8000)")
     folder_options(serving)
     verifying = commands.add_parser("verify-system", help="check a running system against the agent contract")
+    verifying.add_argument("system", nargs="?", help="an attached system (default: the [contract] settings')")
     verifying.add_argument("--read-url")
     verifying.add_argument("--read-token-file")
-    verifying.add_argument("--system")
     folder_options(verifying, runtime=False)
     drafting = commands.add_parser("draft", help="draft a manifest for a running system (never pinned)")
-    drafting.add_argument("--read-url", required=True)
+    drafting.add_argument("system", nargs="?", help="an attached system: the draft goes into its folder")
+    drafting.add_argument("--read-url", help="or any system's loopback read URL: the draft goes into drafts/")
     drafting.add_argument("--read-token-file")
     folder_options(drafting, runtime=False)
     commands.add_parser("version", help="print the version, the configuration folder and the runtime folder")
     return top
+
+
+def attached(name: str):
+    from bounded_agent import systems
+
+    record = systems.load(name)
+    if record is None:
+        raise SystemExit(f"{PROG}: {name} isn't attached (bounded-agent list; bounded-agent attach).")
+    return record
+
+
+def asker_for(args: argparse.Namespace):
+    from bounded_agent.ask import Asker, load_answers
+
+    try:
+        return Asker(load_answers(getattr(args, "answers", None)))
+    except ValueError as error:
+        raise SystemExit(f"{PROG}: {error}") from None
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -93,22 +149,59 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"runtime folder: {paths.runtime_hint()}")
         return 0
     folders(args)
-    if args.command == "setup":
+    command = args.command
+    if command == "setup":
         from bounded_agent import firstrun
         return firstrun.main(base_url=args.base_url, model=args.model, key_file=args.key_file)
-    if args.command == "check":
+    if command == "attach":
+        from bounded_agent import attach
+        return attach.attach(args.location, asker_for(args), name=args.name, port=args.port, container=args.container)
+    if command == "list":
+        from bounded_agent import detach
+        return detach.show()
+    if command in {"start", "stop"}:
+        from bounded_agent import agents
+        record = attached(args.system)
+        state = agents.start(record, port=args.port) if command == "start" else agents.stop(record)
+        print(f"{record.system}: {state.url if state.running else state.detail}")
+        return 0 if state.running == (command == "start") else 1
+    if command == "identities":
+        from bounded_agent import attach
+        attach.identities_step(attached(args.system), print)
+        return 0
+    if command == "detach":
+        from bounded_agent import detach
+        return detach.detach(args.system, asker_for(args))
+    if command == "check":
         from bounded_agent import check_setup
         return check_setup.main(["--no-lab"] if args.no_lab else [])
-    if args.command == "verify-system":
+    if command == "verify-system":
+        if args.system and not args.read_url:
+            from bounded_agent import attach
+            return 0 if attach.check_step(attached(args.system), print) else 1
         from bounded_agent import verify_system
         return verify_system.main([*(["--read-url", args.read_url] if args.read_url else []),
                                    *(["--read-token-file", args.read_token_file] if args.read_token_file else []),
                                    *(["--system", args.system] if args.system else [])])
-    if args.command == "draft":
+    if command == "draft":
+        if args.system and not args.read_url:
+            from bounded_agent import attach
+            try:
+                attach.manifest_step(attached(args.system), print)
+            except (attach.Stop, ValueError) as error:
+                print(error)
+                return 1
+            return 0
+        if not args.read_url:
+            raise SystemExit(f"{PROG} draft: name an attached system, or give --read-url.")
         from bounded_agent import draft
         return draft.main(["--read-url", args.read_url,
                            *(["--read-token-file", args.read_token_file] if args.read_token_file else [])])
-    return serve(args.port)
+    port = args.port
+    if port is None:
+        record = attached(args.system) if args.system else None
+        port = record.port if record and record.port else 8000
+    return serve(port)
 
 
 if __name__ == "__main__":

@@ -93,7 +93,8 @@ def test_an_installed_agent_finds_its_files_with_no_clone_beside_it(wheel, tmp_p
         "  'adapter': paths.shipped('templates/adapter/adapter.py').is_file(),\n"
         "  'pins': check_setup.pinned_requirements()}))\n")
     environment = {key: value for key, value in os.environ.items()
-                   if key not in {paths.ENV, paths.RUNTIME_ENV, "PYTHONPATH"}}
+                   if key not in {paths.ENV, paths.RUNTIME_ENV, paths.RUNTIME_ROOT_ENV, paths.SYSTEM_ENV,
+                                  "PYTHONPATH"}}
     shown = subprocess.run([sys.executable, "-c", probe], cwd=tmp_path, capture_output=True, text=True,
                            timeout=120, env=environment)
     assert shown.returncode == 0, shown.stderr[-2000:]

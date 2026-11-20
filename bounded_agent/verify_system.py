@@ -36,7 +36,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[FAIL] Settings: {error}")
         return 1
     try:
-        manifest = load(args.system or settings.system) if (args.system or not args.read_url) else None
+        manifest = (load(args.system or settings.system, local=settings.manifest == "local")
+                    if (args.system or not args.read_url) else None)
     except ValueError:
         manifest = None
     results = verify(settings, manifest=manifest)

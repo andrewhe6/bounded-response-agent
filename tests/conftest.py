@@ -6,8 +6,11 @@ import tempfile
 from pathlib import Path
 
 # Before any agent module is imported: a configuration folder that doesn't exist, so nothing read
-# at import time or by a subprocess a test starts comes from the developer's private files.
+# at import time or by a subprocess a test starts comes from the developer's private files; and a
+# runtime root of the tests' own, never the attached systems' (~/.bounded-response-runtime).
 os.environ["BRA_CONFIG_DIR"] = str(Path(tempfile.gettempdir()) / "bra-tests-private-config-absent")
+os.environ["BRA_RUNTIME_ROOT"] = str(Path(tempfile.gettempdir()) / "bra-tests-runtime-root")
+os.environ.pop("BRA_SYSTEM", None)
 
 import pytest  # noqa: E402
 
@@ -19,6 +22,17 @@ from webapp import deps  # noqa: E402
 from webapp.watch_wiring import WatchWiring  # noqa: E402
 
 REAL_WATCH_LOOP = WatchWiring.start_watch_loop
+
+
+@pytest.fixture(autouse=True)
+def agent_environment():
+    """`bounded-agent` sets its folder variables (BRA_*) in this process: each test ends with the
+    ones it started with."""
+    saved = {key: value for key, value in os.environ.items() if key.startswith("BRA_")}
+    yield
+    for key in [key for key in os.environ if key.startswith("BRA_") and key not in saved]:
+        del os.environ[key]
+    os.environ.update(saved)
 
 
 @pytest.fixture(autouse=True)

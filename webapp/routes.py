@@ -62,6 +62,7 @@ class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, Autono
         return [Route("/", self.home),
                 Route("/favicon.ico", self.favicon),
                 Route("/static/{path:path}", self.asset),
+                Route("/api/agent", self.agent),
                 Route("/api/overview", self.overview),
                 Route("/api/incidents", self.incidents_list),
                 Route("/api/incidents/{incident_id}", self.incident_detail),
@@ -99,6 +100,15 @@ class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, Autono
         # The token is URL-safe base64, so it needs no escaping inside the attribute.
         html = (STATIC / "index.html").read_text(encoding="utf-8").replace("__TOKEN__", self.token)
         return HTMLResponse(html, headers=PAGE_HEADERS)
+
+    async def agent(self, request: Request) -> Any:
+        """Which agent answers on this port (Q2e: `bounded-agent start`, `list` and `stop` ask before they act
+        on a process): its version and its system's short name. No token, as for the page itself; no secret."""
+        if not self.authorized(request, require_token=False):
+            return JSONResponse({"error": "Local dashboard only."}, status_code=403)
+        from product import __version__
+        return JSONResponse({"agent": "bounded-response-agent", "version": __version__,
+                             "system": self.system_name()}, headers=PAGE_HEADERS)
 
     async def favicon(self, request: Request) -> Any:
         """No icon: the browser's request gets an empty answer instead of a 404."""

@@ -2,9 +2,11 @@
 
 What the agent knows about a system that serves the agent contract is reviewed data, never code:
 `manifests/<system>/manifest.json` and the system's reviewed reference beside it. Their SHA-256
-digests are pinned in `manifests/lock.json`, which a test recomputes. A manifest that isn't pinned,
-or whose bytes changed since, still loads (the agent watches and analyzes) but `pinned` is false:
-the connector then refuses every grant, human or policy, and says why.
+digests are pinned in `manifests/lock.json`, which a test recomputes. A system `bounded-agent
+attach` connected has its manifest in its own folder of the private configuration instead
+(`systems/<system>/`, Q2), pinned only by the local lock a person's review writes (D27). A manifest
+that isn't pinned, or whose bytes changed since, still loads (the agent watches and analyzes) but
+`pinned` is false: the connector then refuses every grant, human or policy, and says why.
 
 The manifest, strictly validated here (unknown keys are refused, so is any scenario name):
 
@@ -46,6 +48,7 @@ FUNCTION = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 FORWARD_KINDS = frozenset({"restrict_flow", "block_destination", "revoke_credential", "disable_account",
                            "isolate_host", "failover", "degrade", "repair"})
 from product.autonomy import AUTONOMY_KINDS  # noqa: E402 - decision D23: the kinds the code allows
+from product import paths  # noqa: E402
 TOP_KEYS = {"manifest_version", "system", "title", "contract_major", "event_id_pattern", "reference", "business",
             "mission", "instructions", "actions", "probes", "functions", "labels", "map"}
 # Optional sections: detection (O6).
@@ -69,6 +72,8 @@ class Manifest:
     reference_digest: str
     pinned: bool
     problem: str | None = None
+    lock_entry: dict[str, Any] | None = None  # the entry that pins it, when one does
+    lock_name: str = "manifests/lock.json"    # which lock that is, as messages name it
 
     @property
     def system(self) -> str:
@@ -252,13 +257,13 @@ def load_map(manifest: Manifest, folder: Path | None = None) -> dict[str, Any]:
     except (UnicodeError, ValueError) as error:
         return {"status": "invalid", **absent, "detail": f"The {manifest.system} map is refused: {str(error)[:200]}"}
     digest = hashlib.sha256(raw).hexdigest()
-    entry = lock(Path(folder or manifest.folder.parent)).get(manifest.system) or {}
+    entry = (manifest.lock_entry if folder is None else lock(Path(folder)).get(manifest.system)) or {}
     if not manifest.pinned or entry.get("map") != digest:
         return {"status": "unpinned", **absent,
-                "detail": f"The {manifest.system} map isn't pinned in lock.json (or changed since): it only adds "
-                          "caution, like no map."}
+                "detail": f"The {manifest.system} map isn't pinned in {manifest.lock_name} (or changed since): it "
+                          "only adds caution, like no map."}
     return {"status": "pinned", "map": data, "digest": digest,
-            "detail": f"The {manifest.system} map reviewed on {data['reviewed_on']}, pinned in lock.json."}
+            "detail": f"The {manifest.system} map reviewed on {data['reviewed_on']}, pinned in {manifest.lock_name}."}
 
 
 def lock(folder: Path = MANIFESTS) -> dict[str, Any]:
@@ -273,10 +278,17 @@ def lock(folder: Path = MANIFESTS) -> dict[str, Any]:
     return data["systems"]
 
 
-def load(system: str, folder: Path | None = None) -> Manifest:
+def local_entries() -> tuple[dict[str, Any], str]:
+    """The local lock's entries (D27), and how messages name it. Q4 writes and checks it."""
+    return {}, "the local lock"
+
+
+def load(system: str, folder: Path | None = None, *, local: bool = False) -> Manifest:
     """The system's manifest, validated, with whether the lock pins it; ValueError when it is
-    missing or malformed (the connector then can't describe the system at all)."""
-    folder = Path(folder or MANIFESTS)
+    missing or malformed (the connector then can't describe the system at all). `local` reads an
+    attached system's own manifest from the private configuration folder (Q2), which only the
+    local lock pins."""
+    folder = Path(folder or (paths.systems_dir() if local else MANIFESTS))
     if not SYSTEM.fullmatch(system or ""):
         raise ValueError("A manifest is named by a short lowercase system name.")
     path = folder / system / "manifest.json"
@@ -299,9 +311,12 @@ def load(system: str, folder: Path | None = None) -> Manifest:
     except OSError:
         raise ValueError("The manifest's reviewed reference is missing.") from None
     digest = hashlib.sha256(raw).hexdigest()
-    entry = lock(folder).get(system)
-    pinned = (type(entry) is dict and set(entry) <= {"manifest", "reference", "map"}
+    entries, lock_name = local_entries() if local else (lock(folder), f"{folder.name}/lock.json")
+    entry = entries.get(system)
+    pinned = (type(entry) is dict and {"manifest", "reference"} <= set(entry)
+              and (local or set(entry) <= {"manifest", "reference", "map"})
               and entry.get("manifest") == digest and entry.get("reference") == reference_digest)
     return Manifest(data, path.parent, digest, reference_digest, pinned,
                     None if pinned else f"The {system} manifest or its reference isn't pinned in "
-                                        f"{folder.name}/lock.json: the agent observes only.")
+                                        f"{lock_name}: the agent observes only.",
+                    entry if pinned else None, lock_name)

@@ -6,10 +6,16 @@
     control_url = "http://127.0.0.1:8776"               # and its controls (default: read_url)
     read_token_file = "secrets/portal/read.token"       # beside this file, or absolute; omit for open reads
     control_token_file = "secrets/portal/control.token"
+    manifest = "committed"                              # or "local": an attached system's own (Q2, D27)
 
 A URL is `http://` to `127.0.0.1`, `localhost` or one Compose service name (an agent in a container
 reaches its system over the project's internal network), with a port and no path, query or
 credentials. The token files are read when they are needed and never printed. Standard library only.
+
+Which manifest describes the system: by default (`manifest = "committed"`) the reviewed one this
+build ships in `manifests/<system>/`, pinned in `manifests/lock.json`; with `manifest = "local"`, the
+one `bounded-agent attach` drafted beside these settings in the private configuration folder
+(`systems/<system>/`), pinned only by the local lock a person's review writes (decision D27).
 
 Controls go over HTTP by default (O9). A system that keeps its control identity in a program
 instead says so, and the agent then runs that one program in that one service of the system's
@@ -33,7 +39,8 @@ from product import integration_settings
 
 NAME = "contract"
 KEYS = {"system", "read_url", "control_url", "read_token_file", "control_token_file", "control_via", "exec_dir",
-        "exec_service", "exec_program", "docker_project"}
+        "exec_service", "exec_program", "docker_project", "manifest"}
+MANIFEST_SOURCES = {"committed", "local"}
 PROGRAM = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
 SERVICE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
 
@@ -50,6 +57,7 @@ class ContractSettings:
     exec_service: str | None = None
     exec_program: str | None = None
     docker_project: str | None = None   # O10: read this opted-in local Compose project's runtime too
+    manifest: str = "committed"         # Q2, D27: the shipped manifests, or an attached system's own
 
 
 def url(value: Any, key: str) -> str:
@@ -104,7 +112,15 @@ def validate(table: Mapping[str, Any], base: Path) -> ContractSettings:
                             if "control_token_file" in table else None),
         control_via=via, exec_dir=_file(table["exec_dir"], "exec_dir", base) if via == "exec" else None,
         exec_service=table.get("exec_service"), exec_program=table.get("exec_program"),
-        docker_project=_project(table["docker_project"]) if "docker_project" in table else None)
+        docker_project=_project(table["docker_project"]) if "docker_project" in table else None,
+        manifest=_source(table.get("manifest", "committed")))
+
+
+def _source(value: Any) -> str:
+    if value not in MANIFEST_SOURCES:
+        raise ValueError('contract.manifest is "committed" (the manifests this build ships) or "local" (an '
+                         "attached system's own, in its folder of the private configuration).")
+    return value
 
 
 def load_contract_settings(path: Path | None = None) -> ContractSettings:

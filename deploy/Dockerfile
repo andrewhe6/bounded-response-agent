@@ -3,6 +3,9 @@
 #
 #     docker build -f deploy/Dockerfile -t bounded-response-agent:local .
 #
+# or let `bounded-agent attach --container` (Q2e) write a build context with these same files from the
+# installed agent, and the override that builds it on the system's network.
+#
 # It is built locally and never pushed. It runs as a non-root user, never gets the Docker socket
 # (BRA_IN_CONTAINER makes the agent refuse every Docker command), and reads its private
 # configuration from a read-only mount at /config and keeps its store in a volume at /runtime.
@@ -14,7 +17,7 @@ RUN useradd --system --no-create-home --uid 10002 agent
 WORKDIR /agent
 COPY requirements.txt /agent/
 RUN pip install --no-cache-dir -r requirements.txt
-COPY server.py pyproject.toml /agent/
+COPY server.py /agent/
 COPY product/ /agent/product/
 COPY integrations/ /agent/integrations/
 COPY webapp/ /agent/webapp/

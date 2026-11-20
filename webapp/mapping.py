@@ -41,7 +41,8 @@ class Mapping:
 
     def system_name(self) -> str:
         """The system's short name: its drafts folder (`drafts/<system>/`), as `bounded-agent draft` names it."""
-        return str(getattr(self.connector, "system", None) or self.connector.id)
+        value = getattr(self.connector, "system", None)  # a contract system's name; another connector's own id
+        return value if type(value) is str and value else str(self.connector.id)
 
     def run_graph(self) -> dict[str, Any] | None:
         """The watch's graph of the current run, as a snapshot, rebuilt only when it changed."""

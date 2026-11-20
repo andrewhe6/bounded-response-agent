@@ -1,0 +1,398 @@
+"""`bounded-agent attach` (Q2, decision D26): locate a system, find its contract, make its identities,
+check it, draft its manifest and run one agent for it; `list`, `start`, `stop` and `detach`.
+
+Docker is a fake that answers the two fixed reads attach may run; the system is the notes service
+(tests/notes_system.py) on a real loopback listener. Nothing here reaches a real project, starts a
+real agent process or reads the developer's private folder."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from bounded_agent import agents, attach, cli, compose, container, detach, identities, locate, systems
+from bounded_agent.ask import Asker
+from contract_kit.listener import serve
+from integrations.contract import docker_local
+from integrations.contract.connector import ContractConnector
+from integrations.contract.settings import ContractSettings
+from notes_system import NotesSystem
+from product import paths
+
+REPO = Path(__file__).resolve().parents[1]
+APP_PASSWORD = "app-db-password-never-copied-5521"
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    """A private folder and a runtime root of this test's own."""
+    monkeypatch.setenv(paths.ENV, str(tmp_path / "conf"))
+    monkeypatch.setenv(paths.RUNTIME_ROOT_ENV, str(tmp_path / "runtime"))
+    monkeypatch.delenv(paths.RUNTIME_ENV, raising=False)
+    monkeypatch.delenv(paths.SYSTEM_ENV, raising=False)
+    (tmp_path / "conf").mkdir()
+    return tmp_path
+
+
+@pytest.fixture
+def notes_listener():
+    """The notes service's contract on a free loopback port, reads open."""
+    notes = NotesSystem(read_token=None)
+    server = serve(notes.contract, "127.0.0.1", 0)
+    yield notes, server.server_address[1]
+    server.shutdown()
+
+
+class FakeDocker:
+    """`docker context inspect`, `docker compose ls` and `docker compose config`, answered."""
+
+    def __init__(self, project_dir: Path, ports: dict[str, list[dict]], labels: dict | None = None) -> None:
+        self.project_dir, self.ports, self.labels = project_dir, ports, labels or {}
+        self.commands: list[list[str]] = []
+        project_dir.mkdir(parents=True, exist_ok=True)
+
+    def __call__(self, command, **options):
+        assert type(command) is list and all(type(part) is str for part in command)  # never a shell
+        self.commands.append(command)
+        if command[:3] == ["docker", "context", "inspect"]:
+            return subprocess.CompletedProcess(command, 0, "npipe:////./pipe/docker_engine\n", "")
+        if command == compose.LIST:
+            return subprocess.CompletedProcess(command, 0, json.dumps([
+                {"Name": "notes-demo", "Status": "running(2)", "ConfigFiles": str(self.project_dir / "compose.yaml")}]), "")
+        if command[:2] == ["docker", "compose"] and command[-3:] == ["config", "--format", "json"]:
+            services = {name: {"image": f"{name}:local", "ports": ports, "environment": {"DB_PASSWORD": APP_PASSWORD},
+                               "networks": {"default": None}, "labels": self.labels.get(name, {}),
+                               "healthcheck": {"test": ["CMD", "curl", "-f", "http://localhost:8000/health"]}}
+                        for name, ports in self.ports.items()}
+            return subprocess.CompletedProcess(command, 0, json.dumps(
+                {"name": "notes-demo", "services": services, "networks": {"default": {"name": "notes-demo_default"}},
+                 "secrets": {"db": {"file": "/somewhere/db.txt"}}}), "")
+        raise AssertionError(f"attach ran a command it may not: {command}")
+
+
+def port(published: int, target: int = 8000, host_ip: str = "127.0.0.1") -> dict:
+    return {"mode": "ingress", "host_ip": host_ip, "target": target, "published": str(published), "protocol": "tcp"}
+
+
+# ----- the two Docker reads (D26) -----
+
+def test_compose_reads_are_fixed_local_and_keep_no_environment(tmp_path, monkeypatch):
+    docker = FakeDocker(tmp_path, {"api": [port(18775)], "worker": []})
+    listed = compose.projects(docker)
+    assert [project.name for project in listed] == ["notes-demo"] and listed[0].directory == tmp_path
+    summary = compose.config(project=listed[0], runner=docker)
+    assert summary.project == "notes-demo" and set(summary.services) == {"api", "worker"}
+    assert summary.services["api"].ports[0].published == 18775 and summary.services["api"].ports[0].loopback
+    assert summary.services["api"].health_test == ("CMD", "curl", "-f", "http://localhost:8000/health")
+    assert APP_PASSWORD not in repr(summary) and "db.txt" not in repr(summary)  # environment and secrets dropped
+    assert docker.commands[1] == ["docker", "compose", "ls", "--all", "--format", "json"]
+    assert docker.commands[-1] == ["docker", "compose", "-p", "notes-demo", "-f", str(tmp_path / "compose.yaml"),
+                                   "config", "--format", "json"]
+    # Never from a container, never another engine.
+    monkeypatch.setenv("BRA_IN_CONTAINER", "1")
+    with pytest.raises(compose.DockerUnavailable, match="container"):
+        compose.projects(docker)
+    monkeypatch.delenv("BRA_IN_CONTAINER")
+    monkeypatch.setenv("DOCKER_HOST", "tcp://10.0.0.5:2375")
+    with pytest.raises(compose.DockerUnavailable, match="another engine"):
+        compose.config(project=listed[0], runner=docker)
+
+
+def test_a_failed_config_never_echoes_its_error(tmp_path):
+    def runner(command, **options):
+        if command[:3] == ["docker", "context", "inspect"]:
+            return subprocess.CompletedProcess(command, 0, "npipe:////./pipe/docker_engine", "")
+        return subprocess.CompletedProcess(command, 1, "", f"error: DB_PASSWORD={APP_PASSWORD} is invalid")
+    with pytest.raises(compose.DockerUnavailable) as raised:
+        compose.config(directory=tmp_path, runner=runner)
+    assert APP_PASSWORD not in str(raised.value) and "run it yourself" in str(raised.value)
+
+
+# ----- Q2a: locate, and find the contract -----
+
+def test_the_contract_is_found_by_one_read_per_loopback_port(tmp_path, notes_listener):
+    _, live = notes_listener
+    found = locate.probe(f"http://127.0.0.1:{live}")
+    assert found.ready["system"] == "notes" and found.ready["read_identity"] == "none"
+    guarded = NotesSystem()  # reads need the read token
+    server = serve(guarded.contract, "127.0.0.1", 0)
+    try:
+        wants = locate.probe(f"http://127.0.0.1:{server.server_address[1]}")
+        assert wants is not None and wants.ready is None
+    finally:
+        server.shutdown()
+    assert locate.probe("http://127.0.0.1:9") is None  # nothing there
+    docker = FakeDocker(tmp_path, {"api": [port(live), port(9, host_ip="0.0.0.0")], "web": [port(9)]})
+    location = locate.resolve("notes-demo", Asker(interactive=False), runner=docker)
+    found = locate.find_contract(location)
+    assert [(item.service, item.url) for item in found] == [("api", f"http://127.0.0.1:{live}")]
+    with pytest.raises(ValueError, match="127.0.0.1 or localhost"):
+        locate.resolve("http://notes-api:8000", Asker(interactive=False))
+    assert locate.system_name("Notes-Demo 2") == "notes_demo_2" and locate.system_name("9lives") == "lives"
+
+
+def test_with_no_location_attach_asks_which_project(tmp_path):
+    docker = FakeDocker(tmp_path, {"api": []})
+    shown = []
+    asker = Asker(interactive=True, read=lambda question: "1", write=shown.append)
+    location = locate.resolve(None, asker, runner=docker)
+    assert location.project.name == "notes-demo" and any("notes-demo" in line for line in shown)
+    with pytest.raises(ValueError, match="No Compose project named nothing"):
+        locate.resolve("nothing", asker, runner=docker)
+
+
+# ----- the whole guided attach -----
+
+def run_attach(home, docker, answers, *, text="notes-demo", **options):
+    said, started = [], []
+
+    def start(record, port=None):
+        started.append((record.system, port))
+        return agents.Status(True, 8001, "running")
+    status = attach.attach(text, Asker(answers, interactive=False), say=said.append, runner=docker, start=start,
+                           **options)
+    return status, "\n".join(said), started
+
+
+def test_attach_goes_from_a_project_to_a_running_agent_that_observes_only(home, notes_listener):
+    _, live = notes_listener
+    docker = FakeDocker(home / "project", {"api": [port(live), port(live + 1, 8001)], "worker": []})
+    status, said, started = run_attach(home, docker, {"control_url": f"http://127.0.0.1:{live}"})
+    assert status == 0, said
+    record = systems.load("notes")
+    assert record.project == "notes-demo" and record.service == "api" and record.manifest == "local"
+    assert record.agent_read_url == "http://api:8000" and record.networks == ["default"]
+    folder = home / "conf" / "systems" / "notes"
+    tokens = {name: (folder / "secrets" / name).read_text(encoding="utf-8").strip() for name in identities.TOKENS}
+    assert all(len(token) >= 40 for token in tokens.values()) and len(set(tokens.values())) == 2
+    written = "".join(path.read_text(encoding="utf-8") for path in folder.rglob("*") if path.is_file()
+                      and path.parent.name != "secrets")
+    for secret in (*tokens.values(), APP_PASSWORD):
+        assert secret not in said and secret not in written  # tokens never shown; the app's environment never kept
+    override = (folder / "compose.identities.yaml").read_text(encoding="utf-8")
+    assert "  api:\n    secrets: [agent_read_token, agent_control_token]" in override
+    assert (folder / "secrets" / "read.token").resolve().as_posix() in override
+    assert f"-f {folder / 'compose.identities.yaml'} up -d" in said  # printed, never run
+    assert not [command for command in docker.commands if "up" in command]
+    settings = (folder / "integrations.toml").read_text(encoding="utf-8")
+    assert f'read_url = "http://127.0.0.1:{live}"' in settings and 'manifest = "local"' in settings
+    assert "read_token_file" not in settings and 'control_token_file = "secrets/control.token"' in settings
+    assert "[ OK ] GET /ready" in said and "Drafted the manifest" in said
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["system"] == "notes" and (folder / "TODO.md").is_file()
+    assert started == [("notes", None)] and "runs: http://127.0.0.1:8001" in said
+    # The agent this attach configured loads the local draft, and observes only.
+    os.environ[paths.SYSTEM_ENV] = "notes"
+    try:
+        connector = ContractConnector(ContractSettings("notes", f"http://127.0.0.1:{live}", f"http://127.0.0.1:{live}",
+                                                       None, None, manifest="local"))
+    finally:
+        del os.environ[paths.SYSTEM_ENV]
+    assert connector.manifest.pinned is False and connector.manifest.folder == folder
+    assert "isn't pinned in the local lock: the agent observes only" in connector.manifest.problem
+    # Run again by the system's name, attach continues: the tokens and the draft are kept.
+    status, said, _ = run_attach(home, docker, {}, text="notes")
+    assert status == 0 and "Continuing with notes" in said and "Kept the agent's tokens" in said
+    assert "Kept the manifest" in said
+    assert {name: (folder / "secrets" / name).read_text(encoding="utf-8").strip() for name in identities.TOKENS} == tokens
+
+
+def test_attach_stops_with_the_fix_and_continues_later(home, notes_listener):
+    _, live = notes_listener
+    docker = FakeDocker(home / "project", {"api": [port(live)]})
+    status, said, started = run_attach(home, docker, {"started": False})
+    assert status == 0 and "Run it, then: bounded-agent attach notes" in said and not started
+    # A project that serves no contract is told what to do, and nothing is attached.
+    bare = FakeDocker(home / "bare", {"web": [port(9)]})
+    status, said, _ = run_attach(home, bare, {})
+    assert status == 1 and "No service of notes-demo answers the agent contract" in said
+    # A name the system contradicts is refused.
+    status, said, _ = run_attach(home, FakeDocker(home / "p", {"api": [port(live)]}), {}, text=f"http://127.0.0.1:{live}",
+                                 name="other")
+    assert status == 1 and "calls itself notes, not other" in said
+
+
+def test_a_system_with_a_committed_manifest_uses_it(home, monkeypatch):
+    portal_ready = {"contract": "agent-contract", "contract_version": "1.0.0", "system": "portal",
+                    "deployment_id": "dep-portal-1", "run_id": None, "ready": True, "read_identity": "none",
+                    "time": "2026-11-19T12:00:00Z"}
+    docker = FakeDocker(home / "portal", {"portal-api": [port(18775), port(18776, 8001)]})
+    prober = lambda url, token=None: locate.Found(url, None, portal_ready) if url.endswith(":18775") else None
+    location = locate.resolve("notes-demo", Asker(interactive=False), runner=docker)
+    record = attach.contract_step(location, Asker({"control_via": "exec", "exec_service": "portal-api"},
+                                                  interactive=False), lambda text: None, name=None, container=False,
+                                  prober=prober)
+    assert record.system == "portal" and record.manifest == "committed" and record.control_via == "exec"
+    assert record.exec_program == "contract-control"
+    text = systems.settings_text(record)
+    assert 'manifest = "committed"' in text and 'control_via = "exec"' in text and "control_token_file" not in text
+    said = []
+    assert attach.manifest_step(record, said.append) == "committed" and "pinned in manifests/lock.json" in said[0]
+
+
+# ----- folders, settings and the agent's processes -----
+
+def test_an_attached_system_has_its_own_settings_and_runtime(home):
+    shown = subprocess.run(
+        [sys.executable, "-c", "from product import integration_settings, monitor, paths; "
+                               "print(integration_settings.INTEGRATIONS_PATH); print(monitor.CONFIG_PATH); "
+                               "print(paths.runtime_dir())"],
+        cwd=REPO, capture_output=True, text=True, timeout=60, env={**os.environ, paths.SYSTEM_ENV: "notes"})
+    assert shown.returncode == 0, shown.stderr
+    assert shown.stdout.splitlines() == [str(home / "conf" / "systems" / "notes" / "integrations.toml"),
+                                         str(home / "conf" / "overrides.toml"), str(home / "runtime" / "notes")]
+    os.environ[paths.SYSTEM_ENV] = "Not A Name"
+    try:
+        with pytest.raises(ValueError, match="short lowercase name"):
+            paths.settings_dir()
+    finally:
+        del os.environ[paths.SYSTEM_ENV]
+
+
+def record_for(home, system="notes", port=None) -> systems.Attached:
+    record = systems.Attached(system=system, kind="compose", read_url="http://127.0.0.1:18775",
+                              control_url="http://127.0.0.1:18775", project="notes-demo",
+                              files=[str(home / "project" / "compose.yaml")], service="api", port=port)
+    systems.save(record)
+    return record
+
+
+def test_start_runs_one_background_agent_on_a_free_port(home, monkeypatch):
+    record_for(home, "other", port=8001)
+    record = record_for(home)
+    monkeypatch.setattr(agents.localhost, "listening", lambda port: port == 8002)
+    answering = {"port": None}
+    monkeypatch.setattr(agents, "answers_as", lambda port, system, timeout=3.0: port == answering["port"])
+    spawned = []
+
+    class Process:
+        pid, returncode = 4242, None
+
+        def poll(self):
+            return None
+
+    def spawn(command, **options):
+        spawned.append((command, options))
+        answering["port"] = int(command[-1])
+        return Process()
+    state = agents.start(record, spawn=spawn, wait=5)
+    assert state.running and state.port == 8003  # 8001 is another system's, 8002 is in use
+    command, options = spawned[0]
+    assert command == [sys.executable, "-m", "bounded_agent", "serve", "notes", "--port", "8003"]
+    assert options["env"][paths.SYSTEM_ENV] == "notes" and paths.RUNTIME_ENV not in options["env"]
+    assert options["env"][paths.ENV] == str((home / "conf").resolve())
+    assert options["stdin"] == subprocess.DEVNULL and options["stdout"].name.endswith("agent.log")
+    assert json.loads((home / "runtime" / "notes" / "agent.json").read_text()) == {"pid": 4242, "port": 8003}
+    assert systems.load("notes").port == 8003
+    assert agents.start(record, spawn=spawn).running and len(spawned) == 1  # already running: not started twice
+    # stop leaves the request the agent watches, and waits for the port to close.
+    listening = {8003}
+    monkeypatch.setattr(agents.localhost, "listening", lambda port: port in listening)
+    threading.Timer(0.3, lambda: listening.clear()).start()
+    stopped = agents.stop(record, wait=5)
+    assert not stopped.running and stopped.detail == "stopped"
+    assert (home / "runtime" / "notes" / agents.STOP).read_text() == "stop\n"
+
+
+def test_the_dashboard_says_which_agent_answers_without_a_token():
+    from starlette.testclient import TestClient
+
+    from fake_connector import KioskConnector, KioskSystem
+    from webapp import create_app
+
+    app = create_app(watch_loop=False, connector=KioskConnector(KioskSystem("kiosk-a")))
+    with TestClient(app, base_url="http://127.0.0.1:8000") as client:
+        answer = client.get("/api/agent")
+        assert answer.status_code == 200
+        assert answer.json() == {"agent": "bounded-response-agent", "version": "4.0.0", "system": "kiosk"}
+        assert client.get("/api/overview").status_code == 403  # everything else still wants the page's token
+        assert client.get("/api/agent", headers={"host": "evil.example:8000"}).status_code == 403
+
+
+def test_the_server_stops_gracefully_on_a_stop_request(home, monkeypatch):
+    import server
+
+    monkeypatch.setenv(paths.RUNTIME_ENV, str(home / "rt"))
+    (home / "rt").mkdir()
+    (home / "rt" / server.STOP_FILE).write_text("stale")
+
+    class Fake:
+        should_exit = False
+    fake = Fake()
+    server.watch_stop_request(fake, interval=0.05)
+    assert not (home / "rt" / server.STOP_FILE).exists()  # a stale request doesn't stop a new run
+    time.sleep(0.2)
+    assert fake.should_exit is False
+    (home / "rt" / server.STOP_FILE).write_text("stop")
+    deadline = time.monotonic() + 3
+    while not fake.should_exit and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert fake.should_exit is True
+
+
+def test_list_and_detach(home, monkeypatch, capsys):
+    record = record_for(home, port=8001)
+    identities.make(record)
+    identities.write_override(record)
+    (home / "runtime" / "notes").mkdir(parents=True)
+    monkeypatch.setattr(agents, "answers_as", lambda port, system, timeout=3.0: False)
+    monkeypatch.setattr(agents.localhost, "listening", lambda port: False)
+    assert detach.show() == 0
+    out = capsys.readouterr().out
+    assert "notes" in out and "project notes-demo" in out and "local, no manifest yet: observes only" in out
+    said = []
+    assert detach.detach("notes", Asker({"remove": False}, interactive=False), said.append) == 0
+    assert "Kept them." in said and (home / "conf" / "systems" / "notes").is_dir()
+    said = []
+    assert detach.detach("notes", Asker({"remove": True}, interactive=False), said.append) == 0
+    assert not (home / "conf" / "systems" / "notes").exists() and not (home / "runtime" / "notes").exists()
+    assert (home / "conf").is_dir() and (home / "runtime").is_dir()  # nothing outside the system's folders
+    assert any("up -d --remove-orphans" in line for line in said)
+    assert detach.detach("notes", Asker(interactive=False), said.append) == 1
+
+
+def test_the_container_mode_writes_a_hardened_override_and_never_runs_it(home, monkeypatch):
+    (home / "conf" / "overrides.toml").write_text('api_key_file = "llm_gateway_key.txt"\n', encoding="utf-8")
+    (home / "conf" / "llm_gateway_key.txt").write_text("synthetic-key-0000000000\n", encoding="utf-8")
+    other = record_for(home, "other")
+    identities.make(other)
+    record = record_for(home)
+    record.mode, record.agent_read_url, record.networks = "container", "http://api:8000", ["default", "backend"]
+    monkeypatch.setattr(agents.localhost, "listening", lambda port: False)
+    command = container.prepare(record)
+    assert command.endswith(f"up -d --build {container.service_name(record)}") and "-p notes-demo" in command
+    text = (record.folder / container.OVERRIDE).read_text(encoding="utf-8")
+    assert '"127.0.0.1:8001:8000"' in text and "read_only: true" in text and "cap_drop: [ALL]" in text
+    assert "docker.sock" not in text and "network_mode" not in text and "privileged" not in text
+    assert f"/config/systems/notes:ro" in text and "systems/other" not in text  # only this system's tokens
+    assert "llm_gateway_key.txt:ro" in text and "networks: [default, backend]" in text
+    context = home / "runtime" / "notes" / "image"
+    assert (context / "Dockerfile").is_file() and (context / "product" / "paths.py").is_file()
+    assert (context / "manifests" / "lock.json").is_file() and not list(context.rglob("__pycache__"))
+    requirements = (context / "requirements.txt").read_text(encoding="utf-8")
+    assert "mcp==2.2.0" in requirements and "pytest" not in requirements and "setuptools" not in requirements
+    settings = systems.settings_text(record)
+    assert 'read_url = "http://api:8000"' in settings  # the agent reads on the project's network
+
+
+def test_the_command_names_a_system_for_serve_and_check(home, monkeypatch):
+    import server
+    from bounded_agent import check_setup
+
+    record_for(home, port=8007)
+    served, checked = [], []
+    monkeypatch.setattr(server, "main", lambda argv: served.append((argv, os.environ.get(paths.SYSTEM_ENV))))
+    monkeypatch.setattr(check_setup, "main", lambda argv: checked.append(os.environ.get(paths.SYSTEM_ENV)) or 0)
+    assert cli.main(["serve", "notes"]) == 0 and served == [(["--port", "8007"], "notes")]
+    assert cli.main(["check", "notes", "--no-lab"]) == 0 and checked == ["notes"]
+    with pytest.raises(SystemExit, match="isn't attached"):
+        cli.main(["start", "nothing"])
+    with pytest.raises(SystemExit, match="short lowercase name"):
+        cli.main(["serve", "Bad-Name"])

@@ -43,8 +43,10 @@ This draft was read from {system}'s own answers. It observes only until a person
    that verifies it. Without it the agent can only propose monitoring.
 5. **Reference.** Fill in the assets, the baseline (what is approved) and the behavior guides, and
    review the policy: which actions are allowed and which need approval.
-6. **Pin it.** Move both files to `manifests/{system}/`, run the offline suite, and add their SHA-256
-   digests to `manifests/lock.json` in the same commit.
+6. **Pin it.** `bounded-agent review {system}` walks these parts with you and, once you confirm
+   every one, pins both files in the local lock (decision D27). For a manifest this repository
+   ships instead, move both files to `manifests/{system}/`, run the offline suite, and add their
+   SHA-256 digests to `manifests/lock.json` in the same commit.
 """
 
 
@@ -90,6 +92,14 @@ def draft(client: Any) -> tuple[dict[str, Any], dict[str, Any]]:
     return manifest, reference
 
 
+def write(folder: Path, manifest: dict[str, Any], reference: dict[str, Any]) -> None:
+    """The draft's three files in a folder: the manifest, the reference and the reviewer's TODO list."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, value in (("manifest.json", manifest), ("reference.json", reference)):
+        (folder / name).write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8", newline="\n")
+    (folder / "TODO.md").write_text(TODO.format(system=manifest["system"]), encoding="utf-8", newline="\n")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Draft a manifest for a running system; it is never pinned.")
     parser.add_argument("--read-url", required=True)
@@ -110,10 +120,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"No draft: {error}")
         return 1
     folder = (args.out or paths.config_dir() / "drafts") / manifest["system"]
-    folder.mkdir(parents=True, exist_ok=True)
-    for name, value in (("manifest.json", manifest), ("reference.json", reference)):
-        (folder / name).write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8", newline="\n")
-    (folder / "TODO.md").write_text(TODO.format(system=manifest["system"]), encoding="utf-8", newline="\n")
+    write(folder, manifest, reference)
     print(f"Drafted {manifest['system']} in {folder}: {len(manifest['actions'])} actions, "
           f"{len(manifest['probes'])} probes. It observes only until it is reviewed and pinned; see TODO.md there.")
     return 0

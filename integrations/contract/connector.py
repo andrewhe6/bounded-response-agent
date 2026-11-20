@@ -65,8 +65,9 @@ class ContractConnector:
     def __init__(self, settings: ContractSettings | None = None, *, transport: Transport = http_transport,
                  manifests: Path | None = None) -> None:
         self.settings = settings or load_contract_settings()
-        # The clone's reviewed manifests; only a test names another folder.
-        self.manifest = load(self.settings.system, manifests)
+        # The reviewed manifests this build ships, or an attached system's own (Q2, D27); only a
+        # test names another folder.
+        self.manifest = load(self.settings.system, manifests, local=self.settings.manifest == "local")
         # S3: the reviewed map beside it, which counts only when its lock pins it; S5: then the
         # comparison weighs each option against it.
         self.map = load_map(self.manifest, manifests)
