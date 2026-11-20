@@ -252,14 +252,40 @@ class Model:
 
     # ----- units -----
 
+    def approved_rows(self, baseline: Any) -> list[tuple]:
+        """The baseline's approved units, as tuples of the approved table's fields."""
+        baseline = baseline if type(baseline) is dict else {}
+        if self.approved is None:
+            return []
+        return [tuple(row.get(field) for field in self.approved["fields"])
+                for row in baseline.get(self.approved["table"]) or [] if type(row) is dict]
+
+    def approves(self, values: Mapping[str, Any], rows: Sequence[tuple]) -> bool:
+        """Whether an approved row agrees with every approved field these values know (a metered
+        flow may not know them all); False when they know none."""
+        if self.approved is None:
+            return False
+        known = [(index, values.get(field)) for index, field in enumerate(self.approved["fields"])
+                 if values.get(field) is not None]
+        return bool(known) and any(all(row[index] == value for index, value in known) for row in rows)
+
     def units(self, events: Sequence[Mapping[str, Any]], baseline: Any, anomalies: Any) -> list[dict[str, Any]]:
         """The run's suspicious units, in order of first use, each with its events."""
+        units: dict[tuple, dict[str, Any]] = {}
+        for event, values, approved, flagged in self.walk(events, baseline, anomalies):
+            if approved and not flagged:
+                continue
+            unit = units.setdefault(tuple(values.get(field) for field in self.unit_fields),
+                                    {**{field: values.get(field) for field in self.unit_fields}, "event_ids": []})
+            unit["event_ids"].append(event["event_id"])
+        return list(units.values())
+
+    def walk(self, events: Sequence[Mapping[str, Any]], baseline: Any, anomalies: Any = None):
+        """Every event a unit comes from, in order, as (event, its unit's values, whether the
+        baseline approves the unit, whether an alert anomaly names it). The flow graph (S1) reads
+        them all; `units` keeps the suspicious ones."""
         baseline = baseline if type(baseline) is dict else {}
-        approved = set()
-        if self.approved is not None:
-            for row in baseline.get(self.approved["table"]) or []:
-                if type(row) is dict:
-                    approved.add(tuple(row.get(field) for field in self.approved["fields"]))
+        approved = set(self.approved_rows(baseline))
         flagged = set()
         if self.anomalies is not None:
             for anomaly in anomalies or ():
@@ -269,7 +295,6 @@ class Model:
                                                            self.anomalies["labels"].items())):
                     flagged.add(tuple(labels.get(label) for label in self.anomalies["fields"].values()))
         seen: dict[str, dict[tuple, Any]] = {name: {} for name in self.enrich}
-        units: dict[tuple, dict[str, Any]] = {}
         for event in events:
             for name, (source, _) in self.enrich.items():
                 if source is not None and matches(event, source["match"]):
@@ -280,11 +305,10 @@ class Model:
             if source is None:
                 continue
             values = {name: path["value"] if type(path) is dict else lookup(event, path) for name, path in source.items()}
-            if self.approved is not None:
-                key = tuple(values.get(field) for field in self.approved["fields"])
-                if key in approved and (self.anomalies is None or tuple(
-                        values.get(field) for field in self.anomalies["fields"]) not in flagged):
-                    continue
+            is_approved = (self.approved is not None
+                           and tuple(values.get(field) for field in self.approved["fields"]) in approved)
+            is_flagged = (self.anomalies is not None
+                          and tuple(values.get(field) for field in self.anomalies["fields"]) in flagged)
             for name, (source, table) in self.enrich.items():
                 found = seen[name].get(tuple(values.get(field) for field in source["key"])) if source else None
                 if not found and table is not None:
@@ -292,10 +316,7 @@ class Model:
                         row.get(column) == values.get(field) for field, column in table["key"].items())]
                     found = rows[-1].get(table["value"]) if rows else None
                 values[name] = found or None
-            unit = units.setdefault(tuple(values.get(field) for field in self.unit_fields),
-                                    {**{field: values.get(field) for field in self.unit_fields}, "event_ids": []})
-            unit["event_ids"].append(event["event_id"])
-        return list(units.values())
+            yield event, {field: values.get(field) for field in self.unit_fields}, is_approved, is_flagged
 
     def unit_label(self, unit: Mapping[str, Any]) -> str:
         return re.sub(r"\{([a-z_]+)\}", lambda found: _unknown(unit.get(found[1]), self.unknown), self.label)

@@ -1,0 +1,84 @@
+"""A contract system's flows, as the core's flow graph reads them (S1, product/flowgraph.py).
+
+Everything comes from the reviewed manifest's comparison model (O7), so a system needs no code:
+
+- a flow is a unit: the model's unit fields are the graph's keys, the first the flow's source and
+  the last its target (a host and a destination, say). Every event a unit comes from is a flow
+  observation, the approved ones too; the agent's own probes are already outside the model's unit
+  sources;
+- the baseline's approved table says which flows it approves; a flow it doesn't approve, or that an
+  alert anomaly names, is suspicious, as in the comparison;
+- the counters the model names for its anomalies (`units.anomalies`: the series, the labels that must
+  match, and which label is which unit field) meter flows, which join the event flows they may be;
+- with an opted-in Compose project (O10), the services and the networks each is attached to, from
+  the read-only `docker inspect` the runtime reader already runs (D21);
+- the reviewed reference's assets of an external kind are the targets outside the system;
+- each forward action's `stops` is what it would cut.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Mapping, Sequence
+
+from product.comparison import Model
+from product.flowgraph import Tally
+
+
+def external_names(references: Any) -> list[str]:
+    """The reviewed reference's assets of an external kind, by name."""
+    names = []
+    try:
+        catalog = references.catalog()
+        for identifier in (catalog.get("ids") or {}).get("assets", [])[:64]:
+            found = references.lookup("assets", identifier)
+            record = found.get("record") if found.get("status") == "ok" else None
+            if (type(record) is dict and "external" in str(record.get("kind", ""))
+                    and type(record.get("name")) is str):
+                names.append(record["name"])
+    except (AttributeError, KeyError, TypeError, ValueError, OSError):
+        return names
+    return names
+
+
+def evidence(model: Model | None, baseline: Any, references: Any, events: Sequence[Mapping[str, Any]],
+             metrics: Mapping[str, Any] | None, runtime: Mapping[str, Any] | None) -> dict[str, Any]:
+    links = entities = None
+    if type(runtime) is dict:
+        entities, links = [], []
+        for service, item in sorted(runtime.items())[:64]:
+            entities.append({"kind": "service", "name": service})
+            for network in (item.get("networks") or [] if type(item) is dict else [])[:8]:
+                links.append({"kind": "network", "from": {"kind": "service", "name": service},
+                              "to": {"kind": "network", "name": network}})
+    if model is None:
+        return {"fields": ["source", "target"], "source": "source", "target": "target", "flows": [],
+                "entities": entities, "links": links[:128] if links else links,
+                "limitations": ["The manifest has no comparison model, so it names no flows."]}
+    fields = list(model.unit_fields)
+    if len(fields) < 2:
+        fields = [*fields, "target"]
+    tally = Tally()
+    for event, values, approved, flagged in model.walk(events, baseline):
+        tally.add({field: values.get(field) for field in fields}, event_id=event.get("event_id"),
+                  at=event.get("timestamp"), approved=approved, suspicious=flagged or not approved)
+    metered = None
+    if type(metrics) is dict and type(metrics.get("series")) is list:
+        metered = []
+        spec = model.anomalies
+        rows = model.approved_rows(baseline)
+        for series in metrics["series"] if spec is not None else []:
+            if (type(series) is not dict or series.get("name") not in spec["series"]
+                    or type(series.get("labels")) is not dict or type(series.get("value")) not in (int, float)
+                    or series["value"] <= 0
+                    or any(series["labels"].get(key) != value for key, value in spec["labels"].items())):
+                continue
+            values = {field: series["labels"].get(label) for field, label in spec["fields"].items()}
+            values = {field: values.get(field) if type(values.get(field)) is str else None for field in fields}
+            approved = model.approves(values, rows)
+            metered.append({"fields": values, "series": series["name"], "value": series["value"],
+                            "approved": approved, "suspicious": not approved})
+    return {"fields": fields, "source": fields[0], "target": fields[-1], "flows": tally.flows(),
+            "metered": metered, "entities": entities, "links": links[:128] if links else links,
+            "external": external_names(references)[:64],
+            "scopes": {action["name"]: [dict(match) for match in action["stops"]]
+                       for action in model.actions[1:] if action["repair"] is None}}

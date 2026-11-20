@@ -19,6 +19,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Mapping, Sequence
 
+from integrations.contract import flows as flow_evidence
 from integrations.contract import scan as scanning
 from integrations.contract.catalog import Catalog
 from integrations.contract.client import ContractClient, Transport, http_transport
@@ -56,7 +57,7 @@ class ContractConnector:
     """A system that serves the agent contract, as the core sees it."""
 
     id = "contract"
-    interface = 1
+    interface = 2
     problem_kinds = scanning.DOWN
     transient_problems = scanning.TRANSIENT
     repair_rules: frozenset[str] = frozenset()
@@ -211,6 +212,14 @@ class ContractConnector:
     def metric_limits(self, baseline: Any) -> list[dict[str, Any]]:
         value = baseline.get("metric_limits") if type(baseline) is dict else None
         return list(value) if type(value) is list else []
+
+    # ----- the flow graph (S1)
+
+    def flow_evidence(self, events: Sequence[Mapping[str, Any]], metrics: Mapping[str, Any] | None = None,
+                      runtime: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        """The manifest's units as flows, its counters and the opted-in project's networks (flows.py)."""
+        return flow_evidence.evidence(self.model, self._baseline(self._references), self._references, events,
+                                      metrics, runtime)
 
     # ----- evidence and analysis
 

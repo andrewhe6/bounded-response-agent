@@ -50,7 +50,7 @@ def test_the_three_fixed_reads_become_counters():
     engine = Engine()
     services = RuntimeReader("notes", engine).read()
     assert services["exporter"] == {"state": "running", "health": "healthy", "restarts": 1, "rx_bytes": 2500,
-                                    "tx_bytes": 1000}
+                                    "tx_bytes": 1000, "networks": []}
     assert [command[:4] for command in engine.commands] == [
         ["docker", "context", "inspect", "--format"], ["docker", "compose", "-p", "notes"],
         ["docker", "inspect", *IDS[:2]], ["docker", "stats", "--no-stream", "--format"]]

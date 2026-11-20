@@ -67,7 +67,7 @@ def test_a_complete_setup_passes_without_printing_the_key(setup, capsys):
     output = capsys.readouterr().out
     assert "Setup OK." in output and "[FAIL]" not in output and KEY not in output
     for name in ("Python", "Requirements", "Model settings", "MCP URL", "API key", "Connector: warehouse (Warehouse lab), "
-                 "connector interface 1; [warehouse] is valid", "Lab settings", "Docker", "Lab:", "Port 8000",
+                 "connector interface 2; [warehouse] is valid", "Lab settings", "Docker", "Lab:", "Port 8000",
                  "Ports 8765, 8766"):
         assert name in output, name
     assert "(not shown)" in output and "held by the running lab" in output
@@ -172,11 +172,11 @@ def test_the_connector_the_settings_name_is_checked(setup, capsys):
         path.write_text('[kiosk]\nrun_id = "k-1"\n', encoding="utf-8")
         assert checker.main(["--no-lab"]) == 0
         output = capsys.readouterr().out
-        assert "[ OK ] Connector: kiosk (Kiosk (test system)), connector interface 1; [kiosk] is valid" in output
+        assert "[ OK ] Connector: kiosk (Kiosk (test system)), connector interface 2; [kiosk] is valid" in output
         assert "Lab settings" not in output and "Docker" not in output
         path.write_text("[kiosk]\nrun_id = 7\n", encoding="utf-8")
         assert checker.main(["--no-lab"]) == 1
-        assert "[FAIL] Connector: kiosk (Kiosk (test system)), connector interface 1; integrations.toml: [kiosk] " \
+        assert "[FAIL] Connector: kiosk (Kiosk (test system)), connector interface 2; integrations.toml: [kiosk] " \
                "run_id must be a short string." in capsys.readouterr().out
     finally:
         registry.unregister("kiosk")

@@ -25,8 +25,8 @@ The registry finds a connector by name in three places, in order:
   connector class) and, optionally, `bounded_response.setup` (its setup hooks). A plugin never
   takes a built-in or registered name, and damaged package metadata means no plugins, not a crash.
 
-Every connector declares the connector interface it implements, `interface = 1`
-(`product.integration.INTERFACE`). The registry refuses an unknown connector, one built for another
+Every connector declares the connector interface it implements, `interface = 2`
+(`product.integration.INTERFACE`; 2 added the flow graph's evidence and the reviewed map, section S). The registry refuses an unknown connector, one built for another
 interface, and one that doesn't implement the protocol, with a message that names it and says what
 to do; `bra check` prints it, and `bra serve` stops with it. The dashboard and the watch get the
 connector they are handed, and `tests/test_product_boundary.py` fails if any module under
@@ -72,6 +72,7 @@ in the lab folder. Loopback ports and fixed local commands for both come from `p
 | Identity | `id`, `interface`, `title`, `policy_id`, `baseline_id`, `catalog`, `describe(scan, problem)`, `system_key()` | Names the system in proposals (`mode`), the audit and the dashboard; `system_key()` (an address, never a secret) names the writer lease and the system lock, so a second agent for the same system observes only |
 | The watch's scan | `scanner()`, `reader()`, `reviewed_baseline()`, `baseline_view()`, `classify(event, view)`, `applied_controls()`, `own_controls()`, `contained()`, `read_problem()`, `business_count()`, `problem_kinds`, `transient_problems`, `repair_rules`, `wording` | The model-free scan every few seconds: new events, the rule each matches (rules are reviewed data, `product/detection/rules.py`), the containment echo that needs no analysis, and the watch's own sentences |
 | Counters | `metric_scope()`, `metric_ignore()`, `describe_series()`, `metric_limits(baseline)` | The anomaly detector (`product/detection/anomaly.py`): which series to learn and judge, which labels mark a control's effect, how to word a series, and the reviewed hard limits |
+| Flows | `flow_evidence(events, metrics, runtime)` | The flow graph (`product/flowgraph.py`, S1): the flows the events and counters show in the system's own entity keys (which key a flow starts at and which it reaches), whether the baseline approves each and whether it is suspicious, the services and their container networks, the targets outside the system, and which flows each forward action would cut. The core builds a bounded graph with stable IDs from it, knowing none of its words |
 | Evidence | `capture(minutes, end=, anomalies=)`, `decision_capture()`, `references()`, `evidence_client()`, `proposal_current()`, `pinned_policy()`, `proposal_effect()` | One consistent capture bound by a digest, with the watch's anomalies frozen into it; Monitor's and Decision's read-only MCP view of it; whether a waiting proposal still holds |
 | Authority and execution | `grant_checks()`, `executor(grants, journal, before_write=)`, `lookup(operation)`, `control_tool_call()`, `register_tools(mcp)`, `live_executions()`, `restore_candidates()` | The connector's half of every grant, the executor that applies and verifies one control (calling `before_write` immediately before each write), the read-only reconciliation of an unsettled operation, and what would bring the system back to normal |
 | Presentation | `flagged_rows()`, `topology()`, `map_view(...)` | The dashboard's map: the system's parts and paths, and their state now and after approving the waiting proposal |
@@ -104,7 +105,7 @@ the scan's business count is `business`.
 3. **Implement the connector** in `integrations/<system>/`, delegating to modules beside it the way
    the warehouse does. Start from `tests/fake_connector.py`: it implements every member in a few
    lines.
-4. **Register it**: declare `interface = 1`, write its setup hooks, and either add both to
+4. **Register it**: declare `interface = 2`, write its setup hooks, and either add both to
    `product/registry.py`'s built-in tables or publish them as entry points of a package
    (`bounded_response.connectors`, `bounded_response.setup`). Its settings go in its own table of
    `integrations.toml`.
