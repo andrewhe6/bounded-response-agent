@@ -157,3 +157,30 @@ def test_a_map_that_agrees_with_the_reference_changes_no_portal_option(tmp_path,
         assert after["disruption_rank"] == before["disruption_rank"], (attack, after["action"])
         assert {item["function"]: item["effect"] for item in after["affected_functions"]} == {
             item["function"]: item["effect"] for item in before["affected_functions"]}, (attack, after["action"])
+
+
+@pytest.mark.parametrize("activity", ["helper", "bulk", "stager", "drop", "siphon"])
+def test_the_pinned_warehouse_map_keeps_the_manifests_ranks(tmp_path, monkeypatch, activity):
+    # The committed warehouse map (manifests/warehouse/map.json) agrees with the reviewed reference on
+    # the two functions it names, so no option's business cost or rank changes. The live check found
+    # that an earlier ranking rule reordered them anyway (docs/releases/S-mapper.md).
+    from warehouse_adapter_fixture import start_adapted_lab
+    lab = start_adapted_lab(tmp_path, monkeypatch)
+    run = lab.labs["orders"].reset()["run_id"]
+    lab.labs["orders"].operator("/operator/step", {"run_id": run, "activity": activity})
+    connector = lab.connector
+    assert connector.reviewed_map is not None, "the committed map is pinned"
+    events = connector.client.events_after(0, run)["events"]
+    baseline = connector._baseline(connector.references())
+    references = connector.references()
+    context = {"controls": connector.client.read("/controls"), "health": connector.client.read("/health"),
+               "run_id": run, "latest_sequence": len(events),
+               "mission_dependencies": [references.lookup("mission_dependencies", identifier)["record"]
+                                        for identifier in references.catalog()["ids"]["mission_dependencies"]]}
+    mapped = connector.comparison(events, baseline, context)
+    monkeypatch.setattr(connector, "reviewed_map", None)
+    plain = connector.comparison(events, baseline, context)
+    for before, after in zip(plain["candidates"], mapped["candidates"]):
+        assert after["disruption_rank"] == before["disruption_rank"], (activity, after["action"])
+        assert {item["function"]: item["effect"] for item in after["affected_functions"]} == {
+            item["function"]: item["effect"] for item in before["affected_functions"]}, (activity, after["action"])

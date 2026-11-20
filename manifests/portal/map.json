@@ -1,0 +1,348 @@
+{
+  "map_version": 1,
+  "system": "portal",
+  "reviewed_on": "2026-11-19",
+  "drafted_from": {
+    "run_id": "bbfa5285f9483ae9c4e42c60",
+    "graph_digest": "1d9d54715d08f9dcba3687341df13e8582a01fa3a85bbaa80c5419d167bb6d2d",
+    "model": "gpt-6-luna"
+  },
+  "keys": [
+    "host",
+    "process",
+    "account",
+    "destination"
+  ],
+  "flows": [
+    {
+      "id": "E-29A15CA396",
+      "fields": {
+        "host": "portal-api",
+        "process": "read",
+        "account": "key-reporting",
+        "destination": "reports"
+      },
+      "routine": true,
+      "functions": [
+        "scheduled-reports"
+      ]
+    },
+    {
+      "id": "E-645156FB80",
+      "fields": {
+        "host": "sync-worker",
+        "process": "partner-sync",
+        "account": "svc-sync",
+        "destination": "partner.example.test"
+      },
+      "routine": true,
+      "functions": [
+        "partner-sync"
+      ]
+    },
+    {
+      "id": "E-7583D73610",
+      "fields": {
+        "host": "portal-api",
+        "process": "upload",
+        "account": "key-cyd",
+        "destination": "hr"
+      },
+      "routine": true,
+      "functions": [
+        "staff-uploads"
+      ]
+    },
+    {
+      "id": "E-EF00470D50",
+      "fields": {
+        "host": "portal-api",
+        "process": "read",
+        "account": "key-ana",
+        "destination": "projects"
+      },
+      "routine": true,
+      "functions": [
+        "document-reading"
+      ]
+    }
+  ],
+  "functions": [
+    {
+      "function": "document-reading",
+      "label": "Document reading",
+      "criticality": "mission",
+      "flows": [
+        "E-EF00470D50"
+      ],
+      "services": [
+        "portal-api"
+      ],
+      "description": "Staff read documents through portal-api: the mission. No control of the catalog stops it."
+    },
+    {
+      "function": "staff-uploads",
+      "label": "Staff uploads",
+      "criticality": "business",
+      "flows": [
+        "E-7583D73610"
+      ],
+      "services": [
+        "portal-api"
+      ],
+      "description": "Staff upload documents through portal-api while it is read-write; read-only refuses them."
+    },
+    {
+      "function": "partner-sync",
+      "label": "Partner sync",
+      "criticality": "business",
+      "flows": [
+        "E-645156FB80"
+      ],
+      "services": [
+        "sync-worker"
+      ],
+      "description": "The sync worker's partner-sync uploads the shared folder to partner.example.test as svc-sync; blocking the partner stops it."
+    },
+    {
+      "function": "scheduled-reports",
+      "label": "Scheduled reports",
+      "criticality": "business",
+      "flows": [
+        "E-29A15CA396"
+      ],
+      "services": [
+        "portal-api"
+      ],
+      "description": "key-reporting reads the reports folder for the scheduled reports (the reviewed reference settles the Mapper's doubt); revoking that key stops them."
+    }
+  ],
+  "groups": [
+    {
+      "node": "N-91E2BEFB78",
+      "kind": "account",
+      "name": "key-ana",
+      "functions": [
+        "document-reading"
+      ]
+    },
+    {
+      "node": "N-6EF00CC984",
+      "kind": "account",
+      "name": "key-cyd",
+      "functions": [
+        "staff-uploads"
+      ]
+    },
+    {
+      "node": "N-8B342291BA",
+      "kind": "account",
+      "name": "key-reporting",
+      "functions": [
+        "scheduled-reports"
+      ]
+    },
+    {
+      "node": "N-4B6A510972",
+      "kind": "account",
+      "name": "svc-sync",
+      "functions": [
+        "partner-sync"
+      ]
+    },
+    {
+      "node": "N-093AB72825",
+      "kind": "destination",
+      "name": "hr",
+      "functions": [
+        "staff-uploads"
+      ]
+    },
+    {
+      "node": "N-0C6A9ECAD1",
+      "kind": "destination",
+      "name": "partner.example.test",
+      "functions": [
+        "partner-sync"
+      ]
+    },
+    {
+      "node": "N-8D05997340",
+      "kind": "destination",
+      "name": "projects",
+      "functions": [
+        "document-reading"
+      ]
+    },
+    {
+      "node": "N-E1A3775CD8",
+      "kind": "destination",
+      "name": "reports",
+      "functions": [
+        "scheduled-reports"
+      ]
+    },
+    {
+      "node": "N-52D1E38920",
+      "kind": "host",
+      "name": "partner",
+      "functions": [
+        "partner-sync"
+      ]
+    },
+    {
+      "node": "N-19A0C3E90A",
+      "kind": "host",
+      "name": "portal-api",
+      "functions": [
+        "document-reading",
+        "scheduled-reports",
+        "staff-uploads"
+      ]
+    },
+    {
+      "node": "N-EF6C7D67DD",
+      "kind": "host",
+      "name": "sync-worker",
+      "functions": [
+        "partner-sync"
+      ]
+    },
+    {
+      "node": "N-DE9E5A8A36",
+      "kind": "network",
+      "name": "portal-demo_host_access",
+      "functions": [
+        "document-reading",
+        "scheduled-reports",
+        "staff-uploads"
+      ]
+    },
+    {
+      "node": "N-193EA24820",
+      "kind": "network",
+      "name": "portal-demo_office",
+      "functions": [
+        "document-reading",
+        "partner-sync",
+        "scheduled-reports",
+        "staff-uploads"
+      ]
+    },
+    {
+      "node": "N-1F894931C5",
+      "kind": "network",
+      "name": "portal-demo_partner_net",
+      "functions": [
+        "partner-sync"
+      ]
+    },
+    {
+      "node": "N-729F239AC9",
+      "kind": "process",
+      "name": "partner-sync",
+      "functions": [
+        "partner-sync"
+      ]
+    },
+    {
+      "node": "N-C60A35E749",
+      "kind": "process",
+      "name": "read",
+      "functions": [
+        "document-reading",
+        "scheduled-reports"
+      ]
+    },
+    {
+      "node": "N-0FD1898650",
+      "kind": "process",
+      "name": "upload",
+      "functions": [
+        "staff-uploads"
+      ]
+    }
+  ],
+  "topology": {
+    "title": "Document portal",
+    "view_box": "0 0 740 290",
+    "node_size": [
+      150,
+      60
+    ],
+    "nodes": {
+      "n1": {
+        "label": "sync-worker",
+        "x": 20,
+        "y": 20,
+        "external": false
+      },
+      "n2": {
+        "label": "portal-api",
+        "x": 20,
+        "y": 110,
+        "external": false
+      },
+      "n3": {
+        "label": "partner.example.test",
+        "x": 500,
+        "y": 20,
+        "external": true
+      },
+      "n4": {
+        "label": "reports",
+        "x": 260,
+        "y": 20,
+        "external": false
+      },
+      "n5": {
+        "label": "hr",
+        "x": 260,
+        "y": 110,
+        "external": false
+      },
+      "n6": {
+        "label": "projects",
+        "x": 260,
+        "y": 200,
+        "external": false
+      }
+    },
+    "edges": [
+      {
+        "id": "f1",
+        "from": "n1",
+        "to": "n3",
+        "label": "Partner sync",
+        "sides": "rl"
+      },
+      {
+        "id": "f2",
+        "from": "n2",
+        "to": "n4",
+        "label": "Scheduled reports",
+        "sides": "rl"
+      },
+      {
+        "id": "f3",
+        "from": "n2",
+        "to": "n5",
+        "label": "Staff uploads",
+        "sides": "rl"
+      },
+      {
+        "id": "f4",
+        "from": "n2",
+        "to": "n6",
+        "label": "Document reading",
+        "sides": "rl"
+      }
+    ],
+    "legend": [
+      {
+        "key": "flow",
+        "label": "Flows"
+      }
+    ]
+  }
+}

@@ -195,3 +195,40 @@ def test_no_scenario_word_reaches_the_mapper_from_the_warehouse(tmp_path, monkey
     prompt = json.dumps({"system": mapper.map_context(connector), "graph": mapper.compact_graph(graph)})
     assert not mapper.SCENARIO_WORDS.search(prompt)
     assert f'"{activity}"' not in prompt
+
+
+def test_the_mapper_names_the_warehouse_graph_through_its_own_connector(tmp_path, monkeypatch):
+    from product import flowmap
+    _service, labs, request = start_lab(tmp_path, monkeypatch)
+    run = labs["orders"].reset()["run_id"]
+    tick(labs, 3)
+    for activity in ("orders", "reconcile", "helper"):
+        labs["orders"].operator("/operator/step", {"run_id": run, "activity": activity})
+    connector = WarehouseConnector()
+    scan = connector.scanner().scan(lambda path: request("http://orders:8000" + path))
+    graph = flowgraph.build("warehouse", run, connector.flow_evidence(scan["events"], scan["metrics"]))
+    flows = [edge for edge in graph["edges"] if edge["kind"] == "flow"]
+    orders = [edge["id"] for edge in flows if edge["fields"]["destination"] == "order-service"]
+    archive = [edge["id"] for edge in flows if edge["fields"]["process"] == "inventory-reconciler"]
+    reply = {"functions": [
+        {"function": "order-intake", "label": "Order intake", "criticality": "mission", "nodes": [], "flows": orders,
+         "reason": "Both lanes submit orders to order-service."},
+        {"function": "archive-reconciliation", "label": "Archive reconciliation", "criticality": "business",
+         "nodes": [], "flows": archive, "reason": "The reconciler uploads to the archive."}],
+        "routine_flows": orders + archive, "unsure": [], "summary": "Orders and the reconciliation."}
+    model = FakeModel(final(reply))
+    map_id = mapper.maps.register(graph, mapper.map_context(connector))
+
+    async def go():
+        async with Client(mcp_for(connector)) as session:
+            return await mapper.MapperRunner(model, mapper.MapperMcpClient(session, map_id), settings()).run()
+    result = asyncio.run(go())
+    assert result["status"] == "completed" and len(orders) >= 2
+    references = connector.references()
+    dependencies = [references.lookup("mission_dependencies", identifier)["record"]
+                    for identifier in references.catalog()["ids"]["mission_dependencies"]]
+    draft = flowmap.draft(graph, result["naming"], system="warehouse", title=connector.title,
+                          dependencies=dependencies)
+    assert draft["differences"]["reference"]["found"] == ["archive-reconciliation", "order-intake"]
+    assert {item["label"] for item in draft["left_out"]} == {
+        edge["label"] for edge in flows if edge["suspicious"]}, "the helper's upload is left out"

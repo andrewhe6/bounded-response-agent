@@ -40,14 +40,14 @@ def fake_mapper(calls):
     return run
 
 
-def test_the_overview_shows_the_runs_graph_and_offers_a_first_map(p):
+def test_the_overview_shows_the_runs_graph_the_pinned_map_and_the_drift(p):
     portal_tick(p.env, 3)
     p.portal.routine()
     tick(p.browser, p.app)
     view = p.browser.get("/api/overview").json()["flowmap"]
     assert view["graph"]["flows"] > 0 and view["graph"]["run_id"] == p.portal.contract.run_id
-    assert view["pinned"]["status"] == "none"
-    assert view["drift"]["pinned"] is False and view["drift"]["offer"] is True
+    assert view["pinned"]["status"] == "pinned" and "Partner sync" in view["pinned"]["functions"]
+    assert view["drift"]["pinned"] is True and type(view["drift"]["offer"]) is bool
     assert view["mapper"]["status"] == "idle" and view["mapper"]["running"] is False
 
 

@@ -143,6 +143,15 @@ business function as predicates over the controls, two-step plans (`requires`), 
 (`changes`) and the comparison's uncertainties. [connect-a-system.md](connect-a-system.md) is the
 path from a Compose app to a pinned manifest.
 
+**Its flows and its map (section S).** The connector's flow evidence (`integrations/contract/flows.py`)
+comes from the same model: every event a unit comes from is a flow (the first unit field is where it
+starts, the last where it goes), the counters `units.anomalies` names meter flows, and an opted-in
+project's `docker inspect` gives each service's networks. So a flow that no unit source covers isn't
+in the graph: the warehouse's units are gateway uploads, so its order intake and label sync are not
+(see [the live record](releases/S-mapper.md)). A reviewed map beside the manifest
+(`manifests/<system>/map.json`, pinned as the system's `map` in `lock.json`) reaches the comparison,
+the impact tool and the grant recheck alike.
+
 ## The warehouse connector
 
 | Module | Role |

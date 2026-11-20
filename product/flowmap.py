@@ -144,6 +144,18 @@ def covered_flows(reviewed: Mapping[str, Any] | None) -> set[str]:
     return {item["id"] for item in (reviewed or {}).get("flows", [])}
 
 
+def covers(reviewed: Mapping[str, Any] | None, edge: Mapping[str, Any]) -> bool:
+    """Whether a pinned map reviewed this graph flow: the same flow, or one that agrees with every
+    key the observed flow knows (a counter may not name an account the reviewer filled in)."""
+    if not reviewed:
+        return False
+    if edge["id"] in covered_flows(reviewed):
+        return True
+    known = {key: value for key, value in edge["fields"].items() if value is not None}
+    return any(all((item.get("fields") or {}).get(key) == value for key, value in known.items())
+               for item in reviewed.get("flows", []))
+
+
 def review(comparison: Mapping[str, Any], graph: Mapping[str, Any] | None,
            reviewed: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Caution before review (S4): for each option of a checked comparison, the flows it may cut
@@ -163,7 +175,7 @@ def review(comparison: Mapping[str, Any], graph: Mapping[str, Any] | None,
         action = candidate.get("action")
         scope = graph.get("scopes", {}).get(action, [])
         cut = [edge for edge in flows if any(may_match(match, edge["fields"]) for match in scope)]
-        mine = [edge for edge in cut if not edge["suspicious"] and not edge["approved"] and edge["id"] not in covered]
+        mine = [edge for edge in cut if not edge["suspicious"] and not edge["approved"] and not covers(reviewed, edge)]
         options[action] = {"flows": [edge["label"] for edge in mine][:MAX_NAMED],
                            "ids": [edge["id"] for edge in mine][:MAX_NAMED * 4],
                            "note": (f"{UNREVIEWED}: " + "; ".join(edge["label"] for edge in mine[:3])
@@ -185,11 +197,10 @@ def drift(graph: Mapping[str, Any] | None, reviewed: Mapping[str, Any] | None) -
     if not graph:
         return None
     flows = [edge for edge in graph["edges"] if edge["kind"] == "flow" and not edge["suspicious"]]
-    covered = covered_flows(reviewed)
     keys = list((reviewed or {}).get("keys") or graph["fields"])
     known_nodes = {node_id(key, (item.get("fields") or {})[key]) for item in (reviewed or {}).get("flows", [])
                    for key in keys if (item.get("fields") or {}).get(key) is not None}
-    new_flows = [edge for edge in flows if edge["id"] not in covered]
+    new_flows = [edge for edge in flows if not covers(reviewed, edge)]
     used = {node for edge in flows for node in (edge["from"], edge["to"], *edge.get("via", ())) if node}
     new_nodes = [node for node in graph["nodes"] if node["id"] in used and node["id"] not in known_nodes]
     return {"pinned": bool(reviewed), "flows": len(new_flows), "nodes": len(new_nodes),

@@ -68,6 +68,19 @@ def test_a_pinned_map_covers_a_flow_and_without_a_graph_the_review_says_so():
     assert missing["status"] == "unavailable" and missing["options"] == {}
 
 
+def test_a_reviewed_flow_covers_an_observed_one_whose_key_a_counter_left_unknown():
+    lone = kiosk_graph(metered=[{"fields": {"till": "till-7", "destination": FEED}, "series": "sales_total",
+                                 "value": 4, "approved": False, "suspicious": False}])
+    edge = next(item for item in lone["edges"] if item["fields"]["till"] == "till-7")
+    edge["fields"] = {**edge["fields"], "destination": None}  # a counter that names only the till
+    filled = {"reviewed_on": "2026-11-20", "flows": [{"id": "E-0000000000", "fields": {"till": "till-7",
+                                                                                      "destination": FEED}}]}
+    assert flowmap.covers(filled, edge)
+    other = {"reviewed_on": "2026-11-20", "flows": [{"id": "E-0000000000", "fields": {"till": "till-8",
+                                                                                     "destination": FEED}}]}
+    assert not flowmap.covers(other, edge) and not flowmap.covers(None, edge)
+
+
 def test_the_review_never_changes_the_comparison():
     before = {"candidates": [{"action": PAUSE, "disruption_rank": 1, "limitations": ["x"]}], "uncertainties": []}
     after = deepcopy(before)

@@ -119,7 +119,12 @@ def pinned_folder(tmp_path, draft_map, *, pin=True, edit=None):
 
 def test_the_contract_connector_counts_a_map_only_when_its_lock_pins_it(tmp_path, monkeypatch):
     env, _, draft = portal_draft(tmp_path / "a", monkeypatch)
-    assert env.connector.pinned_map()["status"] == "none"
+    committed = env.connector.pinned_map()  # the portal's reviewed map, pinned in manifests/lock.json
+    assert committed["status"] == "pinned" and committed["map"]["reviewed_on"]
+    bare = tmp_path / "bare"
+    shutil.copytree(REPO / "manifests", bare)
+    (bare / "portal" / "map.json").unlink()
+    assert start_portal(tmp_path / "f", monkeypatch, manifests=bare).connector.pinned_map()["status"] == "none"
     pinned = start_portal(tmp_path / "b", monkeypatch, manifests=pinned_folder(tmp_path / "b", draft)).connector
     assert pinned.manifest.pinned, "a lock entry with a map still pins the manifest"
     found = pinned.pinned_map()

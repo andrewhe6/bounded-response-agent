@@ -40,9 +40,9 @@ would stop and cost, from the capture, and changes nothing.
 **A pinned map (S5, decision D28).** With `context["map"]`, a map a person reviewed and pinned
 (product/flowmap.py), its business functions stand in for the manifest's of the same name: each
 works while its services are available and no control that may cut one of its flows is in effect.
-The options are then ranked by the functions each interrupts, most critical first, and each keeps
-the manifest's order as `manifest_rank`; bounded autonomy's least-disruptive check must hold by
-both rankings. An unreviewed map never reaches the engine.
+Each option's rank then moves by what the map changes in its business cost (a map that agrees
+with the manifest changes none), and each keeps the manifest's as `manifest_rank`; bounded
+autonomy's least-disruptive check must hold by both rankings. An unreviewed map never reaches the engine.
 """
 
 from __future__ import annotations
@@ -545,8 +545,13 @@ class Model:
         mapped = None
         if reviewed:
             _, effective = self._effective(dependencies, reviewed)
-            self._rank(candidates, {str(record.get("function")): record.get("criticality")
-                                    for record in effective if type(record) is dict} if type(effective) is list else {})
+
+            def criticality(records: Any) -> dict[str, Any]:
+                return ({str(record.get("function")): record.get("criticality") for record in records
+                         if type(record) is dict} if type(records) is list else {})
+            plain = {item["action"]: [hit for hit in self.impact(item["action"], state, dependencies).get(
+                "dependencies", []) if hit["effect"] != "none"] for item in candidates}
+            self._rank(candidates, criticality(effective), plain, criticality(dependencies))
             mapped = {"reviewed_on": reviewed.get("reviewed_on"),
                       "functions": [item["function"] for item in reviewed.get("functions") or []]}
         return {"policy_id": self.policy_id, "provisional": True, **({"map": mapped} if mapped else {}),
@@ -566,17 +571,19 @@ class Model:
                         f"{mapped['reviewed_on']}; each option keeps the manifest's order as its manifest_rank."])]}
 
     @staticmethod
-    def _rank(candidates: list[dict[str, Any]], criticality: Mapping[str, Any]) -> None:
-        """S5: with a pinned map, rank the options by the business functions each interrupts (the
-        most critical first, then how many), then by the manifest's order, which each keeps as
-        `manifest_rank`. An unknown effect weighs like an interruption; a move to a backup lightly."""
-        def weight(item: Mapping[str, Any]) -> int:
-            if item["effect"] in ("interrupted", None):
-                return CRITICALITY_WEIGHT.get(criticality.get(item["function"]), 2)
-            return 1
+    def _rank(candidates: list[dict[str, Any]], criticality: Mapping[str, Any], plain: Mapping[str, Any],
+              reviewed_criticality: Mapping[str, Any]) -> None:
+        """S5: with a pinned map, each option's rank moves by what the map changes in its business
+        cost: the weight of the functions it interrupts by the map, less their weight by the
+        manifest alone (mission 3, business 2, supporting 1; an unknown effect weighs like an
+        interruption, a move to a backup 1). A map that agrees with the manifest changes no rank;
+        ties keep the manifest's order, which each option keeps as `manifest_rank`."""
+        def cost(affected: Any, weights: Mapping[str, Any]) -> int:
+            return sum(CRITICALITY_WEIGHT.get(weights.get(hit["function"]), 2)
+                       if hit["effect"] in ("interrupted", None) else 1 for hit in affected)
         ranked = sorted((item for item in candidates if item["disruption_rank"] != 0), key=lambda item: (
-            max((weight(hit) for hit in item["affected_functions"]), default=0), len(item["affected_functions"]),
-            item["disruption_rank"]))
+            item["disruption_rank"] + cost(item["affected_functions"], criticality)
+            - cost(plain.get(item["action"], []), reviewed_criticality), item["disruption_rank"]))
         for position, item in enumerate(ranked, 1):
             item["manifest_rank"], item["disruption_rank"] = item["disruption_rank"], position
 
