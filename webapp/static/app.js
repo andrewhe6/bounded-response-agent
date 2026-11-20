@@ -87,6 +87,14 @@ const actions = {
     if (!ok) return;
     await post('/api/detection', { relearn: true });
   }),
+  mapSystem: () => act(async () => {
+    const ok = await confirmDialog({ title: 'Map this system?', confirm: 'Map',
+      body: [h('p', null, "The Mapper reads the run's flow graph and drafts the system's business functions, what each "
+        + 'depends on and which flows look routine: up to 4 model calls and 100,000 tokens. It changes nothing in the '
+        + 'system, and its draft counts only once a person reviews and pins it.')] });
+    if (!ok) return;
+    await post('/api/map/start', { map: true });
+  }),
 };
 
 const MODE_NOTES = {

@@ -9,7 +9,7 @@ import { modeView, reviewDestination, writeState } from '../../webapp/static/hea
 import { unreviewed } from '../../webapp/static/decision.js';
 import { mapModel } from '../../webapp/static/map.js';
 import { nextStep, pipelineSteps } from '../../webapp/static/pipeline.js';
-import { systemModel } from '../../webapp/static/tabs/system.js';
+import { flowmapModel, systemModel } from '../../webapp/static/tabs/system.js';
 
 // A connector's map as the overview carries it (N9): the topology, and the state now and after.
 const TOPOLOGY = {
@@ -189,4 +189,23 @@ test('an option that may cut an unreviewed flow says so, and one that cuts none 
   assert.equal(unreviewed(proposal, 'narrow'), null);
   assert.equal(unreviewed(proposal, 'broad').note, 'May interrupt an unreviewed flow: a/b > c.');
   assert.equal(unreviewed({}, 'broad'), null);
+});
+
+test('the system tab shows the flow graph, the pinned map, the drift and offers to map again', () => {
+  const idle = flowmapModel({ graph: null, pinned: { status: 'none', detail: 'No reviewed map.' }, drift: null,
+    mapper: { status: 'idle' } });
+  assert.equal(idle.label, 'Map this system');
+  assert.equal(idle.offer, false);
+  assert.match(idle.rows[3][1], /only when you ask: up to 4 model calls/);
+  const drifting = flowmapModel({
+    graph: { flows: 5, approved: 3, suspicious: 1, nodes: 7, links: 0, updated_at: '2026-11-19T12:00:00+00:00' },
+    pinned: { status: 'pinned', reviewed_on: '2026-11-20', functions: ['Partner sync'] },
+    drift: { pinned: true, flows: 1, nodes: 1, flow_labels: ['a/b > c'], offer: true },
+    mapper: { status: 'completed', finished_at: '2026-11-19T12:01:00+00:00', functions: [{ label: 'Partner sync' }],
+      todo: 4, usage: { calls: 1, call_limit: 4 }, draft: 'drafts/portal/map.json' } });
+  assert.equal(drifting.label, 'Map again');
+  assert.deepEqual(drifting.drift, ['a/b > c']);
+  assert.match(drifting.rows[2][1], /1 flow\(s\) and 1 node\(s\) the pinned map lacks/);
+  assert.match(drifting.rows[3][1], /1 business functions, 4 item\(s\) to review; 1 of 4 model calls/);
+  assert.equal(drifting.draft.where, 'drafts/portal/map.json');
 });

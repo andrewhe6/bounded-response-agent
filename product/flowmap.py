@@ -176,6 +176,28 @@ def review(comparison: Mapping[str, Any], graph: Mapping[str, Any] | None,
                           "reviewed scope, and a flow neither the baseline nor a pinned map covers only adds caution."}
 
 
+# ----- drift (S6) -----
+
+def drift(graph: Mapping[str, Any] | None, reviewed: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """What the run's graph shows that the pinned map lacks: its flows (the suspicious ones are the
+    watch's to flag, not drift) and the nodes they reach. None without a graph; without a pinned map,
+    every such flow is new. Model-free: the Mapper never runs on a scan, it is only offered again."""
+    if not graph:
+        return None
+    flows = [edge for edge in graph["edges"] if edge["kind"] == "flow" and not edge["suspicious"]]
+    covered = covered_flows(reviewed)
+    keys = list((reviewed or {}).get("keys") or graph["fields"])
+    known_nodes = {node_id(key, (item.get("fields") or {})[key]) for item in (reviewed or {}).get("flows", [])
+                   for key in keys if (item.get("fields") or {}).get(key) is not None}
+    new_flows = [edge for edge in flows if edge["id"] not in covered]
+    used = {node for edge in flows for node in (edge["from"], edge["to"], *edge.get("via", ())) if node}
+    new_nodes = [node for node in graph["nodes"] if node["id"] in used and node["id"] not in known_nodes]
+    return {"pinned": bool(reviewed), "flows": len(new_flows), "nodes": len(new_nodes),
+            "flow_labels": [edge["label"] for edge in new_flows][:8],
+            "node_names": [f"{node['kind']} {node['name']}" for node in new_nodes][:8],
+            "offer": bool(new_flows or new_nodes)}
+
+
 # ----- the draft -----
 
 def layout(graph: Mapping[str, Any], flows: Sequence[Mapping[str, Any]], functions: Sequence[Mapping[str, Any]],
