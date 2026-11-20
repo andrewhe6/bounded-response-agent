@@ -13,7 +13,8 @@ also a command of its own that can be run again alone (`bounded-agent <step> <sy
    that mounts them, whose `docker compose ... up -d` command it prints for the person to run.
 4. **Check** (Q2c, `bounded-agent verify-system`): the system against the contract, read-only.
 5. **Manifest** (Q2d, `bounded-agent draft`, then Q4's `bounded-agent review`): the reviewed manifest
-   this build ships for the system, or a local draft that observes only until a person pins it.
+   this build ships for the system, or a local draft that observes only until a person reviews it
+   part by part and pins it in the local lock (D27); attach offers that review at once.
 6. **Run** (Q2e, `bounded-agent start`): the settings, a free loopback port, one agent in the
    background, and the dashboard's link.
 
@@ -303,6 +304,9 @@ def attach(text: str | None, asker: Asker, *, name: str | None = None, port: int
         if not check_step(record, say, client=client):
             raise Stop(f"Fix what the check reports, then: bounded-agent attach {record.system}")
         manifest_step(record, say, client=client)
+        if record.manifest == "local":
+            from bounded_agent import review
+            review.offer(record, asker, say)
         run_step(record, say, port=port, start=start)
     except (Stop, ValueError, compose.DockerUnavailable) as problem:
         say(str(problem))

@@ -127,6 +127,8 @@ class ContractConnector:
                 "source": self.settings.read_url, "deployment": (scan or {}).get("run_id"),
                 "compatible": problem not in {"incompatible", "settings"}, "status": status,
                 "pinned": self.manifest.pinned, "business": dict(self.manifest.data["business"]),
+                # Q4b: which lock pins the manifest (the committed one, or a person's local review).
+                "lock": self.manifest.lock_name if self.manifest.pinned else None,
                 "runtime": None if self.runtime is None else {
                     "project": self.runtime.project, "status": self.runtime.problem or "read, read-only"},
                 "mission": self.manifest.data["mission"], "labels": labels}

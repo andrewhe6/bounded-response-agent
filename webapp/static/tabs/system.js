@@ -79,6 +79,9 @@ export function systemModel(overview) {
       ['System', connector.title || '–'], ['Connector', connector.id || '–'], ['Contract', connector.contract ?? '–'],
       ['Deployment', connector.deployment ? `run ${String(connector.deployment).slice(0, 8)}…` : '–'],
       ['Status', connector.compatible === false ? `incompatible: ${connector.status}` : connector.status || '–'],
+      // Q4b: which lock pins a contract system's manifest; a connector without one shows no row.
+      ...(connector.pinned === undefined ? [] : [['Manifest', connector.pinned
+        ? `pinned in ${connector.lock || 'its lock'}` : 'not pinned: observing only, every grant refused']]),
     ],
     watch: [
       ['Scans', `every ${watch.interval_seconds ?? '–'} seconds, whether or not this page is open`],

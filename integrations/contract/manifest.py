@@ -278,9 +278,17 @@ def lock(folder: Path = MANIFESTS) -> dict[str, Any]:
     return data["systems"]
 
 
-def local_entries() -> tuple[dict[str, Any], str]:
-    """The local lock's entries (D27), and how messages name it. Q4 writes and checks it."""
-    return {}, "the local lock"
+def local_entries() -> tuple[dict[str, Any], dict[str, str]]:
+    """The local lock's entries that verify (D27, local_lock.py), and why each other one doesn't."""
+    from integrations.contract import local_lock
+
+    return local_lock.entries(paths.config_dir())
+
+
+def _local_name(entry: dict[str, Any] | None) -> str:
+    if not entry:
+        return "the local lock"
+    return f"the local lock (reviewed by {entry['reviewer']} on {str(entry['reviewed_at'])[:10]})"
 
 
 def load(system: str, folder: Path | None = None, *, local: bool = False) -> Manifest:
@@ -311,12 +319,24 @@ def load(system: str, folder: Path | None = None, *, local: bool = False) -> Man
     except OSError:
         raise ValueError("The manifest's reviewed reference is missing.") from None
     digest = hashlib.sha256(raw).hexdigest()
-    entries, lock_name = local_entries() if local else (lock(folder), f"{folder.name}/lock.json")
+    refused: dict[str, str] = {}
+    if local:
+        entries, refused = local_entries()
+        lock_name = _local_name(entries.get(system))
+    else:
+        entries, lock_name = lock(folder), f"{folder.name}/lock.json"
     entry = entries.get(system)
     pinned = (type(entry) is dict and {"manifest", "reference"} <= set(entry)
               and (local or set(entry) <= {"manifest", "reference", "map"})
               and entry.get("manifest") == digest and entry.get("reference") == reference_digest)
-    return Manifest(data, path.parent, digest, reference_digest, pinned,
-                    None if pinned else f"The {system} manifest or its reference isn't pinned in "
-                                        f"{lock_name}: the agent observes only.",
-                    entry if pinned else None, lock_name)
+    if pinned:
+        problem = None
+    elif system in refused:  # T24: an entry edited outside the review, or copied from elsewhere
+        problem = f"The {system} manifest isn't pinned: {refused[system]}. The agent observes only."
+    elif local and entry:
+        problem = (f"The {system} manifest or its reference changed since {lock_name}: the agent observes only "
+                   f"until it is reviewed again (bounded-agent review {system}).")
+    else:
+        problem = (f"The {system} manifest or its reference isn't pinned in {lock_name}: the agent observes only."
+                   + (f" Review it to pin it: bounded-agent review {system}." if local else ""))
+    return Manifest(data, path.parent, digest, reference_digest, pinned, problem, entry if pinned else None, lock_name)

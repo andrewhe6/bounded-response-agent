@@ -1,0 +1,243 @@
+"""`bounded-agent review <system>`: a person reviews an attached system's manifest and pins it (Q4, D27).
+
+The review walks the draft part by part (wording, detection, comparison, reference, policy): what
+each part says, what it lets the agent do, and the reviewer's TODO list the draft came with; it
+opens the files in an editor on request. Nothing is pinned until the person confirms every part.
+Then it checks the files again (the manifest, its reference and, if there is one, its map), and
+records their digests, the reviewer and the time in the local lock, signed
+(integrations/contract/local_lock.py). An edited manifest, reference or map no longer matches
+its digests and observes only until it is reviewed again. A system that uses a manifest this
+build ships is pinned by the committed lock instead, reviewed in a pull request.
+"""
+
+from __future__ import annotations
+
+import getpass
+import hashlib
+import json
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+from bounded_agent import private, systems
+from bounded_agent.ask import Asker
+from bounded_agent.systems import Attached
+from integrations.contract import local_lock
+from integrations.contract.manifest import MAP_FILE, load
+from product import paths
+
+DOING = {
+    "wording": "It lets the agent describe the system and its controls in these words, to you and to the model.",
+    "detection": "It lets the agent flag matching activity and unusual counters for one analysis. A flag is evidence "
+                 "to weigh, never proof of intent and never authority.",
+    "comparison": "It lets the agent rank each control by what it stops and what it costs the mission, and verify "
+                  "a control by its probe.",
+    "reference": "It lets the agent tell approved activity from unusual activity.",
+    "policy": "It lets the agent apply a control only after your exact approval, or, for a flow restriction both the "
+              "manifest and the policy list, under bounded autonomy within its budget.",
+}
+
+
+def describe(manifest: dict[str, Any], reference: dict[str, Any]) -> dict[str, list[str]]:
+    """What each part of the draft says, in a few lines."""
+    actions = manifest["actions"]
+    policy = next((item for item in reference["response_policies"]
+                   if item["id"] == manifest["reference"]["policy_id"]), {})
+    baseline = next((item for item in reference["baselines"] if item["id"] == manifest["reference"]["baseline_id"]), {})
+    approval = set(policy.get("approval_required_for", []))
+    autonomy_record = policy.get("autonomy")
+    autonomy = set(autonomy_record.get("eligible_actions", [])) if type(autonomy_record) is dict else set()
+    counters = manifest.get("counters", {})
+    learned = sorted(counters.get("scope", {})) if type(counters) is dict else []
+    units = (manifest.get("comparison") or {}).get("units", {})
+    unit_names = sorted(units) if type(units) is dict else [str(item.get("id", "?")) for item in units
+                                                             if type(item) is dict]
+    parts = {
+        "wording": [f"Title: {manifest['title']}", f"Mission: {manifest['mission']}",
+                    f"Business: {manifest['business']['label']} ({manifest['business']['unit']})",
+                    *(f"{item['name']} ({item['kind']}, on {item['target']}): {item['label']}; could stop: "
+                      f"{item['could_stop']}; costs: {item['mission_disruption']}" for item in actions)],
+        "detection": [*(f"Rule {rule.get('id', '?')}: {rule.get('title', '')}" for rule in manifest.get("rules", [])),
+                      *([] if manifest.get("rules") else ["Rules: none: nothing is flagged by a rule"]),
+                      f"Reviewed baseline rules: {len(baseline.get('detection_rules', []))}",
+                      f"Checks: {', '.join(sorted(manifest.get('checks', {}))) or 'none'}",
+                      f"Counters the anomaly detector learns: {', '.join(learned) or 'none'}"],
+        "comparison": ([f"Units: {', '.join(unit_names) or 'none'}",
+                        *(f"{item['name']} stops {', '.join(map(str, item.get('stops', []))) or 'nothing listed'}"
+                          for item in actions)]
+                       if "comparison" in manifest else
+                       ["No comparison: the agent can only propose continued monitoring."]),
+        "reference": [f"Assets: {', '.join(item['id'] for item in reference.get('assets', [])) or 'none'}",
+                      f"Baseline {baseline.get('id', '?')}: what is approved",
+                      f"Behavior guides: {', '.join(item['id'] for item in reference.get('behavior_guides', []))}"],
+        "policy": [f"Policy {policy.get('id', '?')}: allowed {', '.join(policy.get('allowed_actions', []))}",
+                   *(f"{item['name']}: " + ("may run under bounded autonomy" if item["name"] in autonomy and
+                                            item.get("autonomy") else "needs your approval" if item["name"] in approval
+                                            else "allowed without approval: check this")
+                     for item in actions)],
+    }
+    return parts
+
+
+def _digest(raw: bytes) -> str:
+    return hashlib.sha256(raw).hexdigest()
+
+
+def checked(record: Attached) -> dict[str, Any]:
+    """The files as they are now, each validated, with the digests of exactly those bytes."""
+    from integrations.contract.connector import _records
+    from product.reference_store import validate_envelope
+
+    manifest = load(record.system, local=True)
+    reference_raw = manifest.reference_path.read_bytes()
+    reference = json.loads(reference_raw.decode("utf-8"))
+    validate_envelope(reference)
+    _records(manifest)(reference)
+    if _digest(reference_raw) != manifest.reference_digest:
+        raise ValueError("The reference changed while it was being checked: run the review again.")
+    found = {"manifest": manifest, "reference": reference, "reference_digest": _digest(reference_raw), "map": None}
+    map_path = manifest.folder / MAP_FILE
+    if map_path.is_file():
+        from product.flowmap import validate_map
+
+        raw = map_path.read_bytes()
+        data = validate_map(json.loads(raw.decode("utf-8")))
+        if data["system"] != record.system:
+            raise ValueError("The map names another system than its manifest.")
+        found["map"] = _digest(raw)
+    return found
+
+
+def editor(paths_to_open: list[Path]) -> None:
+    """Open the files in the person's editor ($VISUAL or $EDITOR), else the system's default app."""
+    chosen = os.environ.get("VISUAL") or os.environ.get("EDITOR")
+    if chosen and shutil.which(chosen.split()[0]):
+        subprocess.run([*chosen.split(), *map(str, paths_to_open)], check=False)
+        return
+    for path in paths_to_open:
+        if sys.platform == "win32":
+            os.startfile(str(path))  # noqa: S606 - the person's own file, in their default app
+        else:
+            subprocess.run(["open" if sys.platform == "darwin" else "xdg-open", str(path)], check=False)
+
+
+def review(system: str, asker: Asker, say: Callable[[str], None] = print, *,
+           open_files: Callable[[list[Path]], None] = editor, now: Callable[[], datetime] | None = None) -> int:
+    record = systems.load(system)
+    if record is None:
+        say(f"{system} isn't attached (bounded-agent list).")
+        return 1
+    if record.manifest != "local":
+        say(f"{system} uses a manifest this build ships, pinned in manifests/lock.json: it is reviewed in a pull "
+            "request, not here.")
+        return 1
+    folder = record.folder
+    if not (folder / "manifest.json").exists():
+        say(f"{system} has no manifest yet: bounded-agent draft {system}.")
+        return 1
+    todo = folder / "TODO.md"
+    if todo.is_file():
+        say(todo.read_text(encoding="utf-8").strip())
+    files = [folder / "manifest.json", folder / "reference.json",
+             *([folder / MAP_FILE] if (folder / MAP_FILE).is_file() else [])]
+    if asker.interactive and asker.yes("open_editor", "Open the manifest and reference in an editor first?"):
+        open_files(files)
+        asker.text("edited", "Press Enter when you have saved your changes", default="")
+    try:
+        found = checked(record)
+    except (OSError, ValueError) as error:
+        say(f"The draft doesn't pass its checks: {str(error)[:300]}. Fix it, then run the review again.")
+        return 1
+    parts = describe(found["manifest"].data, found["reference"])
+    for part in local_lock.PARTS:
+        say(f"\n{part.capitalize()}:")
+        for line in parts[part]:
+            say(f"  {line}")
+        say(f"  {DOING[part]}")
+        if not asker.yes(f"confirm_{part}", f"Confirm the {part}?"):
+            say(f"Nothing pinned: the {part} isn't confirmed. Edit the files in {folder}, then run "
+                f"bounded-agent review {system} again. The agent observes only.")
+            return 1
+    try:
+        again = checked(record)  # the files are pinned as they are now, not as they were shown
+    except (OSError, ValueError) as error:
+        say(f"The files changed during the review and no longer pass: {str(error)[:300]}. Nothing pinned.")
+        return 1
+    if again["manifest"].digest != found["manifest"].digest or again["reference_digest"] != found["reference_digest"] \
+            or again["map"] != found["map"]:
+        say("The files changed during the review: run it again, so you confirm what is pinned. Nothing pinned.")
+        return 1
+    reviewer = asker.text("reviewer", "Your name, for the lock", default=_user(), check=_reviewer)
+    stamp = (now or (lambda: datetime.now(timezone.utc)))().isoformat(timespec="seconds")
+    pin(system, manifest=again["manifest"].digest, reference=again["reference_digest"], map_digest=again["map"],
+        reviewer=reviewer, reviewed_at=stamp)
+    say(f"Pinned {system} in the local lock, reviewed by {reviewer}: the agent may now propose its controls, each "
+        "applied only after your approval (or under bounded autonomy where its policy allows it). An agent that "
+        f"already runs reads the pin when it restarts: bounded-agent stop {system}, then start.")
+    return 0
+
+
+def _user() -> str:
+    try:
+        return getpass.getuser()[:80] or "reviewer"
+    except (OSError, KeyError):
+        return "reviewer"
+
+
+def _reviewer(value: str) -> str:
+    value = value.strip()
+    if not 0 < len(value) <= 80 or any(character in value for character in "\r\n"):
+        raise ValueError("A name of up to 80 characters.")
+    return value
+
+
+def key(folder: Path) -> bytes:
+    """The local lock's key: made once, private, never printed."""
+    path = folder / local_lock.KEY
+    private.write(path, secrets.token_hex(32) + "\n")
+    secret = local_lock.key(folder)
+    if secret is None:
+        raise ValueError(f"The local lock's key {path} is malformed: remove it to make a new one (every local pin "
+                         "is then reviewed again).")
+    return secret
+
+
+def pin(system: str, *, manifest: str, reference: str, map_digest: str | None, reviewer: str,
+        reviewed_at: str) -> dict[str, Any]:
+    """The system's entry in the local lock, signed."""
+    folder = paths.config_dir()
+    secret = key(folder)
+    entry: dict[str, Any] = {"manifest": manifest, "reference": reference, "reviewer": reviewer,
+                             "reviewed_at": reviewed_at, "parts": list(local_lock.PARTS)}
+    if map_digest:
+        entry["map"] = map_digest
+    entry["signature"] = local_lock.sign(secret, system, entry)
+    entries = {name: value for name, value in local_lock.raw(folder).items() if name != system}
+    entries[system] = entry
+    private.write(folder / local_lock.LOCK, local_lock.serialize(entries), replace=True)
+    return entry
+
+
+def unpin(system: str) -> bool:
+    """Remove the system's entry (detach does); False when it had none."""
+    folder = paths.config_dir()
+    entries = local_lock.raw(folder)
+    if system not in entries:
+        return False
+    del entries[system]
+    private.write(folder / local_lock.LOCK, local_lock.serialize(entries), replace=True)
+    return True
+
+
+def offer(record: Attached, asker: Asker, say: Callable[[str], None]) -> int | None:
+    """Attach's handover (Q2d): review now, or later with `bounded-agent review`."""
+    if asker.yes("review_now", f"Review {record.system}'s draft now? Until a person pins it, the agent observes "
+                               "only. A draft usually needs its TODO list done first.", default=False):
+        return review(record.system, asker, say)
+    say(f"Review it when it is ready: bounded-agent review {record.system}")
+    return None

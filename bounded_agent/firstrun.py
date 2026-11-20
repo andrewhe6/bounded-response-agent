@@ -95,6 +95,13 @@ def setup(asker: Asker, *, say: Callable[[str], None] = print) -> int:
         value = asker.secret("api_key", "The model gateway's API key (not shown)", check=api_key)
         private.write(key, value + "\n")
         say(f"Wrote the key file {key.name} (not shown).")
+    from bounded_agent import review
+    from integrations.contract import local_lock
+
+    made = not (folder / local_lock.KEY).exists()
+    review.key(folder)  # the local lock's signing key (Q4b, D27)
+    say("Made the local lock's key (it signs the manifests you review and pin)." if made else
+        "Kept the local lock's key.")
     return 0
 
 

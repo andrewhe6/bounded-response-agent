@@ -3,9 +3,9 @@
 `list` shows each attached system, where it is, whether its agent runs and on which port, and
 which lock pins its manifest. `detach` stops the system's agent and, after asking, removes what
 attach made for it in this computer's folders: its settings, tokens, manifest and overrides (the
-system's folder of the private configuration) and its runtime folder. It changes nothing in the
-system itself: an override the person applied stays in force until they start the project without
-it, and detach prints that command.
+system's folder of the private configuration), its runtime folder and its entry in the local lock.
+It changes nothing in the system itself: an override the person applied stays in force until they
+start the project without it, and detach prints that command.
 """
 
 from __future__ import annotations
@@ -88,6 +88,8 @@ def detach(system: str, asker: Asker, say: Callable[[str], None] = print) -> int
     for path, root in ((folder, paths.systems_dir()), (runtime, paths.runtime_root())):
         if path.exists() and _inside(path, root):
             shutil.rmtree(path)
+    from bounded_agent import review
+    review.unpin(system)
     say(f"Detached {system}.")
     if applied and record.project:
         say(f"If you started {record.project} with the agent's override, it stays in force until you start it "
