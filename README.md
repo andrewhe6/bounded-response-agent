@@ -12,7 +12,25 @@ Everything is synthetic: nothing here touches a real system.
 Other Docker systems connect through the **agent contract**, a small HTTP interface the agent pulls,
 and a reviewed **manifest** of the system's actions, rules and model, with no Python of their own: the
 lab repository's **document portal** is the second system, and the warehouse lab can be reached that
-way too, through its adapter. [Connect another system](#connect-another-system) below.
+way too, through its adapter. `bounded-agent attach` connects any local Compose system in one guided
+command, an off-the-shelf app included, through an adapter it writes for it.
+
+## Quick start: install and attach
+
+Python 3.14, pipx and Docker Desktop first ([docs/install.md](docs/install.md) has each step and what
+success looks like). Then:
+
+```powershell
+pipx install --python 3.14 https://github.com/andrewhe6/bounded-response-agent/releases/download/v4.0.0/bounded_response_agent-4.0.0-py3-none-any.whl
+bounded-agent setup              # the private settings folder, the model gateway and its key
+bounded-agent attach             # choose a running Compose project; it asks the rest
+bounded-agent review <system>    # confirm its manifest, part by part, to let the agent act
+bounded-agent list               # each attached system, its agent's link, and its pin state
+```
+
+Every attached system observes only until you review and pin its manifest.
+[docs/connect-a-system.md](docs/connect-a-system.md) walks through it. The rest of this page runs
+the warehouse demo from a clone.
 
 ## What you need
 
@@ -141,41 +159,22 @@ every attack.
 
 ## Connect another system
 
-A system makes itself reachable by serving the [agent contract](docs/contracts/agent-contract-v1/README.md):
-natively, with the agent's `contract_kit` (the document portal does), or through an adapter
-container from [templates/adapter/](templates/adapter/README.md) (the warehouse lab's 3.2.0 adapter
-does). The agent then needs only a reviewed manifest and reference in `manifests/<system>/`, pinned
-in `manifests/lock.json`, and one `[contract]` table in a private configuration folder of its own.
-For the portal, from the lab repository's `portal/` folder, with Docker Desktop running:
+A system is reachable when it serves the [agent contract](docs/contracts/agent-contract-v1/README.md):
+natively, with the agent's `contract_kit` (the document portal does), or through an adapter (the
+warehouse lab's 3.2.0 adapter does, and `bounded-agent attach` writes one for an app that has
+none). For the portal, from the lab repository's `portal/` folder, with Docker Desktop running:
 
 ```powershell
 docker compose up -d --build --wait --wait-timeout 120
+.venv\Scripts\python.exe -m pip install -e .     # in the agent's clone, once
+bounded-agent attach portal-demo
 ```
 
-and in a second configuration folder (say `~/.bounded-response-conf-portal/`), `integrations.toml`:
-
-```toml
-[contract]
-system = "portal"
-read_url = "http://127.0.0.1:8775"
-control_via = "exec"
-exec_dir = "C:/path/to/bounded-response-docker/portal"
-exec_service = "portal-api"
-exec_program = "contract-control"
-```
-
-then, with `model.key` and `overrides.toml` copied there too:
-
-```powershell
-.venv\Scripts\python.exe -m pip install -e .
-bounded-agent check --config-dir $HOME\.bounded-response-conf-portal
-bounded-agent serve --port 8001 --config-dir $HOME\.bounded-response-conf-portal --runtime-dir runtime\portal
-```
-
-Each system gets its own agent, folders and port, so the warehouse's agent can keep running beside
-it. `bounded-agent verify-system --read-url http://127.0.0.1:8775` checks a running system against
-the contract, read-only, and `bounded-agent draft` drafts a manifest for a new one that observes only
-until it is reviewed and pinned. [docs/connect-a-system.md](docs/connect-a-system.md) has the whole path.
+Attach finds the contract on `127.0.0.1:8775`, checks it, uses the reviewed manifest this agent
+ships for the portal (pinned in `manifests/lock.json`), and starts the portal's own agent on a free
+port. Each system gets its own agent, folders and port, so the warehouse's agent can keep running
+beside it. [docs/connect-a-system.md](docs/connect-a-system.md) has the whole path, the adapter and
+the review.
 
 ## If something goes wrong
 
@@ -208,6 +207,7 @@ They run offline: no model, no Docker, no lab and no private settings.
 
 ## More documentation
 
+- [docs/install.md](docs/install.md) and [docs/connect-a-system.md](docs/connect-a-system.md): install the agent like a program, and attach it to a system.
 - [docs/demo-script.md](docs/demo-script.md): a presenter's walkthrough.
 - [docs/architecture.md](docs/architecture.md): how the parts fit together, and the trust boundaries.
 - [docs/connectors.md](docs/connectors.md): the connector interface, and how to add a system.
@@ -216,5 +216,5 @@ They run offline: no model, no Docker, no lab and no private settings.
 - [docs/warehouse-integration.md](docs/warehouse-integration.md): how the agent connects to the lab.
 - [docs/action-catalog.md](docs/action-catalog.md) and [docs/threat-model.md](docs/threat-model.md): actions, tiers and threats.
 - [docs/decisions/0003-product.md](docs/decisions/0003-product.md) and [0004-connectable-systems.md](docs/decisions/0004-connectable-systems.md): why the agent is built this way.
-- [docs/releases/v2.md](docs/releases/v2.md) and [docs/releases/MVP.md](docs/releases/MVP.md): the live verification records.
+- [docs/releases/v4.md](docs/releases/v4.md), [docs/releases/v2.md](docs/releases/v2.md) and [docs/releases/MVP.md](docs/releases/MVP.md): the live verification records.
 - [CHECKLIST.md](CHECKLIST.md) and [AGENTS.md](AGENTS.md): the plan, and the rules for agents and reviewers.

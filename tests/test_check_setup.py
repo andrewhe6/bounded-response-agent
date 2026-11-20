@@ -138,6 +138,11 @@ def test_requirements_are_compared_with_the_pins(setup, monkeypatch):
     assert result.status == "FAIL" and "mcp" in result.detail and "not-installed-package is missing" in result.detail
     assert "pip install -r requirements.txt" in result.fix
     assert set(load_checker().pinned_requirements()) >= {"mcp", "openai", "starlette", "uvicorn", "pytest"}
+    # Installed with pipx, the environment has no pip of its own: the pins alone are checked.
+    import importlib.util
+    monkeypatch.setattr(checker, "pinned_requirements", lambda: {"mcp": "2.2.0"})
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: None if name == "pip" else object())
+    assert checker.check_requirements() == checker.Result("OK", "Requirements", "1 pinned packages installed")
 
 
 def test_the_watch_limits_are_checked_and_shown(setup, capsys):

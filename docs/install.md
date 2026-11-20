@@ -68,8 +68,8 @@ Next: [attach the agent to a system](connect-a-system.md).
 
 | Folder | What is in it | Default |
 | --- | --- | --- |
-| Private configuration folder | The model settings (`overrides.toml`), the API key file, and each attached system's settings and tokens. Never inside a repository, never printed. | `~/.bounded-response-conf` (Windows: `C:\Users\<you>\.bounded-response-conf`); `BRA_CONFIG_DIR` or `--config-dir` chooses another |
-| Runtime folder | Each agent's store (`agent.sqlite3`), journals, log and process ID: one folder per system | `~/.bounded-response-runtime`; `BRA_RUNTIME_DIR` or `--runtime-dir` chooses another |
+| Private configuration folder | The model settings (`overrides.toml`) and the API key file; the local lock (`lock.json`) and its key (`lock.key`), which pin the manifests you review; and, in `systems/<system>/`, each attached system's settings, tokens, overrides and manifest. Never inside a repository, never printed | `~/.bounded-response-conf` (Windows: `C:\Users\<you>\.bounded-response-conf`); `BRA_CONFIG_DIR` or `--config-dir` chooses another |
+| Runtime folder | Each system's agent: its store (`agent.sqlite3`), journals, log and process ID, in `<system>/` | `~/.bounded-response-runtime`; `BRA_RUNTIME_ROOT` chooses another, and `BRA_RUNTIME_DIR` or `--runtime-dir` one agent's own |
 | System locks | One small file per system, so only one agent writes to it | `<temp>/bounded-response-agent/locks` |
 
 ## Upgrade
@@ -90,7 +90,9 @@ pipx uninstall bounded-response-agent
 ```
 
 **Success looks like** `uninstalled bounded-response-agent!`, and `bounded-agent` is no longer
-found. Your folders stay. To remove them too, stop every agent first, then delete:
+found. Your folders stay. To remove them too, detach every system before you uninstall
+(`bounded-agent detach <system>` stops its agent and removes its folders), or stop every agent
+(`bounded-agent stop <system>`) and, once uninstalled, delete:
 
 - the runtime folder, `~/.bounded-response-runtime` (the agents' stores and journals);
 - the private configuration folder, `~/.bounded-response-conf`. It holds your API key and each

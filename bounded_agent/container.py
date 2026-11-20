@@ -24,7 +24,8 @@ from product import __version__, paths
 
 OVERRIDE = "compose.agent.yaml"
 COPIED = ["server.py", "product", "integrations", "webapp", "contract_kit", "manifests", "reference"]
-LOCK_FILES = ["lock.json"]
+# The local lock and the key that checks it (D27), read-only: the agent never writes either.
+LOCK_FILES = ["lock.json", "lock.key"]
 
 
 def service_name(record: Attached) -> str:

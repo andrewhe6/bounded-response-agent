@@ -416,9 +416,14 @@ def test_the_container_mode_writes_a_hardened_override_and_never_runs_it(home, m
     assert "while this agent reaches the system at http://api:8000" in systems.stale_settings(record)
     with pytest.raises(attach.Stop, match="remove the file"):
         attach.run_step(record, lambda text: None)
-    # A file that isn't there is never mounted (Docker would make a folder of it).
+    # A file that isn't there is never mounted (Docker would make a folder of it); the local lock
+    # and its key are, read-only, once a review made them.
     (home / "conf" / "overrides.toml").unlink()
-    assert "overrides.toml" not in container.override_text(record, context)
+    assert "overrides.toml" not in container.override_text(record, context) and "lock" not in text
+    for name in ("lock.json", "lock.key"):
+        (home / "conf" / name).write_text("{}", encoding="utf-8")
+    again = container.override_text(record, context)
+    assert "/config/lock.json:ro" in again and "/config/lock.key:ro" in again
     dockerfile = (REPO / "deploy" / "Dockerfile").read_text(encoding="utf-8")
     assert "chown 10002 /runtime" in dockerfile and "pyproject.toml" not in dockerfile
 

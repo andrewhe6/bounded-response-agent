@@ -91,6 +91,9 @@ def check_requirements() -> Result:
             wrong.append(f"{name} {installed} instead of {version}")
     if wrong:
         return Result("FAIL", "Requirements", "; ".join(wrong), fix)
+    import importlib.util
+    if importlib.util.find_spec("pip") is None:  # a pipx environment shares pipx's own pip
+        return Result("OK", "Requirements", f"{len(pins)} pinned packages installed")
     try:
         checked = run([sys.executable, "-m", "pip", "check"])
     except (OSError, subprocess.SubprocessError):

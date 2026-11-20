@@ -25,7 +25,9 @@ The examples are for Windows PowerShell; on bash use `.venv/bin/python`.
 | Offline suite (about 2–3 minutes, nothing deselected) | `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider` |
 | One test file | `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider tests\test_autonomy.py` |
 | Setup checker, without or with the lab | `.venv\Scripts\python.exe tools\check_setup.py --no-lab` |
-| The `bounded-agent` command, once `pip install -e .` ran (or installed as a program, `docs/install.md`) | `bounded-agent version`, `bounded-agent setup`, `bounded-agent check --no-lab`, `bounded-agent serve`; one agent per system: `bounded-agent serve --port 8001 --config-dir <conf> --runtime-dir <runtime>`; a contract system: `bounded-agent verify-system --read-url <url>` (read-only), `bounded-agent draft --read-url <url>` (a draft manifest, never pinned) |
+| The `bounded-agent` command, once `pip install -e .` ran (or installed as a program, `docs/install.md`) | `bounded-agent version`, `bounded-agent setup`, `bounded-agent check [<system>] --no-lab`, `bounded-agent serve [<system>]`; attach a system: `bounded-agent attach [<project> \| <folder> \| <url>]` (guided; `--answers <file>` for scripts, `--container`), then `bounded-agent review <system>`, `list`, `start <system>`, `stop <system>`, `detach <system>`; its steps alone: `identities`, `verify-system`, `draft`; any contract system: `bounded-agent verify-system --read-url <url>` (read-only), `bounded-agent draft --read-url <url>` (never pinned) |
+| Build the release wheel, from a copy of the tree | as `tests/test_install.py` does: `setuptools.build_meta.build_wheel` in the copy (it writes beside its sources); `pipx install --python 3.14 <wheel>` installs it |
+| Q5's resilience harness (live runs only) | `.venv\Scripts\python.exe tools\resilience.py --fault before\|after\|lost <system>` |
 | Lab and dashboard together | `.venv\Scripts\python.exe tools\demo.py up`, then `status` and `down` |
 | The lab's own checks, from `bounded-response-docker\warehouse` | `python verify.py --in-process`, `python verify.py --local`, and in Docker `docker compose exec orders python verify.py` (with `--profile agent-contract` on `up`, it checks the adapter's reads too) |
 | The portal's checks, from `bounded-response-docker\portal` | `python verify.py --in-process` (both identity modes; `--capture` rewrites its examples), `python verify.py --local`, and in Docker `docker compose exec portal-api python verify.py` |
@@ -48,7 +50,9 @@ the tests in `tests/js/`.
   (or the folder `BRA_CONFIG_DIR` names). Never print, copy or commit them; `tools/check_setup.py`
   checks them without printing the key. Tests never read them.
 - Runtime state (`runtime/agent.sqlite3`, the JSONL journals, or the folder `BRA_RUNTIME_DIR` names) is
-  ignored by git and never committed.
+  ignored by git and never committed. An attached system's agent keeps it in
+  `~/.bounded-response-runtime/<system>/` (or under `BRA_RUNTIME_ROOT`), and its settings, tokens and
+  local manifest in `~/.bounded-response-conf/systems/<system>/`.
 
 ### Working habits that fit this repository
 
