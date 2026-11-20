@@ -24,7 +24,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from product.flowgraph import EDGE_ID, KEY, MAX_NAME, flow_id, node_id
+from product.flowgraph import EDGE_ID, KEY, MAX_NAME, flow_id, may_match, node_id
 
 MAP_VERSION = 1
 MAP_KEYS = {"map_version", "system", "reviewed_on", "drafted_from", "keys", "flows", "functions", "groups",
@@ -131,6 +131,49 @@ def validate_map(data: Any) -> dict[str, Any]:
     if SCENARIO_WORDS.search(json.dumps(data, ensure_ascii=False)):
         raise ValueError("A map names no scenario, attack or expected answer.")
     return data
+
+
+# ----- caution before review (S4) -----
+
+UNREVIEWED = "May interrupt an unreviewed flow"
+MAX_NAMED = 6
+
+
+def covered_flows(reviewed: Mapping[str, Any] | None) -> set[str]:
+    """The flows a pinned map reviewed: whatever it says of them, a person looked."""
+    return {item["id"] for item in (reviewed or {}).get("flows", [])}
+
+
+def review(comparison: Mapping[str, Any], graph: Mapping[str, Any] | None,
+           reviewed: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """Caution before review (S4): for each option of a checked comparison, the flows it may cut
+    besides the suspicious activity it targets that neither the reviewed baseline approves nor a
+    pinned map covers ("May interrupt an unreviewed flow"). Bounded autonomy refuses such an option
+    (product/autonomy.py); a person may still approve it. The review sits beside the comparison
+    (Decision's prompt and proposal carry both) and changes nothing in it, so the connector's own
+    recomputation of the comparison still matches. Only caution comes from it. Without a graph it
+    says so, and the gate fails closed."""
+    if graph is None:
+        return {"status": "unavailable", "graph_digest": None, "pinned_map": None, "options": {}, "unreviewed": None,
+                "limitation": "The flow graph is unavailable, so the flows each option would cut are unknown."}
+    covered = covered_flows(reviewed)
+    flows = [edge for edge in graph["edges"] if edge["kind"] == "flow"]
+    options, unreviewed_total = {}, set()
+    for candidate in comparison.get("candidates") or []:
+        action = candidate.get("action")
+        scope = graph.get("scopes", {}).get(action, [])
+        cut = [edge for edge in flows if any(may_match(match, edge["fields"]) for match in scope)]
+        mine = [edge for edge in cut if not edge["suspicious"] and not edge["approved"] and edge["id"] not in covered]
+        options[action] = {"flows": [edge["label"] for edge in mine][:MAX_NAMED],
+                           "ids": [edge["id"] for edge in mine][:MAX_NAMED * 4],
+                           "note": (f"{UNREVIEWED}: " + "; ".join(edge["label"] for edge in mine[:3])
+                                    + (f" and {len(mine) - 3} more" if len(mine) > 3 else "") + ".") if mine else None}
+        unreviewed_total.update(edge["id"] for edge in mine)
+    return {"status": "ok", "graph_digest": graph.get("digest"), "flows": len(flows),
+            "pinned_map": {"reviewed_on": reviewed["reviewed_on"], "flows": len(covered)} if reviewed else None,
+            "options": options, "unreviewed": len(unreviewed_total),
+            "limitation": "Flows from the system's events and counters; an option's cut is predicted from its "
+                          "reviewed scope, and a flow neither the baseline nor a pinned map covers only adds caution."}
 
 
 # ----- the draft -----

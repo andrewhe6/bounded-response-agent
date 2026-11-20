@@ -1,0 +1,140 @@
+"""S4: caution before review (decision D28).
+
+A flow in the graph that neither the reviewed baseline approves nor a pinned map covers, besides the
+suspicious activity an option targets, is listed under every option that may cut it ("May interrupt
+an unreviewed flow"), and bounded autonomy refuses those options (the gate's `flows_reviewed`). The
+review sits beside the comparison and never changes it, so nothing unreviewed makes an option more
+permissive; without a graph the gate fails closed. A pinned map that covers the flow lifts the
+caution, and a draft never does.
+"""
+
+from __future__ import annotations
+
+from copy import deepcopy
+
+import pytest
+
+from fake_connector import FEED, PAUSE
+from portal_fixture import tick as portal_tick
+from product import autonomy, flowgraph, flowmap
+from test_portal import ROWS, analyze, approve, log, p  # noqa: F401  (p is the portal app fixture)
+
+HELPER = "restrict_helper_flow"
+
+
+def kiosk_graph(*extra, metered=None):
+    flows = [{"fields": {"till": "till-1", "destination": FEED}, "count": 3, "approved": True, "suspicious": False},
+             {"fields": {"till": "till-1", "destination": "paste.example.test"}, "count": 1, "approved": False,
+              "suspicious": True}, *extra]
+    return flowgraph.build("kiosk", "run-1", {"fields": ["till", "destination"], "source": "till",
+                                              "target": "destination", "flows": flows, "metered": metered,
+                                              "scopes": {PAUSE: [{"destination": FEED}],
+                                                         "block_paste": [{"destination": "paste.example.test"}]}})
+
+
+def comparison(*actions):
+    return {"candidates": [{"action": "continue_monitoring"}, *({"action": name} for name in actions)]}
+
+
+def test_only_an_unreviewed_flow_besides_the_target_is_listed():
+    graph = kiosk_graph({"fields": {"till": "till-9", "destination": FEED}, "count": 2, "approved": False,
+                         "suspicious": False})
+    review = flowmap.review(comparison(PAUSE, "block_paste"), graph)
+    assert review["status"] == "ok" and review["unreviewed"] == 1
+    assert review["options"][PAUSE]["flows"] == ["till-9 > sales-feed"]
+    assert review["options"][PAUSE]["note"] == "May interrupt an unreviewed flow: till-9 > sales-feed."
+    # The suspicious upload is what the block targets; the approved sales are reviewed; monitoring cuts nothing.
+    assert review["options"]["block_paste"]["flows"] == [] and review["options"]["continue_monitoring"]["flows"] == []
+
+
+def test_a_metered_flow_no_event_shows_is_unreviewed_and_may_be_cut_through_an_unknown_key():
+    graph = kiosk_graph(metered=[{"fields": {"till": None, "destination": FEED}, "series": "sales_total",
+                                  "value": 4, "approved": False, "suspicious": False}])
+    # A metered flow with an unknown till joins the event flow it may be: nothing new is unreviewed.
+    assert flowmap.review(comparison(PAUSE), graph)["options"][PAUSE]["flows"] == []
+    lone = kiosk_graph(metered=[{"fields": {"till": "till-7", "destination": FEED}, "series": "sales_total",
+                                 "value": 4, "approved": False, "suspicious": False}])
+    assert flowmap.review(comparison(PAUSE), lone)["options"][PAUSE]["flows"] == ["till-7 > sales-feed"]
+
+
+def test_a_pinned_map_covers_a_flow_and_without_a_graph_the_review_says_so():
+    extra = {"fields": {"till": "till-9", "destination": FEED}, "count": 2, "approved": False, "suspicious": False}
+    graph = kiosk_graph(extra)
+    covered = {"reviewed_on": "2026-11-20", "flows": [{"id": flowgraph.flow_id(extra["fields"])}]}
+    review = flowmap.review(comparison(PAUSE), graph, covered)
+    assert review["options"][PAUSE]["flows"] == [] and review["pinned_map"] == {"reviewed_on": "2026-11-20",
+                                                                                "flows": 1}
+    missing = flowmap.review(comparison(PAUSE), None)
+    assert missing["status"] == "unavailable" and missing["options"] == {}
+
+
+def test_the_review_never_changes_the_comparison():
+    before = {"candidates": [{"action": PAUSE, "disruption_rank": 1, "limitations": ["x"]}], "uncertainties": []}
+    after = deepcopy(before)
+    flowmap.review(after, kiosk_graph({"fields": {"till": "till-9", "destination": FEED}, "count": 1,
+                                       "approved": False, "suspicious": False}))
+    assert after == before
+
+
+# ----- through the portal's dashboard: the gate refuses, a person may approve, a pinned map lifts it -----
+
+def collateral(env, monkeypatch, account="svc-mirror"):
+    """The counters show share-helper uploading to the partner as another account, which no event
+    shows: a flow the restriction may cut besides the uploads it targets, that nobody reviewed."""
+    original = env.connector.flow_evidence
+
+    def evidence(events, metrics=None, runtime=None):
+        found = original(events, metrics, runtime)
+        found["metered"] = [*(found.get("metered") or []), {
+            "fields": {"host": "sync-worker", "process": "share-helper", "account": account,
+                       "destination": "partner.example.test"},
+            "series": "upload_bytes", "value": 2048, "approved": False, "suspicious": False}]
+        return found
+    monkeypatch.setattr(env.connector, "flow_evidence", evidence)
+    return flowgraph.flow_id({"host": "sync-worker", "process": "share-helper", "account": account,
+                              "destination": "partner.example.test"})
+
+
+def test_an_unreviewed_flow_makes_the_restriction_wait_for_a_person(p, monkeypatch):
+    collateral(p.env, monkeypatch)
+    portal_tick(p.env, 3)
+    p.portal.attack(ROWS["PRT-03"]["step"])
+    overview = analyze(p)
+    proposal = overview["decision"]["proposal"]
+    assert proposal["action"] == HELPER
+    option = proposal["flow_review"]["options"][HELPER]
+    assert option["flows"] == ["sync-worker/share-helper/svc-mirror > partner.example.test"]
+    assert overview["execution"]["status"] != "verified" and p.portal.restricted is False
+    assert any("bounded autonomy declined" in line and "may interrupt an unreviewed flow" in line
+               for line in log(p.browser, "agent")), log(p.browser)
+    execution = approve(p)  # a person may still approve it
+    assert execution["status"] == "verified" and execution["authorized_by"] == "operator"
+
+
+def test_a_pinned_map_that_covers_the_flow_lets_autonomy_act(p, monkeypatch):
+    flow = collateral(p.env, monkeypatch)
+    reviewed = {"reviewed_on": "2026-11-20", "flows": [{"id": flow}]}
+    monkeypatch.setattr(p.env.connector, "pinned_map", lambda: {"status": "pinned", "map": reviewed,
+                                                                 "digest": "test", "detail": "pinned by the test"})
+    portal_tick(p.env, 3)
+    p.portal.attack(ROWS["PRT-03"]["step"])
+    overview = analyze(p)
+    assert overview["decision"]["proposal"]["flow_review"]["options"][HELPER]["flows"] == []
+    assert overview["execution"]["status"] == "verified" and overview["execution"]["authorized_by"] == "policy"
+
+
+@pytest.mark.parametrize("status", ["unpinned", "invalid", "none"])
+def test_a_draft_or_unpinned_map_never_lifts_the_caution(p, monkeypatch, status):
+    flow = collateral(p.env, monkeypatch)
+    monkeypatch.setattr(p.env.connector, "pinned_map", lambda: {
+        "status": status, "map": None, "digest": None, "detail": "not pinned",
+        "draft": {"flows": [{"id": flow}]}})
+    portal_tick(p.env, 3)
+    p.portal.attack(ROWS["PRT-03"]["step"])
+    overview = analyze(p)
+    assert overview["decision"]["proposal"]["flow_review"]["options"][HELPER]["flows"]
+    assert overview["execution"]["status"] != "verified"
+
+
+def test_the_gate_check_order_and_its_reason():
+    assert autonomy.CHECKS.index("flows_reviewed") == autonomy.CHECKS.index("least_disruptive") + 1

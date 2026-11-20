@@ -11,6 +11,7 @@ import asyncio
 import json
 import re
 import secrets
+from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
@@ -26,6 +27,10 @@ from product.timeutil import in_window, timestamp
 
 REASON_MAX_CHARS = 2000
 MISSION_IMPACT_MAX_CHARS = 1000
+# S4: the server's review of a comparison against the flow graph and the pinned map
+# (product/flowmap.py `review`), set around the Decision run it belongs to; None adds nothing, and
+# bounded autonomy then fails closed for want of it.
+FLOW_REVIEW: ContextVar[Callable[[dict[str, Any]], dict[str, Any]] | None] = ContextVar("flow_review", default=None)
 # The read tools a Decision run uses; none is offered to the model.
 DECISION_TOOLS = {**MONITOR_TOOLS, "get_response_policy": _tool(
     "get_response_policy", "Read the reviewed response planning policy; this does not grant approval.",
@@ -327,6 +332,10 @@ class DecisionRunner:
                         return self._result("insufficient_evidence", "Decision impact analysis is unavailable.")
                     analyses[(tool, name)] = result
             comparison = profile.comparison(events, baseline_result["record"], context, analyses)
+            # S4: the server's flow review names, for each option, the flows it may cut that no
+            # reviewed baseline or pinned map covers. It sits beside the comparison, unchanged.
+            review = FLOW_REVIEW.get()
+            flow_review = review(comparison) if review is not None else None
             # The policy is checked against the action registry.
             if (policy["id"] != policy_id or not profile.catalog.policy_covers(policy)
                     or baseline_result["record"]["id"] != baseline_id):
@@ -351,7 +360,7 @@ class DecisionRunner:
                             "report_id": report["report_id"], "run_id": report["run_id"],
                             "evidence_digest": evidence_digest,
                             "policy_sha256": source_sha, "policy_version": catalog["version"],
-                            **selection, "observed_comparison": comparison,
+                            **selection, "observed_comparison": comparison, "flow_review": flow_review,
                             "checked_reference_ids": sorted({policy_id, baseline_id}),
                             "approval_required": selection["action"] in policy["approval_required_for"],
                             "mode": mode, "proposal_only": True,
@@ -396,6 +405,7 @@ class DecisionRunner:
                                  "monitor_report": report, "environment": context,
                                  "events": events_result, "policy": policy_result,
                                  "baseline": baseline_result, "observed_comparison": comparison,
+                                 "flow_review": flow_review,
                                  "reference_records": reference_records,
                                  "allowed_citations": {"event_ids": citable,
                                                        "opened_reference_ids": sorted(references),

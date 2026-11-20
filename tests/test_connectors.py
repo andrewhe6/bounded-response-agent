@@ -278,7 +278,8 @@ def test_the_autonomy_gate_reads_the_kiosk_catalog():
     result = autonomy.gate(
         mode=autonomy.ON, store_available=True, policy=POLICY, policy_pinned=True,
         proposal={"action": PAUSE, "observed_comparison": {"candidates": [candidate], "full_run_in_window": True,
-                                                           "mission": {"mission_supported": True}}},
+                                                           "mission": {"mission_supported": True}},
+                  "flow_review": {"status": "ok", "options": {PAUSE: {"flows": [], "ids": [], "note": None}}}},
         report={"risk_level": "needs_review"}, current=True, executing=False, ledger=[], now=NOW,
         catalog=KioskCatalog)
     assert result["authorized"] is True

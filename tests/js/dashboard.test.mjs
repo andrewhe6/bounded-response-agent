@@ -6,6 +6,7 @@ import { test } from 'node:test';
 
 import { actionLabel, countdown, localTime, preconditionLabel, rate, RULES, setLabels, shortId, zoneLabel } from '../../webapp/static/format.js';
 import { modeView, reviewDestination, writeState } from '../../webapp/static/header.js';
+import { unreviewed } from '../../webapp/static/decision.js';
 import { mapModel } from '../../webapp/static/map.js';
 import { nextStep, pipelineSteps } from '../../webapp/static/pipeline.js';
 import { systemModel } from '../../webapp/static/tabs/system.js';
@@ -179,4 +180,13 @@ test('the system tab reads the connector, the watch, detection and the operation
   assert.deepEqual([model.operations[0].what, model.operations[0].outcome, model.operations[0].event],
     ['control: Restrict network flow', 'reconciled after a restart: not applied', '–']);
   assert.equal(systemModel({}).detection[0][1].startsWith('learning'), true);
+});
+
+test('an option that may cut an unreviewed flow says so, and one that cuts none says nothing', () => {
+  const proposal = { flow_review: { status: 'ok', options: {
+    narrow: { flows: [], ids: [], note: null },
+    broad: { flows: ['a/b > c'], ids: ['E-0000000001'], note: 'May interrupt an unreviewed flow: a/b > c.' } } } };
+  assert.equal(unreviewed(proposal, 'narrow'), null);
+  assert.equal(unreviewed(proposal, 'broad').note, 'May interrupt an unreviewed flow: a/b > c.');
+  assert.equal(unreviewed({}, 'broad'), null);
 });

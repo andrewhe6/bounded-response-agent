@@ -231,7 +231,7 @@ and rejection categories are sanitized; raw subprocess output and diagnostics
 never enter dashboard traces. See [warehouse-integration.md](warehouse-integration.md)
 for how the agent connects to the lab repository.
 
-The separate `reference/warehouse_reference.json` (`0.7.0-reviewed`) contains
+The separate `reference/warehouse_reference.json` (`0.8.0-reviewed`) contains
 warehouse assets, the mission dependencies, `BASE-WH-ORDERS` (with the approved processes,
 flows and inventory reads), three behavior guides and `POL-WH-RESPONSE` (with its bounded
 autonomy for `restrict_network_flow`). The baseline remains provisional. The response policy was

@@ -6,8 +6,8 @@ Everything comes from the reviewed manifest's comparison model (O7), so a system
   the last its target (a host and a destination, say). Every event a unit comes from is a flow
   observation, the approved ones too; the agent's own probes are already outside the model's unit
   sources;
-- the baseline's approved table says which flows it approves; a flow it doesn't approve, or that an
-  alert anomaly names, is suspicious, as in the comparison;
+- the baseline's approved table says which flows it approves; an event flow it doesn't approve, or
+  that an alert anomaly names, is suspicious: a unit the comparison's containments target;
 - the counters the model names for its anomalies (`units.anomalies`: the series, the labels that must
   match, and which label is which unit field) meter flows, which join the event flows they may be;
 - with an opted-in Compose project (O10), the services and the networks each is attached to, from
@@ -74,9 +74,10 @@ def evidence(model: Model | None, baseline: Any, references: Any, events: Sequen
                 continue
             values = {field: series["labels"].get(label) for field, label in spec["fields"].items()}
             values = {field: values.get(field) if type(values.get(field)) is str else None for field in fields}
-            approved = model.approves(values, rows)
+            # A metered flow joins the event flows it may be; one no event shows is no unit the
+            # comparison targets, so it is never suspicious here: unapproved, it is unreviewed (S4).
             metered.append({"fields": values, "series": series["name"], "value": series["value"],
-                            "approved": approved, "suspicious": not approved})
+                            "approved": model.approves(values, rows), "suspicious": False})
     return {"fields": fields, "source": fields[0], "target": fields[-1], "flows": tally.flows(),
             "metered": metered, "entities": entities, "links": links[:128] if links else links,
             "external": external_names(references)[:64],

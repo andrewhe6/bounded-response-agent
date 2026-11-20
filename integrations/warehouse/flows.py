@@ -11,10 +11,11 @@ A flow is a host, a process, the account it runs as, and a destination, as in th
   never logged;
 - the reviewed baseline: which flows and readers it approves, and which account a process runs as.
 
-A flow is suspicious when it is an external upload or an inventory read the baseline doesn't approve
-(what the comparison's suspicious flows and rule R3 look at). Denied and failed attempts are a
-control's effect, not a flow that ran, so they are left out. Each forward action's scope is the
-flows it would cut, as in the warehouse's agent-contract manifest.
+An event flow is suspicious when it is an external upload or an inventory read the baseline doesn't
+approve (what the comparison's suspicious flows and rule R3 look at); a flow only the counters show
+is never suspicious by itself. Denied and failed attempts are a control's effect, not a flow that
+ran, so they are left out. Each forward action's scope is the flows it would cut, as in the
+warehouse's agent-contract manifest.
 """
 
 from __future__ import annotations
@@ -101,8 +102,10 @@ def evidence(events: Sequence[Mapping[str, Any]], metrics: Mapping[str, Any] | N
             else:
                 continue
             if values["host"] and values["destination"]:
+                # Only events make the flows a containment targets: a metered flow is never suspicious
+                # by itself, and unapproved it is unreviewed (S4).
                 metered.append({"fields": values, "series": name, "value": value, "approved": approved,
-                                "suspicious": suspicious})
+                                "suspicious": False})
     return {"fields": list(FIELDS), "source": "host", "target": "destination", "flows": tally.flows(),
             "metered": metered, "external": list(EXTERNAL), "scopes": {name: [dict(match) for match in matches]
                                                    for name, matches in SCOPES.items()},

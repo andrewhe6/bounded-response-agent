@@ -37,7 +37,7 @@ REACH = {OBSERVE: 0, OFF: 1, ON: 2}
 DEFAULT_MODE = ON          # a fresh store starts with bounded autonomy on (D11); the switch persists
 SETTING = "autonomy_mode"  # the agent store's setting that keeps the operator's switch
 CHECKS = ("mode", "policy_pinned", "review_due", "action_eligible", "eligible_now", "stops_activity",
-          "least_disruptive", "monitor_needs_review", "evidence_current", "mission_healthy",
+          "least_disruptive", "flows_reviewed", "monitor_needs_review", "evidence_current", "mission_healthy",
           "nothing_executing", "budget", "cooldown")
 
 
@@ -157,6 +157,15 @@ def gate(*, mode: str, store_available: bool, policy: Any, policy_pinned: bool, 
         lesser = ["unknown"]
     check("least_disruptive", not lesser, "no less disruptive eligible option would stop the activity",
           "a less disruptive eligible option exists: " + ", ".join(lesser))
+    # S4 (decision D28): an option that may cut a flow no reviewed baseline or pinned map covers waits
+    # for a person. Without the flow graph's review, whether it does is unknown: the gate fails closed.
+    flow_review = proposal.get("flow_review") if type(proposal.get("flow_review")) is dict else {}
+    reviewed = flow_review.get("status") == "ok"
+    unreviewed = ((flow_review.get("options") or {}).get(action) or {}).get("flows")
+    check("flows_reviewed", reviewed and unreviewed == [],
+          "it would cut no flow that the reviewed baseline or a pinned map doesn't cover",
+          "may interrupt an unreviewed flow: " + "; ".join(unreviewed) if reviewed and unreviewed
+          else "the flow graph is unavailable, so whether it would cut an unreviewed flow is unknown")
     check("monitor_needs_review", report.get("risk_level") == "needs_review",
           "Monitor assessed the activity as needing review",
           f"Monitor assessed the activity as {report.get('risk_level') or 'unknown'}, not needs_review")

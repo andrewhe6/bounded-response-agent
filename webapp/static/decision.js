@@ -30,11 +30,20 @@ function functions(candidate) {
   return affected.length ? affected.join('; ') : 'none';
 }
 
+// S4 (pure): what the flow review says of one option, the flows it may cut besides the activity it
+// targets that neither the reviewed baseline nor a pinned map covers; null when there are none.
+export function unreviewed(proposal, action) {
+  const option = (((proposal || {}).flow_review || {}).options || {})[action];
+  return option && (option.flows || []).length ? option : null;
+}
+
 function comparisonTable(proposal, act, choosable) {
   const rows = (proposal.observed_comparison.candidates || []).map((item) => h('tr', {
     class: item.action === proposal.action ? 'chosen' : null,
   },
-  h('td', null, h('strong', null, actionLabel(item.action)), h('br'), h('small', { class: 'muted mono' }, item.target || 'no target')),
+  h('td', null, h('strong', null, actionLabel(item.action)), h('br'), h('small', { class: 'muted mono' }, item.target || 'no target'),
+    unreviewed(proposal, item.action) ? [h('br'), h('small', { class: 'caution', title: unreviewed(proposal, item.action).flows.join('; ') },
+      'May interrupt an unreviewed flow')] : null),
   h('td', { class: item.would_stop_observed_activity ? 'yes' : 'no' },
     item.would_stop_observed_activity ? 'Stops every flow' : (item.stops_flows || []).length ? 'Partly' : 'No'),
   h('td', null, (item.leaves_open || []).length
@@ -107,6 +116,7 @@ export function renderDecision(overview, act) {
     proposal.selected_by === 'operator' ? h('p', { class: 'notice' }, 'You chose this from the comparison.') : null,
     proposal.agent_note ? h('p', { class: proposal.after_rejection === 'resuggested' ? 'notice warn' : 'notice' }, proposal.agent_note) : null,
     autonomyNotice(monitoring ? null : decision.autonomy, awaiting),
+    !monitoring && unreviewed(proposal, proposal.action) ? h('p', { class: 'notice warn' }, unreviewed(proposal, proposal.action).note) : null,
     proposal.plan_next ? h('p', { class: 'notice info' }, `Step 1 of 2. Once this is verified, the agent analyzes again and proposes ${actionLabel(proposal.plan_next)}, which the system's own rules allow only after this step.`) : null,
     (proposal.less_disruptive_eligible || []).length ? h('p', { class: 'notice warn' },
       `A less disruptive option would also stop the activity: ${proposal.less_disruptive_eligible.map(actionLabel).join(', ')}.`) : null,
