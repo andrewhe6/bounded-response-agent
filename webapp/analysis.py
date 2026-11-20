@@ -172,7 +172,7 @@ class Analysis:
                                               f"{self.response_state.get('message', '')}")
             return
         refs = {"proposals": [proposal["proposal_id"]], "events": proposal["event_ids"]}
-        if proposal["action"] == self.connector.catalog.INVESTIGATION:
+        if proposal["action"] == self.connector.catalog.MONITORING:
             self.incident("proposed", f"Response {proposal['proposal_id']}: continue monitoring; no control "
                                       "changes", stage="proposed", refs=refs, action=proposal["action"])
             self.close_incident("monitoring", "the agent keeps monitoring; nothing needed a response")

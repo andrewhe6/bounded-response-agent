@@ -22,7 +22,7 @@ from product.timeutil import timestamp
 
 POLICY_ID, BASELINE_ID = "POL-KIOSK", "BASE-KIOSK"
 FEED = "sales-feed"
-INVESTIGATION, PAUSE, RESUME = "continue_monitoring", "pause_feed", "resume_feed"
+MONITORING, PAUSE, RESUME = "continue_monitoring", "pause_feed", "resume_feed"
 # The kiosk's detection rules, as data for the generic engine (decision D16).
 KIOSK_RULES = [
     {"id": "K1", "kind": "alert", "title": "a login the baseline doesn't list", "match": {"event_type": "login"},
@@ -56,11 +56,11 @@ class Entry:
 class KioskCatalog:
     """The kiosk's action registry: what exists, never who may run it (that is the policy's)."""
 
-    INVESTIGATION, REPAIR = INVESTIGATION, None
-    REGISTRY = {INVESTIGATION: Entry(INVESTIGATION, "", None, None, 0, True, None),
+    MONITORING, REPAIR = MONITORING, None
+    REGISTRY = {MONITORING: Entry(MONITORING, "", None, None, 0, True, None),
                 PAUSE: Entry(PAUSE, FEED, RESUME, None, 1, True, "pause"),
                 RESUME: Entry(RESUME, FEED, None, PAUSE, 1, True, "resume")}
-    FORWARD = (REGISTRY[INVESTIGATION], REGISTRY[PAUSE])
+    FORWARD = (REGISTRY[MONITORING], REGISTRY[PAUSE])
     AUTONOMY_ELIGIBLE = frozenset({PAUSE})
 
     @classmethod
@@ -93,7 +93,7 @@ class KioskCatalog:
                 and name in (policy or {}).get("approval_required_for", []))
 
 
-POLICY = {"id": POLICY_ID, "allowed_actions": [INVESTIGATION, PAUSE, RESUME], "approval_required_for": [PAUSE, RESUME],
+POLICY = {"id": POLICY_ID, "allowed_actions": [MONITORING, PAUSE, RESUME], "approval_required_for": [PAUSE, RESUME],
           "autonomy": {"eligible_actions": [PAUSE], "max_in_flight": 1, "max_per_window": 2,
                        "window_seconds": 600, "cooldown_seconds": 30, "review_due": "2099-01-01"}}
 BASELINE = {"id": BASELINE_ID, "approved_users": ["clerk"], "approved_uploads": [["till-1", "reports.example.test"]]}

@@ -89,7 +89,7 @@ COMPARISON = {
                       "Change purpose and approval authenticity are recorded claims, not independently verified.",
                       "Predicted control effects come from the lab contract; the Executor verifies them with fresh probes."],
 }
-MODEL = Model(COMPARISON, ACTIONS, investigation=actions.INVESTIGATION, policy_id=POLICY_ID)
+MODEL = Model(COMPARISON, ACTIONS, monitoring=actions.MONITORING, policy_id=POLICY_ID)
 
 
 def state(context: Mapping[str, Any]) -> dict[str, Any] | None:

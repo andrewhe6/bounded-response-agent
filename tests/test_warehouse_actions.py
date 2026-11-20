@@ -23,7 +23,7 @@ POLICY = ReferenceStore(REPO / "reference" / "warehouse_reference.json").lookup(
 
 def test_every_policy_action_is_registered_and_the_policy_is_covered():
     assert set(POLICY["allowed_actions"]) <= set(actions.REGISTRY)
-    assert set(POLICY["approval_required_for"]) == set(POLICY["allowed_actions"]) - {actions.INVESTIGATION}
+    assert set(POLICY["approval_required_for"]) == set(POLICY["allowed_actions"]) - {actions.MONITORING}
     assert actions.policy_covers(POLICY)
 
 
@@ -31,7 +31,7 @@ def test_reviewed_policy_lists_the_six_actions_five_reversals_and_the_repair():
     # C4b: every alternative, every reversal and the repair are in the policy, and all but monitoring
     # need approval.
     assert POLICY["allowed_actions"] == [entry.name for entry in actions.REGISTRY.values()]
-    assert POLICY["approval_required_for"] == [name for name in actions.REGISTRY if name != actions.INVESTIGATION]
+    assert POLICY["approval_required_for"] == [name for name in actions.REGISTRY if name != actions.MONITORING]
     text = json.dumps(POLICY).lower()
     assert "unavailable" not in text and "no warehouse execution authority" not in text
     for entry in actions.FORWARD[1:]:
@@ -71,7 +71,7 @@ def test_six_alternatives_in_disruption_order_with_exact_targets():
 
 def test_every_reversal_pairs_back():
     for entry in actions.FORWARD:
-        if entry.name == actions.INVESTIGATION:
+        if entry.name == actions.MONITORING:
             assert entry.control is None and entry.reversal is None and not entry.probes
             continue
         back = actions.REGISTRY[entry.reversal]
@@ -116,16 +116,16 @@ def test_policy_and_registry_disagreements_fail_closed():
     assert actions.policy_covers(NARROW)
     allowed, approval = NARROW["allowed_actions"], NARROW["approval_required_for"]
     assert not actions.policy_covers(changed(allowed_actions=[*allowed, "revoke_credentials"]))
-    assert not actions.policy_covers(changed(allowed_actions=[a for a in allowed if a != actions.INVESTIGATION]))
+    assert not actions.policy_covers(changed(allowed_actions=[a for a in allowed if a != actions.MONITORING]))
     assert not actions.policy_covers(changed(approval_required_for=[]))
-    assert not actions.policy_covers(changed(approval_required_for=[*approval, actions.INVESTIGATION]))
+    assert not actions.policy_covers(changed(approval_required_for=[*approval, actions.MONITORING]))
     assert not actions.policy_covers(changed(allowed_actions=allowed + allowed[:1]))
     assert not actions.policy_covers(changed(allowed_actions="block_one_destination"))
     assert not actions.policy_covers(None)
     # A reversal may be listed only with its action, and everything executable must be listed.
     without_block = [name for name in allowed if name != "block_one_destination"] + ["unblock_one_destination"]
     assert not actions.policy_covers(changed(allowed_actions=without_block, approval_required_for=without_block[1:]))
-    assert not actions.policy_covers(changed(allowed_actions=[actions.INVESTIGATION], approval_required_for=[]))
+    assert not actions.policy_covers(changed(allowed_actions=[actions.MONITORING], approval_required_for=[]))
     # The reviewed policy minus one action leaves that action's reversal without it.
     full = [name for name in POLICY["allowed_actions"] if name != "disable_account"]
     assert not actions.policy_covers({"allowed_actions": full, "approval_required_for": full[1:]})

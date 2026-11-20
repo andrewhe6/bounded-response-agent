@@ -232,7 +232,7 @@ def simulate_response(action: Any, state: Any, target: Any = None, flows: Any = 
         limitations.append(f"The order service is unavailable before the action; no containment restores it, "
                            f"only {actions.REPAIR}.")
     result = {"status": "ok", "action": action, "target": entry.target,
-              "already_in_effect": (action != actions.INVESTIGATION and after == controls
+              "already_in_effect": (action != actions.MONITORING and after == controls
                                     and (not entry.repair or available)),
               "controls_before": controls, "controls_after": after,
               "probes_before": before_probes, "probes_after": after_probes,

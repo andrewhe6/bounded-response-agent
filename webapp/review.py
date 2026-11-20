@@ -69,7 +69,7 @@ class Review:
         there is none, the agent's own recommendation once more; rejecting that ends it. An action
         the operator chose themselves is never suggested back to them. No model is called.
         """
-        if (proposal.get("mode") != self.connector.id or proposal["action"] == self.connector.catalog.INVESTIGATION
+        if (proposal.get("mode") != self.connector.id or proposal["action"] == self.connector.catalog.MONITORING
                 or proposal.get("after_rejection") == "resuggested" or self.proposal_evidence is None):
             return None
         comparison = proposal["observed_comparison"]
@@ -127,7 +127,7 @@ class Review:
             candidate = next((item for item in comparison["candidates"] if item["action"] == data["action"]), None)
             policy = self.proposal_evidence.references.lookup("response_policies", self.connector.policy_id) \
                 if self.proposal_evidence is not None else {}
-            if (candidate is None or data["action"] in {proposal["action"], self.connector.catalog.INVESTIGATION}
+            if (candidate is None or data["action"] in {proposal["action"], self.connector.catalog.MONITORING}
                     or data["target"] != candidate["target"] or not candidate["preconditions_hold"]
                     or not candidate["executable"] or policy.get("status") != "ok"
                     or self.connector.catalog.selectable(data["action"], policy["record"]) is not None):
@@ -201,7 +201,7 @@ class Review:
             return JSONResponse({"error": "Proposal expired or evidence changed."}, status_code=409)
         choice = data["choice"]
         # Only a registered control gets a grant; monitoring is acknowledged without one.
-        control_approval = choice == "approve" and proposal["action"] != self.connector.catalog.INVESTIGATION
+        control_approval = choice == "approve" and proposal["action"] != self.connector.catalog.MONITORING
         refusal = self.write_refusal() if control_approval else None
         if refusal is not None:
             return JSONResponse({"error": refusal}, status_code=409)
@@ -268,7 +268,7 @@ class Review:
 
     def answer_rejection(self, proposal: dict[str, Any]) -> None:
         """Offer the agent's follow-up to a rejected proposal, under review_lock."""
-        if proposal["action"] == self.connector.catalog.INVESTIGATION:
+        if proposal["action"] == self.connector.catalog.MONITORING:
             return  # nothing was proposed to change, so there is nothing to step down from
         followup = self.after_rejection(proposal)
         audit_id = "AUD-" + secrets.token_hex(6).upper()

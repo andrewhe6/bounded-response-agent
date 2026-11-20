@@ -143,7 +143,7 @@ class WarehouseResponseEvidence(WarehouseEvidence):
 def _failed_preconditions(name, prediction, context, stopped, covered, full_run, mission):
     """Why the action's preconditions don't hold now (empty when they do). `stopped` lists the
     suspicious flows still open now that this action would stop."""
-    if name == actions.INVESTIGATION:
+    if name == actions.MONITORING:
         return []
     failed = []
     if not full_run:
@@ -251,7 +251,7 @@ def comparison(events, baseline, context, analyses=None):
         could_stop, disruption = DESCRIPTIONS[entry.name]
         candidates.append({
             "action": entry.name, "target": entry.target, "disruption_rank": entry.rank,
-            "exact_target_observed": (None if entry.name == actions.INVESTIGATION else
+            "exact_target_observed": (None if entry.name == actions.MONITORING else
                                       bool(scoped) if entry.name in NEEDS_SUSPICIOUS_TRANSFER[:3]
                                       else any(e["source_asset"] == WORKSTATION for e in events)),
             # The completed transfers on the flows this action would stop: a containment cites one.

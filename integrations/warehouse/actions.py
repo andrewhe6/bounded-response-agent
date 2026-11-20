@@ -18,7 +18,7 @@ ACCOUNT = "svc-warehouse-helper"
 WORKSTATION = "workstation-07"
 ORDER_INTAKE = "order-intake"
 ORDER_SERVICE = "order-service"
-INVESTIGATION = "continue_monitoring"
+MONITORING = "continue_monitoring"
 REPAIR = "restart_order_service"
 
 
@@ -51,7 +51,7 @@ def _repair(name, target, probes, executable=False):
 
 # The description's six alternatives, least disruptive first, their five reversals, and one repair.
 _ENTRIES = (
-    _forward(INVESTIGATION, "", None, (), 0, executable=True),
+    _forward(MONITORING, "", None, (), 0, executable=True),
     _forward("restrict_network_flow", FLOW, "allow_network_flow", ("helper", "reconcile"), 1, executable=True),
     _forward("block_one_destination", DESTINATION, "unblock_one_destination", ("helper",), 2, executable=True),
     _forward("disable_account", ACCOUNT, "enable_account", ("helper",), 3, executable=True),
@@ -78,7 +78,7 @@ AUTONOMY_ELIGIBLE = frozenset(name for name, kind in KINDS.items() if kind in AU
 # Plain names for the activity log and the dashboard's status line, written to follow "to".
 # The dashboard's plain names are in integrations/warehouse/labels.py.
 LABELS = {
-    INVESTIGATION: "keep monitoring",
+    MONITORING: "keep monitoring",
     "restrict_network_flow": "restrict the helper's archive flow",
     "block_one_destination": f"block {DESTINATION}",
     "disable_account": f"disable {ACCOUNT}",
@@ -129,9 +129,9 @@ def policy_covers(policy) -> bool:
     if allowed is None or approval is None:
         return False
     listed = set(allowed)
-    return (INVESTIGATION in listed and listed <= set(REGISTRY)
+    return (MONITORING in listed and listed <= set(REGISTRY)
             and all(REGISTRY[name].reverses is None or REGISTRY[name].reverses in listed for name in listed)
-            and set(approval) == listed - {INVESTIGATION}
+            and set(approval) == listed - {MONITORING}
             and {name for name, entry in REGISTRY.items()
                  if entry.executable and entry.reverses is None} <= listed)
 
@@ -141,7 +141,7 @@ def selectable(name, policy) -> str | None:
     entry = forward(name)
     if entry is None or type(policy) is not dict or name not in (policy.get("allowed_actions") or []):
         return "The recommended action is not policy-allowed."
-    if name != INVESTIGATION and name not in (policy.get("approval_required_for") or []):
+    if name != MONITORING and name not in (policy.get("approval_required_for") or []):
         return "Containment lacks an approval requirement in policy."
     if not entry.executable:
         return "The recommended action is not executable in this build."
@@ -151,6 +151,6 @@ def selectable(name, policy) -> str | None:
 def grantable(name, target, policy) -> bool:
     """Whether an approved proposal for this action and target may receive a grant."""
     entry = forward(name)
-    return (entry is not None and name != INVESTIGATION and entry.executable and target == entry.target
+    return (entry is not None and name != MONITORING and entry.executable and target == entry.target
             and policy_covers(policy) and name in policy["allowed_actions"]
             and name in policy["approval_required_for"])

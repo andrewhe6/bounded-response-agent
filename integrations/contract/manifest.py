@@ -58,7 +58,7 @@ ACTION_KEYS = {"name", "kind", "target", "reversal", "disruption", "executable",
 # An action's effect for the comparison (O7, product/comparison.py): optional, with `comparison`.
 EFFECT_KEYS = {"stops", "needs_suspicious", "requires", "target_observed", "verify"}
 OUTCOMES = {"allowed", "denied", "failed"}
-INVESTIGATION = "continue_monitoring"
+MONITORING = "continue_monitoring"
 # Words a reviewed manifest never holds: what the lab's operators call their attacks and scenarios.
 SCENARIO_WORDS = re.compile(r"\b(scenarios?|attacks?|answer[_ ]key|expected[_ ]answers?)\b", re.IGNORECASE)
 
@@ -177,7 +177,7 @@ def validate(data: Any) -> None:
             raise ValueError(f"Action {action['name']!r} is verified by a probe the manifest doesn't list.")
     if "comparison" in data:
         from product.comparison import Model
-        Model(data["comparison"], [action for action in data["actions"]], investigation=INVESTIGATION,
+        Model(data["comparison"], [action for action in data["actions"]], monitoring=MONITORING,
               policy_id=data["reference"]["policy_id"])
     elif any(set(action) & (EFFECT_KEYS - {"verify"}) for action in data["actions"]):
         raise ValueError("An action's effect needs the manifest's comparison.")
@@ -193,7 +193,7 @@ def _actions(actions: Any) -> None:
         if type(action) is not dict or not ACTION_KEYS <= set(action) or set(action) - ACTION_KEYS - EFFECT_KEYS:
             raise ValueError("An action has missing or unknown fields.")
         name, reversal = action["name"], action["reversal"]
-        if (type(name) is not str or not NAME.fullmatch(name) or name == INVESTIGATION
+        if (type(name) is not str or not NAME.fullmatch(name) or name == MONITORING
                 or action["kind"] not in FORWARD_KINDS
                 or (reversal is not None and (type(reversal) is not str or not NAME.fullmatch(reversal)))
                 or (action["kind"] == "repair") != (reversal is None)

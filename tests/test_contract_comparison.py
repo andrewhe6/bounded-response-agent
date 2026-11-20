@@ -17,7 +17,7 @@ from notes_system import FLOW
 from product.response import ResponseRunner
 from product.investigation import InvestigationRunner
 
-INVESTIGATION = "continue_monitoring"
+MONITORING = "continue_monitoring"
 
 
 def compared(env):
@@ -29,9 +29,9 @@ def compared(env):
 
 
 def least(candidates):
-    stopping = [item for name, item in candidates.items() if name != INVESTIGATION and item["preconditions_hold"]
+    stopping = [item for name, item in candidates.items() if name != MONITORING and item["preconditions_hold"]
                 and item["executable"] and item["would_stop_observed_activity"]]
-    return min(stopping, key=lambda item: item["disruption_rank"])["action"] if stopping else INVESTIGATION
+    return min(stopping, key=lambda item: item["disruption_rank"])["action"] if stopping else MONITORING
 
 
 def test_routine_exports_leave_nothing_to_stop(tmp_path):
@@ -39,10 +39,10 @@ def test_routine_exports_leave_nothing_to_stop(tmp_path):
     env.notes.export(1024)
     env.notes.read("key-staff")
     _, checked, candidates = compared(env)
-    assert checked["suspicious_flows"] == [] and least(candidates) == INVESTIGATION
+    assert checked["suspicious_flows"] == [] and least(candidates) == MONITORING
     assert candidates["restrict_export_flow"]["failed_preconditions"] == ["suspicious_transfer_observed"]
     assert [item["action"] for item in checked["candidates"]] == [
-        INVESTIGATION, "restrict_export_flow", "revoke_key", "block_export_destination", "set_read_only"]
+        MONITORING, "restrict_export_flow", "revoke_key", "block_export_destination", "set_read_only"]
 
 
 def test_each_shape_of_activity_has_its_least_disruptive_control(tmp_path):

@@ -95,9 +95,9 @@ def test_the_engine_refuses_a_model_outside_its_language():
         broken = deepcopy(COMPARISON)
         change(broken)
         with pytest.raises(ValueError):
-            Model(broken, ACTIONS, investigation="continue_monitoring", policy_id="POL-X")
+            Model(broken, ACTIONS, monitoring="continue_monitoring", policy_id="POL-X")
     with pytest.raises(ValueError):
-        Model(COMPARISON, [{**ACTIONS[0], "stops": [{"planet": "x"}]}], investigation="continue_monitoring",
+        Model(COMPARISON, [{**ACTIONS[0], "stops": [{"planet": "x"}]}], monitoring="continue_monitoring",
               policy_id="POL-X")
     holds = state_predicate({"all": [{"control": "a"}, {"not": {"service": "s"}}, {"healthy": True}]})
     assert holds({"controls": {"a": True}, "services": {"s": False}, "healthy": True})

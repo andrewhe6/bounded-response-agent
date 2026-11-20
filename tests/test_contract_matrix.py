@@ -28,7 +28,7 @@ from product.runtime_store import RuntimeJournal
 from test_dashboard_watch import log, restore, tick
 from webapp import create_app, deps
 
-INVESTIGATION = "continue_monitoring"
+MONITORING = "continue_monitoring"
 
 
 def faithful(connector, evidence):
@@ -37,10 +37,10 @@ def faithful(connector, evidence):
                "health": evidence.health, "controls": evidence.controls,
                "mission_dependencies": [], "anomalies": evidence.anomalies}
     checked = connector.comparison(evidence.data["events"], connector.reviewed_baseline(), context)
-    stopping = [item for item in checked["candidates"] if item["action"] != INVESTIGATION and item["preconditions_hold"]
+    stopping = [item for item in checked["candidates"] if item["action"] != MONITORING and item["preconditions_hold"]
                 and item["executable"] and item["would_stop_observed_activity"]]
     if not stopping:
-        return INVESTIGATION, "", [evidence.data["events"][-1]["event_id"]]
+        return MONITORING, "", [evidence.data["events"][-1]["event_id"]]
     best = min(stopping, key=lambda item: item["disruption_rank"])
     return best["action"], best["target"], best["supporting_event_ids"][-12:]
 
@@ -186,10 +186,10 @@ def test_a_pinned_draft_with_no_comparison_is_analyzed_through_to_monitoring(tmp
                                    progress).run(run_id=run_id, minutes=minutes)
 
     async def fake_response(client, report, digest_, progress):
-        chosen = proposal(action=INVESTIGATION, target="", event_ids=[client.evidence.data["events"][-1]["event_id"]],
+        chosen = proposal(action=MONITORING, target="", event_ids=[client.evidence.data["events"][-1]["event_id"]],
                           reference_ids=["BASE-NOTES", "POL-NOTES-RESPONSE"])
         chosen["alternatives"] = [{"action": other, "tradeoff": f"Synthetic impact of {other}"}
-                                  for other in env.connector.profile.actions if other != INVESTIGATION]
+                                  for other in env.connector.profile.actions if other != MONITORING]
         results.append(await ResponseRunner(FakeModel(final(chosen)), client,
                                             investigation.capped(replace(settings(), max_api_rounds=8)), progress).run(
             report=report, evidence_digest=digest_))
@@ -211,6 +211,6 @@ def test_a_pinned_draft_with_no_comparison_is_analyzed_through_to_monitoring(tmp
             tick(browser, app)
             assert any(line.startswith("flagged: a key use at notes-api was refused") for line in log(browser, "alert"))
             assert results and results[-1]["status"] == "completed", results
-            assert browser.get("/api/response").json()["proposal"]["action"] == INVESTIGATION
+            assert browser.get("/api/response").json()["proposal"]["action"] == MONITORING
     finally:
         contract_tools.captures._captures.clear()

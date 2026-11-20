@@ -55,13 +55,13 @@ def faithful_choice(evidence, refs):
         "rules": evidence.rules, "controls": evidence.controls, "mission_dependencies": mission_dependencies(refs),
         "anomalies": evidence.anomalies})
     items = {item["action"]: item for item in checked["candidates"]}
-    stopping = [item for item in checked["candidates"] if item["action"] != actions.INVESTIGATION
+    stopping = [item for item in checked["candidates"] if item["action"] != actions.MONITORING
                 and item["preconditions_hold"] and item["executable"] and item["would_stop_observed_activity"]]
     if stopping:
         return min(stopping, key=lambda item: item["disruption_rank"])["action"], {}
     if items["activate_backup"]["enables"]:
         return "activate_backup", {"plan_next": items["activate_backup"]["enables"]}
-    return actions.INVESTIGATION, {}
+    return actions.MONITORING, {}
 
 
 @pytest.fixture(autouse=True)
@@ -414,8 +414,8 @@ def test_recorded_runs_replay_through_the_rules_and_the_comparison(case):
         checked = comparison(events["events"], baseline, {
             "latest_sequence": events["latest_sequence"], "run_id": health["run_id"], "health": health,
             "rules": rules, "controls": default_controls(health["run_id"]), "mission_dependencies": []})
-        stopping = sorted((item for item in checked["candidates"] if item["action"] != actions.INVESTIGATION
+        stopping = sorted((item for item in checked["candidates"] if item["action"] != actions.MONITORING
                            and item["preconditions_hold"] and item["would_stop_observed_activity"]),
                           key=lambda item: item["disruption_rank"])
-        answer = stopping[0]["action"] if stopping else actions.INVESTIGATION
+        answer = stopping[0]["action"] if stopping else actions.MONITORING
         assert answer in case["response"]["acceptable"] and answer == case["response"]["preferred"], label

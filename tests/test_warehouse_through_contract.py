@@ -102,7 +102,7 @@ def test_both_connectors_flag_every_recorded_event_and_edge_case_alike(tmp_path,
 
 @pytest.mark.parametrize("label,events,health,rules_view", CASES, ids=[case[0] for case in CASES])
 def test_both_comparisons_agree_on_every_recorded_checkpoint(label, events, health, rules_view):
-    model = Model(MANIFEST["comparison"], MANIFEST["actions"], investigation=actions.INVESTIGATION, policy_id="POL-WH-RESPONSE")
+    model = Model(MANIFEST["comparison"], MANIFEST["actions"], monitoring=actions.MONITORING, policy_id="POL-WH-RESPONSE")
     translated = [translate(event, {}) for event in events["events"]]
     run, dependencies = health["run_id"], mission_dependencies(REFERENCES)
     for controls, deps in itertools.product(list(control_states(run)), (dependencies, [])):
@@ -165,7 +165,7 @@ def w(tmp_path, monkeypatch):
         calls.append("response")
         action, target, cited = faithful(env.connector, client.evidence)
         fields = {}
-        if action == actions.INVESTIGATION:  # nothing stops it all: the backup that enables the isolation, with its plan
+        if action == actions.MONITORING:  # nothing stops it all: the backup that enables the isolation, with its plan
             evidence = client.evidence
             checked = env.connector.comparison(evidence.data["events"], BASELINE, {
                 "latest_sequence": evidence.data["latest_sequence"], "run_id": evidence.run_id,
@@ -247,7 +247,7 @@ def test_mx04_through_the_adapter_a_covered_burst_is_monitored_without_a_respons
     overview = analyze(w)
     proposal_ = overview["response"]["proposal"]
     assert proposal_ is not None, (overview["response"], overview["analysis"])
-    assert proposal_["action"] == actions.INVESTIGATION and proposal_["selected_by"] == "application", overview["response"]
+    assert proposal_["action"] == actions.MONITORING and proposal_["selected_by"] == "application", overview["response"]
     assert all("no_covering_change" in item["failed_preconditions"]
                for item in proposal_["observed_comparison"]["candidates"] if item["action"] in (
                    "restrict_network_flow", "block_one_destination", "disable_account", "isolate_workstation"))
@@ -282,7 +282,7 @@ def test_mx08_through_the_adapter_an_outside_block_is_lifted_after_quiet_seconds
     w.env.request("http://orders:8001/control", {"run_id": run, "action": "block_one_destination",
                                                  "target": "archive.example.test"}, True)
     overview = analyze(w)
-    assert overview["response"]["proposal"]["action"] == actions.INVESTIGATION, overview["response"]
+    assert overview["response"]["proposal"]["action"] == actions.MONITORING, overview["response"]
     assert any(text.startswith("flagged: a control changed outside the agent") and " · R5, evt-" in text
                for text in log(w.browser, "alert")), log(w.browser)
     quiet(w.app)
@@ -353,7 +353,7 @@ def test_the_adapter_serves_the_lab_to_the_contract_connector(tmp_path, monkeypa
     checked = connector.comparison(evidence.data["events"], BASELINE, {
         "latest_sequence": evidence.data["latest_sequence"], "run_id": evidence.run_id, "health": evidence.health,
         "controls": evidence.controls, "mission_dependencies": [], "anomalies": None})
-    best = min((item for item in checked["candidates"] if item["action"] != actions.INVESTIGATION
+    best = min((item for item in checked["candidates"] if item["action"] != actions.MONITORING
                 and item["preconditions_hold"] and item["would_stop_observed_activity"]),
                key=lambda item: item["disruption_rank"])
     assert best["action"] == "restrict_network_flow"  # what the warehouse connector proposes for a helper step

@@ -481,7 +481,7 @@ class Watch:
             self.note("alert", f"Response proposes to {self.label(response['action'])}; bounded autonomy "
                                f"authorized it by policy · {response['proposal_id']}, {calls} model calls")
         elif response["status"] == "completed" and response.get("action"):
-            if response["action"] == self.connector.catalog.INVESTIGATION:
+            if response["action"] == self.connector.catalog.MONITORING:
                 self.note("agent", f"Investigation rates the risk {investigation.get('risk_level')}; Response: keep monitoring, "
                                    f"no action needed · {response['proposal_id']}, {calls} model calls")
             elif response.get("observe_only"):

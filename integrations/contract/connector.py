@@ -26,7 +26,7 @@ from integrations.contract.client import ContractClient, Transport, http_transpo
 from integrations.contract.detection import Detection, describe_series
 from integrations.contract.evidence import (ANALYSIS_TOOLS, ContractResponseEvidence, ContractEvidence, dependencies,
                                             history_complete, state_of)
-from integrations.contract.manifest import INVESTIGATION, Manifest, load, load_map
+from integrations.contract.manifest import MONITORING, Manifest, load, load_map
 from integrations.contract.runtime import RuntimeReader
 from integrations.contract.settings import ContractSettings, load_contract_settings
 from integrations.contract.executor import ContractExecutor, ContractGrantChecks, derived
@@ -87,15 +87,15 @@ class ContractConnector:
         self._references = ReferenceStore(self.manifest.reference_path, _records(self.manifest))
         # The comparison model (O7): without one, monitoring is the only candidate.
         spec = self.manifest.data.get("comparison")
-        self.model = Model(spec, self.manifest.actions, investigation=INVESTIGATION, policy_id=self.policy_id) if spec else None
+        self.model = Model(spec, self.manifest.actions, monitoring=MONITORING, policy_id=self.policy_id) if spec else None
         effects = [action for action in self.manifest.actions if action["kind"] != "repair"]
         second = [action for action in effects if (action.get("requires") or {}).get("enabled_by")]
         self.profile = SimpleNamespace(
             mode=self.id, event_id_pattern=self.manifest.data["event_id_pattern"],
             investigation_instructions=self.manifest.data["instructions"]["investigation"],
             response_instructions=self.manifest.data["instructions"]["response"], routine_reason=ROUTINE_REASON,
-            actions=tuple(entry.name for entry in self.catalog.FORWARD) if self.model else (INVESTIGATION,),
-            investigation_action=INVESTIGATION, plan_next_options=tuple(action["name"] for action in second),
+            actions=tuple(entry.name for entry in self.catalog.FORWARD) if self.model else (MONITORING,),
+            monitoring_action=MONITORING, plan_next_options=tuple(action["name"] for action in second),
             plan_next_rule=("plan_next is only for " + ", ".join(
                 f"{action['requires']['enabled_by']} when it enables {action['name']}" for action in second)
                 + "." if second else "plan_next is null."),
@@ -267,7 +267,7 @@ class ContractConnector:
                     "completed_request_ids": [], "suspicious_flows": [], "suspicious_request_ids": [],
                     "denied_or_failed_request_ids": [], "receipt_ids": [], "request_count": 0,
                     "full_run_in_window": len(events) == context["latest_sequence"], "change_records": [],
-                    "candidates": [{"action": INVESTIGATION, "target": "", "disruption_rank": 0,
+                    "candidates": [{"action": MONITORING, "target": "", "disruption_rank": 0,
                                     "exact_target_observed": None, "supporting_event_ids": [], "stops_flows": [],
                                     "leaves_open": [], "would_stop_observed_activity": False, "enables": None,
                                     "mission_requirement_met": health["healthy"], "affected_functions": [],

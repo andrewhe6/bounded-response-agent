@@ -264,7 +264,7 @@ class AutonomyWiring:
         """
         proposal = self.response_state.get("proposal")
         if (self.response_state["status"] != "completed" or proposal is None or proposal.get("mode") != self.connector.id
-                or proposal["action"] == self.connector.catalog.INVESTIGATION or proposal.get("approval_required") is not True):
+                or proposal["action"] == self.connector.catalog.MONITORING or proposal.get("approval_required") is not True):
             return False
         async with self.review_lock:
             if self.response_state.get("proposal") is not proposal or self.response_state["operator_choice"] is not None:

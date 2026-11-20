@@ -21,7 +21,7 @@ from product import autonomy, flowgraph
 from product.comparison import Model, less_disruptive_eligible
 from product.flowgraph import flow_id
 
-INVESTIGATION = "continue_monitoring"
+MONITORING = "continue_monitoring"
 # Two containments that both stop the unit: `cut_destination` (the manifest's lighter) also cuts the
 # ledger's flow to the same destination, which the manifest's reviewer didn't know of.
 SPEC = {"units": {"fields": ["host", "process", "destination"],
@@ -57,7 +57,7 @@ def reviewed(criticality="mission"):
 
 
 def compare(pinned=None):
-    model = Model(deepcopy(SPEC), deepcopy(ACTIONS), investigation=INVESTIGATION, policy_id="POL-BOX")
+    model = Model(deepcopy(SPEC), deepcopy(ACTIONS), monitoring=MONITORING, policy_id="POL-BOX")
     return model.compare(EVENTS, BASELINE, {"state": deepcopy(STATE), "run_id": "run-1", "latest_sequence": 1,
                                              "dependencies": deepcopy(DEPENDENCIES), "map": pinned})
 

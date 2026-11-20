@@ -85,7 +85,7 @@ def model_free(report: dict[str, Any], mode: Any) -> bool:
             and report.get("response_review") is False)
 
 
-def contested(comparison: dict[str, Any], investigation_action: str) -> list[str]:
+def contested(comparison: dict[str, Any], monitoring_action: str) -> list[str]:
     """Containment the application's checks find eligible and able to stop observed activity.
 
     When Investigation calls the activity routine but this list isn't empty, the two disagree, and
@@ -93,21 +93,21 @@ def contested(comparison: dict[str, Any], investigation_action: str) -> list[str
     """
     # A step that enables the only stopping one (the two-step plan) is disputed too.
     return [item["action"] for item in comparison["candidates"]
-            if item["action"] != investigation_action and item["preconditions_hold"]
+            if item["action"] != monitoring_action and item["preconditions_hold"]
             and item["executable"] and (item["would_stop_observed_activity"] or item.get("enables"))]
 
 
 def routine_selection(report: dict[str, Any], comparison: dict[str, Any],
                       events: list[dict[str, Any]], profile: Any) -> dict[str, Any]:
     """Continued monitoring, built by trusted code from the checked comparison; no model is called."""
-    others = [item for item in comparison["candidates"] if item["action"] != profile.investigation_action]
+    others = [item for item in comparison["candidates"] if item["action"] != profile.monitoring_action]
     alternatives = []
     for item in others:
         eligibility = ("Its preconditions hold now." if item["preconditions_hold"] else
                        "Not eligible now: " + ", ".join(item["failed_preconditions"]) + ".")
         alternatives.append({"action": item["action"],
                              "tradeoff": f"{item['mission_disruption']} {eligibility}"[:300]})
-    return {"action": profile.investigation_action, "target": "",
+    return {"action": profile.monitoring_action, "target": "",
             "reason": (profile.routine_reason + report["assessment"])[:REASON_MAX_CHARS],
             "alternatives": alternatives,
             "mission_impact": profile.routine_mission_impact(comparison)[:MISSION_IMPACT_MAX_CHARS],
@@ -146,7 +146,7 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
     action = proposal["action"]
     if type(action) is not str or action not in names or action not in policy["allowed_actions"]:
         raise ResponsePolicyError("The recommended action is not policy-allowed.")
-    if (action != profile.investigation_action and action not in policy["approval_required_for"]):
+    if (action != profile.monitoring_action and action not in policy["approval_required_for"]):
         raise ResponsePolicyError("Containment lacks an approval requirement in policy.")
     # The connector's own rules for an action (its profile's `refuse_action`).
     refusal = profile.refuse_action(action, comparison)
@@ -381,7 +381,7 @@ class ResponseRunner:
                                     model_tool_calls=model_tool_calls)
 
             if application:
-                disputed = contested(comparison, profile.investigation_action)
+                disputed = contested(comparison, profile.monitoring_action)
                 if disputed:
                     self._record({"stage": "model_needed", "contested": disputed})
                     return self._result("needs_model", "The application's checks find eligible containment that "
