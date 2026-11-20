@@ -26,7 +26,8 @@ def make(record: Attached) -> list[str]:
     """Make the tokens that don't exist yet; return the names of those made now."""
     made = []
     for name in TOKENS:
-        if private.write(secrets_folder(record) / name, private.token() + "\n"):
+        # Readable by the container user its Compose secret mounts it for; the folder stays 0700.
+        if private.write(secrets_folder(record) / name, private.token() + "\n", mode=0o644):
             made.append(name)
     return made
 

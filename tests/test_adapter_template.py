@@ -111,6 +111,64 @@ def test_log_lines_become_contract_events_and_counters(wiki):
     assert adapter.poll_logs() == 1
 
 
+def gelf(tag, line, **extra):
+    return json.dumps({"version": "1.1", "host": "docker-desktop", "short_message": line, "_tag": tag,
+                       "_container_name": f"wiki-{tag}-1", **extra}).encode()
+
+
+def test_a_services_own_output_arrives_over_gelf_and_plain_lines_match_reviewed_patterns(wiki):
+    # Q3: an off-the-shelf app logs to its output; Docker's GELF driver sends each line to the adapter.
+    _, app, _, config = wiki
+    config = copy.deepcopy(config)
+    config["logs"] = [{"gelf": "web", "type_field": "kind", "patterns": [
+        {"regex": r"router: completed (?P<method>[A-Z]+) (?P<path>/\S*) for (?P<client>[0-9.]+):\d+, (?P<status>\d{3})",
+         "kind": "request"},
+        {"regex": r"Failed authentication attempt for (?P<user>\S+) from (?P<client>[0-9.]+)", "kind": "login_failed"}],
+        "map": {"request": {"event_type": "web_request", "source_asset": "web", "outcome_field": "status",
+                            "outcomes": {"200": "allowed", "303": "allowed", "404": "denied"}, "business": True,
+                            "detail": {"path": "path", "status": "status", "address": "client"}},
+                "login_failed": {"event_type": "login", "source_asset": "web", "outcome": "denied",
+                                 "detail": {"user": "user", "address": "client"}},
+                "page_view": {"event_type": "page_view", "source_asset": "web", "outcome": "allowed",
+                              "detail": {"user": "user"}}}}]
+    config["counters"] = [{"series": "requests", "from_event": "web_request", "labels": ["outcome"], "unit": "requests"}]
+    secrets = {"/run/secrets/agent_read_token": READ, "/run/secrets/agent_control_token": CONTROL,
+               "/run/secrets/app_admin_token": ADMIN}
+    adapter = adapter_module.Adapter(config, call=app, secret=secrets.__getitem__)
+    lines = ["2026/11/19 10:00:00 ...routing/logger.go:102:func1() [I] router: completed GET /explore for "
+             "172.20.0.1:51000, 200 OK in 3.1ms",
+             "2026/11/19 10:00:01 ...auth.go:170 [W] Failed authentication attempt for mallory from 172.20.0.1: bad",
+             json.dumps({"kind": "page_view", "user": "ana"}),
+             "2026/11/19 10:00:02 an unmatched line is no event"]
+    assert all(adapter.receive(gelf("web", line)) for line in lines)
+    assert adapter.receive(gelf("db", "another service's line")) is False  # no log configured for it
+    assert adapter.receive(b"\x1e\x0f" + b"chunk") is False and adapter.receive(b"not json") is False
+    import gzip
+    assert adapter.receive(gzip.compress(gelf("web", json.dumps({"kind": "page_view", "user": "bo"}))))
+    assert adapter.poll_logs() == 4
+    events = get(adapter, "/events")[1]["events"]
+    assert [(e["event_type"], e["outcome"]) for e in events] == [
+        ("web_request", "allowed"), ("login", "denied"), ("page_view", "allowed"), ("page_view", "allowed")]
+    assert events[0]["detail"] == {"path": "/explore", "status": 200, "address": "172.20.0.1"}
+    assert events[1]["detail"] == {"user": "mallory", "address": "172.20.0.1"}
+    assert get(adapter, "/health")[1]["business"]["count"] == 1
+    # A service that floods is bounded: the oldest lines are dropped first.
+    for number in range(adapter_module.MAX_QUEUED + 5):
+        adapter.receive(gelf("web", json.dumps({"kind": "page_view", "user": f"u{number}"})))
+    assert len(adapter.gelf["web"]) == adapter_module.MAX_QUEUED
+
+
+def test_an_admin_call_may_patch(wiki):
+    _, app, _, config = wiki
+    config = copy.deepcopy(config)
+    config["actions"][1]["apply"] = {"method": "PATCH", "url": "http://web:8080/admin/users/editor-17",
+                                     "body": {"prohibit_login": True}}
+    secrets = {"/run/secrets/agent_read_token": READ, "/run/secrets/agent_control_token": CONTROL,
+               "/run/secrets/app_admin_token": ADMIN}
+    adapter = adapter_module.Adapter(config, call=app, secret=secrets.__getitem__)
+    assert adapter.contract.handle("GET", "/capabilities", {"Authorization": f"Bearer {READ}"})[0] == 200
+
+
 def test_health_polls_record_changes_and_the_mission(wiki):
     adapter, app, _, _ = wiki
     adapter.poll_health()
@@ -152,8 +210,12 @@ def test_the_configuration_is_strict(wiki, tmp_path):
                "/run/secrets/app_admin_token": ADMIN}
     for change in (lambda c: c.update(shell="rm -rf /"),
                    lambda c: c["actions"][0]["apply"].update(url="https://evil.example/hook"),
-                   lambda c: c["actions"][0]["apply"].update(method="PATCH"),
-                   lambda c: c["actions"][0].update(kind="delete_everything")):
+                   lambda c: c["actions"][0]["apply"].update(method="TRACE"),
+                   lambda c: c["actions"][0].update(kind="delete_everything"),
+                   lambda c: c["logs"][0].update(gelf="web"),  # a file or a service's output, not both
+                   lambda c: c["logs"][0].update(patterns=[{"regex": "(", "kind": "x"}]),
+                   lambda c: c["logs"][0].update(patterns=[{"regex": "x" * 501, "kind": "x"}]),
+                   lambda c: c["logs"][0].update(command="tail -f /var/log/syslog")):
         broken = copy.deepcopy(config)
         change(broken)
         with pytest.raises(ValueError):

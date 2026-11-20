@@ -35,13 +35,16 @@ def folder(path: Path) -> bool:
     return True
 
 
-def write(path: Path, text: str, *, replace: bool = False) -> bool:
-    """Write a private file; False (nothing changed) when it exists and `replace` is false."""
+def write(path: Path, text: str, *, replace: bool = False, mode: int = 0o600) -> bool:
+    """Write a private file; False (nothing changed) when it exists and `replace` is false.
+
+    A token a container reads through a Compose secret (a bind mount, read by the container's own
+    user) is written 0644 instead: its folder (0700) keeps every other user of this computer out."""
     path = Path(path)
     folder(path.parent)
     flags = os.O_WRONLY | os.O_CREAT | (os.O_TRUNC if replace else os.O_EXCL) | getattr(os, "O_BINARY", 0)
     try:
-        handle = os.open(path, flags, 0o600)
+        handle = os.open(path, flags, mode)
     except FileExistsError:
         return False
     with os.fdopen(handle, "wb") as target:

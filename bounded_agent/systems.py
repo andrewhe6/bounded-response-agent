@@ -50,6 +50,10 @@ class Attached:
     agent_read_url: str | None = None
     agent_control_url: str | None = None
     networks: list[str] = field(default_factory=list)
+    # Q3: the adapter's loopback ports on this computer (read, control, gelf) and the services whose
+    # output it reads.
+    adapter_ports: dict[str, int] = field(default_factory=dict)
+    log_services: list[str] = field(default_factory=list)
 
     @property
     def folder(self) -> Path:

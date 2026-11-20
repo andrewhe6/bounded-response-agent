@@ -184,7 +184,9 @@ def identities_step(record: Attached, say: Callable[[str], None]) -> list[str]:
     made = identities.make(record)
     say(f"Made the agent's {' and '.join(made)} for {record.system} (kept in its private folder, never shown)."
         if made else f"Kept the agent's tokens for {record.system}.")
-    if record.kind != "compose" or record.service is None or record.adapter:
+    if record.adapter:
+        return []  # the adapter's own override mounts them (Q3)
+    if record.kind != "compose" or record.service is None:
         say(f"Give the system the tokens in {identities.secrets_folder(record)} its own way: read.token for reads, "
             "control.token for controls.")
         return []
@@ -264,9 +266,9 @@ class NoContract(Stop):
 
 def no_contract(missing: NoContract, asker: Asker, say: Callable[[str], None], *, name: str | None,
                 container: bool) -> Attached | None:
-    """A project that serves no agent contract."""
-    raise Stop(f"{missing} Serve it natively with contract_kit, or add an adapter from templates/adapter/ "
-               "(docs/connect-a-system.md).")
+    """A project that serves no agent contract: Q3's adapter, if the person wants one."""
+    from bounded_agent import adapter
+    return adapter.offer(missing.location, asker, say, name=name, container=container)
 
 
 def attach(text: str | None, asker: Asker, *, name: str | None = None, port: int | None = None,
@@ -291,6 +293,9 @@ def attach(text: str | None, asker: Asker, *, name: str | None = None, port: int
         else:
             say(f"Continuing with {record.system}, attached at {record.project or record.read_url}.")
         commands = identities_step(record, say)
+        if record.adapter:
+            from bounded_agent import adapter
+            commands = adapter.commands(record, say)
         if commands and not asker.yes("started", "Has the project been started with that command? "
                                                  "(attach checks it next)", default=True):
             say(f"Run it, then: bounded-agent attach {record.system}")
