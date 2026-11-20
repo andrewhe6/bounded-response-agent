@@ -1,6 +1,6 @@
 # Design notes
 
-Detailed behavior of the agent. The [README](../README.md) covers setup and gives a short
+Detailed behavior of the agent. The [README](../README.md) and [demo.md](demo.md) cover setup and gives a short
 summary; this page is the reference for how each part behaves and what it checks. Since plan
 revision 6 the generic parts live in `product/` and `webapp/`, and everything that knows the lab in
 its connector, `integrations/warehouse/` ([connectors.md](connectors.md)); the product's additions
@@ -36,8 +36,10 @@ An approved change record is logged as context (I1). Without a readable baseline
 approved, so R1-R3 flag every process start, upload and read. A flag means "worth an
 analysis", never proof of intent.
 
-When flagged activity has settled (one scan with no new events), the watch
-first decides whether a model is needed at all:
+When flagged activity has settled (one scan with no new events or, on a system
+whose routine events never stop, such as health checks or a traffic generator,
+three scans in a row with no new flag; `SETTLE_SCANS`, Q7), the watch first
+decides whether a model is needed at all:
 
 - **A containment echo needs none.** If every flagged event is a helper attempt
   that a control this agent applied and verified has already stopped, the watch
@@ -308,7 +310,7 @@ binding was introduced must be rerun through Monitor before warehouse Decision.
 
 ### Warehouse walkthrough
 
-This assumes the README's [Quick start](../README.md#quick-start): the dashboard is running and
+This assumes [demo.md](demo.md)'s setup: the dashboard is running and
 the lab is up. The
 scenario command starts a new run, so preserve any evidence you need before
 preparing it. From the `warehouse/` folder of your bounded-response-docker clone:

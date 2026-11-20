@@ -31,7 +31,9 @@ just finished reported.
 
 Everything that knows the system comes from the connector (product/integration.py): the scan, the
 rules, the echo, the problems a read can have, and the watch's own sentences about the system
-(`connector.wording`). The watch scans whenever the server runs, while it is switched on and the
+(`connector.wording`). Flagged activity has settled at a scan with no new event or, on a system
+whose routine events never stop (health checks, a traffic generator), after `SETTLE_SCANS` scans in
+a row with no new flag (Q7). The watch scans whenever the server runs, while it is switched on and the
 system answers (N8). It starts a model analysis only while a dashboard is open (it polled
 recently), unless the operator set `[watch] analyze_headless`; flagged activity otherwise waits,
 and says so. Before each scan the server reconciles any operation a stopped server left unsettled
@@ -61,6 +63,9 @@ AUTO_ROUNDS = 2                            # model rounds per stage in an automa
 AUTO_MINUTES = 60                          # the widest window, so the whole run is reviewed
 LOG_LIMIT = 500  # with a SCAN line every 5 seconds: about 40 minutes of history
 RETRY_REFUSED = timedelta(seconds=30)      # a refused automatic analysis keeps its flags and retries
+# Flagged activity has settled at a scan with no new event, or, on a system whose routine traffic
+# never stops (health checks, a traffic generator), once this many scans in a row brought no new flag.
+SETTLE_SCANS = 3
 UNDO_QUIET = timedelta(seconds=30)         # [watch] undo_quiet_seconds: quiet this long, propose the undo
 RATE_WINDOW = timedelta(minutes=1)         # the dashboard's business rate per minute
 GRAPH_SAVE = timedelta(seconds=30)         # S1: the flow graph is stored at most this often
@@ -152,6 +157,7 @@ class Watch:
         self.rate_samples: deque[tuple[datetime, int]] = deque()  # the business count over the last minute
         # Flagged activity not yet analyzed: {"id", "event"}; an unhealthy-mission flag has no event.
         self.pending: list[dict[str, Any]] = []
+        self.unflagged_scans = 0              # scans in a row with no new flag (SETTLE_SCANS)
         self.analyzed: list[dict[str, Any]] = []  # the flags the running analysis covers, for the map
         self.agent_controls: dict[str, dict[str, str]] = {}  # from the server: its verified controls
         self.analysis_inflight = False        # an automatic analysis this watch started
@@ -624,6 +630,7 @@ class Watch:
                       + (f", {alerts} flagged" if alerts else ""))
         if alerts:
             self.quiet_since = now
+        self.unflagged_scans = 0 if alerts else self.unflagged_scans + 1
         for event, match in matches:
             if match is None:
                 continue
@@ -677,7 +684,7 @@ class Watch:
             if not busy:
                 await self._offer_restore(now, urgent=False)
             return
-        if new or busy:
+        if busy or (new and self.unflagged_scans < SETTLE_SCANS):
             self._set("settling", f"{len(self.pending)} flagged event(s); waiting for the activity to settle.")
             return
         stopped = self.connector.contained(self.pending, self.connector.own_controls(self.agent_controls, scan),

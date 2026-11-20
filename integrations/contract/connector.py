@@ -259,8 +259,13 @@ class ContractConnector:
         analyses came from the same model through the read tools, so the engine recomputes them."""
         if self.model is None:
             health = context["health"]
+            # The same shape the model gives, with nothing grouped into units: Decision can still
+            # record continued monitoring (found live, Q7: a draft has no comparison, and Decision
+            # stopped as unavailable on the missing request lists).
             return {"baseline_id": baseline["id"], "policy_id": self.policy_id, "provisional": True,
                     "mission": {"mission_supported": health["healthy"]}, "controls": context["controls"],
+                    "completed_request_ids": [], "suspicious_flows": [], "suspicious_request_ids": [],
+                    "denied_or_failed_request_ids": [], "receipt_ids": [], "request_count": 0,
                     "full_run_in_window": len(events) == context["latest_sequence"], "change_records": [],
                     "candidates": [{"action": MONITOR, "target": "", "disruption_rank": 0,
                                     "exact_target_observed": None, "supporting_event_ids": [], "stops_flows": [],

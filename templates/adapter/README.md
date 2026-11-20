@@ -44,7 +44,8 @@ steps below are the same work by hand.
    - `logs`: for each log (a file's `path`, or a service's output, `gelf`), its line `patterns` if its
      lines are plain text, the field naming a line's kind and, for each kind the agent should
      see, the event type, the reporting asset, the outcome (fixed, or read from a field and mapped
-     through `outcomes`), and the `detail` fields to keep (`name: dotted.path`). Lines no rule
+     through `outcomes`, whose `"*"` entry, if any, takes every other value), and the `detail`
+     fields to keep (`name: dotted.path`). Lines no rule
      maps are skipped, as are lines the contract can't carry (too long, a nested value). Mark the
      business work (`"business": true`) whose rate the dashboard shows.
    - `counters`: labeled cumulative counters derived from events (the anomaly detector learns

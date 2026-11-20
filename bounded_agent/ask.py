@@ -21,6 +21,24 @@ class NeedsAnswer(ValueError):
     """No terminal to ask at, and no answer given for this key."""
 
 
+def at_terminal() -> bool:
+    """Whether a person can answer at this terminal. On Windows the null device also says it is a
+    terminal (found live, Q7), so there the console itself is asked."""
+    stream = sys.stdin
+    try:
+        if stream is None or not stream.isatty():
+            return False
+        if sys.platform != "win32":
+            return True
+        import ctypes
+        import msvcrt
+
+        mode = ctypes.c_uint32()
+        return bool(ctypes.windll.kernel32.GetConsoleMode(msvcrt.get_osfhandle(stream.fileno()), ctypes.byref(mode)))
+    except (AttributeError, OSError, ValueError):
+        return False
+
+
 def load_answers(path: Path | None) -> dict[str, Any]:
     """An `--answers` file: one JSON object of question keys."""
     if path is None:
@@ -45,7 +63,7 @@ class Asker:
                  read: Callable[[str], str] = input, secret: Callable[[str], str] = getpass.getpass,
                  write: Callable[[str], None] = print) -> None:
         self.answers = dict(answers or {})
-        self.interactive = sys.stdin.isatty() if interactive is None else interactive
+        self.interactive = at_terminal() if interactive is None else interactive
         self._read, self._secret, self.say = read, secret, write
 
     def has(self, key: str) -> bool:

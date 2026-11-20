@@ -3,8 +3,8 @@
 Both are random, made once in the system's folder of the private configuration (`secrets/`), and
 never printed, logged or returned. The override written beside them mounts them into the service
 that serves the contract as the Compose secrets `agent_read_token` and `agent_control_token` (the
-contract kit's and the adapter template's names). Attach never runs Compose: it prints the command
-for the person (decision D26), who applies it to their own project.
+contract kit's and the adapter template's names). Attach prints the command that starts the project
+with that override, and runs it only if the person says yes (decision D26, amended by Q7).
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ def override_text(record: Attached) -> str:
     folder = secrets_folder(record)
     return "\n".join([
         f"# Written by bounded-agent attach (Q2b): the agent's identities for {record.system}, mounted into",
-        f"# {record.service} as Compose secrets. Add it to the project's own files when you start it:",
+        f"# {record.service} as Compose secrets. Attach starts the project with it once you say yes, or run:",
         f"#   docker compose {' '.join(record.compose_args())} -f {OVERRIDE} up -d",
         "# The tokens stay in the agent's private folder; never copy them into a repository.",
         "services:",
@@ -61,10 +61,8 @@ def write_override(record: Attached) -> Path:
     return path
 
 
-def up_command(record: Attached, *overrides: Path) -> str:
-    """The command the person runs to start the project with the agent's override(s)."""
-    parts = ["docker", "compose", *record.compose_args()]
-    for path in overrides:
-        parts += ["-f", str(path)]
-    parts += ["up", "-d"]
-    return " ".join(f'"{part}"' if " " in part else part for part in parts)
+def up_command(record: Attached, *overrides: Path, build: bool = False) -> list[str]:
+    """The command that starts the project with the agent's override(s), as an argument list."""
+    from bounded_agent import compose
+
+    return compose.up_command(record.project or "", list(record.files), list(overrides), build=build)

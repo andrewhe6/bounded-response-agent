@@ -1,12 +1,14 @@
 """`bounded-agent setup`: the agent's first run on this computer (Q1c).
 
 It creates the private configuration folder (`BRA_CONFIG_DIR`, else ~/.bounded-response-conf)
-outside every repository, writes `overrides.toml` from the shipped template with the model gateway
-the person names, takes the gateway's key without echoing it (or copies it from a file) into the
-key file that `overrides.toml` names, and runs the setup checker's first checks. Run again, it
-keeps every file that exists and changes nothing; to change one, edit it or remove it and run
-setup again. It never prints the key, never calls a model and attaches no system: that is
-`bounded-agent attach`.
+outside every repository and asks which model the agent's analyses use (Q7): OpenAI's API, another
+OpenAI-compatible gateway that serves the Responses API, or none for now. For a model it writes
+`overrides.toml` from the shipped template and takes the key without echoing it (or copies it from
+a file) into the key file that `overrides.toml` names. With none, the agent still watches, detects
+and flags, but analyzes nothing; running setup again adds a model. Then it makes the local lock's
+key and runs the setup checker's first checks. Run again, it keeps every file that exists and
+changes nothing; to change one, edit it or remove it and run setup again. It never prints the
+key, never calls a model and attaches no system: that is `bounded-agent attach`.
 """
 
 from __future__ import annotations
@@ -23,6 +25,10 @@ from product import paths
 TEMPLATE = "config/overrides.example.toml"
 DEFAULT_MODEL = "gpt-4.1-nano"
 MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,119}$")
+OPENAI = "https://api.openai.com/v1"
+PROVIDERS = [("openai", f"OpenAI's API ({OPENAI}): you need an OpenAI API key"),
+             ("gateway", "another OpenAI-compatible gateway that serves the Responses API: you give its URL"),
+             ("none", "none for now: the agent watches and flags but analyzes nothing; run setup again to add one")]
 
 
 def gateway(value: str) -> str:
@@ -56,10 +62,10 @@ def render(template: str, base_url: str, model: str) -> str:
     return re.sub(r'(?m)^base_url = ".*"$', f'base_url = "{base_url}"', text, count=1)
 
 
-def key_path(overrides: Path) -> Path:
-    """The key file `overrides.toml` names, beside it unless absolute."""
+def key_path(overrides: Path, text: str | None = None) -> Path:
+    """The key file `overrides.toml` (or the text about to be written there) names, beside it unless absolute."""
     try:
-        name = tomllib.loads(overrides.read_text(encoding="utf-8-sig")).get("api_key_file")
+        name = tomllib.loads(text if text is not None else overrides.read_text(encoding="utf-8-sig")).get("api_key_file")
     except (OSError, UnicodeError, tomllib.TOMLDecodeError):
         raise ValueError("overrides.toml can't be read; fix it or remove it and run setup again.") from None
     if type(name) is not str or not 1 <= len(name) <= 500:
@@ -81,20 +87,35 @@ def setup(asker: Asker, *, say: Callable[[str], None] = print) -> int:
     overrides = folder / "overrides.toml"
     if overrides.exists():
         say("Kept overrides.toml (never overwritten).")
+        key = key_path(overrides)
+        if key.exists():
+            say(f"Kept the key file {key.name} (never shown or overwritten).")
+        else:
+            value = asker.secret("api_key", "The model's API key (not shown)", check=api_key)
+            private.write(key, value + "\n")
+            say(f"Wrote the key file {key.name} (not shown).")
     else:
-        template = paths.shipped(TEMPLATE).read_text(encoding="utf-8")
-        base_url = asker.text("base_url", "The model gateway's base URL (an OpenAI-compatible Responses API)",
-                              check=gateway)
-        model = asker.text("model", "The model name", default=DEFAULT_MODEL, check=model_name)
-        private.write(overrides, render(template, base_url, model))
-        say(f"Wrote overrides.toml: model {model} at {base_url}.")
-    key = key_path(overrides)
-    if key.exists():
-        say(f"Kept the key file {key.name} (never shown or overwritten).")
-    else:
-        value = asker.secret("api_key", "The model gateway's API key (not shown)", check=api_key)
-        private.write(key, value + "\n")
-        say(f"Wrote the key file {key.name} (not shown).")
+        provider = "gateway" if asker.has("base_url") else asker.choose(
+            "model_provider", "Which model should the agent use for its analyses?", PROVIDERS,
+            default="openai" if asker.interactive else None)
+        if provider == "none":
+            say("No model for now: the agent watches, detects and flags, but analyzes nothing. To add one later, "
+                "run bounded-agent setup again.")
+        else:
+            base_url = OPENAI if provider == "openai" else asker.text(
+                "base_url", "The gateway's base URL (an OpenAI-compatible Responses API)", check=gateway)
+            model = asker.text("model", "The model name", default=DEFAULT_MODEL, check=model_name)
+            text = render(paths.shipped(TEMPLATE).read_text(encoding="utf-8"), base_url, model)
+            key = key_path(overrides, text)
+            # Every answer first, the key included: a setup stopped half way writes nothing.
+            value = None if key.exists() else asker.secret("api_key", "The model's API key (not shown)", check=api_key)
+            private.write(overrides, text)
+            say(f"Wrote overrides.toml: model {model} at {base_url}.")
+            if value is None:
+                say(f"Kept the key file {key.name} (never shown or overwritten).")
+            else:
+                private.write(key, value + "\n")
+                say(f"Wrote the key file {key.name} (not shown).")
     from bounded_agent import review
     from integrations.contract import local_lock
 
@@ -106,8 +127,9 @@ def setup(asker: Asker, *, say: Callable[[str], None] = print) -> int:
 
 
 def main(*, base_url: str | None = None, model: str | None = None, key_file: Path | None = None,
-         asker: Asker | None = None, check: bool = True) -> int:
-    given = {"base_url": base_url, "model": model, "api_key_file": str(key_file) if key_file else None}
+         no_model: bool = False, asker: Asker | None = None, check: bool = True) -> int:
+    given = {"base_url": base_url, "model": model, "api_key_file": str(key_file) if key_file else None,
+             "model_provider": "none" if no_model else None}
     asker = asker or Asker({key: value for key, value in given.items() if value})
     try:
         status = setup(asker)

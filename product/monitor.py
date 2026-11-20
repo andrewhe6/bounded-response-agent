@@ -227,6 +227,9 @@ def load_settings(path: Path | None = None) -> MonitorSettings:
     """Read private metadata only; the key is loaded later when a run starts. The default is the
     configuration folder's overrides.toml, looked up at the call."""
     path = Path(path or CONFIG_PATH)
+    if not path.exists():
+        raise ValueError("No model is set up: run bounded-agent setup to add one. Until then the agent watches and "
+                         "flags, but analyzes nothing.")
     try:
         with path.open("rb") as source:
             raw = source.read(64 * 1024 + 1)

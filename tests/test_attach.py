@@ -32,12 +32,15 @@ APP_PASSWORD = "app-db-password-never-copied-5521"
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):
-    """A private folder and a runtime root of this test's own."""
+    """A private folder that `bounded-agent setup` prepared (its local lock's key), and a runtime root
+    of this test's own."""
     monkeypatch.setenv(paths.ENV, str(tmp_path / "conf"))
     monkeypatch.setenv(paths.RUNTIME_ROOT_ENV, str(tmp_path / "runtime"))
     monkeypatch.delenv(paths.RUNTIME_ENV, raising=False)
     monkeypatch.delenv(paths.SYSTEM_ENV, raising=False)
     (tmp_path / "conf").mkdir()
+    from bounded_agent import review
+    review.key(tmp_path / "conf")
     return tmp_path
 
 
@@ -179,8 +182,8 @@ def test_attach_goes_from_a_project_to_a_running_agent_that_observes_only(home, 
     override = (folder / "compose.identities.yaml").read_text(encoding="utf-8")
     assert "  api:\n    secrets: [agent_read_token, agent_control_token]" in override
     assert (folder / "secrets" / "read.token").resolve().as_posix() in override
-    assert f"-f {folder / 'compose.identities.yaml'} up -d" in said  # printed, never run
-    assert not [command for command in docker.commands if "up" in command]
+    assert f"-f {folder / 'compose.identities.yaml'} up -d" in said  # printed; a script that doesn't say yes
+    assert not [command for command in docker.commands if "up" in command]  # never runs it
     settings = (folder / "integrations.toml").read_text(encoding="utf-8")
     assert f'read_url = "http://127.0.0.1:{live}"' in settings and 'manifest = "local"' in settings
     assert "read_token_file" not in settings and 'control_token_file = "secrets/control.token"' in settings
@@ -217,6 +220,109 @@ def test_attach_stops_with_the_fix_and_continues_later(home, notes_listener):
     status, said, _ = run_attach(home, FakeDocker(home / "p", {"api": [port(live)]}), {}, text=f"http://127.0.0.1:{live}",
                                  name="other")
     assert status == 1 and "calls itself notes, not other" in said
+
+
+class Visible:
+    """`docker compose up`, as the person would watch it run: recorded, never run."""
+
+    def __init__(self, returncode: int = 0) -> None:
+        self.returncode, self.runs = returncode, []
+
+    def __call__(self, command, **options):
+        assert type(command) is list and all(type(part) is str for part in command)  # never a shell
+        self.runs.append((command, options.get("cwd")))
+        return subprocess.CompletedProcess(command, self.returncode)
+
+
+def test_attach_runs_the_printed_up_only_once_the_person_says_yes(home, notes_listener):
+    """D26, amended by Q7: the one command attach may run that changes a project, after a yes."""
+    _, live = notes_listener
+    docker = FakeDocker(home / "project", {"api": [port(live)]})
+    visible, opened = Visible(), []
+    replies = []
+    asker = Asker({"control_url": f"http://127.0.0.1:{live}"}, interactive=True,
+                  read=lambda question: replies.append(question) or "", write=lambda text: None)
+    said = []
+    status = attach.attach("notes-demo", asker, say=said.append, runner=docker, visible=visible,
+                           start=lambda record, port=None: agents.Status(True, 8001, "running"),
+                           sleep=lambda seconds: None, open_page=opened.append)
+    text = "\n".join(said)
+    assert status == 0, text
+    folder = home / "conf" / "systems" / "notes"
+    expected = ["docker", "compose", "-p", "notes-demo", "-f", str(home / "project" / "compose.yaml"),
+                "-f", str(folder / "compose.identities.yaml"), "up", "-d"]
+    assert visible.runs == [(expected, str(home / "project"))]  # exactly the printed command, in the project
+    assert f"Running: {compose.shown(expected)}" in text and any(question.startswith("Run it now?") for question in replies)
+    assert ["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"] in docker.commands  # local only
+    assert "[ OK ] GET /ready" in text and opened == ["http://127.0.0.1:8001"]  # the dashboard, opened
+
+
+def test_a_no_leaves_the_project_alone_and_a_failed_up_stops_with_the_fix(home, notes_listener):
+    _, live = notes_listener
+    docker = FakeDocker(home / "project", {"api": [port(live)]})
+    visible = Visible()
+    status, said, started = run_attach(home, docker, {"run_up": False, "started": False}, visible=visible)
+    assert status == 0 and "Run it, then: bounded-agent attach notes" in said and not visible.runs and not started
+    # A script that doesn't say run_up never runs it (no terminal: no yes).
+    status, said, _ = run_attach(home, docker, {"started": False}, text="notes", visible=visible)
+    assert status == 0 and not visible.runs
+    failing = Visible(returncode=1)
+    status, said, started = run_attach(home, docker, {"run_up": True}, text="notes", visible=failing)
+    assert status == 1 and "docker compose up failed" in said and not started
+    # A project that started but never answers the contract stops with what to check.
+    status, said, _ = run_attach(home, docker, {"run_up": True}, text="notes", visible=Visible(),
+                                 prober=lambda url, token=None: None, sleep=lambda seconds: None)
+    assert status == 1 and "nothing answers the contract" in said and "docker compose -p notes-demo ps" in said
+
+
+def test_up_runs_only_the_shape_attach_prints_on_this_computers_engine(tmp_path, monkeypatch):
+    docker, visible = FakeDocker(tmp_path, {"api": []}), Visible()
+    good = compose.up_command("notes-demo", [str(tmp_path / "compose.yaml")], [tmp_path / "o.yaml"], build=True)
+    compose.up(good, tmp_path, runner=docker, visible=visible)
+    assert visible.runs[0][0][-3:] == ["up", "-d", "--build"]
+    for bad in (["docker", "compose", "-p", "notes-demo", "down", "--volumes"],
+                ["docker", "compose", "-p", "notes-demo", "-f", "a.yaml", "up", "-d"],  # no override
+                good[:-3] + ["exec", "api", "sh"], good + ["--remove-orphans"], ["sh", "-c", "docker compose up"],
+                ["docker", "compose", "-p", "Not A Project", "-f", "a", "-f", "b", "up", "-d"]):
+        with pytest.raises(ValueError):
+            compose.up(bad, tmp_path, runner=docker, visible=visible)
+    assert len(visible.runs) == 1
+    monkeypatch.setenv("DOCKER_HOST", "tcp://10.0.0.5:2375")
+    with pytest.raises(compose.DockerUnavailable, match="another engine"):
+        compose.up(good, tmp_path, runner=docker, visible=visible)
+    with pytest.raises(ValueError):
+        compose.up_command("notes-demo", [], [tmp_path / "o.yaml"])
+
+
+def test_a_project_started_with_the_agents_override_lists_only_its_own_files(home):
+    """Found live (Q7): attached again, a project lists the agent's earlier override as one of its
+    files; passed twice to Compose, the merged file repeats itself and Compose refuses it."""
+    override = home / "conf" / "systems" / "notes" / "compose.adapter.yaml"
+
+    def runner(command, **options):
+        if command[:3] == ["docker", "context", "inspect"]:
+            return subprocess.CompletedProcess(command, 0, "npipe:////./pipe/docker_engine\n", "")
+        return subprocess.CompletedProcess(command, 0, json.dumps([
+            {"Name": "notes-demo", "Status": "running(2)",
+             "ConfigFiles": f"{home / 'project' / 'compose.yaml'},{override}"},
+            {"Name": "agent-only", "Status": "running(1)", "ConfigFiles": str(override)}]), "")
+    listed = compose.projects(runner)
+    assert [(project.name, project.files) for project in listed] == [("notes-demo", (home / "project" / "compose.yaml",))]
+    command = compose.up_command("notes-demo", [str(home / "project" / "compose.yaml"), str(override)], [override])
+    assert command.count(str(override)) == 1  # each file once
+
+
+def test_attach_sets_up_a_computer_that_setup_hasnt_prepared(home, notes_listener):
+    """Q7: one command after install. The model can wait: with none, the agent watches and flags."""
+    (home / "conf" / "lock.key").unlink()
+    _, live = notes_listener
+    docker = FakeDocker(home / "project", {"api": [port(live)]})
+    status, said, started = run_attach(home, docker, {"model_provider": "none", "control_url": f"http://127.0.0.1:{live}"})
+    assert status == 0, said
+    assert "setting it up first" in said and "No model for now" in said and started
+    assert (home / "conf" / "lock.key").is_file() and not (home / "conf" / "overrides.toml").exists()
+    status, said, _ = run_attach(home, docker, {}, text="notes")  # set up once: not asked again
+    assert status == 0 and "setting it up first" not in said
 
 
 def test_a_system_with_a_committed_manifest_uses_it(home, monkeypatch):
@@ -365,6 +471,26 @@ def test_the_server_stops_gracefully_on_a_stop_request(home, monkeypatch):
     assert fake.should_exit is True
 
 
+def test_stop_all_stops_only_the_running_agents_before_an_upgrade(home, monkeypatch, capsys):
+    """Found live (Q7): on Windows an upgrade can't replace an environment a running agent holds open."""
+    for system in ("notes", "other", "third"):
+        systems.save(record_for(home, system))
+    running = {"notes", "third"}
+    monkeypatch.setattr(agents, "status", lambda record: agents.Status(record.system in running, 8001, "running"))
+    stopped = []
+
+    def stop(record):
+        stopped.append(record.system)
+        running.discard(record.system)
+        return agents.Status(False, None, "stopped")
+    monkeypatch.setattr(agents, "stop", stop)
+    assert cli.main(["stop", "--all"]) == 0
+    assert stopped == ["notes", "third"] and "Stopped notes, third" in capsys.readouterr().out
+    assert cli.main(["stop", "--all"]) == 0 and "No agent was running." in capsys.readouterr().out
+    with pytest.raises(SystemExit, match="name a system, or give --all"):
+        cli.main(["stop"])
+
+
 def test_list_and_detach(home, monkeypatch, capsys):
     record = record_for(home, port=8001)
     identities.make(record)
@@ -387,6 +513,7 @@ def test_list_and_detach(home, monkeypatch, capsys):
 
 
 def test_the_container_mode_writes_a_hardened_override_and_never_runs_it(home, monkeypatch):
+    (home / "conf" / "lock.key").unlink()  # neither the lock nor its key yet
     (home / "conf" / "overrides.toml").write_text('api_key_file = "llm_gateway_key.txt"\n', encoding="utf-8")
     (home / "conf" / "llm_gateway_key.txt").write_text("synthetic-key-0000000000\n", encoding="utf-8")
     other = record_for(home, "other")

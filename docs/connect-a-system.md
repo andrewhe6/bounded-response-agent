@@ -12,14 +12,17 @@ your own lab, another team's Docker lab, or an off-the-shelf app (Gitea, say). N
 system, account, firewall or host.
 
 **What stays true throughout.** Everything stays on your computer: the system's contract on
-`127.0.0.1` or its own Compose network, the agent's dashboard on `127.0.0.1`. Attach runs only two
-fixed, read-only Docker commands (`docker compose ls`, `docker compose config`) on this computer's
-engine, and prints every `docker compose up` for you to run. Until you pin a manifest, the agent
-sends the system nothing but reads and refuses every control.
+`127.0.0.1` or its own Compose network, the agent's dashboard on `127.0.0.1`. Attach reads your
+projects with two fixed, read-only Docker commands (`docker compose ls`, `docker compose config`)
+on this computer's engine. The one command it runs that changes a project is the `docker compose
+... up -d` it prints, which starts the project with the agent's override, and only once you answer
+yes. Your app's own files are never changed. Until you pin a manifest, the agent sends the system
+nothing but reads and refuses every control.
 
 ## Before you start
 
-- The agent installed and set up: [install.md](install.md) (`bounded-agent setup` passes).
+- The agent installed: [install.md](install.md). If `bounded-agent setup` hasn't run yet, attach
+  runs it first.
 - The system running in Docker (`docker compose up -d` in its folder), so attach can find it.
 
 ## 1. Attach
@@ -49,10 +52,22 @@ that turns the app's output, health checks and admin calls into the contract. No
 app's changes. It asks:
 
 - **which services' output to read.** The override sends each one's output to the adapter
-  through Docker's GELF logging driver, on loopback; `docker compose logs` keeps working. For plain
-  lines, you can add patterns: a regular expression whose named groups become the event's detail,
-  the event type it records, and its outcome (allowed, denied, failed, observed, or a group to read
-  it from).
+  through Docker's GELF logging driver, on loopback; `docker compose logs` keeps working.
+- **how each of them writes its output**, one of:
+  - **access** (the default): web access lines, as nginx, Apache, gunicorn, uvicorn, Flask and
+    Express write them. Each request becomes an `http_request` event with its client, user,
+    method, path and status; 401, 403 and 407 are *denied*, other 4xx and 5xx *failed*, 2xx and
+    3xx *allowed*. The path keeps no query string, which can carry a token. Requests for the
+    health URLs and the controls' state, which the adapter makes itself (and the service's own
+    health checks on the same paths), are left out. The agent learns the request rate
+    (`http_requests`), and each allowed request counts as business.
+  - **json**: one JSON object per line. You name the field that says what happened (such as
+    `event`), which of its values become events (such as `login,upload`), the field that says how
+    it went, if any (`ok`, `success`, `denied`, `forbidden`, `failed`, `error` and the like are
+    understood; anything else is recorded as observed), and the fields each event keeps.
+  - **patterns**: other plain lines. For each kind that matters, a regular expression whose named
+    groups become the event's detail, the event type it records, and its outcome (allowed, denied,
+    failed, observed, or a group to read it from).
 - **which health URLs to poll.** Attach proposes the URLs the services' own health checks use. The
   service that must keep working is the mission.
 - **which controls the agent may propose.** Each is a fixed call to the app's admin API that
@@ -74,10 +89,15 @@ services it reads. Then it prints the command, for example:
 docker compose -p gitea-demo -f C:\apps\gitea\compose.yaml -f ~/.bounded-response-conf/systems/gitea/compose.adapter.yaml up -d --build
 ```
 
-Run it yourself. For an adapter, it recreates the services whose output the adapter reads; their
-data volumes are kept. If the system ships its own identities override instead, point its secrets
-folder at the one attach names. Then answer `y` when attach asks whether the project was started.
-Or run the command later and continue with `bounded-agent attach <system>`.
+and asks `Run it now? [Y/n]`. Press Enter, and attach runs exactly that command on this
+computer's Docker, shows its output, and waits until the system answers the contract. For an
+adapter, it builds the adapter's image and recreates the services whose output the adapter reads;
+their data volumes are kept. Answer `n` to run it yourself (or later): attach then asks whether
+the project was started, and otherwise stops; continue with `bounded-agent attach <system>`. If
+the system ships its own identities override instead, point its secrets folder at the one attach
+names.
+
+**Success looks like** Compose's `Started` (or `Running`) lines, then the check.
 
 ## 3. The check and the draft
 
@@ -89,7 +109,16 @@ fix it and run `bounded-agent attach <system>` again.
 
 Unless the system uses a reviewed manifest this agent ships, attach then **drafts** one from the
 system's own answers: `manifest.json`, `reference.json` and a `TODO.md` of what a reviewer still
-has to decide, all in the system's folder. A draft observes only.
+has to decide, all in the system's folder. The draft is a starting point to check, not a blank to
+fill in. From what the system says it reports, it proposes:
+
+- a detection rule for each kind of event when it is **refused** (a denied sign-in, a 401 or 403
+  request), and one for a service that **reports itself unavailable**;
+- the system's counters, for the anomaly detector to learn (a refused or failed request is
+  ignored there: the rules already answer it);
+- each control's wording, by its kind and exact target (what it could stop, what it costs).
+
+A draft observes only.
 
 ## 4. Review and pin
 
@@ -97,10 +126,17 @@ has to decide, all in the system's folder. A draft observes only.
 bounded-agent review <system>
 ```
 
-Do the draft's TODO list first: the review can open the files in your editor. A complete example
-is `templates/adapter/manifest.example.json`, and the format is in
-`integrations/contract/manifest.py`. The review then walks five parts, each with what it says and
-what it lets the agent do:
+Attach offers it at once. Read the draft's TODO list first; the review can open the files in
+your editor. Remove a starter rule that would flag ordinary work, add what matters to your system,
+and fix any wording. A complete example is `templates/adapter/manifest.example.json`, and the format
+is in `integrations/contract/manifest.py`.
+
+**The comparison is the one part the draft leaves to you.** It says what activity groups into
+units, what each control stops and what the mission needs. Without it the agent still flags and
+analyzes, but proposes only continued monitoring; add it (the example shows one) to have the
+agent compare and propose your controls.
+
+The review walks five parts, each with what it says and what it lets the agent do:
 
 | Part | What you check |
 | --- | --- |
@@ -118,12 +154,13 @@ review it again. **Success looks like** `Pinned <system> in the local lock, revi
 ## 5. Run, watch, stop
 
 Attach ends by starting the system's agent in the background on a free loopback port from 8001,
-and prints its dashboard link. Each system gets its own agent, settings, runtime folder and port.
+prints its dashboard link and opens it in your browser. Each system gets its own agent, settings,
+runtime folder and port.
 
 | Command | What it does |
 | --- | --- |
 | `bounded-agent list` | Every attached system: where it is, whether its agent runs and on which port, and which lock pins its manifest |
-| `bounded-agent start <system>`, `stop <system>` | One system's agent in the background. Restart it after a review, so it reads the new pin |
+| `bounded-agent start <system>`, `stop <system>` | One system's agent in the background. Restart it after a review, so it reads the new pin. `stop --all` stops every one, as the installer does before an upgrade |
 | `bounded-agent check <system>` | That agent's setup; it prints no secret |
 | `bounded-agent serve <system>` | The same agent in this terminal, until Ctrl+C |
 
@@ -151,9 +188,12 @@ the file itself: give a file that holds it, as `<key>_file`.
 | `project`, `system`, `read_url` | Which project, the system's short name, which listener serves reads |
 | `control_via` (`http` or `exec`), `control_url`, `exec_service`, `exec_program` | How controls reach the system |
 | `committed_manifest` | Use the reviewed manifest this agent ships for the system |
+| `model_provider` (`openai`, `gateway` or `none`), `base_url`, `model`, `api_key_file` | Setup's questions, when attach runs it first |
 | `adapter`, `log_services`, `logs`, `health`, `mission_service`, `mission_requirement`, `business_unit`, `actions`, `probes`, `counters`, `functions` | The adapter (`logs`, `health`, `actions`, `probes` take the template's `adapter.json` shapes) |
+| `log_format_<service>` (`access`, `json` or `patterns`); for `json`: `json_kind_field_<service>`, `json_kinds_<service>`, `json_outcome_field_<service>`, `json_detail_<service>` | How each service writes its output, when `logs` isn't given |
 | `app_admin_token_file` | The file holding the app's admin token |
-| `started` | Whether the project was started with the override |
+| `run_up` | Run the printed `docker compose ... up -d` (a script runs it only when this is `true`) |
+| `started` | Whether the project was started with the override, when attach didn't run it |
 | `review_now`; then for `review`: `confirm_wording` ... `confirm_policy`, `reviewer` | Review now; confirm each part |
 | `remove` (for `detach`) | Remove the system's folders |
 
@@ -163,7 +203,8 @@ the file itself: give a file that holds it, as `<key>_file`.
 of on this computer. Attach writes the image's build context from the installed agent's files and
 a hardened override: the agent is read-only, runs as a non-root user with no capability, has no
 Docker socket, and publishes its dashboard on `127.0.0.1`. The override mounts only the model
-settings, this system's folder and the local lock. Run the command attach prints. An agent in a
+settings, this system's folder and the local lock. Run the command attach prints for the agent's
+container yourself: attach doesn't run that one. An agent in a
 container sends controls over HTTP only, and reads no container counters.
 
 ## By hand

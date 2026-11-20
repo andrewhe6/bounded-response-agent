@@ -7,6 +7,11 @@ verify-system` does) and writes a DRAFT manifest, a DRAFT reference and the list
 still has to decide into the private configuration folder (`drafts/<system>/`). A draft is never
 pinned, enabled or reviewed by this tool: until a person reviews and pins it, the agent only
 observes the system. No token is printed.
+
+The draft proposes a starting point for the review (Q7), all of it from what the system says it
+reports, so a reviewer checks and confirms rather than writes from nothing: one detection rule for
+each event type's refused events, one for a service that reports itself unavailable, each counter
+for the anomaly detector to learn (control effects ignored), and each action's wording by its kind.
 """
 
 from __future__ import annotations
@@ -29,25 +34,80 @@ DECISION = ("You are the Decision agent for {title}. Compare the checked alterna
             "trusted code checks and an operator approves.")
 TODO = """# What a reviewer decides before this draft may be pinned
 
-This draft was read from {system}'s own answers. It observes only until a person reviews it.
+This draft was read from {system}'s own answers. It observes only until a person reviews it. It
+proposes a starting point: check each part, change what doesn't fit, and confirm.
 
 1. **Title, mission and wording.** Check the title, the mission sentence and every action's label,
-   `could_stop` and `mission_disruption`: they are what the dashboard and the model read.
+   `could_stop` and `mission_disruption`: they are what the dashboard and the model read. The draft
+   words each action by its kind and target.
 2. **Actions.** Each one's disruption rank (1 = least disruptive) and whether this build may run it.
    Bounded autonomy (`autonomy: true`) is possible only for a `restrict_flow` action, and only if the
-   policy names it too.
-3. **Detection.** Write the rules (`rules`, and the reviewed baseline's `detection_rules`), the checks
-   they use and the counters the anomaly detector should learn. The draft has none.
-4. **Comparison.** Add `comparison` and each action's `stops`, `requires` and `verify`: what activity
-   groups into units, what each control stops, what the mission and each function need, and the probe
-   that verifies it. Without it the agent can only propose monitoring.
-5. **Reference.** Fill in the assets, the baseline (what is approved) and the behavior guides, and
-   review the policy: which actions are allowed and which need approval.
+   policy names it too. The draft allows none.
+3. **Detection.** The draft's `rules` flag every refused event ({refused}) and a service that
+   reports itself unavailable; `counters` has the anomaly detector learn {counters}. Remove a rule
+   that would flag ordinary work, add one for what matters to this system, and raise a counter's
+   `spike_floor` (per minute) if it is noisy. A flag asks for an analysis; it is never proof.
+4. **Comparison (optional).** Add `comparison` and each action's `stops`, `requires` and `verify`:
+   what activity groups into units, what each control stops, what the mission and each function
+   need, and the probe that verifies it. Without it the agent analyzes what it flags but can only
+   propose monitoring. `templates/adapter/manifest.example.json` is a complete example.
+5. **Reference.** Check the assets, the baseline (what is approved) and the behavior guide, and
+   review the policy: every action needs approval.
 6. **Pin it.** `bounded-agent review {system}` walks these parts with you and, once you confirm
    every one, pins both files in the local lock (decision D27). For a manifest this repository
    ships instead, move both files to `manifests/{system}/`, run the offline suite, and add their
    SHA-256 digests to `manifests/lock.json` in the same commit.
 """
+# Each kind's starting wording: what it could stop, and what it costs the mission ({target} filled in).
+WORDING = {
+    "restrict_flow": ("traffic on the flow {target}, and nothing else", "work that needs {target} waits until it is "
+                                                                        "lifted"),
+    "block_destination": ("every connection to {target}", "legitimate work that needs {target} stops until it is "
+                                                         "lifted"),
+    "revoke_credential": ("every use of the credential {target}", "whoever uses {target} needs a new one"),
+    "disable_account": ("everything the account {target} does", "{target} can't sign in or work until it is lifted"),
+    "isolate_host": ("everything running on {target}", "{target}'s work stops until it is restored"),
+    "failover": ("activity on {target} while the backup serves", "the backup carries the work until it is lifted"),
+    "degrade": ("part of what {target} does", "{target} works with less until it is lifted"),
+    "repair": ("nothing: it repairs {target}", "none expected"),
+}
+# The health rule covers the first; the second records every control, the agent's own included.
+SKIP_TYPES = {"health_condition", "control_changed"}
+BYTES_FLOOR, COUNT_FLOOR = 100_000, 10   # per minute above the learned rate, for a spike to count
+
+
+def _words(name: str) -> str:
+    return name.replace("_", " ")
+
+
+def starter_detection(system: str, capabilities: dict[str, Any]) -> dict[str, Any]:
+    """The draft's rules, their labels and its counters, from what the system says it reports."""
+    letter = system[0].upper()
+    types = [name for name in sorted(capabilities.get("event_types", [])) if name not in SKIP_TYPES][:22]
+    rules, labels = [], {}
+    for number, name in enumerate(types, 1):
+        rule_id = f"{letter}{number}"
+        rules.append({"id": rule_id, "kind": "alert", "title": f"a refused {_words(name)}",
+                      "match": {"event_type": name, "outcome": "denied"},
+                      "summary": f"a {_words(name)} at {{source_asset}} was refused"})
+        labels[rule_id] = f"Refused {_words(name)}"[:200]
+    if "health_condition" in capabilities.get("event_types", []):
+        rule_id = f"{letter}{len(types) + 1}"
+        rules.append({"id": rule_id, "kind": "alert", "title": "a service unavailable",
+                      "match": {"event_type": "health_condition", "detail.available": False},
+                      "summary": "{detail.service} reports it is unavailable"})
+        labels[rule_id] = "Service unavailable"
+    counters = capabilities.get("counters", [])
+    scope = {item["series"]: {"new": False, "spike_floor": BYTES_FLOOR if item["unit"] == "bytes" else COUNT_FLOOR,
+                              "drop_floor": None} for item in counters}
+    describe = {item["series"]: {"text": (_words(item["series"]) + "".join(f" {{{label}}}" for label in
+                                                                           item["labels"]))[:120],
+                                 "unit": item["unit"]} for item in counters}
+    ignore = {"outcome": ["denied", "failed"]} if any("outcome" in item["labels"] for item in counters) else {}
+    detection: dict[str, Any] = {"rules": rules, "labels": labels}
+    if scope:
+        detection["counters"] = {"scope": scope, "ignore": ignore, "describe": describe}
+    return detection
 
 
 def draft(client: Any) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -61,12 +121,15 @@ def draft(client: Any) -> tuple[dict[str, Any], dict[str, Any]]:
         if item["kind"] == "reversal":
             continue
         back = reversals.get(item["reversal"] or "")
+        stops, costs = WORDING.get(item["kind"], ("what {target} does", "what {target} does stops until it is lifted"))
         actions.append({"name": item["name"], "kind": item["kind"], "target": item["target"],
                         "reversal": item["reversal"], "disruption": max(1, item["disruption"]), "executable": True,
                         "autonomy": False, "label": item["description"][:200],
                         "reversal_label": (back["description"] if back else "Lift the control.")[:200]
                         if item["reversal"] else None,
-                        "could_stop": "Review: what this control stops.", "mission_disruption": "Review: what it costs."})
+                        "could_stop": stops.format(target=item["target"])[:200],
+                        "mission_disruption": costs.format(target=item["target"])[:200]})
+    detection = starter_detection(system, capabilities)
     upper = system.upper().replace("_", "-")
     manifest = {
         "manifest_version": 1, "system": system, "title": title[:80], "contract_major": 1,
@@ -77,7 +140,11 @@ def draft(client: Any) -> tuple[dict[str, Any], dict[str, Any]]:
         "mission": health["mission"]["requirement"],
         "instructions": {"monitor": MONITOR.format(title=title), "decision": DECISION.format(title=title)},
         "actions": actions, "probes": [item["name"] for item in capabilities["probes"]],
-        "functions": capabilities["functions"], "labels": {"rules": {}, "preconditions": {}}}
+        "functions": capabilities["functions"], "labels": {"rules": detection["labels"], "preconditions": {}}}
+    if detection["rules"]:
+        manifest["rules"] = detection["rules"]
+    if "counters" in detection:
+        manifest["counters"] = detection["counters"]
     names = ["continue_monitoring", *(name for action in actions for name in (action["name"], action["reversal"]) if name)]
     reference = {
         "schema_version": 1, "dataset_id": f"{system}-draft", "version": "0.0.0-draft", "synthetic": True,
@@ -85,7 +152,10 @@ def draft(client: Any) -> tuple[dict[str, Any], dict[str, Any]]:
         "assets": [{"id": f"ASSET-{upper}-{name.upper()}", "kind": "service", "name": name}
                    for name in sorted(health["services"])][:50],
         "baselines": [{"id": f"BASE-{upper}"}],
-        "behavior_guides": [{"id": f"BEH-{upper}-REVIEW", "note": "Write the system's investigation signals."}],
+        "behavior_guides": [{"id": f"BEH-{upper}-REVIEW",
+                             "note": "Repeated refused requests or sign-ins from one client or account, and a "
+                                     "service that becomes unavailable, are worth investigating. One refused "
+                                     "event alone is usually ordinary."}],
         "response_policies": [{"id": f"POL-{upper}-RESPONSE", "title": f"{title} response policy",
                                "allowed_actions": names, "approval_required_for": names[1:], "constraints": [],
                                "limitations": ["A draft: every action needs approval until it is reviewed."]}]}
@@ -97,7 +167,12 @@ def write(folder: Path, manifest: dict[str, Any], reference: dict[str, Any]) -> 
     folder.mkdir(parents=True, exist_ok=True)
     for name, value in (("manifest.json", manifest), ("reference.json", reference)):
         (folder / name).write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8", newline="\n")
-    (folder / "TODO.md").write_text(TODO.format(system=manifest["system"]), encoding="utf-8", newline="\n")
+    refused = sorted({rule["match"]["event_type"] for rule in manifest.get("rules", [])
+                      if rule["match"].get("outcome") == "denied"})
+    learned = sorted(manifest.get("counters", {}).get("scope", {}))
+    (folder / "TODO.md").write_text(TODO.format(system=manifest["system"], refused=", ".join(refused) or "none",
+                                                counters=", ".join(learned) or "no counter: the system reports none"),
+                                    encoding="utf-8", newline="\n")
 
 
 def main(argv: list[str] | None = None) -> int:

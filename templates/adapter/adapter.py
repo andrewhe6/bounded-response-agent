@@ -293,7 +293,8 @@ class Adapter:
         if rule is None:
             return 0
         outcome = str(_dig(entry, rule["outcome_field"])) if "outcome_field" in rule else rule.get("outcome", "observed")
-        outcome = rule.get("outcomes", {}).get(outcome, outcome)
+        outcomes = rule.get("outcomes", {})
+        outcome = outcomes.get(outcome, outcomes.get("*", outcome))  # "*": every value the mapping doesn't name
         detail = {name: _dig(entry, source) for name, source in rule.get("detail", {}).items()}
         detail = {key: value for key, value in detail.items() if type(value) in (str, int, bool) or value is None}
         try:

@@ -14,9 +14,17 @@ environment) it proposes, and the person confirms:
 It writes the template's adapter (`systems/<system>/adapter/`: adapter.py, the vendored contract kit
 and `adapter.json`, checked by building the adapter once in process) and a hardened override,
 `compose.adapter.yaml`, that adds the adapter service to the project and changes no file of the
-app's. Attach prints the override's `docker compose ... up -d --build` command for the person to
-run. With no admin call the system is observed only, until a person adds some or V3's
+app's. Attach prints the override's `docker compose ... up -d --build` command, and runs it once the
+person says yes. With no admin call the system is observed only, until a person adds some or V3's
 container-level controls apply.
+
+A service's output is read in one of three ways, chosen per service (Q7): **web access lines**
+(the common and combined formats nginx, Apache, gunicorn, Flask and Express write, and uvicorn's),
+each request an `http_request` event whose status gives its outcome (401, 403 and 407 denied, other
+4xx and 5xx failed, 2xx and 3xx allowed; query strings are never kept; the requests the adapter
+makes itself, for its health URLs and its controls' state, are left out); **JSON lines**, where the
+person names the field that says what kind of line it is and which kinds to record; or **patterns**:
+regular expressions the person writes.
 """
 
 from __future__ import annotations
@@ -28,6 +36,7 @@ import socket
 import tempfile
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import urlsplit
 
 from bounded_agent import private, systems, vendoring
 from bounded_agent.ask import Asker
@@ -38,7 +47,9 @@ from product import localhost, paths
 
 SERVICE = "agent-adapter"
 OVERRIDE = "compose.adapter.yaml"
-READ_PORT, CONTROL_PORT, GELF_PORT = 8790, 8791, 12201   # inside the adapter's container
+# The plan's listening ports; attach then sets the read and control ports to the free host ports it
+# publishes them on (the listener's Host check), and keeps GELF's inside.
+READ_PORT, CONTROL_PORT, GELF_PORT = 8790, 8791, 12201
 ADMIN_TOKEN = "app-admin.token"
 HEALTH_URL = re.compile(r"https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::(?P<port>\d{1,5}))?(?P<path>/[A-Za-z0-9/_.~-]{0,200})?")
 KINDS = ["restrict_flow", "block_destination", "revoke_credential", "disable_account", "isolate_host", "failover",
@@ -146,6 +157,115 @@ def ask_patterns(service: str, asker: Asker) -> tuple[list[dict], dict[str, dict
     return patterns, rules
 
 
+# ----- the log formats a person can choose instead of writing patterns (Q7) -----
+
+FORMATS = [("access", "web access lines: the request logs of nginx, Apache, gunicorn, uvicorn, Flask or Express"),
+           ("json", "one JSON object per line: you name the field that says what happened"),
+           ("patterns", "other plain lines: you write a regular expression for each kind that matters")]
+# A request line and its status; the path keeps no query string (it can carry a token). SKIP becomes
+# the paths the adapter calls itself, which aren't the app's users' activity.
+_REQUEST = r'"(?P<method>[A-Z]{3,10}) (?P<path>SKIP/[^\s"?]{0,199})[^\s"]* HTTP/[0-9.]{1,4}" (?P<status>STATUS)(?!\d)'
+ACCESS_FORMS = (
+    # the common and combined formats: nginx, Apache, gunicorn, Flask's server, Express's morgan
+    r"^(?P<client>[0-9A-Fa-f.:]{2,45}) \S{1,80} (?P<user>\S{1,80}) \[[^\]]{1,40}\] " + _REQUEST,
+    # an address (and its port), then the request line: uvicorn and the like
+    r"(?P<client>\d{1,3}(?:\.\d{1,3}){3}|\[?[0-9A-Fa-f]{0,4}:[0-9A-Fa-f:.]{2,41}\]?)(?::\d{1,5})? .{0,40}?" + _REQUEST,
+)
+STATUSES = (("denied", "40[137]"), ("failed", "[45][0-9][0-9]"), ("allowed", "[23][0-9][0-9]"))
+REQUEST_COUNTER = {"series": "http_requests", "from_event": "http_request", "labels": ["outcome"], "unit": "requests"}
+# What a JSON line's outcome field commonly says; any other value is recorded as observed.
+OUTCOME_WORDS = {**{word: "allowed" for word in ("ok", "OK", "success", "succeeded", "allowed", "True", "true")},
+                 **{word: "denied" for word in ("denied", "forbidden", "unauthorized", "rejected", "blocked",
+                                                "invalid")},
+                 **{word: "failed" for word in ("fail", "failed", "failure", "error", "False", "false")},
+                 "observed": "observed", "*": "observed"}
+FIELD = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,39}(\.[A-Za-z_][A-Za-z0-9_-]{0,39})?")
+
+
+def access_log(service: str, skip: list[str] | tuple[str, ...] = ()) -> dict[str, Any]:
+    """A service's web access lines: each request an `http_request` event, its status its outcome.
+
+    Requests for the `skip` paths are left out: the adapter's own health polls and control-state
+    reads, and the service's own health checks on the same paths. Recorded, they would be routine
+    events every few seconds that the agent never needs, and the watch would wait for them to stop.
+    """
+    paths = sorted({path for path in skip if re.fullmatch(r"/[A-Za-z0-9/_.~-]{0,200}", path)})
+    avoid = f'(?!(?:{"|".join(re.escape(path) for path in paths)})[\\s"?])' if paths else ""
+    patterns, rules = [], {}
+    for outcome, status in STATUSES:
+        kind = f"request_{outcome}"
+        patterns += [{"regex": form.replace("STATUS", status).replace("SKIP", avoid), "kind": kind}
+                     for form in ACCESS_FORMS]
+        rules[kind] = {"event_type": "http_request", "source_asset": service, "outcome": outcome,
+                       "detail": {name: name for name in ("client", "user", "method", "path", "status")},
+                       **({"business": True} if outcome == "allowed" else {})}
+    return {"gelf": service, "type_field": "kind", "patterns": patterns, "map": rules}
+
+
+def _field(value: str) -> str:
+    if not FIELD.fullmatch(value):
+        raise ValueError("A field name is letters, digits, _ and -, with one dot for a nested field.")
+    return value
+
+
+def _fields(value: str) -> list[str]:
+    names = [_field(part.strip()) for part in value.split(",") if part.strip()]
+    if not 1 <= len(names) <= 16:
+        raise ValueError("Name 1 to 16 fields, comma-separated.")
+    return names
+
+
+def _event_name(value: str) -> str:
+    name = re.sub(r"[^a-z0-9]+", "_", value.lower()).strip("_")[:40]
+    if not re.fullmatch(r"[a-z][a-z0-9_]{0,39}", name):
+        raise ValueError(f"{value!r} can't name an event type: start it with a letter.")
+    return name
+
+
+def json_log(service: str, asker: Asker) -> dict[str, Any]:
+    """A service's JSON lines: the kinds the person names, each an event of its own."""
+    kind_field = asker.text(f"json_kind_field_{service}", f"  Which field of {service}'s lines says what happened? "
+                                                           "(a.b for a nested field)", default="event", check=_field)
+    kinds = asker.text(f"json_kinds_{service}", f"  Which values of {kind_field} should become events? "
+                                                "(comma-separated, such as login,upload)",
+                       check=lambda value: ",".join(_kinds(value)))
+    outcome_field = asker.text(f"json_outcome_field_{service}", "  Which field says how it went? (ok, success, "
+                                                                "denied, forbidden, failed, error ...; blank: none)",
+                               default="", check=lambda value: _field(value) if value else "")
+    keep = asker.text(f"json_detail_{service}", "  Which fields should each event keep? (comma-separated, up to 16)",
+                      default="user,ip,path,status", check=lambda value: ",".join(_fields(value)))
+    rules = {}
+    for kind in _kinds(kinds):
+        rule: dict[str, Any] = {"event_type": _event_name(kind), "source_asset": service,
+                                "detail": {_event_name(path): path for path in keep.split(",")}}
+        if outcome_field:
+            rule.update(outcome_field=outcome_field, outcomes=dict(OUTCOME_WORDS))
+        else:
+            rule["outcome"] = "observed"
+        rules[kind] = rule
+    return {"gelf": service, "type_field": kind_field, "patterns": [], "map": rules}
+
+
+def _kinds(value: str) -> list[str]:
+    kinds = [part.strip() for part in value.split(",") if part.strip()]
+    if not 1 <= len(kinds) <= 24 or any(len(kind) > 80 for kind in kinds):
+        raise ValueError("Name 1 to 24 kinds, comma-separated.")
+    for kind in kinds:
+        _event_name(kind)
+    return kinds
+
+
+def service_log(service: str, asker: Asker) -> dict[str, Any]:
+    """How the adapter reads one service's output: a format the person chooses, or their patterns."""
+    chosen = asker.choose(f"log_format_{service}", f"How does {service} write its output?", FORMATS, default="access")
+    if chosen == "access":
+        return access_log(service)
+    if chosen == "json":
+        return json_log(service, asker)
+    patterns, rules = ask_patterns(service, asker)
+    return {"gelf": service, "type_field": "kind", "patterns": patterns, "map": rules}
+
+
 def _regex(value: str) -> str:
     if not 0 < len(value) <= 500:
         raise ValueError("A pattern is 1 to 500 characters.")
@@ -215,10 +335,11 @@ def plan(location: Location, asker: Asker, say: Callable[[str], None], system: s
         chosen = _services(asker.text("log_services", f"Which services' output should the adapter read? "
                                                       f"({', '.join(names)}; comma-separated)",
                                       default=",".join(names)), names)
-        logs = []
-        for service in chosen:
-            patterns, rules = ask_patterns(service, asker)
-            logs.append({"gelf": service, "type_field": "kind", "patterns": patterns, "map": rules})
+        logs = [service_log(service, asker) for service in chosen]
+    counters = asker.answers.get("counters")
+    if counters is None:  # the access format's request counter, which the anomaly detector learns
+        counters = [REQUEST_COUNTER] if any(rule.get("event_type") == "http_request" for log in logs
+                                            for rule in log.get("map", {}).values()) else []
     proposed = health_urls(location)
     health = asker.answers.get("health")
     if health is None:
@@ -242,13 +363,25 @@ def plan(location: Location, asker: Asker, say: Callable[[str], None], system: s
         "listen": {"read": READ_PORT, "control": CONTROL_PORT, "gelf": GELF_PORT, "names": [SERVICE]},
         "secrets": {"read_token": "/run/secrets/agent_read_token", "control_token": "/run/secrets/agent_control_token"},
         "state_dir": "/state", "health": health, "logs": logs,
-        "counters": asker.answers.get("counters", []), "functions": asker.answers.get("functions", []),
+        "counters": counters, "functions": asker.answers.get("functions", []),
         "actions": asker.answers["actions"] if "actions" in asker.answers else ask_actions(asker),
         "probes": asker.answers.get("probes", [])}
     if config["actions"] or config["probes"]:
         config["secrets"]["admin_token"] = "/run/secrets/app_admin_token"
+    # The access format leaves out what the adapter calls itself: the health URLs and the state reads.
+    own = [urlsplit(item["url"]).path for item in health] + [
+        urlsplit(action["state"]["url"]).path for action in config["actions"]
+        if type(action.get("state")) is dict and type(action["state"].get("url")) is str]
+    config["logs"] = [access_log(log["gelf"], own) if _is_access(log) else log for log in config["logs"]]
     check_config(config)
     return config
+
+
+def _is_access(log: dict[str, Any]) -> bool:
+    """A log the access format wrote (its three request kinds), from a service's output."""
+    rules = log.get("map", {}) if type(log) is dict else {}
+    return ("gelf" in log and set(rules) == {f"request_{outcome}" for outcome, _ in STATUSES}
+            and all(rule.get("event_type") == "http_request" for rule in rules.values()))
 
 
 def offer(location: Location, asker: Asker, say: Callable[[str], None], *, name: str | None,
@@ -267,6 +400,10 @@ def offer(location: Location, asker: Asker, say: Callable[[str], None], *, name:
     _not_elsewhere(system, location)
     config = plan(location, asker, say, system)
     ports = host_ports(system)
+    # The adapter's listener checks the Host it is reached by against the port it listens on, so it
+    # listens on the very ports it publishes (found live, Q7: 8790 inside, 8792 outside, every read
+    # refused). Only the GELF port, UDP with no Host, keeps its port inside.
+    config["listen"].update(read=ports["read"], control=ports["control"])
     # The adapter joins the networks of the services it reads and polls.
     reached = {log["gelf"] for log in config["logs"] if "gelf" in log} | {item["service"] for item in config["health"]}
     networks = sorted({network for service in reached if service in location.summary.services
@@ -276,7 +413,8 @@ def offer(location: Location, asker: Asker, say: Callable[[str], None], *, name:
                       directory=str(location.project.directory), files=[str(path) for path in location.project.files],
                       service=SERVICE, read_identity="bearer", control_via="http", adapter=True, manifest="local",
                       docker_project=project, mode="container" if container else "host",
-                      agent_read_url=f"http://{SERVICE}:{READ_PORT}", agent_control_url=f"http://{SERVICE}:{CONTROL_PORT}",
+                      agent_read_url=f"http://{SERVICE}:{ports['read']}",
+                      agent_control_url=f"http://{SERVICE}:{ports['control']}",
                       networks=networks, adapter_ports=ports,
                       log_services=[log["gelf"] for log in config["logs"] if "gelf" in log])
     if config["actions"] or config["probes"]:
@@ -335,8 +473,8 @@ def override_text(record: Attached) -> str:
         '    security_opt: ["no-new-privileges:true"]',
         "    tmpfs: [/tmp]",
         "    ports:",
-        f"      - \"127.0.0.1:{ports['read']}:{READ_PORT}\"",
-        f"      - \"127.0.0.1:{ports['control']}:{CONTROL_PORT}\"",
+        f"      - \"127.0.0.1:{ports['read']}:{ports['read']}\"",
+        f"      - \"127.0.0.1:{ports['control']}:{ports['control']}\"",
         f"      - \"127.0.0.1:{ports['gelf']}:{GELF_PORT}/udp\"",
         "    volumes:",
         "      - agent-adapter-state:/state",
@@ -362,11 +500,14 @@ def override_text(record: Attached) -> str:
     return "\n".join(lines)
 
 
-def commands(record: Attached, say: Callable[[str], None]) -> list[str]:
-    """The override, written now that the tokens exist, and the command the person runs."""
+def commands(record: Attached, say: Callable[[str], None]) -> list[list[str]]:
+    """The override, written now that the tokens exist, and the command that starts the project with it."""
+    from bounded_agent.compose import shown
+
     path = record.folder / OVERRIDE
     path.write_text(override_text(record), encoding="utf-8")
-    command = up_command(record, path) + " --build"
-    say(f"Start {record.project} with the adapter (it recreates {', '.join(record.log_services)} to route their "
-        f"output to it; their data is kept):\n  {command}")
+    command = up_command(record, path, build=True)
+    recreated = (f" (it recreates {', '.join(record.log_services)} to route their output to it; their data is kept)"
+                 if record.log_services else "")
+    say(f"Start {record.project} with the adapter{recreated}:\n  {shown(command)}")
     return [command]

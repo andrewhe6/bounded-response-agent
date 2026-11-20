@@ -119,6 +119,22 @@ def test_flagged_activity_runs_one_capped_analysis_and_waits_for_approval(lab, w
     assert len(caps) == 2  # no new activity, no new analysis
 
 
+def test_routine_activity_that_never_stops_still_lets_flagged_activity_settle(lab, watched):
+    """Found live (Q7): a system's health checks or traffic write events every few seconds. Flagged
+    activity has settled once SETTLE_SCANS scans in a row bring no new flag, quiet or not."""
+    from product import watch as watch_loop
+
+    browser, app, caps, _ = watched
+    tick(browser, app)  # the fixture's helper steps: flagged
+    for scan in range(1, watch_loop.SETTLE_SCANS + 1):
+        lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "orders"})  # routine: nothing flagged
+        tick(browser, app)
+        if scan < watch_loop.SETTLE_SCANS:
+            assert app.state.watch.status == "settling" and caps == [], scan  # new events: still settling
+    assert caps == [("monitor", 2, 60), ("decision", 2, None)]  # then one analysis, as on a quiet system
+    assert browser.get("/api/decision").json()["proposal"]["action"] == "restrict_network_flow"
+
+
 def test_after_an_approved_execution_the_probes_are_not_alerts(lab, watched):
     browser, app, caps, _ = watched
     tick(browser, app)

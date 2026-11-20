@@ -1,9 +1,11 @@
 """The `bounded-agent` command (plan tasks N8, O2a, Q1, Q2; decision D26).
 
-    bounded-agent setup                         the private configuration folder, the model settings and key
-    bounded-agent attach [LOCATION]             attach the agent to a system, guided (bounded_agent/attach.py)
+    bounded-agent setup [--no-model]            the private configuration folder, the model settings and key
+    bounded-agent attach [LOCATION]             attach the agent to a system, guided (bounded_agent/attach.py);
+                                                runs setup first on a computer it hasn't prepared
     bounded-agent list                          the attached systems, their agents and their pin state
     bounded-agent start SYSTEM | stop SYSTEM    one system's agent, in the background
+    bounded-agent stop --all                    every running agent (the installer does, before an upgrade)
     bounded-agent detach SYSTEM                 stop it and, after asking, remove its folders
     bounded-agent identities SYSTEM             attach's step: the agent's tokens and their override
     bounded-agent verify-system [SYSTEM]        attach's step: the system against the agent contract, read-only
@@ -18,7 +20,8 @@ The configuration folder follows `BRA_CONFIG_DIR` and the runtime folder `BRA_RU
 attached system: its agent reads its settings from its own folder of the configuration and keeps
 its runtime in its own folder (`BRA_SYSTEM`), so each system has its own agent (decision D22).
 Nothing here calls a model, and nothing but an agent's own reads reaches a system before its
-manifest is pinned. The command was `bra` until v4.0.0.
+manifest is pinned; the one command attach may run that changes a project is the `docker compose
+up` it printed, once the person says yes (D26, amended by Q7). The command was `bra` until v4.0.0.
 """
 
 from __future__ import annotations
@@ -76,6 +79,8 @@ def parser() -> argparse.ArgumentParser:
     setting_up.add_argument("--model", help="the model name (asked when missing)")
     setting_up.add_argument("--key-file", type=Path,
                             help="copy the model key from this file instead of asking for it (never printed)")
+    setting_up.add_argument("--no-model", action="store_true",
+                            help="no model for now: the agent watches and flags but analyzes nothing")
     folder_options(setting_up, runtime=False)
 
     attaching = commands.add_parser("attach", help="attach the agent to a system: a Compose project, its folder, or "
@@ -95,7 +100,10 @@ def parser() -> argparse.ArgumentParser:
                        ("review", "review a system's draft manifest part by part, and pin it in the local lock"),
                        ("detach", "stop a system's agent and, after asking, remove its folders")):
         command = commands.add_parser(verb, help=text)
-        command.add_argument("system")
+        command.add_argument("system", nargs="?" if verb == "stop" else None)
+        if verb == "stop":
+            command.add_argument("--all", action="store_true",
+                                 help="stop every attached system's running agent (the installer does, before an upgrade)")
         if verb == "start":
             command.add_argument("--port", type=int)
         if verb in {"detach", "review"}:
@@ -154,15 +162,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     command = args.command
     if command == "setup":
         from bounded_agent import firstrun
-        return firstrun.main(base_url=args.base_url, model=args.model, key_file=args.key_file)
+        return firstrun.main(base_url=args.base_url, model=args.model, key_file=args.key_file,
+                             no_model=args.no_model)
     if command == "attach":
         from bounded_agent import attach
         return attach.attach(args.location, asker_for(args), name=args.name, port=args.port, container=args.container)
     if command == "list":
         from bounded_agent import detach
         return detach.show()
+    if command == "stop" and args.all:
+        from bounded_agent import agents, systems
+        stopped = [record.system for record in systems.attached()
+                   if agents.status(record).running and not agents.stop(record).running]
+        print(f"Stopped {', '.join(stopped)}: start each again with bounded-agent start <system>." if stopped
+              else "No agent was running.")
+        return 0
     if command in {"start", "stop"}:
         from bounded_agent import agents
+        if not args.system:
+            raise SystemExit(f"{PROG} stop: name a system, or give --all.")
         record = attached(args.system)
         state = agents.start(record, port=args.port) if command == "start" else agents.stop(record)
         print(f"{record.system}: {state.url if state.running else state.detail}")

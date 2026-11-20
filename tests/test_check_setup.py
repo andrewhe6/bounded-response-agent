@@ -83,9 +83,14 @@ def test_missing_private_files_fail_with_a_fix(setup, capsys):
     (conf / "integrations.toml").unlink()
     assert checker.main(["--no-lab"]) == 1
     output = capsys.readouterr().out
-    assert "[FAIL] Model settings: overrides.toml: Monitor configuration unavailable" in output
+    # No model yet is allowed (Q7): the agent watches and flags, and the checker says how to add one.
+    assert "[WARN] Model settings: no model is set up" in output and "Fix: To add one: bounded-agent setup" in output
     assert "[FAIL] Lab settings: integrations.toml: lab_dir is not set" in output
-    assert output.count("Fix:") >= 2 and "2 check(s) failed" in output
+    assert output.count("Fix:") >= 2 and "1 check(s) failed" in output
+    # A file that is there but wrong still fails.
+    (conf / "overrides.toml").write_text('model = "m"\n', encoding="utf-8")
+    assert checker.main(["--no-lab"]) == 1
+    assert "[FAIL] Model settings: overrides.toml: Monitor configuration has missing" in capsys.readouterr().out
 
 
 def test_a_bad_key_file_fails_without_echoing_it(setup, capsys):

@@ -3,27 +3,32 @@
     bounded-agent attach [LOCATION] [--name SYSTEM] [--port N] [--container] [--answers FILE]
 
 LOCATION is a Compose project's name, a folder holding its Compose files, or an agent-contract read
-URL on loopback; with none, attach lists this computer's Compose projects and asks. Then, each step
-also a command of its own that can be run again alone (`bounded-agent <step> <system>`):
+URL on loopback; with none, attach lists this computer's Compose projects and asks. On a computer
+`bounded-agent setup` hasn't prepared yet, attach runs it first (Q7). Then, each step also a
+command of its own that can be run again alone (`bounded-agent <step> <system>`):
 
 1. **Locate** (Q2a): the project's services and loopback ports (`docker compose ls`/`config`).
 2. **Contract**: which port answers the agent contract's `GET /ready`; none, and attach offers an
-   adapter (Q3, `bounded-agent adapter`).
+   adapter (Q3).
 3. **Identities** (Q2b, `bounded-agent identities`): the read and control tokens, and the override
-   that mounts them, whose `docker compose ... up -d` command it prints for the person to run.
+   that mounts them. Attach prints the `docker compose ... up -d` command that starts the project
+   with it and, if the person says yes, runs exactly that command (D26, amended by Q7), then waits
+   for the contract to answer.
 4. **Check** (Q2c, `bounded-agent verify-system`): the system against the contract, read-only.
 5. **Manifest** (Q2d, `bounded-agent draft`, then Q4's `bounded-agent review`): the reviewed manifest
    this build ships for the system, or a local draft that observes only until a person reviews it
    part by part and pins it in the local lock (D27); attach offers that review at once.
 6. **Run** (Q2e, `bounded-agent start`): the settings, a free loopback port, one agent in the
-   background, and the dashboard's link.
+   background, and the dashboard, opened in the browser when someone is at the terminal.
 
 Until the manifest is pinned, attach and the agent send the system nothing but reads. Attach runs no
-Docker command but the two fixed reads (D26) and never prints a token.
+Docker command but the two fixed reads and the confirmed `up` (compose.py), and never prints a token.
 """
 
 from __future__ import annotations
 
+import time
+import webbrowser
 from pathlib import Path
 from typing import Callable
 
@@ -39,6 +44,7 @@ from product.integration import Check
 OPT_IN = ("bounded-response.agent", "read")  # D21's label: the agent may read this service's runtime
 CONTROLS = [("http", "over HTTP, with the agent's control token (the contract's way)"),
             ("exec", "through the system's own control program, run in one of its services")]
+READY_WAIT = 120  # seconds the contract has to answer after attach started the project
 
 
 class Stop(Exception):
@@ -176,8 +182,8 @@ def _program(value: str) -> str:
     return value
 
 
-def identities_step(record: Attached, say: Callable[[str], None]) -> list[str]:
-    """The tokens, and the override command; returns the commands the person should run."""
+def identities_step(record: Attached, say: Callable[[str], None]) -> list[list[str]]:
+    """The tokens, and the override command; returns the commands that start the project with it."""
     if record.read_identity != "bearer" and record.control_via != "http" and not record.adapter:
         say(f"The agent needs no token for {record.system}: its reads are open on loopback and its controls go "
             "through its own control program.")
@@ -193,10 +199,45 @@ def identities_step(record: Attached, say: Callable[[str], None]) -> list[str]:
         return []
     path = identities.write_override(record)
     command = identities.up_command(record, path)
-    say(f"To mount them into {record.service}, start the project with the override attach wrote:\n  {command}\n"
+    say(f"To mount them into {record.service}, start the project with the override attach wrote:\n"
+        f"  {compose.shown(command)}\n"
         f"If the system ships its own identities override instead, point its secrets folder at "
         f"{identities.secrets_folder(record)}.")
     return [command]
+
+
+def start_project(record: Attached, commands: list[list[str]], asker: Asker, say: Callable[[str], None], *,
+                  runner=compose.docker_local.run, visible=compose.run_visible, prober=locate.probe,
+                  sleep: Callable[[float], None] = time.sleep) -> bool:
+    """Start the project with the agent's override: attach runs the printed command once the person
+    says yes (D26, amended by Q7), or the person has run it. False: stop here, and continue later."""
+    # A script runs it only when its answers say so; one that answered `started` ran it itself.
+    if asker.yes("run_up", f"Run {'it' if len(commands) == 1 else 'them'} now? (it starts {record.project} with "
+                           "the agent's override on this computer's Docker)",
+                 default=asker.interactive and not asker.has("started")):
+        for command in commands:
+            say(f"Running: {compose.shown(command)}")
+            compose.up(command, Path(record.directory or "."), runner=runner, visible=visible)
+        say(f"Waiting for {record.read_url} to answer the agent contract ...")
+        if not wait_ready(record.read_url, prober=prober, sleep=sleep):
+            raise Stop(f"{record.project} started, but nothing answers the contract at {record.read_url} after "
+                       f"{READY_WAIT} seconds. Check `docker compose -p {record.project} ps` and its logs, then: "
+                       f"bounded-agent attach {record.system}")
+        return True
+    if asker.yes("started", "Has the project been started with that command? (attach checks it next)", default=True):
+        return True
+    say(f"Run it, then: bounded-agent attach {record.system}")
+    return False
+
+
+def wait_ready(url: str, *, prober=locate.probe, sleep: Callable[[float], None] = time.sleep,
+               seconds: int = READY_WAIT) -> bool:
+    """True once the contract's GET /ready answers at the URL (a read token may still be wanted)."""
+    for _ in range(seconds):
+        if prober(url) is not None:
+            return True
+        sleep(1)
+    return False
 
 
 def check_step(record: Attached, say: Callable[[str], None], *, client=None) -> bool:
@@ -241,6 +282,19 @@ def manifest_step(record: Attached, say: Callable[[str], None], *, client=None) 
     return "drafted"
 
 
+def setup_step(asker: Asker, say: Callable[[str], None]) -> None:
+    """`bounded-agent setup`, once per computer, when attach finds it hasn't run (Q7)."""
+    from integrations.contract import local_lock
+
+    if (paths.config_dir() / local_lock.KEY).is_file():
+        return
+    from bounded_agent import firstrun
+
+    say("This computer isn't set up for the agent yet: setting it up first (bounded-agent setup).")
+    if firstrun.setup(asker, say=say):
+        raise Stop("Setup couldn't finish: fix what it says, then run bounded-agent attach again.")
+
+
 def run_step(record: Attached, say: Callable[[str], None], *, port: int | None = None,
              start: Callable[..., agents.Status] = agents.start) -> agents.Status | None:
     if systems.write_settings(record):
@@ -279,13 +333,16 @@ def no_contract(missing: NoContract, asker: Asker, say: Callable[[str], None], *
 
 def attach(text: str | None, asker: Asker, *, name: str | None = None, port: int | None = None,
            container: bool = False, say: Callable[[str], None] = print, runner=compose.docker_local.run,
-           prober=locate.probe, start: Callable[..., agents.Status] = agents.start, client=None) -> int:
+           prober=locate.probe, start: Callable[..., agents.Status] = agents.start, client=None,
+           visible=compose.run_visible, sleep: Callable[[float], None] = time.sleep,
+           open_page: Callable[[str], object] = webbrowser.open) -> int:
     try:
         record = systems.load(text) if text and paths.SYSTEM_NAME.fullmatch(text) else None
     except ValueError as error:
         say(str(error))
         return 1
     try:
+        setup_step(asker, say)
         if record is None:
             location = locate_step(text, asker, say, runner=runner)
             try:
@@ -302,9 +359,8 @@ def attach(text: str | None, asker: Asker, *, name: str | None = None, port: int
         if record.adapter:
             from bounded_agent import adapter
             commands = adapter.commands(record, say)
-        if commands and not asker.yes("started", "Has the project been started with that command? "
-                                                 "(attach checks it next)", default=True):
-            say(f"Run it, then: bounded-agent attach {record.system}")
+        if commands and not start_project(record, commands, asker, say, runner=runner, visible=visible,
+                                          prober=prober, sleep=sleep):
             return 0
         if not check_step(record, say, client=client):
             raise Stop(f"Fix what the check reports, then: bounded-agent attach {record.system}")
@@ -312,10 +368,12 @@ def attach(text: str | None, asker: Asker, *, name: str | None = None, port: int
         if record.manifest == "local":
             from bounded_agent import review
             review.offer(record, asker, say)
-        run_step(record, say, port=port, start=start)
+        state = run_step(record, say, port=port, start=start)
     except (Stop, ValueError, compose.DockerUnavailable) as problem:
         say(str(problem))
         return 1
+    if state is not None and state.running and asker.interactive:
+        open_page(state.url)  # the dashboard, on loopback; its page carries no secret
     from bounded_agent.detach import pin_state
     state = pin_state(record)
     say(f"{record.system}: manifest {state}; its controls run only after your approval, or under bounded autonomy "

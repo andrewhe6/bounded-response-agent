@@ -11,3 +11,5 @@ manifests/** text eol=lf
 tests/fixtures/manifests/** text eol=lf
 tests/fixtures/portal/** text eol=lf
 tests/fixtures/warehouse_adapter/** text eol=lf
+# The installers are release assets: sh needs LF, and both stay byte-identical on every checkout.
+install/** text eol=lf

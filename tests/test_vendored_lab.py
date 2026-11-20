@@ -44,14 +44,16 @@ def test_fixture_and_contract_come_from_one_release():
         "contract_version"].split(".")[0] == version.split(".")[0]
 
 
-def test_readme_pins_the_vendored_tag():
-    readme = (REPO / "README.md").read_text(encoding="utf-8")
+def test_the_demo_guide_pins_the_vendored_tag():
+    guide = (REPO / "docs" / "demo.md").read_text(encoding="utf-8")  # the demo from a clone, out of the README (Q7)
     tag = source(FIXTURE)["tag"]
-    clones = re.findall(r"git clone --branch (\S+) https://github\.com/andrewhe6/bounded-response-docker", readme)
-    pins = re.findall(r"pinned here:\s+\*\*`([^`]+)`\*\*", readme)
+    clones = re.findall(r"git clone --branch (\S+) https://github\.com/andrewhe6/bounded-response-docker", guide)
+    pins = re.findall(r"pinned here:\s+\*\*`([^`]+)`\*\*", guide)
     assert clones == [tag] and pins == [tag]
-    # Every other mention, such as the Troubleshooting checkout, moves with the pin too.
-    assert set(re.findall(r"warehouse-v\d+\.\d+\.\d+", readme)) == {tag}
+    # Every other mention, such as the Troubleshooting checkout, moves with the pin too, in the README too.
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    assert set(re.findall(r"warehouse-v\d+\.\d+\.\d+", guide)) == {tag}
+    assert set(re.findall(r"warehouse-v\d+\.\d+\.\d+", readme)) <= {tag}
 
 
 def test_attributes_keep_vendored_files_lf():

@@ -56,7 +56,10 @@ def test_the_adapter_is_written_from_the_answers_and_checked_by_the_template(hom
     record = adapter.offer(found, Asker(answers(home), interactive=False), said.append, name=None, container=False)
     assert record.adapter and record.service == "agent-adapter" and record.read_identity == "bearer"
     assert record.adapter_ports == {"read": 8791, "control": 8792, "gelf": 12201}  # 8790 was taken
-    assert record.read_url == "http://127.0.0.1:8791" and record.agent_read_url == "http://agent-adapter:8790"
+    assert record.read_url == "http://127.0.0.1:8791" and record.agent_read_url == "http://agent-adapter:8791"
+    # It listens on the ports it publishes: its listener checks the Host against them (found live, Q7).
+    written = json.loads((record.folder / "adapter" / "adapter.json").read_text(encoding="utf-8"))["listen"]
+    assert (written["read"], written["control"], written["gelf"]) == (8791, 8792, 12201)
     assert record.log_services == ["api"] and record.networks == ["default"] and record.docker_project == "notes-demo"
     folder = record.folder / "adapter"
     template = paths.shipped("templates/adapter")
@@ -84,8 +87,9 @@ def test_the_override_routes_the_output_and_keeps_the_adapter_hardened(home, mon
     said = []
     commands = adapter.commands(record, said.append)
     text = (record.folder / adapter.OVERRIDE).read_text(encoding="utf-8")
-    assert commands == [f"docker compose -p notes-demo -f {home / 'project' / 'compose.yaml'} -f "
-                        f"{record.folder / adapter.OVERRIDE} up -d --build"]
+    assert commands == [["docker", "compose", "-p", "notes-demo", "-f", str(home / "project" / "compose.yaml"), "-f",
+                         str(record.folder / adapter.OVERRIDE), "up", "-d", "--build"]]
+    assert f"-f {record.folder / adapter.OVERRIDE} up -d --build" in said[0]  # printed as it runs
     assert "recreates api" in said[0]
     for line in ('read_only: true', 'cap_drop: [ALL]', 'user: "10001"', '"127.0.0.1:8790:8790"',
                  '"127.0.0.1:8791:8791"', '"127.0.0.1:12201:12201/udp"', 'bounded-response.agent: "read"',
@@ -145,6 +149,46 @@ def test_the_template_refuses_what_the_answers_get_wrong(home, monkeypatch):
     for given in (bad_regex, bad_url, answers(home, health=[])):
         with pytest.raises(ValueError):
             adapter.plan(found, Asker(given, interactive=False), lambda text: None, "notes")
+
+
+def test_the_log_formats_need_no_regular_expression(home, tmp_path):
+    """Q7: a web access log or JSON lines, chosen by name, become contract events in the template adapter."""
+    found, _ = location(home)
+    given = answers(home, actions=[], log_services="api,worker", log_format_api="access",
+                    log_format_worker="json", json_kinds_worker="login,export", json_outcome_field_worker="result",
+                    json_detail_worker="user,client.ip")
+    del given["logs"], given["app_admin_token_file"]
+    config = adapter.plan(found, Asker(given, interactive=False), lambda text: None, "notes")
+    access, json_lines = config["logs"]
+    assert access["gelf"] == "api" and len(access["patterns"]) == 6 and json_lines["type_field"] == "event"
+    assert config["counters"] == [adapter.REQUEST_COUNTER]  # the anomaly detector learns the request rate
+    module = adapter.template_module()
+    app = module.Adapter({**config, "state_dir": str(tmp_path / "state")}, call=lambda **_: (200, None),
+                         secret=lambda path: f"stand-in-{Path(path).name}-0123456789")
+    lines = [(access, b'172.18.0.1 - mallory [19/Nov/2026:10:00:00 +0000] "POST /user/login?token=abc123 HTTP/1.1" '
+                      b'401 12 "-" "curl/8"'),
+             (access, b'INFO:     172.18.0.1:5000 - "GET /notes/1 HTTP/1.1" 200 OK'),
+             (access, b"2026/11/19 10:00:00 [notice] worker process started"),
+             # The health checks on the URL the adapter polls itself: routine, never an event.
+             (access, b'::1 - - [19/Nov/2026:10:00:01 +0000] "GET /health HTTP/1.1" 200 2 "" "curl/8"'),
+             (access, b'172.18.0.9 - - [19/Nov/2026:10:00:02 +0000] "GET /health?full=1 HTTP/1.1" 200 2 "" "-"'),
+             (json_lines, b'{"event": "login", "user": "bob", "client": {"ip": "10.0.0.9"}, "result": "forbidden"}'),
+             (json_lines, b'{"event": "export", "user": "bob", "result": "queued"}'),
+             (json_lines, b'{"event": "heartbeat"}')]
+    assert sum(app._line(log, raw) for log, raw in lines) == 4  # what no format names is skipped
+    events = [(event["event_type"], event["source_asset"], event["outcome"], event["detail"])
+              for event in app.contract._events]
+    assert events == [
+        ("http_request", "api", "denied", {"client": "172.18.0.1", "user": "mallory", "method": "POST",
+                                           "path": "/user/login", "status": 401}),
+        ("http_request", "api", "allowed", {"client": "172.18.0.1", "user": None, "method": "GET",
+                                            "path": "/notes/1", "status": 200}),
+        ("login", "worker", "denied", {"user": "bob", "client_ip": "10.0.0.9"}),
+        ("export", "worker", "observed", {"user": "bob", "client_ip": None})]
+    assert "abc123" not in json.dumps(events)  # a query string never reaches the agent
+    assert app.business_count == 1 and {key[1]: value for key, value in app.contract._metrics.items()} == {
+        (("outcome", "denied"),): 1, (("outcome", "allowed"),): 1}
+    assert app._line(access, b'::1 - - [19/Nov/2026:10:00:03 +0000] "GET /healthy-cats HTTP/1.1" 200 2') == 1  # only /health
 
 
 def test_the_patterns_and_controls_can_be_typed_at_the_terminal(home):

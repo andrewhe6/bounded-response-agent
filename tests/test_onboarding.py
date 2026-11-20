@@ -86,6 +86,40 @@ def test_the_draft_is_a_valid_manifest_that_observes_only(tmp_path):
     assert load("notes", out).pinned is False  # a draft is never pinned
 
 
+def test_the_draft_proposes_starter_detection_and_wording_from_what_the_system_reports(tmp_path):
+    """Q7: a reviewer checks and confirms a starting point instead of writing rules from nothing."""
+    from integrations.contract.detection import Detection
+
+    env = connected(tmp_path)
+    manifest, _ = drafting.draft(env.connector.client)
+    validate(manifest)
+    # One rule per event type's refused events, and one for a service that reports itself unavailable.
+    assert [(rule["id"], rule["match"]) for rule in manifest["rules"]] == [
+        ("N1", {"event_type": "export_upload", "outcome": "denied"}),
+        ("N2", {"event_type": "key_use", "outcome": "denied"}),
+        ("N3", {"event_type": "note_read", "outcome": "denied"}),
+        ("N4", {"event_type": "health_condition", "detail.available": False})]
+    assert manifest["labels"]["rules"] == {"N1": "Refused export upload", "N2": "Refused key use",
+                                           "N3": "Refused note read", "N4": "Service unavailable"}
+    detection = Detection(manifest, str)
+    event = {"event_type": "key_use", "source_asset": "notes-api", "outcome": "denied", "detail": {}}
+    assert detection.classify(event, {})[:2] == ("N2", "alert")
+    assert detection.classify({**event, "outcome": "allowed"}, {}) is None  # ordinary work isn't flagged
+    down = {"event_type": "health_condition", "source_asset": "web", "outcome": "failed",
+            "detail": {"service": "web", "available": False}}
+    assert detection.classify(down, {}) == ("N4", "alert", "web reports it is unavailable")
+    # The counters the system reports are learned; a control's effect (denied, failed) is ignored.
+    assert manifest["counters"]["scope"]["bytes_out"] == {"new": False, "spike_floor": 100_000, "drop_floor": None}
+    assert manifest["counters"]["ignore"] == {"outcome": ["denied", "failed"]}
+    # Each action is worded by its kind and exact target, not left as a placeholder.
+    words = {action["name"]: (action["could_stop"], action["mission_disruption"]) for action in manifest["actions"]}
+    assert words["revoke_key"] == ("every use of the credential key-ops", "whoever uses key-ops needs a new one")
+    assert not any("Review:" in text for pair in words.values() for text in pair)
+    drafting.write(tmp_path / "out", manifest, {"x": 1})
+    todo = (tmp_path / "out" / "TODO.md").read_text(encoding="utf-8")
+    assert "(export_upload, key_use, note_read)" in todo and "learn bytes_out" in todo
+
+
 def test_the_agents_container_keeps_to_loopback_and_holds_no_socket(monkeypatch):
     dockerfile = (REPO / "deploy" / "Dockerfile").read_text(encoding="utf-8")
     assert "USER 10002" in dockerfile and "BRA_IN_CONTAINER=1" in dockerfile and "FROM python:3.14-slim" in dockerfile

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -126,7 +127,7 @@ def test_setup_makes_the_private_folder_once_and_never_prints_the_key(tmp_path, 
     assert 'base_url = "https://gateway.example.test/v1"' in overrides and f'model = "{firstrun.DEFAULT_MODEL}"' in overrides
     assert overrides.startswith("# Written by bounded-agent setup") and "Copy this file" not in overrides
     assert (folder / "llm_gateway_key.txt").read_text(encoding="utf-8") == KEY + "\n"
-    assert asked == ["The model name [gpt-4.1-nano]: ", "The model gateway's API key (not shown): "]
+    assert asked == ["The model name [gpt-4.1-nano]: ", "The model's API key (not shown): "]
     from product import monitor
     settings = monitor.load_settings(folder / "overrides.toml")  # the file the Monitor reads, valid
     assert monitor.load_api_key(settings.api_key_file) == KEY
@@ -162,6 +163,99 @@ def test_setup_refuses_a_folder_in_a_repository_and_a_bad_gateway(tmp_path, monk
                          asker=None, check=False) == 0
     assert (tmp_path / "conf" / "llm_gateway_key.txt").read_text(encoding="utf-8") == KEY + "\n"
     assert KEY not in capsys.readouterr().out
+
+
+def test_setup_offers_openai_another_gateway_or_no_model_for_now(tmp_path, monkeypatch, capsys):
+    """Q7: nobody types OpenAI's URL, and a model can wait: with none, the agent watches and flags."""
+    monkeypatch.setenv(paths.ENV, str(tmp_path / "openai"))
+    replies = iter(["1", ""])  # OpenAI, the default model
+    asker = Asker(interactive=True, read=lambda question: next(replies), secret=lambda question: KEY,
+                  write=lambda text: None)
+    assert firstrun.main(asker=asker, check=False) == 0
+    overrides = (tmp_path / "openai" / "overrides.toml").read_text(encoding="utf-8")
+    assert f'base_url = "{firstrun.OPENAI}"' in overrides and KEY not in capsys.readouterr().out
+    # None for now: no model settings, no key, but the local lock's key, so attach won't set up again.
+    monkeypatch.setenv(paths.ENV, str(tmp_path / "none"))
+    assert firstrun.main(no_model=True, asker=None, check=False) == 0
+    assert "No model for now" in capsys.readouterr().out
+    folder = tmp_path / "none"
+    assert sorted(path.name for path in folder.iterdir()) == ["lock.key"]
+    # Setup again adds one; everything that exists is kept.
+    key_file = tmp_path / "key.txt"
+    key_file.write_text(KEY, encoding="utf-8")
+    assert firstrun.main(asker=Asker({"model_provider": "openai", "api_key_file": str(key_file)},
+                                     interactive=False), check=False) == 0
+    assert sorted(path.name for path in folder.iterdir()) == ["llm_gateway_key.txt", "lock.key", "overrides.toml"]
+    # A script that names neither a provider nor a URL is told which key to give.
+    monkeypatch.setenv(paths.ENV, str(tmp_path / "script"))
+    assert firstrun.main(asker=Asker({}, interactive=False), check=False) == 1
+    assert '"model_provider"' in capsys.readouterr().out
+
+
+def test_a_setup_stopped_half_way_writes_no_model_settings(tmp_path, monkeypatch, capsys):
+    """Found live (Q7): on Windows a closed input can look like a terminal. Setup then takes the
+    defaults, stops at the key, and must leave no model settings without their key behind."""
+    monkeypatch.setenv(paths.ENV, str(tmp_path / "conf"))
+
+    def closed(question):
+        raise EOFError
+    asker = Asker(interactive=True, read=closed, secret=closed, write=lambda text: None)
+    assert firstrun.main(asker=asker, check=False) == 1
+    assert '"api_key_file"' in capsys.readouterr().out
+    assert not (tmp_path / "conf" / "overrides.toml").exists()
+
+
+def test_a_null_or_piped_input_is_no_terminal():
+    """On Windows the null device says it is a terminal; the asker asks the console instead (Q7)."""
+    probe = [sys.executable, "-c", "from bounded_agent.ask import at_terminal; print(at_terminal())"]
+    for stdin in (subprocess.DEVNULL, subprocess.PIPE):
+        shown = subprocess.run(probe, cwd=REPO, stdin=stdin, capture_output=True, text=True, timeout=60)
+        assert shown.returncode == 0 and shown.stdout.strip() == "False", shown.stderr
+
+
+INSTALLERS = REPO / "install"
+
+
+def test_the_installers_install_this_version_with_uv_and_nothing_else():
+    """The release's one-line installers (Q7): uv, pinned, installs Python 3.14 and this version's
+    wheel, from the release or from a wheel file; no administrator rights, no shell profile edit of
+    their own, nothing but the agent's setup afterwards."""
+    from product import __version__
+
+    sh = (INSTALLERS / "install.sh").read_text(encoding="utf-8")
+    ps1 = (INSTALLERS / "install.ps1").read_text(encoding="utf-8")
+    for text, version in ((sh, "VERSION"), (ps1, "Version")):
+        # This version's wheel, by the name the build gives it, on this version's release.
+        assert (f'{"VERSION=" if text is sh else "$Version = "}"{__version__}"' in text
+                and f"/releases/download/v${version}/bounded_response_agent-${version}-py3-none-any.whl" in text
+                and '"https://github.com/andrewhe6/bounded-response-agent"' in text)
+        assert "uv tool install --force --python 3.14" in text and "bounded-agent setup" in text
+        # An upgrade stops the running agents first (found live: Windows won't replace files in use).
+        assert -1 < text.index("bounded-agent stop --all") < text.index("uv tool install --force")
+        assert "BRA_WHEEL" in text and "BRA_NO_SETUP" in text
+        assert re.search(r"https://astral\.sh/uv/\$(UV_VERSION|UvVersion)/install\.(sh|ps1)", text)
+        code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+        for forbidden in ("sudo", "Set-ExecutionPolicy", "RunAs", "docker run", "docker compose up", "chmod"):
+            assert forbidden not in code, forbidden
+    assert re.search(r'UV_VERSION="\d+\.\d+\.\d+"', sh) and re.search(r'\$UvVersion = "\d+\.\d+\.\d+"', ps1)
+    assert sh.startswith("#!/bin/sh") and "set -eu" in sh and "\r" not in sh
+    # From `irm | iex`: everything in one script block, and no `exit`, which would close the person's shell.
+    assert ps1.count("& {") == 1 and ps1.rstrip().endswith("} @args") and not re.search(r"(?m)^\s*exit\b", ps1)
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh here")
+def test_the_shell_installer_parses():
+    checked = subprocess.run(["sh", "-n", str(INSTALLERS / "install.sh")], capture_output=True, text=True, timeout=60)
+    assert checked.returncode == 0, checked.stderr
+
+
+@pytest.mark.skipif(shutil.which("powershell") is None, reason="no Windows PowerShell here")
+def test_the_powershell_installer_parses():
+    script = ("$errors = $null; [void][System.Management.Automation.Language.Parser]::ParseFile("
+              f"'{INSTALLERS / 'install.ps1'}', [ref]$null, [ref]$errors); $errors.Count")
+    checked = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                             capture_output=True, text=True, timeout=120)
+    assert checked.returncode == 0 and checked.stdout.strip() == "0", checked.stdout + checked.stderr
 
 
 def test_setup_runs_the_first_checks_and_says_what_comes_next(tmp_path, monkeypatch, capsys):

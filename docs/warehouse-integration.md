@@ -26,7 +26,7 @@ the offline tests run the vendored lab in `tests/fixtures/warehouse_lab/` throug
 only in bounded-response-docker.
 
 Start the lab from the `warehouse/` folder of a bounded-response-docker
-checkout, as the README's Quick start says.
+checkout, as [demo.md](demo.md) says.
 The agent finds it through the private `integrations.toml` in `~/.bounded-response-conf/` or
 the folder `BRA_CONFIG_DIR` names (template: `config/integrations.example.toml`, loader:
 `product/integration_settings.py`):

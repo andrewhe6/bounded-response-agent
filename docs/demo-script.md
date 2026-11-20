@@ -7,7 +7,7 @@ every step without Docker or a model (`tests/test_matrix.py`).
 
 ## Before the audience arrives
 
-1. Start Docker Desktop. From the agent folder run `tools/demo.py up` (see the README; free ports
+1. Start Docker Desktop. From the agent folder run `tools/demo.py up` (see [demo.md](demo.md); free ports
    are selected automatically for both interfaces). It opens two tabs: the **agent dashboard**
    and the **lab console**. Put them side by side.
 2. Check the dashboard's header: **Lab** healthy, **Orders per minute** about 40, **Active
@@ -132,7 +132,7 @@ and cooldown; expand it only when explaining those limits.
 
 Before the audience arrives, start the portal from the lab repository's `portal/` folder
 (`docker compose up -d --build --wait`) and a second agent for it on port 8001 with its own
-configuration and runtime folders (the README's [Connect another system](../README.md#connect-another-system)).
+configuration and runtime folders ([demo.md's portal section](demo.md#the-document-portal-from-a-clone)).
 Keep the warehouse's agent running: each system has its own agent.
 
 - Open the portal's console (`docker compose exec portal-api python demo.py console`) and its agent's

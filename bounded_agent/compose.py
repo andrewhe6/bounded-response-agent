@@ -1,19 +1,27 @@
-"""The two Docker reads `bounded-agent attach` may run (decision D26): fixed, read-only, local.
+"""The Docker commands `bounded-agent attach` may run (decision D26, amended by Q7): fixed and local.
 
     docker compose ls --all --format json                      this computer's Compose projects
     docker compose [-p NAME] [-f FILE ...] config --format json one project's resolved configuration
+    docker compose -p NAME -f FILE ... -f OVERRIDE up -d [--build]
+                                                               the project with the agent's override,
+                                                               only after the person confirms it
 
-Both are fixed argument lists, never a shell, and run only against this computer's engine
-(`integrations/contract/docker_local.py`: no `DOCKER_HOST`, a local context, never from inside a
-container). `docker compose config` resolves the project's environment too, which can hold the
-app's own passwords: only the summary below leaves this module (services, their published ports,
-health checks, networks, logging driver and labels), and nothing of it is printed whole or stored.
+The first two are reads. The third is the one command attach may run that changes a project: the
+exact command attach printed, built here from the project's own files and the override attach
+wrote, run only once the person answered yes (`up`). All three are fixed argument lists, never a
+shell, and run only against this computer's engine (`integrations/contract/docker_local.py`: no
+`DOCKER_HOST`, a local context, never from inside a container). `docker compose config` resolves
+the project's environment too, which can hold the app's own passwords: only the summary below
+leaves this module (services, their published ports, health checks, networks, logging driver and
+labels), and nothing of it is printed whole or stored.
 """
 
 from __future__ import annotations
 
 import json
 import re
+import subprocess
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -24,6 +32,7 @@ PROJECT = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
 SERVICE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$")
 MAX_OUTPUT = 4 * 1024 * 1024
 LIST = ["docker", "compose", "ls", "--all", "--format", "json"]
+UP_TIMEOUT = 900  # seconds: an adapter's first build pulls its base image
 
 
 class DockerUnavailable(RuntimeError):
@@ -104,9 +113,23 @@ def projects(runner: docker_local.Runner = docker_local.run) -> list[Project]:
         name, files = item.get("Name"), item.get("ConfigFiles")
         if type(name) is not str or not PROJECT.fullmatch(name) or type(files) is not str or not files:
             continue
-        found.append(Project(name, str(item.get("Status") or "")[:40],
-                             tuple(Path(part.strip()) for part in files.split(",") if part.strip())))
+        # A project last started with the agent's own override lists that file too: it isn't the
+        # project's, and attach adds the current one itself (found live, Q7).
+        own = [Path(part.strip()) for part in files.split(",") if part.strip() and not agents_file(part.strip())]
+        if own:
+            found.append(Project(name, str(item.get("Status") or "")[:40], tuple(own)))
     return sorted(found, key=lambda project: project.name)
+
+
+def agents_file(path: str | Path) -> bool:
+    """A file in the agent's private folder: one of the overrides attach wrote."""
+    from product import paths
+
+    try:
+        Path(path).expanduser().resolve().relative_to(paths.config_dir().resolve())
+    except (OSError, ValueError):
+        return False
+    return True
 
 
 def config_command(project: Project | None) -> list[str]:
@@ -136,6 +159,54 @@ def config(*, project: Project | None = None, directory: Path | None = None,
         raise DockerUnavailable("docker compose config failed there: run it yourself in that folder to see why "
                                 "(a missing variable or file, or no Compose file).")
     return summarize(_json(done.stdout, "docker compose config"))
+
+
+def up_command(project: str, files: list[str], overrides: list[Path], *, build: bool = False) -> list[str]:
+    """`docker compose -p <project> -f <its files> -f <the agent's overrides> up -d [--build]`."""
+    if not PROJECT.fullmatch(project or "") or not files or not overrides:
+        raise ValueError("Starting a project needs its name, its Compose files and the agent's override.")
+    command = ["docker", "compose", "-p", project]
+    for path in dict.fromkeys([*map(str, files), *map(str, overrides)]):  # each file once, in order
+        command += ["-f", path]
+    return command + ["up", "-d", *(["--build"] if build else [])]
+
+
+def shown(command: list[str]) -> str:
+    """A command as attach prints it for the person to read or run."""
+    return " ".join(f'"{part}"' if " " in part else part for part in command)
+
+
+def run_visible(command: list[str], **options) -> subprocess.CompletedProcess:
+    """A command whose progress the person watches in this terminal (never a shell)."""
+    return subprocess.run(command, check=False, **options)
+
+
+def up(command: list[str], directory: Path, *, runner: docker_local.Runner = docker_local.run,
+       visible: docker_local.Runner = run_visible) -> None:
+    """Run the `up` command attach printed, after the person confirmed it (D26, amended by Q7).
+
+    It must have the shape `up_command` builds; the engine is checked as for the reads. Its output
+    goes to the person's terminal: Compose prints container states and build steps, never the
+    project's environment.
+    """
+    at = command.index("up") if "up" in command else -1
+    files = command[4:at] if at > 4 else []
+    if (command[:3] != ["docker", "compose", "-p"] or len(command) < 4 or not PROJECT.fullmatch(command[3])
+            or command[at:] not in (["up", "-d"], ["up", "-d", "--build"])
+            or len(files) < 4 or len(files) % 2 or any(part != "-f" for part in files[0::2])):
+        raise ValueError("attach runs only the docker compose up command it printed.")
+    _check_engine(runner)
+    sys.stdout.flush()  # what attach said comes before Compose's own output, in a log file too
+    try:
+        done = visible(command, cwd=str(directory), timeout=UP_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise DockerUnavailable(f"docker compose up didn't finish in {UP_TIMEOUT // 60} minutes: check Docker Desktop, "
+                                "then run attach again.") from None
+    except OSError as error:
+        raise DockerUnavailable(f"docker compose up couldn't run ({type(error).__name__}).") from None
+    if done.returncode != 0:
+        raise DockerUnavailable("docker compose up failed (its output is above): fix what it says, then run attach "
+                                "again.")
 
 
 def _int(value: Any) -> int | None:

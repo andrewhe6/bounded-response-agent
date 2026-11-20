@@ -154,3 +154,63 @@ def test_a_failed_service_is_repaired_after_approval(n):
     assert pending and (pending["kind"], pending["action"]) == ("repair", "restart_exporter"), (
         n.browser.get("/api/rollback").json(), log(n.browser))
     assert restore(n.browser, n.app)["status"] == "restored" and n.notes.exporter_up is True
+
+
+def test_a_pinned_draft_with_no_comparison_is_analyzed_through_to_monitoring(tmp_path, monkeypatch):
+    """Found live (Q7): a reviewed draft has no comparison, and Decision stopped as unavailable on
+    the comparison's missing request lists. Its starter rule flags a refused key use; Monitor and
+    Decision then run, and Decision can only propose continued monitoring, as the docs say."""
+    import hashlib
+    import json
+
+    from bounded_agent import draft as drafting
+
+    manifest, reference = drafting.draft(connected(tmp_path / "read").connector.client)
+    folder = tmp_path / "manifests" / "notes"
+    folder.mkdir(parents=True)
+    for name, value in (("manifest.json", manifest), ("reference.json", reference)):
+        (folder / name).write_text(json.dumps(value), encoding="utf-8")
+    digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()  # noqa: E731
+    (tmp_path / "manifests" / "lock.json").write_text(json.dumps({"lock_version": 1, "systems": {"notes": {
+        "manifest": digest(folder / "manifest.json"), "reference": digest(folder / "reference.json")}}}),
+        encoding="utf-8")
+    env = connected(tmp_path / "pinned", manifests=tmp_path / "manifests")
+    assert env.connector.manifest.pinned and "comparison" not in env.connector.manifest.data
+    journal, results = RuntimeJournal(tmp_path / "journal"), []
+
+    async def fake_monitor(client, run_id, minutes, progress):
+        cited = [client.evidence.data["events"][-1]["event_id"]]
+        report = final_report(event_ids=cited, reference_ids=["BASE-NOTES"], risk_level="needs_review",
+                              decision_review=True)
+        return await MonitorRunner(FakeModel(report), client, monitor.capped(replace(settings(), max_api_rounds=8)),
+                                   progress).run(run_id=run_id, minutes=minutes)
+
+    async def fake_decision(client, report, digest_, progress):
+        chosen = proposal(action=MONITOR, target="", event_ids=[client.evidence.data["events"][-1]["event_id"]],
+                          reference_ids=["BASE-NOTES", "POL-NOTES-RESPONSE"])
+        chosen["alternatives"] = [{"action": other, "tradeoff": f"Synthetic impact of {other}"}
+                                  for other in env.connector.profile.actions if other != MONITOR]
+        results.append(await DecisionRunner(FakeModel(final(chosen)), client,
+                                            monitor.capped(replace(settings(), max_api_rounds=8)), progress).run(
+            report=report, evidence_digest=digest_))
+        return results[-1]
+
+    monkeypatch.setattr(deps, "run_live_monitor", fake_monitor)
+    monkeypatch.setattr(deps, "run_live_decision", fake_decision)
+    monkeypatch.setattr(deps, "load_settings", settings)
+    monkeypatch.setattr(deps, "RuntimeJournal", lambda: journal)
+    app = create_app(watch_loop=False, connector=env.connector)
+    app.state.watch.reader = env.connector.reader()
+    contract_tools.captures._captures.clear()
+    try:
+        with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
+            browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
+            env.notes.revoked.add("key-ops")
+            env.notes.read("key-ops")  # a refused key use: the draft's starter rule flags it
+            tick(browser, app)
+            tick(browser, app)
+            assert any(line.startswith("flagged: a key use at notes-api was refused") for line in log(browser, "alert"))
+            assert results and results[-1]["status"] == "completed", results
+            assert browser.get("/api/decision").json()["proposal"]["action"] == MONITOR
+    finally:
+        contract_tools.captures._captures.clear()

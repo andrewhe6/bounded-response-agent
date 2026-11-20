@@ -48,8 +48,8 @@ def check_python() -> Result:
     text = f"Python {version.major}.{version.minor}.{version.micro}"
     if version[:2] == PYTHON:
         return Result("OK", "Python", text)
-    fix = ("Install the agent with Python 3.14: pipx install --python 3.14 <wheel> (docs/install.md); in a "
-           "clone, py -3.14 -m venv .venv")
+    fix = ("Install the agent with its installer, which brings Python 3.14 (docs/install.md); in a clone, "
+           "py -3.14 -m venv .venv")
     if version[:2] > PYTHON:
         return Result("WARN", "Python", f"{text}; this project is tested on 3.14", f"If anything below fails: {fix}")
     return Result("FAIL", "Python", f"{text}; this project needs 3.14", fix)
@@ -74,7 +74,7 @@ def pinned_requirements() -> dict[str, str]:
 
 def check_requirements() -> Result:
     fix = (r"Install them: .venv\Scripts\python.exe -m pip install -r requirements.txt" if paths.CLONE
-           else f"Reinstall the agent: pipx reinstall {DISTRIBUTION}")
+           else "Reinstall the agent: run its installer again (docs/install.md)")
     try:
         pins = pinned_requirements()
     except (OSError, metadata.PackageNotFoundError):
@@ -92,7 +92,7 @@ def check_requirements() -> Result:
     if wrong:
         return Result("FAIL", "Requirements", "; ".join(wrong), fix)
     import importlib.util
-    if importlib.util.find_spec("pip") is None:  # a pipx environment shares pipx's own pip
+    if importlib.util.find_spec("pip") is None:  # a uv or pipx tool environment has no pip of its own
         return Result("OK", "Requirements", f"{len(pins)} pinned packages installed")
     try:
         checked = run([sys.executable, "-m", "pip", "check"])
@@ -108,6 +108,9 @@ def check_model_settings() -> list[Result]:
     """overrides.toml, strictly validated, and the key file it names, never printed."""
     try:
         from product import monitor
+        if not monitor.CONFIG_PATH.exists():
+            return [Result("WARN", "Model settings", "no model is set up: the agent watches, detects and flags, but "
+                                                      "analyzes nothing", "To add one: bounded-agent setup")]
         settings = monitor.load_settings(monitor.CONFIG_PATH)
     except ImportError:
         return [Result("FAIL", "Model settings", "the agent's modules can't be imported",
