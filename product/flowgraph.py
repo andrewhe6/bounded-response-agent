@@ -35,6 +35,8 @@ import re
 from datetime import datetime, timezone
 from typing import Any, Mapping, Sequence
 
+from product.integration import served_system
+
 GRAPH_VERSION = 1
 MAX_NODES, MAX_EDGES = 160, 320
 MAX_TRACKED = 480          # event flows one graph accumulates; more are counted, not kept
@@ -464,6 +466,13 @@ def build(system: str, run_id: str | None, evidence: Any) -> dict[str, Any]:
     graph = FlowGraph(system, run_id)
     graph.observe(evidence)
     return graph.snapshot()
+
+
+def from_capture(connector: Any, capture: Any, metrics: Any = None, runtime: Any = None) -> dict[str, Any]:
+    """The graph of one capture: its events (the whole run, bound by the capture's digest), with
+    the latest counters and container reads the watch saw. ValueError if the connector can't say."""
+    return build(served_system(connector), capture.run_id,
+                 connector.flow_evidence(capture.data["events"], metrics, runtime))
 
 
 def summary(graph: Mapping[str, Any] | None) -> dict[str, Any] | None:

@@ -292,6 +292,7 @@ lower them, but raising one needs a reviewed change to this decision.
 | --- | --- | --- |
 | Month (calendar month, UTC) | **20,000,000 tokens**, input plus output as the API reports them | No live model calls until the next month. Polling, verification and reconciliation continue, with a visible status. |
 | Analyze run (Monitor and Decision together) | **8 calls, 150,000 tokens** | The run stops with `budget_exhausted` and produces no proposal |
+| Mapping (the Mapper, section S, D28) | **4 calls, 100,000 tokens**, its own, never shared with an analysis | The mapping stops with `budget_exhausted` and writes no draft |
 | One call | `max_output_tokens` from the private config (the loader allows 300–8,000) | Enforced by the API request |
 | Monitoring loop (P5.6) | ~~10 calls per rolling hour~~ removed 2026-11-16 (second amendment below); polling itself makes no model calls | Not applicable: each analysis keeps the run cap |
 | Scorecard (P2.4) | **9 runs, 1,500,000 tokens** | The scorecard aborts and reports what finished |
@@ -337,6 +338,12 @@ dashboard no longer shows a "model calls this hour" counter. What still bounds m
 
 The agent store's model ledger still records every analysis's calls, and the dashboard's Model use
 tab shows the last hour's, as a record. The month cap is unchanged (still not implemented).
+
+**Third amendment (2026-11-19, Person A, section S, D28).** The Mapper gets its own cap: 4 model
+calls and 100,000 tokens a mapping, reserved and recorded with the rules above
+(`product/mapper.py`, a `RunBudget` of its own). It is never drawn from an analysis's budget, nor an
+analysis from it; the Mapper runs on demand from the System tab, never on a scan. Its calls are
+recorded in the agent store's model ledger like an analysis's.
 
 **Private config.** Today's private config allows 6 rounds each for Monitor and Decision. Set
 `max_api_rounds = 4` so both fit the 8-call run cap; the run counter enforces 8 either way (for
