@@ -30,7 +30,7 @@ def test_the_overview_is_one_snapshot_with_new_log_lines_only(lab, watched):
     assert set(first) == {"server_time", "connector", "system", "activity", "watch", "budgets", "incident", "analysis",
                           "response", "execution", "restore", "autonomy", "detection", "operations", "map", "flowmap", "store",
                           "log", "log_next"}
-    assert first["store"]["available"] is True and first["watch"]["interval_seconds"] == 5
+    assert first["store"]["available"] is True and first["watch"]["interval_seconds"] == 2
     assert first["connector"]["id"] == "warehouse" and first["connector"]["compatible"] is True
     assert set(first["budgets"]) == {"analysis"}  # the per-analysis cap; there is no hourly one
     tick(browser, app)

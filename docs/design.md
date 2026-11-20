@@ -14,7 +14,7 @@ any system that serves the agent contract, through one generic connector and a r
 ### Automatic watch
 
 The watch (`product/watch.py`, over the connector's scanner in `integrations/warehouse/watch.py`)
-scans the lab every 5 seconds (`[watch] scan_seconds`). It runs from the server's start, whether or
+scans the lab every 2 seconds (`[watch] scan_seconds`; 5 before revision 9, Q10c). It runs from the server's start, whether or
 not a dashboard is open, while it is switched on and the lab answers (N8). A scan makes no model
 call: it reads `/ready`, `/health`, `/controls`, `/components`, `/metrics` and the event tail
 through the read-only adapter, and keeps a run and sequence cursor so it looks only at new events.
@@ -368,6 +368,15 @@ each rule matches an event type, runs one of the connector's named checks agains
 baseline, and words its summary from a template. `product/detection/rules.py` evaluates any pack;
 `integrations/warehouse/rules.py` supplies the checks and the default pack. The flags and summaries
 equal the MVP's Python rules for every recorded run (W01–W09) and contract event.
+
+**Repeated events and the standard rules (revision 9, Q10).** The rules are the Detection agent: no
+model call. A rule with a `threshold` counts the events it matches in one group (the value at a
+path, such as the client's address) within a window, and fires once, at the event that reaches the
+count; it counts by event ID and event time, so the dashboard's second look counts nothing twice.
+The standard rule `repeated_failed_logins` (S1: five failed sign-ins from one address within 60
+seconds) reads the contract's standard `login` event, so a pack includes it by name and the same
+rule reads a web app's sign-ins and an SSH server's. The watch hands every rule the common event
+format (`product/events.py`), with the event's `source_id`, and scans every 2 seconds.
 
 **Anomalies in counters (N5c, `product/detection/anomaly.py`).** The lab's `GET /metrics` (contract
 3.1.0) carries labeled cumulative counters for ambient and step work alike: gateway requests and

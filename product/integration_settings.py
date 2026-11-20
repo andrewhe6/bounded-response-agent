@@ -28,7 +28,7 @@ INTEGRATIONS_PATH = paths.settings_dir() / "integrations.toml"  # an attached sy
 CORE_TABLES = frozenset({"watch", "detection"})
 CONNECTOR_NAME = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 # The watch's limits: (default, lowest, highest).
-WATCH_LIMITS = {"scan_seconds": (5, 2, 30), "undo_quiet_seconds": (30, 10, 600)}
+WATCH_LIMITS = {"scan_seconds": (2, 2, 30), "undo_quiet_seconds": (30, 10, 600)}
 # The watch's switches, with their defaults (N8): an analysis may start with no dashboard open.
 WATCH_FLAGS = {"analyze_headless": False}
 # Keys an older template had, accepted and ignored so an existing file keeps working: the hourly

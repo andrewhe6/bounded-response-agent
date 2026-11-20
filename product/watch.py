@@ -52,12 +52,13 @@ from time import monotonic
 from typing import Any, Awaitable, Callable
 
 from product.detection.anomaly import AnomalyDetector, DetectionSettings
+from product.events import common
 from product.flowgraph import FlowGraph
 from product.integration import served_system
 from product.integration_settings import WatchSettings
 
 # The defaults; the private settings' [watch] table may change the two marked (M1f).
-SCAN_SECONDS = 5                           # [watch] scan_seconds
+SCAN_SECONDS = 2                           # [watch] scan_seconds (Q10c: events as they arrive)
 DASHBOARD_TIMEOUT = timedelta(seconds=15)  # the dashboard polls every second
 AUTO_ROUNDS = 2                            # model rounds per stage in an automatic analysis
 AUTO_MINUTES = 60                          # the widest window, so the whole run is reviewed
@@ -567,7 +568,13 @@ class Watch:
             self.problem = None
         if self.status in self.connector.problem_kinds:
             self._set("watching", f"The {system} answers again.")
-        new = scan["new"]
+        # The common event format (Q10a): every event with its source ID, whatever the connector; one
+        # that isn't in that shape is left out and said so, never guessed at.
+        source = getattr(self.connector, "system", None) or self.connector.id
+        new = [record for record in (common(source, event) for event in scan["new"]) if record is not None]
+        if len(new) < len(scan["new"]):
+            self.note("warn", f"{len(scan['new']) - len(new)} event(s) from the {system} weren't in the common event "
+                              "format and were left out")
         rebased = False  # the agent's own writes ran since the last scan: its counters aren't judged
         if self.quiet_since is None:
             self.quiet_since = now

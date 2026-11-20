@@ -27,7 +27,7 @@ contract = "3"
 # Optional: the automatic watch's limits. Leave the table out to keep the defaults shown.
 [watch]
 # Seconds between the watch's model-free scans of the lab (2-30).
-scan_seconds = 5
+scan_seconds = 2
 # Seconds with nothing flagged before the agent proposes the undo of its control (10-600).
 undo_quiet_seconds = 30
 # The scan runs whenever the server runs. A model analysis of flagged activity starts with no

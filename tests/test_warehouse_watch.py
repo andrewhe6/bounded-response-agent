@@ -708,7 +708,7 @@ def test_unexpected_read_failure_is_logged_without_exception_details():
     assert len(texts(watch, "scan")) == 2 and watch.status == "watching"
 
 
-def test_loop_counts_scan_time_towards_the_five_second_interval(monkeypatch):
+def test_loop_counts_scan_time_towards_the_interval(monkeypatch):
     _, _, _, watch = make()
     elapsed = 0
     starts, delays = [], []
@@ -716,7 +716,7 @@ def test_loop_counts_scan_time_towards_the_five_second_interval(monkeypatch):
     async def scan():
         nonlocal elapsed
         starts.append(elapsed)
-        elapsed += 2 if len(starts) == 1 else 7
+        elapsed += 1 if len(starts) == 1 else 7
 
     async def sleep(delay):
         nonlocal elapsed
@@ -730,7 +730,7 @@ def test_loop_counts_scan_time_towards_the_five_second_interval(monkeypatch):
     monkeypatch.setattr(asyncio, "sleep", sleep)
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(watch_module.run_forever(watch))
-    assert starts == [0, 5] and delays == [3, 0]
+    assert starts == [0, 2] and delays == [1, 0]  # the 2-second interval (Q10c)
 
 
 def test_every_tick_names_what_the_agent_is_doing():
@@ -738,7 +738,7 @@ def test_every_tick_names_what_the_agent_is_doing():
     assert watch.view()["activity"] == {"kind": "scan", "text": "Starting the first health check"}
     tick(watch, clock)
     assert watch.view()["activity"] == {"kind": "scan",
-                                        "text": "Watching: a health check every 5 seconds, all quiet"}
+                                        "text": "Watching: a health check every 2 seconds, all quiet"}
     helper_step(reads)
     tick(watch, clock)  # flagged
     tick(watch, clock)  # settled: the analysis starts

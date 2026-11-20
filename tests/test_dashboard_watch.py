@@ -87,7 +87,7 @@ def test_watch_endpoints_need_the_token_and_validate():
         assert browser.get("/api/watch").status_code == 403
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
         view = browser.get("/api/watch").json()
-        assert view["enabled"] is True and view["interval_seconds"] == 5 and view["model_calls"]["used"] == 0
+        assert view["enabled"] is True and view["interval_seconds"] == 2 and view["model_calls"]["used"] == 0
         assert app.state.watch_task is None  # the loop is off in tests
         for body in ({"enabled": "yes"}, {"enabled": True, "x": 1}, {}):
             assert browser.post("/api/watch", json=body).status_code == 400

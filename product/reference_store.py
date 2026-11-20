@@ -18,6 +18,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Callable
 
+from product.detection.rules import standard
+
 MAX_REFERENCE_BYTES = 64 * 1024
 COLLECTIONS = {"assets": "ASSET", "baselines": "BASE", "behavior_guides": "BEH",
                "response_policies": "POL"}
@@ -41,7 +43,7 @@ AUTONOMY_LIMITS = {"max_in_flight": (1, 1), "max_per_window": (1, 10), "window_s
                    "cooldown_seconds": (0, 3600)}
 AUTONOMY_KEYS = {"eligible_actions", "review_due", *AUTONOMY_LIMITS}
 # A detection rule's shape (product/detection/rules.py checks it against its connector's checks).
-RULE_KEYS, RULE_OPTIONAL_KEYS = {"id", "kind", "title", "match", "summary"}, {"check"}
+RULE_KEYS, RULE_OPTIONAL_KEYS = {"id", "kind", "title", "match", "summary"}, {"check", "threshold"}
 
 RecordCheck = Callable[[dict[str, Any]], None]
 
@@ -54,14 +56,20 @@ def strings(value: Any, *, maximum: int = 12) -> bool:
 
 def _detection_rules(value: Any) -> bool:
     """1-24 rule records of the right shape: an ID like R2, a kind, a title and a summary of at most 240
-    characters, an optional check name, and a match of 1-6 dotted fields with simple values."""
+    characters, an optional check name and threshold, and a match of 1-6 dotted fields with simple
+    values; or a standard rule's name (Q10b). The rule pack checks a threshold's bounds."""
     def simple(item: Any) -> bool:
         return (type(item) is str and 0 < len(item) <= 80) or type(item) in (bool, int)
 
     if type(value) is not list or not 1 <= len(value) <= 24:
         return False
     for rule in value:
+        try:
+            rule = standard(rule)
+        except ValueError:
+            return False
         if (type(rule) is not dict or not RULE_KEYS <= set(rule) or set(rule) - RULE_KEYS - RULE_OPTIONAL_KEYS
+                or ("threshold" in rule and type(rule["threshold"]) is not dict)
                 or type(rule["id"]) is not str or not re.fullmatch(r"[A-Z][0-9]{1,2}", rule["id"])
                 or rule["kind"] not in {"alert", "info"}
                 or any(type(rule[key]) is not str or not 0 < len(rule[key]) <= 240 for key in ("title", "summary"))
