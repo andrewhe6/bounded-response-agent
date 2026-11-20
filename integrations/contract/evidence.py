@@ -210,7 +210,8 @@ class ContractDecisionEvidence(ContractEvidence):
         if name == "simulate_response":
             units = self.model.units(self.data["events"], self.profile.baseline(self.references), self.anomalies)
             return self.model.simulate(action, state, units)
-        return self.model.impact(action, state, dependencies(self.references))
+        return self.model.impact(action, state, dependencies(self.references),
+                                 getattr(self.profile, "reviewed_map", None))
 
     async def list_tools(self) -> Any:
         names = (*MONITOR_TOOL_NAMES, "get_response_policy", *(ANALYSIS_TOOLS if self.model is not None else ()))

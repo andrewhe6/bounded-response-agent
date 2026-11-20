@@ -45,8 +45,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Callable, Mapping, NamedTuple, Protocol, Sequence, runtime_checkable
 
-# The connector interface this build speaks. A change that breaks a connector raises it.
-INTERFACE = 1
+# The connector interface this build speaks. A change that breaks a connector raises it: 2 added
+# the flow graph's evidence (section S, S1) and the reviewed map (S3).
+INTERFACE = 2
 
 
 def served_system(connector: Any) -> str:
@@ -216,6 +217,23 @@ class Connector(Protocol):
 
     def metric_limits(self, baseline: Any) -> list[dict[str, Any]]:
         """The reviewed baseline's hard limits over a minute (A4)."""
+
+    # The flow graph (S1, product/flowgraph.py): the core builds a graph of the system's services
+    # and flows from this, knowing none of its words.
+    def flow_evidence(self, events: Sequence[Mapping[str, Any]], metrics: Mapping[str, Any] | None = None,
+                      runtime: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        """What these events, counters (a /metrics answer, or None) and container reads (a scan's
+        `runtime`, or None) show of the system's flows, in its own entity keys: each flow with its
+        count, times, event IDs, whether the reviewed baseline approves it and whether the
+        connector counts it as suspicious activity; the services and their links; the targets
+        outside the system; and which flows each forward action would cut. The agent's own probes
+        are left out. Read-only and model-free; ValueError if the evidence can't be read."""
+
+    def pinned_map(self) -> dict[str, Any]:
+        """The system's reviewed map (S3, product/flowmap.py): {"status": "pinned", "map", "digest",
+        "detail"} when a lock pins exactly its bytes; otherwise "none" (there is none), "unpinned"
+        (it isn't pinned, or changed since) or "invalid", with "map" None. Only a pinned map counts;
+        without one, an unreviewed flow only adds caution. Read-only."""
 
     problem_kinds: frozenset[str]       # every `kind` read_problem may give
     transient_problems: frozenset[str]  # kinds worth one quiet retry

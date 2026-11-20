@@ -18,7 +18,7 @@ from mcp import Client
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from product import autonomy, monitor
+from product import autonomy, decision, flowgraph, flowmap, monitor
 from product import watch as watch_loop
 from product.approvals import approvals
 from webapp import deps
@@ -26,6 +26,27 @@ from webapp import deps
 
 class Analysis:
     """Monitor and Decision over a capture; the routes `/api/monitor`, `/api/decision` and the start."""
+
+    def reviewed_map(self) -> dict[str, Any] | None:
+        """The system's pinned map (S3), or None: a draft or an unpinned map never counts."""
+        try:
+            found = self.connector.pinned_map()
+        except (ValueError, OSError, KeyError, TypeError, AttributeError):
+            return None
+        return found.get("map") if found.get("status") == "pinned" else None
+
+    def capture_graph(self, evidence: Any) -> dict[str, Any] | None:
+        """S1: a capture's flow graph (the whole run's events), with the watch's latest counters and
+        container reads; None when the connector can't give it."""
+        try:
+            return flowgraph.from_capture(self.connector, evidence, self.watch.last_metrics, self.watch.last_runtime)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return None
+
+    def flow_review(self, evidence: Any):
+        """S4: what Decision's comparison is reviewed against: the capture's graph and the pinned map."""
+        graph, reviewed = self.capture_graph(evidence), self.reviewed_map()
+        return lambda comparison: flowmap.review(comparison, graph, reviewed)
 
     async def proposal_is_current(self) -> bool:
         proposal = self.decision_state["proposal"]
@@ -303,9 +324,13 @@ class Analysis:
                 self.decision_state["message"] = f"Decision model selected {entry['tool']}."
 
         try:
-            async with Client(self.mcp) as mcp_client:
-                evidence_client = self.connector.evidence_client(mcp_client, evidence)
-                result = await deps.run_live_decision(evidence_client, report, digest, on_progress)
+            review = decision.FLOW_REVIEW.set(self.flow_review(evidence))
+            try:
+                async with Client(self.mcp) as mcp_client:
+                    evidence_client = self.connector.evidence_client(mcp_client, evidence)
+                    result = await deps.run_live_decision(evidence_client, report, digest, on_progress)
+            finally:
+                decision.FLOW_REVIEW.reset(review)
             if result["status"] == "completed":
                 catalog = evidence.references.catalog()
                 stale = (not await evidence.is_current() or evidence.digest() != digest

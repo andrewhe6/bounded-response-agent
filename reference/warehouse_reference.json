@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "dataset_id": "warehouse-configuration-proposal",
-  "version": "0.7.0-reviewed",
+  "version": "0.8.0-reviewed",
   "synthetic": true,
-  "reviewed_on": "2026-11-18; lab contract 3.1: detection rules as reviewed data; synthetic demo",
+  "reviewed_on": "2026-11-19; section S: autonomy refuses an option that may cut an unreviewed flow; synthetic demo",
   "organization": "Warehouse lab: configuration proposal for operator and teammate review",
   "assets": [
     {
@@ -262,7 +262,8 @@
       "limitations": [
         "Reviewed for this synthetic lab only. Controls change only the local Docker warehouse lab, never a real system.",
         "Modeled process telemetry and change records do not prove intent or payload safety. A blocked destination, a restricted flow or a disabled account does not prove a clean host.",
-        "Bounded autonomy acts only inside an analysis, and analyses run only while the dashboard is open, so an operator is always watching and can switch it off."
+        "Bounded autonomy acts only inside an analysis, and analyses run only while the dashboard is open, so an operator is always watching and can switch it off.",
+        "Bounded autonomy refuses an option that may cut a flow, besides the activity it targets, that neither the reviewed baseline approves nor a pinned map covers (D28). Only a map a person reviewed and pinned counts."
       ]
     }
   ],

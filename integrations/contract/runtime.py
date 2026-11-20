@@ -26,6 +26,7 @@ from integrations.contract import docker_local
 
 LABEL, VALUE = "bounded-response.agent", "read"
 PROJECT = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
+NETWORK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$")
 CONTAINER = re.compile(r"^[a-f0-9]{12,64}$")
 UNITS = {"b": 1, "kb": 1000, "mb": 1000**2, "gb": 1000**3, "tb": 1000**4,
          "kib": 1024, "mib": 1024**2, "gib": 1024**3, "tib": 1024**4}
@@ -61,7 +62,7 @@ class RuntimeReader:
         self.problem: str | None = None
 
     def read(self) -> dict[str, Any] | None:
-        """{service: {state, health, restarts, rx_bytes, tx_bytes}}, or None with `problem` set."""
+        """{service: {state, health, restarts, rx_bytes, tx_bytes, networks}}, or None with `problem` set."""
         refused = docker_local.refusal(self.runner)
         if refused:
             self.problem = refused
@@ -99,10 +100,15 @@ class RuntimeReader:
                 continue
             state = item.get("State") or {}
             rx, tx = traffic.get(str(row.get("ID"))[:12], (None, None))
+            attached = ((item.get("NetworkSettings") or {}).get("Networks") or {})
             services[service] = {"state": str(state.get("Status") or "unknown")[:20],
                                  "health": str((state.get("Health") or {}).get("Status") or "none")[:20],
                                  "restarts": item.get("RestartCount") if type(item.get("RestartCount")) is int else 0,
-                                 "rx_bytes": rx, "tx_bytes": tx}
+                                 "rx_bytes": rx, "tx_bytes": tx,
+                                 # S1: the networks it is attached to, for the flow graph's links.
+                                 "networks": sorted(name for name in attached if type(name) is str
+                                                    and NETWORK.fullmatch(name))[:8]
+                                 if type(attached) is dict else []}
         self.problem = None
         return services
 

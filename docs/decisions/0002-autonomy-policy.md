@@ -249,7 +249,7 @@ grant's bindings, only when every check passes:
   the kill switch is off;
 - `PRE-POLICY-PINNED`, before `review_due`; the action is eligible in code and in the policy;
 - the comparison says the action's preconditions hold, it is executable, it stops every suspicious
-  flow, and no less disruptive eligible action would;
+  flow, and no less disruptive eligible action would; it cuts no unreviewed flow (fourth amendment);
 - Monitor asked for review; the evidence is complete and current; the mission is healthy; nothing
   else is executing;
 - `PRE-BUDGET-RESERVED` against the limits, and the cooldown has passed.
@@ -281,6 +281,23 @@ amendment, below). Every reversal and the repair stay approval-required.
   `integrations/warehouse/grant.py`. Constraint 17 adds anomaly-flagged approved flows to the
   suspicious flows; the eligible action, the limits and the review date are unchanged.
 
+**Fourth amendment (2026-11-19, plan revision 8, section S, decision D28; Person A, for Person B's
+review under D25).**
+
+- *Caution before review.* The gate gains a check, `flows_reviewed`, right after
+  `least_disruptive`: the proposal's flow review (`product/flowmap.py`, built by trusted code from
+  the capture's flow graph and the pinned map, `product/flowgraph.py`) must name no flow the action
+  may cut besides the suspicious activity it targets that neither the reviewed baseline approves
+  nor a pinned map covers. Without a flow review the check fails closed. The review sits beside the
+  comparison and changes nothing in it; an operator may still approve the option, and the card
+  says "May interrupt an unreviewed flow". Only a map a person reviewed and pinned counts; the
+  Mapper's drafts never do.
+- *Reference.* Each reviewed policy says so in its limitations: `POL-WH-RESPONSE` is in reference
+  `0.8.0-reviewed`, pinned `fda0fbfa06e87bf383900f13ccf62e2bef62f915619675cac5ad657a004b3cc0` in
+  `integrations/warehouse/grant.py`, and the portal's reference (`1.1.0`) and the warehouse
+  adapter's are re-pinned in `manifests/lock.json`. The eligible actions, the limits and the review
+  dates are unchanged.
+
 ## Model budget
 
 These caps cover every live model call: Analyze runs, scorecards and the monitoring loop. They are
@@ -292,6 +309,7 @@ lower them, but raising one needs a reviewed change to this decision.
 | --- | --- | --- |
 | Month (calendar month, UTC) | **20,000,000 tokens**, input plus output as the API reports them | No live model calls until the next month. Polling, verification and reconciliation continue, with a visible status. |
 | Analyze run (Monitor and Decision together) | **8 calls, 150,000 tokens** | The run stops with `budget_exhausted` and produces no proposal |
+| Mapping (the Mapper, section S, D28) | **4 calls, 100,000 tokens**, its own, never shared with an analysis | The mapping stops with `budget_exhausted` and writes no draft |
 | One call | `max_output_tokens` from the private config (the loader allows 300–8,000) | Enforced by the API request |
 | Monitoring loop (P5.6) | ~~10 calls per rolling hour~~ removed 2026-11-16 (second amendment below); polling itself makes no model calls | Not applicable: each analysis keeps the run cap |
 | Scorecard (P2.4) | **9 runs, 1,500,000 tokens** | The scorecard aborts and reports what finished |
@@ -337,6 +355,12 @@ dashboard no longer shows a "model calls this hour" counter. What still bounds m
 
 The agent store's model ledger still records every analysis's calls, and the dashboard's Model use
 tab shows the last hour's, as a record. The month cap is unchanged (still not implemented).
+
+**Third amendment (2026-11-19, Person A, section S, D28).** The Mapper gets its own cap: 4 model
+calls and 100,000 tokens a mapping, reserved and recorded with the rules above
+(`product/mapper.py`, a `RunBudget` of its own). It is never drawn from an analysis's budget, nor an
+analysis from it; the Mapper runs on demand from the System tab, never on a scan. Its calls are
+recorded in the agent store's model ledger like an analysis's.
 
 **Private config.** Today's private config allows 6 rounds each for Monitor and Decision. Set
 `max_api_rounds = 4` so both fit the 8-call run cap; the run counter enforces 8 either way (for

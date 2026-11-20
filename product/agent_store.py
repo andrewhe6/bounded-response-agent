@@ -14,6 +14,7 @@ What it keeps, so a restarted server neither repeats work nor forgets what it di
 - `operations` (schema 3): every control, undo and repair, written before it is dispatched and
   settled when it ends or, after a restart, by reconciliation (product/operations.py).
 - `lease` (schema 3): which agent instance may write; the others only observe.
+- `flow_graphs` (schema 4): the flow graph of each of the newest runs (S1, product/flowgraph.py).
 
 Grants are never stored: they live only in server memory, and a restart drops them. The audit and
 report journals stay JSONL (`product/runtime_store.py`). If the database can't be opened or written, the
@@ -33,7 +34,8 @@ from typing import Any
 from product import paths
 
 DEFAULT_PATH = paths.runtime_dir() / "agent.sqlite3"  # BRA_RUNTIME_DIR, else the clone's runtime/ (O2a)
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
+MAX_GRAPHS = 4                 # the newest runs' flow graphs kept
 MAX_INCIDENTS = 200            # newest kept; older ones and their timelines are pruned
 MAX_INCIDENT_EVENTS = 200      # per incident
 LEDGER_RETENTION = timedelta(days=2)
@@ -75,6 +77,10 @@ MIGRATIONS = {
         "CREATE INDEX operations_by_state ON operations (state, created_at)",
         """CREATE TABLE lease (name TEXT PRIMARY KEY, holder TEXT NOT NULL, acquired_at TEXT NOT NULL,
                                renewed_at TEXT NOT NULL, expires_at TEXT NOT NULL)""",
+    ],
+    # S1: the flow graph of each recent run, built by the watch from its scans.
+    4: [
+        """CREATE TABLE flow_graphs (run_id TEXT PRIMARY KEY, saved_at TEXT NOT NULL, graph TEXT NOT NULL)""",
     ],
 }
 
@@ -222,6 +228,32 @@ class AgentStore:
         self.problem = (f"This runtime folder belongs to the {owner} connector's agent. Give the {connector} "
                         "agent its own runtime folder (BRA_RUNTIME_DIR, or bra serve --runtime-dir).")
         return False
+
+    # ----- the flow graph (S1) -----
+
+    def save_graph(self, graph: dict[str, Any]) -> bool:
+        """Keep one run's flow graph snapshot (product/flowgraph.py), and only the newest runs'."""
+        run_id = graph.get("run_id") if type(graph) is dict else None
+        if type(run_id) is not str or not run_id:
+            return False
+
+        def work(db):
+            db.execute("INSERT INTO flow_graphs (run_id, saved_at, graph) VALUES (?, ?, ?) "
+                       "ON CONFLICT(run_id) DO UPDATE SET saved_at = excluded.saved_at, graph = excluded.graph",
+                       (run_id, _now(), _dump(graph)))
+            db.execute("DELETE FROM flow_graphs WHERE run_id NOT IN (SELECT run_id FROM flow_graphs "
+                       "ORDER BY saved_at DESC LIMIT ?)", (MAX_GRAPHS,))
+            return True
+        return self._run(False, work)
+
+    def load_graph(self, run_id: str | None = None) -> dict[str, Any] | None:
+        """A run's stored flow graph, or the newest one; None if there is none."""
+        def work(db):
+            if run_id is None:
+                return db.execute("SELECT graph FROM flow_graphs ORDER BY saved_at DESC LIMIT 1").fetchone()
+            return db.execute("SELECT graph FROM flow_graphs WHERE run_id = ?", (run_id,)).fetchone()
+        row = self._run(None, work)
+        return None if row is None else _load(row[0], None)
 
     # ----- learned counter rates (N5c) -----
 

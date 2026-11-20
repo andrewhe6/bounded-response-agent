@@ -36,6 +36,13 @@ A state is `{"controls": {action: in effect}, "services": {service: available}, 
 a state predicate is `{"control": name}`, `{"service": name}`, `{"healthy": true}`, `not`, `any`,
 `all`. The engine never selects an action and never infers intent: it predicts what each control
 would stop and cost, from the capture, and changes nothing.
+
+**A pinned map (S5, decision D28).** With `context["map"]`, a map a person reviewed and pinned
+(product/flowmap.py), its business functions stand in for the manifest's of the same name: each
+works while its services are available and no control that may cut one of its flows is in effect.
+Each option's rank then moves by what the map changes in its business cost (a map that agrees
+with the manifest changes none), and each keeps the manifest's as `manifest_rank`; bounded
+autonomy's least-disruptive check must hold by both rankings. An unreviewed map never reaches the engine.
 """
 
 from __future__ import annotations
@@ -46,17 +53,25 @@ from typing import Any, Callable, Mapping, Sequence
 
 from product.detection.predicates import predicate as event_predicate
 from product.detection.rules import PATH, lookup, same
+from product.flowgraph import may_match
 
 NAME = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
 State = Mapping[str, Any]
 
 
-def less_disruptive_eligible(checked: Mapping[str, Any], chosen: str) -> list[str]:
-    """Eligible, executable candidates that would stop the activity and rank below the chosen action."""
-    rank = next(item["disruption_rank"] for item in checked["candidates"] if item["action"] == chosen)
+def less_disruptive_eligible(checked: Mapping[str, Any], chosen: str, rank: str = "disruption_rank") -> list[str]:
+    """Eligible, executable candidates that would stop the activity and rank below the chosen action.
+    `rank` may name the manifest's own order (`manifest_rank`, S5) where a pinned map reordered them."""
+    def place(item: Mapping[str, Any]) -> Any:
+        return item.get(rank, item["disruption_rank"])
+    mine = place(next(item for item in checked["candidates"] if item["action"] == chosen))
     return [item["action"] for item in checked["candidates"]
             if item["preconditions_hold"] and item["executable"] and item["would_stop_observed_activity"]
-            and item["disruption_rank"] < rank]
+            and place(item) < mine]
+
+
+# S5: how much each business function's interruption weighs when a pinned map ranks the options.
+CRITICALITY_WEIGHT = {"mission": 3, "business": 2, "supporting": 1}
 
 
 # ----- predicates over a control state -----
@@ -252,14 +267,40 @@ class Model:
 
     # ----- units -----
 
+    def approved_rows(self, baseline: Any) -> list[tuple]:
+        """The baseline's approved units, as tuples of the approved table's fields."""
+        baseline = baseline if type(baseline) is dict else {}
+        if self.approved is None:
+            return []
+        return [tuple(row.get(field) for field in self.approved["fields"])
+                for row in baseline.get(self.approved["table"]) or [] if type(row) is dict]
+
+    def approves(self, values: Mapping[str, Any], rows: Sequence[tuple]) -> bool:
+        """Whether an approved row agrees with every approved field these values know (a metered
+        flow may not know them all); False when they know none."""
+        if self.approved is None:
+            return False
+        known = [(index, values.get(field)) for index, field in enumerate(self.approved["fields"])
+                 if values.get(field) is not None]
+        return bool(known) and any(all(row[index] == value for index, value in known) for row in rows)
+
     def units(self, events: Sequence[Mapping[str, Any]], baseline: Any, anomalies: Any) -> list[dict[str, Any]]:
         """The run's suspicious units, in order of first use, each with its events."""
+        units: dict[tuple, dict[str, Any]] = {}
+        for event, values, approved, flagged in self.walk(events, baseline, anomalies):
+            if approved and not flagged:
+                continue
+            unit = units.setdefault(tuple(values.get(field) for field in self.unit_fields),
+                                    {**{field: values.get(field) for field in self.unit_fields}, "event_ids": []})
+            unit["event_ids"].append(event["event_id"])
+        return list(units.values())
+
+    def walk(self, events: Sequence[Mapping[str, Any]], baseline: Any, anomalies: Any = None):
+        """Every event a unit comes from, in order, as (event, its unit's values, whether the
+        baseline approves the unit, whether an alert anomaly names it). The flow graph (S1) reads
+        them all; `units` keeps the suspicious ones."""
         baseline = baseline if type(baseline) is dict else {}
-        approved = set()
-        if self.approved is not None:
-            for row in baseline.get(self.approved["table"]) or []:
-                if type(row) is dict:
-                    approved.add(tuple(row.get(field) for field in self.approved["fields"]))
+        approved = set(self.approved_rows(baseline))
         flagged = set()
         if self.anomalies is not None:
             for anomaly in anomalies or ():
@@ -269,7 +310,6 @@ class Model:
                                                            self.anomalies["labels"].items())):
                     flagged.add(tuple(labels.get(label) for label in self.anomalies["fields"].values()))
         seen: dict[str, dict[tuple, Any]] = {name: {} for name in self.enrich}
-        units: dict[tuple, dict[str, Any]] = {}
         for event in events:
             for name, (source, _) in self.enrich.items():
                 if source is not None and matches(event, source["match"]):
@@ -280,11 +320,10 @@ class Model:
             if source is None:
                 continue
             values = {name: path["value"] if type(path) is dict else lookup(event, path) for name, path in source.items()}
-            if self.approved is not None:
-                key = tuple(values.get(field) for field in self.approved["fields"])
-                if key in approved and (self.anomalies is None or tuple(
-                        values.get(field) for field in self.anomalies["fields"]) not in flagged):
-                    continue
+            is_approved = (self.approved is not None
+                           and tuple(values.get(field) for field in self.approved["fields"]) in approved)
+            is_flagged = (self.anomalies is not None
+                          and tuple(values.get(field) for field in self.anomalies["fields"]) in flagged)
             for name, (source, table) in self.enrich.items():
                 found = seen[name].get(tuple(values.get(field) for field in source["key"])) if source else None
                 if not found and table is not None:
@@ -292,10 +331,7 @@ class Model:
                         row.get(column) == values.get(field) for field, column in table["key"].items())]
                     found = rows[-1].get(table["value"]) if rows else None
                 values[name] = found or None
-            unit = units.setdefault(tuple(values.get(field) for field in self.unit_fields),
-                                    {**{field: values.get(field) for field in self.unit_fields}, "event_ids": []})
-            unit["event_ids"].append(event["event_id"])
-        return list(units.values())
+            yield event, {field: values.get(field) for field in self.unit_fields}, is_approved, is_flagged
 
     def unit_label(self, unit: Mapping[str, Any]) -> str:
         return re.sub(r"\{([a-z_]+)\}", lambda found: _unknown(unit.get(found[1]), self.unknown), self.label)
@@ -338,11 +374,50 @@ class Model:
                                               and not any(item["open_after"] for item in outcomes))
         return result
 
-    def impact(self, name: Any, state: State | None, dependencies: Any) -> dict[str, Any]:
-        """Each business function's effect from one action: interrupted, moved, none, or unknown."""
+    def mapped(self, reviewed: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """S5: a pinned map's business functions as this model's own, with their dependency records.
+        A function works while the services it needs are available (those the system reports) and
+        no control in effect may cut one of its flows (an action's `stops` matching the flow, where
+        a key the flow lacks counts as a match); a function the manifest also models keeps its move
+        to a backup. The map's functions replace the manifest's of the same name, so a person's
+        reviewed map can show an option more or less disruptive than the manifest said."""
+        flows = {item["id"]: item["fields"] for item in reviewed.get("flows") or []}
+        functions, records = {}, []
+        for item in reviewed.get("functions") or []:
+            values = [flows[flow] for flow in item.get("flows") or [] if flow in flows]
+            cutters = tuple(action["name"] for action in self.actions[1:] if action["repair"] is None and any(
+                may_match(stop, fields) for stop in action["stops"] for fields in values))
+            services = tuple(item.get("services") or ())
+
+            def works(state: State, services: tuple = services, cutters: tuple = cutters) -> bool:
+                known = state.get("services") or {}
+                return (all(known[name] is True for name in services if name in known)
+                        and not any((state.get("controls") or {}).get(name) is True for name in cutters))
+            moved = (self.functions.get(item["function"]) or (None, None))[1]
+            functions[item["function"]] = (works, moved, "map")
+            records.append({"id": "DEP-MAP-" + item["function"].upper(), "function": item["function"],
+                            "criticality": item["criticality"]})
+        return functions, records
+
+    def _effective(self, dependencies: Any, reviewed: Mapping[str, Any] | None) -> tuple[dict[str, Any], Any]:
+        """The functions and dependency records a comparison uses: the manifest's, or with a pinned
+        map's in place of the ones it names."""
+        if not reviewed:
+            return self.functions, dependencies
+        functions, records = self.mapped(reviewed)
+        if type(dependencies) is list:
+            dependencies = [record for record in dependencies
+                            if not (type(record) is dict and record.get("function") in functions)] + records
+        return {**self.functions, **functions}, dependencies
+
+    def impact(self, name: Any, state: State | None, dependencies: Any,
+               reviewed: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        """Each business function's effect from one action: interrupted, moved, none, or unknown.
+        With a pinned map (`reviewed`, S5), its functions stand in for the manifest's."""
         prediction = self.simulate(name, state)
         if prediction["status"] != "ok":
             return prediction
+        functions, dependencies = self._effective(dependencies, reviewed)
         if (type(dependencies) is not list or not dependencies
                 or any(type(record) is not dict or not {"id", "function", "criticality"} <= set(record)
                        for record in dependencies)):
@@ -351,13 +426,16 @@ class Model:
         before, after = prediction["state_before"], prediction["state_after"]
         affected, limitations = [], list(prediction["limitations"])
         for record in dependencies:
-            model = self.functions.get(record["function"])
+            model = functions.get(record["function"])
             if model is None:
                 effect = None
                 limitations.append(f"No impact model for function {str(record['function'])[:60]}; effect unknown.")
             else:
-                works, moved = model
-                if works(before) and not works(after):
+                works, moved = model[0], model[1]
+                if len(model) > 2 and moved and moved[1](after):
+                    # A mapped function on its backup no longer needs the primary's flows.
+                    effect = moved[2] if moved[0](before) else "none"
+                elif works(before) and not works(after):
                     effect = "interrupted"
                 elif moved and moved[0](before) and moved[1](after):
                     effect = moved[2]
@@ -433,12 +511,13 @@ class Model:
         covered = any(change["scope_supported"] for change in changes)
         supported = state is not None and self.supported(state)
         dependencies = context.get("dependencies") or []
+        reviewed = context.get("map")  # S5: a pinned map, or None
         candidates = []
         for action in [self.actions[0], *sorted((item for item in self.actions[1:] if item["repair"] is None),
                                                 key=lambda item: item["rank"])]:
             name = action["name"]
             prediction = self.simulate(name, state)
-            impact = self.impact(name, state, dependencies)
+            impact = self.impact(name, state, dependencies, reviewed)
             outcomes = self.simulate(name, state, units).get("flows", []) if prediction["status"] == "ok" else []
             stopped = [unit for unit, item in zip(units, outcomes) if item["open_before"] and not item["open_after"]]
             scoped = [unit for unit in units if name != self.monitor and self.stops(name, unit)]
@@ -463,7 +542,19 @@ class Model:
                 "mission_disruption": action["mission_disruption"],
                 "limitations": impact.get("limitations", [])[:3]})
         self._plans(candidates)
-        return {"policy_id": self.policy_id, "provisional": True,
+        mapped = None
+        if reviewed:
+            _, effective = self._effective(dependencies, reviewed)
+
+            def criticality(records: Any) -> dict[str, Any]:
+                return ({str(record.get("function")): record.get("criticality") for record in records
+                         if type(record) is dict} if type(records) is list else {})
+            plain = {item["action"]: [hit for hit in self.impact(item["action"], state, dependencies).get(
+                "dependencies", []) if hit["effect"] != "none"] for item in candidates}
+            self._rank(candidates, criticality(effective), plain, criticality(dependencies))
+            mapped = {"reviewed_on": reviewed.get("reviewed_on"),
+                      "functions": [item["function"] for item in reviewed.get("functions") or []]}
+        return {"policy_id": self.policy_id, "provisional": True, **({"map": mapped} if mapped else {}),
                 "mission": {"mission_supported": supported}, "controls": context.get("controls"),
                 "completed_request_ids": [e["event_id"] for e in completed],
                 "suspicious_flows": [{**{field: unit[field] for field in self.unit_fields},
@@ -474,7 +565,27 @@ class Model:
                 "request_count": len(requests), "full_run_in_window": full_run, "candidates": candidates,
                 # A reviewed model with no uncertainties of its own still names the one every prediction has.
                 "uncertainties": [*(self.uncertainties or [self.limitation]), *([] if full_run else [
-                    "Earlier run activity is outside the window; a run-wide request bound cannot be confirmed."])]}
+                    "Earlier run activity is outside the window; a run-wide request bound cannot be confirmed."]),
+                    *([] if not mapped else [
+                        f"Business functions and disruption ranks follow the map a person reviewed on "
+                        f"{mapped['reviewed_on']}; each option keeps the manifest's order as its manifest_rank."])]}
+
+    @staticmethod
+    def _rank(candidates: list[dict[str, Any]], criticality: Mapping[str, Any], plain: Mapping[str, Any],
+              reviewed_criticality: Mapping[str, Any]) -> None:
+        """S5: with a pinned map, each option's rank moves by what the map changes in its business
+        cost: the weight of the functions it interrupts by the map, less their weight by the
+        manifest alone (mission 3, business 2, supporting 1; an unknown effect weighs like an
+        interruption, a move to a backup 1). A map that agrees with the manifest changes no rank;
+        ties keep the manifest's order, which each option keeps as `manifest_rank`."""
+        def cost(affected: Any, weights: Mapping[str, Any]) -> int:
+            return sum(CRITICALITY_WEIGHT.get(weights.get(hit["function"]), 2)
+                       if hit["effect"] in ("interrupted", None) else 1 for hit in affected)
+        ranked = sorted((item for item in candidates if item["disruption_rank"] != 0), key=lambda item: (
+            item["disruption_rank"] + cost(item["affected_functions"], criticality)
+            - cost(plain.get(item["action"], []), reviewed_criticality), item["disruption_rank"]))
+        for position, item in enumerate(ranked, 1):
+            item["manifest_rank"], item["disruption_rank"] = item["disruption_rank"], position
 
     def _plans(self, candidates: list[dict[str, Any]]) -> None:
         """A two-step plan: the first step enables the second when only the second would stop every

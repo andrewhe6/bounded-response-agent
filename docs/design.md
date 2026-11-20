@@ -231,7 +231,7 @@ and rejection categories are sanitized; raw subprocess output and diagnostics
 never enter dashboard traces. See [warehouse-integration.md](warehouse-integration.md)
 for how the agent connects to the lab repository.
 
-The separate `reference/warehouse_reference.json` (`0.7.0-reviewed`) contains
+The separate `reference/warehouse_reference.json` (`0.8.0-reviewed`) contains
 warehouse assets, the mission dependencies, `BASE-WH-ORDERS` (with the approved processes,
 flows and inventory reads), three behavior guides and `POL-WH-RESPONSE` (with its bounded
 autonomy for `restrict_network_flow`). The baseline remains provisional. The response policy was
@@ -479,6 +479,51 @@ warehouse mode above:
   at `/operations/{id}`, never resending it.
 - **Docker runtime counters** (`[contract] docker_project`) are read only for a project carrying the
   `bounded-response.agent: read` label, on this computer's engine, never from a container.
+
+## The Mapper
+
+Section S (decision D28) adds a third model role. Its parts, in the order they run:
+
+- **The flow graph** (`product/flowgraph.py`). Each scan, the watch hands the connector the new
+  events, the latest counters and, for an opted-in project, the container reads
+  (`flow_evidence`); the connector answers in its own entity keys (the warehouse's and the
+  portal's: host, process, account, destination; the kiosk's: a till and a destination), with
+  which key a flow starts at and which it reaches. The graph has a node per key value, a flow edge
+  per observed flow (event count, first and last times, up to 12 event IDs, metered series,
+  whether the baseline approves it and whether it is suspicious) and a link edge per container
+  network. A metered flow joins every event flow it may be (equal or unknown on each key); one no
+  event shows is its own edge, and never suspicious by itself. IDs are digests of what they name, so
+  they hold from run to run. The graph is bounded (160 nodes, 320 edges, 480 tracked flows,
+  suspicious and approved flows kept first) and stored per run (agent store schema 4); a restarted
+  watch continues it.
+- **The Mapper** (`product/mapper.py`). On the operator's request, the server captures the run,
+  builds its graph with the watch's latest counters, and freezes it with the system's description
+  (title, mission, known business functions, reviewed assets; never its dependency records or
+  policy) into a map capture. The Mapper reads it through three read-only MCP tools and replies in
+  a strict schema: functions with a criticality and the nodes and flows each depends on, routine
+  flows, what it isn't sure of, and a summary. Every ID must be the graph's (two corrections at
+  most); a scenario word or a claim of authority refuses the reply. Its budget is its own: 4 calls
+  and 100,000 tokens (decision 0002).
+- **The draft** (`product/flowmap.py`). The functions, the flows each depends on (suspicious ones
+  left out, with a note), the routine flows, the entity groupings, a drawing in the manifest map's
+  format, the functions as `DEP` records, a TODO list, and the differences from the pinned map and
+  the reviewed reference, written to `drafts/<system>/map.json` with `MAP-TODO.md` in the private
+  configuration folder. A person reviews it, removes its draft-only parts, dates it, saves it as
+  `manifests/<system>/map.json` and pins its digest as the system's `map` in `manifests/lock.json`.
+- **Caution before review.** During Decision, trusted code reviews the comparison against the
+  capture's graph and the pinned map: for each option, the flows it may cut besides the suspicious
+  activity it targets that neither the baseline approves nor a pinned map covers. The review sits
+  beside the comparison in Decision's prompt and proposal; the card shows "May interrupt an
+  unreviewed flow", and the gate's `flows_reviewed` refuses autonomy for such an option (and fails
+  closed without a review).
+- **A pinned map in the comparison.** The contract connector hands the engine its pinned map: its
+  functions replace the manifest's of the same name (each works while its services are available
+  and no control that may cut one of its flows is in effect, keeping the manifest's backup), and each
+  option's rank moves by what the map changes in its business cost (a map that agrees with the
+  manifest changes no rank), with the manifest's rank kept as `manifest_rank`. The warehouse's own
+  connector keeps its coded comparison and no map.
+- **Drift.** The System tab shows the run's graph, the pinned map, what the graph has that the map
+  lacks (suspicious flows are the watch's to flag, not drift), and a button to map again.
 
 ## Verification scope
 

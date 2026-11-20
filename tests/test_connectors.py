@@ -79,7 +79,7 @@ def test_the_registry_checks_the_interface_and_the_id(kiosk_registered):
         registry.unregister("impostor")
     registry.register("broken", "fake_connector:KioskSystem")
     try:
-        with pytest.raises(registry.ConnectorProblem, match="interface None; this agent build speaks interface 1"):
+        with pytest.raises(registry.ConnectorProblem, match="interface None; this agent build speaks interface 2"):
             registry.load("broken")
     finally:
         registry.unregister("broken")
@@ -93,12 +93,12 @@ def test_the_registry_checks_the_interface_and_the_id(kiosk_registered):
 
 class FutureKiosk(KioskConnector):
     """A kiosk built for a connector interface this build doesn't speak."""
-    id, interface = "future", 2
+    id, interface = "future", 3
 
 
 class PartialKiosk:
     """Declares the interface but implements none of it."""
-    id, interface = "partial", 1
+    id, interface = "partial", 2
 
 
 # ----- O1: the settings name the connector; plugins; setup hooks -----
@@ -129,7 +129,7 @@ def test_the_settings_choose_the_connector(tmp_path, monkeypatch, kiosk_register
 def test_a_connector_for_another_interface_is_refused():
     registry.register("future", "test_connectors:FutureKiosk")
     try:
-        with pytest.raises(registry.ConnectorProblem, match="implements connector interface 2.*speaks interface 1"):
+        with pytest.raises(registry.ConnectorProblem, match="implements connector interface 3.*speaks interface 2"):
             registry.load("future")
     finally:
         registry.unregister("future")
@@ -278,7 +278,8 @@ def test_the_autonomy_gate_reads_the_kiosk_catalog():
     result = autonomy.gate(
         mode=autonomy.ON, store_available=True, policy=POLICY, policy_pinned=True,
         proposal={"action": PAUSE, "observed_comparison": {"candidates": [candidate], "full_run_in_window": True,
-                                                           "mission": {"mission_supported": True}}},
+                                                           "mission": {"mission_supported": True}},
+                  "flow_review": {"status": "ok", "options": {PAUSE: {"flows": [], "ids": [], "note": None}}}},
         report={"risk_level": "needs_review"}, current=True, executing=False, ledger=[], now=NOW,
         catalog=KioskCatalog)
     assert result["authorized"] is True

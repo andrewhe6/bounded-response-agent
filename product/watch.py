@@ -50,6 +50,8 @@ from time import monotonic
 from typing import Any, Awaitable, Callable
 
 from product.detection.anomaly import AnomalyDetector, DetectionSettings
+from product.flowgraph import FlowGraph
+from product.integration import served_system
 from product.integration_settings import WatchSettings
 
 # The defaults; the private settings' [watch] table may change the two marked (M1f).
@@ -61,6 +63,7 @@ LOG_LIMIT = 500  # with a SCAN line every 5 seconds: about 40 minutes of history
 RETRY_REFUSED = timedelta(seconds=30)      # a refused automatic analysis keeps its flags and retries
 UNDO_QUIET = timedelta(seconds=30)         # [watch] undo_quiet_seconds: quiet this long, propose the undo
 RATE_WINDOW = timedelta(minutes=1)         # the dashboard's business rate per minute
+GRAPH_SAVE = timedelta(seconds=30)         # S1: the flow graph is stored at most this often
 STALE = {"stale_evidence", "stale_run"}    # the system changed under an analysis: worth one more try
 BLOCKED = "Flagged activity can't be analyzed automatically yet; retrying every 30 seconds. See the log."
 # N8: the scan runs whether or not a dashboard is open; an analysis waits for one unless the
@@ -167,6 +170,14 @@ class Watch:
         self.offered: set[str] = set()        # restore candidates already proposed automatically, by key
         self.resumed: dict[str, Any] | None = None  # the saved cursor this watch started from, until logged
         self._saved: tuple | None = None
+        # S1: the current run's flow graph, from the scans; the latest counters and container reads,
+        # which a graph built from a capture's events adds (Decision's caution, the Mapper).
+        self.graph: FlowGraph | None = None
+        self.graph_problem: str | None = None
+        self.last_metrics: dict[str, Any] | None = None
+        self.last_runtime: dict[str, Any] | None = None
+        self._graph_dirty = False
+        self._graph_saved_at: datetime | None = None
         self._resume()
 
     # ----- persistence (M1e) -----
@@ -187,6 +198,37 @@ class Watch:
 
     def _cursor_key(self) -> tuple:
         return (self.scanner.run_id, self.scanner.sequence, tuple(item["id"] for item in self.pending), self.resync)
+
+    def _observe_flows(self, scan: dict[str, Any], new: list[dict[str, Any]], now: datetime) -> None:
+        """S1: add this scan's new events, counters and container reads to the run's flow graph,
+        model-free, and store it at most every 30 seconds. A restarted watch that resumes the same
+        run continues the stored graph. Evidence the connector can't give is noted once and changes
+        nothing."""
+        run = scan["run_id"]
+        if self.graph is None or self.graph.run_id != run:
+            stored = (FlowGraph.restore(self.store.load_graph(run))
+                      if self.store is not None and not scan["run_changed"] else None)
+            self.graph = stored if stored is not None and stored.run_id == run else FlowGraph(
+                served_system(self.connector), run)
+            self._graph_dirty = True
+        if scan.get("metrics") is not None:
+            self.last_metrics = scan["metrics"]
+        if scan.get("runtime") is not None:
+            self.last_runtime = scan["runtime"]
+        try:
+            changed = self.graph.observe(self.connector.flow_evidence(new, scan.get("metrics"), scan.get("runtime")),
+                                         at=now)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            if self.graph_problem is None:
+                self.note("warn", "the flow graph couldn't read this scan's flows; it keeps what it had")
+            self.graph_problem = "The flow graph couldn't read the latest scan's flows."
+            return
+        self.graph_problem = None
+        self._graph_dirty = self._graph_dirty or changed
+        if (self.store is not None and self._graph_dirty
+                and (self._graph_saved_at is None or now - self._graph_saved_at >= GRAPH_SAVE)):
+            if self.store.save_graph(self.graph.snapshot()):
+                self._graph_saved_at, self._graph_dirty = now, False
 
     def _persist(self) -> None:
         """Save the cursor and the unanalyzed flags when either changed."""
@@ -557,6 +599,7 @@ class Watch:
                 self.healthy = False
         if scan["gap"] and new:
             self.note("warn", words.tail_gap)
+        self._observe_flows(scan, new, now)
         record = self.baseline()
         view = self.connector.baseline_view(record)
         matches = [(event, self.connector.classify(event, view)) for event in new]

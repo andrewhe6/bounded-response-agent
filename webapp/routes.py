@@ -22,6 +22,7 @@ from webapp import deps
 from webapp.analysis import Analysis
 from webapp.autonomy_wiring import AutonomyWiring
 from webapp.execution import Execution
+from webapp.mapping import Mapping
 from webapp.mcp_tools import mcp_for
 from webapp.overview import Overview
 from webapp.restore import Restore
@@ -43,7 +44,7 @@ def static_files() -> dict[str, Path]:
             if path.is_file() and path.suffix in TYPES}
 
 
-class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, AutonomyWiring, Overview):
+class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, AutonomyWiring, Mapping, Overview):
     """One dashboard app: the shared state with every stage's behavior."""
 
     def __init__(self, app: Any, port: int, watch_loop: bool, connector: Any, mcp: Any) -> None:
@@ -51,6 +52,7 @@ class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, Autono
         self.bind_desk()
         self.build_watch()
         self.init_autonomy()
+        self.init_mapping()
         self.static = static_files()
         # Test seams for Monitor alone and Decision alone; no route reaches them.
         app.state.monitor_only = self.monitor_only
@@ -81,7 +83,9 @@ class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, Autono
                 Route("/api/autonomy", self.autonomy_status),
                 Route("/api/autonomy", self.autonomy_toggle, methods=["POST"]),
                 Route("/api/detection", self.detection_status),
-                Route("/api/detection", self.detection_relearn, methods=["POST"])]
+                Route("/api/detection", self.detection_relearn, methods=["POST"]),
+                Route("/api/map", self.map_status),
+                Route("/api/map/start", self.map_start, methods=["POST"])]
 
     def authorized(self, request: Request, *, require_token: bool = True) -> bool:
         return (request.headers.get("host") in self.allowed_hosts

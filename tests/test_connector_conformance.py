@@ -23,6 +23,7 @@ from integrations.contract.conformance import verify
 from integrations.warehouse.connector import WarehouseConnector
 from notes_system import NotesSystem
 from portal_fixture import start_portal
+from product import flowgraph
 from product.integration import INTERFACE, Connector
 from warehouse_adapter_fixture import start_adapted_lab
 
@@ -85,6 +86,18 @@ def test_the_map_is_consistent_with_its_topology(connector):
     assert {"title", "view_box", "node_size", "nodes", "edges", "legend"} <= set(drawn)
     assert set(state["now"]["nodes"]) <= set(drawn["nodes"])
     assert set(state["now"]["edges"]) <= {edge["id"] for edge in drawn["edges"]}
+
+
+def test_the_flow_evidence_builds_a_bounded_graph(connector):
+    # S1: every connector's evidence passes the core's checks, even with no event, and every
+    # action it scopes is one it can compare.
+    graph = flowgraph.build("conformance", "run-1", connector.flow_evidence([], None, None))
+    assert graph["fields"] and graph["source"] in graph["fields"] and graph["target"] in graph["fields"]
+    assert set(graph["scopes"]) <= {entry.name for entry in connector.catalog.FORWARD}
+    assert "grant" not in json.dumps(graph).lower()
+    reviewed = connector.pinned_map()
+    assert reviewed["status"] in {"pinned", "none", "unpinned", "invalid"} and type(reviewed["detail"]) is str
+    assert (reviewed["map"] is None) == (reviewed["status"] != "pinned")
 
 
 def test_a_running_system_passes_the_contract_check(tmp_path):

@@ -1,0 +1,175 @@
+{
+  "map_version": 1,
+  "system": "warehouse",
+  "reviewed_on": "2026-11-19",
+  "drafted_from": {
+    "run_id": "947b140d35c8051df07a9a1e",
+    "graph_digest": "73f9ad20ba5ed521b2fc023eeec125a117d6436fad5b974e379fbcee9d923442",
+    "model": "gpt-6-luna"
+  },
+  "keys": [
+    "host",
+    "process",
+    "account",
+    "destination"
+  ],
+  "flows": [
+    {
+      "id": "E-48A2C5BF8C",
+      "fields": {
+        "host": "reporting",
+        "process": "report-builder",
+        "account": "svc-reporting",
+        "destination": "archive.example.test"
+      },
+      "routine": true,
+      "functions": [
+        "reporting"
+      ]
+    },
+    {
+      "id": "E-C932E5B832",
+      "fields": {
+        "host": "workstation-07",
+        "process": "inventory-reconciler",
+        "account": "svc-reconciler",
+        "destination": "archive.example.test"
+      },
+      "routine": true,
+      "functions": [
+        "archive-reconciliation"
+      ]
+    }
+  ],
+  "functions": [
+    {
+      "function": "archive-reconciliation",
+      "label": "Archive reconciliation",
+      "criticality": "business",
+      "flows": [
+        "E-C932E5B832"
+      ],
+      "services": [],
+      "description": "inventory-reconciler on workstation-07 uploads reconciliation batches to archive.example.test as svc-reconciler; blocking the archive or isolating the workstation stops it."
+    },
+    {
+      "function": "reporting",
+      "label": "Reporting",
+      "criticality": "business",
+      "flows": [
+        "E-48A2C5BF8C"
+      ],
+      "services": [],
+      "description": "report-builder on the reporting host uploads periodic reports to archive.example.test as svc-reporting; blocking the archive stops them."
+    }
+  ],
+  "groups": [
+    {
+      "node": "N-3A6AFFAEA3",
+      "kind": "account",
+      "name": "svc-reconciler",
+      "functions": [
+        "archive-reconciliation"
+      ]
+    },
+    {
+      "node": "N-F359D6FE74",
+      "kind": "account",
+      "name": "svc-reporting",
+      "functions": [
+        "reporting"
+      ]
+    },
+    {
+      "node": "N-E6D4D18C4E",
+      "kind": "destination",
+      "name": "archive.example.test",
+      "functions": [
+        "archive-reconciliation",
+        "reporting"
+      ]
+    },
+    {
+      "node": "N-ADE58030DB",
+      "kind": "host",
+      "name": "reporting",
+      "functions": [
+        "reporting"
+      ]
+    },
+    {
+      "node": "N-7B6EE031C6",
+      "kind": "host",
+      "name": "workstation-07",
+      "functions": [
+        "archive-reconciliation"
+      ]
+    },
+    {
+      "node": "N-612AEC7FCA",
+      "kind": "process",
+      "name": "inventory-reconciler",
+      "functions": [
+        "archive-reconciliation"
+      ]
+    },
+    {
+      "node": "N-171AC9303A",
+      "kind": "process",
+      "name": "report-builder",
+      "functions": [
+        "reporting"
+      ]
+    }
+  ],
+  "topology": {
+    "title": "Warehouse lab",
+    "view_box": "0 0 740 200",
+    "node_size": [
+      150,
+      60
+    ],
+    "nodes": {
+      "n1": {
+        "label": "reporting",
+        "x": 20,
+        "y": 20,
+        "external": false
+      },
+      "n2": {
+        "label": "workstation-07",
+        "x": 20,
+        "y": 110,
+        "external": false
+      },
+      "n3": {
+        "label": "archive.example.test",
+        "x": 500,
+        "y": 20,
+        "external": true
+      }
+    },
+    "edges": [
+      {
+        "id": "f1",
+        "from": "n1",
+        "to": "n3",
+        "label": "Reporting",
+        "sides": "rl"
+      },
+      {
+        "id": "f2",
+        "from": "n2",
+        "to": "n3",
+        "label": "Archive reconciliation",
+        "sides": "rl"
+      }
+    ],
+    "legend": [
+      {
+        "key": "flow",
+        "label": "Flows"
+      }
+    ]
+  }
+}

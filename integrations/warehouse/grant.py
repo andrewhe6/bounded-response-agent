@@ -21,8 +21,8 @@ from product.grants import GRANT_KINDS, GRANT_LIFETIME, GrantAuthority  # noqa: 
 from product.timeutil import timestamp
 
 # Updating the active policy requires deliberate review and a new pinned digest.
-REVIEWED_POLICY_SHA256 = "9578e52a7023f6cfe381c11f1232b0a0786e1093d699fca6f20ad8682ad7487a"
-REVIEWED_REFERENCE_VERSION = "0.7.0-reviewed"
+REVIEWED_POLICY_SHA256 = "fda0fbfa06e87bf383900f13ccf62e2bef62f915619675cac5ad657a004b3cc0"
+REVIEWED_REFERENCE_VERSION = "0.8.0-reviewed"
 # Containment that needs a suspicious transfer the action stops, cited by the proposal, that no
 # approved change covers (reference 0.6.0).
 NEEDS_SUSPICIOUS_TRANSFER = set(NEEDS_SUSPICIOUS_TRANSFER_ACTIONS)

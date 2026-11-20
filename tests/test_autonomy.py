@@ -58,7 +58,9 @@ def gate_inputs(**changes):
     others = [candidate(name, would_stop_observed_activity=False) for name in ("continue_monitoring",)]
     proposal = {"action": RESTRICT, "target": actions.FLOW,
                 "observed_comparison": {"candidates": others + [candidate()], "full_run_in_window": True,
-                                        "mission": {"mission_supported": True}}}
+                                        "mission": {"mission_supported": True}},
+                # S4: the flow review found no unreviewed flow the restriction would cut.
+                "flow_review": {"status": "ok", "options": {RESTRICT: {"flows": [], "ids": [], "note": None}}}}
     inputs = {"mode": autonomy.ON, "store_available": True, "policy": deepcopy(POLICY), "policy_pinned": True,
               "proposal": proposal, "report": {"risk_level": "needs_review"}, "current": True,
               "executing": False, "ledger": [], "now": NOW, "catalog": actions}
@@ -93,6 +95,9 @@ def broken(name):
         # A cheaper candidate (rank 0 is monitoring, so give the restriction a lighter rival) stops it too.
         inputs["proposal"]["observed_comparison"]["candidates"].insert(0, candidate(
             "continue_monitoring", disruption_rank=0, would_stop_observed_activity=True))
+    elif name == "flows_reviewed":
+        inputs["proposal"]["flow_review"]["options"][RESTRICT] = {
+            "flows": ["workstation-08/label-sync/? > labels.example.test"], "ids": ["E-0000000001"], "note": "x"}
     elif name == "monitor_needs_review":
         inputs["report"] = {"risk_level": "routine"}
     elif name == "evidence_current":
@@ -116,6 +121,18 @@ def test_each_failed_check_declines_and_says_why(name):
     failed = [item["check"] for item in result["checks"] if not item["passed"]]
     assert result["authorized"] is False and failed == [name]
     assert result["reason"] == next(item["detail"] for item in result["checks"] if item["check"] == name)
+
+
+def test_without_a_flow_review_the_gate_fails_closed():
+    # S4: whether the restriction would cut an unreviewed flow is unknown without the graph's review.
+    for review in (None, {"status": "unavailable", "options": {}}, {"status": "ok", "options": {}}):
+        inputs = gate_inputs()
+        inputs["proposal"]["flow_review"] = review
+        result = autonomy.gate(**inputs)
+        assert result["authorized"] is False
+        assert [item["check"] for item in result["checks"] if not item["passed"]] == ["flows_reviewed"]
+    inputs = broken("flows_reviewed")
+    assert autonomy.gate(**inputs)["reason"].startswith("may interrupt an unreviewed flow: workstation-08/label-sync")
 
 
 def test_the_registry_and_the_policy_must_both_name_the_action():

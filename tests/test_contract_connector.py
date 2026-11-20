@@ -184,5 +184,10 @@ def test_every_pinned_digest_is_current():
         for system, pinned in manifests.lock(folder).items():
             loaded = manifests.load(system, folder)
             assert loaded.pinned, (folder, system)
-            assert pinned == {"manifest": loaded.digest, "reference": loaded.reference_digest}
+            expected = {"manifest": loaded.digest, "reference": loaded.reference_digest}
+            if "map" in pinned:  # S3: a reviewed map beside the manifest, pinned too
+                found = manifests.load_map(loaded, folder)
+                assert found["status"] == "pinned", (folder, system, found["detail"])
+                expected["map"] = found["digest"]
+            assert pinned == expected
     assert (manifests.MANIFESTS / "lock.json").is_file()

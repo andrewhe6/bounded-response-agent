@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "dataset_id": "portal-synthetic",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "synthetic": true,
   "reviewed_on": "2026-11-19",
   "organization": "Document portal (synthetic)",
@@ -79,7 +79,8 @@
                                 "restore_reporting_key", "block_partner_destination", "unblock_partner_destination",
                                 "set_read_only", "set_read_write"],
       "constraints": ["P1", "P3"],
-      "limitations": ["Synthetic portal: every control acts on the local Docker portal only."],
+      "limitations": ["Synthetic portal: every control acts on the local Docker portal only.",
+                      "Bounded autonomy refuses an option that may cut a flow, besides the activity it targets, that neither the reviewed baseline approves nor a pinned map covers (D28). Only a map a person reviewed and pinned counts."],
       "autonomy": {
         "eligible_actions": ["restrict_helper_flow"],
         "max_in_flight": 1,

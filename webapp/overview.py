@@ -116,6 +116,7 @@ class Overview:
             "autonomy": self.autonomy_view(),
             "detection": self.detection_view(),
             "map": self.map_model(),
+            "flowmap": self.flowmap_view(),
             "operations": self.operations_view(),
             "store": self.store.status(),
             "log": deepcopy(log), "log_next": watch.log_seq,

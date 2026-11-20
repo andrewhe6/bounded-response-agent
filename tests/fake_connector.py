@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping, Sequence
 
 from product.detection.rules import RulePack
+from product.flowgraph import Tally
 from product.timeutil import timestamp
 
 POLICY_ID, BASELINE_ID = "POL-KIOSK", "BASE-KIOSK"
@@ -315,7 +316,7 @@ class KioskConnector:
     """The kiosk, as the core sees it."""
 
     id, title = "kiosk", "Kiosk (test system)"
-    interface = 1
+    interface = 2
     policy_id, baseline_id = POLICY_ID, BASELINE_ID
     catalog = KioskCatalog
     problem_kinds = frozenset({"unreachable"})
@@ -325,6 +326,12 @@ class KioskConnector:
 
     def __init__(self, system: KioskSystem | None = None) -> None:
         self.system = system or KioskSystem(kiosk_settings()["run_id"])
+        self.reviewed_map: dict[str, Any] | None = None  # a test pins one (S3)
+
+    def pinned_map(self) -> dict[str, Any]:
+        if self.reviewed_map is None:
+            return {"status": "none", "map": None, "digest": None, "detail": "No reviewed kiosk map."}
+        return {"status": "pinned", "map": self.reviewed_map, "digest": "kiosk-map", "detail": "pinned by the test"}
 
     def describe(self, scan: Mapping[str, Any] | None = None, problem: str | None = None) -> dict[str, Any]:
         return {"id": self.id, "title": self.title, "contract": "1.x", "source": "memory",
@@ -383,6 +390,28 @@ class KioskConnector:
 
     def metric_limits(self, baseline: Any) -> list[dict[str, Any]]:
         return []
+
+    def flow_evidence(self, events: Sequence[Mapping[str, Any]], metrics: Any = None, runtime: Any = None
+                      ) -> dict[str, Any]:
+        """S1: a till's uploads and its sales to the feed, in the kiosk's own keys (a till and a
+        destination, no host or process): the core's graph needs no other words."""
+        tally = Tally()
+        approved = {tuple(pair) for pair in BASELINE["approved_uploads"]}
+        external = set()
+        for event in events:
+            if event["outcome"] != "observed":
+                continue
+            if event["event_type"] == "upload":
+                pair = (event["source_asset"], event["detail"].get("destination"))
+                external.add(pair[1])
+                tally.add({"till": pair[0], "destination": pair[1]}, event_id=event["event_id"],
+                          at=event["timestamp"], approved=pair in approved, suspicious=pair not in approved)
+            elif event["event_type"] == "sale":
+                tally.add({"till": event["source_asset"], "destination": FEED}, event_id=event["event_id"],
+                          at=event["timestamp"], approved=True, suspicious=False)
+        return {"fields": ["till", "destination"], "source": "till", "target": "destination",
+                "flows": tally.flows(), "external": sorted(item for item in external if type(item) is str),
+                "scopes": {PAUSE: [{"destination": FEED}]}}
 
     def business_count(self, scan: Mapping[str, Any]) -> int | None:
         return sum(1 for event in scan.get("events", []) if event["event_type"] == "sale")

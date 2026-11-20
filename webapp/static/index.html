@@ -158,9 +158,10 @@
       </div>
       <div class="pane" role="tabpanel" id="pane-system" aria-labelledby="tab-system" hidden>
         <div id="system"></div>
-        <p class="explain">The connected system, the watch, anomalies in the system's counters, and every control,
-          undo and repair as the journal recorded it before it was sent. An anomaly is a measurement worth an
-          analysis, never proof of intent.</p>
+        <p class="explain">The connected system, the watch, anomalies in the system's counters, the flows the watch
+          has seen and the map a person reviewed, and every control, undo and repair as the journal recorded it
+          before it was sent. An anomaly is a measurement worth an analysis, never proof of intent; a map the Mapper
+          drafted counts only once a person reviews and pins it.</p>
       </div>
     </section>
   </main>
@@ -202,6 +203,9 @@
           observes only.</dd>
         <dt>Operation</dt><dd>One control, undo or repair, recorded before it is sent. After a restart, an unfinished one
           is checked against the system and never sent again.</dd>
+        <dt>Reviewed map</dt><dd>The system's business functions and the flows each depends on, drafted by the Mapper from
+          the flows the watch saw and pinned by a person. Until one covers a flow, an option that may cut it waits for
+          your approval.</dd>
       </dl>
       <div class="actions"><button type="submit" value="close">Close</button></div>
     </form>

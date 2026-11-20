@@ -107,6 +107,39 @@ flowchart LR
   applies only to an action of the `restrict_flow` kind that both the pinned manifest and the
   pinned policy list (D23).
 
+### The Mapper (revision 8, section S)
+
+A third model role beside Monitor and Decision (decision D28) maps a system's services, flows and
+business functions. Code builds the graph; the model only names it; a person decides what counts.
+
+```mermaid
+flowchart LR
+  scans["The watch's scans<br/>(events, counters,<br/>container networks)"] --> graph["Flow graph<br/>product/flowgraph.py<br/>(per run, bounded, stored)"]
+  graph --> mapper["The Mapper<br/>product/mapper.py<br/>(read-only MCP tools,<br/>4 calls, 100,000 tokens)"]
+  mapper --> draft["Draft map<br/>drafts/&lt;system&gt;/map.json<br/>and MAP-TODO.md"]
+  draft -- "a person reviews and pins it" --> pinned[("manifests/&lt;system&gt;/map.json<br/>pinned in lock.json")]
+  pinned --> comparison["Comparison (O7):<br/>functions and ranks"]
+  graph --> caution["Caution: an option that may cut<br/>an unreviewed flow waits for a person"]
+  pinned --> caution
+```
+
+- **The flow graph** (S1) is built without a model from what a connector reports
+  (`flow_evidence`): nodes for the system's entity keys, edges for observed flows with their counts
+  and times, and an opted-in project's container networks. The watch keeps the run's graph from
+  its scans; Decision and the Mapper read one built from a capture.
+- **The Mapper** (S2) names the graph through read-only MCP tools bound to one map capture: which
+  nodes and flows form each business function, what each depends on, which flows look routine, and
+  what it isn't sure of. Its reply is untrusted and strictly checked; it holds no grant.
+- **A draft** (S3) lands beside the system's other drafts with a TODO list and its differences from
+  the pinned map and the reviewed reference. It counts only once a person reviews it and pins it as
+  `manifests/<system>/map.json`.
+- **Before review, only caution** (S4): a flow neither the baseline approves nor a pinned map
+  covers is named under every option that may cut it, and bounded autonomy refuses those options.
+  **A pinned map** (S5) then drives the business functions each option interrupts and the options'
+  ranks; bounded autonomy's least-disruptive check must hold by the manifest's ranking too.
+- **When it runs** (S6): only when the operator asks, from the System tab, which also shows the
+  drift between the run's graph and the pinned map. Never on a scan.
+
 ## From unusual activity to a verified control
 
 ```mermaid
@@ -126,7 +159,7 @@ sequenceDiagram
   Monitor->>Decision: report (cites events, references and anomalies)
   Decision->>Decision: checked comparison: flows each action stops, business cost
   Decision->>Gate: proposal
-  alt bounded autonomy, restrict_network_flow and all 13 checks pass
+  alt bounded autonomy, restrict_network_flow and all 14 checks pass (one: it cuts no unreviewed flow)
     Gate->>Executor: policy grant (kill switch rechecked before dispatch)
   else observe-only
     Gate->>Operator: the proposal, for the record: nothing runs
@@ -163,7 +196,7 @@ the same store finds the writer lease held and observes only.
 flowchart TB
   subgraph untrusted["Untrusted data"]
     events["Lab events, counters, field values"]
-    model["Model output"]
+    model["Model output (Monitor, Decision, the Mapper)"]
     mcpargs["MCP arguments"]
   end
   subgraph trusted["Trusted code (deterministic)"]
@@ -174,7 +207,8 @@ flowchart TB
     exec["Executor: rechecks, applies one control, verifies"]
   end
   subgraph reviewed["Reviewed and pinned"]
-    policy["POL-WH-RESPONSE, reference 0.7.0 (digest pinned in code)"]
+    policy["POL-WH-RESPONSE, reference 0.8.0 (digest pinned in code)"]
+    reviewedmap["A pinned map (manifests/&lt;system&gt;/map.json)"]
     registry["Action registry and AUTONOMY_ELIGIBLE"]
     rules["Detection rules and metric limits"]
   end
@@ -184,6 +218,7 @@ flowchart TB
   validate --> checks --> grant --> journal --> exec
   policy --> checks
   registry --> checks
+  reviewedmap --> checks
   rules --> validate
 ```
 
@@ -195,6 +230,8 @@ flowchart TB
   refuses every grant, and a change of the reviewed reference revokes the pending ones.
 - **Detection asks; it never authorizes.** A rule match or an anomaly opens an incident and asks
   for an analysis. Neither is proof of intent.
+- **The Mapper's output is untrusted.** A draft map never counts; a flow no reviewed baseline or
+  pinned map covers only adds caution. A map changes the comparison only once a person pins it.
 - **The lab's control credential** is generated inside the lab and never leaves its `orders`
   container: the Executor reaches the control API through `docker compose exec` from `lab_dir`.
 - **The dashboard** accepts only loopback Host and same-origin requests, and every API call needs

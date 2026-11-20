@@ -1,5 +1,5 @@
-// System: the connected system, the watch, anomaly detection in its counters, and the operations
-// journal with the writer lease (N9). Everything comes from the overview; `systemModel` is pure
+// System: the connected system, the watch, anomaly detection in its counters, the flow graph and its
+// map (S6), and the operations journal with the writer lease (N9). Everything comes from the overview; `systemModel` is pure
 // (Node tests import it), and `loadSystem` draws it.
 
 import { byId, fill, h } from '../dom.js';
@@ -28,6 +28,46 @@ function outcome(item) {
   return item.outcome || item.state || '–';
 }
 
+function mapperText(mapper) {
+  if (mapper.running) return mapper.message || 'mapping…';
+  const usage = mapper.usage ? `; ${mapper.usage.calls} of ${mapper.usage.call_limit} model calls` : '';
+  if (mapper.status === 'completed') {
+    return `drafted ${localTime(mapper.finished_at)}: ${(mapper.functions || []).length} business functions, `
+      + `${mapper.todo} item(s) to review${usage}`;
+  }
+  if (mapper.status && mapper.status !== 'idle') return `${mapper.status.replace(/_/g, ' ')}: ${mapper.message || ''}${usage}`;
+  return 'runs only when you ask: up to 4 model calls and 100,000 tokens a mapping';
+}
+
+// Pure (S6): the run's flow graph, the pinned map, the drift between them and the Mapper.
+export function flowmapModel(flowmap = {}) {
+  const graph = flowmap.graph;
+  const pinned = flowmap.pinned || {};
+  const drift = flowmap.drift;
+  const mapper = flowmap.mapper || {};
+  const graphText = graph
+    ? `${graph.flows} flows (${graph.approved} approved by the baseline, ${graph.suspicious} suspicious), `
+      + `${graph.nodes} nodes, ${graph.links} container links; updated ${localTime(graph.updated_at)}`
+    : flowmap.problem || 'no graph yet: it builds from the scans';
+  const pinnedText = pinned.status === 'pinned'
+    ? `pinned, reviewed on ${pinned.reviewed_on}: ${(pinned.functions || []).join(', ') || 'no functions'}`
+    : pinned.detail || 'none';
+  let driftText = '–';
+  if (drift) {
+    driftText = drift.offer
+      ? `${drift.flows} flow(s) and ${drift.nodes} node(s) ${drift.pinned ? 'the pinned map lacks' : 'no reviewed map covers'}`
+      : 'none: the pinned map covers every flow';
+  }
+  return {
+    rows: [['Flow graph', graphText], ['Reviewed map', pinnedText], ['Drift', driftText], ['Mapper', mapperText(mapper)]],
+    drift: drift ? drift.flow_labels || [] : [],
+    offer: Boolean(drift && drift.offer),
+    running: Boolean(mapper.running),
+    draft: mapper.status === 'completed' ? { functions: mapper.functions || [], where: mapper.draft || '' } : null,
+    label: pinned.status === 'pinned' ? 'Map again' : 'Map this system',
+  };
+}
+
 // Pure: the tab's sections.
 export function systemModel(overview) {
   const connector = overview.connector || {};
@@ -53,6 +93,7 @@ export function systemModel(overview) {
     ],
     anomalies: (detection.recent || []).slice().reverse().map((item) => ({
       id: item.anomaly_id, rule: `${item.rule} ${RULE_NAMES[item.rule] || ''}`.trim(), summary: item.summary })),
+    flowmap: flowmapModel(overview.flowmap || {}),
     lease: leaseText(operations.lease),
     reconciling: Boolean(operations.reconcile_pending),
     operations: (operations.recent || []).map((item) => ({
@@ -83,6 +124,16 @@ export function loadSystem(overview, actions) {
         : h('p', { class: 'muted' }, 'No anomaly in this run.'),
       h('p', null, h('button', { type: 'button', class: 'ghost', onclick: () => actions.relearn() },
         'Learn the rates again'))),
+    h('section', { class: 'system-part' }, h('h3', null, 'Flows and business functions'), rows(model.flowmap.rows),
+      model.flowmap.drift.length ? h('ul', { class: 'drift' }, model.flowmap.drift.map((label) => h('li', { class: 'flow' }, label)))
+        : null,
+      model.flowmap.draft ? [
+        table(['Business function', 'Criticality', 'Flows'], model.flowmap.draft.functions,
+          (item) => [item.label, item.criticality, String(item.flows)]),
+        h('p', { class: 'muted' }, `The draft is in ${model.flowmap.draft.where}. It changes nothing until a person `
+          + 'reviews it and pins it beside the manifest.')] : null,
+      h('p', null, h('button', { type: 'button', class: 'ghost', disabled: model.flowmap.running,
+        onclick: () => actions.mapSystem() }, model.flowmap.running ? 'Mapping…' : model.flowmap.label))),
     h('section', { class: 'system-part' }, h('h3', null, 'Operations and the writer lease'),
       rows([['Writer lease', model.lease], ['Reconciliation', model.reconciling
         ? 'an operation a stopped server left is not settled yet: nothing new is sent until it is' : 'nothing unsettled']]),

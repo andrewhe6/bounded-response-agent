@@ -19,13 +19,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Mapping, Sequence
 
+from integrations.contract import flows as flow_evidence
 from integrations.contract import scan as scanning
 from integrations.contract.catalog import Catalog
 from integrations.contract.client import ContractClient, Transport, http_transport
 from integrations.contract.detection import Detection, describe_series
 from integrations.contract.evidence import (ANALYSIS_TOOLS, ContractDecisionEvidence, ContractEvidence, dependencies,
                                             history_complete, state_of)
-from integrations.contract.manifest import MONITOR, Manifest, load
+from integrations.contract.manifest import MONITOR, Manifest, load, load_map
 from integrations.contract.runtime import RuntimeReader
 from integrations.contract.settings import ContractSettings, load_contract_settings
 from integrations.contract.executor import ContractExecutor, ContractGrantChecks, derived
@@ -56,7 +57,7 @@ class ContractConnector:
     """A system that serves the agent contract, as the core sees it."""
 
     id = "contract"
-    interface = 1
+    interface = 2
     problem_kinds = scanning.DOWN
     transient_problems = scanning.TRANSIENT
     repair_rules: frozenset[str] = frozenset()
@@ -66,6 +67,10 @@ class ContractConnector:
         self.settings = settings or load_contract_settings()
         # The clone's reviewed manifests; only a test names another folder.
         self.manifest = load(self.settings.system, manifests)
+        # S3: the reviewed map beside it, which counts only when its lock pins it; S5: then the
+        # comparison weighs each option against it.
+        self.map = load_map(self.manifest, manifests)
+        self.reviewed_map = self.map["map"] if self.map["status"] == "pinned" else None
         self.client = ContractClient(self.settings, transport)
         # O10 (decision D21): the opted-in project's Docker runtime, read-only, when the settings name it.
         self.runtime = RuntimeReader(self.settings.docker_project) if self.settings.docker_project else None
@@ -98,6 +103,7 @@ class ContractConnector:
             needs_suspicious_transfer=tuple(entry["name"] for entry in (self.model.actions[1:] if self.model else ())
                                             if entry["needs_suspicious"]),
             catalog=self.catalog, comparison=self.comparison, model=self.model, baseline=self._baseline,
+            reviewed_map=self.reviewed_map,
             history_complete=history_complete, refuse_action=self.refuse_action,
             routine_mission_impact=lambda comparison: (
                 "No control changes; the mission is " + ("supported" if comparison["mission"]["mission_supported"]
@@ -212,6 +218,18 @@ class ContractConnector:
         value = baseline.get("metric_limits") if type(baseline) is dict else None
         return list(value) if type(value) is list else []
 
+    # ----- the flow graph (S1)
+
+    def flow_evidence(self, events: Sequence[Mapping[str, Any]], metrics: Mapping[str, Any] | None = None,
+                      runtime: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        """The manifest's units as flows, its counters and the opted-in project's networks (flows.py)."""
+        return flow_evidence.evidence(self.model, self._baseline(self._references), self._references, events,
+                                      metrics, runtime)
+
+    def pinned_map(self) -> dict[str, Any]:
+        """The reviewed map beside the manifest, as loaded at the start (S3)."""
+        return dict(self.map)
+
     # ----- evidence and analysis
 
     def _evidence(self) -> ContractEvidence:
@@ -252,7 +270,7 @@ class ContractConnector:
         checked = self.model.compare(events, baseline, {
             "state": state_of(context.get("controls"), context.get("health")), "run_id": context["run_id"],
             "latest_sequence": context["latest_sequence"], "dependencies": context.get("mission_dependencies") or [],
-            "anomalies": context.get("anomalies"), "controls": context.get("controls")})
+            "anomalies": context.get("anomalies"), "controls": context.get("controls"), "map": self.reviewed_map})
         return {"baseline_id": baseline["id"], **checked}
 
     def refuse_action(self, action: str, comparison: Mapping[str, Any]) -> str | None:
