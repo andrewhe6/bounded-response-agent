@@ -28,13 +28,13 @@ The registry finds a connector by name in three places, in order:
 Every connector declares the connector interface it implements, `interface = 2`
 (`product.integration.INTERFACE`; 2 added the flow graph's evidence and the reviewed map, section S). The registry refuses an unknown connector, one built for another
 interface, and one that doesn't implement the protocol, with a message that names it and says what
-to do; `bra check` prints it, and `bra serve` stops with it. The dashboard and the watch get the
+to do; `bounded-agent check` prints it, and `bounded-agent serve` stops with it. The dashboard and the watch get the
 connector they are handed, and `tests/test_product_boundary.py` fails if any module under
 `product/` or `webapp/` imports `integrations.*`.
 
 ## Setup hooks
 
-The setup checker (`bra check`) and the launcher (`tools/demo.py`) run before the agent's packages
+The setup checker (`bounded-agent check`) and the launcher (`tools/demo.py`) run before the agent's packages
 are installed, so a connector's setup hooks (`ConnectorSetup` in `product/integration.py`) load
 with the standard library alone, apart from the connector:
 

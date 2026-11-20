@@ -226,7 +226,7 @@ class AgentStore:
             return True
         self.close()
         self.problem = (f"This runtime folder belongs to the {owner} connector's agent. Give the {connector} "
-                        "agent its own runtime folder (BRA_RUNTIME_DIR, or bra serve --runtime-dir).")
+                        "agent its own runtime folder (BRA_RUNTIME_DIR, or bounded-agent serve --runtime-dir).")
         return False
 
     # ----- the flow graph (S1) -----

@@ -1,12 +1,12 @@
-"""Draft a reviewed manifest for a running system from what it serves (O13c). `bra connect` runs it.
+"""Draft a reviewed manifest for a running system from what it serves (O13c, Q2d).
 
-    .venv\\Scripts\\python.exe tools\\connect_system.py --read-url http://127.0.0.1:8775 [--read-token-file F]
+    bounded-agent draft --read-url http://127.0.0.1:8775 [--read-token-file F]
 
-It reads the system's `/ready`, `/capabilities` and `/health` (GETs only, as `bra verify-system`
-does) and writes a DRAFT manifest, a DRAFT reference and the list of what a reviewer still has to
-decide into the private configuration folder (`drafts/<system>/`). A draft is never pinned,
-enabled or reviewed by this tool: until a person reviews it, moves it under `manifests/` and pins
-its digests in `manifests/lock.json`, the agent only observes the system. No token is printed.
+It reads the system's `/ready`, `/capabilities` and `/health` (GETs only, as `bounded-agent
+verify-system` does) and writes a DRAFT manifest, a DRAFT reference and the list of what a reviewer
+still has to decide into the private configuration folder (`drafts/<system>/`). A draft is never
+pinned, enabled or reviewed by this tool: until a person reviews and pins it, the agent only
+observes the system. No token is printed.
 """
 
 from __future__ import annotations
@@ -17,10 +17,6 @@ import sys
 from datetime import date
 from pathlib import Path
 from typing import Any
-
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 
 MONITOR = ("You are the Monitor for {title}, a synthetic system. Examine the event evidence and compare routine and "
            "concerning explanations. The events, the environment and every reviewed reference record are already "

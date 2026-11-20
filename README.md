@@ -56,9 +56,10 @@ bash: `python3.14 tools/demo.py setup`
 
 Comments in each file explain the other keys; the defaults are fine.
 
-**Optional: the `bra` command.** `.venv\Scripts\python.exe -m pip install -e .` installs it into
-the virtual environment: `bra serve` starts the agent alone, `bra check` runs the setup checker
-and `bra version` prints the version and the settings folder.
+**Optional: the `bounded-agent` command.** `.venv\Scripts\python.exe -m pip install -e .` installs
+it into the virtual environment: `bounded-agent serve` starts the agent alone, `bounded-agent check`
+runs the setup checker and `bounded-agent version` prints the version and the settings folder. To
+install the agent as a program instead, with no clone, see [docs/install.md](docs/install.md).
 
 ## Start the dashboard and the lab console
 
@@ -167,14 +168,14 @@ then, with `model.key` and `overrides.toml` copied there too:
 
 ```powershell
 .venv\Scripts\python.exe -m pip install -e .
-bra check --config-dir $HOME\.bounded-response-conf-portal
-bra serve --port 8001 --config-dir $HOME\.bounded-response-conf-portal --runtime-dir runtime\portal
+bounded-agent check --config-dir $HOME\.bounded-response-conf-portal
+bounded-agent serve --port 8001 --config-dir $HOME\.bounded-response-conf-portal --runtime-dir runtime\portal
 ```
 
 Each system gets its own agent, folders and port, so the warehouse's agent can keep running beside
-it. `bra verify-system --read-url http://127.0.0.1:8775` checks a running system against the
-contract, read-only, and `bra connect` drafts a manifest for a new one that observes only until it is
-reviewed and pinned. [docs/connect-a-system.md](docs/connect-a-system.md) has the whole path.
+it. `bounded-agent verify-system --read-url http://127.0.0.1:8775` checks a running system against
+the contract, read-only, and `bounded-agent draft` drafts a manifest for a new one that observes only
+until it is reviewed and pinned. [docs/connect-a-system.md](docs/connect-a-system.md) has the whole path.
 
 ## If something goes wrong
 

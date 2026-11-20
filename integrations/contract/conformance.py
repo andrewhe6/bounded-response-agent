@@ -1,4 +1,4 @@
-"""Check a running system against the agent contract, read-only (O12a; `bra verify-system`).
+"""Check a running system against the agent contract, read-only (O12a; `bounded-agent verify-system`).
 
 The agent's counterpart of a lab's own `verify.py`: every read route against its schema, the
 deployment and the run named the same everywhere, event paging (`after`, `limit`, `truncated`,

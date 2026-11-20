@@ -1,6 +1,6 @@
 """The warehouse connector's setup hooks (O1c): its settings, its setup checks and its launcher.
 
-`tools/check_setup.py` (`bra check`) and `tools/demo.py` reach the lab only through these hooks
+`bounded_agent/check_setup.py` (`bounded-agent check`) and `tools/demo.py` reach the lab only through these hooks
 (`product.integration.ConnectorSetup`), found by name through `product.registry`. This module loads
 with the standard library alone; a check that needs the agent's packages imports them when it runs
 and says so if they are missing. Nothing here writes to the lab, calls a model, opens the lab

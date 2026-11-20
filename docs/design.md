@@ -435,8 +435,8 @@ The watch starts with the server (N8) and scans whether or not a dashboard is op
 starts with no dashboard open only when `[watch] analyze_headless = true`; bounded autonomy can then
 act with no one watching, which approval-only prevents. The private configuration folder is
 `BRA_CONFIG_DIR`, else `~/.bounded-response-conf`; the setup checker fails one that is missing or
-inside a git repository. `pyproject.toml` (version 2.0.0) installs the `bra` command from a clone:
-`bra serve`, `bra check [--no-lab]` and `bra version`.
+inside a git repository. `pyproject.toml` (version 4.0.0) installs the `bounded-agent` command, from a clone or as a program
+(docs/install.md): `bounded-agent serve`, `bounded-agent check [--no-lab]` and `bounded-agent version`.
 
 ## Reference and runtime storage
 
@@ -451,7 +451,7 @@ inside a git repository. `pyproject.toml` (version 2.0.0) installs the `bra` com
 | `tests/portal_evaluation/` | The portal's test-only answer key (PRT-01 to PRT-07). |
 
 `runtime/` is ignored by Git and never committed; an agent for another system takes its own runtime
-folder (`BRA_RUNTIME_DIR` or `bra serve --runtime-dir`).
+folder (`BRA_RUNTIME_DIR` or `bounded-agent serve --runtime-dir`).
 
 ## Contract systems
 

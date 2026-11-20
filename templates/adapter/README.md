@@ -45,8 +45,8 @@ The agent never reaches the app itself.
    agent the read and control tokens in its private configuration folder.
 5. Add the service: `docker compose -f compose.yaml -f compose.adapter.yaml up -d`. Its ports bind
    to `127.0.0.1` only; it runs read-only, as a non-root user, with every capability dropped.
-6. Check it from the agent: `bra verify-system` (O12a), then write the system's reviewed manifest
-   and reference (`bra connect` drafts them, O13c) and have them reviewed and pinned.
+6. Check it from the agent: `bounded-agent verify-system` (O12a), then write the system's reviewed manifest
+   and reference (`bounded-agent draft` drafts them, O13c) and have them reviewed and pinned.
 
 ## Rules the template keeps
 

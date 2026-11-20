@@ -1,16 +1,15 @@
-"""Onboarding a system (O13): the adapter template's starter manifest, `bra connect`'s drafts, and the
+"""Onboarding a system (O13): the adapter template's starter manifest, `bounded-agent draft`'s drafts, and the
 agent's own container.
 
 The template's adapter (an example wiki) runs in process behind the contract connector with the
 template's starter manifest, pinned in a test lock: the agent reads it and flags from its manifest
-alone. `bra connect` drafts a valid, unpinned manifest from a running system's own answers. The
+alone. `bounded-agent draft` drafts a valid, unpinned manifest from a running system's own answers. The
 agent's image and Compose override keep to loopback, read-only, no capability and no socket.
 """
 
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 import json
 import re
 import shutil
@@ -22,18 +21,12 @@ from contract_fixture import connected
 from integrations.contract.connector import ContractConnector
 from integrations.contract.manifest import load, validate
 from integrations.contract.settings import ContractSettings
+from bounded_agent import draft as drafting
 from product.reference_store import validate_envelope
 from test_adapter_template import ADMIN, CONTROL, READ, App, adapter_module, write
 
 REPO = Path(__file__).resolve().parents[1]
 TEMPLATE = REPO / "templates" / "adapter"
-
-
-def tool(name):
-    spec = importlib.util.spec_from_file_location(name, REPO / "tools" / f"{name}.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def test_the_starter_manifest_runs_the_template_adapter_from_data_alone(tmp_path):
@@ -74,10 +67,9 @@ def test_the_starter_manifest_runs_the_template_adapter_from_data_alone(tmp_path
     assert [flag[0] if flag else None for flag in flags] == [None, None, None, "W1"]
 
 
-def test_bra_connect_drafts_a_valid_manifest_that_observes_only(tmp_path):
+def test_the_draft_is_a_valid_manifest_that_observes_only(tmp_path):
     env = connected(tmp_path)
-    connect = tool("connect_system")
-    manifest, reference = connect.draft(env.connector.client)
+    manifest, reference = drafting.draft(env.connector.client)
     validate(manifest)
     validate_envelope(reference)
     assert manifest["system"] == "notes" and manifest["title"].endswith("(draft)")

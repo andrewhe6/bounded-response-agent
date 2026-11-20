@@ -39,7 +39,7 @@ repository: `read.token` and `control.token`. Mount them into the system as Comp
 ## 3. Check the system
 
 ```
-bra verify-system --read-url http://127.0.0.1:8775 --read-token-file <private folder>/secrets/<system>/read.token
+bounded-agent verify-system --read-url http://127.0.0.1:8775 --read-token-file <private folder>/secrets/<system>/read.token
 ```
 
 It sends only GETs and checks every read against its schema, the deployment and run binding,
@@ -49,7 +49,7 @@ word. Fix what it reports before going on.
 ## 4. Draft, review and pin the manifest
 
 ```
-bra connect --read-url http://127.0.0.1:8775 --read-token-file <...>/read.token
+bounded-agent draft --read-url http://127.0.0.1:8775 --read-token-file <...>/read.token
 ```
 
 drafts `drafts/<system>/manifest.json`, `reference.json` and `TODO.md` in the private folder from
@@ -83,7 +83,7 @@ control_token_file = "secrets/<system>/control.token"
 # docker_project = "<compose project>"   # optional, read-only container counters (needs the opt-in label)
 ```
 
-then `bra check` and `bra serve --port 8001 --config-dir <folder> --runtime-dir <folder>`. Each system
+then `bounded-agent check` and `bounded-agent serve --port 8001 --config-dir <folder> --runtime-dir <folder>`. Each system
 gets its own agent: its own configuration folder, runtime folder and port. A second agent for the
 same system on this computer observes only (the system lock), whatever its runtime folder.
 

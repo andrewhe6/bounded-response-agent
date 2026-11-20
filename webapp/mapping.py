@@ -40,7 +40,7 @@ class Mapping:
         self._graph_view: tuple[Any, dict[str, Any] | None] = (None, None)
 
     def system_name(self) -> str:
-        """The system's short name: its drafts folder (`drafts/<system>/`), as `bra connect` names it."""
+        """The system's short name: its drafts folder (`drafts/<system>/`), as `bounded-agent draft` names it."""
         return str(getattr(self.connector, "system", None) or self.connector.id)
 
     def run_graph(self) -> dict[str, Any] | None:

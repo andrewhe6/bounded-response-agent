@@ -58,7 +58,7 @@ def served_system(connector: Any) -> str:
 
 
 class Check(NamedTuple):
-    """One setup check's answer, as `bra check` prints it. Never a secret in any field."""
+    """One setup check's answer, as `bounded-agent check` prints it. Never a secret in any field."""
     status: str      # "OK", "WARN" or "FAIL"
     name: str
     detail: str

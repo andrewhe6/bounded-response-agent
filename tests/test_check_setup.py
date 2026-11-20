@@ -1,7 +1,7 @@
 """P2.1a: the setup checker, offline. Synthetic settings in a temporary folder, a fake lab reader,
 fake Docker and pip answers; nothing private is read and no key is printed."""
 
-import importlib.util
+import importlib
 import subprocess
 import sys
 from pathlib import Path
@@ -11,7 +11,7 @@ import pytest
 from integrations.warehouse import settings as warehouse_settings
 from integrations.warehouse import setup as warehouse_setup
 from product import integration_settings, localhost, registry
-from product import monitor
+from product import agent_store, monitor
 from integrations.warehouse import adapter as warehouse_adapter
 from test_warehouse import LAB_PEERS, DockerReads
 
@@ -20,10 +20,9 @@ KEY = "synthetic-key-never-printed-7f3a"
 
 
 def load_checker():
-    spec = importlib.util.spec_from_file_location("check_setup", REPO / "tools" / "check_setup.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    """A fresh copy of the checker, so its import-time hints follow this test's settings."""
+    from bounded_agent import check_setup
+    return importlib.reload(check_setup)
 
 
 @pytest.fixture
@@ -45,6 +44,8 @@ def setup(tmp_path, monkeypatch):
         f"contract = \"{warehouse_settings.SUPPORTED_CONTRACT}\"\n", encoding="utf-8")
     monkeypatch.setattr(monitor, "CONFIG_PATH", conf / "overrides.toml")
     monkeypatch.setattr(integration_settings, "INTEGRATIONS_PATH", conf / "integrations.toml")
+    # The store's runtime folder is this test's, never the clone's runtime/ (whichever agent made it).
+    monkeypatch.setattr(agent_store, "DEFAULT_PATH", tmp_path / "runtime" / "agent.sqlite3")
     reads = DockerReads("suspicious")
     monkeypatch.setattr(warehouse_adapter, "read_docker", reads)
     commands = []

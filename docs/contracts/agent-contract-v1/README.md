@@ -122,6 +122,6 @@ a control whose outcome it doesn't know: it asks `/operations/{operation_id}`.
 
 ## Checking a system
 
-`bra verify-system` (O12a) checks a running system against this contract, read-only: every read
+`bounded-agent verify-system` (O12a) checks a running system against this contract, read-only: every read
 against its schema, paging and the deployment binding, loopback-only listeners, and no secret or
 scenario name in any answer.

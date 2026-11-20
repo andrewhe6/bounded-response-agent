@@ -21,12 +21,12 @@ TRANSIENT = frozenset({"unreachable", "between_runs", "invalid"})
 FIXES = {
     "unreachable": "Start the system, and check read_url in the [contract] settings.",
     "unauthorized": "Check the read token file the [contract] settings name, and the system's read identity.",
-    "invalid": "The system's answers break the agent contract: run `bra verify-system` against it.",
+    "invalid": "The system's answers break the agent contract: run `bounded-agent verify-system` against it.",
     "incompatible": "The system serves another contract MAJOR, another system, or actions its pinned manifest "
                     "doesn't describe: review its manifest.",
     "no_run": "The system has no active run yet.",
     "between_runs": "The system is between runs; the next scan reads the new one.",
-    "settings": "Fix the [contract] table of integrations.toml (`bra check` says what is wrong).",
+    "settings": "Fix the [contract] table of integrations.toml (`bounded-agent check` says what is wrong).",
 }
 
 

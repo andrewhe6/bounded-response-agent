@@ -1,5 +1,6 @@
-"""Headless and packaging (N8, decision D17): the configuration folder, the always-on scan, the
-`bra` command and pyproject.toml. Nothing here reads the developer's private settings or a real lab."""
+"""Headless and packaging (N8, Q1; decisions D17, D26): the configuration folder, the always-on scan,
+the `bounded-agent` command and pyproject.toml. Nothing here reads the developer's private settings
+or a real lab."""
 
 from __future__ import annotations
 
@@ -13,7 +14,8 @@ from starlette.testclient import TestClient
 
 import product
 import server
-from product import cli, integration_settings, paths
+from bounded_agent import check_setup, cli
+from product import integration_settings, paths
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -52,7 +54,7 @@ def test_analyze_headless_is_a_strict_switch_that_defaults_off(tmp_path):
 
 
 def test_the_server_starts_its_watch_and_stops_it_with_its_lease(real_watch_loop):
-    app = server.create_app()  # watch_loop on, as `bra serve` runs it
+    app = server.create_app()  # watch_loop on, as `bounded-agent serve` runs it
 
     def unreachable(path):
         raise OSError("no lab in this test")
@@ -65,42 +67,40 @@ def test_the_server_starts_its_watch_and_stops_it_with_its_lease(real_watch_loop
     assert app.state.dashboard.lease.view()["held"] is False  # released at shutdown
 
 
-def test_bra_prints_its_version_and_runs_the_checker_and_the_server(tmp_path, monkeypatch, capsys):
+def test_the_command_prints_its_version_and_runs_the_checker_and_the_server(monkeypatch, capsys):
     monkeypatch.delenv(paths.ENV, raising=False)
     monkeypatch.delenv(paths.RUNTIME_ENV, raising=False)
     assert cli.main(["version"]) == 0
     assert capsys.readouterr().out.splitlines() == [f"bounded-response-agent {product.__version__}",
                                                     "configuration folder: ~/.bounded-response-conf",
                                                     "runtime folder: runtime/"]
-    checker = tmp_path / "check_setup.py"
-    checker.write_text("def main(argv):\n    print('checked', argv)\n    return 3\n", encoding="utf-8")
-    monkeypatch.setattr(cli, "CHECKER", checker)
-    assert cli.main(["check", "--no-lab"]) == 3 and capsys.readouterr().out == "checked ['--no-lab']\n"
-    monkeypatch.setattr(cli, "CHECKER", tmp_path / "missing.py")
-    assert cli.main(["check"]) == 2 and "runs from a clone" in capsys.readouterr().err
+    checked = []
+    monkeypatch.setattr(check_setup, "main", lambda argv: checked.append(argv) or 3)
+    assert cli.main(["check", "--no-lab"]) == 3 and cli.main(["check"]) == 3 and checked == [["--no-lab"], []]
     served = []
     monkeypatch.setattr(server, "main", lambda argv: served.append(argv))
     assert cli.main(["serve", "--port", "8123"]) == 0 and served == [["--port", "8123"]]
     with pytest.raises(SystemExit):
         cli.main(["unknown"])
-    assert cli.CHECKER != REPO / "tools" / "check_setup.py" and (REPO / "tools" / "check_setup.py").is_file()
+    with pytest.raises(SystemExit):
+        cli.main(["connect", "--read-url", "http://127.0.0.1:8775"])  # `bra connect` became `draft`
+    # The clone keeps a script for the checker, which the launcher runs.
+    assert (REPO / "tools" / "check_setup.py").is_file()
 
 
 def test_pyproject_matches_the_pins_and_names_the_command():
     project = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    assert project["version"] == product.__version__ == "3.0.0"
+    assert project["version"] == product.__version__ == "4.0.0"
     assert project["requires-python"] == ">=3.14"
-    assert project["scripts"] == {"bra": "product.cli:main"}
+    # D26: the program is `bounded-agent`; `bra` was dropped in v4.0.0.
+    assert project["scripts"] == {"bounded-agent": "bounded_agent.cli:main"}
     pins = [line.strip() for line in (REPO / "requirements.txt").read_text(encoding="utf-8").splitlines()
             if line.strip() and not line.startswith("#")]
     assert sorted(project["dependencies"] + project["optional-dependencies"]["test"]) == sorted(pins)
 
 
 def test_the_checker_keeps_the_configuration_folder_out_of_every_repository(tmp_path, monkeypatch):
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("check_setup", REPO / "tools" / "check_setup.py")
-    checker = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(checker)
+    checker = check_setup
     outside = tmp_path / "conf"
     monkeypatch.setattr(integration_settings, "INTEGRATIONS_PATH", outside / "integrations.toml")
     assert checker.check_config_dir().status == "FAIL"  # missing

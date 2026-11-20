@@ -32,7 +32,8 @@ def test_generic_code_imports_no_connector():
     files = sorted((REPO / "product").rglob("*.py")) + sorted((REPO / "webapp").rglob("*.py"))
     assert len(files) > 20
     for path in files:
-        bad = sorted(name for name in imported_modules(path) if name.split(".")[0] == "integrations")
+        # Nor the `bounded-agent` program's front end (Q1), which may import connectors.
+        bad = sorted(name for name in imported_modules(path) if name.split(".")[0] in {"integrations", "bounded_agent"})
         assert bad == [], f"{path.relative_to(REPO)} imports {bad}"
 
 
