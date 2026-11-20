@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from urllib.request import ProxyHandler, HTTPRedirectHandler, build_opener
 
 from integrations.warehouse.settings import load_warehouse_settings
-from product.monitor import MONITOR_TOOL_NAMES
+from product.investigation import INVESTIGATION_TOOL_NAMES
 from integrations.warehouse.reference import WarehouseReferenceStore
 from product.timeutil import in_window, timestamp  # noqa: F401  (re-exported for the warehouse modules)
 
@@ -293,7 +293,7 @@ class WarehouseEvidence:
 
     @property
     def profile(self):
-        """What Monitor and Decision need to know about the warehouse (integrations/warehouse/profile.py)."""
+        """What Investigation and Response need to know about the warehouse (integrations/warehouse/profile.py)."""
         from integrations.warehouse.profile import PROFILE
         return PROFILE
 
@@ -303,9 +303,9 @@ class WarehouseEvidence:
 
     async def capture(self, minutes, *, end=None, anomalies=None):
         """One consistent capture of the run. `anomalies` are the watch's alert anomalies (N5c) at the
-        analysis's start: frozen into the capture, bound by its digest, shown to Monitor and Decision."""
+        analysis's start: frozen into the capture, bound by its digest, shown to Investigation and Response."""
         if type(minutes) is not int or not 1 <= minutes <= 60:
-            raise ValueError("Monitor window must be 1-60 minutes.")
+            raise ValueError("Investigation window must be 1-60 minutes.")
         # Sequence before and after the multi-endpoint read closes the capture race.
         self.data = await self.read_events()
         self.end = timestamp(end) if end is not None else datetime.now(timezone.utc)
@@ -322,7 +322,7 @@ class WarehouseEvidence:
         if self.catalog.get("status") != "ok":
             raise ValueError("Warehouse references unavailable.")
         if not await self.is_current():
-            raise ValueError("Warehouse evidence changed while capturing; rerun Monitor.")
+            raise ValueError("Warehouse evidence changed while capturing; rerun Investigation.")
         return self
 
     async def read_events(self):
@@ -351,10 +351,10 @@ class WarehouseEvidence:
 
     async def list_tools(self):
         return SimpleNamespace(tools=[SimpleNamespace(name=name, annotations=SimpleNamespace(
-            read_only_hint=True)) for name in MONITOR_TOOL_NAMES])
+            read_only_hint=True)) for name in INVESTIGATION_TOOL_NAMES])
 
     async def call_tool(self, name, args):
-        if name not in MONITOR_TOOL_NAMES:
+        if name not in INVESTIGATION_TOOL_NAMES:
             raise ValueError("Warehouse investigation tools only.")
         if name == "get_it_recent_events":
             minutes, limit = args["minutes"], args["limit"]
@@ -387,7 +387,7 @@ class WarehouseEvidence:
             result = {"status": "ok", "mode": self.mode, "run_id": self.run_id,
                       "captured_at": self.end.isoformat(), "health": self.health, "rules": self.rules,
                       "controls": self.controls, "anomalies": getattr(self, "anomalies", []),
-                      "limitations": ["Read-only evidence. Decision only proposes; a control runs only after an "
+                      "limitations": ["Read-only evidence. Response only proposes; a control runs only after an "
                                       "operator approves the exact proposal, or bounded autonomy's deterministic "
                                       "checks pass for the one eligible action, and the deterministic Executor "
                                       "rechecks it."]}

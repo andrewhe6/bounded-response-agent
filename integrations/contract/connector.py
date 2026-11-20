@@ -24,9 +24,9 @@ from integrations.contract import scan as scanning
 from integrations.contract.catalog import Catalog
 from integrations.contract.client import ContractClient, Transport, http_transport
 from integrations.contract.detection import Detection, describe_series
-from integrations.contract.evidence import (ANALYSIS_TOOLS, ContractDecisionEvidence, ContractEvidence, dependencies,
+from integrations.contract.evidence import (ANALYSIS_TOOLS, ContractResponseEvidence, ContractEvidence, dependencies,
                                             history_complete, state_of)
-from integrations.contract.manifest import MONITOR, Manifest, load, load_map
+from integrations.contract.manifest import INVESTIGATION, Manifest, load, load_map
 from integrations.contract.runtime import RuntimeReader
 from integrations.contract.settings import ContractSettings, load_contract_settings
 from integrations.contract.executor import ContractExecutor, ContractGrantChecks, derived
@@ -36,10 +36,10 @@ from product.comparison import matches as scanning_matches
 from product.detection.rules import lookup
 from product.reference_store import ReferenceStore
 
-ROUTINE_REASON = ("Monitor found routine activity and asked for no Decision review, and the application's own checks "
-                  "found no eligible containment that would stop observed activity, so the Decision model was not "
+ROUTINE_REASON = ("Investigation found routine activity and asked for no Response review, and the application's own checks "
+                  "found no eligible containment that would stop observed activity, so the Response model was not "
                   "called. Trusted code proposes continued monitoring, the least disruptive alternative; an operator "
-                  "may still choose another eligible one. Monitor's assessment: ")
+                  "may still choose another eligible one. Investigation's assessment: ")
 
 
 def _records(manifest: Manifest):
@@ -87,15 +87,15 @@ class ContractConnector:
         self._references = ReferenceStore(self.manifest.reference_path, _records(self.manifest))
         # The comparison model (O7): without one, monitoring is the only candidate.
         spec = self.manifest.data.get("comparison")
-        self.model = Model(spec, self.manifest.actions, monitor=MONITOR, policy_id=self.policy_id) if spec else None
+        self.model = Model(spec, self.manifest.actions, investigation=INVESTIGATION, policy_id=self.policy_id) if spec else None
         effects = [action for action in self.manifest.actions if action["kind"] != "repair"]
         second = [action for action in effects if (action.get("requires") or {}).get("enabled_by")]
         self.profile = SimpleNamespace(
             mode=self.id, event_id_pattern=self.manifest.data["event_id_pattern"],
-            monitor_instructions=self.manifest.data["instructions"]["monitor"],
-            decision_instructions=self.manifest.data["instructions"]["decision"], routine_reason=ROUTINE_REASON,
-            actions=tuple(entry.name for entry in self.catalog.FORWARD) if self.model else (MONITOR,),
-            monitor_action=MONITOR, plan_next_options=tuple(action["name"] for action in second),
+            investigation_instructions=self.manifest.data["instructions"]["investigation"],
+            response_instructions=self.manifest.data["instructions"]["response"], routine_reason=ROUTINE_REASON,
+            actions=tuple(entry.name for entry in self.catalog.FORWARD) if self.model else (INVESTIGATION,),
+            investigation_action=INVESTIGATION, plan_next_options=tuple(action["name"] for action in second),
             plan_next_rule=("plan_next is only for " + ", ".join(
                 f"{action['requires']['enabled_by']} when it enables {action['name']}" for action in second)
                 + "." if second else "plan_next is null."),
@@ -241,8 +241,8 @@ class ContractConnector:
     async def capture(self, minutes: int, *, end: Any = None, anomalies: Any = None) -> ContractEvidence:
         return await self._evidence().capture(minutes, end=end, anomalies=anomalies)
 
-    async def decision_capture(self, minutes: int, *, end: Any, anomalies: Any = None) -> ContractEvidence:
-        evidence = ContractDecisionEvidence(self.manifest, self.client, self._references, self.profile)
+    async def response_capture(self, minutes: int, *, end: Any, anomalies: Any = None) -> ContractEvidence:
+        evidence = ContractResponseEvidence(self.manifest, self.client, self._references, self.profile)
         return await evidence.capture(minutes, end=end, anomalies=anomalies)
 
     def evidence_client(self, session: Any, evidence: Any) -> ContractMcpClient:
@@ -255,19 +255,19 @@ class ContractConnector:
 
     def comparison(self, events: list[dict[str, Any]], baseline: Mapping[str, Any], context: Mapping[str, Any],
                    analyses: Any = None) -> dict[str, Any]:
-        """The checked comparison of every candidate, from the manifest's model (O7). Decision's
+        """The checked comparison of every candidate, from the manifest's model (O7). Response's
         analyses came from the same model through the read tools, so the engine recomputes them."""
         if self.model is None:
             health = context["health"]
-            # The same shape the model gives, with nothing grouped into units: Decision can still
-            # record continued monitoring (found live, Q7: a draft has no comparison, and Decision
+            # The same shape the model gives, with nothing grouped into units: Response can still
+            # record continued monitoring (found live, Q7: a draft has no comparison, and Response
             # stopped as unavailable on the missing request lists).
             return {"baseline_id": baseline["id"], "policy_id": self.policy_id, "provisional": True,
                     "mission": {"mission_supported": health["healthy"]}, "controls": context["controls"],
                     "completed_request_ids": [], "suspicious_flows": [], "suspicious_request_ids": [],
                     "denied_or_failed_request_ids": [], "receipt_ids": [], "request_count": 0,
                     "full_run_in_window": len(events) == context["latest_sequence"], "change_records": [],
-                    "candidates": [{"action": MONITOR, "target": "", "disruption_rank": 0,
+                    "candidates": [{"action": INVESTIGATION, "target": "", "disruption_rank": 0,
                                     "exact_target_observed": None, "supporting_event_ids": [], "stops_flows": [],
                                     "leaves_open": [], "would_stop_observed_activity": False, "enables": None,
                                     "mission_requirement_met": health["healthy"], "affected_functions": [],
@@ -332,7 +332,7 @@ class ContractConnector:
         return result["record"]
 
     def proposal_effect(self, proposal: dict, evidence: Any) -> dict | None:
-        """What approving the proposal would change, from the same model Decision compared. It
+        """What approving the proposal would change, from the same model Response compared. It
         changes nothing."""
         if not proposal or evidence is None or proposal.get("mode") != self.id or self.model is None:
             return None

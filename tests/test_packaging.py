@@ -29,8 +29,8 @@ def test_the_configuration_folder_follows_bra_config_dir(tmp_path, monkeypatch):
     assert paths.config_hint() == f"BRA_CONFIG_DIR ({tmp_path / 'conf'})"
     # A fresh interpreter takes both private files from the folder the variable names.
     shown = subprocess.run(
-        [sys.executable, "-c", "from product import integration_settings, monitor; "
-                               "print(integration_settings.INTEGRATIONS_PATH); print(monitor.CONFIG_PATH)"],
+        [sys.executable, "-c", "from product import integration_settings, investigation; "
+                               "print(integration_settings.INTEGRATIONS_PATH); print(investigation.CONFIG_PATH)"],
         cwd=REPO, capture_output=True, text=True, timeout=60,
         env={**__import__("os").environ, paths.ENV: str(tmp_path / "conf")})
     assert shown.returncode == 0, shown.stderr

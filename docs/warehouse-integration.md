@@ -59,7 +59,7 @@ still holds the CRLF values of such a checkout.
 
 The contract's "What the agent may call" table (contract 3.1) is the rule:
 
-- Monitor and Decision, through read-only tools: `GET /events?limit=100&after=0`,
+- Investigation and Response, through read-only tools: `GET /events?limit=100&after=0`,
   `/health`, `/rules` and `/controls`, and the anomalies the analysis froze into
   its capture (never `/metrics` itself).
 - The automatic watch, every 5 seconds whenever the server runs:
@@ -94,7 +94,7 @@ stay in the lab's own CLI.
 ## The agent's MCP tools
 
 The dashboard's MCP server (`/mcp` on the dashboard port, loopback only) offers the
-course description's tools. Monitor and Decision get only the read tools, through a
+course description's tools. Investigation and Response get only the read tools, through a
 capture-bound client; no model ever holds a control tool or a grant.
 
 - **Read** (`integrations/warehouse/read_tools.py`, each bound to a server-held capture ID where it
@@ -114,7 +114,7 @@ capture-bound client; no model ever holds a control tool or a grant.
 
 The lab generates one runtime credential at boot, inside its `runtime` volume,
 and rotates it when the coordinator restarts. It must never reach the host, the
-dashboard, Monitor or Decision tools, model prompts or traces.
+dashboard, Investigation or Response tools, model prompts or traces.
 
 - **R1 (today).** `warehouse_control.py` runs a constant program inside the
   `orders` container through `docker compose exec`. That program reads the

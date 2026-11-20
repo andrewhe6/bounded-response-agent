@@ -8,7 +8,7 @@ from integrations.warehouse import executor as execution
 from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
 from warehouse_e2e import arm_fault, assert_nothing_changes, execute, fresh_run, sent_controls
-from integrations.warehouse.decision import reviewed_baseline
+from integrations.warehouse.response import reviewed_baseline
 
 ACTION = "isolate_workstation"
 HELPER = control.probe_operation("helper")
@@ -45,7 +45,7 @@ def test_armed_fault_rolls_back_and_never_claims_the_mission_restored(lab):
 
 
 def test_isolation_while_intake_is_on_the_workstation_is_refused_everywhere(lab):
-    # Decision refuses it (rule C12) ...
+    # Response refuses it (rule C12) ...
     with pytest.raises(AssertionError, match="rule C12"):
         execute(lab, ACTION)
     assert not lab.transport.sent

@@ -1,6 +1,6 @@
 """Bounded autonomy in the server (decision D11): the operator's switch, the gate and the policy grant.
 
-Autonomy acts only inside an analysis, right after Decision proposes. Analyses run while a
+Autonomy acts only inside an analysis, right after Response proposes. Analyses run while a
 dashboard is open, so an operator is watching, unless the operator set `[watch] analyze_headless`
 (N8), which lets them run, and autonomy act, with no one watching; approval-only prevents that. When
 every check of `autonomy.gate`
@@ -46,7 +46,7 @@ MODE_NOTES = {
 
 
 class AutonomyWiring:
-    """`/api/autonomy`, the overview's autonomy view, and the gate after each Decision."""
+    """`/api/autonomy`, the overview's autonomy view, and the gate after each Response."""
 
     def init_autonomy(self) -> None:
         self.autonomy_mode = autonomy.stored_mode(self.store)
@@ -107,7 +107,7 @@ class AutonomyWiring:
                 "eligible_actions": autonomy.eligible_actions(policy, self.connector.catalog), "policy_pinned": policy is not None,
                 "review_due": due.isoformat() if due else None,
                 **autonomy.usage(policy, self.autonomy_ledger(now, policy), now),
-                "last_gate": self.decision_state.get("autonomy")}
+                "last_gate": self.response_state.get("autonomy")}
 
     async def autonomy_status(self, request: Request) -> Any:
         if not self.authorized(request):
@@ -184,21 +184,21 @@ class AutonomyWiring:
             return "the reviewed reference changed"
         return None
 
-    def pending_decision(self) -> dict[str, Any] | None:
+    def pending_response(self) -> dict[str, Any] | None:
         """The control proposal that still holds authority: awaiting the operator, or approved with
         its grant held and not yet spent."""
-        proposal = self.decision_state.get("proposal")
+        proposal = self.response_state.get("proposal")
         if proposal is None or proposal.get("approval_required") is not True:
             return None
-        waiting = self.decision_state["status"] == "completed" and self.decision_state["operator_choice"] is None
-        approved = (self.decision_state["status"] == "reviewed" and self.decision_state["operator_choice"] == "approve"
+        waiting = self.response_state["status"] == "completed" and self.response_state["operator_choice"] is None
+        approved = (self.response_state["status"] == "reviewed" and self.response_state["operator_choice"] == "approve"
                     and self.executor_state["status"] == "ready")
         return proposal if waiting or approved else None
 
     def check_authority(self) -> None:
         """Revoke pending authority if the reviewed reference changed under it. Cheap when nothing
         is pending; called whenever the stages are read (each scan and each dashboard poll)."""
-        proposal, undo = self.pending_decision(), self.rollback_state.get("proposal")
+        proposal, undo = self.pending_response(), self.rollback_state.get("proposal")
         reason = None
         if proposal is not None:
             references = (self.proposal_evidence.references if self.proposal_evidence is not None
@@ -216,7 +216,7 @@ class AutonomyWiring:
         request expires, and a waiting or approved proposal and a waiting undo or repair no longer
         apply. A control already dispatched is not stopped: it ends and is verified as usual.
         Returns what was withdrawn."""
-        proposal, undo = self.pending_decision(), self.rollback_state.get("proposal")
+        proposal, undo = self.pending_response(), self.rollback_state.get("proposal")
         withdrawn: list[str] = []
         if self.grant is not None:
             withdrawn.append("the held grant")
@@ -226,7 +226,7 @@ class AutonomyWiring:
             withdrawn.append("the approval request")
         if proposal is not None:
             withdrawn.append(proposal["proposal_id"])
-            self.decision_state.update({
+            self.response_state.update({
                 "status": "stale_evidence", "proposal": None, "stale_reason": "authority_revoked",
                 "stale_awaiting": False, "approval_request": approvals.status(proposal["proposal_id"]),
                 "message": f"Withdrawn: {reason}. This proposal no longer applies; analyze again to propose "
@@ -257,20 +257,20 @@ class AutonomyWiring:
         return withdrawn
 
     async def try_autonomy(self) -> bool:
-        """After Decision: run the proposal under a policy grant if every gate check passes.
+        """After Response: run the proposal under a policy grant if every gate check passes.
 
         Returns True when the Executor started. Otherwise the proposal waits for the operator, and
-        the decision state says why autonomy declined.
+        the response state says why autonomy declined.
         """
-        proposal = self.decision_state.get("proposal")
-        if (self.decision_state["status"] != "completed" or proposal is None or proposal.get("mode") != self.connector.id
-                or proposal["action"] == self.connector.catalog.MONITOR or proposal.get("approval_required") is not True):
+        proposal = self.response_state.get("proposal")
+        if (self.response_state["status"] != "completed" or proposal is None or proposal.get("mode") != self.connector.id
+                or proposal["action"] == self.connector.catalog.INVESTIGATION or proposal.get("approval_required") is not True):
             return False
         async with self.review_lock:
-            if self.decision_state.get("proposal") is not proposal or self.decision_state["operator_choice"] is not None:
+            if self.response_state.get("proposal") is not proposal or self.response_state["operator_choice"] is not None:
                 return False
             now = datetime.now(timezone.utc)
-            evidence, report = self.proposal_evidence, self.monitor_state.get("report") or {}
+            evidence, report = self.proposal_evidence, self.investigation_state.get("report") or {}
             policy = self.connector.pinned_policy(evidence.references) if evidence is not None else None
             current = await self.proposal_is_current()
             result = autonomy.gate(
@@ -318,7 +318,7 @@ class AutonomyWiring:
                 return False
             self.grant = grant
             approvals.resolve(proposal["proposal_id"], "policy")
-            self.decision_state.update({
+            self.response_state.update({
                 "status": "reviewed", "operator_choice": "policy",
                 "autonomy": {"authorized": True, "reason": None, "checks": result["checks"], "audit_id": audit_id},
                 "message": (f"Authorized by policy (bounded autonomy): {proposal['action']} passed all "
@@ -334,7 +334,7 @@ class AutonomyWiring:
 
     def decline_autonomy(self, proposal: dict[str, Any], result: dict[str, Any], policy: Any) -> None:
         """Leave the proposal for the operator, saying why autonomy declined it."""
-        self.decision_state["autonomy"] = {"authorized": False, "reason": result["reason"],
+        self.response_state["autonomy"] = {"authorized": False, "reason": result["reason"],
                                            "checks": result["checks"]}
         # Worth a line only when autonomy could have acted: an eligible action with the switch on.
         if proposal["action"] in autonomy.eligible_actions(policy, self.connector.catalog) and self.autonomy_on():

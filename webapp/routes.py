@@ -54,9 +54,9 @@ class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, Autono
         self.init_autonomy()
         self.init_mapping()
         self.static = static_files()
-        # Test seams for Monitor alone and Decision alone; no route reaches them.
-        app.state.monitor_only = self.monitor_only
-        app.state.decision_only = self.decision_only
+        # Test seams for Investigation alone and Response alone; no route reaches them.
+        app.state.investigation_only = self.investigation_only
+        app.state.response_only = self.response_only
 
     def routes(self) -> list[Route]:
         return [Route("/", self.home),
@@ -69,11 +69,11 @@ class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, Autono
                 Route("/api/evidence", self.evidence),
                 Route("/api/audit", self.audit),
                 Route("/api/model-use", self.model_use),
-                Route("/api/monitor", self.monitor_status),
+                Route("/api/investigation", self.investigation_status),
                 Route("/api/analysis/start", self.analysis_start, methods=["POST"]),
-                Route("/api/decision", self.decision_status),
-                Route("/api/decision/review", self.decision_review, methods=["POST"]),
-                Route("/api/decision/choose", self.decision_choose, methods=["POST"]),
+                Route("/api/response", self.response_status),
+                Route("/api/response/review", self.response_review, methods=["POST"]),
+                Route("/api/response/choose", self.response_choose, methods=["POST"]),
                 Route("/api/executor", self.executor_status),
                 Route("/api/executor/start", self.executor_start, methods=["POST"]),
                 Route("/api/rollback", self.rollback_status),

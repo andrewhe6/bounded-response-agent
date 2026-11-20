@@ -3,7 +3,7 @@
 Each tick asks the connector for one scan of the system (its run, health, controls and the events
 since the last tick) and flags new events that match a reviewed detection rule. A flag means
 "worth an analysis", never proof of intent. When flagged activity has settled, the watch starts one
-automatic Monitor and Decision analysis, which keeps decision 0002's per-analysis cap. It never
+automatic Investigation and Response analysis, which keeps decision 0002's per-analysis cap. It never
 approves or executes anything itself: a proposal waits for the operator, and only bounded autonomy
 (product/autonomy.py) may apply one.
 
@@ -177,7 +177,7 @@ class Watch:
         self.resumed: dict[str, Any] | None = None  # the saved cursor this watch started from, until logged
         self._saved: tuple | None = None
         # S1: the current run's flow graph, from the scans; the latest counters and container reads,
-        # which a graph built from a capture's events adds (Decision's caution, the Mapper).
+        # which a graph built from a capture's events adds (Response's caution, the Mapper).
         self.graph: FlowGraph | None = None
         self.graph_problem: str | None = None
         self.last_metrics: dict[str, Any] | None = None
@@ -313,26 +313,26 @@ class Watch:
         """
         if not self.enabled:
             return {"kind": "off", "text": "The watch is off"}
-        executor, rollback, decision = snap["executor"], snap["rollback"], snap["decision"]
+        executor, rollback, response = snap["executor"], snap["rollback"], snap["response"]
         if executor["status"] == "running":
-            return {"kind": "busy", "text": f"Applying and verifying: {self.label(decision.get('action'))}"}
+            return {"kind": "busy", "text": f"Applying and verifying: {self.label(response.get('action'))}"}
         if rollback["status"] == "running":
             return {"kind": "busy", "text": self.words.repair_running
                     if rollback.get("kind") == "repair"
                     else f"Applying and verifying the undo: {self.label(rollback.get('action'))}"}
-        if decision["status"] == "running":
-            return {"kind": "busy", "text": "Decision is choosing a response"}
-        if snap["analysis_running"] or snap["monitor"]["status"] == "running":
-            return {"kind": "busy", "text": "Monitor is reading the evidence"}
+        if response["status"] == "running":
+            return {"kind": "busy", "text": "Response is choosing a response"}
+        if snap["analysis_running"] or snap["investigation"]["status"] == "running":
+            return {"kind": "busy", "text": "Investigation is reading the evidence"}
         if self.status in self.connector.problem_kinds:
             return {"kind": "down", "text": self.message}
-        if decision.get("awaiting") and decision.get("observe_only"):
-            return {"kind": "scan", "text": "Observing only: the proposal to " + self.label(decision.get("action"))
+        if response.get("awaiting") and response.get("observe_only"):
+            return {"kind": "scan", "text": "Observing only: the proposal to " + self.label(response.get("action"))
                                             + " is kept for the record, and nothing runs"}
-        if decision.get("awaiting"):
+        if response.get("awaiting"):
             return {"kind": "wait", "text": "Your turn: approve or reject the proposal to "
-                                            + self.label(decision.get("action")),
-                    "expires_at": decision.get("expires_at")}
+                                            + self.label(response.get("action")),
+                    "expires_at": response.get("expires_at")}
         if rollback["status"] == "proposed":
             return {"kind": "wait", "text": "Your turn: approve or reject the proposal to "
                                             + self.label(rollback.get("action")),
@@ -361,13 +361,13 @@ class Watch:
     def continue_plan(self, proposal_id: str, plan_next: str) -> None:
         """The verified first step of a two-step plan (M3e): analyze the run once more.
 
-        The first step is verified, so the next analysis reads fresh evidence and Decision may
+        The first step is verified, so the next analysis reads fresh evidence and Response may
         propose the step it enabled. It waits for the activity to settle like any flag, and Analyze
         now covers it too. It is one analysis: the plan is not repeated.
         """
         self.pending.append({"id": f"plan-{proposal_id}", "event": None})
         self.note("agent", f"{proposal_id} was verified and enables {plan_next}: the agent analyzes the run "
-                           "once more, from fresh evidence, so Decision can propose it")
+                           "once more, from fresh evidence, so Response can propose it")
         self._persist()
 
     def set_enabled(self, enabled: bool) -> None:
@@ -391,7 +391,7 @@ class Watch:
         self.agent_controls = snap.get("agent_controls") or {}
         for stage in ("executor", "rollback"):
             self.record_outcome(stage, snap[stage])
-        self._lapsed(snap["decision"])
+        self._lapsed(snap["response"])
         if snap["analysis_running"]:
             if not self.analysis_inflight and not self.manual_seen:
                 self.manual_seen = True
@@ -403,18 +403,18 @@ class Watch:
         self.manual_seen = False
         self.analysis_finished(snap, now)
 
-    def _lapsed(self, decision: dict[str, Any]) -> None:
+    def _lapsed(self, response: dict[str, Any]) -> None:
         """A proposal that waited for the operator and lapsed without a decision.
 
         If the system changed under it, the flagged activity is still unanswered, so the run is
         analyzed once more. If it only expired, the operator let it pass: monitoring continues.
         """
-        waited, self.awaiting = self.awaiting, decision.get("proposal_id") if decision.get("awaiting") else None
-        if waited is None or self.awaiting is not None or decision["status"] not in STALE:
+        waited, self.awaiting = self.awaiting, response.get("proposal_id") if response.get("awaiting") else None
+        if waited is None or self.awaiting is not None or response["status"] not in STALE:
             return
-        if decision.get("stale_reason") == "authority_revoked":
+        if response.get("stale_reason") == "authority_revoked":
             return  # withdrawn by the server (N6), which logged and recorded why; analyzing again is the operator's call
-        if decision.get("stale_reason") == "evidence_changed":
+        if response.get("stale_reason") == "evidence_changed":
             self.note("warn", f"the {self.words.system} changed before {waited} was decided, so it no longer "
                               "applies; the agent analyzes the run again")
             self.pending.append({"id": f"lapsed-{waited}", "event": None})
@@ -454,9 +454,9 @@ class Watch:
         self._hand_over()
         self.manual_seen = True  # so the next tick doesn't announce it again
         self.retry_at = self.refusal = None
-        self.note("agent", "you started an analysis: Monitor, then Decision"
+        self.note("agent", "you started an analysis: Investigation, then Response"
                            + (f"; it covers the {covered} flagged event(s)" if covered else ""))
-        self._incident("analysis_started", "the operator started an analysis: Monitor, then Decision",
+        self._incident("analysis_started", "the operator started an analysis: Investigation, then Response",
                        open_as="activity", title="Analysis requested by the operator")
 
     def manual_finished(self, snap: dict[str, Any]) -> None:
@@ -471,29 +471,29 @@ class Watch:
 
     def _outcome(self, snap: dict[str, Any]) -> tuple[int, dict[str, Any] | None]:
         """Log how an analysis ended. Returns its model calls, and the stage that stopped it, if any."""
-        monitor, decision = snap["monitor"], snap["decision"]
-        calls = int(monitor.get("api_rounds") or 0) + int(decision.get("api_rounds") or 0)
+        investigation, response = snap["investigation"], snap["response"]
+        calls = int(investigation.get("api_rounds") or 0) + int(response.get("api_rounds") or 0)
         stopped = None
-        if monitor["status"] != "completed":
-            stopped = monitor
-            self.note("agent", f"Monitor stopped ({monitor['status']}): {monitor['message']} · {calls} model calls")
-        elif decision["status"] == "reviewed" and decision.get("authorized_by_policy") and decision.get("action"):
-            self.note("alert", f"Decision proposes to {self.label(decision['action'])}; bounded autonomy "
-                               f"authorized it by policy · {decision['proposal_id']}, {calls} model calls")
-        elif decision["status"] == "completed" and decision.get("action"):
-            if decision["action"] == self.connector.catalog.MONITOR:
-                self.note("agent", f"Monitor rates the risk {monitor.get('risk_level')}; Decision: keep monitoring, "
-                                   f"no action needed · {decision['proposal_id']}, {calls} model calls")
-            elif decision.get("observe_only"):
-                self.note("alert", f"Decision proposes to {self.label(decision['action'])}: kept for the record, "
-                                   f"since the agent observes only · {decision['proposal_id']}, {calls} model calls")
+        if investigation["status"] != "completed":
+            stopped = investigation
+            self.note("agent", f"Investigation stopped ({investigation['status']}): {investigation['message']} · {calls} model calls")
+        elif response["status"] == "reviewed" and response.get("authorized_by_policy") and response.get("action"):
+            self.note("alert", f"Response proposes to {self.label(response['action'])}; bounded autonomy "
+                               f"authorized it by policy · {response['proposal_id']}, {calls} model calls")
+        elif response["status"] == "completed" and response.get("action"):
+            if response["action"] == self.connector.catalog.INVESTIGATION:
+                self.note("agent", f"Investigation rates the risk {investigation.get('risk_level')}; Response: keep monitoring, "
+                                   f"no action needed · {response['proposal_id']}, {calls} model calls")
+            elif response.get("observe_only"):
+                self.note("alert", f"Response proposes to {self.label(response['action'])}: kept for the record, "
+                                   f"since the agent observes only · {response['proposal_id']}, {calls} model calls")
             else:
-                self.note("alert", f"Decision proposes to {self.label(decision['action'])}: awaiting your "
-                                   f"approval · {decision['proposal_id']}, {calls} model calls")
-                self.awaiting = decision["proposal_id"]  # known at once, should it lapse before a tick
+                self.note("alert", f"Response proposes to {self.label(response['action'])}: awaiting your "
+                                   f"approval · {response['proposal_id']}, {calls} model calls")
+                self.awaiting = response["proposal_id"]  # known at once, should it lapse before a tick
         else:
-            stopped = decision
-            self.note("agent", f"Decision stopped ({decision['status']}): {decision['message']} · "
+            stopped = response
+            self.note("agent", f"Response stopped ({response['status']}): {response['message']} · "
                                f"{calls} model calls")
         return calls, stopped
 
@@ -669,8 +669,8 @@ class Watch:
                           "alerts": alerts, "complete": scan["complete"], "applied": applied, "outside": outside,
                           "outside_events": outside_events, "service_down_event": scan["service_down_event"],
                           "controls": {key: value for key, value in scan["controls"].items() if key != "run_id"}}
-        busy = (snap["analysis_running"] or snap["monitor"]["status"] == "running"
-                or snap["decision"]["status"] == "running")
+        busy = (snap["analysis_running"] or snap["investigation"]["status"] == "running"
+                or snap["response"]["status"] == "running")
         if scan["healthy"] is False:
             # No containment is eligible while the mission is down, so flagged activity waits and
             # the watch asks at once for what would restore the system.
@@ -719,10 +719,10 @@ class Watch:
             self.retrying = again and any(item["id"].startswith("retry-") for item in self.pending)
             self.refusal = self.retry_at = None
             self._hand_over()
-            self.note("agent", "automatic analysis started for the plan's next step: Monitor, then Decision"
-                      if again and planned else "automatic analysis started again: Monitor, then Decision" if again
-                      else f"automatic analysis started for {count} flagged event(s): Monitor, then Decision")
-            self._incident("analysis_started", "automatic analysis started: Monitor, then Decision",
+            self.note("agent", "automatic analysis started for the plan's next step: Investigation, then Response"
+                      if again and planned else "automatic analysis started again: Investigation, then Response" if again
+                      else f"automatic analysis started for {count} flagged event(s): Investigation, then Response")
+            self._incident("analysis_started", "automatic analysis started: Investigation, then Response",
                            open_as="activity", title="Analysis of flagged activity")
             self._set("analyzing", "Automatic analysis running.")
         elif isinstance(started, str):
@@ -746,7 +746,7 @@ class Watch:
         snap = self.stages()  # after this tick's scan, which the candidates come from
         rollback = snap["rollback"]
         if (self.propose_undo is None or rollback["status"] in {"proposed", "running"}
-                or snap["decision"].get("awaiting")):
+                or snap["response"].get("awaiting")):
             return
         candidate = next((item for item in rollback.get("candidates") or [] if item["key"] not in self.offered), None)
         if candidate is None:

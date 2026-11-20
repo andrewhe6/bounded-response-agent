@@ -1,6 +1,6 @@
 """Shared end-to-end helpers for C5c-C5f: approval to outcome on the vendored lab, offline.
 
-Monitor and Decision run with fake model replies; the grant authority, the Executor and the lab's
+Investigation and Response run with fake model replies; the grant authority, the Executor and the lab's
 real state machine (tests/fixtures/warehouse_lab/service.py, in process) are the real ones.
 """
 
@@ -9,31 +9,31 @@ import json
 from pathlib import Path
 
 from integrations.warehouse import actions
-from product.decision import DecisionRunner
-from product.monitor import MonitorRunner
+from product.response import ResponseRunner
+from product.investigation import InvestigationRunner
 from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from fakes import FakeModel, final, settings
 from test_warehouse import model_for
-from test_warehouse_decision import selection
+from test_warehouse_response import selection
 from integrations.warehouse.adapter import WarehouseEvidence
-from integrations.warehouse.decision import NEEDS_SUSPICIOUS_TRANSFER, WarehouseDecisionEvidence, reviewed_baseline
+from integrations.warehouse.response import NEEDS_SUSPICIOUS_TRANSFER, WarehouseResponseEvidence, reviewed_baseline
 from integrations.warehouse.impact import closes, suspicious_flows
 from integrations.warehouse.executor import WarehouseExecutor
 from integrations.warehouse.grant import WarehouseGrantAuthority
 
 
 async def propose(lab, action):
-    """Monitor and Decision on the lab's current state; Decision's fake model chooses `action`."""
+    """Investigation and Response on the lab's current state; Response's fake model chooses `action`."""
     lab.refs.write_bytes(Path("reference/warehouse_reference.json").read_bytes())
     refs = ReferenceStore(lab.refs)
-    monitor = await WarehouseEvidence(lab.transport.reader, refs).capture(5)
-    report = (await MonitorRunner(model_for(), monitor, settings()).run(run_id=lab.run))["report"]
-    evidence = await WarehouseDecisionEvidence(lab.transport.reader, refs).capture(5, end=report["window_end"])
+    investigation = await WarehouseEvidence(lab.transport.reader, refs).capture(5)
+    report = (await InvestigationRunner(model_for(), investigation, settings()).run(run_id=lab.run))["report"]
+    evidence = await WarehouseResponseEvidence(lab.transport.reader, refs).capture(5, end=report["window_end"])
     # A containment cites suspicious transfers on the flows within its scope: ones it would stop.
     flows = suspicious_flows(evidence.data["events"], reviewed_baseline(refs))
     suspicious = [event_id for flow in flows if closes(action, flow) for event_id in flow["event_ids"]]
     choice = selection(action, event_ids=suspicious[-12:] if action in NEEDS_SUSPICIOUS_TRANSFER else ["evt-000001"])
-    result = await DecisionRunner(FakeModel(final(choice)), evidence, settings()).run(
+    result = await ResponseRunner(FakeModel(final(choice)), evidence, settings()).run(
         report=report, evidence_digest=evidence.digest())
     assert result["status"] == "completed", result["message"]
     return result["proposal"], report, evidence

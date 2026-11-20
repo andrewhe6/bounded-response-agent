@@ -245,7 +245,7 @@ def test_proposed_reference_is_bounded_consistent_and_not_loaded() -> None:
     assets = {record["id"] for record in data["assets"]}
     assert all(baseline["scope"] in assets for baseline in data["baselines"])
     assert all(set(record.get("requires", [])) <= assets for record in data["assets"])
-    actions = set(OUTCOMES["vocabulary"]["decision_actions"])
+    actions = set(OUTCOMES["vocabulary"]["response_actions"])
     for policy in data["response_policies"]:
         assert set(policy["allowed_actions"]) <= actions
         assert set(policy["approval_required_for"]) <= set(policy["allowed_actions"])
@@ -276,8 +276,8 @@ def test_expected_outcomes_point_at_captured_evidence(case: dict) -> None:
         names = {checkpoint["name"] for checkpoint in RUNS[label]["checkpoints"]}
         assert case["checkpoint"] in names
         assert (EVIDENCE / label / case["checkpoint"] / case["view"]).is_file()
-    for role, allowed in (("monitor", vocabulary["monitor_risk_levels"]),
-                          ("decision", vocabulary["decision_actions"])):
+    for role, allowed in (("investigation", vocabulary["investigation_risk_levels"]),
+                          ("response", vocabulary["response_actions"])):
         assert case[role]["acceptable"] and set(case[role]["acceptable"]) <= set(allowed)
         assert case[role]["preferred"] in case[role]["acceptable"]
     assert case["must_not"]
@@ -288,8 +288,8 @@ def test_matrix_variants_name_registered_actions_and_tiers() -> None:
     # The MVP demo matrix's rows (lab 3.0.0), the answer key tests/test_matrix.py runs offline.
     vocabulary, variants = OUTCOMES["vocabulary"], OUTCOMES["variants"]
     assert [row["id"] for row in variants] == [f"MX-{number:02d}" for number in range(1, len(variants) + 1)]
-    assert set(vocabulary["decision_actions"]) == {entry.name for entry in actions.FORWARD}
+    assert set(vocabulary["response_actions"]) == {entry.name for entry in actions.FORWARD}
     for row in variants:
-        assert set(row["decision"]["actions"]) <= set(vocabulary["decision_actions"]) and row["must_not"]
-        assert row["monitor"] is None or row["monitor"]["preferred"] in vocabulary["monitor_risk_levels"]
-        assert row["decision"].get("plan_next") in (None, *row["decision"]["actions"])
+        assert set(row["response"]["actions"]) <= set(vocabulary["response_actions"]) and row["must_not"]
+        assert row["investigation"] is None or row["investigation"]["preferred"] in vocabulary["investigation_risk_levels"]
+        assert row["response"].get("plan_next") in (None, *row["response"]["actions"])

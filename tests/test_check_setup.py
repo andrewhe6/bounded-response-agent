@@ -11,7 +11,7 @@ import pytest
 from integrations.warehouse import settings as warehouse_settings
 from integrations.warehouse import setup as warehouse_setup
 from product import integration_settings, localhost, registry
-from product import agent_store, monitor
+from product import agent_store, investigation
 from integrations.warehouse import adapter as warehouse_adapter
 from test_warehouse import LAB_PEERS, DockerReads
 
@@ -42,7 +42,7 @@ def setup(tmp_path, monkeypatch):
     (conf / "integrations.toml").write_text(
         f"[warehouse]\nread_url = \"http://127.0.0.1:8765\"\nlab_dir = '{lab}'\n"
         f"contract = \"{warehouse_settings.SUPPORTED_CONTRACT}\"\n", encoding="utf-8")
-    monkeypatch.setattr(monitor, "CONFIG_PATH", conf / "overrides.toml")
+    monkeypatch.setattr(investigation, "CONFIG_PATH", conf / "overrides.toml")
     monkeypatch.setattr(integration_settings, "INTEGRATIONS_PATH", conf / "integrations.toml")
     # The store's runtime folder is this test's, never the clone's runtime/ (whichever agent made it).
     monkeypatch.setattr(agent_store, "DEFAULT_PATH", tmp_path / "runtime" / "agent.sqlite3")
@@ -90,7 +90,7 @@ def test_missing_private_files_fail_with_a_fix(setup, capsys):
     # A file that is there but wrong still fails.
     (conf / "overrides.toml").write_text('model = "m"\n', encoding="utf-8")
     assert checker.main(["--no-lab"]) == 1
-    assert "[FAIL] Model settings: overrides.toml: Monitor configuration has missing" in capsys.readouterr().out
+    assert "[FAIL] Model settings: overrides.toml: Investigation configuration has missing" in capsys.readouterr().out
 
 
 def test_a_bad_key_file_fails_without_echoing_it(setup, capsys):

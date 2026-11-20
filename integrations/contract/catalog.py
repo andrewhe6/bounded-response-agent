@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from integrations.contract.manifest import AUTONOMY_KINDS, MONITOR, Manifest
+from integrations.contract.manifest import AUTONOMY_KINDS, INVESTIGATION, Manifest
 
 
 @dataclass(frozen=True)
@@ -24,18 +24,18 @@ class Entry:
     rank: int | None          # disruption rank among forward actions, least disruptive first
     executable: bool
     repair: bool = False
-    kind: str = "monitor"
+    kind: str = "investigation"
 
 
 class Catalog:
     """The registry of one manifest."""
 
-    MONITOR = MONITOR
+    INVESTIGATION = INVESTIGATION
 
     def __init__(self, manifest: Manifest) -> None:
         self.pinned = manifest.pinned
-        entries = [Entry(MONITOR, "", None, None, None, 0, True)]
-        self._labels = {MONITOR: "keep monitoring"}
+        entries = [Entry(INVESTIGATION, "", None, None, None, 0, True)]
+        self._labels = {INVESTIGATION: "keep monitoring"}
         for action in manifest.actions:
             repair = action["kind"] == "repair"
             entries.append(Entry(action["name"], action["target"], action["name"], action["reversal"], None,
@@ -80,9 +80,9 @@ class Catalog:
         allowed, approval = policy.get("allowed_actions"), policy.get("approval_required_for")
         if type(allowed) is not list or type(approval) is not list:
             return False
-        if not set(allowed) <= set(self.REGISTRY) or MONITOR not in allowed:
+        if not set(allowed) <= set(self.REGISTRY) or INVESTIGATION not in allowed:
             return False
-        if set(allowed) - {MONITOR} != set(approval) - {MONITOR} or MONITOR in approval:
+        if set(allowed) - {INVESTIGATION} != set(approval) - {INVESTIGATION} or INVESTIGATION in approval:
             return False
         for name in allowed:
             entry = self.REGISTRY[name]
@@ -95,7 +95,7 @@ class Catalog:
         entry = self.forward(name)
         if entry is None or type(policy) is not dict or name not in (policy.get("allowed_actions") or []):
             return "The recommended action is not policy-allowed."
-        if name != MONITOR and name not in (policy.get("approval_required_for") or []):
+        if name != INVESTIGATION and name not in (policy.get("approval_required_for") or []):
             return "Containment lacks an approval requirement in policy."
         if not entry.executable:
             return "The recommended action is not executable in this build."
@@ -103,6 +103,6 @@ class Catalog:
 
     def grantable(self, name: Any, target: Any, policy: Any) -> bool:
         entry = self.forward(name)
-        return (self.pinned and entry is not None and name != MONITOR and entry.executable and target == entry.target
+        return (self.pinned and entry is not None and name != INVESTIGATION and entry.executable and target == entry.target
                 and self.policy_covers(policy) and name in policy["allowed_actions"]
                 and name in policy["approval_required_for"])

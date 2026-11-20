@@ -29,13 +29,13 @@ def test_an_incident_opens_on_its_first_step_and_records_each_stage_once():
     log.record("flagged", "evt-000003 upload completed", stage="detected", run_id=RUN, open_as="activity",
                title="Flagged upload", refs={"events": ["evt-000003"]})
     log.record("flagged", "evt-000004 receipt", stage="detected", refs={"events": ["evt-000004", "evt-000003"]})
-    log.record("assessed", "Monitor: needs review", stage="assessed", refs={"reports": ["RPT-1"], "bogus": ["x"]})
+    log.record("assessed", "Investigation: needs review", stage="assessed", refs={"reports": ["RPT-1"], "bogus": ["x"]})
     incident = log.current
     assert incident["kind"] == "activity" and incident["title"] == "Flagged upload" and incident["run_id"] == RUN
     assert list(incident["stages"]) == ["detected", "assessed"]
     assert incident["stages"]["detected"] < incident["stages"]["assessed"]
     assert incident["refs"]["events"] == ["evt-000003", "evt-000004"] and incident["refs"]["reports"] == ["RPT-1"]
-    assert "bogus" not in incident["refs"] and incident["summary"] == "Monitor: needs review"
+    assert "bogus" not in incident["refs"] and incident["summary"] == "Investigation: needs review"
     log.close("monitoring", "nothing needed a response")
     assert log.current is None
     stored = log.get(incident["incident_id"])
@@ -59,7 +59,7 @@ def test_the_open_incident_survives_a_restart():
     log.record("flagged", "an upload", stage="detected", run_id=RUN, open_as="activity")
     again = IncidentLog(store, clock)
     assert again.current["incident_id"] == log.current["incident_id"]
-    again.record("assessed", "Monitor report", stage="assessed")
+    again.record("assessed", "Investigation report", stage="assessed")
     assert [entry["kind"] for entry in again.get(again.current["incident_id"])["timeline"]] == ["flagged", "assessed"]
 
 
@@ -96,7 +96,7 @@ def test_an_attack_its_containment_and_its_undo_make_one_incident(lab, watched):
     incident = timeline(app)
     assert incident["status"] == "open" and list(incident["stages"]) == ["detected", "assessed", "proposed"]
     assert incident["action"] == "restrict_network_flow" and proposal["proposal_id"] in incident["refs"]["proposals"]
-    assert browser.post("/api/decision/review", json={**exact(proposal), "choice": "approve",
+    assert browser.post("/api/response/review", json={**exact(proposal), "choice": "approve",
                                                       "execute": True}).status_code == 200
     browser.portal.call(lambda: app.state.executor_task)
     tick(browser, app)
@@ -120,7 +120,7 @@ def test_a_rejected_containment_that_stands_down_closes_its_incident(lab, watche
     browser, app, _, _ = watched
     proposal = analyzed(browser, app)
     for _ in range(3):  # the agent steps down, suggests once more, then stands down
-        state = browser.post("/api/decision/review", json={**exact(proposal), "choice": "reject"}).json()
+        state = browser.post("/api/response/review", json={**exact(proposal), "choice": "reject"}).json()
         proposal = state["proposal"]
         if proposal is None or state["status"] != "completed":
             break
@@ -141,7 +141,7 @@ def test_continued_monitoring_closes_the_incident(lab, watched):
 def test_an_echo_of_the_agents_own_control_joins_the_open_incident(lab, watched):
     browser, app, _, _ = watched
     proposal = analyzed(browser, app)
-    browser.post("/api/decision/review", json={**exact(proposal), "choice": "approve", "execute": True})
+    browser.post("/api/response/review", json={**exact(proposal), "choice": "approve", "execute": True})
     browser.portal.call(lambda: app.state.executor_task)
     tick(browser, app)  # past the Executor's own probes
     lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "helper"})

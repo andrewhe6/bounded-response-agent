@@ -1,4 +1,4 @@
-"""Read-only Decision Agent: one bounded proposal over a connector's capture and checked comparison.
+"""Read-only Response Agent: one bounded proposal over a connector's capture and checked comparison.
 
 Everything about the connected system (the comparable actions and their exact targets, the reviewed
 policy and baseline IDs, the comparison, the model's instructions, the system's own proposal rules)
@@ -17,8 +17,8 @@ from typing import Any, Callable
 
 from openai import AsyncOpenAI, OpenAIError
 
-from product.monitor import (BUDGET_MESSAGE, MAX_MODEL_JSON_BYTES, MAX_TOOL_RESULT_BYTES, MODEL_TIMEOUT_SECONDS,
-                     MONITOR_TOOLS, RUN_BUDGET, TOOL_TIMEOUT_SECONDS, MonitorSettings,
+from product.investigation import (BUDGET_MESSAGE, MAX_MODEL_JSON_BYTES, MAX_TOOL_RESULT_BYTES, MODEL_TIMEOUT_SECONDS,
+                     INVESTIGATION_TOOLS, RUN_BUDGET, TOOL_TIMEOUT_SECONDS, InvestigationSettings,
                      _json_object, _tool, capped, load_api_key, load_settings, model_error_retryable,
                      model_refused)
 from product.comparison import less_disruptive_eligible
@@ -28,11 +28,11 @@ from product.timeutil import in_window, timestamp
 REASON_MAX_CHARS = 2000
 MISSION_IMPACT_MAX_CHARS = 1000
 # S4: the server's review of a comparison against the flow graph and the pinned map
-# (product/flowmap.py `review`), set around the Decision run it belongs to; None adds nothing, and
+# (product/flowmap.py `review`), set around the Response run it belongs to; None adds nothing, and
 # bounded autonomy then fails closed for want of it.
 FLOW_REVIEW: ContextVar[Callable[[dict[str, Any]], dict[str, Any]] | None] = ContextVar("flow_review", default=None)
-# The read tools a Decision run uses; none is offered to the model.
-DECISION_TOOLS = {**MONITOR_TOOLS, "get_response_policy": _tool(
+# The read tools a Response run uses; none is offered to the model.
+RESPONSE_TOOLS = {**INVESTIGATION_TOOLS, "get_response_policy": _tool(
     "get_response_policy", "Read the reviewed response planning policy; this does not grant approval.",
     {"policy_id": {"type": "string", "description": "A policy ID returned by the catalog."}})}
 # A proposal may leave out plan_next, which then means no next step, and anomaly_ids, which then
@@ -50,7 +50,7 @@ def captured_anomalies(context: dict[str, Any]) -> set[str]:
             if type(item) is dict and type(item.get("anomaly_id")) is str}
 
 
-def decision_schema(profile: Any) -> dict[str, Any]:
+def response_schema(profile: Any) -> dict[str, Any]:
     """The proposal's JSON schema for one connector: its comparable actions (C4e), and the next steps
     a two-step plan may name (M3d), which the checked comparison must also say are enabled."""
     alternative = {"type": "object", "additionalProperties": False,
@@ -76,38 +76,38 @@ def decision_schema(profile: Any) -> dict[str, Any]:
 
 
 def model_free(report: dict[str, Any], mode: Any) -> bool:
-    """A report of routine activity on this connector, with no Decision review asked for, may skip
+    """A report of routine activity on this connector, with no Response review asked for, may skip
     the model.
 
-    Decision still checks the evidence itself first: see `contested`.
+    Response still checks the evidence itself first: see `contested`.
     """
     return (type(mode) is str and report.get("mode") == mode and report.get("risk_level") == "routine"
-            and report.get("decision_review") is False)
+            and report.get("response_review") is False)
 
 
-def contested(comparison: dict[str, Any], monitor_action: str) -> list[str]:
+def contested(comparison: dict[str, Any], investigation_action: str) -> list[str]:
     """Containment the application's checks find eligible and able to stop observed activity.
 
-    When Monitor calls the activity routine but this list isn't empty, the two disagree, and
-    Decision's model reviews the evidence independently instead of trusted code recording monitoring.
+    When Investigation calls the activity routine but this list isn't empty, the two disagree, and
+    Response's model reviews the evidence independently instead of trusted code recording monitoring.
     """
     # A step that enables the only stopping one (the two-step plan) is disputed too.
     return [item["action"] for item in comparison["candidates"]
-            if item["action"] != monitor_action and item["preconditions_hold"]
+            if item["action"] != investigation_action and item["preconditions_hold"]
             and item["executable"] and (item["would_stop_observed_activity"] or item.get("enables"))]
 
 
 def routine_selection(report: dict[str, Any], comparison: dict[str, Any],
                       events: list[dict[str, Any]], profile: Any) -> dict[str, Any]:
     """Continued monitoring, built by trusted code from the checked comparison; no model is called."""
-    others = [item for item in comparison["candidates"] if item["action"] != profile.monitor_action]
+    others = [item for item in comparison["candidates"] if item["action"] != profile.investigation_action]
     alternatives = []
     for item in others:
         eligibility = ("Its preconditions hold now." if item["preconditions_hold"] else
                        "Not eligible now: " + ", ".join(item["failed_preconditions"]) + ".")
         alternatives.append({"action": item["action"],
                              "tradeoff": f"{item['mission_disruption']} {eligibility}"[:300]})
-    return {"action": profile.monitor_action, "target": "",
+    return {"action": profile.investigation_action, "target": "",
             "reason": (profile.routine_reason + report["assessment"])[:REASON_MAX_CHARS],
             "alternatives": alternatives,
             "mission_impact": profile.routine_mission_impact(comparison)[:MISSION_IMPACT_MAX_CHARS],
@@ -120,11 +120,11 @@ def routine_selection(report: dict[str, Any], comparison: dict[str, Any],
             "plan_next": None}
 
 
-class DecisionCitationError(ValueError):
+class ResponseCitationError(ValueError):
     """Citation format or evidence needs one bounded correction."""
 
 
-class DecisionPolicyError(ValueError):
+class ResponsePolicyError(ValueError):
     """A policy or evidence precondition denies the proposed action; do not retry."""
 
 
@@ -139,48 +139,48 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
                        comparison: dict[str, Any], profile: Any) -> dict[str, Any]:
     proposal = _json_object(raw, MAX_MODEL_JSON_BYTES)
     if not set(FIELDS) - OPTIONAL_FIELDS <= set(proposal) <= set(FIELDS):
-        raise ValueError("The Decision proposal has missing or unknown fields.")
+        raise ValueError("The Response proposal has missing or unknown fields.")
     proposal.setdefault("plan_next", None)
     proposal.setdefault("anomaly_ids", [])
     names, system = profile.actions, profile.mode
     action = proposal["action"]
     if type(action) is not str or action not in names or action not in policy["allowed_actions"]:
-        raise DecisionPolicyError("The recommended action is not policy-allowed.")
-    if (action != profile.monitor_action and action not in policy["approval_required_for"]):
-        raise DecisionPolicyError("Containment lacks an approval requirement in policy.")
+        raise ResponsePolicyError("The recommended action is not policy-allowed.")
+    if (action != profile.investigation_action and action not in policy["approval_required_for"]):
+        raise ResponsePolicyError("Containment lacks an approval requirement in policy.")
     # The connector's own rules for an action (its profile's `refuse_action`).
     refusal = profile.refuse_action(action, comparison)
     if refusal:
-        raise DecisionPolicyError(refusal)
+        raise ResponsePolicyError(refusal)
     # Actions come from the registry: registered, policy-allowed and executable.
     refusal = profile.catalog.selectable(action, policy)
     if refusal:
-        raise DecisionPolicyError(refusal)
+        raise ResponsePolicyError(refusal)
     candidate = next(item for item in comparison["candidates"] if item["action"] == action)
     if not candidate["preconditions_hold"]:
         failed = ", ".join(candidate["failed_preconditions"])
-        raise DecisionPolicyError(
+        raise ResponsePolicyError(
             f"The {system} {action} lacks complete, healthy, uncovered suspicious-transfer evidence ({failed})."
             if action in profile.needs_suspicious_transfer else
             f"The {system} {action} preconditions do not hold now ({failed}).")
     # The two-step plan names a next step only where the checked comparison says one is enabled.
     if proposal["plan_next"] is not None and proposal["plan_next"] != candidate.get("enables"):
-        raise DecisionPolicyError(profile.plan_next_rule)
+        raise ResponsePolicyError(profile.plan_next_rule)
     target = proposal["target"]
     if type(target) is not str or target != profile.catalog.REGISTRY[action].target:
-        raise DecisionPolicyError("The action target is outside the synthetic policy scope.")
+        raise ResponsePolicyError("The action target is outside the synthetic policy scope.")
     for key, limit in (("reason", REASON_MAX_CHARS),
                        ("mission_impact", MISSION_IMPACT_MAX_CHARS)):
         value = proposal[key]
         if type(value) is not str:
-            raise ValueError(f"Decision {key} must be a string.")
+            raise ValueError(f"Response {key} must be a string.")
         if not value:
-            raise ValueError(f"Decision {key} must not be empty.")
+            raise ValueError(f"Response {key} must not be empty.")
         if len(value) > limit:
-            raise ValueError(f"Decision {key} is {len(value)} characters; maximum is {limit}.")
+            raise ValueError(f"Response {key} is {len(value)} characters; maximum is {limit}.")
     for key in ("uncertainties", "preconditions", "reference_ids"):
         if not _strings(proposal[key]):
-            raise ValueError(f"Invalid Decision field: {key}.")
+            raise ValueError(f"Invalid Response field: {key}.")
     alternatives = proposal["alternatives"]
     if (type(alternatives) is not list or len(alternatives) != len(names) - 1
             or any(type(item) is not dict or set(item) != {"action", "tradeoff"}
@@ -190,38 +190,38 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
         raise ValueError("The proposal did not compare the other allowed actions.")
     event_ids = proposal["event_ids"]
     if type(event_ids) is not list:
-        raise DecisionCitationError("Decision event_ids must be a list of event ID strings.")
+        raise ResponseCitationError("Response event_ids must be a list of event ID strings.")
     if not 1 <= len(event_ids) <= 12:
-        raise DecisionCitationError(f"Decision event_ids contains {len(event_ids)} IDs; select 1-12 representative IDs.")
+        raise ResponseCitationError(f"Response event_ids contains {len(event_ids)} IDs; select 1-12 representative IDs.")
     if any(type(item) is not str for item in event_ids):
-        raise DecisionCitationError("Decision event_ids contains a non-string item.")
+        raise ResponseCitationError("Response event_ids contains a non-string item.")
     if any(not 1 <= len(item) <= 300 for item in event_ids):
-        raise DecisionCitationError("Decision event_ids contains an empty or overlong ID; each must be 1-300 characters.")
+        raise ResponseCitationError("Response event_ids contains an empty or overlong ID; each must be 1-300 characters.")
     if len(event_ids) != len(set(event_ids)):
-        raise DecisionCitationError("Decision event_ids contains duplicate IDs; each citation must be unique.")
+        raise ResponseCitationError("Response event_ids contains duplicate IDs; each citation must be unique.")
     if not set(event_ids) <= {item["event_id"] for item in events}:
-        raise DecisionCitationError("The proposal cited unknown or no events.")
+        raise ResponseCitationError("The proposal cited unknown or no events.")
     if not set(proposal["reference_ids"]) <= references:
-        raise DecisionCitationError("The proposal cited unopened reference records.")
+        raise ResponseCitationError("The proposal cited unopened reference records.")
     if not _strings(proposal["anomaly_ids"]) or any(not ANOMALY_ID_RE.fullmatch(item)
                                                     for item in proposal["anomaly_ids"]):
-        raise DecisionCitationError("Decision anomaly_ids must be unique ANOM- IDs, at most 12.")
+        raise ResponseCitationError("Response anomaly_ids must be unique ANOM- IDs, at most 12.")
     if not set(proposal["anomaly_ids"]) <= captured_anomalies(context):
-        raise DecisionCitationError("The proposal cited anomaly IDs the capture does not hold.")
+        raise ResponseCitationError("The proposal cited anomaly IDs the capture does not hold.")
     if not {profile.policy_id, profile.baseline_id} <= set(proposal["reference_ids"]):
-        raise DecisionCitationError(f"{system.capitalize()} proposals must cite the checked {system} policy "
+        raise ResponseCitationError(f"{system.capitalize()} proposals must cite the checked {system} policy "
                                     "and baseline.")
     if not proposal["uncertainties"] or not proposal["preconditions"]:
         raise ValueError(f"{system.capitalize()} uncertainty and future preconditions must be explicit.")
     if action in profile.needs_suspicious_transfer and not set(proposal["event_ids"]) & set(
             candidate["supporting_event_ids"]):
-        raise DecisionCitationError(f"The {system} {action} must cite a completed suspicious transfer it "
+        raise ResponseCitationError(f"The {system} {action} must cite a completed suspicious transfer it "
                                     "would stop.")
     return proposal
 
 
-class DecisionRunner:
-    def __init__(self, model_client: Any, mcp_client: Any, settings: MonitorSettings,
+class ResponseRunner:
+    def __init__(self, model_client: Any, mcp_client: Any, settings: InvestigationSettings,
                  progress: Callable[[dict[str, Any]], None] | None = None) -> None:
         self.model_client = model_client
         self.mcp_client = mcp_client
@@ -245,10 +245,10 @@ class DecisionRunner:
     async def _call(self, name: str, args: dict[str, Any], selected_by: str) -> dict[str, Any]:
         response = await asyncio.wait_for(self.mcp_client.call_tool(name, args), TOOL_TIMEOUT_SECONDS)
         if response.is_error or type(response.structured_content) is not dict:
-            raise ValueError("A Decision evidence tool returned an error.")
+            raise ValueError("A Response evidence tool returned an error.")
         result = response.structured_content
         if len(json.dumps(result, ensure_ascii=False).encode()) > MAX_TOOL_RESULT_BYTES:
-            raise ValueError("A Decision evidence result exceeded its size limit.")
+            raise ValueError("A Response evidence result exceeded its size limit.")
         self._record({"stage": "tool_result", "selected_by": selected_by,
                       "tool": name, "arguments": args, "result": result})
         return result
@@ -261,37 +261,37 @@ class DecisionRunner:
             mode, profile = getattr(self.mcp_client, "mode", None), getattr(self.mcp_client, "profile", None)
             if (type(mode) is not str or not mode or report.get("mode") != mode
                     or getattr(profile, "mode", None) != mode):
-                return self._result("stale_evidence", "Monitor and Decision modes do not match.")
-            # Without a model client, only a report that needs no Decision review is handled.
+                return self._result("stale_evidence", "Investigation and Response modes do not match.")
+            # Without a model client, only a report that needs no Response review is handled.
             application = self.model_client is None
             if application and not model_free(report, mode):
-                return self._result("unavailable", "This report needs the Decision model.", retryable=False)
+                return self._result("unavailable", "This report needs the Response model.", retryable=False)
             policy_id, baseline_id = profile.policy_id, profile.baseline_id
             listing = await asyncio.wait_for(self.mcp_client.list_tools(), TOOL_TIMEOUT_SECONDS)
-            available = {item.name: item for item in listing.tools if item.name in DECISION_TOOLS}
+            available = {item.name: item for item in listing.tools if item.name in RESPONSE_TOOLS}
             analysis_tools = {item.name: item for item in listing.tools if item.name in profile.analysis_tools}
-            if (set(available) != set(DECISION_TOOLS) or set(analysis_tools) != set(profile.analysis_tools)
+            if (set(available) != set(RESPONSE_TOOLS) or set(analysis_tools) != set(profile.analysis_tools)
                     or any(item.annotations is None or item.annotations.read_only_hint is not True
                            for item in (*available.values(), *analysis_tools.values()))):
-                return self._result("unavailable", "The Decision read-only tool set is unavailable.")
+                return self._result("unavailable", "The Response read-only tool set is unavailable.")
             if type(report["window_minutes"]) is not int or not 1 <= report["window_minutes"] <= 60:
-                return self._result("insufficient_evidence", "The Monitor window is invalid.")
+                return self._result("insufficient_evidence", "The Investigation window is invalid.")
             minutes = report["window_minutes"]
-            context = await self._call("get_it_environment", {}, "decision_preflight")
-            events_result = await self._call("get_it_recent_events", {"minutes": minutes, "limit": 100}, "decision_preflight")
-            catalog = await self._call("get_reference_catalog", {}, "decision_preflight")
-            policy_result = await self._call("get_response_policy", {"policy_id": policy_id}, "decision_preflight")
-            baseline_result = await self._call("get_reference_baseline", {"baseline_id": baseline_id}, "decision_preflight")
+            context = await self._call("get_it_environment", {}, "response_preflight")
+            events_result = await self._call("get_it_recent_events", {"minutes": minutes, "limit": 100}, "response_preflight")
+            catalog = await self._call("get_reference_catalog", {}, "response_preflight")
+            policy_result = await self._call("get_response_policy", {"policy_id": policy_id}, "response_preflight")
+            baseline_result = await self._call("get_reference_baseline", {"baseline_id": baseline_id}, "response_preflight")
             results = (context, events_result, catalog, policy_result, baseline_result)
             if any(item.get("status") != "ok" for item in results):
-                return self._result("insufficient_evidence", "Decision evidence or policy is unavailable.")
+                return self._result("insufficient_evidence", "Response evidence or policy is unavailable.")
             source_sha = catalog["sha256"]
             if (context["run_id"] != report["run_id"] or events_result["run_id"] != report["run_id"]
                     or events_result["window_end"] != report["window_end"]
                     or report["reference_sha256"] != source_sha
                     or context.get("reference_sha256") != source_sha
                     or any(item.get("sha256") not in {None, source_sha} for item in results)):
-                return self._result("stale_evidence", "The Monitor report no longer matches this replay or policy.")
+                return self._result("stale_evidence", "The Investigation report no longer matches this replay or policy.")
             captured = self.mcp_client.data
             incomplete = not profile.history_complete(captured, context, events_result)
             # The listing shows the window's newest 100 events; the comparison and the citations
@@ -300,15 +300,15 @@ class DecisionRunner:
                                timestamp(events_result["window_end"]))
             if (incomplete or events_result["total_matching"] != len(events)
                     or events_result["events"] != events[-len(events_result["events"]):]):
-                return self._result("insufficient_evidence", "The Decision event history is incomplete.")
+                return self._result("insufficient_evidence", "The Response event history is incomplete.")
             if (report.get("evidence_digest") != self.mcp_client.digest()
                     or evidence_digest != self.mcp_client.digest()
                     or report.get("event_sequence") != str(events_result["latest_sequence"])
                     or report.get("window_start") != events_result["window_start"]):
                 return self._result("stale_evidence",
-                                    f"{mode.capitalize()} Monitor state or fixed window changed; rerun Monitor.")
+                                    f"{mode.capitalize()} Investigation state or fixed window changed; rerun Investigation.")
             if not events or not set(report["event_ids"]) <= {item["event_id"] for item in events}:
-                return self._result("insufficient_evidence", "The Monitor-cited events are unavailable.")
+                return self._result("insufficient_evidence", "The Investigation-cited events are unavailable.")
             references = {policy_result["record"]["id"], baseline_result["record"]["id"]}
             policy = policy_result["record"]
             # The assets and behavior guides come up front too, without a model round, so the
@@ -317,7 +317,7 @@ class DecisionRunner:
             for name, category, argument in (("get_reference_asset", "assets", "asset_id"),
                                              ("get_behavior_guide", "behavior_guides", "guide_id")):
                 for identifier in (catalog.get("ids") or {}).get(category, [])[:20]:
-                    record = await self._call(name, {argument: identifier}, "decision_preflight")
+                    record = await self._call(name, {argument: identifier}, "response_preflight")
                     if record.get("status") == "ok" and type(record.get("record")) is dict:
                         reference_records.append(record["record"])
                         references.add(record["record"]["id"])
@@ -327,9 +327,9 @@ class DecisionRunner:
             analyses = {}
             for name in profile.actions:
                 for tool in profile.analysis_tools:
-                    result = await self._call(tool, {"action": name}, "decision_preflight")
+                    result = await self._call(tool, {"action": name}, "response_preflight")
                     if result.get("status") not in {"ok", "limitation"} or result.get("action") != name:
-                        return self._result("insufficient_evidence", "Decision impact analysis is unavailable.")
+                        return self._result("insufficient_evidence", "Response impact analysis is unavailable.")
                     analyses[(tool, name)] = result
             comparison = profile.comparison(events, baseline_result["record"], context, analyses)
             # S4: the server's flow review names, for each option, the flows it may cut that no
@@ -344,14 +344,14 @@ class DecisionRunner:
             async def finish(selection: dict[str, Any]) -> dict[str, Any]:
                 """Recheck the evidence after the selection, then record the proposal."""
                 current = await self._call("get_it_recent_events", {"minutes": minutes, "limit": 100},
-                                           "decision_verification")
-                latest = await self._call("get_reference_catalog", {}, "decision_verification")
-                latest_context = await self._call("get_it_environment", {}, "decision_verification")
+                                           "response_verification")
+                latest = await self._call("get_reference_catalog", {}, "response_verification")
+                latest_context = await self._call("get_it_environment", {}, "response_verification")
                 latest_context["latest_sequence"] = current.get("latest_sequence")
                 if (current != events_result or latest.get("sha256") != source_sha
                         or latest_context != context
                         or not await self.mcp_client.is_current()):
-                    return self._result("stale_evidence", "Evidence changed during Decision review.",
+                    return self._result("stale_evidence", "Evidence changed during Response review.",
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                 created = datetime.now(timezone.utc)
                 proposal = {"proposal_id": "DEC-" + secrets.token_hex(6).upper(),
@@ -374,18 +374,18 @@ class DecisionRunner:
                 self._record({"stage": "proposal_accepted", "proposal_id": proposal["proposal_id"],
                               "action": proposal["action"], "target": proposal["target"],
                               **({"selected_by": "application"} if application else {})})
-                return self._result("completed", "Monitoring recorded; Monitor found nothing for Decision to "
+                return self._result("completed", "Monitoring recorded; Investigation found nothing for Response to "
                                     "review, so no model was called." if application else
-                                    "Decision proposal ready for operator review.",
+                                    "Response proposal ready for operator review.",
                                     proposal=proposal, api_rounds=api_rounds,
                                     model_tool_calls=model_tool_calls)
 
             if application:
-                disputed = contested(comparison, profile.monitor_action)
+                disputed = contested(comparison, profile.investigation_action)
                 if disputed:
                     self._record({"stage": "model_needed", "contested": disputed})
                     return self._result("needs_model", "The application's checks find eligible containment that "
-                                        "would stop observed activity, so Decision's model must review it.",
+                                        "would stop observed activity, so Response's model must review it.",
                                         retryable=False)
                 try:
                     selection = _validate_proposal(
@@ -395,14 +395,14 @@ class DecisionRunner:
                 except ValueError:
                     return self._result("unavailable", "Continued monitoring could not be recorded.",
                                         retryable=False)
-                self._record({"stage": "model_skipped", "reason": "decision_review is false"})
+                self._record({"stage": "model_skipped", "reason": "response_review is false"})
                 return await finish(selection)
             # The model may cite any event in the window; it is shown the listed ones and the
             # suspicious transfers, which may be older than the listing's newest 100.
             citable = sorted({item["event_id"] for item in events_result["events"]}
                              | set(comparison["suspicious_request_ids"]))
-            prompt = json.dumps({"task": "Independently review the Monitor and propose one bounded action.",
-                                 "monitor_report": report, "environment": context,
+            prompt = json.dumps({"task": "Independently review the Investigation report and propose one bounded action.",
+                                 "investigation_report": report, "environment": context,
                                  "events": events_result, "policy": policy_result,
                                  "baseline": baseline_result, "observed_comparison": comparison,
                                  "flow_review": flow_review,
@@ -417,14 +417,14 @@ class DecisionRunner:
             previous_id: str | None = None
             seen_call_ids: set[str] = set()
             citation_correction_used = False
-            schema = decision_schema(profile)
+            schema = response_schema(profile)
             while api_rounds < self.settings.max_api_rounds:
                 # The prompt already holds every record a tool could return, so a model-selected read
                 # would only cost a model call: no tool is offered.
                 request: dict[str, Any] = {"model": self.settings.model,
-                    "instructions": profile.decision_instructions,
+                    "instructions": profile.response_instructions,
                     "input": next_input, "max_output_tokens": self.settings.max_output_tokens,
-                    "text": {"format": {"type": "json_schema", "name": "decision_proposal",
+                    "text": {"format": {"type": "json_schema", "name": "response_proposal",
                                         "schema": schema, "strict": True}}}
                 if previous_id is not None:
                     request["previous_response_id"] = previous_id
@@ -442,37 +442,37 @@ class DecisionRunner:
                     response = await asyncio.wait_for(self.model_client.responses.create(**request),
                                                       MODEL_TIMEOUT_SECONDS)
                 except (OpenAIError, TimeoutError) as error:
-                    return self._result("model_unavailable", "The Decision model request failed or timed out.",
+                    return self._result("model_unavailable", "The Response model request failed or timed out.",
                                         retryable=model_error_retryable(error),
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                 finally:
                     if budget is not None:
                         budget.record(response)
                 if model_refused(response):
-                    return self._result("model_refused", "The Decision model refused the review.",
+                    return self._result("model_refused", "The Response model refused the review.",
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                 if getattr(response, "status", None) != "completed":
-                    return self._result("model_output_invalid", "The Decision model response was incomplete.",
+                    return self._result("model_output_invalid", "The Response model response was incomplete.",
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                 calls = [item for item in response.output if getattr(item, "type", None) == "function_call"]
                 if calls:
                     if len(calls) != 1 or model_tool_calls >= self.settings.max_tool_calls:
-                        return self._result("tool_limit_reached", "The Decision tool-call limit was reached.",
+                        return self._result("tool_limit_reached", "The Response tool-call limit was reached.",
                                             api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                     call = calls[0]
                     if (type(call.call_id) is not str or not call.call_id or call.call_id in seen_call_ids
                             or type(response.id) is not str or not response.id):
-                        return self._result("model_output_invalid", "The Decision model returned an invalid tool call.",
+                        return self._result("model_output_invalid", "The Response model returned an invalid tool call.",
                                             api_rounds=api_rounds, model_tool_calls=model_tool_calls)
-                    # No tool was offered, so any tool call is outside the Decision role.
+                    # No tool was offered, so any tool call is outside the Response role.
                     self._record({"stage": "tool_rejected", "tool": getattr(call, "name", "unknown")})
-                    return self._result("model_output_invalid", "A Decision tool call was rejected.",
+                    return self._result("model_output_invalid", "A Response tool call was rejected.",
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                 try:
                     selection = _validate_proposal(response.output_text, events=events,
                                                    references=references, context=context, policy=policy,
                                                    comparison=comparison, profile=profile)
-                except DecisionCitationError as error:
+                except ResponseCitationError as error:
                     reason = str(error)
                     can_retry = (not citation_correction_used and api_rounds < self.settings.max_api_rounds
                                  and type(response.id) is str and bool(response.id))
@@ -491,34 +491,34 @@ class DecisionRunner:
                             "captured_anomaly_ids": sorted(captured_anomalies(context)),
                         }, ensure_ascii=False)
                         continue
-                    return self._result("model_output_invalid", f"Decision proposal rejected: {reason}",
+                    return self._result("model_output_invalid", f"Response proposal rejected: {reason}",
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                 except (ValueError, json.JSONDecodeError) as error:
                     reason = "Invalid JSON." if isinstance(error, json.JSONDecodeError) else str(error)
                     self._record({"stage": "proposal_rejected", "reason": reason})
-                    return self._result("model_output_invalid", f"Decision proposal rejected: {reason}",
-                                        retryable=not isinstance(error, DecisionPolicyError),
+                    return self._result("model_output_invalid", f"Response proposal rejected: {reason}",
+                                        retryable=not isinstance(error, ResponsePolicyError),
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                 return await finish(selection)
-            return self._result("api_round_limit_reached", "The Decision model-round limit was reached.",
+            return self._result("api_round_limit_reached", "The Response model-round limit was reached.",
                                 api_rounds=api_rounds, model_tool_calls=model_tool_calls)
         except (ValueError, TimeoutError, OSError, KeyError, TypeError, AttributeError):
-            return self._result("unavailable", "Decision evidence or tool discovery was unavailable.",
+            return self._result("unavailable", "Response evidence or tool discovery was unavailable.",
                                 api_rounds=api_rounds, model_tool_calls=model_tool_calls)
 
 
-async def run_live_decision(mcp_client: Any, report: dict[str, Any], evidence_digest: str,
+async def run_live_response(mcp_client: Any, report: dict[str, Any], evidence_digest: str,
                             progress: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
     settings = capped(load_settings())
     if model_free(report, getattr(mcp_client, "mode", None)):
-        # Monitor found routine activity: unless the application's own checks disagree, no key is read
+        # Investigation found routine activity: unless the application's own checks disagree, no key is read
         # and no model is called. On a disagreement, the model run below rereads the evidence itself.
-        result = await DecisionRunner(None, mcp_client, settings).run(
+        result = await ResponseRunner(None, mcp_client, settings).run(
             report=report, evidence_digest=evidence_digest)
         if result["status"] != "needs_model":
             return result
     key = load_api_key(settings.api_key_file)
     async with AsyncOpenAI(api_key=key, base_url=settings.base_url, max_retries=0,
                            timeout=MODEL_TIMEOUT_SECONDS) as model_client:
-        return await DecisionRunner(model_client, mcp_client, settings, progress).run(
+        return await ResponseRunner(model_client, mcp_client, settings, progress).run(
             report=report, evidence_digest=evidence_digest)

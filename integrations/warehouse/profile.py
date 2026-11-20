@@ -1,6 +1,6 @@
-"""What Monitor and Decision need to know about the warehouse lab (decision D15).
+"""What Investigation and Response need to know about the warehouse lab (decision D15).
 
-The core's Monitor and Decision read this profile from the capture they are handed (the evidence
+The core's Investigation and Response read this profile from the capture they are handed (the evidence
 client's `profile`), so they never import a connector: the model instructions, the comparable
 actions and their exact targets, the reviewed policy and baseline IDs, the checked comparison,
 whether a captured history is complete, and the warehouse's own rules for a proposal (rule C12, the
@@ -13,10 +13,10 @@ from types import SimpleNamespace
 from typing import Any
 
 from integrations.warehouse import actions
-from integrations.warehouse import decision as warehouse
+from integrations.warehouse import response as warehouse
 
-MONITOR_INSTRUCTIONS = (
-    "You are the Monitor for a synthetic warehouse exercise. "
+INVESTIGATION_INSTRUCTIONS = (
+    "You are the Investigation agent for a synthetic warehouse exercise. "
     "Examine the event evidence and independently compare plausible routine and concerning explanations. "
     "The application already read the evidence through read-only MCP tools: the events, "
     "the environment and every reviewed reference record are already included as opened "
@@ -31,17 +31,17 @@ MONITOR_INSTRUCTIONS = (
     "learned one, or a reviewed limit exceeded. Cite one in anomaly_ids only when it is listed and bears "
     "on the assessment; an approved process on an approved flow can still move far more than it normally "
     "does. An anomaly is a measurement, not proof of intent. "
-    "Use decision_review for a case warranting Decision Agent review. "
-    "This is investigation only. Decision proposes; only an operator approval, or bounded autonomy's "
+    "Use response_review for a case warranting Response Agent review. "
+    "This is investigation only. Response proposes; only an operator approval, or bounded autonomy's "
     "deterministic checks for the one eligible action, lets the deterministic Executor apply a control. "
     "The captured review window cannot be widened; use its fixed end."
 )
 
-ROUTINE_REASON = ("Monitor found routine activity and asked for no Decision review, and the application's "
+ROUTINE_REASON = ("Investigation found routine activity and asked for no Response review, and the application's "
                   "own checks found no eligible containment that would stop observed activity, so the "
-                  "Decision model was not called. Trusted code proposes continued monitoring, the least "
+                  "Response model was not called. Trusted code proposes continued monitoring, the least "
                   "disruptive of the six checked alternatives; an operator may still choose another "
-                  "eligible one. Monitor's assessment: ")
+                  "eligible one. Investigation's assessment: ")
 
 
 def history_complete(captured: dict[str, Any], context: dict[str, Any], events_result: dict[str, Any]) -> bool:
@@ -72,13 +72,13 @@ def routine_mission_impact(comparison: dict[str, Any]) -> str:
 
 PROFILE = SimpleNamespace(
     mode="warehouse",
-    # The lab's event IDs (contract 3): what a Monitor report may cite.
+    # The lab's event IDs (contract 3): what an Investigation report may cite.
     event_id_pattern=r"^evt-[0-9]{6,}$",
-    monitor_instructions=MONITOR_INSTRUCTIONS,
-    decision_instructions=warehouse.INSTRUCTIONS,
+    investigation_instructions=INVESTIGATION_INSTRUCTIONS,
+    response_instructions=warehouse.INSTRUCTIONS,
     routine_reason=ROUTINE_REASON,
     actions=warehouse.ACTIONS,
-    monitor_action=actions.MONITOR,
+    investigation_action=actions.INVESTIGATION,
     plan_next_options=(warehouse.ISOLATE,),
     plan_next_rule="plan_next is only for activate_backup when the backup enables isolate_workstation.",
     policy_id=warehouse.POLICY_ID,

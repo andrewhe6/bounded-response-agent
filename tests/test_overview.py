@@ -28,7 +28,7 @@ def test_the_overview_is_one_snapshot_with_new_log_lines_only(lab, watched):
     browser, app, _, _ = watched
     first = browser.get("/api/overview").json()
     assert set(first) == {"server_time", "connector", "system", "activity", "watch", "budgets", "incident", "analysis",
-                          "decision", "execution", "restore", "autonomy", "detection", "operations", "map", "flowmap", "store",
+                          "response", "execution", "restore", "autonomy", "detection", "operations", "map", "flowmap", "store",
                           "log", "log_next"}
     assert first["store"]["available"] is True and first["watch"]["interval_seconds"] == 5
     assert first["connector"]["id"] == "warehouse" and first["connector"]["compatible"] is True
@@ -54,14 +54,14 @@ def test_currency_is_checked_once_per_scan_and_approval_still_rechecks(lab, watc
         return await real()
     dashboard.proposal_is_current = counted
     for _ in range(5):
-        state = browser.get("/api/overview").json()["decision"]
+        state = browser.get("/api/overview").json()["response"]
         assert state["current"] is True and state["proposal"]["proposal_id"] == proposal["proposal_id"]
     assert len(checks) == 1  # five polls, one lab read
     # The lab changes. Until the next scan the overview still reports its cached answer, but an
     # approval rechecks against a fresh read and is refused.
     lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "orders"})
-    assert browser.get("/api/overview").json()["decision"]["current"] is True
-    response = browser.post("/api/decision/review", json={**exact(proposal), "choice": "approve"})
+    assert browser.get("/api/overview").json()["response"]["current"] is True
+    response = browser.post("/api/response/review", json={**exact(proposal), "choice": "approve"})
     assert response.status_code == 409 and len(checks) == 2
     assert app.state.grants._grants == {}  # no grant was issued
 
@@ -69,10 +69,10 @@ def test_currency_is_checked_once_per_scan_and_approval_still_rechecks(lab, watc
 def test_a_new_scan_shows_a_proposal_the_lab_changed_under_as_stale(lab, watched):
     browser, app, _, _ = watched
     analyzed(browser, app)
-    assert browser.get("/api/overview").json()["decision"]["current"] is True
+    assert browser.get("/api/overview").json()["response"]["current"] is True
     lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "orders"})
     tick(browser, app)  # a new scan: the overview checks again
-    state = browser.get("/api/overview").json()["decision"]
+    state = browser.get("/api/overview").json()["response"]
     assert state["status"] == "stale_evidence" and state["proposal"] is None
     assert state["stale_reason"] == "evidence_changed" and state["stale_awaiting"] is True
 
@@ -84,7 +84,7 @@ def test_incidents_are_listed_and_read_with_their_timeline(lab, watched):
     assert len(listing["incidents"]) == 1 and listing["open"] == listing["incidents"][0]["incident_id"]
     detail = browser.get(f"/api/incidents/{listing['open']}").json()
     assert list(detail["stages"]) == ["detected", "assessed", "proposed"]
-    # Monitor called the activity routine, so bounded autonomy declined: the operator decides.
+    # Investigation called the activity routine, so bounded autonomy declined: the operator decides.
     assert [entry["kind"] for entry in detail["timeline"]][-3:] == ["assessed", "proposed", "autonomy_declined"]
     assert proposal["proposal_id"] in detail["refs"]["proposals"]
     assert browser.get("/api/incidents/INC-UNKNOWN").status_code == 404
@@ -127,7 +127,7 @@ def test_the_overview_carries_business_traffic_flags_and_the_effect_of_approval(
     tick(browser, app)  # settled: the analysis runs and proposes the restriction
     overview = browser.get("/api/overview").json()
     assert overview["system"]["business_per_minute"] is not None and overview["system"]["flagged"] == []
-    effect = overview["decision"]["effect"]
+    effect = overview["response"]["effect"]
     assert effect["action"] == "restrict_network_flow" and effect["controls_after"]["flow"]["restricted"] is True
     assert [item["open_after"] for item in effect["flows"]] == [False]
 
@@ -135,7 +135,7 @@ def test_the_overview_carries_business_traffic_flags_and_the_effect_of_approval(
 def test_evidence_says_which_events_the_agent_wrote_itself(lab, watched):
     browser, app, _, _ = watched
     proposal = analyzed(browser, app)
-    assert browser.post("/api/decision/review", json={**exact(proposal), "choice": "approve",
+    assert browser.post("/api/response/review", json={**exact(proposal), "choice": "approve",
                                                       "execute": True}).status_code == 200
     browser.portal.call(lambda: app.state.executor_task)
     tick(browser, app)  # the probes and the control are skipped, and remembered as such

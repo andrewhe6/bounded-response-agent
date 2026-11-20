@@ -35,9 +35,9 @@ const TAGS = { scan: 'WATCHING', busy: 'WORKING', wait: 'YOUR TURN', down: 'SYST
 // Navigation only: approval still happens in the exact proposal's confirmation dialog.
 export function reviewDestination(overview) {
   if (overview.activity?.kind !== 'wait') return null;
-  const decision = overview.decision || {};
-  if (decision.status === 'completed' && decision.proposal?.approval_required && !decision.operator_choice) {
-    return { id: 'decision-panel', label: 'Review response' };
+  const response = overview.response || {};
+  if (response.status === 'completed' && response.proposal?.approval_required && !response.operator_choice) {
+    return { id: 'response-panel', label: 'Review response' };
   }
   const restore = overview.restore || {};
   if (restore.status === 'proposed' && restore.proposal) {
@@ -85,7 +85,7 @@ export function renderHeader(overview, now = new Date()) {
     link.href = `#${destination.id}`;
     link.textContent = destination.label;
   }
-  for (const id of ['decision-panel', 'restore-panel']) {
+  for (const id of ['response-panel', 'restore-panel']) {
     byId(id).classList.toggle('needs-attention', destination?.id === id);
   }
   const watch = overview.watch || {};

@@ -15,7 +15,7 @@ os.environ.pop("BRA_SYSTEM", None)
 import pytest  # noqa: E402
 
 from integrations.warehouse import deps as warehouse_deps  # noqa: E402
-from product import integration_settings, monitor  # noqa: E402
+from product import integration_settings, investigation  # noqa: E402
 from product.agent_store import AgentStore  # noqa: E402
 from product.operations import SystemLock  # noqa: E402
 from webapp import deps  # noqa: E402
@@ -40,7 +40,7 @@ def no_private_integration_settings(tmp_path_factory, monkeypatch):
     """Both private files read as absent: no test reads the real ones, or the key they name."""
     absent = tmp_path_factory.getbasetemp() / "private-settings-absent"
     monkeypatch.setattr(integration_settings, "INTEGRATIONS_PATH", absent / "integrations.toml")
-    monkeypatch.setattr(monitor, "CONFIG_PATH", absent / "overrides.toml")
+    monkeypatch.setattr(investigation, "CONFIG_PATH", absent / "overrides.toml")
 
 
 @pytest.fixture(autouse=True)

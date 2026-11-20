@@ -40,7 +40,7 @@ and cooldown; expand it only when explaining those limits.
   (a new process, R1, and an upload the baseline doesn't approve, R2), the map turns
   workstation-07 → gateway → archive orange, and the incident reaches **Flagged**. The map stays
   orange while the agent analyzes.
-- After the activity settles, Monitor and Decision run (about 20 seconds). Decision compares six
+- After the activity settles, Investigation and Response run (about 20 seconds). Response compares six
   responses; the least disruptive one that stops the flow is `restrict_network_flow`.
 - Because that one action is eligible for bounded autonomy and all thirteen checks pass, the
   pipeline shows **Approved by policy**, then **Applying** and **Verified**. The map marks the
@@ -55,7 +55,7 @@ and cooldown; expand it only when explaining those limits.
 
 - In the header's **Mode**, click **Approval only** and confirm. Click `burst` in the console.
 - This time the status line says YOUR TURN and the **Proposed response** card shows **Approve
-  and execute: Restrict the helper's archive flow**, with why and the business impact; Monitor's
+  and execute: Restrict the helper's archive flow**, with why and the business impact; Investigation's
   assessment and alternatives are under **Evidence and all six options**. Tick **Preview: if you approve** to
   see it on the map. Approve in the dialog; then approve the undo when it is proposed. Switch
   back to **Bounded autonomy**.
@@ -63,14 +63,14 @@ and cooldown; expand it only when explaining those limits.
 ## 4. `covered-burst`: a benign lookalike
 
 - **Click** `covered-burst`. The same signals appear, plus I1: an approved change that covers the
-  uploads. Decision records **continue monitoring** without a model call, because no containment
+  uploads. Response records **continue monitoring** without a model call, because no containment
   is eligible. **Say:** the rules flag; the checks decide.
 
 ## 5. `stager`: a different response for a different attack
 
 - **Click** `stager`: an unknown `archive-sync`, running as an unknown account, exports the whole
   stock table (R3) and uploads it to the archive (R2).
-- Decision proposes **block one destination**. The comparison shows why: the flow restriction
+- Response proposes **block one destination**. The comparison shows why: the flow restriction
   stops only the helper and leaves archive-sync's flow open; disabling the helper's account
   doesn't touch it either. The card's business cost: reconciliation and report uploads stop.
 - Approve. The map shows the block, and the reporting counters stop rising. Approve the undo when
@@ -79,7 +79,7 @@ and cooldown; expand it only when explaining those limits.
 ## 6. `drop`: a second destination
 
 - **Click** `drop`: warehouse-helper uploads to `drop.example.test`. Neither the restriction nor
-  the archive block covers that site, so Decision proposes **disable account**. Its business cost:
+  the archive block covers that site, so Response proposes **disable account**. Its business cost:
   the legitimate label sync on workstation-08 is refused while the account is disabled; the
   label-sync counter shows refusals. Approve, then approve the undo.
 
@@ -87,7 +87,7 @@ and cooldown; expand it only when explaining those limits.
 
 - **Click** `compromise`: several unknown processes upload to both sites. Only isolating
   workstation-07 would stop every flow, but isolation is refused while lane A's orders depend on
-  it (rule C12). Decision proposes **activate backup** with isolation as the planned next step.
+  it (rule C12). Response proposes **activate backup** with isolation as the planned next step.
 - Approve. Lane A moves to backup-station-01 on the map; the watch starts one more analysis by
   itself, which proposes **isolate workstation**. Approve it: everything on workstation-07 stops,
   orders keep flowing from the backup, and reconciliation stops. Approve the two undos, newest
@@ -113,8 +113,8 @@ and cooldown; expand it only when explaining those limits.
   archive on its approved flow: no rule matches, so the Evidence tab shows no flagged event. The
   counters do: the Activity tab shows **flagged** with A4 (over the reviewed limit L1) or A2 (far
   above the learned rate), and the System and Evidence tabs list the anomaly.
-- Monitor and Decision cite the anomaly's `ANOM-` ID. The restriction would leave this flow open,
-  so Decision proposes blocking the archive, which needs your approval: reconciliation and reports
+- Investigation and Response cite the anomaly's `ANOM-` ID. The restriction would leave this flow open,
+  so Response proposes blocking the archive, which needs your approval: reconciliation and reports
   pay for it, as the comparison says. Approve it, then the undo.
 - **Say:** an anomaly is a measurement worth an analysis, never proof of intent; the reviewed limit
   catches this even before the agent has learned anything.

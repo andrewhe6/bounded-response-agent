@@ -30,7 +30,7 @@ any missing or unknown key.
 | `default_tier` | Must be `"forbidden"`: anything unlisted is refused |
 | `actions` | Map of action name to action rule (below) |
 | `limits` | Integration-wide limits (below) |
-| `constraints`, `limitations` | Prose that Decision may read, at most 12 strings of at most 240 characters. Prose never authorizes anything. |
+| `constraints`, `limitations` | Prose that Response may read, at most 12 strings of at most 240 characters. Prose never authorizes anything. |
 
 **Action rule.** These keys apply by tier:
 
@@ -250,7 +250,7 @@ grant's bindings, only when every check passes:
 - `PRE-POLICY-PINNED`, before `review_due`; the action is eligible in code and in the policy;
 - the comparison says the action's preconditions hold, it is executable, it stops every suspicious
   flow, and no less disruptive eligible action would; it cuts no unreviewed flow (fourth amendment);
-- Monitor asked for review; the evidence is complete and current; the mission is healthy; nothing
+- Investigation asked for review; the evidence is complete and current; the mission is healthy; nothing
   else is executing;
 - `PRE-BUDGET-RESERVED` against the limits, and the cooldown has passed.
 
@@ -305,10 +305,13 @@ measured in tokens, because the gateway's prices aren't known. Usage isn't recor
 numbers are re-estimated at R1 from measured usage (D3). They are defaults: the private config may
 lower them, but raising one needs a reviewed change to this decision.
 
+*Revision 9 (D37):* the Investigation and Response agents were called Monitor and Decision until
+then. Only the names changed; every cap below is the same.
+
 | Scope | Cap | When reached |
 | --- | --- | --- |
 | Month (calendar month, UTC) | **20,000,000 tokens**, input plus output as the API reports them | No live model calls until the next month. Polling, verification and reconciliation continue, with a visible status. |
-| Analyze run (Monitor and Decision together) | **8 calls, 150,000 tokens** | The run stops with `budget_exhausted` and produces no proposal |
+| Analyze run (Investigation and Response together) | **8 calls, 150,000 tokens** | The run stops with `budget_exhausted` and produces no proposal |
 | Mapping (the Mapper, section S, D28) | **4 calls, 100,000 tokens**, its own, never shared with an analysis | The mapping stops with `budget_exhausted` and writes no draft |
 | One call | `max_output_tokens` from the private config (the loader allows 300–8,000) | Enforced by the API request |
 | Monitoring loop (P5.6) | ~~10 calls per rolling hour~~ removed 2026-11-16 (second amendment below); polling itself makes no model calls | Not applicable: each analysis keeps the run cap |
@@ -327,8 +330,8 @@ the hourly cap.
 - An exhausted budget never becomes an approvable bypass.
 
 **Implemented so far (2026-11-13).** The run cap is enforced for every warehouse analysis, manual or
-automatic, with the reservation and accounting rules above. Monitor and Decision share one budget
-(`monitor.RunBudget`), and a refused call stops the analysis with `budget_exhausted` and no proposal
+automatic, with the reservation and accounting rules above. Investigation and Response share one budget
+(`investigation.RunBudget`), and a refused call stops the analysis with `budget_exhausted` and no proposal
 (the per-run half of P2.4d). The automatic warehouse watch enforces the monitoring loop's 10 calls
 per rolling hour (a P5.6 precursor). The month cap, the usage ledger and the scorecard cap aren't
 implemented yet. None of this changes a cap: it enforces this decision's numbers.
@@ -362,7 +365,7 @@ calls and 100,000 tokens a mapping, reserved and recorded with the rules above
 analysis from it; the Mapper runs on demand from the System tab, never on a scan. Its calls are
 recorded in the agent store's model ledger like an analysis's.
 
-**Private config.** Today's private config allows 6 rounds each for Monitor and Decision. Set
+**Private config.** Today's private config allows 6 rounds each for Investigation and Response. Set
 `max_api_rounds = 4` so both fit the 8-call run cap; the run counter enforces 8 either way (for
 warehouse analyses since 2026-11-13, where each stage usually needs one call). The API key stays in
 `~/.bounded-response-conf`, read through `api_key_file`. It never enters the repo, environment

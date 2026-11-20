@@ -37,8 +37,8 @@ class Execution:
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
         if self.executor_state["status"] == "ready" and self.grant is not None:
             checked = self.grant
-            available = await self.grants.available(checked, self.decision_state["proposal"],
-                                                              self.monitor_state["report"],
+            available = await self.grants.available(checked, self.response_state["proposal"],
+                                                              self.investigation_state["report"],
                                                               self.proposal_evidence)
             if not available and self.grant == checked and self.executor_state["status"] == "ready":
                 self.grant = None
@@ -207,8 +207,8 @@ class Execution:
         finally:
             self.held["execution"] = None
             self.grants.clear()
-            self.monitor_state.update({"status": "stale_evidence",
-                                       "message": "Execution ended. Rerun Monitor."})
+            self.investigation_state.update({"status": "stale_evidence",
+                                       "message": "Execution ended. Rerun Investigation."})
             self.record_finished("executor", self.executor_state, self.control_runs["execution"])
             self.note_execution_outcome(proposal)
             self.note_autonomy_outcome(proposal)
@@ -217,7 +217,7 @@ class Execution:
 
     def continue_plan(self, proposal: dict[str, Any]) -> None:
         """The verified first step of a two-step plan (M3e): audit `plan_continued`, then let the watch
-        analyze the run once more, so Decision can propose the enabled step from fresh evidence.
+        analyze the run once more, so Response can propose the enabled step from fresh evidence.
 
         Nothing is approved or run here: the next step is a new proposal for the operator. When the
         audit can't be recorded, the plan stops here, unrecorded steps being never taken.
@@ -271,22 +271,22 @@ class Execution:
                                    "verifying it", stage="executing", refs={"proposals": [proposal["proposal_id"]]})
         self.control_runs["execution"] += 1
         self.app.state.executor_task = asyncio.create_task(self.run_executor(
-            grant, deepcopy(proposal), deepcopy(self.monitor_state["report"]), self.proposal_evidence))
+            grant, deepcopy(proposal), deepcopy(self.investigation_state["report"]), self.proposal_evidence))
 
     async def executor_start_checked(self, request: Request) -> Any:
         async with self.review_lock:
             if (self.executor_state["status"] != "ready" or self.grant is None
                     or self.rollback_state["status"] == "running"
-                    or self.monitor_state.get("mode") != self.connector.id
-                    or self.decision_state["status"] != "reviewed"
-                    or self.decision_state["operator_choice"] != "approve"):
+                    or self.investigation_state.get("mode") != self.connector.id
+                    or self.response_state["status"] != "reviewed"
+                    or self.response_state["operator_choice"] != "approve"):
                 return JSONResponse({"error": f"No matching unspent {self.connector.id} approval exists."}, status_code=409)
             body = bytearray()
             async for chunk in request.stream():
                 if len(body) + len(chunk) > 512:
                     return JSONResponse({"error": "Request too large."}, status_code=413)
                 body.extend(chunk)
-            proposal = self.decision_state["proposal"]
+            proposal = self.response_state["proposal"]
             try:
                 data = json.loads(body)
                 if (type(data) is not dict or set(data) != {"proposal_id", "action", "target"}

@@ -61,7 +61,7 @@ decides whether a model is needed at all:
   analyze_headless = true`: the flags wait, and the status and one log line say
   so (N8).
 - Otherwise it starts one automatic analysis (`POST /api/analysis/start` runs
-  the same path), with at most 2 model calls per stage (`monitor.ROUND_CAP`).
+  the same path), with at most 2 model calls per stage (`investigation.ROUND_CAP`).
 
 It records what the analysis used when it ends, in the agent store's model
 ledger; there is no hourly cap (decision 0002's second amendment), and every
@@ -118,7 +118,7 @@ unhealthy), a stage or settling activity (`busy`), or waiting for the operator
 (`wait`). `Watch.activity` gives the same answer between ticks, and
 `GET /api/watch` returns it as `activity`.
 
-The dashboard's **Monitor** panel shows the whole log as a terminal and pins
+The dashboard's **Investigation** panel shows the whole log as a terminal and pins
 the current action under it. The latest scan also feeds the lab status bar
 across the top (P2.5a): whether the lab can be read, mission health, the orders
 processed and the controls in effect, marked when this agent did not apply
@@ -132,8 +132,8 @@ restarted server reviews the current run's whole history as new.
 ### Model calls
 
 A warehouse analysis, manual or automatic, makes one attempt per stage and
-spends from one budget that Monitor and Decision share: decision 0002's 8 calls
-and 150,000 tokens per analysis (P2.4d, `monitor.RunBudget`). Before each call
+spends from one budget that Investigation and Response share: decision 0002's 8 calls
+and 150,000 tokens per analysis (P2.4d, `investigation.RunBudget`). Before each call
 the runner reserves 20,000 tokens for the analysis's first call, then
 `max_output_tokens` plus the previous call's input tokens. A call that would
 pass either cap is refused, and the analysis stops with `budget_exhausted` and
@@ -142,36 +142,36 @@ data counts as 25,000 tokens. The dashboard shows the analysis's use under
 **Assessment**. A stage isn't retried within an analysis, since every retry
 would spend calls; the watch may start one more analysis, as described above.
 
-In their preflight, with no model call, Monitor and Decision read the events,
+In their preflight, with no model call, Investigation and Response read the events,
 the environment and every reviewed reference record through the capture-bound
-read-only MCP tools, and Decision also reads the impact analysis and simulation
+read-only MCP tools, and Response also reads the impact analysis and simulation
 of all six alternatives. The prompt then holds everything a tool could return,
 so no tool is offered to the model in warehouse mode: each stage answers in one
 call, plus at most one bounded citation correction. A tool call the model makes
 anyway is refused.
 
-When Monitor reports routine activity (and so asks for no Decision review),
-Decision first runs its preflight and the checked comparison. If no eligible,
+When Investigation reports routine activity (and so asks for no Response review),
+Response first runs its preflight and the checked comparison. If no eligible,
 executable containment would stop observed activity, the application agrees with
-Monitor, and Decision calls no model: trusted code records `continue_monitoring`
+Investigation, and Response calls no model: trusted code records `continue_monitoring`
 from that comparison, with `selected_by: application`, and nothing needs
 approval. The operator can still choose another eligible alternative from the
 table (C6c) and approve it; the audit then records what it replaced, with
-`replaced_selected_by: application`. If the checks find such containment, Monitor
-and the checks disagree (a Monitor misled by event text, for example), so
-Decision's model reviews the evidence independently. An insufficient-evidence
-report always goes to Decision's model.
+`replaced_selected_by: application`. If the checks find such containment, Investigation
+and the checks disagree (an Investigation misled by event text, for example), so
+Response's model reviews the evidence independently. An insufficient-evidence
+report always goes to Response's model.
 
-The reporting demo is unchanged on the server: its Monitor and Decision routes
+The reporting demo is unchanged on the server: its Investigation and Response routes
 each run once, limited by `max_api_rounds`, and its model may call read tools.
 
 ### Approval-driven flow
 
 The dashboard shows the Docker warehouse lab only. An analysis reviews the
-whole run (a 60-minute window) and runs Monitor, then
-Decision independently captures current Docker read evidence and compares the
+whole run (a 60-minute window) and runs Investigation, then
+Response independently captures current Docker read evidence and compares the
 six alternatives (C4e). The model chooses and explains one proposal, or, when
-Monitor found routine activity and the checks agree, trusted code records
+Investigation found routine activity and the checks agree, trusted code records
 monitoring; the application checks its scope, evidence and eligibility. An
 approval-required proposal is put to the operator through the
 `request_operator_approval` MCP tool (C6a), which records the request and grants
@@ -215,9 +215,9 @@ that can't complete the run leave the history marked truncated, so it counts as
 incomplete evidence. The model still sees at most the newest 100 events. Reads
 have a two-second timeout, 64 KiB body limit, no proxy and no redirects. The
 adapter never reads the Docker control credential, calls port 8766, uses a Docker
-socket or starts/advances scenarios. Monitor and Decision read a server-held
+socket or starts/advances scenarios. Investigation and Response read a server-held
 capture through the capture-bound read-only MCP tools in `integrations/warehouse/read_tools.py`
-(P2.3). `integrations/warehouse/decision.py` adds a policy lookup, the mission-impact analysis
+(P2.3). `integrations/warehouse/response.py` adds a policy lookup, the mission-impact analysis
 and simulation (`integrations/warehouse/impact.py`, pure functions) and the deterministic
 comparison; it exposes no control tools.
 
@@ -251,7 +251,7 @@ proposal set is the registry's six alternatives, least disruptive first
 
 Every one except monitoring requires human approval, and each has one registered
 reversal. The grant is never returned to the dashboard or model; it is rechecked
-and consumed once by the internal grant authority. A new Monitor or Decision run
+and consumed once by the internal grant authority. A new Investigation or Response run
 clears pending grants.
 
 `integrations/warehouse/executor.py` checks readiness (contract 2.x, every peer on the bound
@@ -298,15 +298,15 @@ purpose and approval authenticity remain unverified; no host-cleanliness,
 payload-safety or malicious-intent verdict is inferred from names, gateway rules
 or completed requests.
 
-Proposals bind warehouse mode, Docker run ID, latest sequence, fixed Monitor
+Proposals bind warehouse mode, Docker run ID, latest sequence, fixed Investigation
 window, captured events, health/rules/controls and warehouse reference/policy digest.
-Decision rechecks these during review and before returning/displaying proposals.
+Response rechecks these during review and before returning/displaying proposals.
 Reset, new events, changed health/rules/controls or reference edits invalidate proposals.
 Truncated, dropped, gapped, unavailable or empty evidence prevents a proposal.
 A window omitting earlier run events cannot confirm a run-wide change bound;
 that uncertainty is shown explicitly. Model prose is not a semantic truth gate:
 compare its reasoning with the checked facts. Reports saved before the state
-binding was introduced must be rerun through Monitor before warehouse Decision.
+binding was introduced must be rerun through Investigation before warehouse Response.
 
 ### Warehouse walkthrough
 
@@ -320,10 +320,10 @@ docker compose exec -T orders python demo.py scenario suspicious
 Invoke-RestMethod 'http://127.0.0.1:8765/health' -TimeoutSec 3 | ConvertTo-Json -Depth 6
 ```
 
-Open `http://127.0.0.1:8000`. The watch starts the analysis by itself: Monitor
-followed by Decision over the whole run. Inspect the alternatives, and
+Open `http://127.0.0.1:8000`. The watch starts the analysis by itself: Investigation
+followed by Response over the whole run. Inspect the alternatives, and
 under their details the checked mission-impact comparison, change checks,
-uncertainties and original event/reference citations. If Decision proposes a control, click
+uncertainties and original event/reference citations. If Response proposes a control, click
 **Approve and execute: …**, or choose another eligible alternative first. Approval
 records the choice, issues a one-use server-held grant, and starts Executor
 immediately. Executor rechecks policy and evidence before applying the exact control. Execution runs in the
@@ -390,8 +390,8 @@ relearn, and then flags:
 Denied and failed outcomes are a control's effect and are never judged. The agent's own controls
 and probes rebase the counters without judging them, and a new run starts over. An alert anomaly
 opens an incident and waits for an analysis like a flagged event. The analysis freezes the run's
-alert anomalies into both captures, so they are bound by the evidence digest; Monitor's report and
-Decision's proposal may cite their `ANOM-` IDs, which are checked against the capture. A flow an
+alert anomalies into both captures, so they are bound by the evidence digest; Investigation's report and
+Response's proposal may cite their `ANOM-` IDs, which are checked against the capture. A flow an
 alert anomaly names counts as suspicious in the checked comparison, the grant checks and the
 Executor's preconditions (policy constraint 17). `/api/detection` shows the detector, and `POST
 {"relearn": true}` forgets the learned rates, only once its audit entry is written.
@@ -400,7 +400,7 @@ Executor's preconditions (policy constraint 17). `/api/detection` shows the dete
 
 **Modes (N6).** `POST /api/autonomy` takes `bounded_autonomy` (the default for a fresh store),
 `approval_only` or `observe_only`. In observe-only the grant authority refuses every grant, human
-or policy, at issue and again at consume; Decision's proposal is kept for the record and no
+or policy, at issue and again at consume; Response's proposal is kept for the record and no
 approval is requested. A switch to a mode that lets the agent do less applies at once, even if it
 can't be recorded; one that lets it do more applies only once its audit entry is written, and
 bounded autonomy also needs the store.
@@ -446,7 +446,7 @@ inside a git repository. `pyproject.toml` (version 4.0.0) installs the `bounded-
 | --- | --- |
 | `reference/warehouse_reference.json` | Operator-reviewed, versioned synthetic facts: assets, the baseline with its detection rules and metric limits, behavior guides, the response policy and mission dependencies. Its policy digest is pinned in `integrations/warehouse/grant.py`. The agent has no write tool for it. |
 | `runtime/agent.sqlite3` | The agent store (M1c, schema 3): settings and the mode, the watch's cursor, restore offers, the agent's verified controls, the model and autonomy ledgers, incidents, the learned counter rates, the operations journal and the writer lease. Never a grant. |
-| `runtime/reports.jsonl` | Accepted Monitor reports (`RPT-*`), one bounded record per line. |
+| `runtime/reports.jsonl` | Accepted Investigation reports (`RPT-*`), one bounded record per line. |
 | `runtime/audit.jsonl` | Proposals, approvals, authorizations, execution steps, mode changes, revocations, reconciliations and relearns (`AUD-*`). |
 | `tests/warehouse_evaluation/` | Test-only answer keys, including the demo matrix (MX-01 to MX-10). Never loaded by the running server or MCP. |
 | `manifests/<system>/` and `manifests/lock.json` | A contract system's reviewed manifest and reference, pinned by SHA-256 (revision 7). An unpinned or edited one observes only. |
@@ -512,10 +512,10 @@ Section S (decision D28) adds a third model role. Its parts, in the order they r
   the reviewed reference, written to `drafts/<system>/map.json` with `MAP-TODO.md` in the private
   configuration folder. A person reviews it, removes its draft-only parts, dates it, saves it as
   `manifests/<system>/map.json` and pins its digest as the system's `map` in `manifests/lock.json`.
-- **Caution before review.** During Decision, trusted code reviews the comparison against the
+- **Caution before review.** During Response, trusted code reviews the comparison against the
   capture's graph and the pinned map: for each option, the flows it may cut besides the suspicious
   activity it targets that neither the baseline approves nor a pinned map covers. The review sits
-  beside the comparison in Decision's prompt and proposal; the card shows "May interrupt an
+  beside the comparison in Response's prompt and proposal; the card shows "May interrupt an
   unreviewed flow", and the gate's `flows_reviewed` refuses autonomy for such an option (and fails
   closed without a review).
 - **A pinned map in the comparison.** The contract connector hands the engine its pinned map: its
@@ -540,6 +540,6 @@ boundary. They do not exercise live Docker or a live model.
 
 All environment data is synthetic. There are no real identities, hosts or firewall controls. The
 tests use mocked model replies and make no live model request; they read no lab on the computer
-and no private settings. Live Monitor and Decision runs use your configured gateway, and their
+and no private settings. Live Investigation and Response runs use your configured gateway, and their
 behavior is confirmed by live checks ([releases/v2.md](releases/v2.md)). The Executor makes no
 model call.

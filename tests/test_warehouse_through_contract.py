@@ -23,7 +23,7 @@ import pytest
 
 from integrations.contract.detection import Detection
 from integrations.warehouse import actions, rules
-from integrations.warehouse.decision import comparison, mission_dependencies
+from integrations.warehouse.response import comparison, mission_dependencies
 from integrations.warehouse.impact import BaselineView
 from integrations.warehouse.reference import WarehouseReferenceStore
 from integrations.warehouse.watch import classify
@@ -102,7 +102,7 @@ def test_both_connectors_flag_every_recorded_event_and_edge_case_alike(tmp_path,
 
 @pytest.mark.parametrize("label,events,health,rules_view", CASES, ids=[case[0] for case in CASES])
 def test_both_comparisons_agree_on_every_recorded_checkpoint(label, events, health, rules_view):
-    model = Model(MANIFEST["comparison"], MANIFEST["actions"], monitor=actions.MONITOR, policy_id="POL-WH-RESPONSE")
+    model = Model(MANIFEST["comparison"], MANIFEST["actions"], investigation=actions.INVESTIGATION, policy_id="POL-WH-RESPONSE")
     translated = [translate(event, {}) for event in events["events"]]
     run, dependencies = health["run_id"], mission_dependencies(REFERENCES)
     for controls, deps in itertools.product(list(control_states(run)), (dependencies, [])):
@@ -118,7 +118,7 @@ def test_both_comparisons_agree_on_every_recorded_checkpoint(label, events, heal
 @pytest.fixture
 def w(tmp_path, monkeypatch):
     """A dashboard over the contract connector, the adapter and the in-process lab, with fake models:
-    the fake Decision proposes what the instructions ask for from the checked comparison."""
+    the fake Response proposes what the instructions ask for from the checked comparison."""
     from dataclasses import replace
     from types import SimpleNamespace
 
@@ -126,9 +126,9 @@ def w(tmp_path, monkeypatch):
 
     from fakes import FakeModel, final, final_report, proposal, settings
     from integrations.contract import tools as contract_tools
-    from product import monitor
-    from product.decision import DecisionRunner, model_free
-    from product.monitor import MonitorRunner
+    from product import investigation
+    from product.response import ResponseRunner, model_free
+    from product.investigation import InvestigationRunner
     from product.runtime_store import RuntimeJournal
     from test_contract_matrix import faithful
     from test_dashboard_watch import tick
@@ -136,7 +136,7 @@ def w(tmp_path, monkeypatch):
 
     env = start_adapted_lab(tmp_path, monkeypatch)
     journal, calls = RuntimeJournal(tmp_path / "journal"), []
-    says = {"risk_level": "needs_review", "decision_review": True}  # what the fake Monitor reports
+    says = {"risk_level": "needs_review", "response_review": True}  # what the fake Investigation reports
     from lab_fixture import tick as ambient_tick
 
     # Ambient business traffic ticks after every request the adapter makes, during analyses and
@@ -149,23 +149,23 @@ def w(tmp_path, monkeypatch):
         return answer
     monkeypatch.setattr(env.module, "lab_call", busy)
 
-    async def fake_monitor(client, run_id, minutes, progress):
-        calls.append("monitor")
+    async def fake_investigation(client, run_id, minutes, progress):
+        calls.append("investigation")
         report = final_report(event_ids=[client.evidence.data["events"][-1]["event_id"]],
                               reference_ids=["BASE-WH-ORDERS"], **says)
-        return await MonitorRunner(FakeModel(report), client, monitor.capped(replace(settings(), max_api_rounds=8)),
+        return await InvestigationRunner(FakeModel(report), client, investigation.capped(replace(settings(), max_api_rounds=8)),
                                    progress).run(run_id=run_id, minutes=minutes)
 
-    async def fake_decision(client, report, digest, progress):
-        effective = monitor.capped(replace(settings(), max_api_rounds=8))
+    async def fake_response(client, report, digest, progress):
+        effective = investigation.capped(replace(settings(), max_api_rounds=8))
         if model_free(report, "contract"):
-            result = await DecisionRunner(None, client, effective).run(report=report, evidence_digest=digest)
+            result = await ResponseRunner(None, client, effective).run(report=report, evidence_digest=digest)
             if result["status"] != "needs_model":
                 return result
-        calls.append("decision")
+        calls.append("response")
         action, target, cited = faithful(env.connector, client.evidence)
         fields = {}
-        if action == actions.MONITOR:  # nothing stops it all: the backup that enables the isolation, with its plan
+        if action == actions.INVESTIGATION:  # nothing stops it all: the backup that enables the isolation, with its plan
             evidence = client.evidence
             checked = env.connector.comparison(evidence.data["events"], BASELINE, {
                 "latest_sequence": evidence.data["latest_sequence"], "run_id": evidence.run_id,
@@ -178,11 +178,11 @@ def w(tmp_path, monkeypatch):
                           reference_ids=["BASE-WH-ORDERS", "POL-WH-RESPONSE"], **fields)
         chosen["alternatives"] = [{"action": other, "tradeoff": f"Synthetic impact of {other}"}
                                   for other in env.connector.profile.actions if other != action]
-        return await DecisionRunner(FakeModel(final(chosen)), client, effective, progress).run(
+        return await ResponseRunner(FakeModel(final(chosen)), client, effective, progress).run(
             report=report, evidence_digest=digest)
 
-    monkeypatch.setattr(deps, "run_live_monitor", fake_monitor)
-    monkeypatch.setattr(deps, "run_live_decision", fake_decision)
+    monkeypatch.setattr(deps, "run_live_investigation", fake_investigation)
+    monkeypatch.setattr(deps, "run_live_response", fake_response)
     monkeypatch.setattr(deps, "load_settings", settings)
     monkeypatch.setattr(deps, "RuntimeJournal", lambda: journal)
     app = create_app(watch_loop=False, connector=env.connector)
@@ -222,10 +222,10 @@ def test_matrix_rows_through_the_adapter_get_the_warehouse_connectors_answers(w,
     ambient_tick(w.env.labs, 2)
     step(w, activity)
     overview = analyze(w)
-    proposal_ = overview["decision"]["proposal"]
-    assert proposal_ is not None and proposal_["action"] == action, (row, overview["decision"])
+    proposal_ = overview["response"]["proposal"]
+    assert proposal_ is not None and proposal_["action"] == action, (row, overview["response"])
     if policy:
-        assert overview["decision"]["operator_choice"] == "policy"
+        assert overview["response"]["operator_choice"] == "policy"
         execution = overview["execution"]
     else:
         assert overview["execution"]["status"] != "verified"
@@ -235,23 +235,23 @@ def test_matrix_rows_through_the_adapter_get_the_warehouse_connectors_answers(w,
     controls = w.env.labs["orders"].controls()
     applied = {"restrict_network_flow": controls["flow"]["restricted"], "block_one_destination":
                controls["destination"]["blocked"], "disable_account": not controls["account"]["enabled"]}
-    assert applied[action] is True and w.calls == ["monitor", "decision"]
+    assert applied[action] is True and w.calls == ["investigation", "response"]
 
 
-def test_mx04_through_the_adapter_a_covered_burst_is_monitored_without_a_decision_call(w):
+def test_mx04_through_the_adapter_a_covered_burst_is_monitored_without_a_response_call(w):
     from test_contract_matrix import analyze
 
-    w.says.update(risk_level="routine", decision_review=False)
+    w.says.update(risk_level="routine", response_review=False)
     w.env.request("http://orders:8001/operator/authorize", {"run_id": w.env.labs["orders"].run_id}, True)
     step(w, "bulk")
     overview = analyze(w)
-    proposal_ = overview["decision"]["proposal"]
-    assert proposal_ is not None, (overview["decision"], overview["analysis"])
-    assert proposal_["action"] == actions.MONITOR and proposal_["selected_by"] == "application", overview["decision"]
+    proposal_ = overview["response"]["proposal"]
+    assert proposal_ is not None, (overview["response"], overview["analysis"])
+    assert proposal_["action"] == actions.INVESTIGATION and proposal_["selected_by"] == "application", overview["response"]
     assert all("no_covering_change" in item["failed_preconditions"]
                for item in proposal_["observed_comparison"]["candidates"] if item["action"] in (
                    "restrict_network_flow", "block_one_destination", "disable_account", "isolate_workstation"))
-    assert w.calls == ["monitor"]
+    assert w.calls == ["investigation"]
 
 
 def test_mx09_through_the_adapter_a_fault_rolls_the_restriction_back_and_the_repair_waits(w):
@@ -271,7 +271,7 @@ def test_mx09_through_the_adapter_a_fault_rolls_the_restriction_back_and_the_rep
     assert pending and (pending["kind"], pending["action"]) == ("repair", "restart_order_service"), pending
     result = restore(w.browser, w.app)
     assert result["status"] == "restored", result
-    assert w.env.labs["orders"].controls()["flow"]["restricted"] is False and w.calls == ["monitor", "decision"]
+    assert w.env.labs["orders"].controls()["flow"]["restricted"] is False and w.calls == ["investigation", "response"]
 
 
 def test_mx08_through_the_adapter_an_outside_block_is_lifted_after_quiet_seconds_and_approval(w):
@@ -282,7 +282,7 @@ def test_mx08_through_the_adapter_an_outside_block_is_lifted_after_quiet_seconds
     w.env.request("http://orders:8001/control", {"run_id": run, "action": "block_one_destination",
                                                  "target": "archive.example.test"}, True)
     overview = analyze(w)
-    assert overview["decision"]["proposal"]["action"] == actions.MONITOR, overview["decision"]
+    assert overview["response"]["proposal"]["action"] == actions.INVESTIGATION, overview["response"]
     assert any(text.startswith("flagged: a control changed outside the agent") and " · R5, evt-" in text
                for text in log(w.browser, "alert")), log(w.browser)
     quiet(w.app)
@@ -306,11 +306,11 @@ def test_mx10_through_the_adapter_the_siphon_is_flagged_by_its_volume_and_blocke
     assert len(flagged) == 1 and " · R" not in flagged[0], flagged
     assert "over the reviewed limit L1 of 1.0 MiB · A4, ANOM-" in flagged[0], flagged
     overview = analyze(w)
-    decision, proposal_ = overview["decision"], overview["decision"]["proposal"]
-    assert proposal_["action"] == "block_one_destination" and decision["status"] == "completed", decision
-    assert "always needs your approval" in decision["autonomy"]["reason"]
+    response, proposal_ = overview["response"], overview["response"]["proposal"]
+    assert proposal_["action"] == "block_one_destination" and response["status"] == "completed", response
+    assert "always needs your approval" in response["autonomy"]["reason"]
     assert approve(w)["status"] == "verified" and w.env.labs["gateway"].blocked is True
-    assert w.calls == ["monitor", "decision"]
+    assert w.calls == ["investigation", "response"]
 
 
 def test_mx07_through_the_adapter_a_compromise_moves_intake_then_isolates(w):
@@ -318,16 +318,16 @@ def test_mx07_through_the_adapter_a_compromise_moves_intake_then_isolates(w):
     from test_contract_matrix import analyze, approve
 
     step(w, "compromise")
-    backup = analyze(w)["decision"]["proposal"]
+    backup = analyze(w)["response"]["proposal"]
     assert backup["action"] == "activate_backup" and backup["plan_next"] == "isolate_workstation", backup
     assert approve(w)["status"] == "verified"
     w.tick(w.browser, w.app)  # the plan's one re-analysis
-    isolation = w.browser.get("/api/decision").json()["proposal"]
+    isolation = w.browser.get("/api/response").json()["proposal"]
     assert isolation["action"] == "isolate_workstation", isolation
     assert approve(w)["status"] == "verified"
     controls = w.env.labs["orders"].controls()
     assert controls["order_intake"]["active"] == "backup-station-01" and controls["workstation"]["connected"] is False
-    assert w.calls == ["monitor", "decision"] * 2
+    assert w.calls == ["investigation", "response"] * 2
 
 
 def test_the_adapter_passes_the_system_check(tmp_path, monkeypatch):
@@ -353,7 +353,7 @@ def test_the_adapter_serves_the_lab_to_the_contract_connector(tmp_path, monkeypa
     checked = connector.comparison(evidence.data["events"], BASELINE, {
         "latest_sequence": evidence.data["latest_sequence"], "run_id": evidence.run_id, "health": evidence.health,
         "controls": evidence.controls, "mission_dependencies": [], "anomalies": None})
-    best = min((item for item in checked["candidates"] if item["action"] != actions.MONITOR
+    best = min((item for item in checked["candidates"] if item["action"] != actions.INVESTIGATION
                 and item["preconditions_hold"] and item["would_stop_observed_activity"]),
                key=lambda item: item["disruption_rank"])
     assert best["action"] == "restrict_network_flow"  # what the warehouse connector proposes for a helper step

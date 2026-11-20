@@ -128,9 +128,9 @@ def test_setup_makes_the_private_folder_once_and_never_prints_the_key(tmp_path, 
     assert overrides.startswith("# Written by bounded-agent setup") and "Copy this file" not in overrides
     assert (folder / "llm_gateway_key.txt").read_text(encoding="utf-8") == KEY + "\n"
     assert asked == ["The model name [gpt-4.1-nano]: ", "The model's API key (not shown): "]
-    from product import monitor
-    settings = monitor.load_settings(folder / "overrides.toml")  # the file the Monitor reads, valid
-    assert monitor.load_api_key(settings.api_key_file) == KEY
+    from product import investigation
+    settings = investigation.load_settings(folder / "overrides.toml")  # the file the Investigation agent reads, valid
+    assert investigation.load_api_key(settings.api_key_file) == KEY
     if os.name == "posix":
         assert (folder.stat().st_mode & 0o777) == 0o700 and ((folder / "llm_gateway_key.txt").stat().st_mode & 0o777) == 0o600
     # Run again, it changes nothing that exists and asks nothing.

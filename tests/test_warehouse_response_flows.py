@@ -1,7 +1,7 @@
-"""Decision on lab 3.0.0's attacks (M3d): candidates from suspicious flows, one least disruptive
+"""Response on lab 3.0.0's attacks (M3d): candidates from suspicious flows, one least disruptive
 answer per attack, the two-step plan, and a window longer than the event listing.
 
-Offline: the vendored lab runs in process, and Monitor and Decision get fake model replies.
+Offline: the vendored lab runs in process, and Investigation and Response get fake model replies.
 """
 
 import asyncio
@@ -11,14 +11,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from product.decision import DecisionRunner
+from product.response import ResponseRunner
 from fakes import FakeModel, final, final_report, settings
 from lab_fixture import start_lab, tick
-from product.monitor import MonitorRunner
+from product.investigation import InvestigationRunner
 from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
-from test_warehouse_decision import selection
+from test_warehouse_response import selection
 from integrations.warehouse.adapter import WarehouseEvidence
-from integrations.warehouse.decision import NEEDS_SUSPICIOUS_TRANSFER, WarehouseDecisionEvidence, reviewed_baseline
+from integrations.warehouse.response import NEEDS_SUSPICIOUS_TRANSFER, WarehouseResponseEvidence, reviewed_baseline
 from integrations.warehouse.impact import closes, suspicious_flows
 
 REFERENCE = Path(__file__).resolve().parents[1] / "reference" / "warehouse_reference.json"
@@ -55,17 +55,17 @@ def citing(action, **changes):
 
 
 def decide(lab, choose):
-    """Monitor, then Decision with a fake model whose proposal `choose(evidence)` builds."""
+    """Investigation, then Response with a fake model whose proposal `choose(evidence)` builds."""
     async def run():
-        monitor = await WarehouseEvidence(lab.reader, lab.refs).capture(5)
-        # Monitor cites the newest event, which every listing shows.
-        newest = monitor.data["events"][-1]["event_id"]
-        monitor_model = FakeModel(final_report(event_ids=[newest], reference_ids=["BASE-WH-ORDERS"]))
-        report = (await MonitorRunner(monitor_model, monitor, settings()).run(run_id=lab.run))["report"]
+        investigation = await WarehouseEvidence(lab.reader, lab.refs).capture(5)
+        # Investigation cites the newest event, which every listing shows.
+        newest = investigation.data["events"][-1]["event_id"]
+        investigation_model = FakeModel(final_report(event_ids=[newest], reference_ids=["BASE-WH-ORDERS"]))
+        report = (await InvestigationRunner(investigation_model, investigation, settings()).run(run_id=lab.run))["report"]
         assert report is not None
-        evidence = await WarehouseDecisionEvidence(lab.reader, lab.refs).capture(5, end=report["window_end"])
+        evidence = await WarehouseResponseEvidence(lab.reader, lab.refs).capture(5, end=report["window_end"])
         model = FakeModel(final(choose(evidence)))
-        result = await DecisionRunner(model, evidence, settings()).run(
+        result = await ResponseRunner(model, evidence, settings()).run(
             report=report, evidence_digest=evidence.digest())
         return result, model
     return asyncio.run(run())

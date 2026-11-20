@@ -160,7 +160,7 @@ Run the setup checker. Every problem it finds comes with a fix, and it never pri
 
 - **`up` says the lab didn't start:** check Docker Desktop and ports 8765/8766. If you set
   `LAB_CONSOLE_PORT`, make sure that exact port is free, or unset it to choose automatically.
-- **The log says the analysis was refused or Monitor stopped:** fix `overrides.toml` or the key
+- **The log says the analysis was refused or Investigation stopped:** fix `overrides.toml` or the key
   file.
 - **Flagged activity waits for a dashboard:** the agent scans all the time but starts an analysis
   only while the dashboard is open. To analyze without it, set `analyze_headless = true` under

@@ -1,11 +1,11 @@
 """Incidents: one stretch of flagged activity, or one need to restore the system, with its timeline (M1d).
 
 An incident opens when the watch flags activity, or when the agent first proposes an undo or a
-repair with nothing open. Every later step joins it: the Monitor report, the proposal, the
+repair with nothing open. Every later step joins it: the Investigation report, the proposal, the
 operator's choice or the policy's authorization, the execution and its verification, the undo or
 repair. It closes when the episode ends:
 
-- `monitoring`: Decision chose continued monitoring.
+- `monitoring`: Response chose continued monitoring.
 - `contained`: the flagged attempts were stopped by a control the agent had already verified.
 - `restored`: the undo or the repair brought the system back.
 - `undo_rejected`, `repair_rejected`: the operator kept the control, or the service down.

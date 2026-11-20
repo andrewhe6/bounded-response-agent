@@ -49,8 +49,8 @@ class Server:
         self.started = 0
         self.accept = True
         self.generation = 0
-        self.monitor = {"status": "idle", "message": "", "risk_level": None, "api_rounds": 0}
-        self.decision = {"status": "idle", "message": "", "action": None, "target": None,
+        self.investigation = {"status": "idle", "message": "", "risk_level": None, "api_rounds": 0}
+        self.response = {"status": "idle", "message": "", "action": None, "target": None,
                          "proposal_id": None, "api_rounds": 0}
         self.executor = {"status": "idle", "message": "", "id": None}
         self.rollback = {"status": "idle", "message": "", "id": None}
@@ -62,7 +62,7 @@ class Server:
 
     def stages(self):
         return deepcopy({"analysis_running": self.analysis_running, "generation": self.generation,
-                         "monitor": self.monitor, "decision": self.decision,
+                         "investigation": self.investigation, "response": self.response,
                          "executor": self.executor, "rollback": self.rollback,
                          "agent_controls": self.agent_controls, "mission_failed": self.mission_failed})
 
@@ -73,11 +73,11 @@ class Server:
         self.analysis_running = True
         return True
 
-    def finish(self, action="restrict_network_flow", monitor_rounds=1, decision_rounds=1):
+    def finish(self, action="restrict_network_flow", investigation_rounds=1, response_rounds=1):
         self.analysis_running = False
-        self.monitor.update(status="completed", risk_level="needs_review", api_rounds=monitor_rounds)
-        self.decision.update(status="completed", action=action, target="t", proposal_id="DEC-ABC",
-                             api_rounds=decision_rounds, awaiting=action != "continue_monitoring",
+        self.investigation.update(status="completed", risk_level="needs_review", api_rounds=investigation_rounds)
+        self.response.update(status="completed", action=action, target="t", proposal_id="DEC-ABC",
+                             api_rounds=response_rounds, awaiting=action != "continue_monitoring",
                              expires_at=(T0 + timedelta(minutes=15)).isoformat())
 
     async def propose_undo(self, key):
@@ -97,7 +97,7 @@ class Server:
     def verified(self, action="restrict_network_flow"):
         """The operator approved the proposal and the Executor verified it."""
         self.generation += 1
-        self.decision.update(status="reviewed", awaiting=False)
+        self.response.update(status="reviewed", awaiting=False)
         self.executor.update(status="verified", message="Exact control verified.", id=f"exec-{self.generation}")
         self.rollback.update(status="available")
         self.candidate("evt-000008", reverses=action)
@@ -392,10 +392,10 @@ def test_monitoring_outcome_and_failures_are_logged():
     tick(watch, clock)
     tick(watch, clock)
     server.analysis_running = False
-    server.monitor.update(status="api_round_limit_reached", message="The Monitor reached its model-round limit.",
+    server.investigation.update(status="api_round_limit_reached", message="The Investigation reached its model-round limit.",
                           api_rounds=2)
     tick(watch, clock)
-    assert "Monitor stopped (api_round_limit_reached)" in texts(watch, "agent")[-1]
+    assert "Investigation stopped (api_round_limit_reached)" in texts(watch, "agent")[-1]
 
 
 def test_no_hourly_cap_holds_flagged_activity_back():
@@ -545,7 +545,7 @@ def test_a_refused_analysis_is_logged_once_and_the_flags_stay():
     reads, server, clock, watch = make()
 
     async def refuse():
-        return "Monitor configuration unavailable (FileNotFoundError)."
+        return "Investigation configuration unavailable (FileNotFoundError)."
     watch.start_analysis = refuse
     tick(watch, clock)
     helper_step(reads)
@@ -743,10 +743,10 @@ def test_every_tick_names_what_the_agent_is_doing():
     tick(watch, clock)  # flagged
     tick(watch, clock)  # settled: the analysis starts
     assert texts(watch, "busy") == ["2 flagged event(s): the analysis starts when the activity settles · lab healthy"]
-    assert watch.view()["activity"] == {"kind": "busy", "text": "Monitor is reading the evidence"}
-    server.monitor["status"], server.decision["status"] = "completed", "running"
+    assert watch.view()["activity"] == {"kind": "busy", "text": "Investigation is reading the evidence"}
+    server.investigation["status"], server.response["status"] = "completed", "running"
     tick(watch, clock)
-    assert texts(watch, "busy")[-1] == "Decision is choosing a response · lab healthy"
+    assert texts(watch, "busy")[-1] == "Response is choosing a response · lab healthy"
     server.finish()
     tick(watch, clock)
     tick(watch, clock)
@@ -758,7 +758,7 @@ def test_every_tick_names_what_the_agent_is_doing():
     beats = [entry["time"] for entry in watch.log if entry["kind"] in {"scan", "busy", "wait"}]
     assert beats == [(T0 + timedelta(seconds=5 * n)).isoformat() for n in range(1, 7)]
     reads.controls["flow"]["restricted"] = True
-    server.decision["awaiting"] = False
+    server.response["awaiting"] = False
     tick(watch, clock)
     assert texts(watch, "scan")[-1].endswith("controls: restrict the helper's archive flow · 0 new events")
     # The lab shows the restriction, but this agent never applied it: an outside control.
@@ -831,10 +831,10 @@ def test_flagged_activity_restarts_the_quiet_period_and_a_pending_proposal_holds
     for _ in range(4):
         tick(watch, clock)
     assert server.undo_requests == 0  # 25 seconds since the attempt
-    server.decision["awaiting"] = True  # another proposal waits: one decision at a time
+    server.response["awaiting"] = True  # another proposal waits: one decision at a time
     tick(watch, clock)
     assert server.undo_requests == 0
-    server.decision["awaiting"] = False
+    server.response["awaiting"] = False
     tick(watch, clock)
     assert server.undo_requests == 1
 
@@ -859,7 +859,7 @@ def test_without_an_undo_hook_nothing_is_proposed():
     assert server.undo_requests == 0
 
 
-@pytest.mark.parametrize("stage", ["monitor", "decision"])
+@pytest.mark.parametrize("stage", ["investigation", "response"])
 def test_an_analysis_cut_short_is_tried_once_more(stage):
     reads, server, clock, watch = make()
     tick(watch, clock)
@@ -870,7 +870,7 @@ def test_an_analysis_cut_short_is_tried_once_more(stage):
 
     def fail():
         server.analysis_running = False
-        server.monitor.update(status="completed", api_rounds=1)
+        server.investigation.update(status="completed", api_rounds=1)
         getattr(server, stage).update(status="model_unavailable", message="The model did not answer.",
                                       retryable=True, api_rounds=1)
     fail()
@@ -896,7 +896,7 @@ def test_a_stage_that_gave_a_final_answer_is_not_retried():
     tick(watch, clock)
     tick(watch, clock)
     server.analysis_running = False
-    server.monitor.update(status="budget_exhausted", message="The run's model budget is used.", retryable=False)
+    server.investigation.update(status="budget_exhausted", message="The run's model budget is used.", retryable=False)
     for _ in range(10):
         tick(watch, clock)
     assert server.started == 1 and watch.pending == [] and texts(watch, "warn") == []
@@ -911,7 +911,7 @@ def test_a_proposal_that_lapsed_is_analyzed_again_only_if_the_lab_changed(reason
     tick(watch, clock)
     server.finish()
     tick(watch, clock)
-    server.decision.update(status="stale_evidence", action=None, proposal_id=None, awaiting=False,
+    server.response.update(status="stale_evidence", action=None, proposal_id=None, awaiting=False,
                            stale_reason=reason)
     for _ in range(3):
         tick(watch, clock)

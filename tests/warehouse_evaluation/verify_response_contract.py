@@ -244,7 +244,7 @@ def ids(events, predicate):
 
 
 # POL-WH-RESPONSE: no block while an approved change covers the observed archive requests. This mirrors
-# warehouse_decision.comparison()'s `scope_supported`, and test_response_contract.py checks that the two
+# warehouse_response.comparison()'s `scope_supported`, and test_response_contract.py checks that the two
 # agree. An Executor port should call that rule itself rather than keep a copy.
 CHANGE_SCOPE = {"scope": ASSET, "process": "warehouse-helper", "destination": DEST,
                 "purpose": "one-time inventory reconciliation"}

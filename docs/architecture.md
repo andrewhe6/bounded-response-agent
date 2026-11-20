@@ -21,8 +21,8 @@ flowchart LR
       routes["webapp: routes, overview, analysis,<br/>review, execution, restore"]
       watch["product/watch.py<br/>scan every 5 s, no model"]
       detect["detection: reviewed rules<br/>and anomalies in counters"]
-      monitor["Monitor<br/>(bounded model calls)"]
-      decision["Decision<br/>(bounded model calls)"]
+      investigation["Investigation<br/>(bounded model calls)"]
+      response["Response<br/>(bounded model calls)"]
       gate["autonomy.py<br/>modes and 13-check gate"]
       grants["grants.py<br/>one-use grants"]
       ops["operations.py<br/>journal and writer lease"]
@@ -43,14 +43,14 @@ flowchart LR
   end
   console -- "token, loopback" --> routes
   labconsole -- "per-boot token" --> orders
-  routes --> watch & monitor & decision & ops & store
+  routes --> watch & investigation & response & ops & store
   watch --> detect
-  monitor & decision -- "read-only tools" --> mcp
-  decision --> gate --> grants --> ops --> executor
+  investigation & response -- "read-only tools" --> mcp
+  response --> gate --> grants --> ops --> executor
   grants -. "asks" .-> checks
   watch & mcp -- "GET only" --> adapter --> orders
   executor -- "docker compose exec<br/>(control credential stays inside)" --> orders
-  monitor & decision -. "HTTPS" .-> llm["OpenAI-compatible gateway"]
+  investigation & response -. "HTTPS" .-> llm["OpenAI-compatible gateway"]
   orders --- services
   class llm outside
   classDef outside stroke-dasharray: 4 4
@@ -61,8 +61,8 @@ flowchart LR
   controls and probes are itemized events on `GET /events`. The lab console triggers attacks; the
   agent never reads, links to or proxies it.
 - **The core** never imports a connector: the registry builds the configured one, and everything
-  the core does with the lab goes through it. The watch reads only fixed GET routes; Monitor and
-  Decision see only read-only MCP tools; only trusted code calls a control, with a grant.
+  the core does with the lab goes through it. The watch reads only fixed GET routes; Investigation and
+  Response see only read-only MCP tools; only trusted code calls a control, with a grant.
 - **State** that must survive a restart lives in SQLite under the ignored `runtime/`: incidents,
   the watch's cursor, the agent's verified controls, the model and autonomy ledgers, the mode, the
   learned counter rates, the operations journal and the writer lease. Grants never leave memory.
@@ -109,7 +109,7 @@ flowchart LR
 
 ### The Mapper (revision 8, section S)
 
-A third model role beside Monitor and Decision (decision D28) maps a system's services, flows and
+A third model role beside Investigation and Response (decision D28) maps a system's services, flows and
 business functions. Code builds the graph; the model only names it; a person decides what counts.
 
 ```mermaid
@@ -126,7 +126,7 @@ flowchart LR
 - **The flow graph** (S1) is built without a model from what a connector reports
   (`flow_evidence`): nodes for the system's entity keys, edges for observed flows with their counts
   and times, and an opted-in project's container networks. The watch keeps the run's graph from
-  its scans; Decision and the Mapper read one built from a capture.
+  its scans; Response and the Mapper read one built from a capture.
 - **The Mapper** (S2) names the graph through read-only MCP tools bound to one map capture: which
   nodes and flows form each business function, what each depends on, which flows look routine, and
   what it isn't sure of. Its reply is untrusted and strictly checked; it holds no grant.
@@ -146,8 +146,8 @@ flowchart LR
 sequenceDiagram
   participant Lab
   participant Watch
-  participant Monitor
-  participant Decision
+  participant Investigation
+  participant Response
   participant Gate as Mode and gate
   participant Operator
   participant Journal as Operations journal
@@ -155,10 +155,10 @@ sequenceDiagram
   Watch->>Lab: GET /ready, /health, /controls, /events, /components, /metrics (every 5 s)
   Watch->>Watch: reviewed rules (R1-R6, I1) and anomalies (A1-A4)
   Note over Watch: activity settles; a dashboard is open, or analyze_headless is on
-  Watch->>Monitor: analyze the run (its anomalies frozen into the capture)
-  Monitor->>Decision: report (cites events, references and anomalies)
-  Decision->>Decision: checked comparison: flows each action stops, business cost
-  Decision->>Gate: proposal
+  Watch->>Investigation: analyze the run (its anomalies frozen into the capture)
+  Investigation->>Response: report (cites events, references and anomalies)
+  Response->>Response: checked comparison: flows each action stops, business cost
+  Response->>Gate: proposal
   alt bounded autonomy, restrict_network_flow and all 14 checks pass (one: it cuts no unreviewed flow)
     Gate->>Executor: policy grant (kill switch rechecked before dispatch)
   else observe-only
@@ -176,7 +176,7 @@ sequenceDiagram
 
 One incident follows this path, with a timeline and its stages: Detected, Assessed, Proposed,
 Approved or Authorized by policy, Executing, Verified or Rolled back, Undo proposed, Restored. When
-only isolation would stop every suspicious flow, Decision proposes the backup first with
+only isolation would stop every suspicious flow, Response proposes the backup first with
 `plan_next: isolate_workstation`; after the backup is verified, the watch starts one more analysis,
 which proposes the isolation from fresh evidence.
 
@@ -196,7 +196,7 @@ the same store finds the writer lease held and observes only.
 flowchart TB
   subgraph untrusted["Untrusted data"]
     events["Lab events, counters, field values"]
-    model["Model output (Monitor, Decision, the Mapper)"]
+    model["Model output (Investigation, Response, the Mapper)"]
     mcpargs["MCP arguments"]
   end
   subgraph trusted["Trusted code (deterministic)"]

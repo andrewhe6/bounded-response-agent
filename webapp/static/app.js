@@ -3,7 +3,7 @@
 
 import { get, post } from './api.js';
 import { byId, h, show } from './dom.js';
-import { approvalBody, renderDecision } from './decision.js';
+import { approvalBody, renderResponse } from './response.js';
 import { confirmDialog } from './dialog.js';
 import { setupExplain } from './explain.js';
 import { actionLabel, countdown, setLabels, zoneLabel } from './format.js';
@@ -49,7 +49,7 @@ const actions = {
     const ok = await confirmDialog({ title: 'Approve and execute?', body: approvalBody(proposal),
       confirm: `Approve: ${actionLabel(proposal.action)}` });
     if (!ok) return;
-    await post('/api/decision/review', { proposal_id: proposal.proposal_id, action: proposal.action,
+    await post('/api/response/review', { proposal_id: proposal.proposal_id, action: proposal.action,
       target: proposal.target, choice: 'approve', execute: true });
   }),
   reject: (proposal) => act(async () => {
@@ -57,11 +57,11 @@ const actions = {
       body: [h('p', null, `Nothing changes in the system. The agent may offer the next less disruptive response, or stand down.`),
         h('p', { class: 'lead' }, actionLabel(proposal.action))] });
     if (!ok) return;
-    await post('/api/decision/review', { proposal_id: proposal.proposal_id, action: proposal.action,
+    await post('/api/response/review', { proposal_id: proposal.proposal_id, action: proposal.action,
       target: proposal.target, choice: 'reject' });
   }),
   choose: (proposal, candidate) => act(async () => {
-    await post('/api/decision/choose', { proposal_id: proposal.proposal_id, action: candidate.action, target: candidate.target });
+    await post('/api/response/choose', { proposal_id: proposal.proposal_id, action: candidate.action, target: candidate.target });
   }),
   restore: (proposal, choice) => act(async () => {
     const approve = choice === 'approve';
@@ -132,13 +132,13 @@ function render() {
   renderHeader(overview);
   once('pipeline', [overview.incident, overview.activity],
     () => renderPipeline(overview.incident, overview.activity));
-  const decision = overview.decision || {};
+  const response = overview.response || {};
   const previewable = Boolean(overview.map && overview.map.after);
   show(byId('effect-toggle-label'), previewable);
   const preview = previewable && byId('effect-toggle').checked;
   once('map', [overview.map, preview], () => renderMap(overview, preview));
-  once('decision', [decision, overview.analysis && overview.analysis.monitor && overview.analysis.monitor.report],
-    () => renderDecision(overview, actions));
+  once('response', [response, overview.analysis && overview.analysis.investigation && overview.analysis.investigation.report],
+    () => renderResponse(overview, actions));
   once('outcome', overview.execution, () => renderOutcome(overview));
   once('restore', overview.restore, () => renderRestore(overview, actions));
   tickCountdowns();

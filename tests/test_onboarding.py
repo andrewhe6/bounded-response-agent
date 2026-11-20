@@ -86,6 +86,21 @@ def test_the_draft_is_a_valid_manifest_that_observes_only(tmp_path):
     assert load("notes", out).pinned is False  # a draft is never pinned
 
 
+def test_a_manifest_from_before_the_rename_still_loads(tmp_path):
+    """Q8 (D37): a manifest drafted before revision 9 names the agents Monitor and Decision; it is read
+    under the new names, and anything else is still refused."""
+    env = connected(tmp_path)
+    manifest, _ = drafting.draft(env.connector.client)
+    instructions = manifest["instructions"]
+    older = {**manifest, "instructions": {"monitor": instructions["investigation"],
+                                          "decision": instructions["response"]}}
+    validate(older)
+    assert older["instructions"] == instructions
+    for keys in ({"monitor": "x"}, {"investigation": "x", "decision": "y"}, {**instructions, "monitor": "x"}):
+        with pytest.raises(ValueError, match="instructions"):
+            validate({**manifest, "instructions": keys})
+
+
 def test_the_draft_proposes_starter_detection_and_wording_from_what_the_system_reports(tmp_path):
     """Q7: a reviewer checks and confirms a starting point instead of writing rules from nothing."""
     from integrations.contract.detection import Detection

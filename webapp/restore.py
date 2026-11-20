@@ -37,8 +37,8 @@ class Restore:
 
     def rollback_busy(self) -> bool:
         return (self.rollback_state["status"] == "running" or self.executor_state["status"] == "running"
-                or self.analysis_running() or self.monitor_state["status"] == "running"
-                or self.decision_state["status"] == "running")
+                or self.analysis_running() or self.investigation_state["status"] == "running"
+                or self.response_state["status"] == "running")
 
     def restore_candidates(self) -> list[dict[str, Any]]:
         """What would bring the system back to normal, most urgent first; trusted code, no model.
@@ -174,8 +174,8 @@ class Restore:
             # Undone, or in an unknown state: either way the record no longer describes the system.
             self.executions[:] = [record for record in self.executions
                                   if record["control_event_id"] != rollback.get("control_event_id")]
-            self.monitor_state.update({"status": "stale_evidence",
-                                       "message": "Rollback ended. Rerun Monitor."})
+            self.investigation_state.update({"status": "stale_evidence",
+                                       "message": "Rollback ended. Rerun Investigation."})
         self.persist_controls()
         self.sync_restore()
 
@@ -194,8 +194,8 @@ class Restore:
         self.record_finished("rollback", self.rollback_state, self.control_runs["rollback"])
         self.note_restore_outcome("repair", result)
         if result["status"] != "denied":
-            self.monitor_state.update({"status": "stale_evidence",
-                                       "message": "Repair ended. Rerun Monitor."})
+            self.investigation_state.update({"status": "stale_evidence",
+                                       "message": "Repair ended. Rerun Investigation."})
         self.sync_restore()
 
     async def rollback_review(self, request: Request) -> Any:

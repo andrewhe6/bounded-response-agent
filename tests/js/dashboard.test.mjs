@@ -6,7 +6,7 @@ import { test } from 'node:test';
 
 import { actionLabel, countdown, localTime, preconditionLabel, rate, RULES, setLabels, shortId, zoneLabel } from '../../webapp/static/format.js';
 import { modeView, reviewDestination, writeState } from '../../webapp/static/header.js';
-import { unreviewed } from '../../webapp/static/decision.js';
+import { unreviewed } from '../../webapp/static/response.js';
 import { mapModel } from '../../webapp/static/map.js';
 import { nextStep, pipelineSteps } from '../../webapp/static/pipeline.js';
 import { flowmapModel, systemModel } from '../../webapp/static/tabs/system.js';
@@ -98,14 +98,14 @@ test('the incident summary follows the current activity even without an open inc
 });
 
 test('the review shortcut follows the pending response, undo or repair and disappears otherwise', () => {
-  const decision = { status: 'completed', proposal: { approval_required: true }, operator_choice: null };
+  const response = { status: 'completed', proposal: { approval_required: true }, operator_choice: null };
   const restore = { status: 'proposed', proposal: { kind: 'undo' } };
-  const waiting = { activity: { kind: 'wait' }, decision, restore };
-  assert.deepEqual(reviewDestination(waiting), { id: 'decision-panel', label: 'Review response' });
-  for (const done of [{ ...decision, operator_choice: 'approve' }, { ...decision, operator_choice: 'policy' },
-    { ...decision, status: 'stale_evidence' }, { ...decision, proposal: { approval_required: false } }]) {
-    assert.deepEqual(reviewDestination({ ...waiting, decision: done }), { id: 'restore-panel', label: 'Review undo' });
-    assert.equal(reviewDestination({ ...waiting, decision: done, restore: {} }), null);
+  const waiting = { activity: { kind: 'wait' }, response, restore };
+  assert.deepEqual(reviewDestination(waiting), { id: 'response-panel', label: 'Review response' });
+  for (const done of [{ ...response, operator_choice: 'approve' }, { ...response, operator_choice: 'policy' },
+    { ...response, status: 'stale_evidence' }, { ...response, proposal: { approval_required: false } }]) {
+    assert.deepEqual(reviewDestination({ ...waiting, response: done }), { id: 'restore-panel', label: 'Review undo' });
+    assert.equal(reviewDestination({ ...waiting, response: done, restore: {} }), null);
   }
   assert.deepEqual(reviewDestination({ activity: { kind: 'wait' }, restore: {
     status: 'proposed', proposal: { kind: 'repair' } } }), { id: 'restore-panel', label: 'Review repair' });

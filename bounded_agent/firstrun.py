@@ -32,8 +32,8 @@ PROVIDERS = [("openai", f"OpenAI's API ({OPENAI}): you need an OpenAI API key"),
 
 
 def gateway(value: str) -> str:
-    """The gateway's base URL, as the Monitor will load it: HTTPS unless on loopback, no credentials."""
-    from product.monitor import _url
+    """The gateway's base URL, as the Investigation agent will load it: HTTPS unless on loopback, no credentials."""
+    from product.investigation import _url
 
     if not value or any(character in value for character in '"\\\n'):
         raise ValueError("Type the gateway's base URL, such as https://gateway.example/v1.")

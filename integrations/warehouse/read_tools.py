@@ -20,7 +20,7 @@ from pydantic import Field
 from integrations.warehouse.reference import REFERENCE_PATH, WarehouseReferenceStore
 from product.runtime_store import RuntimeJournal
 from integrations.warehouse.adapter import validate_controls, validate_state
-from integrations.warehouse.decision import analysis, mission_dependencies
+from integrations.warehouse.response import analysis, mission_dependencies
 
 WAREHOUSE_REFERENCE_PATH = REFERENCE_PATH
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
@@ -33,7 +33,7 @@ ActionName = Annotated[str, Field(min_length=1, max_length=40, pattern=r"^[a-z_]
 MAX_CAPTURES = 8
 REPORTS_SCANNED = 100
 
-# The Monitor and Decision tool names, and the MCP tool that answers each for a capture.
+# The Investigation and Response tool names, and the MCP tool that answers each for a capture.
 TOOL_MAP = {
     "get_it_environment": "get_warehouse_environment",
     "get_it_recent_events": "get_warehouse_events",
@@ -84,7 +84,7 @@ class CaptureRegistry:
 
 
 captures = CaptureRegistry()
-NOT_FOUND = {"status": "not_found", "limitations": ["Unknown or expired warehouse capture. Rerun Monitor."]}
+NOT_FOUND = {"status": "not_found", "limitations": ["Unknown or expired warehouse capture. Rerun Investigation."]}
 
 
 async def _read(registry: CaptureRegistry, capture_id: str, name: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -181,7 +181,7 @@ def register_tools(mcp: Any, registry: CaptureRegistry = captures) -> None:
 
     @mcp.tool(annotations=READ_ONLY)
     async def get_investigation_findings(capture_id: CaptureId) -> dict[str, Any]:
-        """Read the accepted Monitor report for one capture; a report is a claim to check, not authority."""
+        """Read the accepted Investigation report for one capture; a report is a claim to check, not authority."""
         evidence = registry.get(capture_id)
         if evidence is None:
             return dict(NOT_FOUND)
@@ -194,10 +194,10 @@ def register_tools(mcp: Any, registry: CaptureRegistry = captures) -> None:
             if (report.get("mode") == "warehouse" and report.get("evidence_digest") == digest
                     and report.get("run_id") == evidence.run_id):
                 return {"status": "ok", "capture_id": capture_id, "report": report,
-                        "limitations": ["A Monitor report is a claim to check against the raw evidence, "
+                        "limitations": ["An Investigation report is a claim to check against the raw evidence, "
                                         "not authority or proof of intent."]}
         return {"status": "not_found", "capture_id": capture_id,
-                "limitations": ["No accepted Monitor report matches this capture's evidence."]}
+                "limitations": ["No accepted Investigation report matches this capture's evidence."]}
 
     @mcp.tool(annotations=READ_ONLY)
     async def get_mission_dependencies(capture_id: CaptureId) -> dict[str, Any]:
@@ -285,7 +285,7 @@ async def fresh_state(evidence: Any, capture_id: str) -> dict[str, Any]:
     if complete["health"] and not telemetry_complete:
         limitations.append("Telemetry is unhealthy or has dropped events.")
     if other_run:
-        limitations.insert(0, "The lab is on another run than this capture; rerun Monitor.")
+        limitations.insert(0, "The lab is on another run than this capture; rerun Investigation.")
     return {"status": "stale_evidence" if other_run else "ok" if all(complete.values()) else "incomplete",
             "capture_id": capture_id, "run_id": evidence.run_id,
             "health": reads["health"], "rules": reads["rules"], "controls": reads["controls"],
@@ -298,7 +298,7 @@ async def fresh_state(evidence: Any, capture_id: str) -> dict[str, Any]:
 
 
 class WarehouseMcpClient:
-    """Monitor's or Decision's view of one capture, read through real MCP tool calls.
+    """Investigation's or Response's view of one capture, read through real MCP tool calls.
 
     It offers the role's usual tool names and sends each call to the capture-bound MCP tool with
     the capture ID added. The digest, the captured data and the freshness check stay with the
@@ -309,7 +309,7 @@ class WarehouseMcpClient:
 
     @property
     def profile(self) -> Any:
-        """What Monitor and Decision need to know about the warehouse (integrations/warehouse/profile.py)."""
+        """What Investigation and Response need to know about the warehouse (integrations/warehouse/profile.py)."""
         return self.evidence.profile
 
     def __init__(self, session: Any, capture_id: str, registry: CaptureRegistry = captures) -> None:

@@ -2,7 +2,7 @@
 
 They predict, from a control state and the lab contract (version 3), what one registered action
 would change, what verification probes would then show, and which observed suspicious flows it
-would stop. A prediction is analysis, never authority: Decision may use it to compare alternatives,
+would stop. A prediction is analysis, never authority: Response may use it to compare alternatives,
 and the Executor still verifies every control with fresh observations. Anything unknown or
 incomplete gives a limitation, never a guess.
 
@@ -232,7 +232,7 @@ def simulate_response(action: Any, state: Any, target: Any = None, flows: Any = 
         limitations.append(f"The order service is unavailable before the action; no containment restores it, "
                            f"only {actions.REPAIR}.")
     result = {"status": "ok", "action": action, "target": entry.target,
-              "already_in_effect": (action != actions.MONITOR and after == controls
+              "already_in_effect": (action != actions.INVESTIGATION and after == controls
                                     and (not entry.repair or available)),
               "controls_before": controls, "controls_after": after,
               "probes_before": before_probes, "probes_after": after_probes,

@@ -107,11 +107,11 @@ def check_requirements() -> Result:
 def check_model_settings() -> list[Result]:
     """overrides.toml, strictly validated, and the key file it names, never printed."""
     try:
-        from product import monitor
-        if not monitor.CONFIG_PATH.exists():
+        from product import investigation
+        if not investigation.CONFIG_PATH.exists():
             return [Result("WARN", "Model settings", "no model is set up: the agent watches, detects and flags, but "
                                                       "analyzes nothing", "To add one: bounded-agent setup")]
-        settings = monitor.load_settings(monitor.CONFIG_PATH)
+        settings = investigation.load_settings(investigation.CONFIG_PATH)
     except ImportError:
         return [Result("FAIL", "Model settings", "the agent's modules can't be imported",
                        "Install the requirements first (see above).")]
@@ -122,7 +122,7 @@ def check_model_settings() -> list[Result]:
                       f"up to {settings.max_api_rounds} model calls per stage"),
                Result("OK", "MCP URL", "mcp_server_url is a loopback /mcp URL")]
     try:
-        monitor.load_api_key(settings.api_key_file)
+        investigation.load_api_key(settings.api_key_file)
         results.append(Result("OK", "API key", f"{settings.api_key_file.name} holds one key (not shown)"))
     except ValueError as error:
         results.append(Result("FAIL", "API key", f"{settings.api_key_file.name}: {error}",

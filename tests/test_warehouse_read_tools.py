@@ -9,14 +9,14 @@ from mcp import Client
 import server
 from integrations.warehouse import actions as warehouse_actions
 from integrations.warehouse import read_tools as warehouse_mcp
-from product.decision import DecisionRunner
-from product.monitor import MonitorRunner
+from product.response import ResponseRunner
+from product.investigation import InvestigationRunner
 from product.runtime_store import RuntimeJournal
 from fakes import FakeModel, final, settings
 from test_warehouse import DockerReads, RUN, model_for
-from test_warehouse_decision import selection
+from test_warehouse_response import selection
 from integrations.warehouse.adapter import WarehouseEvidence
-from integrations.warehouse.decision import ACTIONS, ANALYSIS_TOOLS, WarehouseDecisionEvidence, comparison, reviewed_baseline
+from integrations.warehouse.response import ACTIONS, ANALYSIS_TOOLS, WarehouseResponseEvidence, comparison, reviewed_baseline
 from integrations.warehouse.impact import analyze_mission_impact, simulate_response, suspicious_flows
 
 
@@ -36,14 +36,14 @@ def mcp(check):
 
 
 async def call(session, name, args):
-    response = await session.call_tool(name, args)
-    assert not response.is_error, (name, args)
-    return response.structured_content
+    reply = await session.call_tool(name, args)
+    assert not reply.is_error, (name, args)
+    return reply.structured_content
 
 
-async def captured(kind="suspicious", decision=False):
+async def captured(kind="suspicious", response=False):
     reads = DockerReads(kind)
-    evidence = await (WarehouseDecisionEvidence if decision else WarehouseEvidence)(reads).capture(5)
+    evidence = await (WarehouseResponseEvidence if response else WarehouseEvidence)(reads).capture(5)
     return reads, evidence, warehouse_mcp.captures.register(evidence)
 
 
@@ -52,7 +52,7 @@ def test_findings_are_the_accepted_report_for_the_capture(isolated):
         reads, evidence, capture_id = await captured()
         missing = await call(session, "get_investigation_findings", {"capture_id": capture_id})
         assert missing["status"] == "not_found" and missing["limitations"]
-        result = await MonitorRunner(model_for(), warehouse_mcp.WarehouseMcpClient(session, capture_id),
+        result = await InvestigationRunner(model_for(), warehouse_mcp.WarehouseMcpClient(session, capture_id),
                                      settings()).run(run_id=RUN)
         assert result["status"] == "completed"
         other = {**result["report"], "report_id": "RPT-OTHER", "evidence_digest": "0" * 64}
@@ -61,10 +61,10 @@ def test_findings_are_the_accepted_report_for_the_capture(isolated):
         found = await call(session, "get_investigation_findings", {"capture_id": capture_id})
         assert found["status"] == "ok" and found["report"] == result["report"]
         assert "claim" in found["limitations"][0]
-        # Decision's own capture of the same evidence finds the same report.
-        decision = await WarehouseDecisionEvidence(reads).capture(5, end=result["report"]["window_end"])
+        # Response's own capture of the same evidence finds the same report.
+        response = await WarehouseResponseEvidence(reads).capture(5, end=result["report"]["window_end"])
         again = await call(session, "get_investigation_findings",
-                           {"capture_id": warehouse_mcp.captures.register(decision)})
+                           {"capture_id": warehouse_mcp.captures.register(response)})
         assert again["report"]["report_id"] == result["report"]["report_id"]
     mcp(check)
 
@@ -151,7 +151,7 @@ def test_audit_log_is_newest_first_and_bounded(isolated):
         assert empty == {"status": "ok", "returned": 0, "entries": [], "limitations": empty["limitations"]}
         for number in range(60):
             journal.append("audit", {"audit_id": f"AUD-{number:04d}", "created_at": "2026-11-13T00:00:00+00:00",
-                                     "event_type": "decision_proposed", "subject_id": "DEC-1", "details": "x"})
+                                     "event_type": "response_proposed", "subject_id": "DEC-1", "details": "x"})
         (isolated / "audit.jsonl").open("ab").write(b"not json\n")
         newest = await call(session, "get_audit_log", {"limit": 3})
         assert [entry["audit_id"] for entry in newest["entries"]] == ["AUD-0059", "AUD-0058", "AUD-0057"]
@@ -175,20 +175,20 @@ def test_journal_tail_reads_only_the_end_of_a_large_file(tmp_path):
             journal.tail(kind, limit)
 
 
-def test_decision_preflight_reads_the_analysis_of_all_six_over_mcp():
+def test_response_preflight_reads_the_analysis_of_all_six_over_mcp():
     async def check(session):
-        reads, monitor_evidence, monitor_capture = await captured()
-        report = (await MonitorRunner(model_for(), warehouse_mcp.WarehouseMcpClient(session, monitor_capture),
+        reads, investigation_evidence, investigation_capture = await captured()
+        report = (await InvestigationRunner(model_for(), warehouse_mcp.WarehouseMcpClient(session, investigation_capture),
                                       settings()).run(run_id=RUN))["report"]
-        evidence = await WarehouseDecisionEvidence(reads).capture(5, end=report["window_end"])
+        evidence = await WarehouseResponseEvidence(reads).capture(5, end=report["window_end"])
         client = warehouse_mcp.WarehouseMcpClient(session, warehouse_mcp.captures.register(evidence))
         model = FakeModel(final(selection("block_one_destination")))
-        outcome = await DecisionRunner(model, client, settings()).run(report=report, evidence_digest=evidence.digest())
+        outcome = await ResponseRunner(model, client, settings()).run(report=report, evidence_digest=evidence.digest())
         assert outcome["status"] == "completed", outcome
         preflight = [(entry["tool"], entry["arguments"]["action"]) for entry in outcome["trace"]
                      if entry["stage"] == "tool_result" and entry["tool"] in ANALYSIS_TOOLS]
         assert sorted(preflight) == sorted((tool, action) for action in ACTIONS for tool in ANALYSIS_TOOLS)
-        assert all(entry["selected_by"] == "decision_preflight" for entry in outcome["trace"]
+        assert all(entry["selected_by"] == "response_preflight" for entry in outcome["trace"]
                    if entry["stage"] == "tool_result" and entry["tool"] in ANALYSIS_TOOLS)
         assert outcome["api_rounds"] == 1 and outcome["model_tool_calls"] == 0
         assert {"analyze_mission_impact", "simulate_response"} <= set(client.calls)
@@ -201,12 +201,12 @@ def test_decision_preflight_reads_the_analysis_of_all_six_over_mcp():
     mcp(check)
 
 
-def test_decision_stops_when_analysis_is_unavailable():
+def test_response_stops_when_analysis_is_unavailable():
     async def check():
         reads = DockerReads("suspicious")
-        evidence = await WarehouseDecisionEvidence(reads).capture(5)
+        evidence = await WarehouseResponseEvidence(reads).capture(5)
         report_evidence = await WarehouseEvidence(reads).capture(5, end=evidence.end.isoformat())
-        report = (await MonitorRunner(model_for(), report_evidence, settings()).run(run_id=RUN))["report"]
+        report = (await InvestigationRunner(model_for(), report_evidence, settings()).run(run_id=RUN))["report"]
         original = evidence.call_tool
 
         async def broken(name, args):
@@ -216,7 +216,7 @@ def test_decision_stops_when_analysis_is_unavailable():
             return await original(name, args)
         evidence.call_tool = broken
         model = FakeModel(final(selection("block_one_destination")))
-        outcome = await DecisionRunner(model, evidence, settings()).run(report=report, evidence_digest=evidence.digest())
+        outcome = await ResponseRunner(model, evidence, settings()).run(report=report, evidence_digest=evidence.digest())
         assert outcome["status"] == "insufficient_evidence" and model.requests == []
     asyncio.run(check())
 

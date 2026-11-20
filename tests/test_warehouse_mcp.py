@@ -8,14 +8,14 @@ from mcp import Client
 
 import server
 from integrations.warehouse import read_tools as warehouse_mcp
-from product.decision import DecisionRunner
-from product.monitor import MonitorRunner
+from product.response import ResponseRunner
+from product.investigation import InvestigationRunner
 from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from fakes import FakeModel, final, settings
 from test_warehouse import DockerReads, RUN, model_for
-from test_warehouse_decision import selection
+from test_warehouse_response import selection
 from integrations.warehouse.adapter import WarehouseEvidence
-from integrations.warehouse.decision import WarehouseDecisionEvidence
+from integrations.warehouse.response import WarehouseResponseEvidence
 from webapp import deps
 from integrations.warehouse import deps as warehouse_deps
 
@@ -43,9 +43,9 @@ def mcp(check):
     return asyncio.run(run())
 
 
-async def captured(kind="suspicious", decision=False, references=None):
+async def captured(kind="suspicious", response=False, references=None):
     reads = DockerReads(kind)
-    evidence = await (WarehouseDecisionEvidence if decision else WarehouseEvidence)(reads, references).capture(5)
+    evidence = await (WarehouseResponseEvidence if response else WarehouseEvidence)(reads, references).capture(5)
     return reads, evidence, warehouse_mcp.captures.register(evidence)
 
 
@@ -54,7 +54,7 @@ def test_warehouse_tools_are_registered_and_read_only():
         tools = {tool.name: tool for tool in (await session.list_tools()).tools}
         assert READ_TOOLS <= set(tools)
         assert all(tools[name].annotations.read_only_hint is True for name in READ_TOOLS)
-        # Only the approval and control tools can write; none is ever offered to Monitor or Decision.
+        # Only the approval and control tools can write; none is ever offered to Investigation or Response.
         writers = {name for name, tool in tools.items() if tool.annotations.read_only_hint is not True}
         assert writers == WRITE_TOOLS and not writers & set(warehouse_mcp.TOOL_MAP.values())
     mcp(check)
@@ -118,8 +118,8 @@ def test_arguments_are_validated_and_bounded():
                 ("get_warehouse_environment", {}),
                 ("get_warehouse_reference_asset", {"capture_id": capture_id, "asset_id": "asset; drop"}),
                 ("get_warehouse_reference_asset", {"capture_id": capture_id, "asset_id": "A" * 49})):
-            response = await session.call_tool(tool, args)
-            assert response.is_error and response.structured_content is None, (tool, args)
+            reply = await session.call_tool(tool, args)
+            assert reply.is_error and reply.structured_content is None, (tool, args)
         # The server drops an argument a tool doesn't declare; it can't select another run or route.
         plain = (await session.call_tool("get_warehouse_events", {
             "capture_id": capture_id, "minutes": 5, "limit": 10})).structured_content
@@ -179,7 +179,7 @@ def test_response_policy_answers_from_the_reviewed_warehouse_reference(tmp_path)
         data["response_policies"][0]["title"] = "Copied for this capture"
         copy = tmp_path / "warehouse.json"
         copy.write_text(json.dumps(data), encoding="utf-8")
-        _, _, capture_id = await captured(decision=True, references=ReferenceStore(copy))
+        _, _, capture_id = await captured(response=True, references=ReferenceStore(copy))
         bound = (await session.call_tool("get_response_policy", {
             "policy_id": "POL-WH-RESPONSE", "capture_id": capture_id})).structured_content
         assert bound["record"]["title"] == "Copied for this capture"
@@ -194,28 +194,28 @@ def test_response_policy_answers_from_the_reviewed_warehouse_reference(tmp_path)
     mcp(check)
 
 
-def test_monitor_and_decision_run_over_mcp_tool_calls():
+def test_investigation_and_response_run_over_mcp_tool_calls():
     async def check(session):
-        reads, monitor_evidence, monitor_capture = await captured()
-        monitor_client = warehouse_mcp.WarehouseMcpClient(session, monitor_capture)
-        result = await MonitorRunner(model_for(), monitor_client, settings()).run(run_id=RUN)
+        reads, investigation_evidence, investigation_capture = await captured()
+        investigation_client = warehouse_mcp.WarehouseMcpClient(session, investigation_capture)
+        result = await InvestigationRunner(model_for(), investigation_client, settings()).run(run_id=RUN)
         assert result["status"] == "completed", result
         report = result["report"]
-        assert report["mode"] == "warehouse" and report["evidence_digest"] == monitor_evidence.digest()
-        # Warehouse Monitor reads every reference record and the environment up front (no model round).
-        assert set(monitor_client.calls) == {"get_warehouse_events", "get_warehouse_reference_catalog",
+        assert report["mode"] == "warehouse" and report["evidence_digest"] == investigation_evidence.digest()
+        # Warehouse Investigation reads every reference record and the environment up front (no model round).
+        assert set(investigation_client.calls) == {"get_warehouse_events", "get_warehouse_reference_catalog",
                                              "get_warehouse_reference_baseline", "get_warehouse_reference_asset",
                                              "get_warehouse_behavior_guide", "get_warehouse_environment"}
-        decision_evidence = await WarehouseDecisionEvidence(reads).capture(5, end=report["window_end"])
-        decision_client = warehouse_mcp.WarehouseMcpClient(
-            session, warehouse_mcp.captures.register(decision_evidence))
-        outcome = await DecisionRunner(FakeModel(final(selection("block_one_destination"))),
-                                       decision_client, settings()).run(
-            report=report, evidence_digest=decision_evidence.digest())
+        response_evidence = await WarehouseResponseEvidence(reads).capture(5, end=report["window_end"])
+        response_client = warehouse_mcp.WarehouseMcpClient(
+            session, warehouse_mcp.captures.register(response_evidence))
+        outcome = await ResponseRunner(FakeModel(final(selection("block_one_destination"))),
+                                       response_client, settings()).run(
+            report=report, evidence_digest=response_evidence.digest())
         assert outcome["status"] == "completed", outcome
         assert outcome["proposal"]["action"] == "block_one_destination"
         assert {"get_warehouse_environment", "get_warehouse_events", "get_warehouse_reference_catalog",
-                "get_response_policy", "get_warehouse_reference_baseline"} <= set(decision_client.calls)
+                "get_response_policy", "get_warehouse_reference_baseline"} <= set(response_client.calls)
         # Every traced tool result came back from the MCP server as the role's own tool name.
         assert {entry["tool"] for entry in outcome["trace"] if entry["stage"] == "tool_result"} <= set(
             warehouse_mcp.TOOL_MAP)
@@ -224,18 +224,18 @@ def test_monitor_and_decision_run_over_mcp_tool_calls():
 
 def test_roles_keep_their_tool_sets_over_mcp():
     async def check(session):
-        _, _, monitor_capture = await captured()
-        _, _, decision_capture = await captured(decision=True)
-        monitor_client = warehouse_mcp.WarehouseMcpClient(session, monitor_capture)
-        decision_client = warehouse_mcp.WarehouseMcpClient(session, decision_capture)
-        monitor_tools = {tool.name for tool in (await monitor_client.list_tools()).tools}
-        decision_tools = {tool.name for tool in (await decision_client.list_tools()).tools}
-        assert decision_tools - monitor_tools == {"get_response_policy", "analyze_mission_impact",
+        _, _, investigation_capture = await captured()
+        _, _, response_capture = await captured(response=True)
+        investigation_client = warehouse_mcp.WarehouseMcpClient(session, investigation_capture)
+        response_client = warehouse_mcp.WarehouseMcpClient(session, response_capture)
+        investigation_tools = {tool.name for tool in (await investigation_client.list_tools()).tools}
+        response_tools = {tool.name for tool in (await response_client.list_tools()).tools}
+        assert response_tools - investigation_tools == {"get_response_policy", "analyze_mission_impact",
                                                   "simulate_response"}
-        assert all(tool.annotations.read_only_hint is True for tool in (await decision_client.list_tools()).tools)
+        assert all(tool.annotations.read_only_hint is True for tool in (await response_client.list_tools()).tools)
         with pytest.raises(ValueError):
-            await monitor_client.call_tool("get_response_policy", {"policy_id": "POL-WH-RESPONSE"})
-        for client in (monitor_client, decision_client):
+            await investigation_client.call_tool("get_response_policy", {"policy_id": "POL-WH-RESPONSE"})
+        for client in (investigation_client, response_client):
             for name in ("execute_approved_response", "get_warehouse_events", "get_warehouse_capture"):
                 with pytest.raises(ValueError):
                     await client.call_tool(name, {})
@@ -244,61 +244,61 @@ def test_roles_keep_their_tool_sets_over_mcp():
     mcp(check)
 
 
-@pytest.mark.parametrize("change", [None, "during_monitor", "after_decision"])
+@pytest.mark.parametrize("change", [None, "during_investigation", "after_response"])
 def test_dashboard_warehouse_runs_use_mcp_tool_calls(monkeypatch, change):
-    # P2.3b: the dashboard's Monitor and Decision read warehouse evidence through MCP tool calls,
+    # P2.3b: the dashboard's Investigation and Response read warehouse evidence through MCP tool calls,
     # and changed evidence is still stale_evidence.
     from starlette.testclient import TestClient
     reads = DockerReads("suspicious")
     monkeypatch.setattr(warehouse_deps, "WarehouseEvidence", lambda: WarehouseEvidence(reads))
-    monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads))
+    monkeypatch.setattr(warehouse_deps, "WarehouseResponseEvidence", lambda: WarehouseResponseEvidence(reads))
     monkeypatch.setattr(deps, "load_settings", settings)
     monkeypatch.setattr(deps.RuntimeJournal, "append", lambda *args: None)
     clients = {}
 
     class ChangingModel(FakeModel):
         async def create(self, **request):
-            response = await super().create(**request)
-            if change == "during_monitor" and len(self.requests) == 1:  # while the model writes its report
+            reply = await super().create(**request)
+            if change == "during_investigation" and len(self.requests) == 1:  # while the model writes its report
                 reads.events["latest_sequence"] += 1
-            return response
+            return reply
 
-    async def monitor(client, run_id, minutes, progress):
-        clients["monitor"] = client
-        return await MonitorRunner(ChangingModel(*model_for().queue), client, settings(), progress).run(
+    async def investigation(client, run_id, minutes, progress):
+        clients["investigation"] = client
+        return await InvestigationRunner(ChangingModel(*model_for().queue), client, settings(), progress).run(
             run_id=run_id, minutes=minutes)
 
-    async def decision(client, report, digest, progress):
-        clients["decision"] = client
-        return await DecisionRunner(FakeModel(final(selection("block_one_destination"))), client, settings(),
+    async def response(client, report, digest, progress):
+        clients["response"] = client
+        return await ResponseRunner(FakeModel(final(selection("block_one_destination"))), client, settings(),
                                     progress).run(report=report, evidence_digest=digest)
 
-    monkeypatch.setattr(deps, "run_live_monitor", monitor)
-    monkeypatch.setattr(deps, "run_live_decision", decision)
+    monkeypatch.setattr(deps, "run_live_investigation", investigation)
+    monkeypatch.setattr(deps, "run_live_response", response)
     app = server.create_app()
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
-        assert browser.portal.call(app.state.monitor_only, 5).status_code == 202
-        browser.portal.call(lambda: app.state.monitor_task)
-        report = browser.get("/api/monitor").json()
-        assert isinstance(clients["monitor"], warehouse_mcp.WarehouseMcpClient)
-        assert "get_warehouse_events" in clients["monitor"].calls
-        if change == "during_monitor":
+        assert browser.portal.call(app.state.investigation_only, 5).status_code == 202
+        browser.portal.call(lambda: app.state.investigation_task)
+        report = browser.get("/api/investigation").json()
+        assert isinstance(clients["investigation"], warehouse_mcp.WarehouseMcpClient)
+        assert "get_warehouse_events" in clients["investigation"].calls
+        if change == "during_investigation":
             assert report["status"] == "stale_evidence" and report["report"] is None
             return
         assert report["status"] == "completed", report
         tools = [entry["tool"] for entry in report["trace"] if entry["stage"] == "tool_result"]
         assert "get_it_recent_events" in tools and "get_reference_baseline" in tools
-        assert browser.portal.call(app.state.decision_only).status_code == 202
-        browser.portal.call(lambda: app.state.decision_task)
-        state = browser.get("/api/decision").json()
+        assert browser.portal.call(app.state.response_only).status_code == 202
+        browser.portal.call(lambda: app.state.response_task)
+        state = browser.get("/api/response").json()
         assert state["status"] == "completed", state
-        assert isinstance(clients["decision"], warehouse_mcp.WarehouseMcpClient)
-        assert clients["decision"].capture_id != clients["monitor"].capture_id
-        assert {"get_warehouse_environment", "get_response_policy"} <= set(clients["decision"].calls)
-        if change == "after_decision":
+        assert isinstance(clients["response"], warehouse_mcp.WarehouseMcpClient)
+        assert clients["response"].capture_id != clients["investigation"].capture_id
+        assert {"get_warehouse_environment", "get_response_policy"} <= set(clients["response"].calls)
+        if change == "after_response":
             reads.rules["blocked"] = True
-            state = browser.get("/api/decision").json()
+            state = browser.get("/api/response").json()
             assert state["status"] == "stale_evidence" and state["proposal"] is None
 
 
@@ -308,10 +308,10 @@ def test_changed_evidence_is_stale_over_mcp():
         client = warehouse_mcp.WarehouseMcpClient(session, capture_id)
         class ChangingModel(FakeModel):
             async def create(self, **request):
-                response = await super().create(**request)
+                reply = await super().create(**request)
                 if len(self.requests) == 1:  # while the model writes its report
                     reads.events["latest_sequence"] += 1
-                return response
-        result = await MonitorRunner(ChangingModel(*model_for().queue), client, settings()).run(run_id=RUN)
+                return reply
+        result = await InvestigationRunner(ChangingModel(*model_for().queue), client, settings()).run(run_id=RUN)
         assert result["status"] == "stale_evidence" and result["report"] is None
     mcp(check)

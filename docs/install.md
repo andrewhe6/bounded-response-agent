@@ -13,7 +13,7 @@ whose owners agreed: never to a real system, account, firewall or host.
 | What | Why | Check that it works |
 | --- | --- | --- |
 | Docker Desktop (or Docker Engine with Compose v2), running | The systems the agent attaches to run in it | `docker compose version` prints `Docker Compose version v2...` or later |
-| A model's API key: OpenAI's, or another OpenAI-compatible gateway's that serves the Responses API (optional) | Monitor and Decision call it to analyze what the agent flags | You have the key (and, for another gateway, its base URL, such as `https://gateway.example/v1`). Without one, the agent watches and flags, but analyzes nothing |
+| A model's API key: OpenAI's, or another OpenAI-compatible gateway's that serves the Responses API (optional) | Investigation and Response call it to analyze what the agent flags | You have the key (and, for another gateway, its base URL, such as `https://gateway.example/v1`). Without one, the agent watches and flags, but analyzes nothing |
 
 You don't need Python or pipx: the installer brings [uv](https://docs.astral.sh/uv/), and uv
 brings Python 3.14.

@@ -231,8 +231,8 @@ def test_an_opted_in_project_adds_its_services_networks(monkeypatch):
 
 def stages():
     idle = {"status": "idle", "message": "", "api_rounds": 0}
-    return {"analysis_running": False, "generation": 0, "monitor": {**idle, "risk_level": None},
-            "decision": {**idle, "action": None, "target": None, "proposal_id": None},
+    return {"analysis_running": False, "generation": 0, "investigation": {**idle, "risk_level": None},
+            "response": {**idle, "action": None, "target": None, "proposal_id": None},
             "executor": {**idle, "id": None}, "rollback": {**idle, "id": None, "candidates": []},
             "agent_controls": {}, "mission_failed": False}
 

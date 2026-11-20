@@ -1,6 +1,6 @@
 """Bounded autonomy (M3g, decision D11): the gate, the policy grant, the kill switch and the switch.
 
-Offline: the vendored lab runs in process, and Monitor and Decision get fake model replies.
+Offline: the vendored lab runs in process, and Investigation and Response get fake model replies.
 """
 
 import asyncio
@@ -14,22 +14,22 @@ import pytest
 from starlette.testclient import TestClient
 
 from product import autonomy
-from product import monitor
+from product import investigation
 import server
 from integrations.warehouse import actions
 from integrations.warehouse import read_tools as warehouse_mcp
 from product.agent_store import AgentStore
-from product.decision import DecisionRunner
-from product.monitor import MonitorRunner
+from product.response import ResponseRunner
+from product.investigation import InvestigationRunner
 from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from product.runtime_store import RuntimeJournal
 from fakes import FakeModel, final, settings
 from test_dashboard_watch import log, tick
 from test_warehouse import model_for
-from test_warehouse_decision import selection
+from test_warehouse_response import selection
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
 from integrations.warehouse.adapter import WarehouseEvidence
-from integrations.warehouse.decision import WarehouseDecisionEvidence, reviewed_baseline
+from integrations.warehouse.response import WarehouseResponseEvidence, reviewed_baseline
 from integrations.warehouse.executor import WarehouseExecutor
 from integrations.warehouse.grant import WarehouseGrantAuthority
 from integrations.warehouse.impact import closes, suspicious_flows
@@ -98,7 +98,7 @@ def broken(name):
     elif name == "flows_reviewed":
         inputs["proposal"]["flow_review"]["options"][RESTRICT] = {
             "flows": ["workstation-08/label-sync/? > labels.example.test"], "ids": ["E-0000000001"], "note": "x"}
-    elif name == "monitor_needs_review":
+    elif name == "investigation_needs_review":
         inputs["report"] = {"risk_level": "routine"}
     elif name == "evidence_current":
         inputs["current"] = False
@@ -232,38 +232,38 @@ def test_the_kill_switch_mid_flight_stops_the_executor_before_any_write(lab):
 
 @pytest.fixture
 def autonomous(lab, monkeypatch):
-    """The dashboard on the lab's three helper steps; Monitor finds they need review, and Decision's
+    """The dashboard on the lab's three helper steps; Investigation finds they need review, and Response's
     fake model answers from a queue of actions, citing transfers on the flows the action closes."""
     lab.refs.write_bytes(REFERENCE.read_bytes())
     refs = ReferenceStore(lab.refs)
     grants = WarehouseGrantAuthority()
     monkeypatch.setattr(warehouse_deps, "WarehouseEvidence", lambda: WarehouseEvidence(lab.transport.reader, refs))
-    monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence",
-                        lambda: WarehouseDecisionEvidence(lab.transport.reader, refs))
+    monkeypatch.setattr(warehouse_deps, "WarehouseResponseEvidence",
+                        lambda: WarehouseResponseEvidence(lab.transport.reader, refs))
     monkeypatch.setattr(deps, "grant_authority", lambda connector: grants)
     monkeypatch.setattr(warehouse_deps, "WarehouseExecutor", lambda *a, **k: WarehouseExecutor(grants, lab.transport, lab.journal))
     monkeypatch.setattr(deps, "RuntimeJournal", lambda: lab.journal)
     monkeypatch.setattr(deps, "load_settings", settings)
     calls, choices = [], []
 
-    async def fake_monitor(client, run_id, minutes, progress):
-        calls.append("monitor")
-        effective = monitor.capped(replace(settings(), max_api_rounds=8))
-        model = model_for(risk_level="needs_review", decision_review=True,
+    async def fake_investigation(client, run_id, minutes, progress):
+        calls.append("investigation")
+        effective = investigation.capped(replace(settings(), max_api_rounds=8))
+        model = model_for(risk_level="needs_review", response_review=True,
                           assessment="Unapproved helper uploads reached the archive.")
-        return await MonitorRunner(model, client, effective, progress).run(run_id=run_id, minutes=minutes)
+        return await InvestigationRunner(model, client, effective, progress).run(run_id=run_id, minutes=minutes)
 
-    async def fake_decision(client, report, digest, progress):
-        calls.append("decision")
-        effective = monitor.capped(replace(settings(), max_api_rounds=8))
+    async def fake_response(client, report, digest, progress):
+        calls.append("response")
+        effective = investigation.capped(replace(settings(), max_api_rounds=8))
         action = choices.pop(0) if choices else RESTRICT
         flows = suspicious_flows(client.data["events"], reviewed_baseline(refs))
         cited = [event_id for flow in flows if closes(action, flow) for event_id in flow["event_ids"]]
         model = FakeModel(final(selection(action, event_ids=cited[-12:] or ["evt-000001"])))
-        return await DecisionRunner(model, client, effective, progress).run(report=report, evidence_digest=digest)
+        return await ResponseRunner(model, client, effective, progress).run(report=report, evidence_digest=digest)
 
-    monkeypatch.setattr(deps, "run_live_monitor", fake_monitor)
-    monkeypatch.setattr(deps, "run_live_decision", fake_decision)
+    monkeypatch.setattr(deps, "run_live_investigation", fake_investigation)
+    monkeypatch.setattr(deps, "run_live_response", fake_response)
     app = server.create_app(watch_loop=False)
     app.state.watch.reader = lab.transport.reader
     warehouse_mcp.captures.clear()
@@ -291,19 +291,19 @@ def test_an_eligible_restriction_runs_by_policy_and_is_verified(lab, autonomous)
     browser, app, calls, _ = autonomous
     assert browser.get("/api/overview").json()["autonomy"]["mode"] == autonomy.ON  # on by default
     analyze(browser, app)
-    assert calls == ["monitor", "decision"]
+    assert calls == ["investigation", "response"]
     overview = browser.get("/api/overview").json()
-    decision, execution = overview["decision"], overview["execution"]
-    assert decision["status"] == "reviewed" and decision["operator_choice"] == "policy"
-    assert decision["autonomy"]["authorized"] is True and len(decision["autonomy"]["checks"]) == len(autonomy.CHECKS)
+    response, execution = overview["response"], overview["execution"]
+    assert response["status"] == "reviewed" and response["operator_choice"] == "policy"
+    assert response["autonomy"]["authorized"] is True and len(response["autonomy"]["checks"]) == len(autonomy.CHECKS)
     assert execution["status"] == "verified" and execution["authorized_by"] == "policy"
     assert [operation for operation, _ in lab.transport.sent if operation in actions.REGISTRY] == [RESTRICT]
     # Audited with its checks; the ledger holds the authorization and the outcome.
     authorized = audits(lab, "autonomy_authorized")
-    assert len(authorized) == 1 and authorized[0]["subject_id"] == decision["proposal"]["proposal_id"]
+    assert len(authorized) == 1 and authorized[0]["subject_id"] == response["proposal"]["proposal_id"]
     details = json.loads(authorized[0]["details"])
     assert details["grant"] == "policy" and details["checks"] == list(autonomy.CHECKS)
-    assert not audits(lab, "warehouse_decision_approved")  # no operator approval was involved
+    assert not audits(lab, "warehouse_response_approved")  # no operator approval was involved
     ledger = browser.get("/api/autonomy").json()["ledger"]
     assert [entry["outcome"] for entry in ledger] == ["authorized", "verified"]
     assert overview["autonomy"]["used"] == 1 and overview["autonomy"]["cooldown_until"] is not None
@@ -319,9 +319,9 @@ def test_a_block_is_never_run_by_policy(lab, autonomous):
     browser, app, calls, choices = autonomous
     choices.append("block_one_destination")
     analyze(browser, app)
-    decision = browser.get("/api/overview").json()["decision"]
-    assert decision["status"] == "completed" and decision["operator_choice"] is None
-    assert decision["autonomy"]["authorized"] is False and "always needs your approval" in decision["autonomy"]["reason"]
+    response = browser.get("/api/overview").json()["response"]
+    assert response["status"] == "completed" and response["operator_choice"] is None
+    assert response["autonomy"]["authorized"] is False and "always needs your approval" in response["autonomy"]["reason"]
     assert lab.transport.sent == [] and not audits(lab, "autonomy_authorized")
 
 
@@ -335,9 +335,9 @@ def test_switched_off_the_restriction_waits_for_approval_and_the_choice_persists
         "from": autonomy.ON, "to": autonomy.OFF, "by": "operator"}
     assert app.state.store.get_setting(autonomy.SETTING) == autonomy.OFF
     analyze(browser, app)
-    decision = browser.get("/api/overview").json()["decision"]
-    assert decision["status"] == "completed" and decision["proposal"]["action"] == RESTRICT
-    assert decision["autonomy"]["reason"] == "bounded autonomy is switched off"
+    response = browser.get("/api/overview").json()["response"]
+    assert response["status"] == "completed" and response["proposal"]["action"] == RESTRICT
+    assert response["autonomy"]["reason"] == "bounded autonomy is switched off"
     assert lab.transport.sent == [] and "bounded autonomy switched off" in " ".join(log(browser, "agent"))
     assert browser.post("/api/autonomy", json={"mode": autonomy.ON}).json()["mode"] == autonomy.ON
     assert app.state.store.get_setting(autonomy.SETTING) == autonomy.ON
@@ -410,18 +410,18 @@ def test_observe_only_watches_and_proposes_but_nothing_runs(lab, autonomous, mon
     assert switched.json()["writes_allowed"] is False and switched.json()["modes"] == list(autonomy.MODES)
     assert app.state.store.get_setting(autonomy.SETTING) == autonomy.OBSERVE
     analyze(browser, app)
-    assert calls == ["monitor", "decision"]
-    decision = browser.get("/api/overview").json()["decision"]
-    assert decision["status"] == "completed" and decision["proposal"]["action"] == RESTRICT
-    assert decision["autonomy"]["reason"] == "the agent observes only, so no control runs"
-    assert decision["approval_request"] is None  # none requested: nothing could approve it
+    assert calls == ["investigation", "response"]
+    response = browser.get("/api/overview").json()["response"]
+    assert response["status"] == "completed" and response["proposal"]["action"] == RESTRICT
+    assert response["autonomy"]["reason"] == "the agent observes only, so no control runs"
+    assert response["approval_request"] is None  # none requested: nothing could approve it
     assert any(text.startswith("observe-only: restrict_network_flow is proposed for the record")
                for text in log(browser, "agent"))
     assert any("kept for the record, since the agent observes only" in text for text in log(browser, "alert"))
     assert not any("awaiting your approval" in text for text in log(browser, "alert"))
     activity = browser.get("/api/overview").json()["activity"]
     assert activity["kind"] == "scan" and activity["text"].startswith("Observing only: the proposal to")
-    refused = browser.post("/api/decision/review", json=exact(decision["proposal"], execute=True))
+    refused = browser.post("/api/response/review", json=exact(response["proposal"], execute=True))
     assert refused.status_code == 409 and "observes only" in refused.json()["error"]
     assert app.state.grants._grants == {} and lab.transport.sent == []
     # Back to approval-only: the switch lets the agent do more, so it waits for its record.
@@ -430,7 +430,7 @@ def test_observe_only_watches_and_proposes_but_nothing_runs(lab, autonomous, mon
     assert app.state.dashboard.autonomy_mode == autonomy.OBSERVE
     monkeypatch.setattr(deps, "RuntimeJournal", lambda: lab.journal)
     assert browser.post("/api/autonomy", json={"mode": autonomy.OFF}).json()["mode"] == autonomy.OFF
-    approved = browser.post("/api/decision/review", json=exact(decision["proposal"], execute=True))
+    approved = browser.post("/api/response/review", json=exact(response["proposal"], execute=True))
     assert approved.status_code == 200, approved.text
     task = app.state.executor_task
     browser.portal.call(lambda: task)
@@ -443,15 +443,15 @@ def test_switching_to_observe_only_withdraws_an_approval_and_its_held_grant(lab,
     browser, app, _, _ = autonomous
     assert browser.post("/api/autonomy", json={"mode": autonomy.OFF}).status_code == 200
     analyze(browser, app)
-    proposal = browser.get("/api/decision").json()["proposal"]
-    assert browser.get("/api/decision").json()["approval_request"]["status"] == "pending"
-    held = browser.post("/api/decision/review", json=exact(proposal))  # approved, not yet executed
+    proposal = browser.get("/api/response").json()["proposal"]
+    assert browser.get("/api/response").json()["approval_request"]["status"] == "pending"
+    held = browser.post("/api/response/review", json=exact(proposal))  # approved, not yet executed
     assert held.status_code == 200 and app.state.grants._grants
     assert browser.post("/api/autonomy", json={"mode": autonomy.OBSERVE}).status_code == 200
     overview = browser.get("/api/overview").json()
-    assert overview["decision"]["status"] == "stale_evidence"
-    assert overview["decision"]["stale_reason"] == "authority_revoked"
-    assert overview["decision"]["proposal"] is None and overview["execution"]["status"] == "blocked"
+    assert overview["response"]["status"] == "stale_evidence"
+    assert overview["response"]["stale_reason"] == "authority_revoked"
+    assert overview["response"]["proposal"] is None and overview["execution"]["status"] == "blocked"
     assert app.state.grants._grants == {} and app.state.dashboard.grant is None
     revoked = audits(lab, "authority_revoked")
     assert len(revoked) == 1 and revoked[0]["subject_id"] == proposal["proposal_id"]
@@ -477,16 +477,16 @@ def test_a_reference_change_revokes_a_waiting_approval(lab, autonomous, change, 
     browser, app, _, _ = autonomous
     assert browser.post("/api/autonomy", json={"mode": autonomy.OFF}).status_code == 200
     analyze(browser, app)
-    proposal = browser.get("/api/decision").json()["proposal"]
-    assert browser.get("/api/overview").json()["decision"]["status"] == "completed"  # nothing changed yet
+    proposal = browser.get("/api/response").json()["proposal"]
+    assert browser.get("/api/overview").json()["response"]["status"] == "completed"  # nothing changed yet
     edit_reference(lab, change)
-    decision = browser.get("/api/overview").json()["decision"]
-    assert decision["status"] == "stale_evidence" and decision["stale_reason"] == "authority_revoked"
-    assert decision["message"].startswith(f"Withdrawn: {reason}.")
-    request = decision["approval_request"]
+    response = browser.get("/api/overview").json()["response"]
+    assert response["status"] == "stale_evidence" and response["stale_reason"] == "authority_revoked"
+    assert response["message"].startswith(f"Withdrawn: {reason}.")
+    request = response["approval_request"]
     assert request["status"] == "expired" and request["limitations"][0] == f"Withdrawn: {reason}."
     assert json.loads(audits(lab, "authority_revoked")[0]["details"])["reason"] == reason
-    refused = browser.post("/api/decision/review", json=exact(proposal))
+    refused = browser.post("/api/response/review", json=exact(proposal))
     assert refused.status_code == 409 and app.state.grants._grants == {} and lab.transport.sent == []
     tick(browser, app)  # the watch neither re-analyzes on its own nor logs it as an expiry
     assert not any("expired without a decision" in text for text in log(browser))

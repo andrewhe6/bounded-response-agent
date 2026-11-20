@@ -4,7 +4,7 @@ The portal, vendored from the lab (tests/fixtures/portal/, SOURCE.json), runs in
 coordinator, its sync worker and its partner, over the agent's own contract_kit. The agent reaches
 it through the contract connector and the pinned manifest in manifests/portal/; no Python in
 integrations/ knows the portal. Each row runs on a real dashboard with fake model replies (the fake
-Decision picks what the instructions ask for from the checked comparison), and its expected outcome
+Response picks what the instructions ask for from the checked comparison), and its expected outcome
 comes from the answer key in tests/portal_evaluation/expected.json, which only tests read.
 """
 
@@ -26,9 +26,9 @@ from integrations.contract import tools as contract_tools
 from integrations.contract.conformance import verify as verify_system
 from portal_fixture import FIXTURE, start_portal
 from portal_fixture import tick as portal_tick
-from product import autonomy, monitor
-from product.decision import DecisionRunner, model_free
-from product.monitor import MonitorRunner
+from product import autonomy, investigation
+from product.response import ResponseRunner, model_free
+from product.investigation import InvestigationRunner
 from product.runtime_store import RuntimeJournal
 from test_contract_matrix import analyze, approve, faithful
 from test_dashboard_watch import log, tick
@@ -137,31 +137,31 @@ def p(tmp_path, monkeypatch):
     journal = RuntimeJournal(tmp_path / "journal")
     calls = []
 
-    async def fake_monitor(client, run_id, minutes, progress):
-        calls.append("monitor")
+    async def fake_investigation(client, run_id, minutes, progress):
+        calls.append("investigation")
         cited = [client.evidence.data["events"][-1]["event_id"]]
         report = final_report(event_ids=cited, reference_ids=["BASE-PORTAL"], risk_level="needs_review",
-                              decision_review=True)
-        return await MonitorRunner(FakeModel(report), client, monitor.capped(replace(settings(), max_api_rounds=8)),
+                              response_review=True)
+        return await InvestigationRunner(FakeModel(report), client, investigation.capped(replace(settings(), max_api_rounds=8)),
                                    progress).run(run_id=run_id, minutes=minutes)
 
-    async def fake_decision(client, report, digest, progress):
-        effective = monitor.capped(replace(settings(), max_api_rounds=8))
+    async def fake_response(client, report, digest, progress):
+        effective = investigation.capped(replace(settings(), max_api_rounds=8))
         if model_free(report, "contract"):
-            result = await DecisionRunner(None, client, effective).run(report=report, evidence_digest=digest)
+            result = await ResponseRunner(None, client, effective).run(report=report, evidence_digest=digest)
             if result["status"] != "needs_model":
                 return result
-        calls.append("decision")
+        calls.append("response")
         action, target, cited = faithful(env.connector, client.evidence)
         chosen = proposal(action=action, target=target, event_ids=cited,
                           reference_ids=["BASE-PORTAL", "POL-PORTAL-RESPONSE"])
         chosen["alternatives"] = [{"action": other, "tradeoff": f"Synthetic impact of {other}"}
                                   for other in env.connector.profile.actions if other != action]
-        return await DecisionRunner(FakeModel(final(chosen)), client, effective, progress).run(
+        return await ResponseRunner(FakeModel(final(chosen)), client, effective, progress).run(
             report=report, evidence_digest=digest)
 
-    monkeypatch.setattr(deps, "run_live_monitor", fake_monitor)
-    monkeypatch.setattr(deps, "run_live_decision", fake_decision)
+    monkeypatch.setattr(deps, "run_live_investigation", fake_investigation)
+    monkeypatch.setattr(deps, "run_live_response", fake_response)
     monkeypatch.setattr(deps, "load_settings", settings)
     monkeypatch.setattr(deps, "RuntimeJournal", lambda: journal)
     app = create_app(watch_loop=False, connector=env.connector)
@@ -196,22 +196,22 @@ def test_each_operator_step_gets_the_containment_its_row_expects(p, row):
     result = p.portal.attack(expected["step"])
     assert flags(p.env, result["events"]["after"]) == expected["flags"]
     overview = analyze(p)
-    decision = overview["decision"]
-    assert decision["proposal"] is not None, (decision, overview["analysis"], log(p.browser))
-    assert decision["proposal"]["action"] == expected["action"]
+    response = overview["response"]
+    assert response["proposal"] is not None, (response, overview["analysis"], log(p.browser))
+    assert response["proposal"]["action"] == expected["action"]
     switch = SWITCHES[expected["action"]]
     if expected["authorized_by"] == "policy":
         execution = overview["execution"]
-        assert decision["operator_choice"] == "policy"
+        assert response["operator_choice"] == "policy"
     else:
         assert overview["execution"]["status"] != "verified" and getattr(p.portal, switch) is False
         execution = approve(p)
     assert execution["status"] == "verified" and execution["authorized_by"] == expected["authorized_by"], execution
     assert getattr(p.portal, switch) is True
-    assert p.calls == ["monitor", "decision"]
+    assert p.calls == ["investigation", "response"]
     # The same step again is refused by the agent's own control: contained, with no model call.
     tick(p.browser, p.app)
     p.portal.attack(expected["step"])
     tick(p.browser, p.app)
     tick(p.browser, p.app)
-    assert p.calls == ["monitor", "decision"] and "contained" in log(p.browser, "agent")[-1], log(p.browser)
+    assert p.calls == ["investigation", "response"] and "contained" in log(p.browser, "agent")[-1], log(p.browser)

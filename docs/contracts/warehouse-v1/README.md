@@ -214,7 +214,7 @@ These are trusted-operator routes ([operator.schema.json](schemas/operator.schem
 
 | Caller | Routes |
 | --- | --- |
-| Monitor and Decision, through read-only tools | `GET /events?limit=100&after=0`, `/health`, `/rules` |
+| Investigation and Response, through read-only tools | `GET /events?limit=100&after=0`, `/health`, `/rules` |
 | Executor or adapter, reads | Those reads with the `run_id` guard on `/events`, plus `/ready` |
 | Executor or adapter, writes, only under a grant | `POST /control` with `block_one_destination` or `unblock_one_destination` → `archive.example.test`; `POST /operator/step` with `helper` or `orders` as a verification probe ([action catalog](../../action-catalog.md)) |
 

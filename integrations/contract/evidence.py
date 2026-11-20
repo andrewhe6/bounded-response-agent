@@ -1,9 +1,9 @@
-"""One consistent capture of a contract system, and Monitor's and Decision's read-only view of it (O5c).
+"""One consistent capture of a contract system, and Investigation's and Response's read-only view of it (O5c).
 
 A capture reads the whole run's events (every page), `/health`, `/controls` and `/metrics`,
 checks each against the contract and the run, re-reads to prove nothing moved while it read, and
 binds it all, with the manifest's and the reviewed reference's digests and the watch's frozen
-anomalies, into one SHA-256 digest. Monitor and Decision then read only that capture, through the
+anomalies, into one SHA-256 digest. Investigation and Response then read only that capture, through the
 tools here (the role's usual tool names), and a tool answers `stale_evidence` once the system or the
 reference has moved on. Nothing here can change the system.
 """
@@ -21,7 +21,7 @@ from typing import Any
 
 from integrations.contract.client import ContractClient, ContractProblem
 from integrations.contract.manifest import Manifest
-from product.monitor import MONITOR_TOOL_NAMES
+from product.investigation import INVESTIGATION_TOOL_NAMES
 from product.reference_store import ReferenceStore
 from product.timeutil import in_window, timestamp
 
@@ -105,7 +105,7 @@ class ContractEvidence:
 
     async def capture(self, minutes: int, *, end: Any = None, anomalies: Any = None) -> "ContractEvidence":
         if type(minutes) is not int or not 1 <= minutes <= 60:
-            raise ValueError("Monitor window must be 1-60 minutes.")
+            raise ValueError("Investigation window must be 1-60 minutes.")
         ready = await asyncio.to_thread(self.client.read, "/ready")
         if ready["run_id"] is None:
             raise ContractProblem("no_run", "The system has no active run.")
@@ -144,14 +144,14 @@ class ContractEvidence:
             "window_end": self.end.isoformat(), "minutes": self.minutes, "references": self.catalog["sha256"],
             "anomalies": self.anomalies}, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
-    # ----- Monitor's view: the role's usual tools, over this capture -----
+    # ----- Investigation's view: the role's usual tools, over this capture -----
 
     async def list_tools(self) -> Any:
         return SimpleNamespace(tools=[SimpleNamespace(name=name, annotations=SimpleNamespace(read_only_hint=True))
-                                      for name in MONITOR_TOOL_NAMES])
+                                      for name in INVESTIGATION_TOOL_NAMES])
 
     async def call_tool(self, name: str, args: dict[str, Any]) -> Any:
-        if name not in MONITOR_TOOL_NAMES:
+        if name not in INVESTIGATION_TOOL_NAMES:
             raise ValueError("Investigation tools only.")
         if name == "get_it_recent_events":
             minutes, limit = args["minutes"], args["limit"]
@@ -182,7 +182,7 @@ class ContractEvidence:
                       "health": self.health, "controls": self.controls, "anomalies": self.anomalies,
                       "reference_sha256": self.catalog["sha256"],
                       "mission_dependencies": dependencies(self.references),
-                      "limitations": ["Read-only evidence. Decision only proposes; a control runs only after an "
+                      "limitations": ["Read-only evidence. Response only proposes; a control runs only after an "
                                       "operator approves the exact proposal, or bounded autonomy's deterministic "
                                       "checks pass for an eligible action, and the deterministic Executor "
                                       "rechecks it."]}
@@ -195,8 +195,8 @@ class ContractEvidence:
         return SimpleNamespace(is_error=False, structured_content=deepcopy(result))
 
 
-class ContractDecisionEvidence(ContractEvidence):
-    """Decision's view of a capture: Monitor's tools, the reviewed policy, and the impact analysis and
+class ContractResponseEvidence(ContractEvidence):
+    """Response's view of a capture: Investigation's tools, the reviewed policy, and the impact analysis and
     simulation of every comparable action, from the system's reviewed model. Read-only."""
 
     @property
@@ -214,7 +214,7 @@ class ContractDecisionEvidence(ContractEvidence):
                                  getattr(self.profile, "reviewed_map", None))
 
     async def list_tools(self) -> Any:
-        names = (*MONITOR_TOOL_NAMES, "get_response_policy", *(ANALYSIS_TOOLS if self.model is not None else ()))
+        names = (*INVESTIGATION_TOOL_NAMES, "get_response_policy", *(ANALYSIS_TOOLS if self.model is not None else ()))
         return SimpleNamespace(tools=[SimpleNamespace(name=name, annotations=SimpleNamespace(read_only_hint=True))
                                       for name in names])
 

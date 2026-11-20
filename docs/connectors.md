@@ -73,12 +73,12 @@ in the lab folder. Loopback ports and fixed local commands for both come from `p
 | The watch's scan | `scanner()`, `reader()`, `reviewed_baseline()`, `baseline_view()`, `classify(event, view)`, `applied_controls()`, `own_controls()`, `contained()`, `read_problem()`, `business_count()`, `problem_kinds`, `transient_problems`, `repair_rules`, `wording` | The model-free scan every few seconds: new events, the rule each matches (rules are reviewed data, `product/detection/rules.py`), the containment echo that needs no analysis, and the watch's own sentences |
 | Counters | `metric_scope()`, `metric_ignore()`, `describe_series()`, `metric_limits(baseline)` | The anomaly detector (`product/detection/anomaly.py`): which series to learn and judge, which labels mark a control's effect, how to word a series, and the reviewed hard limits |
 | Flows and the map | `flow_evidence(events, metrics, runtime)`, `pinned_map()` | The flow graph (`product/flowgraph.py`, S1): the flows the events and counters show in the system's own entity keys (which key a flow starts at and which it reaches), whether the baseline approves each and whether it is suspicious, the services and their container networks, the targets outside the system, and which flows each forward action would cut. The core builds a bounded graph with stable IDs from it, knowing none of its words. `pinned_map()` gives the system's reviewed map (`product/flowmap.py`, S3) only when a lock pins exactly its bytes; the contract connector reads `manifests/<system>/map.json` |
-| Evidence | `capture(minutes, end=, anomalies=)`, `decision_capture()`, `references()`, `evidence_client()`, `proposal_current()`, `pinned_policy()`, `proposal_effect()` | One consistent capture bound by a digest, with the watch's anomalies frozen into it; Monitor's and Decision's read-only MCP view of it; whether a waiting proposal still holds |
+| Evidence | `capture(minutes, end=, anomalies=)`, `response_capture()`, `references()`, `evidence_client()`, `proposal_current()`, `pinned_policy()`, `proposal_effect()` | One consistent capture bound by a digest, with the watch's anomalies frozen into it; Investigation's and Response's read-only MCP view of it; whether a waiting proposal still holds |
 | Authority and execution | `grant_checks()`, `executor(grants, journal, before_write=)`, `lookup(operation)`, `control_tool_call()`, `register_tools(mcp)`, `live_executions()`, `restore_candidates()` | The connector's half of every grant, the executor that applies and verifies one control (calling `before_write` immediately before each write), the read-only reconciliation of an unsettled operation, and what would bring the system back to normal |
 | Presentation | `flagged_rows()`, `topology()`, `map_view(...)` | The dashboard's map: the system's parts and paths, and their state now and after approving the waiting proposal |
 
 The analysis profile a capture carries (`evidence.profile`; for the warehouse,
-`integrations/warehouse/profile.py`) tells Monitor and Decision what they need about the system:
+`integrations/warehouse/profile.py`) tells Investigation and Response what they need about the system:
 the model instructions, the event IDs a report may cite (`event_id_pattern`; the warehouse's are
 `evt-NNNNNN`, the kiosk's `ksk-NNNNN`), the comparable actions and their exact targets, the policy
 and baseline IDs, the checked comparison, and the system's own rules for a proposal.
@@ -98,7 +98,7 @@ the scan's business count is `business`.
    out of everything the agent reads.
 2. **Write a reviewed reference.** A baseline (with its detection rules and any `metric_limits`), a
    response policy (allowed actions, which need approval, autonomy limits if any) and the records
-   Monitor and Decision may cite. The core checks the envelope and the records it reads
+   Investigation and Response may cite. The core checks the envelope and the records it reads
    (`product/reference_store.py`); the connector checks its own (`ReferenceStore(path, records=…)`;
    the warehouse's are in `integrations/warehouse/reference.py`). Pin the policy's digest in the
    connector's grant checks.
@@ -121,7 +121,7 @@ configured by the system's reviewed manifest (decisions D19, D20). The `[contrac
 names the system and where it listens; `manifests/<system>/manifest.json` and its reference say what
 the agent knows about it, and `manifests/lock.json` pins both. A manifest that isn't pinned observes
 only. Every answer is checked against the contract's schema and the run; the scan, the capture,
-Monitor's tools and the reconciliation lookup (`/operations/{id}`) all read through
+Investigation's tools and the reconciliation lookup (`/operations/{id}`) all read through
 `client.py`. The format of a manifest is in `integrations/contract/manifest.py`.
 
 Two systems run through it today, each with a pinned manifest and an offline matrix:
@@ -161,7 +161,7 @@ the impact tool and the grant recheck alike.
 | `reference.py`, `labels.py` | The reviewed reference's own record checks, and what the dashboard calls the lab's actions, rules and functions |
 | `adapter.py` | Strict read adapter: fixed GET routes on the loopback read port, every shape validated |
 | `watch.py`, `rules.py`, `metrics.py` | The scanner, the rules' checks and default pack, and the counters the detector judges |
-| `actions.py`, `impact.py`, `decision.py`, `profile.py` | The action registry, mission impact and simulation, the checked comparison, and the analysis profile |
+| `actions.py`, `impact.py`, `response.py`, `profile.py` | The action registry, mission impact and simulation, the checked comparison, and the analysis profile |
 | `grant.py`, `executor.py`, `control.py`, `operations.py` | Grant checks and the pinned policy digest, the Executor, the control transport (`docker compose exec`, the credential stays in the lab) and the read-only lookup |
 | `read_tools.py`, `control_tools.py` | The capture-bound read tools and the grant-bound control tools on the dashboard's MCP server |
 | `topology.py` | The lab's map |

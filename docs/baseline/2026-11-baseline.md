@@ -152,7 +152,7 @@ Two stashes exist; both were kept:
 
 | Stash | Commit | Message |
 | --- | --- | --- |
-| `stash@{0}` | `371f2f9d8db050478b2b6064ea1fa310545bf14e` | On andrew-warehouse-adapter: warehouse adapter, Monitor, dashboard, draft baseline (undone 2026-11-03) |
+| `stash@{0}` | `371f2f9d8db050478b2b6064ea1fa310545bf14e` | On andrew-warehouse-adapter: warehouse adapter, Investigation, dashboard, draft baseline (undone 2026-11-03) |
 | `stash@{1}` | `8677a58737eacae6ffd133c4ec226bbe93a3662a` | WIP on dev-rainem-branch1: a3b02f6 MCP 101 assignment |
 
 `git ls-remote` verified these live tips without updating local refs. The cached

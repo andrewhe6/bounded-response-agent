@@ -1,7 +1,7 @@
 // The outcome card (what the Executor verified) and the restore card (the undo or the repair).
 
 import { byId, fill, h, show } from './dom.js';
-import { countdownSpan } from './decision.js';
+import { countdownSpan } from './response.js';
 import { EXECUTION, actionLabel, humanize, localTime } from './format.js';
 
 function chip(id, text, tone) {

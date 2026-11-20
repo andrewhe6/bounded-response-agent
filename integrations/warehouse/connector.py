@@ -13,7 +13,7 @@ from typing import Any, Mapping, Sequence
 
 from integrations.warehouse import (actions, control_tools, deps, flows, labels, metrics, operations, read_tools,
                                     topology, watch)
-from integrations.warehouse.decision import BASELINE_ID, POLICY_ID, reviewed_baseline
+from integrations.warehouse.response import BASELINE_ID, POLICY_ID, reviewed_baseline
 from integrations.warehouse.grant import WarehouseGrantChecks, pinned_policy
 from integrations.warehouse.impact import BaselineView, anomalous_flows, simulate_response, suspicious_flows
 from integrations.warehouse.settings import SUPPORTED_CONTRACT, load_warehouse_settings
@@ -125,9 +125,9 @@ class WarehouseConnector:
         options = {key: value for key, value in (("end", end), ("anomalies", anomalies)) if value}
         return await deps.WarehouseEvidence().capture(minutes, **options)
 
-    async def decision_capture(self, minutes: int, *, end: Any, anomalies: Any = None):
+    async def response_capture(self, minutes: int, *, end: Any, anomalies: Any = None):
         options = {"anomalies": anomalies} if anomalies else {}
-        return await deps.WarehouseDecisionEvidence().capture(minutes, end=end, **options)
+        return await deps.WarehouseResponseEvidence().capture(minutes, end=end, **options)
 
     def references(self) -> Any:
         return deps.WarehouseEvidence().references
@@ -175,7 +175,7 @@ class WarehouseConnector:
         return pinned_policy(references)
 
     def proposal_effect(self, proposal: dict, evidence: Any) -> dict | None:
-        """What approving the proposal would change, from the same pure simulation Decision
+        """What approving the proposal would change, from the same pure simulation Response
         compared (`simulate_response`), on the proposal's own capture. It changes nothing."""
         if not proposal or evidence is None or proposal.get("mode") != self.id:
             return None

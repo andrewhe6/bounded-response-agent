@@ -18,7 +18,7 @@ from typing import Callable
 
 from integrations.warehouse import actions
 from product.runtime_store import RuntimeJournal
-from integrations.warehouse.decision import reviewed_baseline
+from integrations.warehouse.response import reviewed_baseline
 from integrations.warehouse.adapter import read_run_events, timestamp, validate_controls, validate_state
 from integrations.warehouse.control import BLOCK, UNBLOCK, DESTINATION, WarehouseControl, probe_operation, valid_run
 from integrations.warehouse.impact import BACKUP, EFFECTS, WORKSTATION, anomalous_flows, closes, suspicious_flows

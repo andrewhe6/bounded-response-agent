@@ -4,7 +4,7 @@ The warehouse's model as reviewed data (tests/warehouse_model.py) runs through t
 recorded run W01-W09, under every control state a run can be in, with and without the reviewed
 mission dependencies and with anomaly-flagged flows; the candidates, flows, requests and change
 records it computes equal the warehouse comparison's. tests/test_matrix.py checks the same on every
-matrix row, at each Decision the dashboard runs.
+matrix row, at each Response the dashboard runs.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from integrations.warehouse.decision import comparison, mission_dependencies
+from integrations.warehouse.response import comparison, mission_dependencies
 from integrations.warehouse.reference import WarehouseReferenceStore
 from product.comparison import Model, state_predicate
 from test_warehouse import default_controls
@@ -95,9 +95,9 @@ def test_the_engine_refuses_a_model_outside_its_language():
         broken = deepcopy(COMPARISON)
         change(broken)
         with pytest.raises(ValueError):
-            Model(broken, ACTIONS, monitor="continue_monitoring", policy_id="POL-X")
+            Model(broken, ACTIONS, investigation="continue_monitoring", policy_id="POL-X")
     with pytest.raises(ValueError):
-        Model(COMPARISON, [{**ACTIONS[0], "stops": [{"planet": "x"}]}], monitor="continue_monitoring",
+        Model(COMPARISON, [{**ACTIONS[0], "stops": [{"planet": "x"}]}], investigation="continue_monitoring",
               policy_id="POL-X")
     holds = state_predicate({"all": [{"control": "a"}, {"not": {"service": "s"}}, {"healthy": True}]})
     assert holds({"controls": {"a": True}, "services": {"s": False}, "healthy": True})

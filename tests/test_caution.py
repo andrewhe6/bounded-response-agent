@@ -113,7 +113,7 @@ def test_an_unreviewed_flow_makes_the_restriction_wait_for_a_person(p, monkeypat
     portal_tick(p.env, 3)
     p.portal.attack(ROWS["PRT-03"]["step"])
     overview = analyze(p)
-    proposal = overview["decision"]["proposal"]
+    proposal = overview["response"]["proposal"]
     assert proposal["action"] == HELPER
     option = proposal["flow_review"]["options"][HELPER]
     assert option["flows"] == ["sync-worker/share-helper/svc-mirror > partner.example.test"]
@@ -132,7 +132,7 @@ def test_a_pinned_map_that_covers_the_flow_lets_autonomy_act(p, monkeypatch):
     portal_tick(p.env, 3)
     p.portal.attack(ROWS["PRT-03"]["step"])
     overview = analyze(p)
-    assert overview["decision"]["proposal"]["flow_review"]["options"][HELPER]["flows"] == []
+    assert overview["response"]["proposal"]["flow_review"]["options"][HELPER]["flows"] == []
     assert overview["execution"]["status"] == "verified" and overview["execution"]["authorized_by"] == "policy"
 
 
@@ -145,7 +145,7 @@ def test_a_draft_or_unpinned_map_never_lifts_the_caution(p, monkeypatch, status)
     portal_tick(p.env, 3)
     p.portal.attack(ROWS["PRT-03"]["step"])
     overview = analyze(p)
-    assert overview["decision"]["proposal"]["flow_review"]["options"][HELPER]["flows"]
+    assert overview["response"]["proposal"]["flow_review"]["options"][HELPER]["flows"]
     assert overview["execution"]["status"] != "verified"
 
 

@@ -126,7 +126,7 @@ def test_journal_appends_separate_jsonl_and_rejects_bad_records(tmp_path) -> Non
               "window_start": "2026-01-15T14:00:00+00:00", "window_end": "2026-01-15T14:05:00+00:00",
               "reference_sha256": "a" * 64, "model": "synthetic-test-model",
               "assessment": "One routine synthetic sign-in event", "risk_level": "routine",
-              "confidence": "low", "decision_review": False, "reference_ids": ["BASE-REPORT-01"],
+              "confidence": "low", "response_review": False, "reference_ids": ["BASE-REPORT-01"],
               "event_ids": ["it-0001"], "observations": ["One synthetic sign-in event"],
               "hypotheses": [], "missing_evidence": [], "limitations": ["Intent unknown"],
               "reference_version": "1.0.0"}

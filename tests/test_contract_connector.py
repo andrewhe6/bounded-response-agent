@@ -104,7 +104,7 @@ def test_lost_events_and_a_changed_system_are_named(tmp_path):
     assert refused.value.kind == "incompatible" and other.read_problem(refused.value).fix
 
 
-def test_a_capture_is_consistent_and_monitor_reads_only_it(tmp_path):
+def test_a_capture_is_consistent_and_investigation_reads_only_it(tmp_path):
     env = connected(tmp_path)
     env.notes.read("key-staff")
     env.notes.export(2048, destination="elsewhere.example.test")

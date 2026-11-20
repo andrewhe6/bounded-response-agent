@@ -15,18 +15,18 @@ from starlette.testclient import TestClient
 import server
 from integrations.warehouse import control
 from integrations.warehouse import executor as execution
-from product.decision import DecisionRunner
+from product.response import ResponseRunner
 from integrations.warehouse.settings import WarehouseSettings
-from product.monitor import MonitorRunner
+from product.investigation import InvestigationRunner
 from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from product.runtime_store import RuntimeJournal
 from fakes import FakeModel, final, settings
 from lab_fixture import start_lab
 from test_warehouse import model_for
 from test_warehouse_approval import review  # noqa: F401 - shared dashboard fixture
-from test_warehouse_decision import selection
+from test_warehouse_response import selection
 from integrations.warehouse.adapter import WarehouseEvidence
-from integrations.warehouse.decision import WarehouseDecisionEvidence
+from integrations.warehouse.response import WarehouseResponseEvidence
 from integrations.warehouse.executor import WarehouseExecutor
 from integrations.warehouse.grant import WarehouseGrantAuthority
 from webapp import deps
@@ -99,12 +99,12 @@ def lab(tmp_path, monkeypatch):
 async def approved(lab):
     lab.refs.write_bytes(Path("reference/warehouse_reference.json").read_bytes())
     refs = ReferenceStore(lab.refs)
-    monitor = await WarehouseEvidence(lab.transport.reader, refs).capture(5)
-    report = (await MonitorRunner(model_for(), monitor, settings()).run(run_id=lab.run))["report"]
-    evidence = await WarehouseDecisionEvidence(lab.transport.reader, refs).capture(5, end=report["window_end"])
+    investigation = await WarehouseEvidence(lab.transport.reader, refs).capture(5)
+    report = (await InvestigationRunner(model_for(), investigation, settings()).run(run_id=lab.run))["report"]
+    evidence = await WarehouseResponseEvidence(lab.transport.reader, refs).capture(5, end=report["window_end"])
     choice = selection(control.BLOCK)
     choice["event_ids"] = ["evt-000007"]
-    result = await DecisionRunner(FakeModel(final(choice)), evidence, settings()).run(
+    result = await ResponseRunner(FakeModel(final(choice)), evidence, settings()).run(
         report=report, evidence_digest=evidence.digest())
     assert result["status"] == "completed", result
     proposal = result["proposal"]
@@ -425,15 +425,15 @@ def test_container_helper_keeps_credential_inside_and_uses_fixed_routes(monkeypa
         if operation == PROBE:
             assert request.full_url == "http://127.0.0.1:8001/operator/step"
             assert body == {"run_id": run_id, "activity": "helper"}
-            response = {"run_id": run_id, "orders_accepted": 2, "requests": ["denied"],
+            http_reply = {"run_id": run_id, "orders_accepted": 2, "requests": ["denied"],
                         "event_sequence": {"after": 4, "last": 9}}
         else:
             assert request.full_url == "http://127.0.0.1:8001/control"
             assert body == {"run_id": run_id, "action": operation, "target": control.DESTINATION}
             rule = {"run_id": run_id, "destination": control.DESTINATION, "blocked": operation == control.BLOCK}
-            response = {"run_id": run_id, "before": {**rule, "blocked": not rule["blocked"]}, "after": rule,
+            http_reply = {"run_id": run_id, "before": {**rule, "blocked": not rule["blocked"]}, "after": rule,
                         "event_sequence": {"after": 3, "last": 4}}
-        stream = BytesIO(json.dumps(response).encode())
+        stream = BytesIO(json.dumps(http_reply).encode())
         stream.status = 200
         return stream
     monkeypatch.setattr(urllib.request, "build_opener", lambda *handlers: SimpleNamespace(open=opened))
@@ -525,11 +525,11 @@ def test_transport_never_relays_unvalidated_stdout(monkeypatch, lab_settings, re
 
 @pytest.mark.parametrize("fault", ["expired", "events", "policy", "spent"])
 def test_dashboard_disables_stale_or_spent_grant(review, fault):
-    # Use the existing real Monitor/Decision/dashboard fixture without control calls.
+    # Use the existing real Investigation/Response/dashboard fixture without control calls.
     from test_warehouse_approval import propose
     browser, app, reads, ref, _ = review
     request = propose(review)
-    assert browser.post("/api/decision/review", json=request).status_code == 200
+    assert browser.post("/api/response/review", json=request).status_code == 200
     assert browser.get("/api/executor").json()["status"] == "ready"
     grant = next(iter(app.state.grants._grants.values()))
     if fault == "expired": grant["expires_at"] = "2000-01-01T00:00:00+00:00"
@@ -560,29 +560,29 @@ def test_dashboard_executes_server_held_grant_once(lab, monkeypatch, automatic, 
     monkeypatch.setattr(warehouse_deps, "WarehouseExecutor", lambda *a, **k: executor)
     monkeypatch.setattr(deps, "RuntimeJournal", lambda: lab.journal)
     app = server.create_app()
-    app.state.monitor_state.update(status="completed", mode="warehouse", report=report)
-    app.state.decision_state.update(status="completed", proposal=proposal, operator_choice=None)
-    # Populate the normal evidence handoff through the real dashboard Decision path.
-    monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence", lambda: evidence)
+    app.state.investigation_state.update(status="completed", mode="warehouse", report=report)
+    app.state.response_state.update(status="completed", proposal=proposal, operator_choice=None)
+    # Populate the normal evidence handoff through the real dashboard Response path.
+    monkeypatch.setattr(warehouse_deps, "WarehouseResponseEvidence", lambda: evidence)
     monkeypatch.setattr(deps, "load_settings", settings)
-    async def decision(*_):
+    async def response(*_):
         return {"status": "completed", "message": "Reviewed", "proposal": proposal, "trace": [],
                 "api_rounds": 1, "model_tool_calls": 0, "model": "test"}
-    monkeypatch.setattr(deps, "run_live_decision", decision)
+    monkeypatch.setattr(deps, "run_live_response", response)
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
-        assert browser.portal.call(app.state.decision_only).status_code == 202
-        browser.portal.call(lambda: app.state.decision_task)
+        assert browser.portal.call(app.state.response_only).status_code == 202
+        browser.portal.call(lambda: app.state.response_task)
         request = {k: proposal[k] for k in ("proposal_id", "action", "target")}
         if automatic:
             with ThreadPoolExecutor(max_workers=2) as pool:
-                replies = list(pool.map(lambda _: browser.post("/api/decision/review",
+                replies = list(pool.map(lambda _: browser.post("/api/response/review",
                     json={**request, "choice": "approve", "execute": True}), range(2)))
             assert sorted(r.status_code for r in replies) == [200, 409]
             accepted = next(r.json() for r in replies if r.status_code == 200)
             assert accepted["operator_choice"] == "approve" and "Executor started" in accepted["message"]
         else:
-            assert browser.post("/api/decision/review", json={**request, "choice": "approve"}).status_code == 200
+            assert browser.post("/api/response/review", json={**request, "choice": "approve"}).status_code == 200
             assert browser.get("/api/executor").json()["status"] == "ready"
             assert browser.post("/api/executor/start", json={**request, "target": "other.test"}).status_code == 409
             with ThreadPoolExecutor(max_workers=2) as pool:
@@ -594,7 +594,7 @@ def test_dashboard_executes_server_held_grant_once(lab, monkeypatch, automatic, 
                                     "exception": "failed", "mission": "rolled_back"}[fault], result
         assert len(calls) == 1
         assert browser.post("/api/executor/start", json=request).status_code == 409
-        assert browser.post("/api/decision/review", json={**request, "choice": "approve", "execute": True}).status_code == 409
+        assert browser.post("/api/response/review", json={**request, "choice": "approve", "execute": True}).status_code == 409
         if fault in {"events", "exception"}:
             assert lab.transport.sent == []
         elif fault == "mission":
@@ -604,7 +604,7 @@ def test_dashboard_executes_server_held_grant_once(lab, monkeypatch, automatic, 
             assert lab.transport.sent == [(control.BLOCK, lab.run), (PROBE, lab.run)]
         assert "grant_id" not in json.dumps(result) and lab.service.token() not in json.dumps(result)
         assert "private diagnostic" not in json.dumps(result)
-        assert app.state.monitor_state["status"] == "stale_evidence"
+        assert app.state.investigation_state["status"] == "stale_evidence"
         records = [json.loads(line) for line in (lab.journal.directory / "audit.jsonl").read_text().splitlines()]
-        assert [r["event_type"] for r in records[:2]] == ["decision_proposed", "warehouse_decision_approved"]
-        assert sum(r["event_type"] == "warehouse_decision_approved" for r in records) == 1
+        assert [r["event_type"] for r in records[:2]] == ["response_proposed", "warehouse_response_approved"]
+        assert sum(r["event_type"] == "warehouse_response_approved" for r in records) == 1

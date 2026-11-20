@@ -1,4 +1,4 @@
-"""Append-only local JSONL records for a future Monitor/Decision workflow."""
+"""Append-only local JSONL records for a future Investigation/Response workflow."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ SCHEMAS = {
     "reports": ({"report_id", "created_at", "run_id", "window_minutes", "window_start",
                  "window_end", "reference_version", "reference_sha256", "model",
                  "assessment", "risk_level", "confidence", "observations", "hypotheses",
-                 "missing_evidence", "event_ids", "reference_ids", "decision_review",
+                 "missing_evidence", "event_ids", "reference_ids", "response_review",
                  "limitations"}, "RPT"),
     "audit": ({"audit_id", "created_at", "event_type", "subject_id", "details"}, "AUD"),
 }
@@ -48,7 +48,7 @@ class RuntimeJournal:
             elif key == "window_minutes":
                 if type(value) is not int or not 1 <= value <= 60:
                     raise ValueError("Invalid journal window.")
-            elif key == "decision_review":
+            elif key == "response_review":
                 if type(value) is not bool:
                     raise ValueError("Invalid journal review flag.")
             elif type(value) is not str or len(value) > (MAX_DETAILS_CHARS if key == "details" else 500):

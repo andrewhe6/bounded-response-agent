@@ -23,7 +23,7 @@ from starlette.responses import JSONResponse
 
 from product import flowgraph, flowmap, mapper, paths
 from product import watch as watch_loop
-from product.monitor import RunBudget
+from product.investigation import RunBudget
 from webapp import deps
 
 IDLE = {"status": "idle", "message": "", "usage": None, "functions": [], "todo": 0, "finished_at": None,

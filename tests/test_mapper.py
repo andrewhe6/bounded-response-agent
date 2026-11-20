@@ -21,7 +21,7 @@ from portal_fixture import start_portal
 from portal_fixture import tick as portal_tick
 from integrations.warehouse.connector import WarehouseConnector
 from product import flowgraph, mapper
-from product.monitor import RunBudget
+from product.investigation import RunBudget
 from webapp.mcp_tools import mcp_for
 
 REPO = Path(__file__).resolve().parents[1]

@@ -9,21 +9,21 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-from product import monitor
+from product import investigation
 import server
 from integrations.warehouse import read_tools as warehouse_mcp
 from integrations.warehouse import watch as warehouse_watch
 from product.agent_store import AgentStore
-from product.decision import DecisionRunner
+from product.response import ResponseRunner
 from fakes import FakeModel, final, settings
-from product.monitor import MonitorRunner
+from product.investigation import InvestigationRunner
 from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from test_dashboard_watch import exact, tick
 from test_warehouse import model_for
-from test_warehouse_decision import selection
+from test_warehouse_response import selection
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
 from integrations.warehouse.adapter import WarehouseEvidence
-from integrations.warehouse.decision import WarehouseDecisionEvidence
+from integrations.warehouse.response import WarehouseResponseEvidence
 from integrations.warehouse.executor import WarehouseExecutor
 from integrations.warehouse.grant import WarehouseGrantAuthority
 from webapp import deps
@@ -39,25 +39,25 @@ def restartable(lab, monkeypatch):
     calls = []
     monkeypatch.setattr(deps, "open_store", lambda: store)
     monkeypatch.setattr(warehouse_deps, "WarehouseEvidence", lambda: WarehouseEvidence(lab.transport.reader, refs))
-    monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence",
-                        lambda: WarehouseDecisionEvidence(lab.transport.reader, refs))
+    monkeypatch.setattr(warehouse_deps, "WarehouseResponseEvidence",
+                        lambda: WarehouseResponseEvidence(lab.transport.reader, refs))
     monkeypatch.setattr(deps, "RuntimeJournal", lambda: lab.journal)
     monkeypatch.setattr(deps, "load_settings", settings)
 
-    async def fake_monitor(client, run_id, minutes, progress):
-        calls.append("monitor")
-        effective = monitor.capped(replace(settings(), max_api_rounds=8))
-        return await MonitorRunner(model_for(), client, effective, progress).run(run_id=run_id, minutes=minutes)
+    async def fake_investigation(client, run_id, minutes, progress):
+        calls.append("investigation")
+        effective = investigation.capped(replace(settings(), max_api_rounds=8))
+        return await InvestigationRunner(model_for(), client, effective, progress).run(run_id=run_id, minutes=minutes)
 
-    async def fake_decision(client, report, digest, progress):
-        calls.append("decision")
+    async def fake_response(client, report, digest, progress):
+        calls.append("response")
         helper = [e["event_id"] for e in client.data["events"] if e["source_asset"] == "gateway"
                   and e["detail"].get("process") == "warehouse-helper" and e["outcome"] == "observed"]
         model = FakeModel(final(selection("restrict_network_flow", event_ids=helper[-1:])))
-        return await DecisionRunner(model, client, settings(), progress).run(report=report, evidence_digest=digest)
+        return await ResponseRunner(model, client, settings(), progress).run(report=report, evidence_digest=digest)
 
-    monkeypatch.setattr(deps, "run_live_monitor", fake_monitor)
-    monkeypatch.setattr(deps, "run_live_decision", fake_decision)
+    monkeypatch.setattr(deps, "run_live_investigation", fake_investigation)
+    monkeypatch.setattr(deps, "run_live_response", fake_response)
     with contextlib.ExitStack() as stack:
         started = []
 
@@ -89,18 +89,18 @@ def test_a_restart_after_a_verified_control_analyzes_nothing_again_and_can_still
     browser, app = start()
     tick(browser, app)  # the fixture's helper steps are flagged
     tick(browser, app)  # and analyzed
-    proposal = browser.get("/api/decision").json()["proposal"]
-    assert browser.post("/api/decision/review", json={**exact(proposal), "choice": "approve",
+    proposal = browser.get("/api/response").json()["proposal"]
+    assert browser.post("/api/response/review", json={**exact(proposal), "choice": "approve",
                                                       "execute": True}).status_code == 200
     browser.portal.call(lambda: app.state.executor_task)
     tick(browser, app)  # past the Executor's own probes
-    assert calls == ["monitor", "decision"] and store.load_controls()[0]["restrict_network_flow"]
+    assert calls == ["investigation", "response"] and store.load_controls()[0]["restrict_network_flow"]
     incident = app.state.incidents.current["incident_id"]
 
     browser, app = start()  # the restart
     for _ in range(3):
         tick(browser, app)
-    assert calls == ["monitor", "decision"]  # nothing analyzed again
+    assert calls == ["investigation", "response"]  # nothing analyzed again
     assert any("resumed lab run" in text and "not analyzed again" in text for text in logged(browser))
     assert app.state.watch.ledger.used(app.state.watch.clock()) == 2  # the model-call ledger carried over
     assert app.state.incidents.current["incident_id"] == incident  # the same incident continues
@@ -124,7 +124,7 @@ def test_a_restart_after_a_verified_control_analyzes_nothing_again_and_can_still
     tick(browser, app)
     app.state.watch.quiet_since -= warehouse_watch.UNDO_QUIET
     tick(browser, app)
-    assert browser.get("/api/rollback").json()["status"] in {"idle", "available"} and calls == ["monitor", "decision"]
+    assert browser.get("/api/rollback").json()["status"] in {"idle", "available"} and calls == ["investigation", "response"]
 
 
 def test_flags_waiting_at_a_restart_are_still_analyzed(lab, restartable):
@@ -134,7 +134,7 @@ def test_flags_waiting_at_a_restart_are_still_analyzed(lab, restartable):
     assert calls == [] and len(store.load_cursor()["pending"]) == 6
     browser, app = start()
     tick(browser, app)
-    assert calls == ["monitor", "decision"]
+    assert calls == ["investigation", "response"]
     assert any("6 flagged event(s) still wait" in text for text in logged(browser))
 
 
@@ -143,7 +143,7 @@ def test_a_new_run_after_a_restart_starts_fresh(lab, restartable):
     browser, app = start()
     tick(browser, app)
     tick(browser, app)
-    assert calls == ["monitor", "decision"]
+    assert calls == ["investigation", "response"]
     lab.run = lab.orders.operator("/operator/reset", {"run_id": lab.run})["run_id"]
     browser, app = start()
     tick(browser, app)

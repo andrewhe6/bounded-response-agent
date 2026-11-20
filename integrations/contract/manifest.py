@@ -14,7 +14,7 @@ The manifest, strictly validated here (unknown keys are refused, so is any scena
   it, the agent contract MAJOR it serves, and the event IDs a report may cite.
 - `reference`: the reviewed reference's file beside the manifest, and its policy and baseline IDs.
 - `business`, `mission`: the business count's name and unit, and the mission in one sentence.
-- `instructions`: Monitor's and Decision's instructions for this system.
+- `instructions`: Investigation's and Response's instructions for this system.
 - `actions`: the forward controls the agent may compare, each with its kind, exact target, reversal,
   disruption rank, labels, whether this build may run it, and whether the manifest lists it for
   bounded autonomy (decision D23: only `restrict_flow` may be; the pinned policy must agree).
@@ -58,7 +58,7 @@ ACTION_KEYS = {"name", "kind", "target", "reversal", "disruption", "executable",
 # An action's effect for the comparison (O7, product/comparison.py): optional, with `comparison`.
 EFFECT_KEYS = {"stops", "needs_suspicious", "requires", "target_observed", "verify"}
 OUTCOMES = {"allowed", "denied", "failed"}
-MONITOR = "continue_monitoring"
+INVESTIGATION = "continue_monitoring"
 # Words a reviewed manifest never holds: what the lab's operators call their attacks and scenarios.
 SCENARIO_WORDS = re.compile(r"\b(scenarios?|attacks?|answer[_ ]key|expected[_ ]answers?)\b", re.IGNORECASE)
 
@@ -135,9 +135,14 @@ def validate(data: Any) -> None:
         raise ValueError("business.unit is a short lowercase name.")
     _text(data["mission"], 200, "mission")
     instructions = data["instructions"]
-    if type(instructions) is not dict or set(instructions) != {"monitor", "decision"}:
-        raise ValueError("instructions has monitor and decision.")
-    for key in ("monitor", "decision"):
+    if type(instructions) is dict and set(instructions) == {"monitor", "decision"}:
+        # A manifest written before revision 9, when Investigation and Response were Monitor and
+        # Decision (D37): read under the new names; its digest covers its bytes, unchanged.
+        instructions = data["instructions"] = {"investigation": instructions["monitor"],
+                                               "response": instructions["decision"]}
+    if type(instructions) is not dict or set(instructions) != {"investigation", "response"}:
+        raise ValueError("instructions has investigation and response.")
+    for key in ("investigation", "response"):
         _text(instructions[key], 4000, f"instructions.{key}")
     _actions(data["actions"])
     probes = data["probes"]
@@ -172,7 +177,7 @@ def validate(data: Any) -> None:
             raise ValueError(f"Action {action['name']!r} is verified by a probe the manifest doesn't list.")
     if "comparison" in data:
         from product.comparison import Model
-        Model(data["comparison"], [action for action in data["actions"]], monitor=MONITOR,
+        Model(data["comparison"], [action for action in data["actions"]], investigation=INVESTIGATION,
               policy_id=data["reference"]["policy_id"])
     elif any(set(action) & (EFFECT_KEYS - {"verify"}) for action in data["actions"]):
         raise ValueError("An action's effect needs the manifest's comparison.")
@@ -188,7 +193,7 @@ def _actions(actions: Any) -> None:
         if type(action) is not dict or not ACTION_KEYS <= set(action) or set(action) - ACTION_KEYS - EFFECT_KEYS:
             raise ValueError("An action has missing or unknown fields.")
         name, reversal = action["name"], action["reversal"]
-        if (type(name) is not str or not NAME.fullmatch(name) or name == MONITOR
+        if (type(name) is not str or not NAME.fullmatch(name) or name == INVESTIGATION
                 or action["kind"] not in FORWARD_KINDS
                 or (reversal is not None and (type(reversal) is not str or not NAME.fullmatch(reversal)))
                 or (action["kind"] == "repair") != (reversal is None)

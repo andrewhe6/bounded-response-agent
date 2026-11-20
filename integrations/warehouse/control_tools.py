@@ -1,4 +1,4 @@
-"""Warehouse approval and control tools on the MCP server. None is offered to Monitor or Decision.
+"""Warehouse approval and control tools on the MCP server. None is offered to Investigation or Response.
 
 `request_operator_approval` (C6a) records that the server's current warehouse proposal awaits an
 operator, with one audit entry. It never creates, holds or returns a grant: only the dashboard's

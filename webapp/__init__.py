@@ -4,7 +4,7 @@ The modules split the server's work by stage; each holds one class, and `routes.
 combines them over the shared state in `state.State`:
 
 - `mcp_tools`: the MCP server and its tools.
-- `analysis`: evidence capture, the Monitor and Decision workers, approval requests.
+- `analysis`: evidence capture, the Investigation and Response workers, approval requests.
 - `review`: the operator's review, an operator-chosen alternative, the answer to a rejection.
 - `execution`: the Executor, through the grant-bound MCP control tools.
 - `restore`: undo and repair proposals, their review and their runs.

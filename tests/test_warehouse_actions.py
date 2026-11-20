@@ -1,4 +1,4 @@
-"""The warehouse action registry agrees with the reviewed policy and gates Decision and grants (C4a)."""
+"""The warehouse action registry agrees with the reviewed policy and gates Response and grants (C4a)."""
 
 import ast
 import asyncio
@@ -9,11 +9,11 @@ from pathlib import Path
 import pytest
 
 from integrations.warehouse import actions
-from product.decision import DecisionRunner
+from product.response import ResponseRunner
 from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from fakes import FakeModel, final, settings
 from test_warehouse import DockerReads
-from test_warehouse_decision import capture, selection
+from test_warehouse_response import capture, selection
 from integrations.warehouse.grant import WarehouseGrantAuthority
 
 REPO = Path(__file__).resolve().parents[1]
@@ -23,7 +23,7 @@ POLICY = ReferenceStore(REPO / "reference" / "warehouse_reference.json").lookup(
 
 def test_every_policy_action_is_registered_and_the_policy_is_covered():
     assert set(POLICY["allowed_actions"]) <= set(actions.REGISTRY)
-    assert set(POLICY["approval_required_for"]) == set(POLICY["allowed_actions"]) - {actions.MONITOR}
+    assert set(POLICY["approval_required_for"]) == set(POLICY["allowed_actions"]) - {actions.INVESTIGATION}
     assert actions.policy_covers(POLICY)
 
 
@@ -31,7 +31,7 @@ def test_reviewed_policy_lists_the_six_actions_five_reversals_and_the_repair():
     # C4b: every alternative, every reversal and the repair are in the policy, and all but monitoring
     # need approval.
     assert POLICY["allowed_actions"] == [entry.name for entry in actions.REGISTRY.values()]
-    assert POLICY["approval_required_for"] == [name for name in actions.REGISTRY if name != actions.MONITOR]
+    assert POLICY["approval_required_for"] == [name for name in actions.REGISTRY if name != actions.INVESTIGATION]
     text = json.dumps(POLICY).lower()
     assert "unavailable" not in text and "no warehouse execution authority" not in text
     for entry in actions.FORWARD[1:]:
@@ -71,7 +71,7 @@ def test_six_alternatives_in_disruption_order_with_exact_targets():
 
 def test_every_reversal_pairs_back():
     for entry in actions.FORWARD:
-        if entry.name == actions.MONITOR:
+        if entry.name == actions.INVESTIGATION:
             assert entry.control is None and entry.reversal is None and not entry.probes
             continue
         back = actions.REGISTRY[entry.reversal]
@@ -92,7 +92,7 @@ def test_the_repair_is_no_alternative_and_has_no_reversal():
     assert entry.rank is None and entry.probes == ("orders",)
     assert entry not in actions.FORWARD and actions.forward(actions.REPAIR) is None
     assert actions.repair(actions.REPAIR) is entry and actions.repair("block_one_destination") is None
-    # Decision can neither select nor get a grant for it; only trusted code proposes it.
+    # Response can neither select nor get a grant for it; only trusted code proposes it.
     assert "not policy-allowed" in actions.selectable(actions.REPAIR, POLICY)
     assert not actions.grantable(actions.REPAIR, "order-service", POLICY)
     # A policy that leaves it out doesn't cover this build, which can execute it.
@@ -116,16 +116,16 @@ def test_policy_and_registry_disagreements_fail_closed():
     assert actions.policy_covers(NARROW)
     allowed, approval = NARROW["allowed_actions"], NARROW["approval_required_for"]
     assert not actions.policy_covers(changed(allowed_actions=[*allowed, "revoke_credentials"]))
-    assert not actions.policy_covers(changed(allowed_actions=[a for a in allowed if a != actions.MONITOR]))
+    assert not actions.policy_covers(changed(allowed_actions=[a for a in allowed if a != actions.INVESTIGATION]))
     assert not actions.policy_covers(changed(approval_required_for=[]))
-    assert not actions.policy_covers(changed(approval_required_for=[*approval, actions.MONITOR]))
+    assert not actions.policy_covers(changed(approval_required_for=[*approval, actions.INVESTIGATION]))
     assert not actions.policy_covers(changed(allowed_actions=allowed + allowed[:1]))
     assert not actions.policy_covers(changed(allowed_actions="block_one_destination"))
     assert not actions.policy_covers(None)
     # A reversal may be listed only with its action, and everything executable must be listed.
     without_block = [name for name in allowed if name != "block_one_destination"] + ["unblock_one_destination"]
     assert not actions.policy_covers(changed(allowed_actions=without_block, approval_required_for=without_block[1:]))
-    assert not actions.policy_covers(changed(allowed_actions=[actions.MONITOR], approval_required_for=[]))
+    assert not actions.policy_covers(changed(allowed_actions=[actions.INVESTIGATION], approval_required_for=[]))
     # The reviewed policy minus one action leaves that action's reversal without it.
     full = [name for name in POLICY["allowed_actions"] if name != "disable_account"]
     assert not actions.policy_covers({"allowed_actions": full, "approval_required_for": full[1:]})
@@ -171,12 +171,12 @@ def switched_off(monkeypatch, name):
                                                   if e.reverses is None and not e.repair))
 
 
-def test_decision_rejects_a_non_executable_action_without_a_retry(monkeypatch):
+def test_response_rejects_a_non_executable_action_without_a_retry(monkeypatch):
     switched_off(monkeypatch, "block_one_destination")
     async def check():
         report, client = await capture(DockerReads("suspicious"))
         model = FakeModel(final(selection("block_one_destination")), final(selection()))
-        result = await DecisionRunner(model, client, settings()).run(report=report, evidence_digest=client.digest())
+        result = await ResponseRunner(model, client, settings()).run(report=report, evidence_digest=client.digest())
         assert result["status"] == "model_output_invalid" and result["proposal"] is None
         assert "not executable" in result["message"] and result["retryable"] is False
         assert len(model.requests) == 1
@@ -186,7 +186,7 @@ def test_decision_rejects_a_non_executable_action_without_a_retry(monkeypatch):
 def test_non_executable_action_gets_no_grant(monkeypatch):
     async def check():
         report, evidence = await capture(DockerReads("suspicious"))
-        result = await DecisionRunner(FakeModel(final(selection("block_one_destination"))),
+        result = await ResponseRunner(FakeModel(final(selection("block_one_destination"))),
                                       evidence, settings()).run(report=report, evidence_digest=evidence.digest())
         proposal = result["proposal"]
         authority = WarehouseGrantAuthority()
@@ -198,7 +198,7 @@ def test_non_executable_action_gets_no_grant(monkeypatch):
     asyncio.run(check())
 
 
-def test_policy_outside_the_registry_stops_decision_before_the_model(tmp_path):
+def test_policy_outside_the_registry_stops_response_before_the_model(tmp_path):
     async def check():
         data = json.loads((REPO / "reference" / "warehouse_reference.json").read_text(encoding="utf-8"))
         data["response_policies"][0]["allowed_actions"].append("revoke_credentials")
@@ -207,6 +207,6 @@ def test_policy_outside_the_registry_stops_decision_before_the_model(tmp_path):
         ref.write_text(json.dumps(data), encoding="utf-8")
         report, client = await capture(DockerReads("suspicious"), ReferenceStore(ref))
         model = FakeModel()
-        result = await DecisionRunner(model, client, settings()).run(report=report, evidence_digest=client.digest())
+        result = await ResponseRunner(model, client, settings()).run(report=report, evidence_digest=client.digest())
         assert result["status"] == "insufficient_evidence" and not model.requests
     asyncio.run(check())

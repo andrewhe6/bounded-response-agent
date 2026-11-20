@@ -1,7 +1,7 @@
 """The checked comparison: the shape every connector's comparison follows, and a declarative engine
 that computes it from reviewed data (O7).
 
-Decision's comparison is trusted code's account of every candidate response, computed from one
+Response's comparison is trusted code's account of every candidate response, computed from one
 capture before any model reads it. The core reads every candidate through the same fields:
 
 - `action`, `target`: the registered action and its exact target.
@@ -118,7 +118,7 @@ def _unknown(text: Any, fallback: str) -> str:
 class Model:
     """One system's comparison model, validated once from its reviewed data."""
 
-    def __init__(self, spec: Mapping[str, Any], actions: Sequence[Mapping[str, Any]], *, monitor: str,
+    def __init__(self, spec: Mapping[str, Any], actions: Sequence[Mapping[str, Any]], *, investigation: str,
                  policy_id: str) -> None:
         if type(spec) is not dict:
             raise ValueError("comparison is an object.")
@@ -127,7 +127,7 @@ class Model:
         if set(spec) - allowed or not {"units", "mission"} <= set(spec):
             raise ValueError("comparison has units and mission, and at most functions, changes, requests, "
                              "completed, receipts, names, supported, uncertainties and limitation.")
-        self.monitor, self.policy_id = monitor, policy_id
+        self.investigation, self.policy_id = investigation, policy_id
         self._units(spec["units"])
         self.mission = state_predicate(spec["mission"])
         self.supported = state_predicate(spec.get("supported", {"healthy": True}))
@@ -153,7 +153,7 @@ class Model:
         self.uncertainties = list(spec.get("uncertainties") or [])
         self.limitation = spec.get("limitation", "A prediction from the system's reviewed model, not an observation; "
                                                  "the Executor verifies with fresh evidence.")
-        self.actions = [{"name": monitor, "target": "", "rank": 0, "executable": True, "stops": [],
+        self.actions = [{"name": investigation, "target": "", "rank": 0, "executable": True, "stops": [],
                          "needs_suspicious": False, "requires": None, "target_observed": None, "repair": None,
                          "could_stop": "No behavior is stopped.", "mission_disruption": "No additional disruption."}]
         for action in actions:
@@ -359,10 +359,10 @@ class Model:
         after = deepcopy(dict(state))
         if action["repair"] is not None:
             after.setdefault("services", {})[action["repair"]] = True
-        elif name != self.monitor:
+        elif name != self.investigation:
             after.setdefault("controls", {})[name] = True
         result = {"status": "ok", "action": name, "target": action["target"],
-                  "already_in_effect": name != self.monitor and after == dict(state),
+                  "already_in_effect": name != self.investigation and after == dict(state),
                   "state_before": dict(state), "state_after": after,
                   "mission_requirement_met": self.mission(after), "limitations": [self.limitation]}
         if units is not None:
@@ -476,7 +476,7 @@ class Model:
 
     def _failed(self, action: Mapping[str, Any], prediction: Mapping[str, Any], state: State, stopped: list,
                 covered: bool, full_run: bool, supported: bool) -> list[str]:
-        if action["name"] == self.monitor:
+        if action["name"] == self.investigation:
             return []
         failed = []
         if not full_run:
@@ -520,13 +520,13 @@ class Model:
             impact = self.impact(name, state, dependencies, reviewed)
             outcomes = self.simulate(name, state, units).get("flows", []) if prediction["status"] == "ok" else []
             stopped = [unit for unit, item in zip(units, outcomes) if item["open_before"] and not item["open_after"]]
-            scoped = [unit for unit in units if name != self.monitor and self.stops(name, unit)]
+            scoped = [unit for unit in units if name != self.investigation and self.stops(name, unit)]
             failed = (self._failed(action, prediction, state, stopped, covered, full_run, supported)
                       if prediction["status"] == "ok" else ["control_state_available"])
             observed = action["target_observed"]
             candidates.append({
                 "action": name, "target": action["target"], "disruption_rank": action["rank"],
-                "exact_target_observed": (None if name == self.monitor or observed is None else bool(scoped)
+                "exact_target_observed": (None if name == self.investigation or observed is None else bool(scoped)
                                           if observed == "units" else any(matches(e, observed) for e in events)),
                 "supporting_event_ids": ([event_id for unit in stopped for event_id in unit["event_ids"]]
                                          if action["needs_suspicious"] else []),

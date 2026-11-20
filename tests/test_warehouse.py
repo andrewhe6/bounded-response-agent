@@ -1,4 +1,4 @@
-"""Warehouse read contract and real Monitor validation, without Docker or model calls."""
+"""Warehouse read contract and real Investigation validation, without Docker or model calls."""
 
 import asyncio
 import json
@@ -12,10 +12,10 @@ from starlette.testclient import TestClient
 
 import server
 from integrations.warehouse import adapter as warehouse
-from product.monitor import MonitorRunner
+from product.investigation import InvestigationRunner
 from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from product.runtime_store import RuntimeJournal
-from fakes import FakeModel, final_report, monitor_settings as settings, monitor_tool_call as tool_call
+from fakes import FakeModel, final_report, investigation_settings as settings, investigation_tool_call as tool_call
 from webapp import deps
 from integrations.warehouse import deps as warehouse_deps
 
@@ -83,7 +83,7 @@ def default_controls(run_id):
 
 
 def model_for(**changes):
-    """A warehouse Monitor model: every reference record is preloaded, so it reports in one call."""
+    """A warehouse Investigation model: every reference record is preloaded, so it reports in one call."""
     return FakeModel(final_report(event_ids=["evt-000001"], reference_ids=["BASE-WH-ORDERS"], **changes))
 
 
@@ -97,7 +97,7 @@ def test_mapping_and_citations(kind, tmp_path):
         assert result["latest_sequence"] == len(reads.events["events"])
         assert (await client.call_tool("get_it_environment", {})).structured_content["health"] == reads.health
         model = model_for()
-        report = await MonitorRunner(model, client, settings()).run(run_id=client.run_id)
+        report = await InvestigationRunner(model, client, settings()).run(run_id=client.run_id)
         assert report["status"] == "completed"
         assert report["report"]["mode"] == "warehouse" and report["report"]["run_id"] == RUN
         RuntimeJournal(tmp_path).append("reports", report["report"])
@@ -110,20 +110,20 @@ def test_mapping_and_citations(kind, tmp_path):
 
 def test_model_visible_text_matches_capability():
     # P2.2a: approved warehouse controls do execute, so no model-visible text may say otherwise.
-    from integrations.warehouse.decision import WarehouseDecisionEvidence, comparison
+    from integrations.warehouse.response import WarehouseResponseEvidence, comparison
     async def check():
         reads = DockerReads("suspicious")
         client = await warehouse.WarehouseEvidence(reads).capture(5)
         model = model_for()
-        assert (await MonitorRunner(model, client, settings()).run(run_id=RUN))["status"] == "completed"
-        decision = await WarehouseDecisionEvidence(reads).capture(5)
-        baseline = decision.references.lookup("baselines", "BASE-WH-ORDERS")["record"]
+        assert (await InvestigationRunner(model, client, settings()).run(run_id=RUN))["status"] == "completed"
+        response = await WarehouseResponseEvidence(reads).capture(5)
+        baseline = response.references.lookup("baselines", "BASE-WH-ORDERS")["record"]
         checked = comparison(reads.events["events"], baseline, {
             "latest_sequence": reads.events["latest_sequence"], "run_id": RUN,
             "health": reads.health, "rules": reads.rules, "controls": reads.controls})
         text = json.dumps([model.requests[0]["instructions"],
                            (await client.call_tool("get_it_environment", {})).structured_content["limitations"],
-                           (await decision.call_tool("get_it_environment", {})).structured_content["limitations"],
+                           (await response.call_tool("get_it_environment", {})).structured_content["limitations"],
                            checked["candidates"]])
         assert "unavailable" not in text.lower() and "none is available" not in text
         assert "operator approv" in text and "Executor" in text
@@ -134,7 +134,7 @@ def test_warehouse_model_request_exposes_report_limits():
     async def check():
         client = await warehouse.WarehouseEvidence(DockerReads("suspicious")).capture(5)
         model = model_for()
-        result = await MonitorRunner(model, client, settings()).run(run_id=RUN)
+        result = await InvestigationRunner(model, client, settings()).run(run_id=RUN)
         assert result["status"] == "completed"
         schema = model.requests[0]["text"]["format"]["schema"]
         assert schema["properties"]["assessment"]["maxLength"] == 500
@@ -165,7 +165,7 @@ def test_empty_truncated_and_fixed_windows(monkeypatch):
             await client.call_tool("get_it_recent_events", {"minutes": 10, "limit": 100})
         reads.events.update(events=[], latest_sequence=0, dropped_events=0, truncated=False)
         client = await warehouse.WarehouseEvidence(reads).capture(5)
-        result = await MonitorRunner(FakeModel(), client, settings()).run(run_id=RUN)
+        result = await InvestigationRunner(FakeModel(), client, settings()).run(run_id=RUN)
         assert result["status"] == "insufficient_evidence" and result["api_rounds"] == 0
     asyncio.run(check())
 
@@ -242,14 +242,14 @@ def test_changes_during_model_reject_report(change, tmp_path):
         client = await warehouse.WarehouseEvidence(reads, ReferenceStore(ref)).capture(5)
         class ChangingModel(FakeModel):
             async def create(self, **request):
-                response = await super().create(**request)
+                reply = await super().create(**request)
                 if len(self.requests) == 1:  # the lab changes while the model writes its report
                     if change == "reset": reads.events.update(run_id="b" * 24, events=[], latest_sequence=0)
                     elif change == "new_event": reads.events["latest_sequence"] += 1
                     else: ref.write_text(ref.read_text() + " ")
-                return response
+                return reply
         model = model_for()
-        result = await MonitorRunner(ChangingModel(*model.queue), client, settings()).run(run_id=RUN)
+        result = await InvestigationRunner(ChangingModel(*model.queue), client, settings()).run(run_id=RUN)
         assert result["status"] == "stale_evidence" and result["report"] is None
     asyncio.run(check())
 
@@ -260,11 +260,11 @@ def test_reporting_citations_cannot_enter_warehouse():
         assert (await client.call_tool("get_reference_baseline", {"baseline_id": "BASE-REPORT-01"})).structured_content["status"] == "not_found"
         with pytest.raises(ValueError): await client.call_tool("execute_approved_response", {})
         bad = final_report(event_ids=["it-0003"], reference_ids=["BASE-WH-ORDERS"])
-        result = await MonitorRunner(FakeModel(bad, bad), client, settings()).run(run_id=RUN)
+        result = await InvestigationRunner(FakeModel(bad, bad), client, settings()).run(run_id=RUN)
         assert result["status"] == "model_output_invalid"
         # No tool is offered in warehouse mode, so a model-selected read is refused, not answered.
         lookup = tool_call("get_reference_baseline", {"baseline_id": "BASE-WH-ORDERS"})
-        refused = await MonitorRunner(FakeModel(lookup), client, settings()).run(run_id=RUN)
+        refused = await InvestigationRunner(FakeModel(lookup), client, settings()).run(run_id=RUN)
         assert refused["status"] == "model_output_invalid" and refused["model_tool_calls"] == 0
     asyncio.run(check())
 
@@ -275,18 +275,18 @@ def test_dashboard_warehouse_run_and_response_boundary(monkeypatch):
     monkeypatch.setattr(deps, "load_settings", settings)
     async def run(client, run_id, minutes, progress):
         assert run_id == RUN
-        return await MonitorRunner(model_for(), client, settings(), progress).run(run_id=run_id, minutes=minutes)
-    monkeypatch.setattr(deps, "run_live_monitor", run)
+        return await InvestigationRunner(model_for(), client, settings(), progress).run(run_id=run_id, minutes=minutes)
+    monkeypatch.setattr(deps, "run_live_investigation", run)
     monkeypatch.setattr(deps.RuntimeJournal, "append", lambda *args: None)
     app = server.create_app()
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
         assert "agent dashboard" in browser.get("/").text
-        assert browser.portal.call(app.state.monitor_only, 5).status_code == 202
+        assert browser.portal.call(app.state.investigation_only, 5).status_code == 202
         # Waiting on the task avoids sleeps and proves the actual dashboard worker path.
-        browser.portal.call(lambda: app.state.monitor_task)
-        report = browser.get("/api/monitor").json()
+        browser.portal.call(lambda: app.state.investigation_task)
+        report = browser.get("/api/investigation").json()
         assert report["status"] == "completed" and report["report"]["run_id"] == RUN
-        assert browser.post("/api/decision/review", json={}).status_code == 400
-        response = browser.post("/api/executor/start", json={})
-        assert response.status_code == 409 and "No matching unspent warehouse approval" in response.text
+        assert browser.post("/api/response/review", json={}).status_code == 400
+        reply = browser.post("/api/executor/start", json={})
+        assert reply.status_code == 409 and "No matching unspent warehouse approval" in reply.text

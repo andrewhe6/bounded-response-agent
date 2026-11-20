@@ -37,7 +37,7 @@ REACH = {OBSERVE: 0, OFF: 1, ON: 2}
 DEFAULT_MODE = ON          # a fresh store starts with bounded autonomy on (D11); the switch persists
 SETTING = "autonomy_mode"  # the agent store's setting that keeps the operator's switch
 CHECKS = ("mode", "policy_pinned", "review_due", "action_eligible", "eligible_now", "stops_activity",
-          "least_disruptive", "flows_reviewed", "monitor_needs_review", "evidence_current", "mission_healthy",
+          "least_disruptive", "flows_reviewed", "investigation_needs_review", "evidence_current", "mission_healthy",
           "nothing_executing", "budget", "cooldown")
 
 
@@ -170,9 +170,9 @@ def gate(*, mode: str, store_available: bool, policy: Any, policy_pinned: bool, 
           "it would cut no flow that the reviewed baseline or a pinned map doesn't cover",
           "may interrupt an unreviewed flow: " + "; ".join(unreviewed) if reviewed and unreviewed
           else "the flow graph is unavailable, so whether it would cut an unreviewed flow is unknown")
-    check("monitor_needs_review", report.get("risk_level") == "needs_review",
-          "Monitor assessed the activity as needing review",
-          f"Monitor assessed the activity as {report.get('risk_level') or 'unknown'}, not needs_review")
+    check("investigation_needs_review", report.get("risk_level") == "needs_review",
+          "Investigation assessed the activity as needing review",
+          f"Investigation assessed the activity as {report.get('risk_level') or 'unknown'}, not needs_review")
     check("evidence_current", current and comparison.get("full_run_in_window") is True,
           "the evidence is complete and current", "the evidence is incomplete or changed since the proposal")
     check("mission_healthy", (comparison.get("mission") or {}).get("mission_supported") is True,

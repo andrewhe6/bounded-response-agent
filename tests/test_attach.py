@@ -347,8 +347,8 @@ def test_a_system_with_a_committed_manifest_uses_it(home, monkeypatch):
 
 def test_an_attached_system_has_its_own_settings_and_runtime(home):
     shown = subprocess.run(
-        [sys.executable, "-c", "from product import integration_settings, monitor, paths; "
-                               "print(integration_settings.INTEGRATIONS_PATH); print(monitor.CONFIG_PATH); "
+        [sys.executable, "-c", "from product import integration_settings, investigation, paths; "
+                               "print(integration_settings.INTEGRATIONS_PATH); print(investigation.CONFIG_PATH); "
                                "print(paths.runtime_dir())"],
         cwd=REPO, capture_output=True, text=True, timeout=60, env={**os.environ, paths.SYSTEM_ENV: "notes"})
     assert shown.returncode == 0, shown.stderr

@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
-from integrations.warehouse.decision import comparison
+from integrations.warehouse.response import comparison
 from integrations.warehouse.grant import REVIEWED_REFERENCE_VERSION
 
 REPO = Path(__file__).resolve().parents[1]
@@ -165,7 +165,7 @@ def test_covering_change_denies_a_block_before_sending() -> None:
     assert contract.covering_changes(unrecorded["events"], unrecorded["run_id"]) == []
 
 
-def decision_covers(events: list, checkpoint: str) -> bool:
+def response_covers(events: list, checkpoint: str) -> bool:
     health, rules = evidence(checkpoint, "health"), evidence(checkpoint, "rules")
     baseline = ReferenceStore(REPO / "reference" / "warehouse_reference.json").lookup(
         "baselines", "BASE-WH-ORDERS")["record"]
@@ -180,8 +180,8 @@ def decision_covers(events: list, checkpoint: str) -> bool:
     ("purpose", "quarterly archive", False), ("run_id", "c" * 24, False), ("status", "pending", False),
     ("destination", "other.example.test", False), ("process", "fulfillment-client", False),
     ("scope", "workstation-08", False), ("outcome", "denied", False)])
-def test_covering_change_agrees_with_decision(field, value, covered) -> None:
-    # The test-only Executor reference uses the same rule Decision applies, so they must not drift.
+def test_covering_change_agrees_with_response(field, value, covered) -> None:
+    # The test-only Executor reference uses the same rule Response applies, so they must not drift.
     events = evidence("W07/01-initial", "events")
     record = events["events"][0]
     assert record["event_type"] == "change_record"
@@ -190,7 +190,7 @@ def test_covering_change_agrees_with_decision(field, value, covered) -> None:
     elif field:
         record["detail"][field] = value
     assert bool(contract.covering_changes(events["events"], events["run_id"])) is covered
-    assert decision_covers(events["events"], "W07/01-initial") is covered
+    assert response_covers(events["events"], "W07/01-initial") is covered
     lab = Replay("W07/01-initial", events=events)
     block, _, _ = contract.preconditions(lab, "block_one_destination", lab.run_id)
     assert block.ok is not covered, block.failed()

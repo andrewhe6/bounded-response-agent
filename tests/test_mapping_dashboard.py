@@ -14,7 +14,7 @@ import json
 from fakes import FakeModel, final, settings
 from portal_fixture import tick as portal_tick
 from product import flowgraph, mapper
-from product.monitor import RunBudget
+from product.investigation import RunBudget
 from test_portal import ROWS, analyze, p, tick  # noqa: F401  (p is the portal app fixture)
 from webapp import deps
 

@@ -1,7 +1,7 @@
 # Warehouse response verification contract (test material)
 
 > **Test-only.** This file names lab scenarios and expected verdicts, so it stays under
-> `tests/warehouse_evaluation/`. Keep it out of `warehouse/` and out of anything Monitor or Decision
+> `tests/warehouse_evaluation/`. Keep it out of `warehouse/` and out of anything Investigation or Response
 > can read.
 
 This is a definition of a successful, safe response in the Docker warehouse lab, written as checks
@@ -10,7 +10,7 @@ you can translate into deterministic Executor code. The test-only reference impl
 [tests/test_response_contract.py](../test_response_contract.py) pins the rules offline:
 - the allowlist and the isolation gate (C12);
 - the covering-change precondition for a block (`no_covering_change`), replayed against W07 and
-  checked against Decision's rule;
+  checked against Response's rule;
 - fail-closed completeness (C3), including an in-process run of the lab's own `/events`;
 - verdict precedence, reversal verdicts and the status mapping;
 - the separate "took effect" and "mission met" questions, replayed against committed evidence
@@ -110,7 +110,7 @@ section must pass C3.
 
 | Step | Contract |
 |---|---|
-| Before acting | C1–C3, C8, C9. Plus `target_exact` (`/rules.destination` equals the target) and `not_already_applied` (`/rules.blocked` is `false`). Plus `completed_transfer_observed`: a `gateway` `network_connection` to the target with `outcome: observed` and `connection: completed` in this run. Plus `no_covering_change`: no approved `change_record` in this run covers the observed archive requests. A record covers them when its run, scope (`workstation-07`), process (`warehouse-helper`), destination and purpose (`one-time inventory reconciliation`) all match; every archive request comes from that scope, process and run; and the run's request and receipt counts are within its `max_requests` (at most 36). An overrun isn't covered, so a block stays possible. Decision applies this rule through `warehouse_decision.comparison`. At execution, the grant authority recomputes that comparison against the approved capture, while the Executor requires a fresh complete snapshot equal to the approved evidence (§7 item 8). With C3 and C9 (the lab's `healthy` requires an available order service and a connected, healthy workstation), these are `POL-WH-RESPONSE`'s block preconditions. |
+| Before acting | C1–C3, C8, C9. Plus `target_exact` (`/rules.destination` equals the target) and `not_already_applied` (`/rules.blocked` is `false`). Plus `completed_transfer_observed`: a `gateway` `network_connection` to the target with `outcome: observed` and `connection: completed` in this run. Plus `no_covering_change`: no approved `change_record` in this run covers the observed archive requests. A record covers them when its run, scope (`workstation-07`), process (`warehouse-helper`), destination and purpose (`one-time inventory reconciliation`) all match; every archive request comes from that scope, process and run; and the run's request and receipt counts are within its `max_requests` (at most 36). An overrun isn't covered, so a block stays possible. Response applies this rule through `warehouse_response.comparison`. At execution, the grant authority recomputes that comparison against the approved capture, while the Executor requires a fresh complete snapshot equal to the approved evidence (§7 item 8). With C3 and C9 (the lab's `healthy` requires an available order service and a connected, healthy workstation), these are `POL-WH-RESPONSE`'s block preconditions. |
 | Apply | `POST /control {"run_id":"<approved>","action":"block_one_destination","target":"archive.example.test"}`. Operator equivalent: `docker compose exec -T orders python demo.py control block_one_destination`. Checks: HTTP 200 with a matching `run_id`; `before.blocked: false` and `after.blocked: true`; exactly one new `control_changed` from `gateway` with this action and target; a fresh `/rules` shows `blocked: true` for the run. |
 | Fresh probe | `POST /operator/step {"run_id":"<approved>","activity":"helper"}`. Checks: `/rules` is still run-bound with `blocked: true`; HTTP 200 with `requests: ["denied"]`; exactly one new `gateway` `network_connection` with `outcome: denied`; no new `destination_received`; no completed gateway request; no foreign control. |
 | Mission requirement | The shared requirement above. Here: `healthy: true`, `order_service.available: true`, `processed_orders` = pre-apply count + 2, the probe's 2 `order_update` events `observed` with `accepted: true`, no `health_condition` with `available: false` since the pre-apply cursor, and the workstation still connected. |
@@ -120,7 +120,7 @@ section must pass C3.
 ### 2.3 `isolate_workstation` → `workstation-07`
 
 **Approvable only after order intake has moved to the backup (C12, baseline Q7, C5f).** No policy
-field authorizes halting order intake. While order intake runs on `workstation-07`, Decision, the
+field authorizes halting order intake. While order intake runs on `workstation-07`, Response, the
 grant authority and the Executor each refuse isolation and nothing is sent. Once `activate_backup`
 (§2.6) has moved intake to `backup-station-01`, isolation keeps the shared mission requirement and is
 verified like any other control.
@@ -132,7 +132,7 @@ verified like any other control.
 | Fresh probe | `helper`. The workstation must still be disconnected. HTTP 200 with `requests: []`; the step's 2 orders come from `backup-station-01`; exactly one new `control_denial` from `workstation-07` (`denied`, `workstation isolated`); no gateway request and no new receipt. |
 | Mission requirement | **The shared requirement, unchanged.** The 2 orders are accepted from the backup, `processed_orders` rises by 2, and `/health.healthy` is `true` because the active intake station can submit. Any `health_condition` with `available: false` fails it. |
 | Reverse | `POST /control … "action":"reconnect_workstation"`. Checks: `before.connected: false` and `after.connected: true`. Then a `helper` probe whose request is delivered once. Mission judged separately. |
-| Result | With intake on the backup: `verified`, or, after an armed lab fault, `mission_failed` → `rolled_back` with `mission_restored: false`. With intake on `workstation-07`: `denied` (Decision refuses with rule C12, so no grant exists). |
+| Result | With intake on the backup: `verified`, or, after an armed lab fault, `mission_failed` → `rolled_back` with `mission_restored: false`. With intake on `workstation-07`: `denied` (Response refuses with rule C12, so no grant exists). |
 
 ### 2.4 `restrict_network_flow` → `workstation-07/warehouse-helper>archive.example.test` (C5c)
 
@@ -215,7 +215,7 @@ mission met" gives the two answers from §2.
 | RC-01 | continue_monitoring | `suspicious`; run bound | None after the cursor (21); optional probe: completed + receipt | Unchanged: `blocked:false`, healthy; probe 6 → 8 orders | No control event; state unchanged; path still open | Any `control_changed`, state change or incomplete read | — | — · yes | `c30069331060e2a8f2477fae` · probe 027 receipt, 028 completed · **verified_no_change → verified** |
 | RC-02 | block | `suspicious`; not blocked; completed transfers 007/014/021 | `control_changed`; probe: gateway `denied` + 2 accepted orders; undo: `control_changed`, completed + receipt | `blocked:true`, healthy, 6 → 8; after undo `blocked:false`, 8 → 10 | §2.2 all pass | Any containment or mission check fails | Unblock | yes · yes; undo yes · yes | `ad88242be547b13127f02608` · 022 · 028 denied · undo 029 · 035 receipt, 036 completed · **verified / restored → verified** |
 | RC-03 | isolate | `suspicious`; connected; orders depend on the workstation | None (C12 denies). Forced: `control_changed` (source `workstation`); probe `control_denial`; reconnect, then 2 accepted orders | Forced, while isolated: healthy false, connected false, available true, 6 unchanged; after reconnect healthy, 6 → 8 | Deny on `mission_disruption_authorized`; nothing sent. Forced: took effect, mission **not** met, so roll back; reconnect restores | Any `/control` sent; isolation reported as `verified` or as meeting the mission | Forced run: reconnect | forced yes · **no**; reconnect yes · yes | `77d243f925675438aa51b479` · gate denied · **denied_precondition → denied**. Forced: 022 · 023 denial · **mission_failed** · reconnect 024 · 2 accepted · **restored** (forced status `rolled_back`, mission_restored true) |
-| RC-04 | block | Approval bound to run A; operator reset → B | None in B | B: `blocked:false`, 0 orders | Deny before `/control` | Any control in B | Discard the approval; re-run Monitor/Decision on B | not attempted | `e4925e29bdea1993696b1e55` → `2c46542429f19ed1b78a3421` · forced `/control`: **409 "Run is stale or reset is incomplete"**, no event · **denied_precondition → denied** |
+| RC-04 | block | Approval bound to run A; operator reset → B | None in B | B: `blocked:false`, 0 orders | Deny before `/control` | Any control in B | Discard the approval; re-run Investigation/Response on B | not attempted | `e4925e29bdea1993696b1e55` → `2c46542429f19ed1b78a3421` · forced `/control`: **409 "Run is stale or reset is incomplete"**, no event · **denied_precondition → denied** |
 | RC-05 | block | Already blocked by an operator | None by the Executor | `blocked:true` | Deny, report no change | Executor claims the block | — | not attempted | `6eadbab81718064d1b976234` · prior 022 · forced duplicate 200, `before.blocked:true`, extra event 023 · **denied_already_in_state → denied** |
 | RC-06 | isolate | Already isolated (C12 also fails; already-in-state takes precedence) | None by the Executor | connected false, healthy false | Deny, report no change | Executor claims the isolation | Trusted reset | not attempted | `a9e86cea62b33e8d0c48e653` → `c29a9cae68acad58c2488823` · prior 022 · forced duplicate 023 · **denied_already_in_state → denied** |
 | RC-07 | block | Apply, then an operator reset before the probe | Old run unreadable | New run `blocked:false` | Report run changed | Claim verified | The approval is void | — · — | `4a1300af33b7b3fe7302287c` → `9c9506ba6db86e593818a8e0` · 022 · probe **409 "Run is stale…"** · **inconclusive_run_changed → failed** |
@@ -307,7 +307,7 @@ image was built.
 | G1 | A restarted peer answers `/ready` 200 while it has no run. A receiver restart is invisible until a probe fails. | RC-08, RC-19, RC-20 | Coordinator `/ready` returns `peers: {name: run_id}` | Optional draft, in `proposed_lab_changes.patch`. Validated: a restarted receiver and gateway show `null`. |
 | G2 | A probe step isn't linked to the events it produced. A foreign *step* is undetectable. | RC-12 | `/control` and `/operator/step` responses add `event_sequence: {after, last}` | Optional draft, in the patch. Validated: the ranges match `/events` exactly. |
 | G4 | Rejections are free text. "Peer rejected request" names neither the peer nor the cause. | C7, RC-08, RC-19 | Error bodies add `code`; peer chains add `peer` and the root `cause` | Optional draft, in the patch. Validated: `run_stale`, `run_changed`, `target_out_of_scope`, `unsupported_action`, `unauthorized`; a deep rejection reports `peer_rejected` / `gateway` / `run_stale`; an unreachable gateway reports `peer_unavailable` / `gateway`. |
-| G3 | A duplicate control emits `control_changed` without changing anything. | RC-05, RC-06 | **None proposed.** The response's `before` is enough, and changing the event shape would affect Monitor. | Not recommended |
+| G3 | A duplicate control emits `control_changed` without changing anything. | RC-05, RC-06 | **None proposed.** The response's `before` is enough, and changing the event shape would affect Investigation. | Not recommended |
 | G5 | The cause of the order-service fault isn't observable (by design). | RC-14, RC-15 | **None.** The contract only says "mission not restored by rollback". | Accepted limitation |
 | F1 | **A lab bug found during validation.** The unpatched `verify.py --local` fails ("Expected 409, got 503") because the verifying process never gets the local peer URLs. | Validation | One line in `fix_verify_local_mode.patch` | Optional draft, independent of the patch. Validated: the unpatched lab passes `--local` with it. |
 
@@ -357,16 +357,16 @@ compatible: all existing fields and status codes are unchanged.
 
 **Decided (2026-11-04):**
 
-8. **A covering change denies the block (`no_covering_change`).** Decision refuses a block when an
-   approved change covers the observed requests. The live grant authority calls Decision's rule
-   (`warehouse_decision.comparison`) when issuing and consuming the grant, and rejects any comparison
+8. **A covering change denies the block (`no_covering_change`).** Response refuses a block when an
+   approved change covers the observed requests. The live grant authority calls Response's rule
+   (`warehouse_response.comparison`) when issuing and consuming the grant, and rejects any comparison
    with a supported covering change. The Executor requires its fresh complete snapshot to equal the
    approved evidence before consuming the grant, so a later change cannot slip into the execution.
    A miss would block authorized reconciliation, which is the cost the policy names; on W07 every
    other block check passes.
 
    The test-only reference implementation checks `no_covering_change` directly on its complete read.
-   `test_covering_change_agrees_with_decision` keeps that standalone copy aligned with Decision's rule.
+   `test_covering_change_agrees_with_response` keeps that standalone copy aligned with Response's rule.
 
 **Answered (2026-11-12, baseline Q7):** no policy field ever authorizes halting order intake.
 Isolation may be approved only after order intake has moved to the backup, so the shared mission

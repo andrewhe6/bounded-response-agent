@@ -18,24 +18,24 @@ from fakes import FakeModel, final, final_report, proposal, settings
 from integrations.contract.client import ContractProblem
 from integrations.contract.executor import derived
 from notes_system import FLOW
-from product.decision import DecisionRunner
+from product.response import ResponseRunner
 from product.grants import GrantAuthority
-from product.monitor import MonitorRunner
+from product.investigation import InvestigationRunner
 from product.runtime_store import RuntimeJournal
 
 
 def proposed(env, action, target, event_ids):
-    """A real proposal: the notes capture, a Monitor report, and Decision choosing `action`."""
+    """A real proposal: the notes capture, an Investigation report, and Response choosing `action`."""
     async def run():
-        monitor = await env.connector.capture(5)
-        report = (await MonitorRunner(FakeModel(final_report(event_ids=event_ids, reference_ids=["BASE-NOTES"])),
-                                      monitor, settings()).run(run_id=monitor.run_id))["report"]
-        client = await env.connector.decision_capture(5, end=report["window_end"])
+        investigation = await env.connector.capture(5)
+        report = (await InvestigationRunner(FakeModel(final_report(event_ids=event_ids, reference_ids=["BASE-NOTES"])),
+                                      investigation, settings()).run(run_id=investigation.run_id))["report"]
+        client = await env.connector.response_capture(5, end=report["window_end"])
         chosen = proposal(action=action, target=target, event_ids=event_ids,
                           reference_ids=["BASE-NOTES", "POL-NOTES-RESPONSE"])
         chosen["alternatives"] = [{"action": other, "tradeoff": f"Synthetic impact of {other}"}
                                   for other in env.connector.profile.actions if other != action]
-        result = await DecisionRunner(FakeModel(final(chosen)), client, settings()).run(
+        result = await ResponseRunner(FakeModel(final(chosen)), client, settings()).run(
             report=report, evidence_digest=client.digest())
         assert result["status"] == "completed", result
         return result["proposal"], report, client

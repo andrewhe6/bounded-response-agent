@@ -14,8 +14,8 @@ from datetime import datetime, timezone
 
 from integrations.warehouse import actions
 from integrations.warehouse.actions import grantable, policy_covers
-from integrations.warehouse.decision import BASELINE_ID, POLICY_ID, comparison, mission_dependencies
-from integrations.warehouse.decision import NEEDS_SUSPICIOUS_TRANSFER as NEEDS_SUSPICIOUS_TRANSFER_ACTIONS
+from integrations.warehouse.response import BASELINE_ID, POLICY_ID, comparison, mission_dependencies
+from integrations.warehouse.response import NEEDS_SUSPICIOUS_TRANSFER as NEEDS_SUSPICIOUS_TRANSFER_ACTIONS
 from integrations.warehouse.impact import BACKUP, EFFECTS
 from product.grants import GRANT_KINDS, GRANT_LIFETIME, GrantAuthority  # noqa: F401  (re-exported)
 from product.timeutil import timestamp
