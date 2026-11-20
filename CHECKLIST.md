@@ -1,6 +1,6 @@
 # Plan checklist
 
-Progress on the project plan, **revision 8 (2026-11-19)**. This checklist is the
+Progress on the project plan, **revision 9 (2026-11-20)**. This checklist is the
 plan of record. It lists only open work: what is finished is summarized under
 [Done](#done), and the full task lists of revisions 1–7, with every tick and
 evidence link, are in [revision 7's checklist][rev7].
@@ -10,16 +10,21 @@ product (section N, agent pull request #15) and connectable systems (section O,
 agent pull request #16, merged 2026-11-19) are built. Section O's release is the
 last of revision 7's work: [O. Finish connectable systems](#o-finish-connectable-systems).
 
-Revision 8 adds six sections. Each is built on its own branch (D25), in any
-order:
+Revision 8 added six sections. Each is built on its own branch (D25), in any
+order. Revision 9 makes the agent attach to a system the way a device plugs into
+USB-C: one event format, one set of agents (Detection, Investigation and
+Response) and one policy gate for every system, so that adding a system takes a
+connector or an adapter's configuration and a reviewed manifest, and nothing
+else. It lands in section Q as tasks [Q8–Q16](#attach-like-usb-c) (D32–D37),
+and takes over V4b–V4d.
 
 | Section | What it adds | Repositories |
 | --- | --- | --- |
-| [Q. Attach to any system](#q-attach-to-any-system) | Install the agent like a program, then attach it to a system with one guided command: our own lab systems, other teams' Docker labs and off-the-shelf Compose apps | agent |
+| [Q. Attach to any system](#q-attach-to-any-system) | Install the agent like a program, then attach it to a system with one guided command: our own lab systems, other teams' Docker labs and off-the-shelf Compose apps. Then make every system attach the same way: a common event format, Detection, Investigation and Response agents, action requests through one policy gate, an approval queue, a demo sign-in app and a Linux auth-log source | both |
 | [S. The Mapper](#s-the-mapper) | A third model role that maps a system's services, flows and dependencies, so the comparison weighs each option against the map | agent |
 | [T. Attack knowledge](#t-attack-knowledge) | MITRE ATT&CK and D3FEND: detections tagged with techniques, a reference for the model, options ranked by what they counter, lab attacks modeled on them | both |
 | [U. Decision history](#u-decision-history) | A record of every decision and its outcome, consulted for the next one, and a replay scorecard | agent |
-| [V. More options](#v-more-options) | More containments, container-level controls, the shape of a response, and choices that aren't containment | both |
+| [V. More options](#v-more-options) | More containments, container-level controls, the scope of a response, and choices that aren't containment | both |
 | [W. Orders platform](#w-orders-platform) | Our own third lab system, attached with section Q's command | both |
 
 Section letters P and R are skipped: older commits and records use P0–P7 and
@@ -58,11 +63,13 @@ The app folders share no code. Each has its own Compose project, contract,
 
 1. [O. Finish connectable systems](#o-finish-connectable-systems): the lab
    release, the live checks and the tags.
-2. Then any section, each on its own branch. The links between sections are
+2. [Q8–Q16](#attach-like-usb-c) on the branch `attach`, in Q's pull request
+   (#19), and then Q's release, `v4.0.0`.
+3. Then any section, each on its own branch. The links between sections are
    soft: S6 and W7 use Q2's command if it has merged, S3 uses Q4's local pin,
-   U1 records T2's tags, and V3 gives the systems Q3 attaches something to
-   apply. A suggested order: Q and T first (in parallel; the others build on
-   them), then U and S, then V and W, which need lab releases.
+   U1 records T2's tags and Q11's action requests, and V3 gives the systems Q3
+   attaches something to apply. A suggested order: T first (the others build
+   on it), then U and S, then V and W, which need lab releases.
 
 ---
 
@@ -86,14 +93,16 @@ connects an app) to [Q's done-when](#q-attach-to-any-system).
 
 ## Q. Attach to any system
 
-Decisions D26 and D27. Repo agent. Connecting a system takes six manual steps
-today ([docs/connect-a-system.md](docs/connect-a-system.md)): serve the
-contract, make tokens, check the system, draft the manifest, hand-edit it and
-pin it by committing it to this repository, then write the settings and start
-an agent. Section Q makes it like installing a program: clear install steps,
-then one command that asks where the agent should attach and does the rest.
+Decisions D26, D27 and D32–D37. Repo agent, and bounded-response-docker for
+Q14 and Q15. Connecting a system took six manual steps before section Q
+([docs/connect-a-system.md](docs/connect-a-system.md)): serve the contract,
+make tokens, check the system, draft the manifest, hand-edit it and pin it by
+committing it to this repository, then write the settings and start an agent.
+Section Q makes it like installing a program: clear install steps, then one
+command that asks where the agent should attach and does the rest (Q1–Q7).
 Every attached system observes only until a person has reviewed and pinned its
-manifest.
+manifest. Then Q8–Q16 make every system attach the same way, like USB-C (see
+[Attach like USB-C](#attach-like-usb-c)).
 
 - [ ] **Q1 Install like a program.**
   - [x] **Q1a The `bounded-agent` command.** `pyproject.toml` names the command `bounded-agent`; `bra` stays as an alias until the next major version. *Amended 2026-11-19 (Person A): section Q's release is that major version, `v4.0.0`, so `bra` is dropped; `bra connect` became `bounded-agent draft`.* Evidence: [docs/install.md](docs/install.md), `bounded_agent/cli.py`.
@@ -120,11 +129,56 @@ manifest.
   - [x] **Q7e A draft to confirm, not to write.** The draft proposes a rule for each event type's refused events and one for a service that reports itself unavailable, has the anomaly detector learn the system's counters, and words each action by its kind and target; the reviewer checks and confirms. A comparison stays the reviewer's to add. Evidence: `bounded_agent/draft.py`, `tests/test_onboarding.py`.
   - [x] **Q7f Docs and live checks.** The README starts with the install and attach; the warehouse demo moves to [docs/demo.md](docs/demo.md); [docs/install.md](docs/install.md) and [docs/connect-a-system.md](docs/connect-a-system.md) follow the new path; the installers run live, on Windows and in a Linux container, and a live attach of an off-the-shelf app uses the new steps, recorded in [docs/releases/v4.md](docs/releases/v4.md#simplest-install-q7) (4 model calls; 12 of 40 for section Q).
   - [x] **Q7g What the live checks fixed.** Six problems, each with a test ([v4.md](docs/releases/v4.md#problems-found), 9–14): a setup stopped half way writes nothing, and a script is never taken for a person; the installers stop the running agents before an upgrade (`bounded-agent stop --all`); the access format leaves out the adapter's own requests, and the watch also settles after three scans with no new flag (`SETTLE_SCANS`, so a system whose routine traffic never stops is analyzed); the adapter listens on the ports it publishes; a manifest with no comparison analyzes through to continued monitoring; attaching again names no file twice.
-- [ ] **Q6 Docs and release.** `docs/install.md`; [docs/connect-a-system.md](docs/connect-a-system.md) rewritten around `bounded-agent attach`; the README's quick start; `AGENTS.md`'s safety boundaries (D26's systems) and layout; `CLAUDE.md`'s commands; the threat model; a release with its wheel, recorded in `docs/releases/`. *The docs are done ([v4.md](docs/releases/v4.md) is the record); the `v4.0.0` tag and release with its wheel and Q7's two installers follow the merge.*
+- [ ] **Q6 Docs and release.** `docs/install.md`; [docs/connect-a-system.md](docs/connect-a-system.md) rewritten around `bounded-agent attach`; the README's quick start; `AGENTS.md`'s safety boundaries (D26's systems) and layout; `CLAUDE.md`'s commands; the threat model; a release with its wheel, recorded in `docs/releases/`. *The docs are done ([v4.md](docs/releases/v4.md) is the record); the `v4.0.0` tag and release with its wheel and Q7's two installers follow Q8–Q16 and the merge (revision 9).*
+
+### Attach like USB-C
+
+*Added 2026-11-20 (Person A), revision 9 (D32–D37).* A device plugs into USB-C
+without the computer learning anything new about it; a system should attach to
+the agent the same way. Every system's events reach the agent in one format; the
+same three agents read them (Detection flags patterns with no model,
+Investigation gathers the context and names the affected system and target,
+Response compares the options and proposes a plan); and every action they want
+becomes one kind of action request, checked by one policy gate before the
+system's connector runs it. Adding a system takes a connector, or an adapter's
+configuration, and a reviewed manifest; the core stays the same. The first end
+to end workflow is a demo sign-in app's failed logins, answered by a temporary
+login rate limit; the second source is a Linux authentication log, observed
+only. The tasks are built in this order, one commit each.
+
+- [ ] **Q8 Detection, Investigation and Response.** The agents are renamed everywhere for the plan's roles (D37): Monitor becomes the Investigation agent (`product/investigation.py`), Decision the Response agent (`product/response.py`), and the watch's rules, thresholds and anomaly detector are the Detection agent (no model call). The modules, classes, the agent store's fields (migrated in place), the MCP tool names, the model's instructions, the dashboard, the docs and decision 0002's model budget all change; the Mapper keeps its name. No behavior changes, and the offline suite passes as before.
+- [ ] **Q9 Agent contract 1.1.0.** A MINOR, additive release (D32): the contract connector reads 1.0.0 and 1.1.0 systems, and the portal and the warehouse's adapter stay on 1.0.0 and pass unchanged.
+  - [ ] **Q9a Operations with parameters.** An action may take its target from the evidence instead of naming one: it declares a target type (such as `client` or `account`), the pattern its targets match, and bounded parameters (integers with a minimum and a maximum, or a short list of values). The request names the target and the parameters; the system refuses a target or parameter outside them (`422`) and changes nothing, and `/controls` lists each target an action holds.
+  - [ ] **Q9b Temporary controls.** An action may declare a longest duration; its request then names `duration_seconds`. The system lifts the control itself when the time is up, even with no agent running, records a `control_changed` event with the reason `expired`, and `/controls` and `/operations/{id}` show `expires_at`.
+  - [ ] **Q9c Observe-only systems, standard events and a new kind.** A system may declare no actions: the agent observes it only. Standard event types with fixed detail fields (to begin with, `login`: `user`, `address`, `method`), so one rule reads every source that reports them. A `rate_limit` kind.
+  - [ ] **Q9d Kit and checks.** `contract_kit` serves 1.1.0 (the schemas, the validator and the helper, with expiry), `bounded-agent verify-system` and the conformance suite check it, and `examples/` has a valid answer for each new shape. The contract's README and [docs/connectors.md](docs/connectors.md) say what changed.
+- [ ] **Q10 Event intake and detection.**
+  - [ ] **Q10a Common event format.** Every connector's events reach the core as one record: event ID, source ID (`<system>/<reporting asset>`), timestamp, event type and details, with the outcome. The warehouse's own connector maps to it too. The agent still only pulls (D19).
+  - [ ] **Q10b Repeated events.** A threshold rule: the events a rule matches, grouped by a detail field and counted within a window (for example, five failed logins from one address in 60 seconds), flagged once per group and window. A standard rule pack for the standard event types (repeated failed logins first), which any manifest includes by name instead of copying it.
+  - [ ] **Q10c As events arrive.** The scan runs every 2 seconds by default. Scanning, detection and investigation go on while a request waits for approval (Q12).
+- [ ] **Q11 Action requests and one policy gate.** D33 and D34.
+  - [ ] **Q11a The action request.** Action ID (the contract's operation ID), connector ID (the system), operation, target, parameters, the supporting alert and evidence (flag, event and anomaly IDs and the evidence digest), and, in a plan, its plan ID and step. It is saved before anything is decided, and a retry with the same action ID never makes a second change.
+  - [ ] **Q11b Declared operations.** Each connector declares the operations it supports, and its credentials reach only those (the system refuses any other). Trusted code checks every request, whoever made it (the model, the operator or the policy), before the connector sees it: the operation is declared and listed in the pinned manifest, the target is eligible and not protected, and the parameters are within the declared bounds and the policy's tighter ones.
+  - [ ] **Q11c Four outcomes.** *Automatic*: the request fits the configured limits (D33: for the demo, a rate limit on one eligible test client for at most five minutes). *Approval*: a supported action with greater impact, such as disabling a demo account; the exact request, its impact and its evidence are saved for the reviewer, and the gate runs again before the approved request does. *Denied*: over a hard limit or at a protected target, recorded with the reason. *Recommendation*: an operation no connector supports, saved for a person to review and never sent.
+  - [ ] **Q11d Plans and repetition.** The combined impact of a plan's steps (their disruption and their targets) is checked against the policy's limit for automatic plans and its hard limit, and repeated actions are capped per target and window.
+  - [ ] **Q11e The policy.** The policy format gains eligible targets, protected targets, parameter bounds and the plan limits, reviewed and pinned, and the code registers `rate_limit` beside `restrict_flow` as eligible for bounded autonomy (D33). Decision 0002 is amended and the digests are pinned again.
+- [ ] **Q12 Approval queue.** D36. A request that needs approval waits in an inbox with its exact request, impact and evidence, and the agent goes on: new events are detected and investigated, and within the limits answered automatically, while it waits. Approving one runs the gate again (policy, target, mode, and current evidence) before its grant; a request expires; observe-only and a change of the reviewed reference clear the inbox, as they clear held grants today (D17). The dashboard shows the inbox, the denials and the recommendations.
+- [ ] **Q13 The Response agent's options.** D35.
+  - [ ] **Q13a It always compares.** The listed options (the manifest's actions, its saved options, and each declared operation aimed at a target the evidence names) beside any option Response makes itself, each with its impact and its gate outcome, on the decision card.
+  - [ ] **Q13b Its own option.** Steps of declared operations, each with a target, parameters, timing (now, after an earlier step, or if the activity goes on) and a follow-up; or an operation no connector supports, which becomes a recommendation. Up to four steps, each analyzed again from fresh evidence before it runs, each with its own grant, journaled and verified in order; when a step fails, the steps before it are offered for undo, newest first.
+  - [ ] **Q13c Approval first.** An option Response made runs only with the operator's exact approval the first time, even when each of its steps could run automatically. It is saved as a draft option, approved or not.
+  - [ ] **Q13d Saved options.** A person reviews a draft option and pins it (Q4's local lock, `options.json` beside the manifest, or the committed lock for this repository's manifests), and from then on it is a listed option whose tiers come from the policy like any other's.
+- [ ] **Q14 Demo sign-in app.** Repo bounded-response-docker, folder `signin/`, branch `attach`. A small web app with synthetic accounts that reports every sign-in as a standard `login` event and serves contract 1.1.0 natively through `contract_kit`. Its operations: `rate_limit_logins` (one client, at most 300 seconds, expired by the app itself) and `disable_account` (one demo account, reversible), with the admin account and the health checker protected and refused; a probe for each. Ambient sign-ins, and an operator CLI that sends repeated failed logins from a test client; read and control identities as Compose secrets; loopback ports no other lab uses; `verify.py` in Docker, with `--local` and with `--in-process`; `signin-v1.0.0`. In the agent: vendored with `SOURCE.json` and run in process by the tests, its manifest, reference and policy reviewed and pinned.
+- [ ] **Q15 Linux auth logs.** A second event source: synthetic sample Linux authentication logs (sshd and PAM lines) in the lab repo, replayed by a small service. Q3's adapter gains an `auth` format (failed passwords, invalid users and accepted logins become `login` events); the adapter declares no actions, so the system is observe-only. The same repeated-failed-login rule flags it, and nothing is ever sent to it.
+- [ ] **Q16 Verify and document.** Offline (in process) and live, each claim with its evidence: repeated failed logins are detected, investigated, answered with a rate limit applied automatically and verified, and the result is recorded; a higher-impact action waits for approval while new events are still processed (and another client is limited); an unsupported proposal is saved for review; a protected target is denied; a retry with the same action ID changes nothing; a limit expires with the agent stopped; the auth-log source is flagged by the same rule, observe-only. Docs: running the demo ([docs/demo.md](docs/demo.md)), and adding an event source or a response connector ([docs/connect-a-system.md](docs/connect-a-system.md), [docs/connectors.md](docs/connectors.md)); `AGENTS.md`'s boundaries (D33's second kind); the threat model (T34: a target or parameter crafted to reach past the limits; T35: a model-made option or recommendation read as authority; T36: an approval that outlived its evidence in the inbox; T37: log lines crafted to frame a client). Live runs within 60 model calls (D25's note), recorded in [docs/releases/v4.md](docs/releases/v4.md).
+
 - **Done when:**
   - [ ] Someone outside the team installs the agent from the release and, following only the guides, attaches it to an off-the-shelf Compose app and to another team's Docker lab, with no edit to `product/`, `webapp/` or `integrations/` (O13's last box).
   - [x] Every attached system observes only and refuses every grant until its manifest is pinned (`tests/test_review.py`, `tests/test_attach.py`; live: [v4.md](docs/releases/v4.md#attach-q2-q3-q4)).
   - [x] Q5's runs are recorded ([docs/releases/v4.md](docs/releases/v4.md)).
+  - [ ] The sign-in demo runs end to end, offline and live: repeated failed logins are detected, a rate limit is applied automatically and recorded, a higher-impact action waits for approval while new events are processed, an unsupported proposal is saved for review and a protected target is denied (Q16).
+  - [ ] The Linux auth-log source attaches with configuration only and is flagged by the same rule, observe-only (Q15).
+  - [ ] Adding a system takes a connector or an adapter's configuration and a reviewed manifest, with the same Detection, Investigation, Response and policy gate; the docs show how to add an event source and a response connector.
 
 ---
 
@@ -199,7 +253,10 @@ container-level controls for any opted-in system, the shape of a response, and
 choices that aren't containment. Every new action gets a reviewed tier, an exact
 target, a reversal (or the reason it has none), preconditions and verification.
 It is approval-required unless a later decision adds its kind to bounded
-autonomy (D23).
+autonomy (D23, D33). Revision 9 moved V4b–V4d into section Q: a temporary control
+the system lifts itself (Q9b) needs no undo approved in advance, and the
+Response agent's plans (Q13) are the two controls together and the longer
+plans. V's options build on Q's action requests and gate (Q11).
 
 - [ ] **V1 Option kinds in the core.** The comparison engine (O7), the policy, Decision's schema, the decision card and the model's instructions take options of four kinds: observe (continue monitoring, gather evidence, watch closer, wait), contain, repair and escalate. An option may carry a scope and a duration. Its tier comes from the reviewed policy, never from the model.
 - [ ] **V2 More lab containments.**
@@ -207,11 +264,11 @@ autonomy (D23).
   - [ ] **V2b Portal.** Repo bounded-response-docker. The same, for example rotating one API key instead of revoking it, quarantining one uploaded file and rate-limiting the partner sync, in a MINOR release.
   - [ ] **V2c The agent.** Depends on V2a and V2b. The labs vendored again; the warehouse's registry and policy, and both manifests and references, with the new actions, pinned; matrix rows and answer keys.
 - [ ] **V3 Container-level controls (from O11).** A fixed catalog per system: disconnect one service from one network, pause and unpause one service, restart one service as a repair. Exact services come from the pinned manifest. Only for a local Compose project with the opt-in label and a local Docker context; never from a container and never through the socket; always approval-required; verified by readback (`docker inspect`) and the system's health, and reconciled by readback after a restart. It gives the systems Q3 attaches without admin calls something to apply.
-- [ ] **V4 The shape of a response.** Depends on V1.
+- [ ] **V4 The scope of a response.** Depends on V1.
   - [ ] **V4a Scope.** The same control at each scope a system offers (one flow, one process's flows, a whole destination) as separate options, narrowest first.
-  - [ ] **V4b Time-boxed controls.** A control with a reviewed duration; when the duration ends, the agent proposes its undo. Whether one approval may also cover the undo in advance needs its own decision first, since today every undo needs the operator's exact approval.
-  - [ ] **V4c Two controls together.** Proposed and approved as one plan, each with its own grant, journaled and verified in order, and rolled back newest first if the second fails.
-  - [ ] **V4d Longer plans.** Today's two-step plan (the backup, then the isolation) generalized to a few steps from the comparison's `enables`, each step analyzed again from fresh evidence.
+  - **V4b Time-boxed controls.** *Moved to [Q9b](#attach-like-usb-c) and Q11 (revision 9): the system lifts a temporary control itself when its time is up.*
+  - **V4c Two controls together.** *Moved to [Q13](#attach-like-usb-c) (revision 9): each step gets its own grant and is journaled and verified in order; the rollback of earlier steps newest first when a later one fails is part of Q13b.*
+  - **V4d Longer plans.** *Moved to [Q13](#attach-like-usb-c) (revision 9): up to four steps, each analyzed again from fresh evidence.*
 - [ ] **V5 Choices that aren't containment.** Depends on V1. None changes anything in the system.
   - [ ] **V5a Gather evidence.** A wider window, deeper paging or a container-runtime read, then the analysis runs again within its budget.
   - [ ] **V5b Watch closer.** For a reviewed time, lower thresholds or a shorter scan interval for the flagged units; audited; it ends by itself.
@@ -253,6 +310,7 @@ Revision 8 is done when:
 
 - [ ] Section O is released: `v3.0.0`, `portal-v1.0.0` and `warehouse-v3.2.0`.
 - [ ] A person installs the agent from a release and, following the guides, attaches it to our own lab system, another team's Docker lab and an off-the-shelf app (Q, W).
+- [ ] Every system attaches like USB-C: one event format, the same Detection, Investigation and Response agents and one policy gate, shown end to end with the sign-in demo and the Linux auth-log source (Q8–Q16).
 - [x] A pinned map from the Mapper steers the comparison, and an unreviewed one only adds caution (S; [S-mapper.md](docs/releases/S-mapper.md)).
 - [ ] Detections, the model's reference and the comparison name ATT&CK and D3FEND techniques, never as proof or authority (T).
 - [ ] Every decision and its outcome is recorded and consulted, and history never relaxes a gate (U).
@@ -306,6 +364,18 @@ Revision 8 (2026-11-19). Person A made these decisions while planning:
 - [x] **D30. Decision history.** Each agent records its decisions and their outcomes and consults them three ways: precedents as context; cautious gates (a past rejection, failed verification or rollback ranks an option lower and keeps it from bounded autonomy); and policy suggestions for a person to review. History never grants or relaxes anything, and it isn't shared between systems.
 - [x] **D31. More options.** Decision chooses among more containments in the labs, container-level controls (O11: always approval-required, for opted-in local projects; this lifts D21's deferral), the shape of a response (scope, duration, two controls together, longer plans) and choices that aren't containment (gather evidence, watch closer, escalate, wait). Each new action is reviewed, verified and approval-required unless a later decision adds its kind (D23).
 - [ ] Person B confirms D25–D31, by approving revision 8's pull request or with a dated note here.
+
+Revision 9 (2026-11-20). Person A made these decisions while planning, and
+approved the contract and interface changes they cause:
+
+- [x] **D25, note for revision 9.** Q8–Q16 land on the branch `attach` in Q's pull request (#19), one commit per task, each pushed once its local checks pass; `v4.0.0` is tagged after them. The lab's part (Q14, Q15) is built on a branch `attach` in bounded-response-docker, from its `main`. Person A approved agent contract 1.1.0 (D32), the connector interface's changes, the policy format's changes and D33's second autonomy kind; Person B reviews them in the pull requests. Live checks for Q8–Q16 have their own cap of 60 model calls, recorded in [docs/releases/v4.md](docs/releases/v4.md).
+- [x] **D32. Attach like USB-C.** Every system's events reach the core in one format, read by the same agents, and every action is one kind of request through one policy gate; a system attaches with a connector or an adapter's configuration and a reviewed manifest. Agent contract 1.1.0 is additive: operations with parameters (a target type, a target pattern and bounded parameters), temporary controls the system lifts itself, systems with no actions (observed only), standard event types and a `rate_limit` kind. The agent still only pulls (D19).
+- [x] **D33. Rate-limit autonomy.** Amends D23. A second kind is eligible for bounded autonomy: a `rate_limit` on one client the policy lists as eligible, for at most 300 seconds, expired by the system itself, when the code, the pinned manifest and the pinned policy all list it. Protected targets are denied. Restricting one flow stays eligible; both are on by default in bounded-autonomy mode.
+- [x] **D34. One policy gate.** Every action request, whoever makes it, has one of four outcomes from trusted code: automatic (within the configured limits), approval (greater impact; checked again before it runs), denied (over a hard limit or at a protected target) or recommendation (no connector supports it; saved for review, never sent). A plan's combined impact is checked, repeated actions are capped, and the action ID is the operation ID that makes a retry harmless.
+- [x] **D35. The Response agent's options.** Response always compares the options: the listed ones and any it makes itself from the declared operations (steps, targets, timing and follow-up). An option it made runs only with the operator's exact approval the first time and is saved as a draft; once a person reviews and pins it, it is a listed option whose tiers come from the policy. An operation no connector supports is a recommendation.
+- [x] **D36. Approval queue.** A request that needs approval waits in an inbox while the agent goes on detecting, investigating and answering within its limits; the gate runs again before an approved request does. Amends the single analysis-and-approval slot of D10 and D17.
+- [x] **D37. The agents' names.** Detection (the watch's rules, thresholds and anomaly detector, with no model), Investigation (Monitor until revision 9) and Response (Decision until revision 9), renamed everywhere: code, store, tools, dashboard and docs. The Mapper keeps its name.
+- [ ] Person B confirms D32–D37, by approving pull request #19 or with a dated note here.
 
 ---
 
