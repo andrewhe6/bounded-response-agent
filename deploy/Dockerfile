@@ -13,7 +13,8 @@ FROM python:3.14-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     BRA_IN_CONTAINER=1 BRA_CONFIG_DIR=/config BRA_RUNTIME_DIR=/runtime
-RUN useradd --system --no-create-home --uid 10002 agent
+RUN useradd --system --no-create-home --uid 10002 agent \
+    && mkdir /runtime && chown 10002 /runtime   # a new named volume takes this owner, so the store is writable
 WORKDIR /agent
 COPY requirements.txt /agent/
 RUN pip install --no-cache-dir -r requirements.txt

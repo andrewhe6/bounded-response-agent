@@ -245,6 +245,11 @@ def run_step(record: Attached, say: Callable[[str], None], *, port: int | None =
              start: Callable[..., agents.Status] = agents.start) -> agents.Status | None:
     if systems.write_settings(record):
         say(f"Wrote {record.folder / 'integrations.toml'}.")
+    else:
+        stale = systems.stale_settings(record)
+        if stale:
+            raise Stop(f"Kept your {record.folder / 'integrations.toml'}, but {stale}. Fix it, or remove the file and "
+                       f"run bounded-agent attach {record.system} again to write it for this agent.")
     if record.mode == "container":
         from bounded_agent import container
         command = container.prepare(record, port=port)

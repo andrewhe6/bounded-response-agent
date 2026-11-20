@@ -250,6 +250,19 @@ def check_store(path: Path | None = None, connector: str | None = None) -> Resul
 
 
 def check_dashboard_port() -> Result:
+    system = paths.system()
+    if system:  # an attached system's agent has a port of its own (Q2e)
+        from bounded_agent import agents, systems
+        record = systems.load(system)
+        if record is None:
+            return Result("FAIL", "Dashboard port", f"{system} isn't attached", "Attach it: bounded-agent attach")
+        state = agents.status(record)
+        if state.running:
+            return Result("OK", f"Port {state.port}", f"{system}'s agent runs there")
+        if record.port and localhost.listening(record.port):
+            return Result("WARN", f"Port {record.port}", "in use by something else",
+                          f"bounded-agent start {system} picks another free port")
+        return Result("OK", "Dashboard port", f"{record.port or 'a free port'} for {system}'s agent")
     if localhost.listening(DASHBOARD_PORT):
         return Result("WARN", f"Port {DASHBOARD_PORT}", "in use: is the dashboard already running?",
                       "If it isn't, start the dashboard on another port: bounded-agent serve --port 8001")
@@ -263,8 +276,10 @@ def base_checks() -> list[Result]:
 
 def checks(*, lab: bool = True) -> list[Result]:
     connector, hooks = connector_setup()
-    results = [*base_checks(), connector, check_watch_settings(),
-               check_store(connector=getattr(hooks, "id", None)), check_dashboard_port()]
+    # What the runtime folder is bound to: the connector, and the system a connector of many names.
+    owner = hooks.served() if hasattr(hooks, "served") else getattr(hooks, "id", None)
+    results = [*base_checks(), connector, check_watch_settings(), check_store(connector=owner),
+               check_dashboard_port()]
     if hooks is not None:
         results += [Result(*check) for check in hooks.checks(live=lab)]
     return results

@@ -316,6 +316,34 @@ def test_the_dashboard_says_which_agent_answers_without_a_token():
         assert client.get("/api/agent", headers={"host": "evil.example:8000"}).status_code == 403
 
 
+def test_the_resilience_harness_faults_only_the_first_control(monkeypatch):
+    # Q5's clone-only harness (tools/resilience.py) changes no shipped code: it wraps the client here.
+    import importlib.util
+
+    from integrations.contract import client
+
+    monkeypatch.setattr(client.ContractClient, "send", client.ContractClient.send)  # restored afterwards
+    spec = importlib.util.spec_from_file_location("resilience", REPO / "tools" / "resilience.py")
+    harness = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(harness)
+    harness.install("lost")
+    sent = []
+
+    def transport(method, url, headers, body):
+        sent.append(url)
+        return 200, {"operation_id": json.loads(body)["operation_id"], "action": "revoke_key", "status": "applied",
+                     "target": "key-ops", "run_id": "0123456789abcdef01234567", "reason": "applied", "control_event_id": "nts-000001",
+                     "in_effect": True}
+    settings = ContractSettings("notes", "http://127.0.0.1:8790", "http://127.0.0.1:8791", None, None)
+    reader = client.ContractClient(settings, transport)
+    body = {"operation_id": "OP-0000000000C1", "target": "key-ops", "run_id": "0123456789abcdef01234567"}
+    with pytest.raises(client.ContractProblem) as lost:
+        reader.send("controls", "revoke_key", body)
+    assert lost.value.kind == "unreachable" and len(sent) == 1  # sent once; its answer lost
+    answer = reader.send("controls", "revoke_key", {**body, "operation_id": "OP-0000000000C2"})
+    assert answer["status"] == "applied" and len(sent) == 2  # every later control passes through unchanged
+
+
 def test_the_server_stops_gracefully_on_a_stop_request(home, monkeypatch):
     import server
 
@@ -369,7 +397,7 @@ def test_the_container_mode_writes_a_hardened_override_and_never_runs_it(home, m
     command = container.prepare(record)
     assert command.endswith(f"up -d --build {container.service_name(record)}") and "-p notes-demo" in command
     text = (record.folder / container.OVERRIDE).read_text(encoding="utf-8")
-    assert '"127.0.0.1:8001:8000"' in text and "read_only: true" in text and "cap_drop: [ALL]" in text
+    assert '"127.0.0.1:8001:8001"' in text and '"--port", "8001", "--listen-all"' in text and "read_only: true" in text and "cap_drop: [ALL]" in text
     assert "docker.sock" not in text and "network_mode" not in text and "privileged" not in text
     assert f"/config/systems/notes:ro" in text and "systems/other" not in text  # only this system's tokens
     assert "llm_gateway_key.txt:ro" in text and "networks: [default, backend]" in text
@@ -378,8 +406,40 @@ def test_the_container_mode_writes_a_hardened_override_and_never_runs_it(home, m
     assert (context / "manifests" / "lock.json").is_file() and not list(context.rglob("__pycache__"))
     requirements = (context / "requirements.txt").read_text(encoding="utf-8")
     assert "mcp==2.2.0" in requirements and "pytest" not in requirements and "setuptools" not in requirements
+    record.docker_project = "notes-demo"
     settings = systems.settings_text(record)
     assert 'read_url = "http://api:8000"' in settings  # the agent reads on the project's network
+    assert "docker_project" not in settings  # an agent in a container reaches no Docker
+    # Settings kept from a host attach don't fit the container: attach says so instead of starting it.
+    (record.folder / "integrations.toml").write_text('[contract]\nsystem = "notes"\nread_url = "http://127.0.0.1:18775"\n',
+                                                    encoding="utf-8")
+    assert "while this agent reaches the system at http://api:8000" in systems.stale_settings(record)
+    with pytest.raises(attach.Stop, match="remove the file"):
+        attach.run_step(record, lambda text: None)
+    # A file that isn't there is never mounted (Docker would make a folder of it).
+    (home / "conf" / "overrides.toml").unlink()
+    assert "overrides.toml" not in container.override_text(record, context)
+    dockerfile = (REPO / "deploy" / "Dockerfile").read_text(encoding="utf-8")
+    assert "chown 10002 /runtime" in dockerfile and "pyproject.toml" not in dockerfile
+
+
+def test_the_checker_knows_an_attached_systems_store_and_port(home, monkeypatch):
+    import importlib
+
+    from bounded_agent import check_setup
+    from integrations.contract.setup import ContractSetup
+    from product import integration_settings
+
+    record = record_for(home, port=8009)
+    systems.write_settings(record)
+    monkeypatch.setenv(paths.SYSTEM_ENV, "notes")
+    monkeypatch.setattr(integration_settings, "INTEGRATIONS_PATH", record.folder / "integrations.toml")
+    assert ContractSetup().served() == "contract/notes"  # as the server binds the runtime folder
+    monkeypatch.setattr(agents, "answers_as", lambda port, system, timeout=3.0: port == 8009)
+    assert check_setup.check_dashboard_port() == check_setup.Result("OK", "Port 8009", "notes's agent runs there")
+    monkeypatch.setattr(agents, "answers_as", lambda port, system, timeout=3.0: False)
+    monkeypatch.setattr(check_setup.localhost, "listening", lambda port: False)
+    assert check_setup.check_dashboard_port().detail == "8009 for notes's agent"
 
 
 def test_the_command_names_a_system_for_serve_and_check(home, monkeypatch):

@@ -111,12 +111,12 @@ manifest.
   - [x] **Q4a Review.** The command walks the draft part by part (wording, detection, comparison, reference, policy), shows its TODO list and what each part lets the agent do, and opens the files in an editor on request. Nothing is pinned until a person confirms every part. Evidence: `bounded_agent/review.py`, `tests/test_review.py`.
   - [x] **Q4b Local lock.** Confirming records the manifest's and reference's digests, the reviewer and the time in a lock in the private folder. Manifests committed to this repository keep `manifests/lock.json`. An unpinned or edited manifest observes only and refuses every grant, as today; `bounded-agent check` and the dashboard's System tab say which lock pins it. Evidence: `integrations/contract/local_lock.py` (entries signed with HMAC-SHA256 under a key `setup` makes), `webapp/static/tabs/system.js`.
   - [x] **Q4c Threats.** T24: a local lock edited outside the review, or a pin without one. T25: an attach that reaches beyond its location (fixed commands, a local Docker context, never the socket or a remote host). Each with a test. Evidence: [docs/threat-model.md](docs/threat-model.md), `tests/test_review.py`.
-- [ ] **Q5 Resilience runs (from P6.4).** Live, each recorded with its real outcome: the agent killed just before and just after a dispatch (reconciled, never resent); a control's response lost (settled through `/operations/{id}`); the system stopped while the agent runs (a degraded status, no writes, the cursor resumes without loss); the management network cut under a containerized agent (the same).
+- [x] **Q5 Resilience runs (from P6.4).** Live, each recorded with its real outcome: the agent killed just before and just after a dispatch (reconciled, never resent); a control's response lost (settled through `/operations/{id}`); the system stopped while the agent runs (a degraded status, no writes, the cursor resumes without loss); the management network cut under a containerized agent (the same). Evidence: [docs/releases/v4.md](docs/releases/v4.md#resilience-runs-q5) (8 of 40 model calls), `tools/resilience.py`.
 - [ ] **Q6 Docs and release.** `docs/install.md`; [docs/connect-a-system.md](docs/connect-a-system.md) rewritten around `bounded-agent attach`; the README's quick start; `AGENTS.md`'s safety boundaries (D26's systems) and layout; `CLAUDE.md`'s commands; the threat model; a release with its wheel, recorded in `docs/releases/`.
 - **Done when:**
   - [ ] Someone outside the team installs the agent from the release and, following only the guides, attaches it to an off-the-shelf Compose app and to another team's Docker lab, with no edit to `product/`, `webapp/` or `integrations/` (O13's last box).
   - [ ] Every attached system observes only and refuses every grant until its manifest is pinned.
-  - [ ] Q5's runs are recorded.
+  - [x] Q5's runs are recorded ([docs/releases/v4.md](docs/releases/v4.md)).
 
 ---
 

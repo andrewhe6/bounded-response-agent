@@ -69,7 +69,9 @@ def key_mount(config: Path) -> str | None:
 
 def override_text(record: Attached, context: Path) -> str:
     config = paths.config_dir()
-    mounts = [f"      - \"{(config / 'overrides.toml').resolve().as_posix()}:/config/overrides.toml:ro\""]
+    mounts = []
+    if (config / "overrides.toml").is_file():  # a missing file would be mounted as a new folder
+        mounts.append(f"      - \"{(config / 'overrides.toml').resolve().as_posix()}:/config/overrides.toml:ro\"")
     key = key_mount(config)
     if key:
         mounts.append(key)
@@ -97,8 +99,10 @@ def override_text(record: Attached, context: Path) -> str:
         "    tmpfs: [/tmp]",
         "    environment:",
         f"      BRA_SYSTEM: {record.system}",
+        "    # The same port inside and out: the dashboard answers only the Host it listens on.",
+        f"    command: [\"python\", \"server.py\", \"--port\", \"{record.port}\", \"--listen-all\"]",
         "    ports:",
-        f"      - \"127.0.0.1:{record.port}:8000\"",
+        f"      - \"127.0.0.1:{record.port}:{record.port}\"",
         "    volumes:",
         *mounts,
         f"      - {volume}:/runtime",

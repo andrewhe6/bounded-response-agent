@@ -142,7 +142,7 @@ def settings_text(record: Attached) -> str:
     else:
         lines += [f"control_url = {toml_string(agent_url(record, 'control'))}",
                   'control_token_file = "secrets/control.token"']
-    if record.docker_project:
+    if record.docker_project and record.mode != "container":  # an agent in a container reaches no Docker
         lines.append(f"docker_project = {toml_string(record.docker_project)}")
     return "\n".join(lines) + "\n"
 
@@ -150,6 +150,23 @@ def settings_text(record: Attached) -> str:
 def write_settings(record: Attached) -> bool:
     """The system's integrations.toml, when it has none yet (a person's edits are kept)."""
     return private.write(record.folder / "integrations.toml", settings_text(record))
+
+
+def stale_settings(record: Attached) -> str | None:
+    """Why the kept integrations.toml doesn't fit this agent (its mode or URLs changed), or None."""
+    import tomllib
+
+    try:
+        table = tomllib.loads((record.folder / "integrations.toml").read_text(encoding="utf-8-sig")).get("contract")
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError):
+        return "it can't be read"
+    if type(table) is not dict:
+        return "it has no [contract] table"
+    if table.get("read_url") != agent_url(record, "read"):
+        return f"it names read_url {table.get('read_url')}, while this agent reaches the system at {agent_url(record, 'read')}"
+    if record.mode == "container" and table.get("control_via") == "exec":
+        return "it sends controls through docker compose exec, which an agent in a container can't"
+    return None
 
 
 def describe(record: Attached) -> dict[str, Any]:

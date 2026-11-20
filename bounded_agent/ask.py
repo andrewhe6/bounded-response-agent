@@ -51,6 +51,14 @@ class Asker:
     def has(self, key: str) -> bool:
         return key in self.answers
 
+    def _ask(self, prompt: str, key: str, question: str) -> str:
+        """One line from the terminal; a closed input (no terminal after all) refuses with the key."""
+        try:
+            return self._read(prompt)
+        except EOFError:
+            self.interactive = False
+            raise self._refuse(key, question) from None
+
     def _refuse(self, key: str, question: str) -> NeedsAnswer:
         return NeedsAnswer(f"{question}: no terminal to ask at; give \"{key}\" in --answers.")
 
@@ -65,7 +73,13 @@ class Asker:
                 return check(default)
             raise self._refuse(key, question)
         while True:
-            reply = self._read(f"{question}{f' [{default}]' if default else ''}: ").strip() or (default or "")
+            try:
+                reply = self._ask(f"{question}{f' [{default}]' if default else ''}: ", key, question).strip()
+            except NeedsAnswer:
+                if default is not None:
+                    return check(default)
+                raise
+            reply = reply or (default or "")
             try:
                 return check(reply)
             except ValueError as error:
@@ -80,7 +94,10 @@ class Asker:
         if not self.interactive:
             return default
         while True:
-            reply = self._read(f"{question} [{'Y/n' if default else 'y/N'}]: ").strip().lower()
+            try:
+                reply = self._ask(f"{question} [{'Y/n' if default else 'y/N'}]: ", key, question).strip().lower()
+            except NeedsAnswer:
+                return default
             if not reply:
                 return default
             if reply in {"y", "yes", "n", "no"}:
@@ -104,7 +121,13 @@ class Asker:
         for number, (value, meaning) in enumerate(options, 1):
             self.say(f"  {number}. {value}" + (f": {meaning}" if meaning else ""))
         while True:
-            reply = self._read(f"Choose 1-{len(options)}{f' [{default}]' if default else ''}: ").strip()
+            try:
+                reply = self._ask(f"Choose 1-{len(options)}{f' [{default}]' if default else ''}: ", key,
+                                  question).strip()
+            except NeedsAnswer:
+                if default is not None:
+                    return default
+                raise
             if not reply and default is not None:
                 return default
             if reply.isdigit() and 1 <= int(reply) <= len(options):
@@ -130,5 +153,8 @@ class Asker:
         while True:
             try:
                 return check(self._secret(f"{question}: ").strip())
+            except EOFError:
+                self.interactive = False
+                raise NeedsAnswer(f"{question}: no terminal to ask at; give \"{key}_file\" in --answers.") from None
             except ValueError as error:
                 self.say(f"  {error}")

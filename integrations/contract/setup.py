@@ -24,6 +24,14 @@ class ContractSetup:
     def settings(self, table: Mapping[str, Any], base: Path) -> contract_settings.ContractSettings:
         return contract_settings.validate(table, base)
 
+    def served(self) -> str:
+        """What the agent's runtime folder is bound to (product.integration.served_system): the connector and
+        the system its settings name."""
+        try:
+            return f"{self.id}/{contract_settings.load_contract_settings().system}"
+        except ValueError:
+            return self.id
+
     def checks(self, *, live: bool) -> list[Check]:
         hint = paths.config_hint()
         try:
