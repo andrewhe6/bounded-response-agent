@@ -116,6 +116,37 @@ class Inbox:
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
         return JSONResponse(self.inbox_view(), headers={"Cache-Control": "no-store"})
 
+    async def rethink_from_inbox(self, entry: dict[str, Any], reason: str | None, source: str) -> bool:
+        """Q26: a waiting request rejected while its evidence is current is answered as the card's
+        would be, Response thinking again; one whose evidence is no longer current closes with no
+        re-think (False)."""
+        evidence = entry["evidence"]
+        if (evidence is None or not self.can_rethink() or self.analysis_running()
+                or self.executor_state["status"] in {"running", "ready"} or self.rollback_state["status"] == "running"):
+            return False  # dropped, as before: with no re-think possible, a waiting request has no fixed answer
+        try:
+            current = await evidence.is_current()
+        except Exception:
+            current = False
+        if not current:
+            return False
+        proposal = entry["proposal"]
+        self.inbox.remove(entry)
+        self.note_request(proposal, "rejected", source=source, reason=reason or "the operator rejected it")
+        if self.waiting_now():
+            self.park_waiting()
+        self.response_state.update({"status": "reviewed", "proposal": proposal, "operator_choice": "reject",
+                                    "approval_request": entry["approval_request"], "autonomy": entry["autonomy"]})
+        self.investigation_state.update(entry["investigation"])
+        self.proposal_evidence = self.analysis_evidence = evidence
+        where = "" if source == "dashboard" else f" from the {source}"
+        noted = f" (their reason, as they wrote it: \"{reason}\")" if reason else ""
+        self.incident("rejected", f"the operator rejected the waiting {proposal['action']} -> {proposal['target']}"
+                                  f"{where}{noted}", refs={"proposals": [proposal["proposal_id"]]})
+        async with self.review_lock:
+            self.answer_rejection(proposal, reason)
+        return True
+
     async def inbox_review(self, request: Request) -> Any:
         """The operator's answer to one waiting request: approve it (it runs the gate and the review
         again, then the Executor) or reject it (nothing changes)."""
@@ -139,6 +170,8 @@ class Inbox:
             return JSONResponse({"error": "No waiting request has that ID: it was answered, replaced or expired."},
                                 status_code=409)
         proposal = entry["proposal"]
+        if data["choice"] == "reject" and await self.rethink_from_inbox(entry, reason, source):
+            return JSONResponse(self.inbox_view(), headers={"Cache-Control": "no-store"})
         if data["choice"] == "reject":
             self.inbox.remove(entry)
             self.note_request(proposal, "rejected", source=source, reason=reason or "the operator rejected it")

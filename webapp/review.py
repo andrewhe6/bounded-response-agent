@@ -1,8 +1,13 @@
 """The operator's review of a proposal: approve, reject, or choose another checked alternative.
 
-Approval issues the one-use grant; a rejected containment is answered by trusted code with the
-next less disruptive eligible response, then once more, then the agent stands down. No model is
-called here.
+Approval issues the one-use grant. A rejection makes Response think again (Q26, D41): when a model
+is set up and the analysis's budget allows, Response runs once more on the same capture while it is
+current (else after a fresh Investigation), with the incident's rejected options (and the operator's
+reasons, as data) in its input; trusted code refuses a pick that repeats a rejected option or that is
+no less disruptive without saying why, and the new proposal passes the policy gate like any other. At
+most two re-thinks per incident: a third rejection stands the agent down. Without a model, with the
+budget spent, or when the re-think fails, trusted code answers in a fixed order instead: the next
+less disruptive eligible response, then the same once more, then the agent stands down.
 """
 
 from __future__ import annotations
@@ -16,12 +21,16 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+import asyncio
+
+from product import response as response_module
 from product.approvals import approvals
 from product.comparison import less_disruptive_eligible
 from webapp import deps
 
 FOLLOW_UP_FIELDS = ("selected_by", "replaces_selected_by", "after_rejection", "agent_note", "rejected_actions")
 MAX_REASON = 300  # a rejection's reason (Q26a): the operator's note, data, never an instruction
+MAX_RETHINKS = 2  # Q26c: re-thought proposals per incident; a third rejection stands the agent down
 
 
 def clean_reason(value: Any) -> str | None:
@@ -286,13 +295,99 @@ class Review:
                 "See Outcome for its checks and result.")
             self.watch.note("agent", f"operator approved {proposal['action']}; Executor started")
         elif choice == "reject":
-            self.answer_rejection(proposal)
+            self.answer_rejection(proposal, data.get("reason"))
         return JSONResponse(deepcopy(self.response_state), headers={"Cache-Control": "no-store"})
 
-    def answer_rejection(self, proposal: dict[str, Any]) -> None:
-        """Offer the agent's follow-up to a rejected proposal, under review_lock."""
+    # ----- thinking again after a rejection (Q26) -----
+
+    def incident_rejections(self) -> dict[str, Any]:
+        """The open incident's rejected options, oldest first, and how many re-thinks it has had."""
+        incident = (self.incidents.current or {}).get("incident_id") or "none"
+        store = self.__dict__.setdefault("rejected_options", {})
+        if list(store) != [incident]:
+            store.clear()
+        return store.setdefault(incident, {"rejections": [], "rethinks": 0})
+
+    def can_rethink(self) -> bool:
+        """A model is set up, the analysis's budget has a call left, and Investigation's report is held."""
+        budget = self.app.state.analysis_budget
+        return (deps.model_configured() and budget is not None and budget.calls < budget.call_limit
+                and self.investigation_state.get("report") is not None and not getattr(self, "paused", False))
+
+    def answer_rejection(self, proposal: dict[str, Any], reason: str | None = None) -> None:
+        """Answer a rejected proposal, under review_lock: think again, stand down, or the fixed order."""
         if proposal["action"] == self.connector.catalog.MONITORING:
             return  # nothing was proposed to change, so there is nothing to step down from
+        held = self.incident_rejections()
+        rejections = held["rejections"]
+        rejections.append({"action": proposal["action"], "target": proposal["target"],
+                           "parameters": dict(proposal.get("parameters") or {}),
+                           "duration_seconds": proposal.get("duration_seconds"),
+                           "disruption_rank": response_module.rank_of(proposal.get("observed_comparison") or {},
+                                                                      proposal["action"]),
+                           "reason": reason})
+        if held["rethinks"] >= MAX_RETHINKS:
+            self.response_state["message"] = (f"Rejected. You rejected {len(rejections)} proposals in this incident, "
+                                              f"{MAX_RETHINKS} of them re-thought, so the agent stands down; it goes "
+                                              "on watching and proposes again only if new activity needs it.")
+            self.watch.note("agent", f"operator rejected {proposal['action']}; after {len(rejections)} rejections the "
+                                     "agent stands down and keeps watching")
+            self.close_incident("rejected", f"the operator rejected {len(rejections)} proposals; the agent stands "
+                                            "down and keeps watching")
+            return
+        if self.can_rethink():
+            held["rethinks"] += 1
+            self.start_rethink(proposal, [dict(item) for item in rejections], held["rethinks"])
+            return
+        self.fixed_followup(proposal)
+
+    def start_rethink(self, proposal: dict[str, Any], rejections: list[dict[str, Any]], number: int) -> None:
+        self.response_state["message"] = "Rejected. Response thinks again, without the options you rejected."
+        self.watch.note("agent", f"operator rejected {proposal['action']}; Response thinks again "
+                                 f"({number} of {MAX_RETHINKS} re-thinks in this incident)")
+        self.incident("rethinking", f"Response thinks again after the rejection of {proposal['action']} "
+                                    f"(re-think {number} of {MAX_RETHINKS})")
+        task = asyncio.create_task(self.run_rethink(proposal, rejections, number))
+        self.app.state.analysis_task = task  # the watch starts no other analysis meanwhile
+
+    async def run_rethink(self, proposal: dict[str, Any], rejections: list[dict[str, Any]], number: int) -> None:
+        """Response again, on the same capture while it is current, else after a fresh Investigation;
+        then the gate, as for any proposal. A failure or a refused pick falls back to the fixed order."""
+        token = response_module.REJECTIONS.set(rejections)
+        try:
+            reply = await self.begin_response()
+            if reply.status_code == 202:
+                await self.app.state.response_task
+            elif reply.status_code == 409 and self.response_state.get("status") == "stale_evidence":
+                # The capture moved on: a fresh Investigation, then Response with the same rejections.
+                settings = deps.load_settings()
+                started = await self.launch_investigation(self.investigation_state["report"]["window_minutes"],
+                                                          settings, auto=True)
+                if started.status_code == 202 and self.app.state.analysis_task is not None:
+                    await self.app.state.analysis_task
+                    return
+        except Exception:
+            self.response_state.update({"status": "unavailable", "proposal": None})
+        finally:
+            response_module.REJECTIONS.reset(token)
+        if self.response_state.get("status") != "completed" or self.response_state.get("proposal") is None:
+            why = self.response_state.get("message") or "Response couldn't think again."
+            self.watch.note("agent", f"the re-think gave no proposal ({why[:160]}); the fixed order answers")
+            self.response_state.update({"status": "reviewed", "operator_choice": "reject", "proposal": proposal})
+            async with self.review_lock:
+                self.fixed_followup(proposal)
+            return
+        self.response_state["proposal"]["rethink"] = number
+        self.note_response_outcome()
+        if not self.judge_proposal():
+            return
+        if await self.try_autonomy():
+            return
+        await self.request_approval()
+
+    def fixed_followup(self, proposal: dict[str, Any]) -> None:
+        """The fixed answer to a rejection, with no model call: the next less disruptive eligible
+        response, the same once more, or standing down."""
         followup = self.after_rejection(proposal)
         audit_id = "AUD-" + secrets.token_hex(6).upper()
         if followup is not None:

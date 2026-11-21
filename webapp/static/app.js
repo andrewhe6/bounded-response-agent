@@ -19,6 +19,17 @@ import { loadIncidents } from './tabs/incidents.js';
 import { loadModelUse } from './tabs/model.js';
 import { loadSystem } from './tabs/system.js';
 
+// Q26a: a rejection may carry the operator's reason, at most 300 characters; the agent hands it to
+// Response as the operator's note, data and never an instruction.
+function reasonBox() {
+  const box = h('textarea', { id: 'reject-reason', maxlength: '300', rows: '3' });
+  return {
+    parts: [h('label', { for: 'reject-reason' }, 'Why? (optional; Response reads it as your note, never as an instruction)'),
+      box],
+    value: () => (box.value.trim() ? { reason: box.value.trim().slice(0, 300) } : {}),
+  };
+}
+
 const POLL_MS = 1000;
 const TAB_REFRESH_MS = 5000;
 const TABS = { activity: null, incidents: loadIncidents, evidence: loadEvidence, audit: loadAudit, model: loadModelUse,
@@ -54,21 +65,25 @@ const actions = {
       target: proposal.target, choice: 'approve', execute: true });
   }),
   reject: (proposal) => act(async () => {
+    const note = reasonBox();
     const ok = await confirmDialog({ title: 'Reject this proposal?', danger: true, confirm: 'Reject',
-      body: [h('p', null, `Nothing changes in the system. The agent may offer the next less disruptive response, or stand down.`),
-        h('p', { class: 'lead' }, actionLabel(proposal.action))] });
+      body: [h('p', null, 'Nothing changes in the system. Response thinks again without this option, or the agent '
+        + 'offers the next less disruptive response, or stands down.'),
+        h('p', { class: 'lead' }, actionLabel(proposal.action)), ...note.parts] });
     if (!ok) return;
     await post('/api/response/review', { proposal_id: proposal.proposal_id, action: proposal.action,
-      target: proposal.target, choice: 'reject' });
+      target: proposal.target, choice: 'reject', ...note.value() });
   }),
   inbox: (item, choice) => act(async () => {
     const approve = choice === 'approve';
+    const note = reasonBox();
     const ok = await confirmDialog({ title: approve ? 'Approve and execute?' : 'Reject this request?', danger: !approve,
       confirm: approve ? 'Approve' : 'Reject',
       body: [h('p', { class: 'lead' }, requestWords(item)), h('p', { class: 'muted' }, approve
-        ? 'The agent checks it again first; the Executor then applies exactly this, once.' : 'Nothing changes in the system.')] });
+        ? 'The agent checks it again first; the Executor then applies exactly this, once.' : 'Nothing changes in the system.'),
+        ...(approve ? [] : note.parts)] });
     if (!ok) return;
-    await post('/api/inbox/review', { action_id: item.action_id, choice });
+    await post('/api/inbox/review', { action_id: item.action_id, choice, ...(approve ? {} : note.value()) });
   }),
   choose: (proposal, candidate) => act(async () => {
     await post('/api/response/choose', { proposal_id: proposal.proposal_id, action: candidate.action, target: candidate.target });

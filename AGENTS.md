@@ -88,6 +88,12 @@ the `legacy-main` tag.
   it. It runs only when the operator asks, never on a scan, within its own
   model budget. Attaching a system counts as asking (decision D41): attach
   asks for one mapping, or the agent's next start with a model runs it.
+- When the operator rejects a proposal, Response may think again (decision
+  D41): at most twice per incident, without the rejected options. The
+  operator's reason reaches it only as data in its input, never in its
+  instructions; trusted code refuses a pick that repeats a rejected option or
+  that is no less disruptive without saying why, and a re-thought proposal
+  passes the policy gate like any other.
 - Every execution needs a one-use grant bound to the exact proposal, target,
   run, evidence digest and policy digest. Trusted code creates and consumes
   grants; the model and the browser never see one.
