@@ -46,7 +46,20 @@ export function reviewDestination(overview) {
   return null;
 }
 
+// Q25: the agent's step in its loop, as the overview names it.
+const STAGES = {
+  watching: 'Detection watching', mapping: 'the Mapper mapping', investigating: 'Investigation analyzing',
+  responding: 'Response comparing options', waiting: 'waiting for you', acting: 'the Executor acting',
+  following_up: 'following up its last action', paused: 'paused',
+};
+
+export function stageText(stage) {
+  return STAGES[stage] || 'Detection watching';
+}
+
 export function renderHeader(overview, now = new Date()) {
+  const step = byId('loop-stage');
+  if (step) step.textContent = stageText(overview.stage);
   const system = overview.system || {};
   const connector = overview.connector || {};
   const scan = system.last_scan;

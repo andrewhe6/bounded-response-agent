@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { actionLabel, countdown, localTime, preconditionLabel, rate, RULES, setLabels, shortId, zoneLabel } from '../../webapp/static/format.js';
-import { modeView, reviewDestination, writeState } from '../../webapp/static/header.js';
+import { modeView, reviewDestination, stageText, writeState } from '../../webapp/static/header.js';
 import { unreviewed } from '../../webapp/static/response.js';
 import { mapModel } from '../../webapp/static/map.js';
 import { nextStep, pipelineSteps } from '../../webapp/static/pipeline.js';
@@ -154,6 +154,13 @@ test('the three modes show which is on, and bounded autonomy needs the store', (
     const state = writeState({ writes_allowed: false, write_block: block, write_refusal: 'Because.' });
     assert.deepEqual([state.text, state.title, state.ok], [text, 'Because.', false]);
   }
+});
+
+test('the header names the step of the loop', () => {
+  assert.equal(stageText('investigating'), 'Investigation analyzing');
+  assert.equal(stageText('waiting'), 'waiting for you');
+  assert.equal(stageText('following_up'), 'following up its last action');
+  assert.equal(stageText(undefined), 'Detection watching');
 });
 
 test('the system tab reads the connector, the watch, detection and the operations', () => {

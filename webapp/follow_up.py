@@ -33,6 +33,7 @@ MAX_FOLLOW_UPS = 3
 class FollowUp:
     def init_follow_up(self) -> None:
         self.follow_ups: list[dict[str, Any]] = []      # due, oldest first
+        self.following: dict[str, Any] | None = None    # the follow-up running now (Q25's stage)
         self.follow_up_counts: dict[str, int] = {}      # per incident
         self.last_follow_up: dict[str, Any] | None = None
 
@@ -88,7 +89,7 @@ class FollowUp:
                 or self.executor_state["status"] in {"running", "ready"} or self.rollback_state["status"] == "running"):
             return False
         self.follow_ups.remove(due)
-        self.last_follow_up = due
+        self.last_follow_up = self.following = due
         self.incident("follow_up", f"the agent follows up {due['action']} on {due['target']}: what did it do?",
                       stage="following_up")
         self.watch.note("agent", f"follow-up analysis of {due['action']} on {due['target']}: Investigation looks at "
@@ -167,6 +168,7 @@ class FollowUp:
                                          "continuing")
                 finding, summary = "continuing", f"Refused '{claimed['finding']}': {refusal}. {summary}"
         self.last_follow_up = {**entry, "finding": finding, "summary": summary[:300]}
+        self.following = None
         self.incident("follow_up", f"follow-up of {what}: {finding.replace('_', ' ')}. {summary}"[:400],
                       stage="followed_up")
         self.watch.note("agent", f"follow-up of {what}: {finding.replace('_', ' ')}")

@@ -9,6 +9,33 @@ and [Headless and packaging](#headless-and-packaging). The retired reporting dem
 it is preserved at the `legacy-main` tag. Plan revision 7 adds [Contract systems](#contract-systems):
 any system that serves the agent contract, through one generic connector and a reviewed manifest.
 
+## The loop
+
+Plan revision 11 (decision D41) names the one loop an attached system's agent runs:
+
+1. **Attach** (Q18): the agent watches at once.
+2. **Map** (Q24): the Mapper, a model role with read-only tools, drafts the system's map from what the
+   system already holds, once at attach; the review pins it with the manifest. A scan never maps.
+3. **Detect**: Detection, trusted code with no model (rules, thresholds, the anomaly detector), flags
+   unusual activity and hands it to Investigation. The two keep their names (D37).
+4. **Investigate**: Investigation, a model role, gathers the context and names the affected units and
+   the target.
+5. **Respond**: Response, a model role, compares the options and proposes one; the policy gate,
+   trusted code, judges every request: automatic, approval, denied or recommendation (Q11).
+6. **Act**: the Executor, trusted code, applies it, journaled and verified, at once within the
+   policy's automatic limits or after a person approves. A rejection makes Response think again
+   (Q26): at most twice per incident, without the rejected options, the reason handed to it as data;
+   trusted code refuses a repeat or a more disruptive pick without its reason.
+7. **Follow up** (Q27): after a settle period, Investigation analyzes what each control or undo did;
+   trusted code checks its finding against Detection run again over the events since the action. A
+   contained finding closes the incident, a continuing one lets Response propose the next step, and a
+   side effect has the undo proposed. Then the loop goes back to step 3.
+
+`/api/overview`'s `stage` says where the agent is (watching, mapping, investigating, responding,
+waiting, acting, following up or paused), and each incident timeline entry names its `role`
+(detection, mapper, investigation, response, gate, executor, or person with the source of the
+answer: the dashboard, the terminal or the hub).
+
 ## Warehouse mode
 
 ### Automatic watch

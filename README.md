@@ -89,6 +89,27 @@ In the dashboard, **The agent now** says what it is doing and **YOUR TURN** mark
 The header's **Mode** is **Bounded autonomy**, **Approval only** or **Observe only**; switch at
 any time.
 
+## How it works: one loop
+
+Once a system is attached, its agent runs one loop. Detection and the Executor are trusted code
+with no model; the Mapper, Investigation and Response are model roles with read-only tools; the
+policy gate is trusted code too. `bounded-agent status`, `follow`, the dashboards' **Now** say
+which step it is at.
+
+1. **Attach.** The agent starts watching the system (`bounded-agent attach`).
+2. **Map.** The Mapper drafts the system's map from what the system already holds; your review
+   pins it with the manifest. Until then a map only adds caution.
+3. **Detect.** Detection (rules, thresholds and anomalies in the counters) flags unusual activity
+   and hands it to Investigation. A flag asks for an analysis; it is never proof.
+4. **Investigate.** Investigation gathers the context and names the affected units and the target.
+5. **Respond.** Response compares the options and proposes the best one; the policy gate judges it:
+   automatic, approval, denied or recommendation.
+6. **Act.** The Executor applies it, journaled and verified: at once within the policy's automatic
+   limits, or after you approve. When you reject it, Response thinks again (at most twice, less
+   disruptive options first; your reason is a note it weighs, never an instruction).
+7. **Follow up.** Investigation analyzes what the action did (contained, continuing or a side
+   effect, checked against Detection), and the loop goes back to step 3.
+
 ## What the agent will and won't do
 
 - It proposes; you approve. One exact flow restriction may run without you, and only when both

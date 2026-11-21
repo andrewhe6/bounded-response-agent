@@ -370,6 +370,7 @@ def follow(system: str, asker: Asker, say: Callable[[str], None] = print, *, ask
     say(f"Following {agent.system}'s agent; Ctrl+C leaves.")
     after: int | None = None
     was_paused: bool | None = None
+    stage: str | None = None
     proposals: set[str] = set()
     asked: set[str] = set()
     execution: tuple[Any, Any] | None = None
@@ -392,6 +393,9 @@ def follow(system: str, asker: Asker, say: Callable[[str], None] = print, *, ask
                 elif was_paused:
                     say(f"{agent.system} runs again.")
                 was_paused = bool(data.get("paused"))
+            if data.get("stage") and data.get("stage") != stage:
+                stage = data["stage"]
+                say(f"now: {stage.replace('_', ' ')}")
             response = data.get("response") or {}
             proposal = response.get("proposal")
             if proposal and proposal.get("proposal_id") not in proposals:

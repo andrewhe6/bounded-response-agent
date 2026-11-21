@@ -27,7 +27,7 @@ def test_every_read_needs_the_token_and_the_loopback_host(route):
 def test_the_overview_is_one_snapshot_with_new_log_lines_only(lab, watched):
     browser, app, _, _ = watched
     first = browser.get("/api/overview").json()
-    assert set(first) == {"server_time", "paused", "connector", "system", "activity", "watch", "budgets", "incident", "analysis",
+    assert set(first) == {"server_time", "paused", "stage", "connector", "system", "activity", "watch", "budgets", "incident", "analysis",
                           "response", "execution", "restore", "inbox", "autonomy", "detection", "operations", "map", "flowmap", "store",
                           "log", "log_next"}
     assert first["store"]["available"] is True and first["watch"]["interval_seconds"] == 2
@@ -144,3 +144,69 @@ def test_evidence_says_which_events_the_agent_wrote_itself(lab, watched):
     assert own and all(row["rule"] is None for row in own)
     assert any(row["event_type"] == "control_changed" for row in own)
     assert any(row["rule"] == "R2" for row in rows if not row["agent_run"])  # the attack itself stays flagged
+
+
+# ----- Q25: the loop, shown (D41) -----
+
+from test_gate import ATTACKER, analyze, s  # noqa: E402,F401 - the sign-in app's agent, in process
+
+
+def test_the_overview_says_where_the_agent_is_in_its_loop(s):
+    dashboard = s.app.state.dashboard
+
+    def stage():
+        assert s.browser.get("/api/overview").json()["stage"] == dashboard.loop_stage()
+        return dashboard.loop_stage()
+    tick(s.browser, s.app)
+    assert stage() == "watching"
+    s.choice.update(action="disable_account", target="dana")
+    s.system.failures(ATTACKER, 6)
+    analyze(s)
+    assert stage() == "waiting"  # a request waits for a person
+    states = {"investigating": (dashboard.investigation_state, "running"),
+              "acting": (dashboard.executor_state, "running")}
+    for name, (state, value) in states.items():
+        before = state["status"]
+        state["status"] = value
+        assert stage() == name
+        state["status"] = before
+    dashboard.investigation_state["status"], dashboard.response_state["status"] = "completed", "running"
+    assert stage() == "responding"
+    dashboard.response_state["status"] = "completed"
+    dashboard.following = {"action": "rate_limit_logins"}
+    assert stage() == "following_up"
+    dashboard.following = None
+    dashboard.mapping_running = lambda: True
+    dashboard.response_state["operator_choice"] = "reject"
+    assert stage() == "mapping"
+    assert s.browser.post("/api/agent/pause", json={"paused": True}).status_code == 200
+    assert stage() == "paused"
+
+
+def test_every_timeline_entry_names_its_role_and_a_persons_its_source(s):
+    from bounded_agent import terminal
+    from bounded_agent.ask import Asker
+    from product.incidents import ROLES
+    from test_terminal import agent_for
+
+    tick(s.browser, s.app)
+    s.system.failures(ATTACKER, 6)
+    analyze(s)  # an automatic limit: flagged, analyzed, proposed, judged, applied and verified
+    incident = s.browser.get("/api/incidents").json()["incidents"][0]["incident_id"]
+    timeline = s.browser.get(f"/api/incidents/{incident}").json()["timeline"]
+    assert all(entry["role"] in ROLES for entry in timeline)
+    roles = {entry["kind"]: entry["role"] for entry in timeline}
+    assert roles["flagged"] == "detection" and roles["analysis_started"] == "investigation"
+    assert roles["proposed"] == "response" and roles["verified"] == "executor"
+    assert "gate" in roles.values()
+    tick(s.browser, s.app)
+    s.choice.update(action="disable_account", target="dana")
+    s.system.failures("198.51.100.8", 6)  # another client: the repeat rule flags each one once per window
+    analyze(s)
+    made = s.browser.get("/api/response").json()["proposal"]
+    assert terminal.reject(made["action_id"], Asker({}, interactive=False, assume_yes=True), lambda text: None,
+                           found=[agent_for(s)]) == 0
+    entries = [entry for item in s.browser.get("/api/incidents").json()["incidents"]
+               for entry in s.browser.get(f"/api/incidents/{item['incident_id']}").json()["timeline"]
+               if entry["kind"] == "rejected"]
+    assert entries and entries[-1]["role"] == "person" and entries[-1]["source"] == "terminal"

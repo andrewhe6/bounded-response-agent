@@ -142,7 +142,7 @@ class Inbox:
         where = "" if source == "dashboard" else f" from the {source}"
         noted = f" (their reason, as they wrote it: \"{reason}\")" if reason else ""
         self.incident("rejected", f"the operator rejected the waiting {proposal['action']} -> {proposal['target']}"
-                                  f"{where}{noted}", refs={"proposals": [proposal["proposal_id"]]})
+                                  f"{where}{noted}", refs={"proposals": [proposal["proposal_id"]]}, source=source)
         async with self.review_lock:
             self.answer_rejection(proposal, reason)
         return True
@@ -178,7 +178,7 @@ class Inbox:
             self.watch.note("agent", f"operator rejected the waiting {proposal['action']} -> {proposal['target']}{where}")
             noted = f" (their reason, as they wrote it: \"{reason}\")" if reason else ""
             self.incident("rejected", f"the operator rejected the waiting {proposal['action']} -> {proposal['target']}"
-                                      f"{where}{noted}", refs={"proposals": [proposal["proposal_id"]]})
+                                      f"{where}{noted}", refs={"proposals": [proposal["proposal_id"]]}, source=source)
             return JSONResponse(self.inbox_view(), headers={"Cache-Control": "no-store"})
         if (self.analysis_running() or self.executor_state["status"] in {"running", "ready"}
                 or self.rollback_state["status"] == "running"):

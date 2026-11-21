@@ -38,6 +38,35 @@ def now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
+# Q25 (D41): which part of the loop each timeline entry comes from. Detection and the Executor are
+# trusted code; the Mapper, Investigation and Response are model roles with read-only tools; the
+# gate is trusted code too; a person approves, rejects or chooses.
+ROLES = ("detection", "mapper", "investigation", "response", "gate", "executor", "person")
+SOURCES = ("dashboard", "terminal", "hub")
+ROLE_OF = {
+    **dict.fromkeys(("flagged", "echo", "mission_unhealthy", "contained", "lapsed", "run_changed", "expired",
+                     "closed"), "detection"),
+    **dict.fromkeys(("analysis_started", "assessed", "investigation_stopped", "follow_up"), "investigation"),
+    **dict.fromkeys(("proposed", "followup", "rethinking", "response_stopped", "recommended", "monitoring",
+                     "plan_continued", "undo_proposed", "stood_down"), "response"),
+    **dict.fromkeys(("denied", "authorized", "autonomy_declined", "waiting", "revoked", "observed_only"), "gate"),
+    **dict.fromkeys(("executing", "verified", "rolled_back", "restored", "reconciled"), "executor"),
+    **dict.fromkeys(("approved", "rejected", "acknowledged", "operator_chose", "undo_approved", "undo_rejected",
+                     "repair_rejected"), "person"),
+}
+
+
+def role_of(kind: str) -> str:
+    """A timeline entry's role, from its kind: the loop's step that recorded it."""
+    if kind in ROLE_OF:
+        return ROLE_OF[kind]
+    if kind.startswith(("execution_", "undo_", "repair_", "rollback_")):
+        return "executor"
+    if kind.startswith("map"):
+        return "mapper"
+    return "detection"
+
+
 class IncidentLog:
     """The open incident and the recent ones; persisted through the agent store when it works."""
 
@@ -66,7 +95,7 @@ class IncidentLog:
 
     def record(self, kind: str, text: str, *, stage: str | None = None, refs: dict[str, list[str]] | None = None,
                run_id: str | None = None, open_as: str | None = None, title: str | None = None,
-               action: str | None = None) -> dict[str, Any] | None:
+               action: str | None = None, source: str | None = None) -> dict[str, Any] | None:
         """Add one timeline entry to the open incident and return it.
 
         With no incident open, `open_as` names the kind to open one as; without it nothing is
@@ -83,8 +112,11 @@ class IncidentLog:
         if run_id and not incident.get("run_id"):
             incident["run_id"] = run_id
         at = self.clock().isoformat()
+        role = role_of(kind)
         entry = {"at": at, "kind": kind, "text": text[:MAX_TEXT], "stage": stage if stage in STAGES else None,
-                 "refs": self._clean(refs)}
+                 "refs": self._clean(refs), "role": role,
+                 # Q25: who answered, for a person's step (the dashboard, the terminal or the hub, Q20a)
+                 **({"source": source if source in SOURCES else "dashboard"} if role == "person" else {})}
         if entry["stage"] and entry["stage"] not in incident["stages"]:
             incident["stages"][entry["stage"]] = at
         for name, values in entry["refs"].items():

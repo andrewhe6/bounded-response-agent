@@ -267,7 +267,7 @@ class Restore:
                                      f"{rollback['action']}; Executor started")
             self.incident("undo_approved", f"the operator approved {rollback['action']}; the Executor is applying "
                                            "and verifying it", stage="approved",
-                          refs={"proposals": [rollback["rollback_id"]]})
+                          refs={"proposals": [rollback["rollback_id"]]}, source=source)
             self.app.state.rollback_task = asyncio.create_task(
                 (self.run_repair if repair else self.run_rollback)(grant, deepcopy(rollback)))
             self.sync_restore()

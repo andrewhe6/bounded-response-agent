@@ -84,6 +84,7 @@ class Overview:
         return JSONResponse({
             "server_time": now.isoformat(),
             "paused": getattr(self, "paused", False),
+            "stage": self.loop_stage(),
             "system": {"status": watch.status, "message": watch.message, "problem": watch.problem,
                        "last_scan": deepcopy(watch.last_scan),
                        "components": deepcopy((watch.components or {}).get("components")),
@@ -122,6 +123,27 @@ class Overview:
             "store": self.store.status(),
             "log": deepcopy(log), "log_next": watch.log_seq,
         }, headers=NO_STORE)
+
+    def loop_stage(self) -> str:
+        """Q25 (D41): where the agent is in its loop now, from its state."""
+        if getattr(self, "paused", False):
+            return "paused"
+        if self.executor_state["status"] == "running" or self.rollback_state["status"] == "running":
+            return "acting"
+        if getattr(self, "following", None) is not None:
+            return "following_up"
+        if self.investigation_state["status"] == "running":
+            return "investigating"
+        if self.response_state["status"] == "running" or self.analysis_running():
+            return "responding" if self.investigation_state["status"] == "completed" else "investigating"
+        if self.mapping_running():
+            return "mapping"
+        waiting = (self.response_state["status"] == "completed" and self.response_state.get("operator_choice") is None
+                   and (self.response_state.get("proposal") or {}).get("approval_required")
+                   and (self.response_state.get("proposal") or {}).get("action") != self.connector.catalog.MONITORING)
+        if waiting or self.inbox or self.rollback_state["status"] == "proposed":
+            return "waiting"
+        return "watching"
 
     def map_model(self) -> dict[str, Any] | None:
         """The connector's map (N9): its topology, its state now, and its state after approving the

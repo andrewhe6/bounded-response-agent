@@ -271,12 +271,15 @@ class Review:
                           **({"reason": data["reason"]} if data.get("reason") else {}))
         if control_approval:
             self.incident("approved", f"the operator approved {proposal['action']} -> {proposal['target']}{where}; "
-                                      "a one-use grant is held by the server", stage="approved", refs=refs)
+                                      "a one-use grant is held by the server", stage="approved", refs=refs,
+                          source=source)
         elif choice == "approve":
-            self.incident("acknowledged", f"the operator acknowledged continued monitoring{where}", refs=refs)
+            self.incident("acknowledged", f"the operator acknowledged continued monitoring{where}", refs=refs,
+                          source=source)
         else:
             reason = f" (their reason, as they wrote it: \"{data['reason']}\")" if data.get("reason") else ""
-            self.incident("rejected", f"the operator rejected {proposal['action']}{where}{reason}", refs=refs)
+            self.incident("rejected", f"the operator rejected {proposal['action']}{where}{reason}", refs=refs,
+                          source=source)
         if self.response_state.get("approval_request"):
             self.response_state["approval_request"] = approvals.status(proposal["proposal_id"])
         self.response_state.update({"status": "reviewed", "operator_choice": choice,
