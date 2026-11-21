@@ -1,6 +1,6 @@
 # Plan checklist
 
-Progress on the project plan, **revision 9 (2026-11-20)**. This checklist is the
+Progress on the project plan, **revision 10 (2026-11-21)**. This checklist is the
 plan of record. It lists only open work: what is finished is summarized under
 [Done](#done), and the full task lists of revisions 1–7, with every tick and
 evidence link, are in [revision 7's checklist][rev7].
@@ -16,11 +16,14 @@ USB-C: one event format, one set of agents (Detection, Investigation and
 Response) and one policy gate for every system, so that adding a system takes a
 connector or an adapter's configuration and a reviewed manifest, and nothing
 else. It lands in section Q as tasks [Q8–Q16](#attach-like-usb-c) (D32–D37),
-and takes over V4b–V4d.
+and takes over V4b–V4d. Revision 10 makes the connection as simple as it can be:
+attach with one command, let the agent act with one confirmation, approve from
+the terminal or the dashboard, and disable, enable or detach an agent (section Q,
+tasks [Q17–Q23](#the-simplest-connection), D38–D40).
 
 | Section | What it adds | Repositories |
 | --- | --- | --- |
-| [Q. Attach to any system](#q-attach-to-any-system) | Install the agent like a program, then attach it to a system with one guided command: our own lab systems, other teams' Docker labs and off-the-shelf Compose apps. Then make every system attach the same way: a common event format, Detection, Investigation and Response agents, action requests through one policy gate, an approval queue, a demo sign-in app and a Linux auth-log source | both |
+| [Q. Attach to any system](#q-attach-to-any-system) | Install the agent like a program, then attach it to a system with one guided command: our own lab systems, other teams' Docker labs and off-the-shelf Compose apps. Then make every system attach the same way: a common event format, Detection, Investigation and Response agents, action requests through one policy gate, an approval queue, a demo sign-in app and a Linux auth-log source. Then the simplest connection: one command to attach, one confirmation to let it act, approvals from the terminal or the dashboard, and disable, enable and detach | both |
 | [S. The Mapper](#s-the-mapper) | A third model role that maps a system's services, flows and dependencies, so the comparison weighs each option against the map | agent |
 | [T. Attack knowledge](#t-attack-knowledge) | MITRE ATT&CK and D3FEND: detections tagged with techniques, a reference for the model, options ranked by what they counter, lab attacks modeled on them | both |
 | [U. Decision history](#u-decision-history) | A record of every decision and its outcome, consulted for the next one, and a replay scorecard | agent |
@@ -63,8 +66,9 @@ The app folders share no code. Each has its own Compose project, contract,
 
 1. [O. Finish connectable systems](#o-finish-connectable-systems): the lab
    release, the live checks and the tags.
-2. [Q8–Q16](#attach-like-usb-c) on the branch `attach`, in Q's pull request
-   (#19), and then Q's release, `v4.0.0`.
+2. [Q8–Q16](#attach-like-usb-c) (built) and [Q17–Q23](#the-simplest-connection)
+   on the branch `attach`, in Q's pull request (#19), and then Q's release,
+   `v4.0.0`.
 3. Then any section, each on its own branch. The links between sections are
    soft: S6 and W7 use Q2's command if it has merged, S3 uses Q4's local pin,
    U1 records T2's tags and Q11's action requests, and V3 gives the systems Q3
@@ -172,6 +176,49 @@ only. The tasks are built in this order, one commit each.
 - [x] **Q15 Linux auth logs.** A second event source: synthetic sample Linux authentication logs (sshd and PAM lines) in the lab repo, replayed by a small service. Q3's adapter gains an `auth` format (failed passwords, invalid users and accepted logins become `login` events); the adapter declares no actions, so the system is observe-only. The same repeated-failed-login rule flags it, and nothing is ever sent to it. *The lab's `authlog/` (lab commit `c1a6c76`): a synthetic host named `bastion` writes sshd lines to its own output, with ambient sign-ins and a burst on request; `verify.py` passes in Docker, with `--local` and with `--in-process`. attach's `auth` format reads sshd's Failed, Invalid user and Accepted lines (PAM's repeat of an attempt is left out, so one attempt is one event); the draft for it holds the standard rule and no action.* Evidence: `bounded_agent/adapter.py` (`auth_log`), `tests/test_authlog.py`.
 - [x] **Q16 Verify and document.** Offline (in process) and live, each claim with its evidence: repeated failed logins are detected, investigated, answered with a rate limit applied automatically and verified, and the result is recorded; a higher-impact action waits for approval while new events are still processed (and another client is limited); an unsupported proposal is saved for review; a protected target is denied; a retry with the same action ID changes nothing; a limit expires with the agent stopped; the auth-log source is flagged by the same rule, observe-only. Docs: running the demo ([docs/demo.md](docs/demo.md)), and adding an event source or a response connector ([docs/connect-a-system.md](docs/connect-a-system.md), [docs/connectors.md](docs/connectors.md)); `AGENTS.md`'s boundaries (D33's second kind); the threat model (T34: a target or parameter crafted to reach past the limits; T35: a model-made option or recommendation read as authority; T36: an approval that outlived its evidence in the inbox; T37: log lines crafted to frame a client). Live runs within 60 model calls (D25's note), recorded in [docs/releases/v4.md](docs/releases/v4.md). *Offline, each claim has its test (`tests/test_usbc_demo.py` maps them). Live, within 23 of the 60 calls: the automatic limit, the app's own expiry, a request waiting while the agent goes on, an own option waiting for approval, and the auth log flagged by the same rule, observed only; approving a request live was left to a person (the session's permission check refuses an agent approving in the operator's place), and the model neither recommended an operation nor proposed a protected target in these runs, so those two are shown offline. The live checks found problems 15-20, each fixed with a test.* Evidence: [v4.md](docs/releases/v4.md#attach-like-usb-c-q8-q16), [demo.md](docs/demo.md#test-the-connection), [connect-a-system.md](docs/connect-a-system.md#add-an-event-source-or-a-response-connector), [the threat model](docs/threat-model.md).
 
+### The simplest connection
+
+*Added 2026-11-21 (Person A), revision 10 (D38–D40); these tasks need no Person
+B approval (D25's note for revision 10).* After Q8–Q16, attaching the demo
+sign-in app still takes a manifest written by hand (attach's draft drops a
+targeted control's targeting), a restart for tokens before the agent watches
+anything, five or six questions, a review of five confirmations, a dashboard
+kept open for analyses to run, and a browser for every approval. These tasks
+take each away, so that attaching is one command, letting the agent act is one
+confirmation, and every waiting request can be answered from the terminal or a
+dashboard. The target, for any system that serves agent contract 1.1.0:
+
+```
+bounded-agent attach signin-demo --yes     # watching at once: no question, no token, no restart
+bounded-agent review signin                # one confirmation lets it act: tokens mounted, one restart
+bounded-agent requests                     # or the dashboard: approve or reject what waits
+bounded-agent disable signin | enable signin | detach signin
+```
+
+Built in this order, one commit each.
+
+- [ ] **Q17 A complete draft.** Attach's draft takes a targeted control (contract 1.1.0) from `/capabilities` whole: its target type and format, each parameter's bounds with a usual value (the lowest), and a temporary control's longest duration (the system's) and usual one (five minutes, or the longest if shorter). Where its targets come from (`target_from`) is found in the standard events the system reports (`detail.address` for a `client`, `detail.user` for an `account`), and asked only when none fits. The drafted policy needs approval for every control and protects nothing yet: the review offers both (Q19). The draft matches what the system offers, so the sign-in app attaches with no manifest written by hand. Test: the vendored sign-in app attached from its draft alone, with `manifests/signin/` out of the way.
+- [ ] **Q18 Attach with one command.**
+  - [ ] **Q18a Watch first, tokens later.** A system whose reads are open on loopback is watched at once: no tokens, no override, no restart. Its agent observes only until a person lets it act (Q19), which makes the tokens, writes the override and, after a yes, restarts the project once. A system that needs the adapter still restarts once at attach, since its output reaches the agent through the override, and its tokens are made then.
+  - [ ] **Q18b `--yes`.** Every question takes its default (the system's name, controls over HTTP, a reviewed manifest the agent ships if there is one, the log formats Q18c finds, no admin call), any `up` attach needs is run, and the agent starts watching; it ends by saying how to let the agent act. A question with no safe default stops and names its key, as a script's answers file does.
+  - [ ] **Q18c The log format from the logs.** For each service with no contract, attach reads its last 50 lines with one fixed, read-only command on this computer's engine (`docker compose -p <project> logs --no-color --tail 50 <service>`, D38) and proposes the format that reads them (web access lines, JSON lines with the kind field it found, or Linux authentication lines), or none when no line is recognized. The lines are only matched, never kept or printed beyond a count of what matched.
+  - [ ] **Q18d Systems that announce themselves.** A Compose label says how a service attaches: `bounded-response.attach: "contract:<port>"` for a contract served on that loopback port, or `"logs:<format>"` (`access`, `json`, `auth`) for its output. `bounded-agent attach` with no argument finds every labeled project on this computer's engine and attaches each, watching only, after one yes; a label never makes the agent act. The lab's `signin/` and `authlog/` carry the labels.
+  - [ ] **Q18e Analyses with no dashboard open.** An attached system's agent analyzes with no dashboard open by default (`[watch] analyze_headless`, now on unless the settings say off), and bounded autonomy acts only within the pinned policy's automatic limits, as with a dashboard open; every other control waits for a person, in the terminal or the dashboard (Q20). `AGENTS.md`'s boundary on the headless watch changes with it (D39).
+- [ ] **Q19 Let it act in one step.** `bounded-agent review <system>` shows all five parts at once (wording, detection, comparison, reference, policy), each with what it lets the agent do, and asks one "Let the agent act? [y/N]"; `--parts` keeps the part-by-part walk. For a system attach drafted, it first offers what the policy lacks, with the values shown and editable: the targets to protect (its health checker, an admin account, loopback), and whether the agent may apply its rate limit on its own for at most five minutes on clients outside them (else every control needs approval). Confirming pins the manifest, reference and options in the local lock (D27), makes the tokens and the override, and after a yes restarts the project with them (Q18a); the agent then reads the pin without a restart of its own.
+- [ ] **Q20 Approve from the terminal or the dashboard.** The same requests, the same checks, wherever they are answered.
+  - [ ] **Q20a Commands.** `bounded-agent requests [<system>]` lists what waits (the card's proposal and the inbox): system, action, target, values, why it needs a person, and its evidence. `bounded-agent approve <id>` and `bounded-agent reject <id>` answer one after showing the exact request and asking y/N; approving runs the gate and the review again before the grant, as the dashboard does. A script answers only with `--yes`.
+  - [ ] **Q20b A live console.** `bounded-agent console <system>` follows the agent's activity in the terminal and asks about each request as it arrives (approve, reject or leave it waiting).
+  - [ ] **Q20c How the terminal reaches the agent.** Over loopback, with a per-run token the agent writes in its runtime folder for its user alone (never printed, never in the private folder); the grant stays in the agent, as for the dashboard. Every answer from the terminal is recorded like one from the dashboard, with where it came from.
+  - [ ] **Q20d Desktop notifications.** When a request starts waiting, a desktop notification (Windows, macOS, Linux) names the system and the action and nothing else; off with a setting.
+- [ ] **Q21 Disable, enable, detach.** D40.
+  - [ ] **Q21a Disable and enable.** `bounded-agent disable <system>` pauses its agent in place: no scans, no analyses, no controls, its held grants cleared and its waiting requests expired (as observe-only does, D17); the pause survives a restart, and the dashboard, `requests` and `status` say it is paused. `bounded-agent enable <system>` resumes from where it left off, reading the events since the pause (and saying what retention lost). From the terminal and from both dashboards.
+  - [ ] **Q21b What the agent leaves.** Disable and detach list the controls the agent applied that are still in effect. A temporary one ends by itself; for each lasting one (a disabled account) they offer its undo, approved one by one right there, through the gate and a grant like any undo. What the person declines stays, and the command prints how to undo it later.
+  - [ ] **Q21c Start at login.** Attached, enabled agents start when the person logs in (a per-user entry: the Startup folder on Windows, a launch agent on macOS, a user service or autostart entry on Linux), paused ones too but still paused; `detach` removes the entry with the last system. No administrator rights.
+- [ ] **Q22 One place for everything.**
+  - [ ] **Q22a One dashboard.** `bounded-agent dashboard` opens one page on loopback for every attached system: its state (watching, paused, observe-only, approval-only), what waits for a person with approve and reject, enable and disable, and a link to each system's own dashboard. Each system keeps its own agent, store and lease (D22); the page reaches them as the terminal does (Q20c).
+  - [ ] **Q22b One-line status.** `bounded-agent status`: one line per attached system: enabled or paused, its mode, how many requests wait, and its dashboard link.
+- [ ] **Q23 Verify and document.** Offline tests for each task. Live, from a fresh install: the sign-in app attached with `--yes` from its draft alone, let act with one confirmation, a request approved from the terminal by a person, disable and enable, and detach offering the undo of a disabled account; the auth log attached by its label. Within the calls left of revision 9's 60 (37), recorded in [docs/releases/v4.md](docs/releases/v4.md). The README's quick start, [docs/install.md](docs/install.md), [docs/connect-a-system.md](docs/connect-a-system.md) and [docs/demo.md](docs/demo.md)'s testing steps follow the new commands; `AGENTS.md`'s boundaries (the read-only logs command, the headless default, terminal approvals); the threat model (T38: a request approved from a terminal that isn't the person's, or a runtime token read by another user; T39: a label that points attach somewhere else; T40: a paused agent taken for a watching one).
+
 - **Done when:**
   - [ ] Someone outside the team installs the agent from the release and, following only the guides, attaches it to an off-the-shelf Compose app and to another team's Docker lab, with no edit to `product/`, `webapp/` or `integrations/` (O13's last box).
   - [x] Every attached system observes only and refuses every grant until its manifest is pinned (`tests/test_review.py`, `tests/test_attach.py`; live: [v4.md](docs/releases/v4.md#attach-q2-q3-q4)).
@@ -179,6 +226,9 @@ only. The tasks are built in this order, one commit each.
   - [ ] The sign-in demo runs end to end, offline and live: repeated failed logins are detected, a rate limit is applied automatically and recorded, a higher-impact action waits for approval while new events are processed, an unsupported proposal is saved for review and a protected target is denied (Q16). *Offline in full; live, all but an approval (left to a person), a recommendation and a protected target, which the model didn't produce in these runs ([v4.md](docs/releases/v4.md#attach-like-usb-c-q8-q16)).*
   - [x] The Linux auth-log source attaches with configuration only and is flagged by the same rule, observe-only (Q15). (`tests/test_authlog.py`; live: [v4.md](docs/releases/v4.md#attach-like-usb-c-q8-q16)).
   - [x] Adding a system takes a connector or an adapter's configuration and a reviewed manifest, with the same Detection, Investigation, Response and policy gate; the docs show how to add an event source and a response connector. (the sign-in app and the auth log attach with no Python in `integrations/`; [connect-a-system.md](docs/connect-a-system.md#add-an-event-source-or-a-response-connector)).
+  - [ ] From a fresh install, the sign-in app is attached with `bounded-agent attach signin-demo --yes` and let act with one confirmation (`bounded-agent review signin`), with no file written by hand and no manifest shipped for it (Q17–Q19).
+  - [ ] Every waiting request can be answered from the terminal or a dashboard, with the same checks and the same record (Q20, Q22).
+  - [ ] `disable` pauses an agent, `enable` resumes it and `detach` removes it, and disable and detach offer the undo of each lasting control the agent left (Q21).
 
 ---
 
@@ -311,6 +361,7 @@ Revision 8 is done when:
 - [ ] Section O is released: `v3.0.0`, `portal-v1.0.0` and `warehouse-v3.2.0`.
 - [ ] A person installs the agent from a release and, following the guides, attaches it to our own lab system, another team's Docker lab and an off-the-shelf app (Q, W).
 - [ ] Every system attaches like USB-C: one event format, the same Detection, Investigation and Response agents and one policy gate, shown end to end with the sign-in demo and the Linux auth-log source (Q8–Q16).
+- [ ] Attaching is one command and letting the agent act one confirmation; every waiting request can be answered from the terminal or a dashboard; an agent can be disabled, enabled and detached (Q17–Q23).
 - [x] A pinned map from the Mapper steers the comparison, and an unreviewed one only adds caution (S; [S-mapper.md](docs/releases/S-mapper.md)).
 - [ ] Detections, the model's reference and the comparison name ATT&CK and D3FEND techniques, never as proof or authority (T).
 - [ ] Every decision and its outcome is recorded and consulted, and history never relaxes a gate (U).
@@ -376,6 +427,14 @@ approved the contract and interface changes they cause:
 - [x] **D36. Approval queue.** A request that needs approval waits in an inbox while the agent goes on detecting, investigating and answering within its limits; the gate runs again before an approved request does. Amends the single analysis-and-approval slot of D10 and D17.
 - [x] **D37. The agents' names.** Detection (the watch's rules, thresholds and anomaly detector, with no model), Investigation (Monitor until revision 9) and Response (Decision until revision 9), renamed everywhere: code, store, tools, dashboard and docs. The Mapper keeps its name.
 - [ ] Person B confirms D32–D37, by approving pull request #19 or with a dated note here.
+
+Revision 10 (2026-11-21). Person A made these decisions while planning:
+
+- [x] **D25, note for revision 10.** Q17–Q23 land on the branch `attach` in Q's pull request (#19), one commit per task, each pushed once its local checks pass; `v4.0.0` is tagged after them. Person A approves these changes alone, including changes to `AGENTS.md`'s safety boundaries, the policy, the contract and interfaces: they need no Person B approval. Live checks use the calls left of revision 9's 60.
+- [x] **D38. The simplest connection.** Attach watches a system at once and makes tokens and restarts the project only when a person lets the agent act (a system that needs the adapter still restarts once at attach); `--yes` takes every safe default; a Compose label (`bounded-response.attach`) says how a service attaches, and `bounded-agent attach` with no argument attaches every labeled project, watching only, after one yes; attach's draft is complete for contract 1.1.0's targeted controls; the review shows every part and asks one confirmation (`--parts` keeps the walk), and for a drafted system offers the protected targets and a five-minute automatic rate limit. Amends D26: beside `docker compose ls` and `config`, attach may run one more fixed, read-only command on this computer's engine, `docker compose logs --no-color --tail 50 <service>`, to propose a log format; nothing it reads is kept. Amends D27: one confirmation pins.
+- [x] **D39. Approve anywhere.** Every waiting request can be answered from the terminal (`requests`, `approve`, `reject`, `console`) or a dashboard (each system's, or the one for every system), with the same gate, review, grant and record; the terminal reaches the agent over loopback with a per-run token in the agent's runtime folder, and never holds a grant. Desktop notifications say when a request waits. An attached system's agent analyzes with no dashboard open by default, bounded autonomy acting only within the pinned policy's automatic limits. Amends D17's headless rule.
+- [x] **D40. Disable, enable, detach.** `disable` pauses an agent in place (no scans, analyses or controls; held grants cleared and waiting requests expired), persistently; `enable` resumes from where it left off; disable and detach offer the undo of each lasting control the agent left, each approved by the person; enabled agents start at login, paused ones stay paused.
+- [x] No Person B confirmation is needed for D38–D40 (D25's note for revision 10).
 
 ---
 

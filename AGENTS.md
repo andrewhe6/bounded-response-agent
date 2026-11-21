@@ -4,9 +4,9 @@ Use these instructions whenever you work in this repository, whether you are a
 coding agent or a person reviewing agent-written changes.
 
 At the start of each task, read [CHECKLIST.md](CHECKLIST.md) for the current
-state of the plan (rev. 9: the course deliverable, the MVP, the product and
+state of the plan (rev. 10: the course deliverable, the MVP, the product and
 connectable systems are built; section O's release and sections Q–W are the
-open work, each on its own branch, and section Q's Q8–Q16 make every system
+open work, each on its own branch, and section Q's Q8–Q23 make every system
 attach the same way), and the records under
 [docs/](docs/) that the task touches. The plan is context, not a standing
 request to implement, run, or deploy anything.
@@ -30,7 +30,9 @@ request to implement, run, or deploy anything.
   decision D18): Person A approves alone, policy, tier, contract, manifest and
   interface changes included. Each lands on one branch per repository (`mvp`,
   `product`, then `connect`), one commit per task, and one pull request per
-  repository.
+  repository. The same holds for section Q's simplest connection (Q17–Q23,
+  revision 10, D25's note for it), on the branch `attach`: Person A approves
+  alone, safety boundary changes included.
 - When a plan task's work merges, tick its boxes in [CHECKLIST.md](CHECKLIST.md)
   in the same pull request.
 - After editing, summarize what changed, why, and how to verify it.
