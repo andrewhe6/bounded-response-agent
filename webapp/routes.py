@@ -1,7 +1,10 @@
 """Authentication, the dashboard page and the route table; `create_app` builds the whole app.
 
 Every API route needs the loopback Host, a same-origin Origin (when sent) and the per-start
-dashboard token from the page; the page and its static modules need only the first two. The page
+dashboard token from the page, or the per-run local API token the terminal and the hub read from
+the agent's runtime folder (Q20a), naming themselves in `X-Bounded-Source` (`terminal` or `hub`;
+the page is `dashboard`, and any other value is refused). The page and its static modules need only
+the first two. The page
 is static ES modules under `webapp/static/` with no build step and no external resource; its CSP
 allows only same-origin scripts and styles, and the token reaches it in a `<meta>` tag.
 """
@@ -37,6 +40,28 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self';
        "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 PAGE_HEADERS = {"Cache-Control": "no-store", "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff",
                 "Referrer-Policy": "no-referrer", "Content-Security-Policy": CSP}
+SOURCES = ("dashboard", "terminal", "hub")  # who answers a request (Q20a), recorded with each answer
+API_TOKEN_FILE = "agent.token"
+
+
+def write_api_token(folder: Path, token: str) -> Path:
+    """The per-run local API token, in the agent's runtime folder, readable by this user alone
+    (POSIX 0600; on Windows the profile folder is the user's own already). Never printed."""
+    import os
+
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / API_TOKEN_FILE
+    handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600)
+    with os.fdopen(handle, "wb") as target:
+        target.write((token + "\n").encode())
+    if os.name == "posix":
+        path.chmod(0o600)
+    return path
+
+
+def remove_api_token(folder: Path) -> None:
+    with contextlib.suppress(OSError):
+        (folder / API_TOKEN_FILE).unlink()
 
 
 def static_files() -> dict[str, Path]:
@@ -92,10 +117,23 @@ class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, Autono
                 Route("/api/map/start", self.map_start, methods=["POST"])]
 
     def authorized(self, request: Request, *, require_token: bool = True) -> bool:
-        return (request.headers.get("host") in self.allowed_hosts
-                and ("origin" not in request.headers or request.headers["origin"] in self.allowed_origins)
-                and (not require_token or secrets.compare_digest(
-                    request.headers.get("x-dashboard-token", ""), self.token)))
+        if not (request.headers.get("host") in self.allowed_hosts
+                and ("origin" not in request.headers or request.headers["origin"] in self.allowed_origins)):
+            return False
+        if not require_token:
+            return True
+        given, source = request.headers.get("x-dashboard-token", ""), request.headers.get("x-bounded-source")
+        if source is not None and source not in SOURCES:
+            return False
+        if secrets.compare_digest(given, self.token):
+            return source in (None, "dashboard")       # the page's own token speaks for the page
+        return secrets.compare_digest(given, self.api_token) and source in ("terminal", "hub")
+
+    @staticmethod
+    def source_of(request: Request) -> str:
+        """Who answered: the dashboard, the terminal or the hub (Q20a); `authorized` checked it."""
+        source = request.headers.get("x-bounded-source")
+        return source if source in SOURCES else "dashboard"
 
     async def home(self, request: Request) -> Any:
         if not self.authorized(request, require_token=False):

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import os
+from pathlib import Path
 from typing import Sequence
 
 from webapp import create_app
@@ -42,7 +43,17 @@ def main(argv: Sequence[str] | None = None) -> None:
     print(f"MCP endpoint: http://127.0.0.1:{args.port}/mcp", flush=True)
     server = uvicorn.Server(uvicorn.Config(app, host=host, port=args.port, access_log=False))
     watch_stop_request(server)
-    server.run()
+    # Q20a: the per-run local API token the terminal and the hub send, for this user alone; removed
+    # when the agent stops. Never printed.
+    from product import paths
+    from webapp.routes import remove_api_token, write_api_token
+
+    folder = Path(paths.runtime_dir())
+    write_api_token(folder, app.state.api_token)
+    try:
+        server.run()
+    finally:
+        remove_api_token(folder)
 
 
 STOP_FILE = "stop"

@@ -31,6 +31,7 @@ from product import autonomy, gate
 from product.approvals import approvals
 from product.integration import served_system
 from product.timeutil import timestamp
+from webapp.review import clean_reason
 
 MAX_WAITING = 5
 SUMMARY_KEYS = ("action_id", "proposal_id", "action", "target", "parameters", "duration_seconds", "expires_at",
@@ -122,12 +123,16 @@ class Inbox:
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
         body = await request.body()
         try:
-            data = json.loads(body) if len(body) <= 256 else None
-            if (type(data) is not dict or set(data) != {"action_id", "choice"} or type(data["action_id"]) is not str
-                    or data["choice"] not in {"approve", "reject"}):
+            data = json.loads(body) if len(body) <= 2048 else None
+            if (type(data) is not dict or not {"action_id", "choice"} <= set(data)
+                    or set(data) - {"action_id", "choice", "reason"} or type(data["action_id"]) is not str
+                    or data["choice"] not in {"approve", "reject"} or ("reason" in data and data["choice"] != "reject")):
                 raise ValueError
+            reason = clean_reason(data.get("reason"))
         except (ValueError, TypeError, UnicodeError):
             return JSONResponse({"error": "Supply the waiting request's action_id and a choice."}, status_code=400)
+        source = self.source_of(request)
+        where = "" if source == "dashboard" else f" from the {source}"
         self.expire_inbox()
         entry = next((item for item in self.inbox if item["proposal"].get("action_id") == data["action_id"]), None)
         if entry is None:
@@ -136,10 +141,11 @@ class Inbox:
         proposal = entry["proposal"]
         if data["choice"] == "reject":
             self.inbox.remove(entry)
-            self.note_request(proposal, "rejected", reason="the operator rejected it")
-            self.watch.note("agent", f"operator rejected the waiting {proposal['action']} -> {proposal['target']}")
-            self.incident("rejected", f"the operator rejected the waiting {proposal['action']} -> {proposal['target']}",
-                          refs={"proposals": [proposal["proposal_id"]]})
+            self.note_request(proposal, "rejected", source=source, reason=reason or "the operator rejected it")
+            self.watch.note("agent", f"operator rejected the waiting {proposal['action']} -> {proposal['target']}{where}")
+            noted = f" (their reason, as they wrote it: \"{reason}\")" if reason else ""
+            self.incident("rejected", f"the operator rejected the waiting {proposal['action']} -> {proposal['target']}"
+                                      f"{where}{noted}", refs={"proposals": [proposal["proposal_id"]]})
             return JSONResponse(self.inbox_view(), headers={"Cache-Control": "no-store"})
         if (self.analysis_running() or self.executor_state["status"] in {"running", "ready"}
                 or self.rollback_state["status"] == "running"):
@@ -164,9 +170,10 @@ class Inbox:
         self.proposal_evidence = evidence
         approvals.restore(entry["approval"])
         reply = await self.review_decision({"proposal_id": proposal["proposal_id"], "action": proposal["action"],
-                                            "target": proposal["target"], "choice": "approve", "execute": True})
+                                            "target": proposal["target"], "choice": "approve", "execute": True},
+                                           source=source)
         if reply.status_code == 200:
-            self.note_request(proposal, "approved")
+            self.note_request(proposal, "approved", source=source)
         else:
             self.note_request(proposal, "expired", reason=json.loads(reply.body).get("error", "")[:200])
             if self.response_state.get("proposal") is proposal and self.response_state["status"] == "completed":

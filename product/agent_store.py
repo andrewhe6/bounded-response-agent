@@ -34,7 +34,7 @@ from typing import Any
 from product import paths
 
 DEFAULT_PATH = paths.runtime_dir() / "agent.sqlite3"  # BRA_RUNTIME_DIR, else the clone's runtime/ (O2a)
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 MAX_GRAPHS = 4                 # the newest runs' flow graphs kept
 MAX_INCIDENTS = 200            # newest kept; older ones and their timelines are pruned
 MAX_INCIDENT_EVENTS = 200      # per incident
@@ -89,6 +89,11 @@ MIGRATIONS = {
                                          state TEXT NOT NULL, record TEXT NOT NULL)""",
         "CREATE INDEX action_requests_by_state ON action_requests (state, created_at)",
     ],
+    # Q20a, Q26a: who answered a request (the dashboard, the terminal or the hub) and a rejection's reason.
+    6: [
+        "ALTER TABLE action_requests ADD COLUMN source TEXT",
+        "ALTER TABLE action_requests ADD COLUMN reason TEXT",
+    ],
 }
 MAX_ACTION_REQUESTS = 500      # kept, newest first
 REQUEST_STATES = ("requested", "automatic", "approval", "denied", "recommendation", "waiting", "approved",
@@ -97,6 +102,10 @@ REQUEST_STATES = ("requested", "automatic", "approval", "denied", "recommendatio
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _short(value: Any) -> str | None:
+    return value[:300] if type(value) is str else None
 
 
 def _dump(value: Any) -> str:
@@ -256,11 +265,15 @@ class AgentStore:
                 before = _load(found[0], {})
                 if any(before.get(key) != record.get(key) for key in ("operation", "target", "connector")):
                     return False
-                db.execute("UPDATE action_requests SET state = ?, record = ? WHERE action_id = ?",
-                           (state, _dump({**record, "state": state}), record["action_id"]))
+                merged = {**before, **record}  # an answer adds its source and reason to what was saved
+                db.execute("UPDATE action_requests SET state = ?, record = ?, source = ?, reason = ? WHERE action_id = ?",
+                           (state, _dump({**merged, "state": state}), _short(merged.get("source")),
+                            _short(merged.get("reason")), record["action_id"]))
             else:
-                db.execute("INSERT INTO action_requests (action_id, created_at, state, record) VALUES (?, ?, ?, ?)",
-                           (record["action_id"], _now(), state, _dump({**record, "state": state})))
+                db.execute("INSERT INTO action_requests (action_id, created_at, state, record, source, reason) "
+                           "VALUES (?, ?, ?, ?, ?, ?)",
+                           (record["action_id"], _now(), state, _dump({**record, "state": state}),
+                            _short(record.get("source")), _short(record.get("reason"))))
             db.execute("DELETE FROM action_requests WHERE action_id NOT IN (SELECT action_id FROM action_requests "
                        "ORDER BY created_at DESC LIMIT ?)", (MAX_ACTION_REQUESTS,))
             return True

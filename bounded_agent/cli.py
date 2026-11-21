@@ -12,6 +12,11 @@
     bounded-agent verify-system [SYSTEM]        attach's step: the system against the agent contract, read-only
     bounded-agent draft SYSTEM                  attach's step: a draft manifest from the system; never pinned
     bounded-agent review SYSTEM [--parts]       let it act: review the draft, pin it locally, give it its tokens
+    bounded-agent requests [SYSTEM]             what waits for a person in each running agent (Q20)
+    bounded-agent approve ID [--yes]            approve one waiting request exactly, then its outcome
+    bounded-agent reject ID [--reason TEXT]     reject one, with an optional reason
+    bounded-agent undo ID                       ask for the undo of a verified control (then approve it)
+    bounded-agent follow SYSTEM [--no-ask]      one line per step of its loop; asks when a request waits
     bounded-agent check [SYSTEM] [--no-lab]     this computer's setup, printing no secret
     bounded-agent serve [SYSTEM] [--port N]     the dashboard and its MCP endpoint, on loopback, in this terminal
     bounded-agent version                       the version and the folders
@@ -117,6 +122,25 @@ def parser() -> argparse.ArgumentParser:
                                  help="confirm each part of the draft in turn, instead of once for all")
         folder_options(command, runtime=False)
 
+    asking = commands.add_parser("requests", help="what waits for a person in each running agent")
+    asking.add_argument("system", nargs="?")
+    folder_options(asking, runtime=False)
+    for verb, text in (("approve", "approve one waiting request exactly, then wait for its real outcome"),
+                       ("reject", "reject one waiting request"),
+                       ("undo", "ask for the undo of a verified control; it then waits for your approval")):
+        command = commands.add_parser(verb, help=text)
+        command.add_argument("action_id", metavar="ID", help="the request's action ID (OP-...), or an undo's (RBK-...)")
+        if verb != "undo":
+            command.add_argument("--yes", action="store_true", help="answer without asking to confirm (for scripts)")
+            answers_option(command)
+        if verb == "reject":
+            command.add_argument("--reason", help="why, in at most 300 characters: the agent reads it as your note")
+        folder_options(command, runtime=False)
+    following = commands.add_parser("follow", help="follow one agent's loop, and answer what waits")
+    following.add_argument("system")
+    following.add_argument("--no-ask", action="store_true", help="only print; never ask")
+    folder_options(following, runtime=False)
+
     checking = commands.add_parser("check", help="check this computer's setup; prints no secret")
     checking.add_argument("system", nargs="?", help="an attached system (default: the single-system settings)")
     checking.add_argument("--no-lab", action="store_true",
@@ -200,6 +224,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     if command == "detach":
         from bounded_agent import detach
         return detach.detach(args.system, asker_for(args))
+    if command in {"requests", "approve", "reject", "undo", "follow"}:
+        from bounded_agent import terminal
+        if command == "requests":
+            return terminal.requests(args.system)
+        if command == "approve":
+            return terminal.approve(args.action_id, asker_for(args))
+        if command == "reject":
+            return terminal.reject(args.action_id, asker_for(args), reason=args.reason)
+        if command == "undo":
+            return terminal.undo(args.action_id)
+        from bounded_agent.ask import Asker
+        return terminal.follow(args.system, Asker(), ask=not args.no_ask)
     if command == "review":
         from bounded_agent import review
         return review.review(args.system, asker_for(args), parts=args.parts)

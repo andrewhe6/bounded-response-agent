@@ -1,0 +1,133 @@
+"""Answering the agent from the terminal (Q20, decision D39), against the in-process sign-in app's agent.
+
+The terminal reaches a running agent with the per-run local API token the agent wrote in its runtime
+folder, naming itself; it sends what the dashboard's buttons send, so the gate and the review run
+again before any grant, and the answer's source is recorded on the request and in the audit. A
+request is listed, approved (its real outcome printed), rejected with a reason, and refused when its
+evidence is stale; the token file is the user's alone; a forged source is refused; `follow` prints
+the loop and asks when a request waits. Investigation and Response get fake model replies.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+
+import pytest
+
+from bounded_agent import agents, systems, terminal
+from bounded_agent.ask import Asker
+from test_gate import ATTACKER, analyze, s  # noqa: F401 - the sign-in app's agent, in process
+from test_dashboard_watch import tick
+from webapp.routes import API_TOKEN_FILE, remove_api_token, write_api_token
+
+RECORD = systems.Attached(system="signin", kind="url", read_url="http://127.0.0.1:8780",
+                          control_url="http://127.0.0.1:8780", port=8000)
+YES = Asker({}, interactive=False, assume_yes=True)
+
+
+def agent_for(s, *, source: str = "terminal", token: str | None = None) -> terminal.Agent:
+    """The terminal's view of the agent: its HTTP routes, through the in-process app."""
+    def transport(method, path, headers, body):
+        reply = s.browser.request(method, path, headers=headers, content=body)
+        try:
+            return reply.status_code, reply.json()
+        except ValueError:
+            return reply.status_code, None
+    return terminal.Agent(RECORD, transport, token or s.app.state.api_token, source)
+
+
+def waiting_disable(s) -> str:
+    """Repeated failed sign-ins; Response proposes disabling an account, which needs a person."""
+    tick(s.browser, s.app)
+    s.choice.update(action="disable_account", target="dana")
+    s.system.failures(ATTACKER, 6)
+    analyze(s)
+    return s.browser.get("/api/response").json()["proposal"]["action_id"]
+
+
+def request_record(s, action_id: str) -> dict:
+    return next(item for item in s.app.state.store.requests() if item["action_id"] == action_id)
+
+
+def test_a_waiting_request_is_listed_then_approved_and_its_outcome_printed(s):
+    action_id = waiting_disable(s)
+    said = []
+    assert terminal.requests(None, said.append, found=[agent_for(s)]) == 0
+    text = "\n".join(said)
+    assert f"signin  {action_id}  disable_account -> dana  (no values)" in text
+    assert "always needs your approval" in text and "sgn-" in text and f"bounded-agent approve {action_id}" in text
+    said = []
+    assert terminal.approve(action_id, YES, said.append, found=[agent_for(s)], sleep=lambda seconds: time.sleep(0.05)) == 0
+    assert any(line.startswith("Applied and verified") for line in said), said
+    assert s.system.disabled == {"dana"}
+    assert request_record(s, action_id)["source"] == "terminal"
+    said = []
+    assert terminal.requests(None, said.append, found=[agent_for(s)]) == 0 and said == ["Nothing waits for a person."]
+
+
+def test_a_rejection_carries_its_reason_and_nothing_changes(s):
+    action_id = waiting_disable(s)
+    said = []
+    reason = "Dana is travelling;\x07 ask her first."
+    assert terminal.reject(action_id, YES, said.append, reason=reason, found=[agent_for(s)]) == 0
+    assert "Rejected: nothing changes." in said and s.system.disabled == set()
+    record = request_record(s, action_id)
+    assert record["state"] == "rejected" and record["source"] == "terminal"
+    assert record["reason"] == "Dana is travelling; ask her first."  # control characters removed
+    timeline = s.browser.get(f"/api/incidents/{s.app.state.incidents.current['incident_id']}").json()
+    assert any("from the terminal" in entry.get("text", "") and "ask her first" in entry.get("text", "")
+               for entry in timeline["timeline"]), timeline["timeline"]
+
+
+def test_a_request_whose_evidence_is_stale_is_refused(s):
+    action_id = waiting_disable(s)
+    s.system.contract.new_run()  # the system was reset under the waiting request
+    said = []
+    assert terminal.approve(action_id, YES, said.append, found=[agent_for(s)]) == 1
+    assert any(line.startswith(("Refused:", "Nothing waits")) for line in said), said
+    assert s.system.disabled == set()
+
+
+def test_the_token_file_is_the_users_alone_and_a_forged_source_is_refused(s, tmp_path, monkeypatch):
+    path = write_api_token(tmp_path / "runtime", "per-run-token-0123456789abcdef")
+    assert path.name == API_TOKEN_FILE and path.read_text(encoding="utf-8") == "per-run-token-0123456789abcdef\n"
+    if os.name == "posix":
+        assert path.stat().st_mode & 0o777 == 0o600
+    monkeypatch.setattr(agents, "runtime", lambda system: tmp_path / "runtime")
+    assert terminal.token_of(RECORD) == "per-run-token-0123456789abcdef"
+    remove_api_token(tmp_path / "runtime")
+    assert not path.exists() and terminal.token_of(RECORD) is None
+    api, page = s.app.state.api_token, s.app.state.dashboard_token
+
+    def status(token, source=None):
+        headers = {"X-Dashboard-Token": token, **({"X-Bounded-Source": source} if source else {})}
+        return s.browser.get("/api/inbox", headers=headers).status_code
+    assert status(api, "terminal") == 200 and status(api, "hub") == 200 and status(page) == 200
+    assert status(page, "dashboard") == 200
+    assert status(api, "admin") == 403      # a forged source
+    assert status(api) == 403               # the local API token always names its source
+    assert status(page, "terminal") == 403  # the page's token speaks only for the page
+    assert status("not-the-token", "terminal") == 403
+
+
+def test_follow_prints_the_loop_and_answers_what_waits(s):
+    tick(s.browser, s.app)
+    said, replies = [], iter(["a"])
+    asker = Asker(interactive=True, read=lambda question: next(replies), write=said.append)
+    agent = agent_for(s)
+    assert terminal.follow("signin", asker, said.append, agent=agent, polls=1, sleep=lambda seconds: None) == 0
+    s.choice.update(action="disable_account", target="dana")
+    s.system.failures(ATTACKER, 6)
+    analyze(s)
+    assert terminal.follow("signin", asker, said.append, agent=agent, polls=1,
+                           sleep=lambda seconds: time.sleep(0.05)) == 0
+    text = "\n".join(said)
+    assert "Following signin's agent" in text and "proposal: disable_account -> dana; the gate: approval" in text
+    assert "A request waits for you:" in text and "approve, reject or leave it [a/r/L]" in text
+    assert "Applied and verified" in text and s.system.disabled == {"dana"}
+    # --no-ask only prints.
+    said.clear()
+    assert terminal.follow("signin", Asker(interactive=False), said.append, agent=agent, ask=False, polls=1,
+                           sleep=lambda seconds: None) == 0
+    assert not any("approve, reject or leave it" in line for line in said)

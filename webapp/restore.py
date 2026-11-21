@@ -60,6 +60,11 @@ class Restore:
     def sync_restore(self) -> None:
         """Refresh what the dashboard and the watch see could be restored."""
         found = self.restore_candidates()
+        # Q20b: each undo names the action ID of the control it undoes, so the terminal can ask for it.
+        applied = {item.get("proposal_id"): item.get("action_id") for item in self.store.requests(("applied",), limit=200)}
+        for item in found:
+            if item.get("proposal_id") in applied:
+                item["action_id"] = applied[item["proposal_id"]]
         self.rollback_state["candidates"] = found
         self.rollback_state["available"] = bool(found) and self.rollback_state["status"] not in {"proposed", "running"}
         self.rollback_state["source"] = found[0] if self.rollback_state["available"] else None
@@ -216,6 +221,7 @@ class Restore:
                     or any(data[key] != rollback[key] for key in ("rollback_id", "action", "target"))):
                 return JSONResponse({"error": "No matching rollback proposal is pending."}, status_code=409)
             repair = rollback["kind"] == "repair"
+            source = self.source_of(request)
             refusal = self.write_refusal() if data["choice"] == "approve" else None
             if refusal is not None:
                 return JSONResponse({"error": refusal}, status_code=409)
@@ -223,7 +229,7 @@ class Restore:
                 try:
                     self.audit_rollback(f"{self.connector.id}_repair_rejected" if repair
                                         else f"{self.connector.id}_rollback_rejected",
-                                        rollback, grant_issued=False)
+                                        rollback, grant_issued=False, source=source)
                 except (OSError, ValueError):
                     return JSONResponse({"error": "Rollback review could not be recorded."}, status_code=503)
                 self.rollback_state.update({"status": "rejected", "proposal": None,
@@ -248,7 +254,7 @@ class Restore:
                 return JSONResponse({"error": "Rollback proposal expired or policy changed."}, status_code=409)
             try:
                 self.audit_rollback(f"{self.connector.id}_rollback_approved", rollback, grant_issued=True,
-                                    grant_expires_at=self.grants.expiry(grant))
+                                    grant_expires_at=self.grants.expiry(grant), source=source)
             except (OSError, ValueError):
                 self.grants.clear()
                 return JSONResponse({"error": "Rollback review could not be recorded."}, status_code=503)

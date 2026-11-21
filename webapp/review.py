@@ -21,6 +21,18 @@ from product.comparison import less_disruptive_eligible
 from webapp import deps
 
 FOLLOW_UP_FIELDS = ("selected_by", "replaces_selected_by", "after_rejection", "agent_note", "rejected_actions")
+MAX_REASON = 300  # a rejection's reason (Q26a): the operator's note, data, never an instruction
+
+
+def clean_reason(value: Any) -> str | None:
+    """A rejection's reason as it is kept: control characters removed, at most 300 characters;
+    None for none. ValueError for a value that isn't text."""
+    if value is None:
+        return None
+    if type(value) is not str:
+        raise ValueError("A reason is text.")
+    text = " ".join("".join(character if character.isprintable() else " " for character in value).split())
+    return text[:MAX_REASON] or None
 
 
 class Review:
@@ -174,24 +186,26 @@ class Review:
             return JSONResponse({"error": "Wait for Executor to finish."}, status_code=409)
         body = bytearray()
         async for chunk in request.stream():
-            if len(body) + len(chunk) > 512:
+            if len(body) + len(chunk) > 2048:
                 return JSONResponse({"error": "Request too large."}, status_code=413)
             body.extend(chunk)
         try:
             data = json.loads(body)
-            if (type(data) is not dict or set(data) not in (
-                    {"proposal_id", "action", "target", "choice"},
-                    {"proposal_id", "action", "target", "choice", "execute"})
+            if (type(data) is not dict or not {"proposal_id", "action", "target", "choice"} <= set(data)
+                    or set(data) - {"proposal_id", "action", "target", "choice", "execute", "reason"}
                     or data["choice"] not in {"approve", "reject"}
                     or type(data.get("execute", False)) is not bool
+                    or ("reason" in data and data["choice"] != "reject")
                     or any(type(data[key]) is not str for key in ("proposal_id", "action", "target", "choice"))):
                 raise ValueError("Supply the displayed proposal, action, target, and choice.")
+            data["reason"] = clean_reason(data.get("reason"))
         except (ValueError, TypeError, UnicodeError):
             return JSONResponse({"error": "Invalid operator decision."}, status_code=400)
-        return await self.review_decision(data)
+        return await self.review_decision(data, source=self.source_of(request))
 
-    async def review_decision(self, data: dict[str, Any]) -> Any:
-        """The operator's checked decision on the proposal in the slot (also reached from the inbox, Q12)."""
+    async def review_decision(self, data: dict[str, Any], *, source: str = "dashboard") -> Any:
+        """The operator's checked decision on the proposal in the slot (also reached from the inbox, Q12),
+        from the dashboard, the terminal or the hub (Q20a): the same checks, and the source recorded."""
         proposal = self.response_state["proposal"]
         if (self.response_state["status"] != "completed" or proposal is None
                 or self.response_state["operator_choice"] is not None):
@@ -226,6 +240,7 @@ class Review:
             "sha256": proposal["policy_sha256"], "policy_reviewed": True,
             "grant_issued": control_approval,
             "grant_expires_at": self.grants.expiry(self.grant) if control_approval else None,
+            "source": source, **({"reason": data["reason"]} if data.get("reason") else {}),
             **({"selected_by": "operator"} if proposal.get("selected_by") == "operator" else {})},
             separators=(",", ":"))
         audit_id = "AUD-" + secrets.token_hex(6).upper()
@@ -242,13 +257,17 @@ class Review:
             return JSONResponse({"error": "Operator decision could not be recorded."}, status_code=503)
         approvals.resolve(proposal["proposal_id"], choice)
         refs = {"proposals": [proposal["proposal_id"]], "audits": [audit_id]}
+        where = "" if source == "dashboard" else f" from the {source}"
+        self.note_request(proposal, "approved" if choice == "approve" else "rejected", source=source,
+                          **({"reason": data["reason"]} if data.get("reason") else {}))
         if control_approval:
-            self.incident("approved", f"the operator approved {proposal['action']} -> {proposal['target']}; "
+            self.incident("approved", f"the operator approved {proposal['action']} -> {proposal['target']}{where}; "
                                       "a one-use grant is held by the server", stage="approved", refs=refs)
         elif choice == "approve":
-            self.incident("acknowledged", "the operator acknowledged continued monitoring", refs=refs)
+            self.incident("acknowledged", f"the operator acknowledged continued monitoring{where}", refs=refs)
         else:
-            self.incident("rejected", f"the operator rejected {proposal['action']}", refs=refs)
+            reason = f" (their reason, as they wrote it: \"{data['reason']}\")" if data.get("reason") else ""
+            self.incident("rejected", f"the operator rejected {proposal['action']}{where}{reason}", refs=refs)
         if self.response_state.get("approval_request"):
             self.response_state["approval_request"] = approvals.status(proposal["proposal_id"])
         self.response_state.update({"status": "reviewed", "operator_choice": choice,

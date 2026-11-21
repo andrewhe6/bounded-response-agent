@@ -110,7 +110,8 @@ def test_choice_audited_and_only_block_approval_gets_grant(review, action, choic
         "sha256": proposal["policy_sha256"], "policy_reviewed": True,
         "grant_issued": choice == "approve" and action == "block_one_destination",
         "grant_expires_at": (next(iter(app.state.grants._grants.values()))["expires_at"]
-                             if choice == "approve" and action == "block_one_destination" else None)}
+                             if choice == "approve" and action == "block_one_destination" else None),
+        "source": "dashboard"}  # Q20a: who answered
     assert ref.read_bytes() == before_ref
     assert set(reads.paths) == {"/events?limit=100&after=0", "/health", "/rules", "/controls"}
     card = browser.get("/static/response.js").text  # the console's response card

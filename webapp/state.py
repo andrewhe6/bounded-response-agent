@@ -57,6 +57,11 @@ class State:
         self.review_lock = asyncio.Lock()
         self.stage_start_lock = asyncio.Lock()
         self.token = secrets.token_urlsafe(32)
+        # Q20a (D39): the per-run local API token the terminal and the hub send, in a file in the
+        # runtime folder for this user alone (server.py writes it at start and removes it at stop).
+        # The grant never leaves the server, whoever answers.
+        self.api_token = secrets.token_urlsafe(32)
+        app.state.api_token = self.api_token
         self.allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
         self.allowed_origins = {f"http://{host}" for host in self.allowed_hosts}
         app.state.grants = self.grants
