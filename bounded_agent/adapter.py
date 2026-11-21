@@ -163,6 +163,7 @@ def ask_patterns(service: str, asker: Asker) -> tuple[list[dict], dict[str, dict
 
 FORMATS = [("access", "web access lines: the request logs of nginx, Apache, gunicorn, uvicorn, Flask or Express"),
            ("json", "one JSON object per line: you name the field that says what happened"),
+           ("auth", "Linux authentication lines: sshd and PAM (Failed password, Invalid user, Accepted ...)"),
            ("patterns", "other plain lines: you write a regular expression for each kind that matters")]
 # A request line and its status; the path keeps no query string (it can carry a token). SKIP becomes
 # the paths the adapter calls itself, which aren't the app's users' activity.
@@ -201,6 +202,35 @@ def access_log(service: str, skip: list[str] | tuple[str, ...] = ()) -> dict[str
         rules[kind] = {"event_type": "http_request", "source_asset": service, "outcome": outcome,
                        "detail": {name: name for name in ("client", "user", "method", "path", "status")},
                        **({"business": True} if outcome == "allowed" else {})}
+    return {"gelf": service, "type_field": "kind", "patterns": patterns, "map": rules}
+
+
+# Q15: Linux authentication lines (sshd and PAM, as syslog or journald writes them), each sign-in
+# the contract's standard `login` event, so the same rule reads them as a web app's sign-ins.
+_USER = r"(?P<user>[A-Za-z0-9._@-]{1,40})"
+_FROM = r" from (?P<address>[0-9A-Fa-f.:]{2,45})"
+AUTH_FORMS = (
+    ("denied", r"sshd\[\d{1,7}\]: Failed (?P<method>password|publickey|keyboard-interactive/pam) for "
+               r"(?:invalid user )?" + _USER + _FROM),
+    ("denied", r"sshd\[\d{1,7}\]: Invalid user " + _USER + _FROM),
+    # PAM's "authentication failure" line repeats an attempt sshd already reported: left out, so one
+    # attempt is one event.
+    ("allowed", r"sshd\[\d{1,7}\]: Accepted (?P<method>password|publickey|keyboard-interactive/pam) for "
+                + _USER + _FROM),
+)
+
+
+def auth_log(service: str) -> dict[str, Any]:
+    """A service's Linux authentication lines: every failed or accepted sign-in a standard `login`
+    event (contract 1.1.0) with the account tried, the client's address and how; other lines are
+    left out. No regular expression to write."""
+    patterns, rules = [], {}
+    for index, (outcome, regex) in enumerate(AUTH_FORMS):
+        kind = f"login_{outcome}_{index}"
+        patterns.append({"regex": regex, "kind": kind})
+        rules[kind] = {"event_type": "login", "source_asset": service, "outcome": outcome,
+                       "detail": {name: name for name in ("user", "address", "method")
+                                  if f"(?P<{name}>" in regex}}
     return {"gelf": service, "type_field": "kind", "patterns": patterns, "map": rules}
 
 
@@ -295,6 +325,8 @@ def service_log(service: str, asker: Asker) -> dict[str, Any]:
         return access_log(service)
     if chosen == "json":
         return json_log(service, asker)
+    if chosen == "auth":
+        return auth_log(service)
     patterns, rules = ask_patterns(service, asker)
     return {"gelf": service, "type_field": "kind", "patterns": patterns, "map": rules}
 
