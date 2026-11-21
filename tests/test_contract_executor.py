@@ -144,7 +144,7 @@ def test_a_stop_mid_execution_is_reconciled_through_the_system(tmp_path):
 def test_a_stale_proposal_gets_no_grant_and_writes_nothing(tmp_path):
     env = connected(tmp_path)
     made, report, client = proposed(env, "revoke_key", "key-ops", keyops_upload(env))
-    env.notes.read("key-staff")  # the system moved after the capture
+    env.notes.restricted = True  # the system's controls moved after the capture (a new event alone wouldn't: Q12)
     grants = GrantAuthority(env.connector.grant_checks())
     assert asyncio.run(grants.issue(made, report, client)) is None
     assert env.notes.revoked == set()

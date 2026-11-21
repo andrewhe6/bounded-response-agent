@@ -36,10 +36,13 @@ RESPONSE_TOOLS = {**INVESTIGATION_TOOLS, "get_response_policy": _tool(
     "get_response_policy", "Read the reviewed response planning policy; this does not grant approval.",
     {"policy_id": {"type": "string", "description": "A policy ID returned by the catalog."}})}
 # A proposal may leave out plan_next, which then means no next step, and anomaly_ids, which then
-# means it cites no anomaly.
-OPTIONAL_FIELDS = {"plan_next", "anomaly_ids"}
+# means it cites no anomaly; parameters and duration_seconds, which then mean the option's usual
+# ones (Q11: a targeted action's; an action with an exact target takes neither).
+OPTIONAL_FIELDS = {"plan_next", "anomaly_ids", "parameters", "duration_seconds"}
 FIELDS = ("action", "target", "reason", "alternatives", "mission_impact", "uncertainties", "preconditions",
-          "event_ids", "reference_ids", "anomaly_ids", "plan_next")
+          "event_ids", "reference_ids", "anomaly_ids", "plan_next", "parameters", "duration_seconds")
+PARAMETER = {"type": "object", "additionalProperties": False,
+             "properties": {"name": {"type": "string"}, "value": {"type": "integer"}}, "required": ["name", "value"]}
 ANOMALY_ID = {"type": "string", "pattern": "^ANOM-[0-9A-F]{12}$"}
 ANOMALY_ID_RE = re.compile(r"ANOM-[0-9A-F]{12}")
 
@@ -71,6 +74,8 @@ def response_schema(profile: Any) -> dict[str, Any]:
                 "reference_ids": {"type": "array", "items": {"type": "string"}},
                 "anomaly_ids": {"type": "array", "maxItems": 12, "items": ANOMALY_ID},
                 "plan_next": {"type": ["string", "null"], "enum": [*profile.plan_next_options, None]},
+                "parameters": {"type": "array", "maxItems": 4, "items": PARAMETER},
+                "duration_seconds": {"type": ["integer", "null"]},
             },
             "required": list(FIELDS)}
 
@@ -117,7 +122,46 @@ def routine_selection(report: dict[str, Any], comparison: dict[str, Any],
             "event_ids": list(report["event_ids"][:12]) or [events[-1]["event_id"]],
             "reference_ids": sorted({profile.policy_id, profile.baseline_id}),
             "anomaly_ids": list(report.get("anomaly_ids") or [])[:12],
-            "plan_next": None}
+            "plan_next": None, "parameters": [], "duration_seconds": None}
+
+
+def _target_ok(catalog: Any, action: str, target: str) -> bool:
+    check = getattr(catalog, "target_ok", None)
+    return check(action, target) if check is not None else target == catalog.REGISTRY[action].target
+
+
+def _targeting(proposal: dict[str, Any], candidate: dict[str, Any], profile: Any) -> None:
+    """A targeted action's target is one the evidence names for it (Q11), and its parameters and
+    duration are its own, or its usual ones when left out; an action with an exact target takes
+    neither. The policy gate judges the values after (product/gate.py)."""
+    entry = profile.catalog.REGISTRY[proposal["action"]]
+    targeting = getattr(entry, "targeting", None)
+    given, duration = proposal["parameters"], proposal["duration_seconds"]
+    if (type(given) is not list or len(given) > 4
+            or any(type(item) is not dict or set(item) != {"name", "value"} or type(item["name"]) is not str
+                   or type(item["value"]) is not int for item in given)
+            or len({item["name"] for item in given}) != len(given)):
+        raise ValueError("Response parameters must be a list of distinct {name, value} integers.")
+    values = {item["name"]: item["value"] for item in given}
+    if targeting is None:
+        if values or duration is not None:
+            raise ResponsePolicyError(f"{proposal['action']} has an exact target and takes no parameters or duration.")
+        proposal["parameters"] = {}
+        return
+    if proposal["target"] not in (candidate.get("targets") or []):
+        raise ResponsePolicyError(f"{proposal['action']}'s target must be one the evidence names for it: "
+                                  + (", ".join(candidate.get("targets") or []) or "none"))
+    if set(values) - set(targeting["parameters"]):
+        raise ResponsePolicyError(f"{proposal['action']} takes only {', '.join(targeting['parameters'])}.")
+    proposal["parameters"] = {name: values.get(name, bounds["default"])
+                              for name, bounds in targeting["parameters"].items()}
+    if targeting.get("max_duration_seconds") is None:
+        if duration is not None:
+            raise ResponsePolicyError(f"{proposal['action']} isn't temporary and takes no duration.")
+    elif duration is None:
+        proposal["duration_seconds"] = targeting["default_duration_seconds"]
+    elif type(duration) is not int:
+        raise ValueError("Response duration_seconds must be an integer or null.")
 
 
 class ResponseCitationError(ValueError):
@@ -142,6 +186,8 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
         raise ValueError("The Response proposal has missing or unknown fields.")
     proposal.setdefault("plan_next", None)
     proposal.setdefault("anomaly_ids", [])
+    proposal.setdefault("parameters", [])
+    proposal.setdefault("duration_seconds", None)
     names, system = profile.actions, profile.mode
     action = proposal["action"]
     if type(action) is not str or action not in names or action not in policy["allowed_actions"]:
@@ -167,7 +213,8 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
     if proposal["plan_next"] is not None and proposal["plan_next"] != candidate.get("enables"):
         raise ResponsePolicyError(profile.plan_next_rule)
     target = proposal["target"]
-    if type(target) is not str or target != profile.catalog.REGISTRY[action].target:
+    _targeting(proposal, candidate, profile)
+    if type(target) is not str or not _target_ok(profile.catalog, action, target):
         raise ResponsePolicyError("The action target is outside the synthetic policy scope.")
     for key, limit in (("reason", REASON_MAX_CHARS),
                        ("mission_impact", MISSION_IMPACT_MAX_CHARS)):
@@ -355,6 +402,8 @@ class ResponseRunner:
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                 created = datetime.now(timezone.utc)
                 proposal = {"proposal_id": "DEC-" + secrets.token_hex(6).upper(),
+                            # Q11a: the action request's ID, the operation ID the system will see.
+                            "action_id": "OP-" + secrets.token_hex(6).upper(),
                             "created_at": created.isoformat(),
                             "expires_at": (created + timedelta(minutes=15)).isoformat(),
                             "report_id": report["report_id"], "run_id": report["run_id"],

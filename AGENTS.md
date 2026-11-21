@@ -87,13 +87,20 @@ the `legacy-main` tag.
   run, evidence digest and policy digest. Trusted code creates and consumes
   grants; the model and the browser never see one.
 - Bounded autonomy (decision D11) is the only execution without a per-action
-  approval. It applies only to an action that both the code registry
-  (`AUTONOMY_ELIGIBLE`) and the reviewed policy list as eligible, today
-  `restrict_network_flow` alone. It runs only inside an analysis, after every
-  deterministic gate check passes and its budget is reserved, with a policy
-  grant that has a human grant's bindings; the kill switch is checked again
-  immediately before dispatch. Every other control, every undo and every repair
-  needs the operator's exact approval.
+  approval. It applies only to an action of a kind the code allows (D23, D33:
+  restricting one exact flow, and a rate limit on one target that the system
+  lifts itself) that both the code registry (`AUTONOMY_ELIGIBLE`) and the
+  reviewed policy list as eligible: today the warehouse's
+  `restrict_network_flow`, the portal's helper restriction and the sign-in
+  app's `rate_limit_logins`. Every action request first passes one policy gate
+  (`product/gate.py`, D34): automatic only within the policy's limits (for a
+  rate limit, one client in its test range for at most five minutes), denied at
+  a protected target or past a hard limit, and a recommendation, never sent,
+  for an operation no connector declares. Bounded autonomy then runs only
+  inside an analysis, after every deterministic gate check passes and its
+  budget is reserved, with a policy grant that has a human grant's bindings;
+  the kill switch is checked again immediately before dispatch. Every other
+  control, every undo and every repair needs the operator's exact approval.
 - The operator's mode (decision D17) is bounded autonomy, approval-only or
   observe-only. In observe-only the grant authority refuses every grant, human
   or policy, at issue and again at consume. A switch to a mode that lets the

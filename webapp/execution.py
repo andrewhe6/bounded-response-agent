@@ -63,7 +63,8 @@ class Execution:
         return await self.journaled("control", proposal["proposal_id"], proposal["action"], proposal["target"],
                                     proposal.get("run_id"), self.executor_state.get("authorized_by") or "operator",
                                     lambda executor: executor.execute(grant_id, proposal, context["report"],
-                                                                      context["evidence"]))
+                                                                      context["evidence"]),
+                                    operation_id=proposal.get("action_id"))
 
     async def rollback_held(self, grant_id: str, rollback_id: str, target: str) -> dict[str, Any]:
         context = self.held["rollback"]
@@ -90,12 +91,12 @@ class Execution:
                                     lambda executor: executor.repair(grant_id, repair))
 
     async def journaled(self, kind: str, subject_id: str, action: str, target: str, run_id: Any,
-                        authorized_by: str, run: Any) -> dict[str, Any]:
+                        authorized_by: str, run: Any, operation_id: str | None = None) -> dict[str, Any]:
         """Run one executor call as a journaled operation (N7): written before anything is sent,
         each write marked dispatched under the lease immediately before it goes, settled as it ends.
         If it raises, the operation stays unsettled and is reconciled through the connector."""
         operation = self.operations.begin(kind=kind, subject_id=subject_id, action=action, target=target,
-                                          run_id=run_id, authorized_by=authorized_by)
+                                          run_id=run_id, authorized_by=authorized_by, operation_id=operation_id)
         if operation is None:
             return denied(NOT_RECORDED)
         executor = self.connector.executor(self.grants, deps.RuntimeJournal(),
@@ -246,6 +247,7 @@ class Execution:
                 "events": [result["control_event_id"]] if result.get("control_event_id") else []}
         effect = {True: "took effect", False: "did not take effect"}.get(result.get("control_took_effect"), "unknown")
         mission = {True: "met", False: "not met"}.get(result.get("mission_requirements_met"), "unknown")
+        self.note_request(proposal, "applied" if status == "verified" else "failed")
         if status == "verified":
             self.incident("verified", f"{proposal['action']} verified: the control {effect}; the mission "
                                       f"requirement is {mission}", stage="verified", refs=refs)

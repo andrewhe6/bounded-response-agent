@@ -29,8 +29,9 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from product import autonomy
+from product import autonomy, gate
 from product.approvals import approvals
+from product.integration import served_system
 from webapp import deps
 
 NO_STORE = {"Cache-Control": "no-store"}
@@ -255,6 +256,55 @@ class AutonomyWiring:
         self.incident("revoked", f"pending authority withdrawn: {reason}",
                       refs={"audits": [audit_id]} if audit_id else None)
         return withdrawn
+
+    # ----- the policy gate (Q11, D34) -----
+
+    def applied_requests(self) -> list[dict[str, Any]]:
+        """The action requests that took effect, for the gate's limit on repeats."""
+        return [{"operation": item.get("operation"), "target": item.get("target"), "at": item.get("at")}
+                for item in self.store.requests(("applied",), limit=200)]
+
+    def note_request(self, proposal: dict[str, Any], state: str, **fields: Any) -> None:
+        """Move a proposal's action request to its next state; an applied one keeps when it applied."""
+        if not proposal or not proposal.get("action_id") or proposal.get("action") == self.connector.catalog.MONITORING:
+            return
+        record = {**gate.request(proposal, served_system(self.connector)), "gate": proposal.get("gate"), **fields}
+        if state == "applied":
+            record["at"] = datetime.now(timezone.utc).isoformat()
+        self.store.save_request(record, state)
+
+    def judge_proposal(self) -> bool:
+        """One policy gate for the Response proposal: its action request is saved first, then judged.
+        A denied request or a recommendation goes no further (False): it is recorded, shown and
+        never sent. An automatic one goes on to bounded autonomy's gate; anything else waits for an
+        exact approval."""
+        proposal = self.response_state.get("proposal")
+        if (self.response_state["status"] != "completed" or proposal is None or proposal.get("mode") != self.connector.id
+                or proposal["action"] == self.connector.catalog.MONITORING):
+            return True
+        if not proposal.get("action_id"):
+            proposal["action_id"] = "OP-" + secrets.token_hex(6).upper()
+        evidence = self.proposal_evidence
+        policy = self.connector.pinned_policy(evidence.references) if evidence is not None else None
+        request = gate.request(proposal, served_system(self.connector))
+        self.store.save_request(request, "requested")
+        result = gate.judge(request, catalog=self.connector.catalog, policy=policy, history=self.applied_requests(),
+                            now=datetime.now(timezone.utc), steps=int(proposal.get("steps") or 1),
+                            plan_disruption=proposal.get("plan_disruption"),
+                            own_option=proposal.get("option") == "own")
+        proposal["gate"] = result
+        self.note_request(proposal, result["outcome"])
+        if result["outcome"] in {"automatic", "approval"}:
+            return True
+        denied = result["outcome"] == "denied"
+        words = (f"the policy gate denied {proposal['action']} -> {proposal['target']}: {result['reason']}" if denied
+                 else f"{proposal['action']} is saved as a recommendation for review: {result['reason']}")
+        self.response_state.update({"status": "denied" if denied else "recommended", "gate": result,
+                                    "message": words[0].upper() + words[1:] + "."})
+        self.watch.note("agent", words)
+        self.incident("denied" if denied else "recommended", words, refs={"proposals": [proposal["proposal_id"]]})
+        self.close_incident("denied" if denied else "recommended", words)
+        return False
 
     async def try_autonomy(self) -> bool:
         """After Response: run the proposal under a policy grant if every gate check passes.

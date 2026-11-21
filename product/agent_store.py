@@ -34,7 +34,7 @@ from typing import Any
 from product import paths
 
 DEFAULT_PATH = paths.runtime_dir() / "agent.sqlite3"  # BRA_RUNTIME_DIR, else the clone's runtime/ (O2a)
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 MAX_GRAPHS = 4                 # the newest runs' flow graphs kept
 MAX_INCIDENTS = 200            # newest kept; older ones and their timelines are pruned
 MAX_INCIDENT_EVENTS = 200      # per incident
@@ -82,7 +82,17 @@ MIGRATIONS = {
     4: [
         """CREATE TABLE flow_graphs (run_id TEXT PRIMARY KEY, saved_at TEXT NOT NULL, graph TEXT NOT NULL)""",
     ],
+    # Q11: every action request and the policy gate's outcome, saved before anything is decided;
+    # Q12's inbox and Q13's recommendations read them.
+    5: [
+        """CREATE TABLE action_requests (action_id TEXT PRIMARY KEY, created_at TEXT NOT NULL,
+                                         state TEXT NOT NULL, record TEXT NOT NULL)""",
+        "CREATE INDEX action_requests_by_state ON action_requests (state, created_at)",
+    ],
 }
+MAX_ACTION_REQUESTS = 500      # kept, newest first
+REQUEST_STATES = ("requested", "automatic", "approval", "denied", "recommendation", "waiting", "approved",
+                  "rejected", "expired", "applied", "failed", "cleared")
 
 
 def _now() -> str:
@@ -230,6 +240,44 @@ class AgentStore:
         return False
 
     # ----- the flow graph (S1) -----
+
+    # ----- action requests (Q11) -----
+
+    def save_request(self, record: dict[str, Any], state: str) -> bool:
+        """Save a new action request, or its new state; an action ID is never reused for another
+        request (False)."""
+        if state not in REQUEST_STATES or type(record.get("action_id")) is not str:
+            return False
+
+        def work(db: sqlite3.Connection) -> bool:
+            found = db.execute("SELECT record FROM action_requests WHERE action_id = ?",
+                               (record["action_id"],)).fetchone()
+            if found is not None:
+                before = _load(found[0], {})
+                if any(before.get(key) != record.get(key) for key in ("operation", "target", "connector")):
+                    return False
+                db.execute("UPDATE action_requests SET state = ?, record = ? WHERE action_id = ?",
+                           (state, _dump({**record, "state": state}), record["action_id"]))
+            else:
+                db.execute("INSERT INTO action_requests (action_id, created_at, state, record) VALUES (?, ?, ?, ?)",
+                           (record["action_id"], _now(), state, _dump({**record, "state": state})))
+            db.execute("DELETE FROM action_requests WHERE action_id NOT IN (SELECT action_id FROM action_requests "
+                       "ORDER BY created_at DESC LIMIT ?)", (MAX_ACTION_REQUESTS,))
+            return True
+        return self._run(False, work) is True
+
+    def requests(self, states: tuple[str, ...] | None = None, limit: int = 50) -> list[dict[str, Any]]:
+        """Saved action requests, newest first, in any of `states`."""
+        def work(db: sqlite3.Connection) -> list[dict[str, Any]]:
+            if states:
+                marks = ",".join("?" * len(states))
+                rows = db.execute(f"SELECT record FROM action_requests WHERE state IN ({marks}) "
+                                  "ORDER BY created_at DESC LIMIT ?", (*states, limit)).fetchall()
+            else:
+                rows = db.execute("SELECT record FROM action_requests ORDER BY created_at DESC LIMIT ?",
+                                  (limit,)).fetchall()
+            return [_load(row[0], {}) for row in rows]
+        return self._run([], work)
 
     def save_graph(self, graph: dict[str, Any]) -> bool:
         """Keep one run's flow graph snapshot (product/flowgraph.py), and only the newest runs'."""

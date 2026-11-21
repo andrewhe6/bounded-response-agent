@@ -26,9 +26,11 @@ from typing import Any
 from product.comparison import less_disruptive_eligible
 
 # Decision D23: the kinds of action this build lets run under bounded autonomy, whatever the system:
-# restricting one exact flow (reversible, the narrowest scope, verified by readback). A connector's
-# registry names an action eligible only if its kind is here; the reviewed policy must name it too.
-AUTONOMY_KINDS = frozenset({"restrict_flow"})
+# restricting one exact flow (reversible, the narrowest scope, verified by readback), and since D33 a
+# rate limit on one target, which the system lifts itself when its time is up (and only within the
+# policy's automatic limits: product/gate.py). A connector's registry names an action eligible only
+# if its kind is here; the reviewed policy must name it too.
+AUTONOMY_KINDS = frozenset({"restrict_flow", "rate_limit"})
 
 ON, OFF, OBSERVE = "bounded_autonomy", "approval_only", "observe_only"
 MODES = (ON, OFF, OBSERVE)
@@ -36,7 +38,7 @@ MODES = (ON, OFF, OBSERVE)
 REACH = {OBSERVE: 0, OFF: 1, ON: 2}
 DEFAULT_MODE = ON          # a fresh store starts with bounded autonomy on (D11); the switch persists
 SETTING = "autonomy_mode"  # the agent store's setting that keeps the operator's switch
-CHECKS = ("mode", "policy_pinned", "review_due", "action_eligible", "eligible_now", "stops_activity",
+CHECKS = ("mode", "policy_pinned", "review_due", "action_eligible", "within_limits", "eligible_now", "stops_activity",
           "least_disruptive", "flows_reviewed", "investigation_needs_review", "evidence_current", "mission_healthy",
           "nothing_executing", "budget", "cooldown")
 
@@ -144,6 +146,14 @@ def gate(*, mode: str, store_available: bool, policy: Any, policy_pinned: bool, 
     check("action_eligible", action in eligible_actions(policy, catalog),
           f"{action} is autonomy-eligible in this build and the reviewed policy",
           refusal or f"{action} is not autonomy-eligible")
+    # Q11 (D33, D34): the policy gate judged the exact request automatic: its target, parameters and
+    # duration within the policy's automatic limits. A targeted action never runs without that.
+    judged = (proposal.get("gate") or {}).get("outcome")
+    targeted = getattr(catalog.forward(action), "targeted", False) if type(action) is str else False
+    check("within_limits", judged == "automatic" or (judged is None and not targeted),
+          "the policy gate judged the request within its automatic limits" if judged else
+          "an action with an exact target: the policy names it eligible",
+          (proposal.get("gate") or {}).get("reason") or "the policy gate hasn't judged the request")
     check("eligible_now", candidate.get("preconditions_hold") is True and candidate.get("executable") is True,
           "its preconditions hold now and it is executable",
           "its preconditions don't hold now: " + ", ".join(candidate.get("failed_preconditions") or ["unknown"]))

@@ -122,7 +122,9 @@ def test_response_runs_over_a_contract_capture_with_its_usual_tools(tmp_path):
     assert asyncio.run(env.connector.proposal_current(made, report, client)) is True
     effect = env.connector.proposal_effect(made, client)
     assert effect["controls_after"]["revoke_key"] is True and effect["mission_requirement_met"] is True
-    env.notes.read("key-staff")
+    env.notes.read("key-staff")  # a new event: monitoring goes on, and the proposal still holds (Q12)
+    assert asyncio.run(env.connector.proposal_current(made, report, client)) is True
+    env.notes.restricted = True  # a control changed outside the agent: now it doesn't
     assert asyncio.run(env.connector.proposal_current(made, report, client)) is False
 
 

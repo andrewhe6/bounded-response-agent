@@ -147,6 +147,9 @@ class Analysis:
             return
         self.no_retry(self.response_state)
         self.note_response_outcome()
+        # Q11 (D34): one policy gate judges the request first; a denied one or a recommendation stops here.
+        if not self.judge_proposal():
+            return
         # Bounded autonomy (D11) acts only here, inside an analysis; otherwise the operator decides.
         if await self.try_autonomy():
             return

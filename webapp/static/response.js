@@ -58,6 +58,20 @@ function comparisonTable(proposal, act, choosable) {
     h('tbody', null, rows)));
 }
 
+// Q11 (pure): the policy gate's outcome for the proposal's action request, as the card says it.
+export function gateNotice(gate) {
+  if (!gate || !gate.outcome) return null;
+  const words = {
+    automatic: "Within the policy's automatic limits.",
+    approval: 'Needs your approval under the policy.',
+    denied: 'Denied by the policy gate: nothing was sent.',
+    recommendation: 'Saved as a recommendation for review: no connector here can do it, so nothing was sent.',
+  };
+  const tone = { automatic: 'ok', approval: '', denied: 'bad', recommendation: 'info' }[gate.outcome] || '';
+  return h('div', { class: `notice ${tone}` }, words[gate.outcome] || humanize(gate.outcome),
+    (gate.reasons || []).length ? h('ul', { class: 'checks' }, gate.reasons.map((line) => h('li', null, line))) : null);
+}
+
 function autonomyNotice(autonomy, awaiting) {
   if (!autonomy) return null;
   if (autonomy.authorized) {
@@ -106,12 +120,17 @@ export function renderResponse(overview, act) {
   else if (response.operator_choice === 'approve') chip(monitoring ? 'Acknowledged' : 'Approved', 'ok');
   else if (response.operator_choice === 'reject') chip('Rejected', 'bad');
   else if (awaiting) chip('Waiting for you', 'warn', proposal.expires_at);
+  else if (response.status === 'denied') chip('Denied', 'bad');
+  else if (response.status === 'recommended') chip('Recommendation', 'info');
   else chip(monitoring ? 'Monitoring' : humanize(response.status), null);
   const eligible = (item) => item.action !== proposal.action && item.action !== 'continue_monitoring' && item.preconditions_hold
     && item.executable && response.status === 'completed' && !response.operator_choice;
   fill(body,
     h('p', { class: 'lead' }, actionLabel(proposal.action)),
-    proposal.target ? h('p', { class: 'target' }, 'Target ', h('code', null, proposal.target)) : null,
+    proposal.target ? h('p', { class: 'target' }, 'Target ', h('code', null, proposal.target),
+      Object.keys(proposal.parameters || {}).length ? [' · ', Object.entries(proposal.parameters).map(([name, value]) => `${humanize(name)} ${value}`).join(', ')] : null,
+      proposal.duration_seconds ? [' · for ', `${Math.round(proposal.duration_seconds / 60)} min`] : null) : null,
+    monitoring ? null : gateNotice(proposal.gate),
     proposal.selected_by === 'application' ? h('p', { class: 'notice' }, "No model call: Investigation found routine activity and the application's checks agree.") : null,
     proposal.selected_by === 'operator' ? h('p', { class: 'notice' }, 'You chose this from the comparison.') : null,
     proposal.agent_note ? h('p', { class: proposal.after_rejection === 'resuggested' ? 'notice warn' : 'notice' }, proposal.agent_note) : null,

@@ -119,7 +119,9 @@ def test_a_capture_is_consistent_and_investigation_reads_only_it(tmp_path):
     catalog = asyncio.run(evidence.call_tool("get_reference_catalog", {})).structured_content
     assert catalog["status"] == "ok" and "POL-NOTES-RESPONSE" in catalog["ids"]["response_policies"]
     digest = evidence.digest()
-    env.notes.read("key-ops")
+    env.notes.read("key-ops")  # a newer event alone leaves the capture current (Q12)
+    assert asyncio.run(evidence.is_current()) and evidence.digest() == digest
+    env.notes.restricted = True  # a control changed outside the agent makes it stale
     assert not asyncio.run(evidence.is_current()) and evidence.digest() == digest
     stale = asyncio.run(evidence.call_tool("get_it_recent_events", {"minutes": 5, "limit": 10})).structured_content
     assert stale["status"] == "stale_evidence"

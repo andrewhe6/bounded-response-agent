@@ -81,7 +81,9 @@ def test_ambient_work_never_stales_a_capture(tmp_path, monkeypatch):
     assert asyncio.run(evidence.is_current())
     assert evidence.health["business"]["count"] is None
     assert env.connector.reader().read("/health")["business"]["count"] > 0
-    env.portal.routine()  # a new event: now the capture is stale
+    env.portal.routine()  # a new event: the capture's own events are unchanged, so it still holds (Q12)
+    assert asyncio.run(evidence.is_current())
+    env.portal.read_only = True  # a control changed: now the capture is stale
     assert not asyncio.run(evidence.is_current())
 
 

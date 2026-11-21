@@ -17,7 +17,7 @@ import re
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Mapping
 
 from integrations.contract.client import ContractClient, ContractProblem
 from integrations.contract.manifest import Manifest
@@ -75,13 +75,32 @@ def steady(health: dict[str, Any]) -> dict[str, Any]:
 
 def history_complete(captured: dict[str, Any], context: dict[str, Any], events_result: dict[str, Any]) -> bool:
     """The whole run is in the capture: nothing truncated or dropped, sequences gapless from 1, and
-    the system's telemetry healthy and agreeing on the count."""
+    the system's telemetry healthy and holding at least those events (health is read after the
+    events, so a newer event may already count: Q12)."""
     telemetry = context["health"]["telemetry"]
     return not (captured["truncated"] or captured["dropped_events"] or events_result.get("dropped_events")
                 or captured["first_retained"] != 1 or not telemetry["healthy"]
                 or len(captured["events"]) != captured["latest_sequence"]
                 or any(event["sequence"] != index for index, event in enumerate(captured["events"], 1))
-                or telemetry["retained_events"] != len(captured["events"]) or telemetry["dropped_events"] != 0)
+                or telemetry["retained_events"] < len(captured["events"]) or telemetry["dropped_events"] != 0)
+
+
+def same_health(first: Mapping[str, Any], second: Mapping[str, Any]) -> bool:
+    """Two health answers agree on the system's state: in everything but the count of events it
+    retains, which grows with every new event (Q12)."""
+    def state(health: Mapping[str, Any]) -> dict[str, Any]:
+        return {**health, "telemetry": {**health["telemetry"], "retained_events": None}}
+    return state(first) == state(second)
+
+
+def extends(earlier: Mapping[str, Any], later: Mapping[str, Any]) -> bool:
+    """`later` is `earlier`'s run with nothing lost or changed: the same events first, and perhaps
+    newer ones after (Q12: monitoring goes on, so new events don't make evidence stale). Controls
+    and health are compared whole, elsewhere."""
+    first, then = earlier["events"], later["events"]
+    return (later["run_id"] == earlier["run_id"] and then[:len(first)] == first
+            and later["first_retained"] == earlier["first_retained"]
+            and later["dropped_events"] == earlier["dropped_events"])
 
 
 class ContractEvidence:
@@ -133,8 +152,10 @@ class ContractEvidence:
             after = await self.read_events()
         except ContractProblem:
             return False
-        return (events == self.data == after and health == self.health and controls == self.controls
-                and self.references.catalog().get("sha256") == self.catalog["sha256"])
+        # Q12: new events after the capture don't make it stale (monitoring goes on while a request
+        # waits); its own events, the health, the controls and the reference must be unchanged.
+        return (extends(self.data, events) and extends(self.data, after) and same_health(health, self.health)
+                and controls == self.controls and self.references.catalog().get("sha256") == self.catalog["sha256"])
 
     def digest(self) -> str:
         """Bind the events, the window, the state, the manifest and the reference together."""

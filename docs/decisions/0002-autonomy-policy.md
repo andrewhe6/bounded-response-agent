@@ -298,6 +298,33 @@ review under D25).**
   adapter's are re-pinned in `manifests/lock.json`. The eligible actions, the limits and the review
   dates are unchanged.
 
+### Fifth amendment: one policy gate and a second kind (revision 9, Q11; D33, D34)
+
+*Approved by Person A on 2026-11-20; Person B reviews in pull request #19.*
+
+- *A second kind.* `product/autonomy.py`'s `AUTONOMY_KINDS` adds `rate_limit`: a limit on one
+  target that the system lifts itself when its time is up (contract 1.1.0's temporary control). A
+  system's registry names an action of that kind eligible only if its pinned manifest says
+  `autonomy: true`, and the reviewed policy must list it too.
+- *One gate first.* Every action request (operation, target, parameters, duration, evidence) is
+  judged by `product/gate.py` before bounded autonomy or the operator sees it: `recommendation`
+  for an operation no connector declares (saved, never sent); `denied` when the policy doesn't
+  allow it, at a protected target, past a hard limit, after too many repeats on one target, or for
+  a plan whose combined disruption is too great; `automatic` only within the policy's automatic
+  limits for an autonomy-eligible action, and never for an option the Response agent made itself
+  the first time (D35); `approval` for the rest. Bounded autonomy's gate gains `within_limits`: a
+  targeted action needs the gate's `automatic`.
+- *The policy's `limits`* (optional, checked by `gate.valid_limits`): `protected` targets per
+  target type (exact, an address range or a `prefix*`), per action `automatic` (eligible targets,
+  the longest duration, parameter bounds) and `hard` (the longest duration, at most `count` acts on
+  one target per `window_seconds`), and `plans` (`automatic_steps`, `max_disruption`).
+- *The sign-in app's policy* (`POL-SIGNIN-RESPONSE`, the graded limits): automatic, a rate limit
+  on one client in `198.51.100.0/24` for at most 300 seconds at 1 to 10 attempts a minute;
+  approval, any other client or up to an hour, and disabling a demo account always; denied, the
+  app's health checker (`127.0.0.1`, `::1`) and the `admin` account, anything over an hour, a fourth
+  limit on one client within 15 minutes, one account disabled twice within an hour, and a plan
+  whose disruption adds up to more than 6; a plan runs automatically only as a single step.
+
 ## Model budget
 
 These caps cover every live model call: Analyze runs, scorecards and the monitoring loop. They are

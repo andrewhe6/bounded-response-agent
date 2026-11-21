@@ -87,6 +87,9 @@ def broken(name):
         inputs["now"] = datetime(2027, 2, 16, tzinfo=timezone.utc)
     elif name == "action_eligible":
         inputs["policy"]["autonomy"]["eligible_actions"] = ["disable_account"]
+    elif name == "within_limits":
+        # Q11: the policy gate judged the request outside its automatic limits.
+        inputs["proposal"]["gate"] = {"outcome": "approval", "reason": "198.51.100.9 isn't an eligible client"}
     elif name == "eligible_now":
         item.update(preconditions_hold=False, failed_preconditions=["mission_healthy"])
     elif name == "stops_activity":

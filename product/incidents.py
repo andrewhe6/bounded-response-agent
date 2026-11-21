@@ -27,7 +27,7 @@ from typing import Any, Callable
 STAGES = ("detected", "assessed", "proposed", "approved", "authorized", "executing", "verified",
           "rolled_back", "undo_proposed", "restored")
 OUTCOMES = ("monitoring", "contained", "restored", "undo_rejected", "repair_rejected", "stood_down",
-            "run_changed")
+            "run_changed", "denied", "recommended")
 REF_KINDS = ("events", "reports", "proposals", "audits", "rules", "anomalies")
 MAX_REFS = 40          # per kind, per incident
 MAX_TEXT = 300

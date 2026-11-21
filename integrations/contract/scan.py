@@ -42,6 +42,22 @@ def problem(error: Exception) -> ContractProblem:
     return found
 
 
+def _same_targeting(action: Mapping[str, Any], item: Mapping[str, Any]) -> bool:
+    """A targeted action (Q11) is offered the same way: the same target type and format, parameters
+    the manifest bounds within what the system takes, and a longest duration it allows; an action
+    with an exact target is offered with no targeting."""
+    if "target_type" not in action:
+        return "target_type" not in item and "max_duration_seconds" not in item
+    offered = item.get("parameters") or {}
+    return (item.get("target_type") == action["target_type"] and item.get("target_format") == action["target_format"]
+            and set(offered) == set(action["parameters"])
+            and all(offered[name]["minimum"] <= bounds["minimum"] and bounds["maximum"] <= offered[name]["maximum"]
+                    for name, bounds in action["parameters"].items())
+            and (action.get("max_duration_seconds") is None) == ("max_duration_seconds" not in item)
+            and (action.get("max_duration_seconds") is None
+                 or action["max_duration_seconds"] <= item["max_duration_seconds"]))
+
+
 def compatible(manifest: Manifest, capabilities: Mapping[str, Any]) -> bool:
     """Every manifest action is offered with the same kind, target and reversal; its reversals are
     offered too, and every probe the manifest names."""
@@ -49,7 +65,7 @@ def compatible(manifest: Manifest, capabilities: Mapping[str, Any]) -> bool:
     for action in manifest.actions:
         item = offered.get(action["name"])
         if (item is None or item["kind"] != action["kind"] or item["target"] != action["target"]
-                or item["reversal"] != action["reversal"]):
+                or item["reversal"] != action["reversal"] or not _same_targeting(action, item)):
             return False
         if action["reversal"] is not None:
             back = offered.get(action["reversal"])

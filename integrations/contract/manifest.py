@@ -46,9 +46,11 @@ NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 SYSTEM = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 FUNCTION = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 FORWARD_KINDS = frozenset({"restrict_flow", "block_destination", "revoke_credential", "disable_account",
-                           "isolate_host", "failover", "degrade", "repair"})
+                           "isolate_host", "rate_limit", "failover", "degrade", "repair"})
 from product.autonomy import AUTONOMY_KINDS  # noqa: E402 - decision D23: the kinds the code allows
 from product import paths  # noqa: E402
+from product.detection.rules import PATH  # noqa: E402
+from contract_kit.system import FORMATS  # noqa: E402 - a targeted action's target formats (contract 1.1.0)
 TOP_KEYS = {"manifest_version", "system", "title", "contract_major", "event_id_pattern", "reference", "business",
             "mission", "instructions", "actions", "probes", "functions", "labels", "map"}
 # Optional sections: detection (O6).
@@ -57,6 +59,11 @@ ACTION_KEYS = {"name", "kind", "target", "reversal", "disruption", "executable",
                "reversal_label", "could_stop", "mission_disruption"}
 # An action's effect for the comparison (O7, product/comparison.py): optional, with `comparison`.
 EFFECT_KEYS = {"stops", "needs_suspicious", "requires", "target_observed", "verify"}
+# A targeted action (Q11, contract 1.1.0): it takes its target from the evidence (`target_from`, an
+# event path), in one format, with bounded parameters and, if temporary, a longest and a usual
+# duration; its `target` then describes what it may take.
+TARGETED_KEYS = {"target_type", "target_format", "target_from", "parameters", "max_duration_seconds",
+                 "default_duration_seconds"}
 OUTCOMES = {"allowed", "denied", "failed"}
 MONITORING = "continue_monitoring"
 # Words a reviewed manifest never holds: what the lab's operators call their attacks and scenarios.
@@ -177,12 +184,39 @@ def validate(data: Any) -> None:
             raise ValueError(f"Action {action['name']!r} is verified by a probe the manifest doesn't list.")
     if "comparison" in data:
         from product.comparison import Model
-        Model(data["comparison"], [action for action in data["actions"]], monitoring=MONITORING,
-              policy_id=data["reference"]["policy_id"])
+        Model(data["comparison"], [action for action in data["actions"] if "target_type" not in action],
+              monitoring=MONITORING, policy_id=data["reference"]["policy_id"])
     elif any(set(action) & (EFFECT_KEYS - {"verify"}) for action in data["actions"]):
         raise ValueError("An action's effect needs the manifest's comparison.")
     if SCENARIO_WORDS.search(json.dumps(data)):
         raise ValueError("A manifest names no scenario, attack or expected answer.")
+
+
+def _targeted(action: dict[str, Any]) -> None:
+    """A targeted action's own fields: its target's type, format and the event path it comes from;
+    its parameters, each with bounds and a usual value; and, if temporary, its durations. It has no
+    effect for the comparison model: its option comes from the evidence (Q11)."""
+    name = action.get("name")
+    if not {"target_type", "target_format", "target_from", "parameters"} <= set(action):
+        raise ValueError(f"Targeted action {name!r} names its target_type, target_format, target_from and parameters.")
+    if (type(action["target_type"]) is not str or not NAME.fullmatch(action["target_type"])
+            or action["target_format"] not in FORMATS or action["kind"] == "repair"
+            or type(action["target_from"]) is not str or not PATH.fullmatch(action["target_from"])
+            or set(action) & (EFFECT_KEYS - {"verify"})):
+        raise ValueError(f"Targeted action {name!r} has a short target type, a contract target format and an event "
+                         "path, and no comparison effect.")
+    parameters = action["parameters"]
+    if type(parameters) is not dict or len(parameters) > 4 or not all(
+            NAME.fullmatch(key) and type(value) is dict and set(value) == {"minimum", "maximum", "default"}
+            and all(type(value[bound]) is int for bound in value)
+            and 0 <= value["minimum"] <= value["default"] <= value["maximum"] <= 1000000
+            for key, value in parameters.items()):
+        raise ValueError(f"Targeted action {name!r}'s parameters each have integer minimum <= default <= maximum.")
+    longest, usual = action.get("max_duration_seconds"), action.get("default_duration_seconds")
+    if (longest is None) != (usual is None) or (longest is not None and (
+            type(longest) is not int or type(usual) is not int or not 1 <= usual <= longest <= 86400)):
+        raise ValueError(f"Targeted action {name!r} names both a longest and a usual duration, 1 to 86400 seconds, "
+                         "or neither.")
 
 
 def _actions(actions: Any) -> None:
@@ -190,8 +224,11 @@ def _actions(actions: Any) -> None:
         raise ValueError("actions lists 0 to 16 forward controls (none: the system is observed only).")
     names: set[str] = set()
     for action in actions:
-        if type(action) is not dict or not ACTION_KEYS <= set(action) or set(action) - ACTION_KEYS - EFFECT_KEYS:
+        if (type(action) is not dict or not ACTION_KEYS <= set(action)
+                or set(action) - ACTION_KEYS - EFFECT_KEYS - TARGETED_KEYS):
             raise ValueError("An action has missing or unknown fields.")
+        if set(action) & TARGETED_KEYS:
+            _targeted(action)
         name, reversal = action["name"], action["reversal"]
         if (type(name) is not str or not NAME.fullmatch(name) or name == MONITORING
                 or action["kind"] not in FORWARD_KINDS
@@ -207,7 +244,8 @@ def _actions(actions: Any) -> None:
             raise ValueError(f"Action {name!r}'s verify names a probe and the outcome expected once applied and "
                              "once lifted.")
         if action["autonomy"] and action["kind"] not in AUTONOMY_KINDS:
-            raise ValueError(f"Action {name!r} claims bounded autonomy, which only the restrict_flow kind may have.")
+            raise ValueError(f"Action {name!r} claims bounded autonomy, which only the "
+                             f"{' and '.join(sorted(AUTONOMY_KINDS))} kinds may have.")
         _text(action["target"], 200, f"{name}.target")
         for key in ("label", "could_stop", "mission_disruption"):
             _text(action[key], 200, f"{name}.{key}")

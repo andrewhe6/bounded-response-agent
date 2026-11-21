@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import secrets
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -36,6 +37,7 @@ LEASE_NAME = "writer"
 LEASE_TTL = timedelta(seconds=30)
 RENEW_EVERY = timedelta(seconds=5)   # a held lease is renewed at most this often outside a dispatch
 KINDS = ("control", "rollback", "repair")
+OPERATION_ID = re.compile(r"^OP-[0-9A-F]{12}$")
 VERDICTS = ("applied", "reversed", "not_applied", "unknown")
 SETTLED = ("finished", "abandoned", "reconciled")
 
@@ -171,12 +173,15 @@ class OperationLog:
         self.store, self.lease, self.clock = store, lease, clock
 
     def begin(self, *, kind: str, subject_id: str, action: str, target: str, run_id: Any,
-              authorized_by: str) -> str | None:
+              authorized_by: str, operation_id: str | None = None) -> str | None:
         """Write one operation before anything is dispatched; None means it must not run (no store,
-        or another operation is still unsettled)."""
+        or another operation is still unsettled). `operation_id` is an action request's ID (Q11),
+        so the system sees it and the same request is never dispatched twice: an ID the journal
+        already holds is refused."""
         if kind not in KINDS or self.store is None:
             return None
-        operation_id = "OP-" + secrets.token_hex(6).upper()
+        if operation_id is None or not OPERATION_ID.fullmatch(str(operation_id)):
+            operation_id = "OP-" + secrets.token_hex(6).upper()
         record = {"operation_id": operation_id, "created_at": self.clock().isoformat(), "kind": kind,
                   "subject_id": str(subject_id)[:64], "action": str(action)[:64], "target": str(target)[:200],
                   "run_id": run_id if type(run_id) is str else None, "authorized_by": str(authorized_by)[:16],

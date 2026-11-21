@@ -222,9 +222,10 @@ def register_control_tools(mcp: Any, connector: Any) -> None:
     @mcp.tool(annotations=CONTROL)
     async def apply_control(grant_id: GrantId, proposal_id: ProposalId, action: ActionName,
                             target: Target) -> dict[str, Any]:
-        """Apply one approved control of the system's reviewed manifest to its exact target."""
+        """Apply one approved control of the system's reviewed manifest to its exact target (or, for a
+        targeted action, the target its grant's proposal names)."""
         entry = connector.catalog.forward(action)
-        if desk.execute is None or entry is None or not entry.executable or target != entry.target:
+        if desk.execute is None or entry is None or not entry.executable or not connector.catalog.target_ok(action, target):
             return denied()
         try:
             return await desk.execute(grant_id, proposal_id, action, target)

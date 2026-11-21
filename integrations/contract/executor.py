@@ -28,11 +28,34 @@ from datetime import datetime, timezone
 from typing import Any, Mapping
 
 from integrations.contract.client import ContractProblem
-from integrations.contract.evidence import dependencies, history_complete, steady
+from integrations.contract.evidence import dependencies, extends, history_complete, same_health, steady
 from product.runtime_store import RuntimeJournal
 from product.timeutil import timestamp
 
 RUN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{5,63}$")
+
+
+def unchanged(before: Mapping[str, Any], fresh: Mapping[str, Any]) -> bool:
+    """A fresh snapshot still describes `before`: its events extend them, with no control changed
+    since, and the health and the controls are equal."""
+    new = fresh["data"]["events"][len(before["data"]["events"]):]
+    return (extends(before["data"], fresh["data"]) and same_health(fresh["health"], before["health"])
+            and fresh["controls"] == before["controls"]
+            and not any(event["event_type"] == "control_changed" for event in new))
+
+
+def targeted_ok(entry: Any, proposal: Mapping[str, Any], candidate: Mapping[str, Any]) -> bool:
+    """A targeted proposal (Q11) names a target the evidence names, each of the action's parameters
+    within its bounds, and, for a temporary control, a duration within its longest."""
+    targeting, parameters = entry.targeting, proposal.get("parameters")
+    longest = targeting.get("max_duration_seconds")
+    duration = proposal.get("duration_seconds")
+    return (proposal.get("target") in (candidate.get("targets") or []) and type(parameters) is dict
+            and set(parameters) == set(targeting["parameters"])
+            and all(type(value) is int and targeting["parameters"][name]["minimum"] <= value
+                    <= targeting["parameters"][name]["maximum"] for name, value in parameters.items())
+            and ((longest is None and duration is None)
+                 or (longest is not None and type(duration) is int and 1 <= duration <= longest)))
 
 
 class Stopped(Exception):
@@ -91,7 +114,7 @@ class ContractExecutor:
                                                "dropped_events", "truncated")}
             if not history_complete(data, {"health": health}, {}):
                 raise Stopped("inconclusive_evidence_incomplete")
-            if again["events"] != page["events"]:
+            if not extends(page, again):
                 raise Stopped("inconclusive_evidence_changed")
             return {"data": data, "health": health, "controls": controls}
         try:
@@ -105,9 +128,27 @@ class ContractExecutor:
         mark = before["data"]["latest_sequence"]
         return [event for event in after["data"]["events"] if event["sequence"] > mark]
 
-    def in_effect(self, name: str, snapshot: Mapping[str, Any]) -> bool | None:
+    def in_effect(self, name: str, snapshot: Mapping[str, Any], target: str | None = None) -> bool | None:
+        """Whether a control holds: on its exact target, or for a targeted action (Q11) on `target`."""
         entry = snapshot["controls"]["controls"].get(name)
-        return entry["in_effect"] if entry is not None else None
+        if entry is None:
+            return None
+        if self.catalog.REGISTRY[name].targeted:
+            return any(item["target"] == target and item["in_effect"] for item in entry.get("targets") or [])
+        return entry["in_effect"]
+
+    def body(self, action: str, operation: str, record: Mapping[str, Any]) -> dict[str, Any]:
+        """The control request: its exact target, or for a targeted action the record's target, with
+        its parameters and, applying a temporary control, its duration (contract 1.1.0)."""
+        entry = self.catalog.REGISTRY[action]
+        if not entry.targeted:
+            return {"operation_id": operation, "target": entry.target, "run_id": record["run_id"]}
+        body = {"operation_id": operation, "target": record["target"], "run_id": record["run_id"]}
+        if entry.reverses is None:
+            body["parameters"] = dict(record.get("parameters") or {})
+            if entry.temporary:
+                body["duration_seconds"] = record["duration_seconds"]
+        return body
 
     @staticmethod
     def healthy(snapshot: Mapping[str, Any]) -> bool:
@@ -119,12 +160,13 @@ class ContractExecutor:
                    ) -> tuple[dict[str, Any], str]:
         """Apply one control once, under the journal's dispatch record; a lost answer is looked up."""
         fresh = await self.snapshot(record["run_id"])
-        if fresh != before:
+        if not unchanged(before, fresh):
             raise Stopped("inconclusive_evidence_changed")
+        before = fresh
         if self.before_write is not None and self.before_write(action, before["data"]["latest_sequence"]) is not True:
             raise Stopped("denied_not_recorded")
         entry = self.catalog.REGISTRY[action]
-        body = {"operation_id": operation, "target": entry.target, "run_id": record["run_id"]}
+        body = self.body(action, operation, record)
         self.writes += 1
         try:
             answer = await asyncio.to_thread(self.client.send, "controls", action, body)
@@ -152,7 +194,7 @@ class ContractExecutor:
         if entry.repair:
             done = after["health"]["services"].get(entry.target, {}).get("available") is True
         else:
-            done = self.in_effect(forward, after) is (entry.reverses is None)
+            done = self.in_effect(forward, after, record.get("target")) is (entry.reverses is None)
         if not done:
             raise Stopped("apply_failed")
         return after, own[0]["event_id"]
@@ -163,8 +205,9 @@ class ContractExecutor:
         if name is None or expect is None:
             return before
         fresh = await self.snapshot(record["run_id"])
-        if fresh != before:
+        if not unchanged(before, fresh):
             raise Stopped("inconclusive_evidence_changed")
+        before = fresh
         try:
             answer = await asyncio.to_thread(self.client.send, "probes", name,
                                              {"operation_id": operation, "run_id": record["run_id"]})
@@ -188,12 +231,16 @@ class ContractExecutor:
         try:
             entry = self.catalog.forward(proposal.get("action"))
             if (entry is None or entry.control is None or not entry.executable or not self.connector.manifest.pinned
-                    or proposal.get("target") != entry.target or not RUN.fullmatch(str(proposal.get("run_id")))):
+                    or not self.catalog.target_ok(entry.name, proposal.get("target"))
+                    or not RUN.fullmatch(str(proposal.get("run_id")))):
                 raise Stopped("denied_precondition")
             initial = await self.snapshot(proposal["run_id"])
-            if self.in_effect(entry.name, initial):
+            if self.in_effect(entry.name, initial, proposal.get("target")):
                 raise Stopped("denied_already_in_state")
-            if (not self.healthy(initial) or initial["data"] != evidence.data or initial["health"] != evidence.health
+            # The capture's events are still the system's first events (new ones may follow: Q12),
+            # and its health and controls are unchanged.
+            if (not self.healthy(initial) or not extends(evidence.data, initial["data"])
+                    or not same_health(initial["health"], evidence.health)
                     or initial["controls"] != evidence.controls):
                 raise Stopped("denied_precondition")
             if not self.audit(proposal, "execution_started", action=entry.name):
@@ -244,7 +291,7 @@ class ContractExecutor:
         """At most one rollback: the reversal of this run's own control, verified the same way."""
         try:
             current = await self.snapshot(proposal["run_id"])
-            if not self.in_effect(entry.name, current):
+            if not self.in_effect(entry.name, current, proposal.get("target")):
                 return "path_not_restored"
             self.audit(proposal, "rollback_started", action=entry.reversal)
             reversed_, _ = await self.send(proposal, entry.reversal, current, derived(self.operation_id, "rollback"))
@@ -264,18 +311,21 @@ class ContractExecutor:
         forward = self.catalog.forward(rollback.get("reverses"))
         reversal = self.catalog.REGISTRY.get(rollback.get("action"))
         if (forward is None or reversal is None or reversal.reverses != forward.name or not forward.executable
-                or not reversal.executable or rollback.get("target") != forward.target
+                or not reversal.executable or not self.catalog.target_ok(forward.name, rollback.get("target"))
                 or reversal.target != forward.target or not self.connector.manifest.pinned):
             return "denied_precondition"
+        target = rollback.get("target")
         events = snapshot["data"]["events"]
         own = [event for event in events if event["event_id"] == rollback.get("control_event_id")]
         if (len(own) != 1 or own[0]["event_type"] != "control_changed" or own[0]["detail"].get("action") != forward.name
-                or own[0]["detail"].get("in_effect") is not True):
+                or own[0]["detail"].get("in_effect") is not True or own[0]["detail"].get("target") != target):
             return "denied_not_own_control"
+        # A later change of the same control, on the same target for a targeted action (Q11).
         if any(event["event_type"] == "control_changed" and event["sequence"] > own[0]["sequence"]
-               and event["detail"].get("action") in (forward.name, reversal.name) for event in events):
+               and event["detail"].get("action") in (forward.name, reversal.name)
+               and (not forward.targeted or event["detail"].get("target") == target) for event in events):
             return "denied_foreign_control"
-        if not self.in_effect(forward.name, snapshot):
+        if not self.in_effect(forward.name, snapshot, target):
             return "denied_not_in_effect"
         return None
 
@@ -448,6 +498,9 @@ class ContractGrantChecks:
                 "health": evidence.health, "controls": evidence.controls,
                 "mission_dependencies": dependencies(evidence.references), "anomalies": evidence.anomalies})
             candidate = next(item for item in checked["candidates"] if item["action"] == proposal["action"])
+            entry = self.catalog.forward(proposal["action"])
+            if entry.targeted and not targeted_ok(entry, proposal, candidate):
+                return False
             if (proposal["observed_comparison"] != checked or not checked["full_run_in_window"]
                     or not checked["mission"]["mission_supported"] or not candidate["preconditions_hold"]
                     or (proposal["action"] in connector.profile.needs_suspicious_transfer
@@ -465,7 +518,7 @@ class ContractGrantChecks:
                 entry = self.catalog.REGISTRY.get(item.get("action"))
                 shaped = (forward is not None and entry is not None and entry.reverses == forward.name
                           and forward.executable and type(item.get("control_event_id")) is str
-                          and item.get("target") == entry.target == forward.target)
+                          and entry.target == forward.target and self.catalog.target_ok(forward.name, item.get("target")))
             else:
                 entry = self.catalog.repair(item.get("action"))
                 shaped = entry is not None and item.get("target") == entry.target and str(
