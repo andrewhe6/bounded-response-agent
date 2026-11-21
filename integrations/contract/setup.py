@@ -52,7 +52,9 @@ class ContractSetup:
         results.append(Check("OK", "Manifest", f"{manifest.data['title']}: {len(manifest.actions)} actions, "
                                                f"pinned in {manifest.lock_name}")
                        if manifest.pinned else
-                       Check("WARN", "Manifest", f"{manifest.data['title']} isn't pinned: the agent observes only",
+                       Check("WARN", "Manifest", f"{manifest.data['title']}: watching; not yet allowed to act"
+                                                 + (f" (bounded-agent review {settings.system})"
+                                                    if settings.manifest == "local" else ""),
                              f"Review it and pin it: bounded-agent review {settings.system}."
                              if settings.manifest == "local" else
                              "Have the manifest and its reference reviewed, then pin their digests in "

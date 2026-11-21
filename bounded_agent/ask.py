@@ -4,6 +4,9 @@ Every question has a key. An answer the command was given (an `--answers` JSON f
 is used as it is, after the same check a typed answer gets; a question nobody answered is asked at
 the terminal, or, with no terminal, refused with the key to pass. A secret is never read from the
 answers themselves: only from a file an answer names (`<key>_file`), or typed without echo.
+
+`--yes` (Q18b) asks nothing: every question takes its default, a confirmation the command offers
+`--yes` for is taken (`assume_yes`), and a question with no safe default stops, naming its key.
 """
 
 from __future__ import annotations
@@ -61,9 +64,10 @@ def load_answers(path: Path | None) -> dict[str, Any]:
 class Asker:
     def __init__(self, answers: dict[str, Any] | None = None, *, interactive: bool | None = None,
                  read: Callable[[str], str] = input, secret: Callable[[str], str] = getpass.getpass,
-                 write: Callable[[str], None] = print) -> None:
+                 write: Callable[[str], None] = print, assume_yes: bool = False) -> None:
         self.answers = dict(answers or {})
-        self.interactive = at_terminal() if interactive is None else interactive
+        self.assume_yes = assume_yes
+        self.interactive = False if assume_yes else at_terminal() if interactive is None else interactive
         self._read, self._secret, self.say = read, secret, write
 
     def has(self, key: str) -> bool:

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from bounded_agent import adapter, attach, locate, systems, vendoring
+from bounded_agent import adapter, attach, compose, locate, systems, vendoring
 from bounded_agent.ask import Asker
 from product import paths
 from test_attach import FakeDocker, home, port  # noqa: F401 - the fixture
@@ -226,3 +226,59 @@ def test_the_patterns_and_controls_can_be_typed_at_the_terminal(home):
     assert actions[0]["kind"] == "disable_account" and actions[0]["disruption"] == 5
     assert actions[0]["apply"] == {"method": "PATCH", "url": "http://api:8000/admin/ops/off"}
     assert actions[0]["state"] == {"method": "GET", "url": "http://api:8000/admin/ops", "field": "off", "equals": True}
+
+
+# ----- Q18c: the log format from the logs (D38) -----
+
+ACCESS = ['172.18.0.1 - - [19/Nov/2026:10:00:00 +0000] "GET /notes/1 HTTP/1.1" 200 12 "-" "curl/8"',
+          'INFO:     172.18.0.1:5000 - "POST /login HTTP/1.1" 401 Unauthorized']
+JSON = ['{"event": "login", "user": "bob", "ip": "10.0.0.9", "result": "denied"}',
+        '{"event": "export", "user": "bob"}', '{"type": "heartbeat"}', '{"event": "login", "user": "ann"}',
+        '{"event": "logout", "user": "ann"}']
+AUTH = ["Nov 20 12:00:02 bastion sshd[1202]: Failed password for dana from 198.51.100.7 port 41202 ssh2",
+        "Nov 20 12:00:09 bastion sshd[1209]: Invalid user oracle from 198.51.100.9 port 40000",
+        "Nov 20 12:00:10 bastion sshd[1210]: Accepted publickey for alice from 198.51.100.21 port 50022 ssh2"]
+
+
+def test_the_format_that_reads_most_of_a_services_lines_is_proposed():
+    assert adapter.guess_format(ACCESS * 5 + ["worker started"]) == adapter.Guess("access", 10, 11)
+    assert adapter.guess_format(AUTH + ["Nov 20 bastion CRON[9]: session opened", ""]) == adapter.Guess("auth", 3, 4)
+    # JSON lines: the kind field is the first of event, event_type, type and kind that 80% have.
+    assert adapter.guess_format(JSON) == adapter.Guess("json", 5, 5, "event")
+    assert adapter.guess_format(JSON[:3]).kind_field is None  # only two of three name an event
+    # Mixed lines go to the format that reads the most, if it reads at least half.
+    assert adapter.guess_format(ACCESS + AUTH).format == "auth"
+    assert adapter.guess_format(ACCESS + ["a", "b", "c"]) == adapter.Guess(None, 2, 5)
+    assert adapter.guess_format(["", "  "]) == adapter.Guess(None, 0, 0)
+    assert str(adapter.Guess("access", 42, 50)) == "42 of 50 lines read as web access lines"
+
+
+def test_the_logs_read_is_exactly_one_fixed_command_and_nothing_read_is_shown(home):
+    assert compose.logs_command("notes-demo", "api") == ["docker", "compose", "-p", "notes-demo", "logs", "--no-color",
+                                                          "--tail", "50", "api"]
+    for project, service in (("Not A Project", "api"), ("notes-demo", "api; rm -rf /"), ("notes-demo", "")):
+        with pytest.raises(ValueError):
+            compose.logs_command(project, service)
+    secret = '{"event": "login", "user": "bob", "token": "never-shown-0123"}'
+    docker = FakeDocker(home / "project", {"api": [port(9)]}, logs={"api": [secret] * 4})
+    said = []
+    found = adapter.read_guess("notes-demo", "api", said.append, runner=docker)
+    assert found == adapter.Guess("json", 4, 4, "event")
+    assert docker.commands[-1] == compose.logs_command("notes-demo", "api")
+    assert said == ["api: 4 of 4 lines read as JSON lines."] and "never-shown" not in "".join(said)
+
+
+def test_the_proposed_format_is_the_default_and_the_readable_services_are_read(home, monkeypatch):
+    """Q18c: with no answer for them, the services whose output a format reads are proposed, each
+    with its format, and JSON lines with their kind field."""
+    found, docker = location(home, services={"api": [port(9)], "worker": [], "db": []})
+    docker.logs = {"api": ACCESS * 3, "worker": JSON, "db": ["database system is ready to accept connections"]}
+    given = answers(home, actions=[], json_kinds_worker="login", json_outcome_field_worker="result",
+                    json_detail_worker="user,ip")
+    del given["logs"], given["app_admin_token_file"]
+    said = []
+    config = adapter.plan(found, Asker(given, interactive=False), said.append, "notes", runner=docker)
+    assert [log["gelf"] for log in config["logs"]] == ["api", "worker"]  # db's lines read as none of them
+    assert config["logs"][1]["type_field"] == "event"
+    assert "db: no format reads at least half of its 1 lines." in said
+    assert not any("ready to accept" in line or "bob" in line for line in said)

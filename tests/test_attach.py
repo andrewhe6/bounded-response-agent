@@ -54,10 +54,12 @@ def notes_listener():
 
 
 class FakeDocker:
-    """`docker context inspect`, `docker compose ls` and `docker compose config`, answered."""
+    """`docker context inspect`, `docker compose ls`, `docker compose config` and a service's last
+    lines (`docker compose logs`, Q18c), answered."""
 
-    def __init__(self, project_dir: Path, ports: dict[str, list[dict]], labels: dict | None = None) -> None:
-        self.project_dir, self.ports, self.labels = project_dir, ports, labels or {}
+    def __init__(self, project_dir: Path, ports: dict[str, list[dict]], labels: dict | None = None,
+                 logs: dict[str, list[str]] | None = None, name: str = "notes-demo") -> None:
+        self.project_dir, self.ports, self.labels, self.logs, self.name = project_dir, ports, labels or {}, logs or {}, name
         self.commands: list[list[str]] = []
         project_dir.mkdir(parents=True, exist_ok=True)
 
@@ -68,14 +70,18 @@ class FakeDocker:
             return subprocess.CompletedProcess(command, 0, "npipe:////./pipe/docker_engine\n", "")
         if command == compose.LIST:
             return subprocess.CompletedProcess(command, 0, json.dumps([
-                {"Name": "notes-demo", "Status": "running(2)", "ConfigFiles": str(self.project_dir / "compose.yaml")}]), "")
+                {"Name": self.name, "Status": "running(2)", "ConfigFiles": str(self.project_dir / "compose.yaml")}]), "")
+        if command[:2] == ["docker", "compose"] and command[4:-1] == ["logs", "--no-color", "--tail", "50"]:
+            service = command[-1]
+            return subprocess.CompletedProcess(command, 0, "".join(f"{service}-1  | {line}\n"
+                                                                    for line in self.logs.get(service, [])), "")
         if command[:2] == ["docker", "compose"] and command[-3:] == ["config", "--format", "json"]:
             services = {name: {"image": f"{name}:local", "ports": ports, "environment": {"DB_PASSWORD": APP_PASSWORD},
                                "networks": {"default": None}, "labels": self.labels.get(name, {}),
                                "healthcheck": {"test": ["CMD", "curl", "-f", "http://localhost:8000/health"]}}
                         for name, ports in self.ports.items()}
             return subprocess.CompletedProcess(command, 0, json.dumps(
-                {"name": "notes-demo", "services": services, "networks": {"default": {"name": "notes-demo_default"}},
+                {"name": self.name, "services": services, "networks": {"default": {"name": f"{self.name}_default"}},
                  "secrets": {"db": {"file": "/somewhere/db.txt"}}}), "")
         raise AssertionError(f"attach ran a command it may not: {command}")
 
@@ -153,14 +159,17 @@ def test_with_no_location_attach_asks_which_project(tmp_path):
 
 # ----- the whole guided attach -----
 
-def run_attach(home, docker, answers, *, text="notes-demo", **options):
+def run_attach(home, docker, answers, *, text="notes-demo", yes=False, **options):
+    """Attach, by a script. The notes listener's reads are open; unless a test says otherwise, attach
+    treats it as a system whose reads need a token (the order before Q18a), so its identities are made."""
     said, started = [], []
 
     def start(record, port=None):
         started.append((record.system, port))
         return agents.Status(True, 8001, "running")
-    status = attach.attach(text, Asker(answers, interactive=False), say=said.append, runner=docker, start=start,
-                           **options)
+    options.setdefault("reads", lambda url: False)
+    status = attach.attach(text, Asker(answers, interactive=False, assume_yes=yes), say=said.append, runner=docker,
+                           start=start, **options)
     return status, "\n".join(said), started
 
 
@@ -247,7 +256,7 @@ def test_attach_runs_the_printed_up_only_once_the_person_says_yes(home, notes_li
     said = []
     status = attach.attach("notes-demo", asker, say=said.append, runner=docker, visible=visible,
                            start=lambda record, port=None: agents.Status(True, 8001, "running"),
-                           sleep=lambda seconds: None, open_page=opened.append)
+                           sleep=lambda seconds: None, open_page=opened.append, reads=lambda url: False)
     text = "\n".join(said)
     assert status == 0, text
     folder = home / "conf" / "systems" / "notes"
@@ -502,7 +511,7 @@ def test_list_and_detach(home, monkeypatch, capsys):
     monkeypatch.setattr(agents.localhost, "listening", lambda port: False)
     assert detach.show() == 0
     out = capsys.readouterr().out
-    assert "notes" in out and "project notes-demo" in out and "local, no manifest yet: observes only" in out
+    assert "notes" in out and "project notes-demo" in out and "local, watching; not yet allowed to act (bounded-agent review notes)" in out
     said = []
     assert detach.detach("notes", Asker({"remove": False}, interactive=False), said.append) == 0
     assert "Kept them." in said and (home / "conf" / "systems" / "notes").is_dir()
@@ -590,3 +599,162 @@ def test_the_command_names_a_system_for_serve_and_check(home, monkeypatch):
         cli.main(["start", "nothing"])
     with pytest.raises(SystemExit, match="short lowercase name"):
         cli.main(["serve", "Bad-Name"])
+
+
+# ----- Q18: attach with one command (D38, D39) -----
+
+@pytest.fixture
+def signin_listener():
+    """The vendored sign-in app (contract 1.2.0) on a free loopback port, its reads open, as the lab's
+    app serves them until the agent's identities arrive."""
+    from signin_system import SignInSystem
+
+    app = SignInSystem(read_token=None)
+    server = serve(app.contract, "127.0.0.1", 0)
+    yield app, server.server_address[1]
+    server.shutdown()
+
+
+def test_a_system_whose_reads_are_open_is_watched_with_no_token_and_no_restart(home, signin_listener, monkeypatch):
+    """Q18a, Q18e: the sign-in app, drafted, is watched at once: no secrets folder, no override, no
+    `up`; its settings name no token file and analyze with no dashboard open; its agent observes."""
+    from integrations.contract import manifest as manifests
+    from integrations.contract.setup import ContractSetup
+
+    monkeypatch.setattr(manifests, "MANIFESTS", home / "no-manifests")  # this build ships none for it
+    _, live = signin_listener
+    assert attach.reads_open(f"http://127.0.0.1:{live}") is True
+    docker = FakeDocker(home / "project", {"signin": [port(live)]}, name="signin-demo")
+    status, said, started = run_attach(home, docker, {}, text="signin-demo", reads=attach.reads_open)
+    assert status == 0, said
+    folder = home / "conf" / "systems" / "signin"
+    assert not (folder / "secrets").exists() and not (folder / "compose.identities.yaml").exists()
+    assert "up -d" not in said and not [command for command in docker.commands if "up" in command]
+    assert "watches it now, with no token, no override and no restart" in said
+    settings = (folder / "integrations.toml").read_text(encoding="utf-8")
+    assert "token_file" not in settings and settings.endswith("[watch]\nanalyze_headless = true\n")
+    assert started == [("signin", None)] and "Dashboard: http://127.0.0.1:8001" in said
+    assert said.endswith("signin: watching; not yet allowed to act. Let it act: bounded-agent review signin")
+    record = systems.load("signin")
+    assert detach.pin_state(record) == "watching; not yet allowed to act (bounded-agent review signin)"
+    from product import integration_settings
+    monkeypatch.setattr(integration_settings, "INTEGRATIONS_PATH", folder / "integrations.toml")
+    assert integration_settings.load_watch_settings().analyze_headless is True
+    check = {item.name: item for item in ContractSetup().checks(live=False)}
+    assert check["Manifest"].status == "WARN" and "watching; not yet allowed to act (bounded-agent review signin)" \
+        in check["Manifest"].detail
+    assert check["Control token"].detail.endswith("no control can be sent")
+    connector = ContractConnector(ContractSettings("signin", f"http://127.0.0.1:{live}", f"http://127.0.0.1:{live}",
+                                                   None, None, manifest="local"))
+    assert connector.manifest.pinned is False  # it observes only, and refuses every grant
+
+
+def test_yes_takes_every_default_and_runs_the_up_it_needs(home, signin_listener):
+    """Q18b: by name, `--yes` takes the system's own name, controls over HTTP and the manifest this
+    build ships, so its tokens are made and the project restarts with them, with no question."""
+    _, live = signin_listener
+    docker = FakeDocker(home / "project", {"signin": [port(live)]}, name="signin-demo")
+    visible = Visible()
+    status, said, started = run_attach(home, docker, {}, text="signin-demo", yes=True, reads=attach.reads_open,
+                                       visible=visible, sleep=lambda seconds: None)
+    assert status == 0, said
+    record = systems.load("signin")
+    assert (record.system, record.control_via, record.manifest) == ("signin", "http", "committed")
+    assert [run[0][-2:] for run in visible.runs] == [["up", "-d"]] and started == [("signin", None)]
+    assert "manifest pinned in manifests/lock.json" in said
+
+
+def test_yes_stops_at_a_question_with_no_safe_default_and_names_its_key(home, monkeypatch):
+    """Q18b: a targeted action whose target the standard events don't name, and a service whose
+    output no format reads, each stop `--yes` with the answers-file key to give."""
+    from contract_kit.system import ContractSystem, Health, TargetedAction
+
+    hosts = ContractSystem("fleet", "flt", "dep-fleet-1", "jobs", lambda: Health(True, "Jobs run.", {"web": True}, 0),
+                           control_token="fleet-control-token-0123456789", event_types=["job"])
+    hosts.add_action(TargetedAction("isolate_one", "isolate_host", "host", "identifier", "one host", "Isolate one host.",
+                                    4, lambda on, target, parameters: None, lambda target: False,
+                                    reversal="release_one"))
+    hosts.new_run()
+    server = serve(hosts, "127.0.0.1", 0)
+    try:
+        live = server.server_address[1]
+        docker = FakeDocker(home / "fleet", {"web": [port(live)]}, name="fleet")
+        status, said, _ = run_attach(home, docker, {}, text="fleet", yes=True, reads=attach.reads_open)
+        assert status == 1 and '"target_from.isolate_one"' in said
+        status, said, _ = run_attach(home, docker, {"target_from.isolate_one": "detail.host"}, text="fleet", yes=True,
+                                     reads=attach.reads_open)
+        assert status == 0, said
+        manifest = json.loads((home / "conf" / "systems" / "fleet" / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest["actions"][0]["target_from"] == "detail.host"
+    finally:
+        server.shutdown()
+    bare = FakeDocker(home / "bare", {"web": [port(9)]}, logs={"web": ["starting", "ready to serve"]}, name="bare")
+    status, said, _ = run_attach(home, bare, {}, text="bare", yes=True, prober=lambda url, token=None: None)
+    assert status == 1 and "web: no format reads at least half of its 2 lines" in said and '"log_format_web"' in said
+    assert "starting" not in said and "ready to serve" not in said  # nothing read is shown
+    status, said, _ = run_attach(home, bare, {}, text=None, yes=True)
+    assert status == 1 and "No Compose project on this computer has a bounded-response.attach label" in said
+
+
+class Projects:
+    """`docker compose ls` and each project's `config`, for several projects at once (Q18d)."""
+
+    def __init__(self, home, projects: dict[str, FakeDocker]) -> None:
+        self.projects, self.commands = projects, []
+
+    def __call__(self, command, **options):
+        self.commands.append(command)
+        if command[:3] == ["docker", "context", "inspect"]:
+            return subprocess.CompletedProcess(command, 0, "npipe:////./pipe/docker_engine\n", "")
+        if command == compose.LIST:
+            return subprocess.CompletedProcess(command, 0, json.dumps([
+                {"Name": name, "Status": "running(1)", "ConfigFiles": str(fake.project_dir / "compose.yaml")}
+                for name, fake in self.projects.items()]), "")
+        return self.projects[command[3]](command, **options)
+
+
+def test_labeled_projects_attach_watching_only_after_one_yes(home, signin_listener, monkeypatch):
+    """Q18d: the projects whose services say how they attach are listed, attached after one yes, and
+    a label never adds an action, autonomy or a pin; any other label value is ignored with a note."""
+    _, live = signin_listener
+    label = attach.LABEL
+    signin = FakeDocker(home / "signin", {"signin": [port(live)]}, name="signin-demo",
+                        labels={"signin": {label: f"contract:{live}"}})
+    authlog = FakeDocker(home / "authlog", {"bastion": []}, name="authlog-demo", labels={"bastion": {label: "logs:auth"}})
+    other = FakeDocker(home / "other", {"web": [port(8080, host_ip="0.0.0.0")], "db": []}, name="other",
+                       labels={"web": {label: "contract:8080"}, "db": {label: "exec:anything"}})
+    docker = Projects(home, {"signin-demo": signin, "authlog-demo": authlog, "other": other})
+    said = []
+    found = attach.labeled_projects(said.append, runner=docker)
+    assert [(item.project.name, item.contract_port, item.logs) for item in found] == [
+        ("authlog-demo", None, {"bastion": "auth"}), ("signin-demo", live, {})]
+    # A port the service doesn't publish on loopback, and a value that is neither, are ignored with a note.
+    assert sum("other: ignored bounded-response.attach" in line for line in said) == 2
+    calls = []
+    monkeypatch.setattr(attach, "_attach_one", lambda text, asker, label=None, **options: calls.append(
+        (text, label.contract_port if label else None)) or 0)
+    status, said, _ = run_attach(home, docker, {}, text=None)
+    assert calls == [(None, None)]  # a script that didn't say yes: no batch; attach asks which project, as before
+    assert "2 Compose project(s) say how they attach" in said and "authlog-demo: output read as bastion auth" in said
+    calls.clear()
+    status, said, _ = run_attach(home, docker, {}, text=None, yes=True)
+    assert status == 0 and calls == [("authlog-demo", None), ("signin-demo", live)]
+    calls.clear()
+    status, _, _ = run_attach(home, docker, {"attach_labeled": True}, text=None)
+    assert status == 0 and len(calls) == 2
+
+
+def test_a_labeled_system_is_drafted_even_when_this_build_ships_its_manifest(home, signin_listener):
+    """Q18d: a label never adds a pin, so the sign-in app attached by its label is drafted and watched,
+    though this build ships a pinned manifest for it."""
+    _, live = signin_listener
+    signin = FakeDocker(home / "signin", {"signin": [port(live)]}, name="signin-demo",
+                        labels={"signin": {attach.LABEL: f"contract:{live}"}})
+    status, said, started = run_attach(home, Projects(home, {"signin-demo": signin}), {}, text=None, yes=True,
+                                       reads=attach.reads_open)
+    assert status == 0, said
+    record = systems.load("signin")
+    assert record.manifest == "local" and started == [("signin", None)]
+    manifest = json.loads((record.folder / "manifest.json").read_text(encoding="utf-8"))
+    assert not any(action["autonomy"] for action in manifest["actions"])
+    assert not (record.folder / "secrets").exists() and "Let it act: bounded-agent review signin" in said

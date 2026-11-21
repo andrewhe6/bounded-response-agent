@@ -1,11 +1,15 @@
 """`bounded-agent attach`: one guided command from a location to a running agent (Q2, decision D26).
 
-    bounded-agent attach [LOCATION] [--name SYSTEM] [--port N] [--container] [--answers FILE]
+    bounded-agent attach [LOCATION] [--name SYSTEM] [--port N] [--container] [--answers FILE] [--yes]
 
 LOCATION is a Compose project's name, a folder holding its Compose files, or an agent-contract read
-URL on loopback; with none, attach lists this computer's Compose projects and asks. On a computer
-`bounded-agent setup` hasn't prepared yet, attach runs it first (Q7). Then, each step also a
-command of its own that can be run again alone (`bounded-agent <step> <system>`):
+URL on loopback. With none, attach attaches the projects whose services announce themselves with a
+Compose label (`bounded-response.attach`: `contract:<port>` or `logs:<access|json|auth>`, Q18d),
+watching only, after one yes; with no labeled project it lists this computer's Compose projects and
+asks. `--yes` takes every question's default and stops, naming its answers-file key, at a question
+that has none (Q18b). On a computer `bounded-agent setup` hasn't prepared yet, attach runs it first
+(Q7). Then, each step also a command of its own that can be run again alone (`bounded-agent <step>
+<system>`):
 
 1. **Locate** (Q2a): the project's services and loopback ports (`docker compose ls`/`config`).
 2. **Contract**: which port answers the agent contract's `GET /ready`; none, and attach offers an
@@ -13,22 +17,27 @@ command of its own that can be run again alone (`bounded-agent <step> <system>`)
 3. **Identities** (Q2b, `bounded-agent identities`): the read and control tokens, and the override
    that mounts them. Attach prints the `docker compose ... up -d` command that starts the project
    with it and, if the person says yes, runs exactly that command (D26, amended by Q7), then waits
-   for the contract to answer.
+   for the contract to answer. A system whose reads answer with no token and whose manifest attach
+   drafts is watched at once instead (Q18a, D38): no token, no override and no restart until a
+   person lets the agent act (`bounded-agent review`, Q19).
 4. **Check** (Q2c, `bounded-agent verify-system`): the system against the contract, read-only.
 5. **Manifest** (Q2d, `bounded-agent draft`, then Q4's `bounded-agent review`): the reviewed manifest
    this build ships for the system, or a local draft that observes only until a person reviews it
    part by part and pins it in the local lock (D27); attach offers that review at once.
-6. **Run** (Q2e, `bounded-agent start`): the settings, a free loopback port, one agent in the
-   background, and the dashboard, opened in the browser when someone is at the terminal.
+6. **Run** (Q2e, `bounded-agent start`): the settings (with `[watch] analyze_headless`, so its
+   analyses run with no dashboard open, Q18e), a free loopback port, one agent in the background,
+   and the dashboard, opened in the browser when someone is at the terminal.
 
 Until the manifest is pinned, attach and the agent send the system nothing but reads. Attach runs no
-Docker command but the two fixed reads and the confirmed `up` (compose.py), and never prints a token.
+Docker command but the fixed reads (`ls`, `config`, and `logs` to propose a log format) and the
+confirmed `up` (compose.py), and never prints a token.
 """
 
 from __future__ import annotations
 
 import time
 import webbrowser
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
@@ -42,6 +51,8 @@ from product import paths
 from product.integration import Check
 
 OPT_IN = ("bounded-response.agent", "read")  # D21's label: the agent may read this service's runtime
+LABEL = "bounded-response.attach"            # Q18d's label: how a service attaches
+LOG_FORMATS = ("access", "json", "auth")
 CONTROLS = [("http", "over HTTP, with the agent's control token (the contract's way)"),
             ("exec", "through the system's own control program, run in one of its services")]
 READY_WAIT = 120  # seconds the contract has to answer after attach started the project
@@ -82,9 +93,16 @@ def locate_step(text: str | None, asker: Asker, say: Callable[[str], None],
 
 
 def contract_step(location: locate.Location, asker: Asker, say: Callable[[str], None], *,
-                  name: str | None, container: bool, prober=locate.probe) -> Attached:
-    """The record of a system that serves the contract (Q3 handles one that doesn't)."""
+                  name: str | None, container: bool, prober=locate.probe, label: "Labeled | None" = None) -> Attached:
+    """The record of a system that serves the contract (Q3 handles one that doesn't). A label's
+    contract port (Q18d) says which listener serves it; a labeled system is attached watching only."""
     found = locate.find_contract(location, prober=prober)
+    if label is not None and label.contract_port is not None:
+        url = f"http://127.0.0.1:{label.contract_port}"
+        found = [item for item in found if item.url == url]
+        if not found:
+            raise Stop(f"{location.project.name}'s label says its contract is on port {label.contract_port}, but nothing "
+                       f"there answers the agent contract's GET /ready. Start the project, or fix the label.")
     if not found:
         if location.kind == "compose":
             raise NoContract(location)
@@ -120,10 +138,85 @@ def contract_step(location: locate.Location, asker: Asker, say: Callable[[str], 
     _controls(record, location, asker, say)
     if location.kind == "compose":
         internal(record, location)
-    record.manifest = "committed" if committed_manifest(system) and asker.yes(
+    # A label never adds a pin (Q18d): a labeled system's manifest is drafted, for a person to review.
+    record.manifest = "committed" if label is None and committed_manifest(system) and asker.yes(
         "committed_manifest", f"This build ships a reviewed, pinned manifest for {system}. Use it?", default=True
     ) else "local"
     return record
+
+
+def reads_open(url: str) -> bool:
+    """Whether the system's reads answer with no token: one `GET /events?after=0&limit=1` (Q18a)."""
+    return locate.read(url, "/events?after=0&limit=1")[0] == 200
+
+
+def watches_first(record: Attached, reads: Callable[[str], bool] = reads_open) -> bool:
+    """Q18a (D38): a contract system whose reads answer with no token, whose manifest attach drafts
+    and whose controls go over HTTP is watched at once, with no token, no override and no restart;
+    its tokens come when a person lets the agent act (Q19). One whose reads need a token, one that
+    needs the adapter (its output reaches the agent through the override) and one with a manifest
+    this build ships keep today's order."""
+    return (not record.adapter and record.read_identity != "bearer" and record.manifest == "local"
+            and record.control_via == "http" and not (identities.secrets_folder(record) / "control.token").exists()
+            and reads(record.read_url))
+
+
+# ----- systems that announce themselves (Q18d) -----
+
+@dataclass(frozen=True)
+class Labeled:
+    """A Compose project whose services say how they attach: the loopback port one serves the
+    contract on, or each service's log format for the adapter."""
+    project: compose.Project
+    summary: compose.Summary
+    contract_port: int | None = None
+    logs: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def location(self) -> locate.Location:
+        return locate.Location("compose", project=self.project, summary=self.summary)
+
+
+def label_of(service: compose.Service) -> tuple[str, str | int] | None:
+    """A service's `bounded-response.attach` label: ("contract", port) for a loopback port it
+    publishes, ("logs", format), or None when it has none or names something else (T39)."""
+    value = service.labels.get(LABEL)
+    if value is None:
+        return None
+    kind, _, rest = value.partition(":")
+    if kind == "contract" and rest.isdigit() and any(
+            port.published == int(rest) and port.loopback and port.protocol == "tcp" for port in service.ports):
+        return ("contract", int(rest))
+    if kind == "logs" and rest in LOG_FORMATS:
+        return ("logs", rest)
+    return ("ignored", value)
+
+
+def labeled_projects(say: Callable[[str], None], *, runner=compose.docker_local.run) -> list[Labeled]:
+    """This computer's Compose projects with a labeled service (`docker compose ls`, then each one's
+    `config`). A label that names anything else is ignored, with a note: it never makes attach reach
+    beyond the project's own loopback ports."""
+    found = []
+    for project in compose.projects(runner):
+        try:
+            summary = compose.config(project=project, runner=runner)
+        except compose.DockerUnavailable:
+            continue
+        port, logs = None, {}
+        for service in sorted(summary.services.values(), key=lambda item: item.name):
+            label = label_of(service)
+            if label is None:
+                continue
+            if label[0] == "contract" and port is None:
+                port = label[1]
+            elif label[0] == "logs":
+                logs[service.name] = label[1]
+            else:
+                say(f"{project.name}: ignored {LABEL} on {service.name}; it is contract:<a loopback port the service "
+                    "publishes> or logs:access, logs:json or logs:auth.")
+        if port is not None or logs:
+            found.append(Labeled(project, summary, port, logs if port is None else {}))
+    return found
 
 
 def internal(record: Attached, location: locate.Location) -> None:
@@ -214,7 +307,7 @@ def start_project(record: Attached, commands: list[list[str]], asker: Asker, say
     # A script runs it only when its answers say so; one that answered `started` ran it itself.
     if asker.yes("run_up", f"Run {'it' if len(commands) == 1 else 'them'} now? (it starts {record.project} with "
                            "the agent's override on this computer's Docker)",
-                 default=asker.interactive and not asker.has("started")):
+                 default=asker.assume_yes or (asker.interactive and not asker.has("started"))):
         for command in commands:
             say(f"Running: {compose.shown(command)}")
             compose.up(command, Path(record.directory or "."), runner=runner, visible=visible)
@@ -334,17 +427,51 @@ class NoContract(Stop):
 
 
 def no_contract(missing: NoContract, asker: Asker, say: Callable[[str], None], *, name: str | None,
-                container: bool) -> Attached | None:
-    """A project that serves no agent contract: Q3's adapter, if the person wants one."""
+                container: bool, label: Labeled | None = None, runner=None) -> Attached | None:
+    """A project that serves no agent contract: Q3's adapter, if the person wants one (or its
+    services' labels name their log formats, Q18d)."""
     from bounded_agent import adapter
-    return adapter.offer(missing.location, asker, say, name=name, container=container)
+    return adapter.offer(missing.location, asker, say, name=name, container=container,
+                         labeled=label.logs if label is not None and label.logs else None, runner=runner)
 
 
 def attach(text: str | None, asker: Asker, *, name: str | None = None, port: int | None = None,
            container: bool = False, say: Callable[[str], None] = print, runner=compose.docker_local.run,
            prober=locate.probe, start: Callable[..., agents.Status] = agents.start, client=None,
            visible=compose.run_visible, sleep: Callable[[float], None] = time.sleep,
-           open_page: Callable[[str], object] = webbrowser.open) -> int:
+           open_page: Callable[[str], object] = webbrowser.open, reads: Callable[[str], bool] = reads_open) -> int:
+    options = dict(name=name, port=port, container=container, say=say, runner=runner, prober=prober, start=start,
+                   client=client, visible=visible, sleep=sleep, open_page=open_page, reads=reads)
+    if text is None:
+        try:
+            setup_step(asker, say)
+            labeled = labeled_projects(say, runner=runner)
+        except (Stop, ValueError, compose.DockerUnavailable) as problem:
+            say(str(problem))
+            return 1
+        if labeled:
+            say(f"{len(labeled)} Compose project(s) say how they attach ({LABEL}):")
+            for item in labeled:
+                how = (f"contract on 127.0.0.1:{item.contract_port}" if item.contract_port is not None else
+                       "output read as " + ", ".join(f"{service} {form}" for service, form in sorted(item.logs.items())))
+                say(f"  {item.project.name}: {how}")
+            if asker.yes("attach_labeled", f"Attach these {len(labeled)} projects, watching only?",
+                         default=asker.assume_yes):
+                results = [_attach_one(item.project.name, asker, label=item, **options) for item in labeled]
+                return max(results)
+            if asker.assume_yes:
+                return 1
+        elif asker.assume_yes:
+            say(f"No Compose project on this computer has a {LABEL} label: name the project to attach, "
+                "such as bounded-agent attach <project> --yes.")
+            return 1
+    return _attach_one(text, asker, **options)
+
+
+def _attach_one(text: str | None, asker: Asker, *, name: str | None, port: int | None, container: bool,
+                say: Callable[[str], None], runner, prober, start: Callable[..., agents.Status], client, visible,
+                sleep: Callable[[float], None], open_page: Callable[[str], object], reads: Callable[[str], bool],
+                label: Labeled | None = None) -> int:
     try:
         record = systems.load(text) if text and paths.SYSTEM_NAME.fullmatch(text) else None
     except ValueError as error:
@@ -353,18 +480,25 @@ def attach(text: str | None, asker: Asker, *, name: str | None = None, port: int
     try:
         setup_step(asker, say)
         if record is None:
-            location = locate_step(text, asker, say, runner=runner)
+            location = label.location if label is not None else locate_step(text, asker, say, runner=runner)
             try:
-                record = contract_step(location, asker, say, name=name, container=container, prober=prober)
+                record = contract_step(location, asker, say, name=name, container=container, prober=prober,
+                                       label=label)
             except NoContract as missing:
-                record = no_contract(missing, asker, say, name=name, container=container)
+                record = no_contract(missing, asker, say, name=name, container=container, label=label, runner=runner)
                 if record is None:
                     return 1
             systems.save(record)
             say(f"Attached {record.system}'s folder: {record.folder}.")
         else:
             say(f"Continuing with {record.system}, attached at {record.project or record.read_url}.")
-        commands = identities_step(record, say)
+        watching = watches_first(record, reads)
+        if watching:
+            say(f"{record.system}'s reads answer with no token: the agent watches it now, with no token, no override "
+                "and no restart. Its tokens, and one restart, come when you let it act.")
+            commands = []
+        else:
+            commands = identities_step(record, say)
         if record.adapter:
             from bounded_agent import adapter
             commands = adapter.commands(record, say)
@@ -374,18 +508,22 @@ def attach(text: str | None, asker: Asker, *, name: str | None = None, port: int
         if not check_step(record, say, client=client):
             raise Stop(f"Fix what the check reports, then: bounded-agent attach {record.system}")
         manifest_step(record, say, client=client, asker=asker)
-        if record.manifest == "local":
+        if record.manifest == "local" and label is None and not asker.assume_yes:
             from bounded_agent import review
             review.offer(record, asker, say)
         state = run_step(record, say, port=port, start=start)
     except (Stop, ValueError, compose.DockerUnavailable) as problem:
         say(str(problem))
         return 1
-    if state is not None and state.running and asker.interactive:
-        open_page(state.url)  # the dashboard, on loopback; its page carries no secret
+    if state is not None and state.running:
+        say(f"Dashboard: {state.url}")
+        if asker.interactive:
+            open_page(state.url)  # the dashboard, on loopback; its page carries no secret
     from bounded_agent.detach import pin_state
-    state = pin_state(record)
-    say(f"{record.system}: manifest {state}; its controls run only after your approval, or under bounded autonomy "
-        "where its pinned policy allows it." if state.startswith("pinned") else
-        f"{record.system}: manifest {state}. Every control and grant is refused until a person pins it.")
+    pinned = pin_state(record)
+    if pinned.startswith("pinned") and not watching:
+        say(f"{record.system}: manifest {pinned}; its controls run only after your approval, or under bounded "
+            "autonomy where its pinned policy allows it.")
+    else:
+        say(f"{record.system}: watching; not yet allowed to act. Let it act: bounded-agent review {record.system}")
     return 0

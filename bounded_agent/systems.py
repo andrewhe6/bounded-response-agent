@@ -134,7 +134,9 @@ def uses_read_token(record: Attached) -> bool:
 
 
 def settings_text(record: Attached) -> str:
-    """The `[contract]` table for the system's agent (integrations/contract/settings.py)."""
+    """The `[contract]` table for the system's agent (integrations/contract/settings.py), and its
+    `[watch]` table: an attached system's agent analyzes with no dashboard open (Q18e, D39). A system
+    watched before its tokens exist (Q18a) names no token file yet; the review adds them (Q19c)."""
     lines = [f"# Written by bounded-agent attach for {record.system}; `bounded-agent check {record.system}` checks it.",
              "# Edit it freely: attach never overwrites it. Token files resolve beside this file.",
              "[contract]",
@@ -148,10 +150,14 @@ def settings_text(record: Attached) -> str:
                   f"exec_service = {toml_string(record.exec_service or '')}",
                   f"exec_program = {toml_string(record.exec_program or '')}"]
     else:
-        lines += [f"control_url = {toml_string(agent_url(record, 'control'))}",
-                  'control_token_file = "secrets/control.token"']
+        lines.append(f"control_url = {toml_string(agent_url(record, 'control'))}")
+        if (record.folder / "secrets" / "control.token").is_file():
+            lines.append('control_token_file = "secrets/control.token"')
     if record.docker_project and record.mode != "container":  # an agent in a container reaches no Docker
         lines.append(f"docker_project = {toml_string(record.docker_project)}")
+    lines += ["", "# Analyses run with no dashboard open; bounded autonomy acts only within the pinned policy's",
+              "# automatic limits, and every other control waits for a person (decision D39).", "[watch]",
+              "analyze_headless = true"]
     return "\n".join(lines) + "\n"
 
 

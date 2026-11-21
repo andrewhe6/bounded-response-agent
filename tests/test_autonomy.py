@@ -494,3 +494,44 @@ def test_a_reference_change_revokes_a_waiting_approval(lab, autonomous, change, 
     tick(browser, app)  # the watch neither re-analyzes on its own nor logs it as an expiry
     assert not any("expired without a decision" in text for text in log(browser))
     assert app.state.watch.pending == []
+
+
+# ----- Q18e: analyses with no dashboard open, acting only within the automatic limits (D39) -----
+
+from test_gate import ATTACKER as SIGNIN_ATTACKER, OTHER as SIGNIN_OTHER, s  # noqa: E402,F401 - the sign-in agent
+
+
+def headless(s):
+    """One scan with no dashboard open; an analysis or a control it starts runs to its end."""
+    watch = s.app.state.watch
+    watch.last_seen = None
+    s.browser.portal.call(watch.tick)
+    for name in ("analysis_task", "executor_task"):
+        task = getattr(s.app.state, name, None)
+        if task is not None and not task.done():
+            s.browser.portal.call(lambda: task)
+
+
+def test_a_headless_analysis_applies_a_control_within_the_automatic_limits(s):
+    watch = s.app.state.watch
+    watch.settings = replace(watch.settings, analyze_headless=True)
+    headless(s)
+    s.system.failures(SIGNIN_ATTACKER, 6)
+    headless(s)
+    headless(s)
+    assert s.calls == ["investigation", "response"] and not watch.dashboard_open()
+    assert s.system.limits == {SIGNIN_ATTACKER: 3}  # a five-minute limit in the test range: no one needed
+
+
+def test_a_headless_proposal_outside_the_automatic_limits_waits_for_a_person(s):
+    watch = s.app.state.watch
+    watch.settings = replace(watch.settings, analyze_headless=True)
+    headless(s)
+    s.choice.update(target=SIGNIN_OTHER)  # a client outside the policy's test range
+    s.system.failures(SIGNIN_OTHER, 6)
+    headless(s)
+    headless(s)
+    assert s.calls == ["investigation", "response"]
+    proposal = s.browser.get("/api/response").json()["proposal"]
+    assert proposal["gate"]["outcome"] == "approval" and s.system.limits == {}
+    assert [item["operation"] for item in s.app.state.store.requests(("approval",))] == ["rate_limit_logins"]

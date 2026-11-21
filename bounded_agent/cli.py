@@ -1,8 +1,9 @@
 """The `bounded-agent` command (plan tasks N8, O2a, Q1, Q2; decision D26).
 
     bounded-agent setup [--no-model]            the private configuration folder, the model settings and key
-    bounded-agent attach [LOCATION]             attach the agent to a system, guided (bounded_agent/attach.py);
-                                                runs setup first on a computer it hasn't prepared
+    bounded-agent attach [LOCATION] [--yes]     attach the agent to a system, guided (bounded_agent/attach.py);
+                                                runs setup first on a computer it hasn't prepared; with no
+                                                LOCATION, the projects whose labels say how they attach
     bounded-agent list                          the attached systems, their agents and their pin state
     bounded-agent start SYSTEM | stop SYSTEM    one system's agent, in the background
     bounded-agent stop --all                    every running agent (the installer does, before an upgrade)
@@ -91,6 +92,8 @@ def parser() -> argparse.ArgumentParser:
     attaching.add_argument("--port", type=int, help="the agent's loopback port (default: a free one from 8001)")
     attaching.add_argument("--container", action="store_true",
                            help="run the agent as a container on the system's network instead of on this computer")
+    attaching.add_argument("--yes", action="store_true",
+                           help="ask nothing: take every default, and stop at a question that has none")
     answers_option(attaching)
     folder_options(attaching, runtime=False)
 
@@ -147,7 +150,7 @@ def asker_for(args: argparse.Namespace):
     from bounded_agent.ask import Asker, load_answers
 
     try:
-        return Asker(load_answers(getattr(args, "answers", None)))
+        return Asker(load_answers(getattr(args, "answers", None)), assume_yes=bool(getattr(args, "yes", False)))
     except ValueError as error:
         raise SystemExit(f"{PROG}: {error}") from None
 

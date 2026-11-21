@@ -85,7 +85,7 @@ export function systemModel(overview) {
     ],
     watch: [
       ['Scans', `every ${watch.interval_seconds ?? '–'} seconds, whether or not this page is open`],
-      ['Analyses', watch.analyze_headless ? 'also start with no dashboard open (analyze_headless is on)'
+      ['Analyses', watch.analyze_headless ? 'analyzes with no dashboard open (analyze_headless is on)'
         : 'start only while a dashboard is open'],
     ],
     detection: [

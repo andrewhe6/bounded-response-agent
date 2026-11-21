@@ -123,8 +123,11 @@ the `legacy-main` tag.
   computer out whatever its runtime folder, and a runtime folder serves one
   connector's agent.
 - The watch scans whenever the server runs. A model analysis starts with no
-  dashboard open only when the operator sets `[watch] analyze_headless`; bounded
-  autonomy can then act with no one watching, which approval-only prevents.
+  dashboard open only when `[watch] analyze_headless` is on, which
+  `bounded-agent attach` sets for every system it attaches (decision D39;
+  settings written by hand keep it off). Bounded autonomy then acts with no one
+  watching, only within the pinned policy's automatic limits, and every other
+  control waits for a person; approval-only prevents even that.
 - Generic code (`product/`, `webapp/`) never imports a connector: it reaches a
   system only through `product/integration.py`'s interface, and
   `tests/test_product_boundary.py` fails otherwise. Whatever knows one system
@@ -166,9 +169,14 @@ the `legacy-main` tag.
   checks Host and Origin, needs a per-boot token and loads no external
   resources.
 - `bounded-agent attach` (D26) runs only the fixed, read-only `docker compose
-  ls` and `docker compose config`, on this computer's engine and never from a
-  container, and keeps only a project's services, loopback ports, health
-  checks, networks and labels, never its environment. It writes only in the
+  ls`, `docker compose config` and, to propose a log format, `docker compose
+  logs --no-color --tail 50 <service>` (D38), on this computer's engine and
+  never from a container, and keeps only a project's services, loopback ports,
+  health checks, networks and labels, never its environment, and of the logs
+  only a count of the lines a format reads. A Compose label
+  (`bounded-response.attach`) says only how a service attaches: it never adds
+  an action, autonomy or a pin, and one that names anything but a loopback
+  port the service publishes or a log format is ignored. It writes only in the
   agent's private and runtime folders, never in the attached project. It
   prints the `docker compose ... up -d` that starts the project with the
   agent's override and runs exactly that command only after the person

@@ -24,13 +24,14 @@ OVERRIDES = ("compose.identities.yaml", "compose.adapter.yaml", "compose.agent.y
 
 
 def pin_state(record: Attached) -> str:
+    waiting = f"watching; not yet allowed to act (bounded-agent review {record.system})"
     try:
         manifest = load(record.system, local=record.manifest == "local")
     except ValueError:
-        return "no manifest yet: observes only" if record.manifest == "local" else "manifest missing"
+        return waiting if record.manifest == "local" else "manifest missing"
     if manifest.pinned:
         return f"pinned in {manifest.lock_name}"
-    return "not pinned: observes only"
+    return waiting
 
 
 def rows() -> list[dict[str, str]]:

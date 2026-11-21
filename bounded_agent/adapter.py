@@ -24,7 +24,10 @@ each request an `http_request` event whose status gives its outcome (401, 403 an
 4xx and 5xx failed, 2xx and 3xx allowed; query strings are never kept; the requests the adapter
 makes itself, for its health URLs and its controls' state, are left out); **JSON lines**, where the
 person names the field that says what kind of line it is and which kinds to record; or **patterns**:
-regular expressions the person writes.
+regular expressions the person writes. Attach proposes the format from the service's last 50 lines
+(Q18c: `docker compose logs`, read-only, on this computer's engine): the one of the first three that
+reads the most of them, if it reads at least half; nothing it read is kept, written or printed beyond
+a count. A Compose label (`bounded-response.attach: logs:<format>`, Q18d) names the format instead.
 """
 
 from __future__ import annotations
@@ -34,13 +37,14 @@ import json
 import re
 import socket
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlsplit
 
 import contract_kit
 
-from bounded_agent import private, systems, vendoring
+from bounded_agent import compose, private, systems, vendoring
 from bounded_agent.ask import Asker
 from bounded_agent.identities import secrets_folder, up_command, yaml_path
 from bounded_agent.locate import Location, system_name
@@ -254,13 +258,79 @@ def _event_name(value: str) -> str:
     return name
 
 
-def json_log(service: str, asker: Asker) -> dict[str, Any]:
+# ----- proposing a format from a service's own lines (Q18c, D38) -----
+
+GUESSED = (("access", "web access lines"), ("json", "JSON lines"), ("auth", "Linux authentication lines"))
+KIND_FIELDS = ("event", "event_type", "type", "kind")  # a JSON line's kind field, the first most lines have
+MAX_LINE = 16 * 1024
+
+
+@dataclass(frozen=True)
+class Guess:
+    """What a service's lines read as: the format proposed (None: none read half of them), how many
+    of the non-empty lines it read, and for JSON lines the field that says what kind each is."""
+    format: str | None
+    read: int
+    total: int
+    kind_field: str | None = None
+
+    def __str__(self) -> str:
+        if self.format is None:
+            return (f"no format reads at least half of its {self.total} lines" if self.total
+                    else "no output to read yet")
+        return f"{self.read} of {self.total} lines read as {dict(GUESSED)[self.format]}"
+
+
+def _object(line: str) -> dict[str, Any] | None:
+    try:
+        value = json.loads(line[:MAX_LINE])
+    except ValueError:
+        return None
+    return value if type(value) is dict else None
+
+
+def guess_format(lines: list[str]) -> Guess:
+    """The format that reads the most of a service's lines (access, JSON lines or auth), if it reads
+    at least half of the non-empty ones; for JSON lines, the first of `event`, `event_type`, `type`
+    and `kind` that at least 80% of them have. Only counts leave this function."""
+    text = [line.strip() for line in lines if line.strip()]
+    access = [re.compile(form.replace("STATUS", r"[1-5][0-9][0-9]").replace("SKIP", "")) for form in ACCESS_FORMS]
+    auth = [re.compile(regex) for _, regex in AUTH_FORMS]
+    objects = [found for found in map(_object, text) if found is not None]
+    counts = {"access": sum(1 for line in text if any(pattern.search(line[:MAX_LINE]) for pattern in access)),
+              "json": len(objects),
+              "auth": sum(1 for line in text if any(pattern.search(line[:MAX_LINE]) for pattern in auth))}
+    best = max(counts, key=lambda name: counts[name])  # a tie goes to the first tried
+    if not counts[best] or counts[best] * 2 < len(text):
+        return Guess(None, counts[best], len(text))
+    field = None
+    if best == "json":
+        field = next((name for name in KIND_FIELDS if sum(1 for item in objects if name in item) * 5 >= len(objects) * 4),
+                     None)
+    return Guess(best, counts[best], len(text), field)
+
+
+def read_guess(project: str, service: str, say: Callable[[str], None], runner=None) -> Guess | None:
+    """The format a service's last 50 lines propose, said as a count; None when they can't be read."""
+    try:
+        lines = compose.logs(project, service, **({"runner": runner} if runner else {}))
+    except (compose.DockerUnavailable, ValueError):
+        say(f"{service}: its output couldn't be read to propose a format.")
+        return None
+    found = guess_format(lines)
+    del lines  # nothing read is kept
+    say(f"{service}: {found}.")
+    return found
+
+
+def json_log(service: str, asker: Asker, kind_field: str | None = None) -> dict[str, Any]:
     """A service's JSON lines: the kinds the person names, each an event of its own. A kind that names
     a standard event type (a `login`, contract 1.1.0) keeps the standard's shape, so the agent's rules
     read it like every other source's: it needs a field that says how it went, and each field the
     standard names comes from a field of the line (guessed from the kept fields, and asked)."""
     kind_field = asker.text(f"json_kind_field_{service}", f"  Which field of {service}'s lines says what happened? "
-                                                           "(a.b for a nested field)", default="event", check=_field)
+                                                           "(a.b for a nested field)", default=kind_field or "event",
+                            check=_field)
     kinds = asker.text(f"json_kinds_{service}", f"  Which values of {kind_field} should become events? "
                                                 "(comma-separated, such as login,upload)",
                        check=lambda value: ",".join(_kinds(value)))
@@ -318,13 +388,15 @@ def _kinds(value: str) -> list[str]:
     return kinds
 
 
-def service_log(service: str, asker: Asker) -> dict[str, Any]:
-    """How the adapter reads one service's output: a format the person chooses, or their patterns."""
-    chosen = asker.choose(f"log_format_{service}", f"How does {service} write its output?", FORMATS, default="access")
+def service_log(service: str, asker: Asker, guess: Guess | None = None) -> dict[str, Any]:
+    """How the adapter reads one service's output: a format the person chooses, or their patterns.
+    The format its lines read as is proposed (Q18c); with none, a script must name it."""
+    chosen = asker.choose(f"log_format_{service}", f"How does {service} write its output?", FORMATS,
+                          default=guess.format if guess else None)
     if chosen == "access":
         return access_log(service)
     if chosen == "json":
-        return json_log(service, asker)
+        return json_log(service, asker, guess.kind_field if guess and guess.format == "json" else None)
     if chosen == "auth":
         return auth_log(service)
     patterns, rules = ask_patterns(service, asker)
@@ -392,15 +464,33 @@ def ask_actions(asker: Asker) -> list[dict[str, Any]]:
     return actions
 
 
-def plan(location: Location, asker: Asker, say: Callable[[str], None], system: str) -> dict[str, Any]:
-    """The adapter's configuration, from the project's config and the person's answers."""
+def plan(location: Location, asker: Asker, say: Callable[[str], None], system: str, *,
+         labeled: dict[str, str] | None = None, runner=None) -> dict[str, Any]:
+    """The adapter's configuration, from the project's config and the person's answers. `labeled`
+    maps the services a Compose label names to their format (Q18d): they are read, and the label
+    adds no admin call. Otherwise each service's format is proposed from its own lines (Q18c)."""
     names = sorted(location.summary.services)
     logs = asker.answers.get("logs")
-    if logs is None:
+    if logs is None and labeled:
+        for service, form in labeled.items():  # the label answers the format question
+            asker.answers.setdefault(f"log_format_{service}", form)
+        logs = [service_log(service, asker) for service in sorted(labeled)]
+    elif logs is None:
+        guesses: dict[str, Guess | None] = {}
+
+        def guessed(service: str) -> Guess | None:
+            if service not in guesses:
+                guesses[service] = (None if f"log_format_{service}" in asker.answers
+                                    else read_guess(location.project.name, service, say, runner))
+            return guesses[service]
+        if "log_services" not in asker.answers:
+            for service in names:
+                guessed(service)
+        readable = [service for service in names if (guesses.get(service) or Guess(None, 0, 0)).format]
         chosen = _services(asker.text("log_services", f"Which services' output should the adapter read? "
                                                       f"({', '.join(names)}; comma-separated)",
-                                      default=",".join(names)), names)
-        logs = [service_log(service, asker) for service in chosen]
+                                      default=",".join(readable or names)), names)
+        logs = [service_log(service, asker, guessed(service)) for service in chosen]
     counters = asker.answers.get("counters")
     if counters is None:  # the access format's request counter, which the anomaly detector learns
         counters = [REQUEST_COUNTER] if any(rule.get("event_type") == "http_request" for log in logs
@@ -429,7 +519,7 @@ def plan(location: Location, asker: Asker, say: Callable[[str], None], system: s
         "secrets": {"read_token": "/run/secrets/agent_read_token", "control_token": "/run/secrets/agent_control_token"},
         "state_dir": "/state", "health": health, "logs": logs,
         "counters": counters, "functions": asker.answers.get("functions", []),
-        "actions": asker.answers["actions"] if "actions" in asker.answers else ask_actions(asker),
+        "actions": [] if labeled else asker.answers["actions"] if "actions" in asker.answers else ask_actions(asker),
         "probes": asker.answers.get("probes", [])}
     if config["actions"] or config["probes"]:
         config["secrets"]["admin_token"] = "/run/secrets/app_admin_token"
@@ -450,20 +540,24 @@ def _is_access(log: dict[str, Any]) -> bool:
 
 
 def offer(location: Location, asker: Asker, say: Callable[[str], None], *, name: str | None,
-          container: bool) -> Attached | None:
-    """Attach's offer for a project that serves no contract: the adapter's record, or None."""
+          container: bool, labeled: dict[str, str] | None = None, runner=None) -> Attached | None:
+    """Attach's offer for a project that serves no contract: the adapter's record, or None. A project
+    whose services' labels name their log format (Q18d) gets one without the question."""
     project = location.project.name
     say(f"No service of {project} answers the agent contract. The agent can add an adapter: one more service in "
         f"{project}'s project that turns its output, health checks and admin calls into the contract, without "
         "changing any file of the app's.")
-    if not asker.yes("adapter", f"Write an adapter for {project}?", default=True):
+    if labeled:
+        say(f"Its label names how to read {', '.join(f'{service} ({form})' for service, form in sorted(labeled.items()))}"
+            ": the adapter watches only, with no admin call.")
+    elif not asker.yes("adapter", f"Write an adapter for {project}?", default=True):
         say("No adapter: serve the contract natively with contract_kit instead (docs/connect-a-system.md).")
         return None
     from bounded_agent.attach import Stop, _not_elsewhere, _system
 
     system = asker.text("system", "The system's short name", default=name or system_name(project), check=_system)
     _not_elsewhere(system, location)
-    config = plan(location, asker, say, system)
+    config = plan(location, asker, say, system, labeled=labeled, runner=runner)
     ports = host_ports(system)
     # The adapter's listener checks the Host it is reached by against the port it listens on, so it
     # listens on the very ports it publishes (found live, Q7: 8790 inside, 8792 outside, every read

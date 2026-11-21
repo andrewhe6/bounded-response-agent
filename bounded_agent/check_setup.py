@@ -208,7 +208,7 @@ def check_watch_settings() -> Result:
                       f"Fix or remove the [watch] table in {CONFIG_HINT}/integrations.toml; "
                       "config/integrations.example.toml shows the keys and their ranges.")
     detail = (f"scan every {watch.scan_seconds} s; undo proposed after {watch.undo_quiet_seconds} quiet s; "
-              + ("analyses run with no dashboard open (analyze_headless)" if watch.analyze_headless
+              + ("analyzes with no dashboard open (analyze_headless)" if watch.analyze_headless
                  else "analyses wait for an open dashboard"))
     if watch.retired:
         return Result("WARN", "Watch settings", detail + f"; [watch] {', '.join(watch.retired)} is no longer used",

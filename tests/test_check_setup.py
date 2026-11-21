@@ -160,7 +160,7 @@ def test_the_watch_limits_are_checked_and_shown(setup, capsys):
     path.write_text(path.read_text(encoding="utf-8") + "[watch]\nhourly_model_calls = 2\nanalyze_headless = true\n",
                     encoding="utf-8")
     assert checker.main(["--no-lab"]) == 0
-    assert ("[WARN] Watch settings: scan every 2 s; undo proposed after 30 quiet s; analyses run with no dashboard "
+    assert ("[WARN] Watch settings: scan every 2 s; undo proposed after 30 quiet s; analyzes with no dashboard "
             "open (analyze_headless); [watch] hourly_model_calls is no longer used") in capsys.readouterr().out
     path.write_text(path.read_text(encoding="utf-8").replace("hourly_model_calls = 2", "scan_seconds = 99"),
                     encoding="utf-8")

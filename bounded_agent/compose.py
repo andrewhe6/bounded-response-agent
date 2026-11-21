@@ -2,11 +2,15 @@
 
     docker compose ls --all --format json                      this computer's Compose projects
     docker compose [-p NAME] [-f FILE ...] config --format json one project's resolved configuration
+    docker compose -p NAME logs --no-color --tail 50 SERVICE   a service's last 50 lines, to propose
+                                                               how the adapter reads them (Q18c, D38)
     docker compose -p NAME -f FILE ... -f OVERRIDE up -d [--build]
                                                                the project with the agent's override,
                                                                only after the person confirms it
 
-The first two are reads. The third is the one command attach may run that changes a project: the
+The first three are reads; of the logs, nothing is kept, written or printed but a count of the lines
+a format reads (bounded_agent/adapter.py, `guess_format`). The last is the one command attach may
+run that changes a project: the
 exact command attach printed, built here from the project's own files and the override attach
 wrote, run only once the person answered yes (`up`). All three are fixed argument lists, never a
 shell, and run only against this computer's engine (`integrations/contract/docker_local.py`: no
@@ -159,6 +163,30 @@ def config(*, project: Project | None = None, directory: Path | None = None,
         raise DockerUnavailable("docker compose config failed there: run it yourself in that folder to see why "
                                 "(a missing variable or file, or no Compose file).")
     return summarize(_json(done.stdout, "docker compose config"))
+
+
+def logs_command(project: str, service: str) -> list[str]:
+    """`docker compose -p <project> logs --no-color --tail 50 <service>`, exactly (D38)."""
+    if not PROJECT.fullmatch(project or "") or not SERVICE.fullmatch(service or ""):
+        raise ValueError("Reading a service's output needs its project's and its own name.")
+    return ["docker", "compose", "-p", project, "logs", "--no-color", "--tail", "50", service]
+
+
+def logs(project: str, service: str, *, runner: docker_local.Runner = docker_local.run) -> list[str]:
+    """A service's last 50 lines of output, without Compose's `<container> | ` prefix, on this
+    computer's engine. The caller keeps nothing of them but counts (Q18c)."""
+    _check_engine(runner)
+    try:
+        done = runner(logs_command(project, service), timeout=60)
+    except (OSError, ValueError) as error:
+        raise DockerUnavailable(f"docker compose logs couldn't run ({type(error).__name__}).") from None
+    if done.returncode != 0 or done.stdout is None or len(done.stdout) > MAX_OUTPUT:
+        raise DockerUnavailable(f"docker compose logs gave no usable answer for {service}.")
+    return [PREFIX.sub("", line, count=1) for line in done.stdout.splitlines()][-50:]
+
+
+# Compose's own prefix before each line of `logs`: the container's name and a bar.
+PREFIX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\s*\|\s?")
 
 
 def up_command(project: str, files: list[str], overrides: list[Path], *, build: bool = False) -> list[str]:
