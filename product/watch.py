@@ -127,8 +127,10 @@ class Watch:
                  settings: WatchSettings | None = None,
                  baseline: Callable[[], dict[str, Any] | None] | None = None,
                  detection: DetectionSettings | None = None,
-                 prepare: Callable[[], Awaitable[None]] | None = None) -> None:
+                 prepare: Callable[[], Awaitable[None]] | None = None,
+                 follow_up: Callable[[datetime], Awaitable[bool]] | None = None) -> None:
         self.connector, self.words = connector, connector.wording
+        self.follow_up = follow_up  # Q27: the server's follow-up of its last action, started from a scan
         self.stages, self.start_analysis, self.clock = stages, start_analysis, clock
         self.reader = reader or connector.reader()
         self.baseline = baseline or connector.reviewed_baseline  # the reviewed baseline the rules read
@@ -686,6 +688,11 @@ class Watch:
                           "controls": {key: value for key, value in scan["controls"].items() if key != "run_id"}}
         busy = (snap["analysis_running"] or snap["investigation"]["status"] == "running"
                 or snap["response"]["status"] == "running")
+        if self.follow_up is not None and not busy and scan["healthy"] is not False and await self.follow_up(now):
+            # Q27: the follow-up of the agent's last action covers what was flagged since it.
+            self._hand_over()
+            self._set("following_up", "Following up the agent's last action: what did it do?")
+            return
         if scan["healthy"] is False:
             # No containment is eligible while the mission is down, so flagged activity waits and
             # the watch asks at once for what would restore the system.

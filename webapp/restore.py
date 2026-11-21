@@ -175,6 +175,7 @@ class Restore:
         self.note_restore_outcome("undo", result)
         if result["status"] in {"restored", "path_restored_mission_not_restored"}:
             self.agent_controls.pop(rollback["reverses"], None)  # the path is restored: no longer in effect
+            self.schedule_follow_up("undo", rollback["action"], rollback["target"], {}, result)  # Q27
         if result["status"] != "denied":
             # Undone, or in an unknown state: either way the record no longer describes the system.
             self.executions[:] = [record for record in self.executions

@@ -30,6 +30,8 @@ contract = "3"
 scan_seconds = 2
 # Seconds with nothing flagged before the agent proposes the undo of its control (10-600).
 undo_quiet_seconds = 30
+# Seconds a verified control or undo settles before the agent's follow-up analysis of it (10-600).
+follow_up_seconds = 30
 # The scan runs whenever the server runs. A model analysis of flagged activity starts with no
 # dashboard open only when this is true; bounded autonomy can then act with no one watching.
 analyze_headless = false

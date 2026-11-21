@@ -46,6 +46,7 @@ class Pause:
         if paused:
             self.watch.set_enabled(False)
             self.watch.status, self.watch.message = "paused", PAUSE_REFUSAL
+            self.drop_follow_ups("the agent is paused")  # Q27a
             waiting = self.pending_response()
             if waiting is not None and self.response_state.get("operator_choice") is None:
                 self.note_request(waiting, "expired", reason="paused")

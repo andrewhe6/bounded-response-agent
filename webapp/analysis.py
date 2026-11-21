@@ -130,12 +130,19 @@ class Analysis:
         """
         self.investigation_state.update({"status": "running", "trace": [], "api_rounds": 0, "model_tool_calls": 0,
                                    "message": "Investigation is reading evidence."})
+        following = self.last_follow_up if investigation.FOLLOW_UP.get() is not None else None
         await self.run_investigation_worker(run_id, minutes, evidence)
         self.note_investigation_outcome()
         if self.investigation_state["status"] != "completed" or self.investigation_state["report"] is None:
             self.no_retry(self.investigation_state)
             self.response_state["message"] = "Analysis stopped at Investigation. See its status."
+            if following is not None:  # Q27b: Detection's check alone decides, and says so
+                await self.decide_follow_up(following, None, "the analysis's model budget was spent"
+                                            if self.investigation_state["status"] == "budget_exhausted"
+                                            else f"Investigation ended {self.investigation_state['status']}")
             return
+        if following is not None and not await self.decide_follow_up(following, self.investigation_state["report"]):
+            return  # contained, or a side effect answered by the undo's proposal
         try:
             reply = await self.begin_response()
             if reply.status_code == 202:

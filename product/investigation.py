@@ -95,6 +95,23 @@ class RunBudget:
 
 # The budget of the analysis run this task belongs to; None outside an analysis.
 RUN_BUDGET: ContextVar[RunBudget | None] = ContextVar("run_budget", default=None)
+# Q27 (D41): the action a follow-up analysis looks at, set by the server around that analysis: its
+# action, target and values, when it was applied, its verification and when it ends.
+FOLLOW_UP: ContextVar[dict[str, Any] | None] = ContextVar("follow_up", default=None)
+FINDINGS = ("contained", "continuing", "side_effect")
+FOLLOW_UP_SCHEMA = {
+    "type": "object", "additionalProperties": False,
+    "properties": {"finding": {"type": "string", "enum": list(FINDINGS)},
+                   "units": {"type": "array", "maxItems": 12, "items": {"type": "string", "minLength": 1,
+                                                                        "maxLength": 120}},
+                   "evidence_ids": {"type": "array", "maxItems": 12,
+                                    "items": {"type": "string", "minLength": 1, "maxLength": 300}},
+                   "summary": {"type": "string", "minLength": 1, "maxLength": 500}},
+    "required": ["finding", "units", "evidence_ids", "summary"]}
+FOLLOW_UP_NOTE = (" This is a follow-up: the input's follow_up names a control or undo the agent applied. In "
+                  "follow_up, say whether the activity it answered is contained, continuing, or whether the action "
+                  "had a side effect on another unit; name the units and cite the event IDs that show it. Trusted "
+                  "code checks your finding against the events.")
 
 
 # The read tools an Investigation or Response run uses. A connector's evidence client answers each
@@ -156,9 +173,10 @@ REPORT_SCHEMA = {"type": "object", "additionalProperties": False,
     "required": ["assessment", "risk_level", "confidence", "observations", "hypotheses",
                  "missing_evidence", "event_ids", "reference_ids", "anomaly_ids", "response_review"]}
 
-def report_schema(event_id_pattern: Any = None) -> dict[str, Any]:
+def report_schema(event_id_pattern: Any = None, *, follow_up: bool = False) -> dict[str, Any]:
     """The report schema, with the event IDs the capture's system uses (a short regular expression
-    from its analysis profile); the generic pattern when it names none or a malformed one."""
+    from its analysis profile); the generic pattern when it names none or a malformed one. A
+    follow-up's report also says what the action did (Q27b)."""
     pattern = EVENT_ID_PATTERN
     if type(event_id_pattern) is str and 0 < len(event_id_pattern) <= 200:
         try:
@@ -168,6 +186,9 @@ def report_schema(event_id_pattern: Any = None) -> dict[str, Any]:
             pass
     schema = copy.deepcopy(REPORT_SCHEMA)
     schema["properties"]["event_ids"]["items"]["pattern"] = pattern
+    if follow_up:
+        schema["properties"]["follow_up"] = copy.deepcopy(FOLLOW_UP_SCHEMA)
+        schema["required"].append("follow_up")
     return schema
 
 
@@ -315,10 +336,19 @@ class ReportCitationError(ValueError):
 
 
 def _validate_report(raw: str, events: set[str], references: set[str],
-                     anomalies: set[str] | frozenset[str] = frozenset()) -> dict[str, Any]:
+                     anomalies: set[str] | frozenset[str] = frozenset(), *, follow_up: bool = False) -> dict[str, Any]:
     report = _json_object(raw, MAX_MODEL_JSON_BYTES)
-    if set(report) != set(REPORT_SCHEMA["properties"]):
+    if set(report) != set(REPORT_SCHEMA["properties"]) | ({"follow_up"} if follow_up else set()):
         raise ValueError("The model report has missing or unknown fields.")
+    if follow_up:
+        found = report["follow_up"]
+        if (type(found) is not dict or set(found) != set(FOLLOW_UP_SCHEMA["properties"])
+                or found["finding"] not in FINDINGS or type(found["summary"]) is not str
+                or not 1 <= len(found["summary"]) <= 500
+                or any(type(found[key]) is not list or len(found[key]) > 12
+                       or any(type(item) is not str or not 1 <= len(item) <= 300 for item in found[key])
+                       for key in ("units", "evidence_ids"))):
+            raise ValueError("Invalid follow_up: a finding, its units, its evidence IDs and a summary.")
     if (type(report["risk_level"]) is not str
             or report["risk_level"] not in {"routine", "needs_review", "insufficient_evidence"}):
         raise ValueError("Invalid risk level.")
@@ -396,7 +426,10 @@ class InvestigationRunner:
                 return self._result("unavailable", "The Investigation reads connector captures only.")
             profile = getattr(self.mcp_client, "profile", None)
             instructions = getattr(profile, "investigation_instructions", INSTRUCTIONS)
-            schema = report_schema(getattr(profile, "event_id_pattern", None))
+            follow_up = FOLLOW_UP.get()
+            if follow_up:
+                instructions += FOLLOW_UP_NOTE
+            schema = report_schema(getattr(profile, "event_id_pattern", None), follow_up=bool(follow_up))
             listing = await asyncio.wait_for(self.mcp_client.list_tools(), TOOL_TIMEOUT_SECONDS)
             available = {item.name: item for item in listing.tools if item.name in INVESTIGATION_TOOL_NAMES}
             if set(available) != set(INVESTIGATION_TOOL_NAMES) or any(
@@ -420,8 +453,11 @@ class InvestigationRunner:
             window_args = {"minutes": minutes, "limit": 100}
             # Every reviewed reference record and the environment are read up front, without a model
             # round, so the model can usually report in its first call.
-            context: dict[str, Any] = {"task": "Assess this synthetic replay without a scenario answer key.",
-                                       "run_id": run_id, "events": events_result, "reference_catalog": catalog}
+            context: dict[str, Any] = {"task": "Assess this synthetic replay without a scenario answer key."
+                                               + (" Then say what the action under follow_up did." if follow_up
+                                                  else ""),
+                                       "run_id": run_id, "events": events_result, "reference_catalog": catalog,
+                                       **({"follow_up": follow_up} if follow_up else {})}
             records = []
             for name, category in REFERENCE_TOOL_CATEGORIES.items():
                 argument = next(iter(INVESTIGATION_TOOLS[name]["parameters"]["properties"]))
@@ -492,7 +528,8 @@ class InvestigationRunner:
                     return self._result("model_output_invalid", "A model-selected tool call was rejected.",
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                 try:
-                    report = _validate_report(response.output_text, evidence_events, reference_ids, anomaly_ids)
+                    report = _validate_report(response.output_text, evidence_events, reference_ids, anomaly_ids,
+                                              follow_up=bool(follow_up))
                 except ReportCitationError as error:
                     reason = str(error)
                     can_retry = (citation_retries == 0 and api_rounds < self.settings.max_api_rounds
