@@ -1,0 +1,196 @@
+"""`bounded-agent dashboard`: one page for every attached system (Q22a, decision D39).
+
+    bounded-agent dashboard [--port N]     in the foreground; Ctrl+C stops it
+
+It serves one page on a free loopback port and opens it in the browser. The page lists every attached
+system: whether its agent is watching, paused or not running, and its mode; what waits for a person,
+with Approve and Reject (Reject asks for the reason); Pause and Resume; and a link to the system's own
+dashboard. Each system keeps its own agent, store and lease (D22): the hub reaches each agent as the
+terminal does, with the agent's local API token and `X-Bounded-Source: hub`, sends only those fixed
+requests, and never gives the browser an agent's token. The page has its own per-run token, a Host
+and Origin check, a `script-src 'self'` CSP and no external resource, as an agent's dashboard has.
+"""
+
+from __future__ import annotations
+
+import json
+import secrets
+import webbrowser
+from pathlib import Path
+from typing import Any, Callable
+
+from bounded_agent import agents, systems, terminal
+
+STATIC = Path(__file__).resolve().parent / "hub_static"
+TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
+       "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+HEADERS = {"Cache-Control": "no-store", "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff",
+           "Referrer-Policy": "no-referrer", "Content-Security-Policy": CSP}
+PORTS = range(8100, 8200)
+
+
+def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str, Any]:
+    """One system as the page shows it: never a token."""
+    from bounded_agent.pausing import paused
+
+    row: dict[str, Any] = {"system": record.system, "state": "not running", "mode": None, "waiting": [],
+                           "link": None, "problem": None}
+    if agent is None:
+        row["state"] = "paused, not running" if paused(record) else "not running"
+        return row
+    try:
+        overview = agent.get("/api/overview?log_after=0")
+    except terminal.Unreachable as problem:
+        row.update(state="not answering", problem=str(problem))
+        return row
+    row["state"] = "paused" if overview.get("paused") else "watching"
+    row["mode"] = (overview.get("autonomy") or {}).get("mode")
+    row["headless"] = bool((overview.get("watch") or {}).get("analyze_headless"))
+    row["stage"] = overview.get("stage")
+    row["link"] = f"http://127.0.0.1:{record.port}" if record.port else None
+    waiting = terminal.waiting(record.system, overview.get("response") or {}, overview.get("inbox") or {},
+                               overview.get("restore") or {})
+    row["waiting"] = [{key: item[key] for key in ("id", "where", "action", "target", "values", "why", "events",
+                                                  "expires_at")} for item in waiting]
+    return row
+
+
+class Hub:
+    """The hub's state: its port, its page token and how it reaches each attached system's agent."""
+
+    def __init__(self, port: int, *, connect: Callable[[systems.Attached], terminal.Agent | None] | None = None
+                 ) -> None:
+        self.port = port
+        self.token = secrets.token_urlsafe(32)
+        self.allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        self.allowed_origins = {f"http://{host}" for host in self.allowed_hosts}
+        self.connect = connect or (lambda record: terminal.connect(record, source="hub"))
+
+    def authorized(self, headers: Any, *, token: bool = True) -> bool:
+        return (headers.get("host") in self.allowed_hosts
+                and ("origin" not in headers or headers["origin"] in self.allowed_origins)
+                and (not token or secrets.compare_digest(headers.get("x-hub-token", ""), self.token)))
+
+    def agents(self) -> dict[str, tuple[systems.Attached, terminal.Agent | None]]:
+        return {record.system: (record, self.connect(record)) for record in systems.attached()}
+
+    def systems_view(self) -> list[dict[str, Any]]:
+        return [describe(record, agent) for record, agent in self.agents().values()]
+
+    def answer(self, data: Any) -> tuple[int, dict[str, Any]]:
+        """Approve or reject one waiting request of one listed system's agent."""
+        from webapp.review import clean_reason  # the agent cleans it again; the hub sends no more than it may
+
+        if (type(data) is not dict or not {"system", "id", "choice"} <= set(data)
+                or set(data) - {"system", "id", "choice", "reason"} or data["choice"] not in {"approve", "reject"}
+                or any(type(data[key]) is not str for key in ("system", "id"))):
+            return 400, {"error": "Name a listed system, a waiting request's ID and a choice."}
+        try:
+            reason = clean_reason(data.get("reason")) if data["choice"] == "reject" else None
+        except ValueError:
+            return 400, {"error": "A reason is text."}
+        found = self.agents().get(data["system"])
+        if found is None or found[1] is None:
+            return 404, {"error": "No running agent of that name is listed."}
+        agent = found[1]
+        try:
+            row = next((item for item in terminal.waiting_in(agent) if item["id"] == data["id"]), None)
+        except terminal.Unreachable as problem:
+            return 502, {"error": str(problem)}
+        if row is None:
+            return 409, {"error": "Nothing waits with that ID: it was answered, replaced or expired."}
+        status, reply = terminal.send(agent, row, data["choice"], reason)
+        if status not in (200, 202):
+            return 409, {"error": (reply or {}).get("error", "The agent refused it.") if type(reply) is dict
+                         else "The agent didn't answer."}
+        return 200, {"answered": data["choice"], "system": agent.system, "id": row["id"],
+                     "message": "Approved: the agent applies and verifies it." if data["choice"] == "approve"
+                     else "Rejected: nothing changes."}
+
+    def pause(self, data: Any) -> tuple[int, dict[str, Any]]:
+        if (type(data) is not dict or set(data) != {"system", "paused"} or type(data["system"]) is not str
+                or type(data["paused"]) is not bool):
+            return 400, {"error": "Name a listed system and whether it is paused."}
+        found = self.agents().get(data["system"])
+        if found is None or found[1] is None:
+            return 404, {"error": "No running agent of that name is listed."}
+        status, reply = found[1].call("POST", "/api/agent/pause", {"paused": data["paused"]})
+        return (200, reply) if status == 200 and type(reply) is dict else (
+            409, {"error": (reply or {}).get("error", "The agent refused it.") if type(reply) is dict
+                  else "The agent didn't answer."})
+
+
+def create_app(hub: Hub) -> Any:
+    from starlette.applications import Starlette
+    from starlette.requests import Request
+    from starlette.responses import HTMLResponse, JSONResponse, Response
+    from starlette.routing import Route
+
+    refused = JSONResponse({"error": "Local hub only."}, status_code=403)
+
+    async def page(request: Request) -> Any:
+        if not hub.authorized(request.headers, token=False):
+            return refused
+        html = (STATIC / "index.html").read_text(encoding="utf-8").replace("__TOKEN__", hub.token)
+        return HTMLResponse(html, headers=HEADERS)
+
+    async def asset(request: Request) -> Any:
+        if not hub.authorized(request.headers, token=False):
+            return refused
+        name = request.path_params.get("name", "")
+        path = STATIC / name
+        if name not in {"hub.js", "hub.css"} or not path.is_file():
+            return JSONResponse({"error": "Not found."}, status_code=404)
+        return Response(path.read_bytes(), media_type=TYPES[path.suffix], headers=HEADERS)
+
+    async def body(request: Request) -> Any:
+        raw = await request.body()
+        if len(raw) > 2048:
+            raise ValueError
+        return json.loads(raw)
+
+    async def listed(request: Request) -> Any:
+        if not hub.authorized(request.headers):
+            return refused
+        return JSONResponse({"systems": hub.systems_view()}, headers=HEADERS)
+
+    async def answered(request: Request) -> Any:
+        if not hub.authorized(request.headers):
+            return refused
+        try:
+            status, reply = hub.answer(await body(request))
+        except (ValueError, UnicodeError):
+            status, reply = 400, {"error": "The body is JSON."}
+        return JSONResponse(reply, status_code=status, headers=HEADERS)
+
+    async def paused(request: Request) -> Any:
+        if not hub.authorized(request.headers):
+            return refused
+        try:
+            status, reply = hub.pause(await body(request))
+        except (ValueError, UnicodeError):
+            status, reply = 400, {"error": "The body is JSON."}
+        return JSONResponse(reply, status_code=status, headers=HEADERS)
+
+    return Starlette(routes=[Route("/", page), Route("/static/{name}", asset), Route("/api/systems", listed),
+                             Route("/api/answer", answered, methods=["POST"]),
+                             Route("/api/pause", paused, methods=["POST"])])
+
+
+def free_port() -> int:
+    from product import localhost
+
+    taken = agents.taken_ports()
+    return next(port for port in PORTS if port not in taken and not localhost.listening(port))
+
+
+def main(port: int | None = None, *, open_page: Callable[[str], object] = webbrowser.open) -> int:
+    import uvicorn
+
+    hub = Hub(port or free_port())
+    url = f"http://127.0.0.1:{hub.port}"
+    print(f"Every attached system's agent: {url} (Ctrl+C stops this page; the agents go on)", flush=True)
+    open_page(url)
+    uvicorn.run(create_app(hub), host="127.0.0.1", port=hub.port, access_log=False, log_level="warning")
+    return 0

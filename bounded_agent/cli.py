@@ -19,6 +19,8 @@
     bounded-agent reject ID [--reason TEXT]     reject one, with an optional reason
     bounded-agent undo ID                       ask for the undo of a verified control (then approve it)
     bounded-agent follow SYSTEM [--no-ask]      one line per step of its loop; asks when a request waits
+    bounded-agent status                        one line per attached system (Q22b)
+    bounded-agent dashboard [--port N]          one page for every attached system, in this terminal (Q22a)
     bounded-agent check [SYSTEM] [--no-lab]     this computer's setup, printing no secret
     bounded-agent serve [SYSTEM] [--port N]     the dashboard and its MCP endpoint, on loopback, in this terminal
     bounded-agent version                       the version and the folders
@@ -151,6 +153,11 @@ def parser() -> argparse.ArgumentParser:
         if verb == "reject":
             command.add_argument("--reason", help="why, in at most 300 characters: the agent reads it as your note")
         folder_options(command, runtime=False)
+    statusing = commands.add_parser("status", help="one line per attached system")
+    folder_options(statusing, runtime=False)
+    hubbing = commands.add_parser("dashboard", help="one page for every attached system, in this terminal")
+    hubbing.add_argument("--port", type=int, help="its loopback port (default: a free one from 8100)")
+    folder_options(hubbing, runtime=False)
     following = commands.add_parser("follow", help="follow one agent's loop, and answer what waits")
     following.add_argument("system")
     following.add_argument("--no-ask", action="store_true", help="only print; never ask")
@@ -248,6 +255,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     if command == "detach":
         from bounded_agent import detach
         return detach.detach(args.system, asker_for(args))
+    if command == "status":
+        from bounded_agent import terminal
+        return terminal.status()
+    if command == "dashboard":
+        from bounded_agent import hub
+        try:
+            return hub.main(args.port)
+        except KeyboardInterrupt:
+            return 0
     if command in {"requests", "approve", "reject", "undo", "follow"}:
         from bounded_agent import terminal
         if command == "requests":

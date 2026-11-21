@@ -319,6 +319,39 @@ def undo(action_id: str, say: Callable[[str], None] = print, *, found: list[Agen
     return 1
 
 
+# ----- one line per system (Q22b) -----
+
+def status(say: Callable[[str], None] = print, *, connect: Callable[[Attached], Agent | None] | None = None) -> int:
+    """`bounded-agent status`: each attached system's name, whether its agent is enabled, paused or not
+    running, its mode, how many requests wait, its dashboard link and the loop's step."""
+    from bounded_agent.hub import describe
+
+    records = systems.attached()
+    if not records:
+        say("No system is attached yet: bounded-agent attach.")
+        return 0
+    connect = connect or connect_terminal
+    for record in records:
+        row = describe(record, connect(record))
+        state = "enabled" if row["state"] == "watching" else row["state"]
+        parts = [record.system, state]
+        if row["mode"]:
+            parts.append(f"mode {row['mode'].replace('_', ' ')}")
+        if row["state"] in {"watching", "paused"}:
+            parts.append(f"{len(row['waiting'])} waiting")
+            if row.get("stage"):
+                parts.append(f"now {row['stage'].replace('_', ' ')}")
+            if row.get("headless"):
+                parts.append("analyzes with no dashboard open")
+        parts.append(row["link"] or "no dashboard")
+        say("  ".join(parts))
+    return 0
+
+
+def connect_terminal(record: Attached) -> Agent | None:
+    return connect(record)
+
+
 # ----- following one agent's loop (Q20c) -----
 
 def follow(system: str, asker: Asker, say: Callable[[str], None] = print, *, ask: bool = True,

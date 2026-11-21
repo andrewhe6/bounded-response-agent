@@ -60,7 +60,8 @@ def test_the_wheel_carries_everything_the_agent_reads_at_run_time(wheel):
     missing = sorted(expected - names)
     assert not missing, f"the wheel lacks {missing[:10]}"
     # In particular: the dashboard, the templates, the kit, the committed manifests and references.
-    for needed in ("webapp/static/index.html", "webapp/static/app.js", "templates/adapter/adapter.py",
+    for needed in ("webapp/static/index.html", "webapp/static/app.js", "bounded_agent/hub_static/hub.js",
+                   "bounded_agent/hub_static/index.html", "templates/adapter/adapter.py",
                    "templates/adapter/Dockerfile", "contract_kit/system.py", "contract_kit/schemas/ready.schema.json",
                    "manifests/lock.json", "manifests/portal/manifest.json", "manifests/portal/reference.json",
                    "reference/warehouse_reference.json", "deploy/Dockerfile", "config/overrides.example.toml"):
