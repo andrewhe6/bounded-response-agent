@@ -27,7 +27,8 @@ from typing import Any
 LOCK, KEY = "lock.json", "lock.key"
 VERSION = 1
 PARTS = ("wording", "detection", "comparison", "reference", "policy")
-ENTRY_KEYS = {"manifest", "reference", "map", "options", "reviewer", "reviewed_at", "parts", "signature"}
+ENTRY_KEYS = {"manifest", "reference", "map", "options", "reviewer", "reviewed_at", "parts", "signature",
+              "scripted"}
 DIGEST = re.compile(r"^[0-9a-f]{64}$")
 SYSTEM = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 MAX_BYTES = 256 * 1024
@@ -82,7 +83,8 @@ def _shape(entry: Any) -> bool:
         datetime.fromisoformat(str(entry["reviewed_at"]))
     except ValueError:
         return False
-    return entry["parts"] == list(PARTS) and type(entry["signature"]) is str
+    return (entry["parts"] == list(PARTS) and type(entry["signature"]) is str
+            and entry.get("scripted", True) is True)
 
 
 def entries(folder: Path) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:

@@ -1,8 +1,14 @@
 """`bounded-agent review <system>`: a person reviews an attached system's manifest and pins it (Q4, D27).
 
-The review walks the draft part by part (wording, detection, comparison, reference, policy): what
-each part says, what it lets the agent do, and the reviewer's TODO list the draft came with; it
-opens the files in an editor on request. Nothing is pinned until the person confirms every part.
+The review shows the draft's five parts at once (wording, detection, comparison, reference,
+policy): what each part says, what it lets the agent do, and the reviewer's TODO list the draft came
+with, then the map and the drafted options, and asks one question: "Let the agent act?" (Q19a;
+`--parts` walks the parts one by one, as before). It opens the files in an editor on request.
+Before that question it offers what a drafted policy lacks (Q19b): the targets the agent never acts
+on, and a five-minute limit on one client the agent may apply on its own. Nothing is written or
+pinned until the person says yes; then the edited files are pinned, and a system watched without
+tokens (Q18a) gets them, its project restarts with them once the person says yes, and its agent
+restarts once to read the pin (Q19c).
 Then it checks the files again (the manifest, its reference and, if there is one, its map), and
 records their digests, the reviewer and the time in the local lock, signed
 (integrations/contract/local_lock.py). An edited manifest, reference or map no longer matches
@@ -20,7 +26,7 @@ import secrets
 import shutil
 import subprocess
 import sys
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -39,8 +45,8 @@ DOING = {
     "comparison": "It lets the agent rank each control by what it stops and what it costs the mission, and verify "
                   "a control by its probe.",
     "reference": "It lets the agent tell approved activity from unusual activity.",
-    "policy": "It lets the agent apply a control only after your exact approval, or, for a flow restriction both the "
-              "manifest and the policy list, under bounded autonomy within its budget.",
+    "policy": "It lets the agent apply a control only after your exact approval, or, where both the manifest and the "
+              "policy list it, on its own within the policy's automatic limits; it never acts on a protected target.",
 }
 
 
@@ -86,6 +92,8 @@ def describe(manifest: dict[str, Any], reference: dict[str, Any]) -> dict[str, l
                       f"Baseline {baseline.get('id', '?')}: what is approved",
                       f"Behavior guides: {', '.join(item['id'] for item in reference.get('behavior_guides', []))}"],
         "policy": [f"Policy {policy.get('id', '?')}: allowed {', '.join(policy.get('allowed_actions', []))}",
+                   *(f"Never acted on ({target_type}): {', '.join(targets)}" for target_type, targets in
+                     sorted(((policy.get("limits") or {}).get("protected") or {}).items())),
                    *(f"{item['name']}: " + ("may run under bounded autonomy" if item["name"] in autonomy and
                                             item.get("autonomy") else "needs your approval" if item["name"] in approval
                                             else "allowed without approval: check this")
@@ -136,8 +144,87 @@ def editor(paths_to_open: list[Path]) -> None:
             subprocess.run(["open" if sys.platform == "darwin" else "xdg-open", str(path)], check=False)
 
 
-def review(system: str, asker: Asker, say: Callable[[str], None] = print, *,
-           open_files: Callable[[list[Path]], None] = editor, now: Callable[[], datetime] | None = None) -> int:
+AUTOMATIC_SECONDS, AUTOMATIC_PARAMETER = 300, 10   # the five-minute limit the review offers (Q19b)
+HARD_REPEATS = {"count": 3, "window_seconds": 900}  # one client limited at most three times in 15 minutes
+ANY_CLIENT = ["0.0.0.0/0", "::/0"]                  # every address but the protected ones, which come first
+
+
+def _policy(manifest: dict[str, Any], reference: dict[str, Any]) -> dict[str, Any]:
+    return next(item for item in reference["response_policies"] if item["id"] == manifest["reference"]["policy_id"])
+
+
+def _targets(value: str, target_format: str) -> list[str]:
+    """A comma-separated list of targets, each in its target format."""
+    from contract_kit.system import FORMATS
+
+    listed = list(dict.fromkeys(part.strip() for part in value.split(",") if part.strip()))
+    wrong = [item for item in listed if not FORMATS[target_format](item)]
+    if wrong or len(listed) > 32:
+        raise ValueError(f"Give up to 32 targets, each a{'n IP address' if target_format == 'ip_address' else 'n identifier'}"
+                         f"{': not ' + wrong[0][:45] if wrong else ''}.")
+    return listed
+
+
+def offers(manifest: dict[str, Any], reference: dict[str, Any], asker: Asker, say: Callable[[str], None]
+           ) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Q19b: what a drafted system's policy lacks, asked before the confirmation, as edited copies:
+    the targets it protects, per target type (filled in from the draft, editable), and for each
+    temporary rate limit on an address, a five-minute limit on one client the agent may apply on
+    its own. Nothing is written here."""
+    manifest, reference = json.loads(json.dumps(manifest)), json.loads(json.dumps(reference))
+    policy = _policy(manifest, reference)
+    targeted = [item for item in manifest["actions"] if "target_type" in item]
+    if not targeted:
+        return manifest, reference
+    limits = policy.setdefault("limits", {})
+    protected = limits.setdefault("protected", {})
+    formats = {item["target_type"]: item["target_format"] for item in targeted}
+    for target_type, target_format in sorted(formats.items()):
+        current = ", ".join(protected.get(target_type, []))
+        chosen = asker.text(f"protected.{target_type}", f"The {target_type}s the agent never acts on (comma-separated)",
+                            default=current, check=lambda value, form=target_format: ",".join(_targets(value, form)))
+        protected[target_type] = [item for item in chosen.split(",") if item]
+    protected = {key: value for key, value in protected.items() if value}
+    limits["protected"] = protected
+    for action in targeted:
+        longest = action.get("max_duration_seconds")
+        if action["kind"] != "rate_limit" or longest is None or action["target_format"] != "ip_address":
+            continue
+        seconds = min(AUTOMATIC_SECONDS, longest)
+        if not asker.yes(f"autonomy.{action['name']}", f"May the agent limit one {action['target_type']} on its own "
+                                                        f"({action['name']}), for at most {seconds // 60 or 1} "
+                                                        f"minute(s)?", default=True):
+            continue
+        action["autonomy"] = True
+        block = policy.setdefault("autonomy", {"eligible_actions": [], "max_in_flight": 1, "max_per_window": 5,
+                                               "window_seconds": 900, "cooldown_seconds": 0,
+                                               "review_due": (date.today() + timedelta(days=182)).isoformat()})
+        if action["name"] not in block["eligible_actions"]:
+            block["eligible_actions"].append(action["name"])
+        limits.setdefault("actions", {})[action["name"]] = {
+            "automatic": {"targets": list(ANY_CLIENT), "max_duration_seconds": seconds,
+                          "parameters": {name: {"minimum": bounds["minimum"],
+                                                "maximum": min(bounds["maximum"], AUTOMATIC_PARAMETER)}
+                                         for name, bounds in action["parameters"].items()}},
+            "hard": {"max_duration_seconds": longest, "max_per_target": dict(HARD_REPEATS)}}
+        say(f"  {action['name']} may run on its own for one {action['target_type']} outside the protected ones, for "
+            f"at most {seconds} seconds; anything more waits for your approval.")
+    if not limits["protected"]:
+        del limits["protected"]
+    if not limits:
+        del policy["limits"]
+    return manifest, reference
+
+
+def _json_bytes(value: dict[str, Any]) -> bytes:
+    return (json.dumps(value, indent=2) + "\n").encode("utf-8")
+
+
+def review(system: str, asker: Asker, say: Callable[[str], None] = print, *, parts: bool = False,
+           open_files: Callable[[list[Path]], None] = editor, now: Callable[[], datetime] | None = None,
+           runner=None, visible=None, agent: Any = None) -> int:
+    """One screen and one confirmation (Q19a; `parts` walks them one by one), the drafted policy's
+    offers before it (Q19b), and once confirmed the pin, the tokens and one restart (Q19c)."""
     record = systems.load(system)
     if record is None:
         say(f"{system} isn't attached (bounded-agent list).")
@@ -163,18 +250,35 @@ def review(system: str, asker: Asker, say: Callable[[str], None] = print, *,
     except (OSError, ValueError) as error:
         say(f"The draft doesn't pass its checks: {str(error)[:300]}. Fix it, then run the review again.")
         return 1
-    parts = describe(found["manifest"].data, found["reference"])
+    try:
+        manifest, reference = offers(found["manifest"].data, found["reference"], asker, say)
+        from integrations.contract.manifest import validate
+        from product.reference_store import validate_envelope
+
+        validate(manifest)
+        validate_envelope(reference)
+    except ValueError as error:
+        say(f"Nothing pinned: {str(error)[:300]}")
+        return 1
+    shown = describe(manifest, reference)
+    nothing = (f"Nothing pinned and nothing changed. Edit the files in {folder}, then run bounded-agent review "
+               f"{system} again. The agent watches only.")
     for part in local_lock.PARTS:
         say(f"\n{part.capitalize()}:")
-        for line in parts[part]:
+        for line in shown[part]:
             say(f"  {line}")
         say(f"  {DOING[part]}")
-        if not asker.yes(f"confirm_{part}", f"Confirm the {part}?"):
-            say(f"Nothing pinned: the {part} isn't confirmed. Edit the files in {folder}, then run "
-                f"bounded-agent review {system} again. The agent observes only.")
+        if parts and not asker.yes(f"confirm_{part}", f"Confirm the {part}?"):
+            say(f"The {part} isn't confirmed. " + nothing)
             return 1
+    if found["map"]:
+        say("\nMap: the reviewed map beside the manifest is pinned with it; until then a map only adds caution.")
+    drafts = paths.runtime_root() / system / "options.draft.json"
+    if not parts and not asker.yes("act", f"\nLet the agent act on {system}?", default=False):
+        say(nothing)
+        return 1
     try:
-        again = checked(record)  # the files are pinned as they are now, not as they were shown
+        again = checked(record)  # the files are pinned as confirmed, not as someone changed them meanwhile
     except (OSError, ValueError) as error:
         say(f"The files changed during the review and no longer pass: {str(error)[:300]}. Nothing pinned.")
         return 1
@@ -184,13 +288,67 @@ def review(system: str, asker: Asker, say: Callable[[str], None] = print, *,
         return 1
     reviewer = asker.text("reviewer", "Your name, for the lock", default=_user(), check=_reviewer)
     stamp = (now or (lambda: datetime.now(timezone.utc)))().isoformat(timespec="seconds")
-    options = pin_options(system, folder, paths.runtime_root() / system / "options.draft.json", asker, say)
+    if manifest != found["manifest"].data or reference != found["reference"]:
+        private.write(folder / "manifest.json", _json_bytes(manifest).decode(), replace=True)
+        private.write(found["manifest"].reference_path, _json_bytes(reference).decode(), replace=True)
+        again = checked(record)
+    options = pin_options(system, folder, drafts, asker, say)
     pin(system, manifest=again["manifest"].digest, reference=again["reference_digest"], map_digest=again["map"],
-        reviewer=reviewer, reviewed_at=stamp, options_digest=options)
+        reviewer=reviewer, reviewed_at=stamp, options_digest=options,
+        scripted=not asker.interactive or asker.has("act") or any(asker.has(f"confirm_{part}") for part in local_lock.PARTS))
     say(f"Pinned {system} in the local lock, reviewed by {reviewer}: the agent may now propose its controls, each "
-        "applied only after your approval (or under bounded autonomy where its policy allows it). An agent that "
-        f"already runs reads the pin when it restarts: bounded-agent stop {system}, then start.")
+        "applied only after your approval, or on its own where its policy allows it.")
+    if not identities_for(record, asker, say, runner=runner, visible=visible):
+        return 1
+    restart_agent(record, say, agent=agent)
     return 0
+
+
+def identities_for(record: Attached, asker: Asker, say: Callable[[str], None], *, runner=None, visible=None) -> bool:
+    """Q19c: a system watched without tokens (Q18a) gets them now: made, mounted by the override,
+    the project restarted with exactly the printed command once the person says yes, and named in
+    its settings. False when the restart failed."""
+    from bounded_agent import attach, compose, identities
+
+    if record.control_via != "http" or record.adapter or (identities.secrets_folder(record) / "control.token").exists():
+        return True
+    made = identities.make(record)
+    say(f"Made the agent's {' and '.join(made)} for {record.system} (kept in its private folder, never shown).")
+    if record.kind == "compose" and record.service is not None:
+        command = identities.up_command(record, identities.write_override(record))
+        say(f"To mount them into {record.service}, {record.project} restarts with the agent's override:\n"
+            f"  {compose.shown(command)}")
+        if asker.yes("restart", f"Restart {record.project} with the agent's identities now?", default=True):
+            try:
+                compose.up(command, Path(record.directory or "."), **({"runner": runner} if runner else {}),
+                           **({"visible": visible} if visible else {}))
+            except (ValueError, compose.DockerUnavailable) as problem:
+                say(f"{problem} The pin holds; once the project runs with the override: bounded-agent stop "
+                    f"{record.system}, then start.")
+                return False
+        else:
+            say("Run it when you are ready; until then the agent can't send a control.")
+    else:
+        say(f"Give the system the tokens in {identities.secrets_folder(record)} its own way: read.token for reads, "
+            "control.token for controls.")
+    if systems.add_token_files(record):
+        say(f"Named the tokens in {record.folder / 'integrations.toml'}.")
+    return True
+
+
+def restart_agent(record: Attached, say: Callable[[str], None], *, agent: Any = None) -> None:
+    """Q19c: the system's agent, stopped and started once, reads the pin and its tokens; its store
+    keeps the watch's cursor."""
+    from bounded_agent import agents
+
+    agent = agent or agents
+    if record.mode == "container" or not agent.status(record).running:
+        say(f"Start its agent to let it act: bounded-agent start {record.system}")
+        return
+    agent.stop(record)
+    state = agent.start(record, port=record.port)
+    say(f"Restarted the agent for {record.system}: {state.url}" if state.running else
+        f"The agent for {record.system} didn't start again: {state.detail}")
 
 
 def _user() -> str:
@@ -246,12 +404,15 @@ def pin_options(system: str, folder: Path, drafts: Path, asker: Asker, say: Call
 
 
 def pin(system: str, *, manifest: str, reference: str, map_digest: str | None, reviewer: str,
-        reviewed_at: str, options_digest: str | None = None) -> dict[str, Any]:
-    """The system's entry in the local lock, signed."""
+        reviewed_at: str, options_digest: str | None = None, scripted: bool = False) -> dict[str, Any]:
+    """The system's entry in the local lock, signed; a confirmation from an answers file is
+    recorded as scripted (Q19a)."""
     folder = paths.config_dir()
     secret = key(folder)
     entry: dict[str, Any] = {"manifest": manifest, "reference": reference, "reviewer": reviewer,
                              "reviewed_at": reviewed_at, "parts": list(local_lock.PARTS)}
+    if scripted:
+        entry["scripted"] = True
     if map_digest:
         entry["map"] = map_digest
     if options_digest:

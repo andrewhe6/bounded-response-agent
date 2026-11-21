@@ -11,7 +11,7 @@
     bounded-agent identities SYSTEM             attach's step: the agent's tokens and their override
     bounded-agent verify-system [SYSTEM]        attach's step: the system against the agent contract, read-only
     bounded-agent draft SYSTEM                  attach's step: a draft manifest from the system; never pinned
-    bounded-agent review SYSTEM                 attach's step: review the draft part by part, and pin it locally
+    bounded-agent review SYSTEM [--parts]       let it act: review the draft, pin it locally, give it its tokens
     bounded-agent check [SYSTEM] [--no-lab]     this computer's setup, printing no secret
     bounded-agent serve [SYSTEM] [--port N]     the dashboard and its MCP endpoint, on loopback, in this terminal
     bounded-agent version                       the version and the folders
@@ -100,7 +100,8 @@ def parser() -> argparse.ArgumentParser:
     commands.add_parser("list", help="the attached systems, their agents and their pin state")
     for verb, text in (("start", "start a system's agent in the background"), ("stop", "stop a system's agent"),
                        ("identities", "make a system's agent tokens and the override that mounts them"),
-                       ("review", "review a system's draft manifest part by part, and pin it in the local lock"),
+                       ("review", "let a system's agent act: review its draft, pin it in the local lock, make its "
+                                  "tokens"),
                        ("detach", "stop a system's agent and, after asking, remove its folders")):
         command = commands.add_parser(verb, help=text)
         command.add_argument("system", nargs="?" if verb == "stop" else None)
@@ -111,6 +112,9 @@ def parser() -> argparse.ArgumentParser:
             command.add_argument("--port", type=int)
         if verb in {"detach", "review"}:
             answers_option(command)
+        if verb == "review":
+            command.add_argument("--parts", action="store_true",
+                                 help="confirm each part of the draft in turn, instead of once for all")
         folder_options(command, runtime=False)
 
     checking = commands.add_parser("check", help="check this computer's setup; prints no secret")
@@ -198,7 +202,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return detach.detach(args.system, asker_for(args))
     if command == "review":
         from bounded_agent import review
-        return review.review(args.system, asker_for(args))
+        return review.review(args.system, asker_for(args), parts=args.parts)
     if command == "check":
         from bounded_agent import check_setup
         return check_setup.main(["--no-lab"] if args.no_lab else [])

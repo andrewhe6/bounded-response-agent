@@ -39,8 +39,15 @@ def attached(home, system="notes", source=NOTES) -> systems.Attached:
 
 
 def pinned(record, said=None, **answers):
-    return review.review(record.system, Asker({**CONFIRM, "reviewer": "Ana", **answers}, interactive=False),
+    """One confirmation, from a script's answers (Q19a)."""
+    return review.review(record.system, Asker({"act": True, "reviewer": "Ana", **answers}, interactive=False),
                          (said if said is not None else []).append, now=NOW)
+
+
+def walked(record, said=None, **answers):
+    """`--parts`: each part confirmed in turn, as before Q19."""
+    return review.review(record.system, Asker({**CONFIRM, "reviewer": "Ana", **answers}, interactive=False),
+                         (said if said is not None else []).append, now=NOW, parts=True)
 
 
 def connector_for(system="notes"):
@@ -56,23 +63,30 @@ def connector_for(system="notes"):
 
 def test_nothing_is_pinned_until_every_part_is_confirmed(home):
     record = attached(home)
+    before = {name: (record.folder / name).read_bytes() for name in ("manifest.json", "reference.json")}
     said = []
-    assert pinned(record, said, confirm_comparison=False) == 1
-    assert "Nothing pinned: the comparison isn't confirmed" in said[-1]
-    assert not (home / "conf" / local_lock.LOCK).exists() and load("notes", local=True).pinned is False
+    assert pinned(record, said, act=False) == 1  # Q19a: one screen, one question, answered no
     text = "\n".join(said)
-    for part in ("Wording:", "Detection:", "Comparison:", "never proof of intent", "Title: Notes service"):
+    for part in ("Wording:", "Detection:", "Comparison:", "Reference:", "Policy:", "never proof of intent",
+                 "Title: Notes service"):
         assert part in text, part
-    assert "Policy:" not in text  # the walk stopped at the part not confirmed
+    assert "Nothing pinned and nothing changed" in said[-1]
+    assert {name: (record.folder / name).read_bytes() for name in before} == before
+    said = []
+    assert walked(record, said, confirm_comparison=False) == 1  # --parts walks, and stops where it isn't confirmed
+    assert "The comparison isn't confirmed. Nothing pinned" in said[-1]
+    assert not (home / "conf" / local_lock.LOCK).exists() and load("notes", local=True).pinned is False
+    assert "Policy:" not in "\n".join(said)
     said = []
     assert pinned(record, said) == 0
     entry = json.loads((home / "conf" / local_lock.LOCK).read_text(encoding="utf-8"))["systems"]["notes"]
+    assert entry["scripted"] is True  # confirmed from an answers file
     manifest = load("notes", local=True)
     assert entry["manifest"] == manifest.digest and entry["reference"] == manifest.reference_digest
     assert entry["reviewer"] == "Ana" and entry["reviewed_at"] == "2026-11-19T21:30:00+00:00"
     assert entry["parts"] == list(local_lock.PARTS) and len(entry["signature"]) == 64 and "map" not in entry
     assert manifest.pinned and manifest.lock_name == "the local lock (reviewed by Ana on 2026-11-19)"
-    assert "Pinned notes in the local lock, reviewed by Ana" in said[-1]
+    assert any("Pinned notes in the local lock, reviewed by Ana" in line for line in said)
     connector = connector_for()
     assert connector.describe()["lock"] == "the local lock (reviewed by Ana on 2026-11-19)"
     policy = connector.references().lookup("response_policies", "POL-NOTES-RESPONSE")["record"]
@@ -144,7 +158,7 @@ def test_files_changed_during_the_review_are_not_pinned(home):
     path = record.folder / "manifest.json"
 
     def read(question):
-        if question.startswith("Confirm the policy"):
+        if "Let the agent act" in question:  # changed while the person reads the one screen
             path.write_text(path.read_text(encoding="utf-8").replace("Notes service (test system)", "Changed"),
                             encoding="utf-8")
         return "y"
@@ -220,3 +234,116 @@ def test_t25_attach_reaches_nothing_beyond_its_location(home, notes_listener, mo
         assert attach.attach("notes-demo", Asker(interactive=False), say=said.append, runner=docker) == 1
         assert "engine" in said[-1] or "container" in said[-1]
         monkeypatch.delenv(variable)
+
+
+# ----- Q19: let it act in one step (D38) -----
+
+class Agent:
+    """A system's background agent, as the review stops and starts it."""
+
+    def __init__(self, running: bool = True) -> None:
+        self.calls, self.running = [], running
+
+    def status(self, record):
+        from bounded_agent import agents
+        return agents.Status(self.running, 8001 if self.running else None, "running" if self.running else "stopped")
+
+    def stop(self, record):
+        self.calls.append("stop")
+        return self.status(record)
+
+    def start(self, record, port=None):
+        self.calls.append(("start", port))
+        return self.status(record)
+
+
+def drafted_signin(home) -> systems.Attached:
+    """The sign-in app as attach leaves it after Q18a: drafted, watched, with no token yet."""
+    from bounded_agent import draft as drafting
+    from test_onboarding import signin_client
+
+    project = home / "project"
+    record = systems.Attached(system="signin", kind="compose", read_url="http://127.0.0.1:8780",
+                              control_url="http://127.0.0.1:8780", project="signin-demo", directory=str(project),
+                              files=[str(project / "compose.yaml")], service="signin", manifest="local", port=8001)
+    systems.save(record)
+    manifest, reference = drafting.draft(signin_client(home))
+    drafting.write(record.folder, manifest, reference)
+    systems.write_settings(record)
+    return record
+
+
+def test_the_drafted_sign_in_apps_offers_let_one_confirmation_limit_a_client_on_its_own(home):
+    """Q19b, Q19c: the protected targets kept, the five-minute limit taken, one yes: the files are
+    pinned, the tokens made, the project restarted with exactly the printed command, the settings
+    name the tokens, and the agent restarts once. The gate then lets a five-minute limit on a test
+    client run on its own, and denies one on loopback."""
+    from bounded_agent import compose, identities
+    from integrations.contract.catalog import Catalog
+    from product import gate
+    from test_attach import Visible
+
+    record = drafted_signin(home)
+    settings_before = (record.folder / "integrations.toml").read_text(encoding="utf-8")
+    docker, visible, agent, said = FakeDocker(home / "project", {"signin": []}, name="signin-demo"), Visible(), Agent(), []
+    status = review.review("signin", Asker({"act": True, "reviewer": "Ana"}, interactive=False), said.append, now=NOW,
+                           runner=docker, visible=visible, agent=agent)
+    text = "\n".join(said)
+    assert status == 0, text
+    assert "Never acted on (client): 127.0.0.1, ::1" in text and "Never acted on (account): admin" in text
+    assert "rate_limit_logins may run on its own for one client outside the protected ones, for at most 300" in text
+    override = record.folder / identities.OVERRIDE
+    command = ["docker", "compose", "-p", "signin-demo", "-f", str(home / "project" / "compose.yaml"), "-f",
+               str(override), "up", "-d"]
+    assert compose.shown(command) in text and visible.runs == [(command, str(home / "project"))]
+    assert all((record.folder / "secrets" / name).is_file() for name in identities.TOKENS)
+    settings = (record.folder / "integrations.toml").read_text(encoding="utf-8")
+    added = ['read_token_file = "secrets/read.token"', 'control_token_file = "secrets/control.token"']
+    lines = settings_before.splitlines()
+    at = next(index for index, line in enumerate(lines) if line.startswith("control_url")) + 1
+    assert settings.splitlines() == lines[:at] + added + lines[at:]  # after control_url, the rest kept
+    assert agent.calls == ["stop", ("start", 8001)] and "Restarted the agent for signin" in text
+    manifest = load("signin", local=True)
+    assert manifest.pinned and next(item for item in manifest.actions if item["name"] == "rate_limit_logins")["autonomy"]
+    reference = json.loads(manifest.reference_path.read_text(encoding="utf-8"))
+    policy = reference["response_policies"][0]
+    assert policy["autonomy"]["eligible_actions"] == ["rate_limit_logins"] and policy["autonomy"]["max_per_window"] == 5
+    assert policy["limits"]["actions"]["rate_limit_logins"] == {
+        "automatic": {"targets": ["0.0.0.0/0", "::/0"], "max_duration_seconds": 300,
+                      "parameters": {"per_minute": {"minimum": 1, "maximum": 10}}},
+        "hard": {"max_duration_seconds": 3600, "max_per_target": {"count": 3, "window_seconds": 900}}}
+    catalog = Catalog(manifest)
+    now = datetime(2026, 11, 21, 12, 0, tzinfo=timezone.utc)
+
+    def judged(target, duration=300):
+        return gate.judge({"operation": "rate_limit_logins", "target": target, "parameters": {"per_minute": 1},
+                           "duration_seconds": duration}, catalog=catalog, policy=policy, now=now)["outcome"]
+    assert judged("198.51.100.7") == "automatic" and judged("127.0.0.1") == "denied" and judged("::1") == "denied"
+    assert judged("198.51.100.7", 600) == "approval"  # longer than five minutes waits for a person
+
+
+def test_a_no_writes_nothing_and_the_protected_targets_can_be_edited(home):
+    from test_attach import Visible
+
+    record = drafted_signin(home)
+    before = {path.name: path.read_bytes() for path in record.folder.iterdir() if path.is_file()}
+    visible, agent, said = Visible(), Agent(), []
+    asker = Asker({"act": False, "protected.client": "127.0.0.1, ::1, 198.51.100.99", "autonomy.rate_limit_logins": True},
+                  interactive=False)
+    assert review.review("signin", asker, said.append, now=NOW, visible=visible, agent=agent) == 1
+    assert "Never acted on (client): 127.0.0.1, ::1, 198.51.100.99" in "\n".join(said)  # shown, then declined
+    assert {path.name: path.read_bytes() for path in record.folder.iterdir() if path.is_file()} == before
+    assert not (record.folder / "secrets").exists() and not (home / "conf" / local_lock.LOCK).exists()
+    assert visible.runs == [] and agent.calls == []
+    said = []
+    bad = Asker({"act": True, "protected.client": "not-an-address"}, interactive=False)
+    assert review.review("signin", bad, said.append, now=NOW, visible=visible, agent=agent) == 1
+    assert "each an IP address: not not-an-address" in said[-1] and not (home / "conf" / local_lock.LOCK).exists()
+    # Declining the five-minute limit leaves every control needing approval.
+    said = []
+    asker = Asker({"act": True, "reviewer": "Ana", "autonomy.rate_limit_logins": False, "restart": False},
+                  interactive=False)
+    assert review.review("signin", asker, said.append, now=NOW, visible=visible, agent=Agent(running=False)) == 0
+    policy = json.loads(load("signin", local=True).reference_path.read_text(encoding="utf-8"))["response_policies"][0]
+    assert "autonomy" not in policy and "actions" not in policy["limits"] and visible.runs == []
+    assert "Start its agent to let it act: bounded-agent start signin" in said[-1]

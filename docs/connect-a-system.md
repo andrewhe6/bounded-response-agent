@@ -185,16 +185,18 @@ the file itself: give a file that holds it, as `<key>_file`.
 
 | Key | Question |
 | --- | --- |
+| `attach_labeled` | Attach the projects whose labels say how they attach, watching only (attach with no location) |
 | `project`, `system`, `read_url` | Which project, the system's short name, which listener serves reads |
 | `control_via` (`http` or `exec`), `control_url`, `exec_service`, `exec_program` | How controls reach the system |
 | `committed_manifest` | Use the reviewed manifest this agent ships for the system |
 | `model_provider` (`openai`, `gateway` or `none`), `base_url`, `model`, `api_key_file` | Setup's questions, when attach runs it first |
 | `adapter`, `log_services`, `logs`, `health`, `mission_service`, `mission_requirement`, `business_unit`, `actions`, `probes`, `counters`, `functions` | The adapter (`logs`, `health`, `actions`, `probes` take the template's `adapter.json` shapes) |
-| `log_format_<service>` (`access`, `json`, `auth` or `patterns`); for `json`: `json_kind_field_<service>`, `json_kinds_<service>`, `json_outcome_field_<service>`, `json_detail_<service>` | How each service writes its output, when `logs` isn't given |
+| `log_format_<service>` (`access`, `json`, `auth` or `patterns`); for `json`: `json_kind_field_<service>`, `json_kinds_<service>`, `json_outcome_field_<service>`, `json_detail_<service>` | How each service writes its output, when `logs` isn't given (attach proposes the format its last 50 lines read as) |
+| `target_from.<action>` | Where a targeted action's target comes from in an event (such as `detail.address`), when the system's standard events don't say |
 | `app_admin_token_file` | The file holding the app's admin token |
 | `run_up` | Run the printed `docker compose ... up -d` (a script runs it only when this is `true`) |
 | `started` | Whether the project was started with the override, when attach didn't run it |
-| `review_now`; then for `review`: `confirm_wording` ... `confirm_policy`, `reviewer` | Review now; confirm each part |
+| `review_now`; then for `review`: `protected.<target type>`, `autonomy.<action>`, `act` (or, with `--parts`, `confirm_wording` ... `confirm_policy`), `reviewer`, `restart` | Review now; the targets never acted on; a five-minute limit the agent may apply on its own; the one confirmation (or each part's); who reviewed; restart the project with the agent's identities |
 | `remove` (for `detach`) | Remove the system's folders |
 
 ## Add an event source or a response connector

@@ -166,6 +166,29 @@ def write_settings(record: Attached) -> bool:
     return private.write(record.folder / "integrations.toml", settings_text(record))
 
 
+def add_token_files(record: Attached) -> bool:
+    """Q19c: name the tokens the review made in the system's integrations.toml, after its URL lines,
+    keeping the rest of the file as the person left it. False when there was nothing to add."""
+    path = record.folder / "integrations.toml"
+    try:
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+    except OSError:
+        return False
+    wanted = [line for line, name in (('read_token_file = "secrets/read.token"', "read.token"),
+                                      ('control_token_file = "secrets/control.token"', "control.token"))
+              if (record.folder / "secrets" / name).is_file()
+              and not any(item.split("=", 1)[0].strip() == line.split(" =", 1)[0] for item in lines)]
+    if not wanted:
+        return False
+    keys = [item.split("=", 1)[0].strip() for item in lines]
+    after = max((index for index, key in enumerate(keys) if key in {"read_url", "control_url"}), default=None)
+    if after is None:
+        return False
+    lines[after + 1:after + 1] = wanted
+    private.write(path, "\n".join(lines) + "\n", replace=True)
+    return True
+
+
 def stale_settings(record: Attached) -> str | None:
     """Why the kept integrations.toml doesn't fit this agent (its mode or URLs changed), or None."""
     import tomllib
