@@ -149,3 +149,94 @@ def test_the_agents_container_keeps_to_loopback_and_holds_no_socket(monkeypatch)
     monkeypatch.delenv("BRA_IN_CONTAINER", raising=False)
     with pytest.raises(SystemExit, match="only for the agent's container"):
         server.main(["--listen-all"])
+
+
+# ----- Q17: a complete draft for targeted controls (D38, D44) -----
+
+def signin_client(tmp_path):
+    """The vendored sign-in app (contract 1.2.0) behind a contract client, its reads open on loopback."""
+    from urllib.parse import urlsplit
+
+    from integrations.contract.client import ContractClient
+    from signin_system import SignInSystem
+
+    system = SignInSystem(read_token=None)
+
+    def transport(method, url, headers, body):
+        parts = urlsplit(url)
+        return system.contract.handle(method, parts.path + (f"?{parts.query}" if parts.query else ""), headers, body)
+    return ContractClient(ContractSettings("signin", "http://127.0.0.1:8780", "http://127.0.0.1:8780", None, None),
+                          transport)
+
+
+def test_the_sign_in_app_drafts_whole_with_no_manifest_written_by_hand(tmp_path, monkeypatch):
+    """Q17d: drafted with the shipped manifest hidden, the sign-in app's two targeted actions match the
+    reviewed manifest; its policy protects loopback, the health checkers and admin; and the gate asks a
+    person for a rate limit until the review's offer is taken (Q19)."""
+    from datetime import datetime, timezone
+
+    from bounded_agent import attach
+    from integrations.contract import manifest as manifests
+    from integrations.contract.catalog import Catalog
+    from integrations.contract.manifest import Manifest
+    from product import gate
+
+    shipped = json.loads((REPO / "manifests" / "signin" / "manifest.json").read_text(encoding="utf-8"))
+    monkeypatch.setattr(manifests, "MANIFESTS", tmp_path / "no-manifests")  # this build ships none for it
+    assert attach.committed_manifest("signin") is None
+    manifest, reference = drafting.draft(signin_client(tmp_path))
+    validate(manifest)
+    validate_envelope(reference)
+    fields = ("target", "target_type", "target_format", "target_from", "max_duration_seconds", "default_duration_seconds")
+    drafted = {action["name"]: action for action in manifest["actions"]}
+    for action in shipped["actions"]:
+        mine = drafted[action["name"]]
+        assert {key: mine.get(key) for key in fields} == {key: action.get(key) for key in fields}, action["name"]
+        assert {name: (bounds["minimum"], bounds["maximum"]) for name, bounds in mine["parameters"].items()} == {
+            name: (bounds["minimum"], bounds["maximum"]) for name, bounds in action["parameters"].items()}
+        assert all(bounds["default"] == bounds["minimum"] for bounds in mine["parameters"].values())
+        assert mine["reversal"] == action["reversal"] and mine["autonomy"] is False
+    assert drafted["rate_limit_logins"]["could_stop"] == "what the client it names does beyond the limit, for a while"
+    policy = reference["response_policies"][0]
+    assert "autonomy" not in policy and policy["approval_required_for"] == policy["allowed_actions"][1:]
+    assert policy["limits"] == {"protected": {"client": ["127.0.0.1", "::1"], "account": ["admin"]}}
+
+    catalog = Catalog(Manifest(manifest, tmp_path, "draft", "draft", pinned=False))
+    now = datetime(2026, 11, 21, 12, 0, tzinfo=timezone.utc)
+
+    def judged(operation, target, parameters, duration=None):
+        return gate.judge({"operation": operation, "target": target, "parameters": parameters,
+                           "duration_seconds": duration}, catalog=catalog, policy=policy, now=now)
+    limit = judged("rate_limit_logins", "198.51.100.7", {"per_minute": 1}, 300)
+    assert limit["outcome"] == "approval" and "always needs your approval" in limit["reason"]
+    for target in ("127.0.0.1", "::1"):
+        assert judged("rate_limit_logins", target, {"per_minute": 1}, 300)["outcome"] == "denied"
+    assert judged("disable_account", "admin", {})["outcome"] == "denied"
+    assert judged("disable_account", "dana", {})["outcome"] == "approval"
+
+
+def test_a_target_the_standard_events_dont_name_is_asked_or_stops_with_its_key(tmp_path):
+    """Q17b: with no `login` events to take a target from, the draft asks where it comes from
+    (answers-file key `target_from.<action>`), and a script without that answer stops naming it."""
+    from bounded_agent.ask import Asker, NeedsAnswer
+
+    client = signin_client(tmp_path)
+
+    class NoLogins:
+        def read(self, route):
+            answer = client.read(route)
+            if route == "/capabilities":
+                answer = {**answer, "event_types": ["control_changed"]}
+            return answer
+    with pytest.raises(drafting.NeedsTargetFrom, match='target_from.rate_limit_logins'):
+        drafting.draft(NoLogins())
+    asker = Asker({"target_from.rate_limit_logins": "detail.client", "target_from.disable_account": "detail.account"},
+                  interactive=False)
+    ask = lambda item: asker.text(f"target_from.{item['name']}", "where", check=drafting.target_path)  # noqa: E731
+    manifest, _ = drafting.draft(NoLogins(), ask_target=ask)
+    assert [action["target_from"] for action in manifest["actions"]] == ["detail.client", "detail.account"]
+    with pytest.raises(NeedsAnswer, match='"target_from.rate_limit_logins"'):
+        drafting.draft(NoLogins(), ask_target=lambda item: Asker({}, interactive=False).text(
+            f"target_from.{item['name']}", "where", check=drafting.target_path))
+    with pytest.raises(ValueError, match="event path"):
+        drafting.draft(NoLogins(), ask_target=lambda item: "not a path!")

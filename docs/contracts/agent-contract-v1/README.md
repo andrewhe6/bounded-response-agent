@@ -1,4 +1,4 @@
-# Agent contract 1.1.0
+# Agent contract 1.2.0
 
 What a Docker system serves so the bounded response agent can watch it and, with authority the
 agent's reviewed policy gives, contain it (decisions D19 and D32). The agent repository owns this
@@ -14,7 +14,7 @@ system.
 
 ## Versions
 
-`contract_version` is `MAJOR.MINOR.PATCH`. This document is 1.1.0. A MINOR release adds optional
+`contract_version` is `MAJOR.MINOR.PATCH`. This document is 1.2.0. A MINOR release adds optional
 fields or routes; the agent ignores neither, so it refuses a system whose MAJOR differs from the
 one its connector speaks, and reads a newer MINOR only for the fields it knows (every schema here
 refuses unknown fields, so a newer MINOR means a newer agent build).
@@ -31,6 +31,15 @@ show the new shapes):
 - *Standard events.* A `login` event has a fixed shape, so one rule reads every source that
   reports one (see [Standard events](#standard-events)).
 - *A `rate_limit` kind*, and the error `invalid_parameters`.
+
+**What 1.2.0 adds** (revision 12, decision D44), optional too, so a 1.1.0 answer is still a valid
+1.2.0 answer (`capabilities.protected.json` shows the new field):
+
+- *Declared protected targets.* A targeted action may list `protected_targets`: at most 20 targets,
+  each in its `target_format`, that the system always refuses (a health checker's address, an
+  administrator's account). The system refuses them as it refuses any target it won't take (`422
+  invalid_target`); listing them lets the agent's draft protect them without a person typing them.
+  A reversal lists none: lifting a control needs only a well-formed target.
 
 ## Listeners, identities and limits
 
@@ -93,7 +102,9 @@ its target from the request: its `target` describes what it may take, and a requ
 target in its `target_format`: `ip_address` (an IPv4 or IPv6 address, written as Python's
 `ipaddress` writes it) or `identifier` (a letter or digit, then up to 63 letters, digits, `.`,
 `_`, `@` or `-`). The system refuses a target it won't take (a protected account, an address
-outside its test range) as `422 invalid_target`, whatever the agent's policy says. Its
+outside its test range) as `422 invalid_target`, whatever the agent's policy says, and since 1.2.0
+may list the ones it always refuses as `protected_targets` (each in the target format; the
+`contract_kit` helper refuses them before the system's own check). Its
 `parameters` map each name to `{"type": "integer", "minimum", "maximum", "description"}`; a request
 names every one, within its bounds. Its reversal names the same target and no parameters.
 
@@ -180,4 +191,6 @@ a control whose outcome it doesn't know: it asks `/operations/{operation_id}`.
 `bounded-agent verify-system` (O12a) checks a running system against this contract, read-only: every read
 against its schema, paging and the deployment binding, loopback-only listeners, and no secret or
 scenario name in any answer; since 1.1.0, also that every targeted action names a target format and
-that the standard events it reports keep their shape.
+that the standard events it reports keep their shape; since 1.2.0, that each protected target is in
+its action's format and that `/controls` holds none of them (read-only, the check sees that the
+system never applied one; it sends no control to see the refusal).

@@ -228,8 +228,9 @@ agent.
   `detail.address`), bounded integer parameters and, for a temporary control, a longest duration,
   which the system enforces itself, agent or not.
 - Refuse what the system must never do, in the system itself (`eligible`: a protected account, its
-  own health checker), whatever the agent asks. The control identity reaches only the declared
-  operations.
+  own health checker), whatever the agent asks, and declare the targets it always refuses
+  (`protected_targets`, contract 1.2.0): attach's draft then protects them in the policy for you.
+  The control identity reaches only the declared operations.
 - Write the policy's limits (`limits` in the reviewed reference's policy, decision 0002's fifth
   amendment): which targets are protected, what may run automatically (eligible targets, the longest
   duration, parameter bounds), the hard limits and the repeat cap, and how far a plan may go. An

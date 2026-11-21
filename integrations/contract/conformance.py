@@ -4,8 +4,10 @@ The agent's counterpart of a lab's own `verify.py`: every read route against its
 deployment and the run named the same everywhere, event paging (`after`, `limit`, `truncated`,
 the retention fields), the listener on loopback or one Compose service, the read identity enforced
 when the system says it is, no token, secret or scenario word in any answer, the contract MAJOR,
-and the 1.1.0 rules (targeted actions name a target format; standard events keep their shape; a
-system with no actions is observed only). With the system's pinned manifest, also that the
+the 1.1.0 rules (targeted actions name a target format; standard events keep their shape; a
+system with no actions is observed only) and the 1.2.0 one (each protected target a targeted action
+declares is in its format, and none is held: read-only, the check sees that the system never applied
+one, not a refusal it would have to provoke). With the system's pinned manifest, also that the
 capabilities offer every action and probe the manifest names. It sends nothing but GETs, and
 prints no token.
 """
@@ -17,6 +19,8 @@ import re
 from typing import Any
 
 import contract_kit
+
+from contract_kit.system import FORMATS
 
 from integrations.contract.client import ContractClient, ContractProblem
 from integrations.contract.manifest import Manifest
@@ -85,6 +89,9 @@ def verify(settings: ContractSettings, client: ContractClient | None = None, man
                          "Keep scenario names and expected answers out of the reads."))
     if "/capabilities" in answers:
         results.append(_actions(answers["/capabilities"]["actions"]))
+        protected = _protected(answers["/capabilities"]["actions"], answers.get("/controls"))
+        if protected is not None:
+            results.append(protected)
     if "/events" in answers:
         standard = _standard_events(answers["/events"]["events"])
         if standard is not None:
@@ -125,6 +132,29 @@ def _actions(actions: list[dict[str, Any]]) -> Check:
     targeted = sum(1 for action in forward.values() if "target_type" in action)
     temporary = sum(1 for action in forward.values() if "max_duration_seconds" in action)
     return Check("OK", "Actions", f"{len(forward)} forward action(s): {targeted} targeted, {temporary} temporary")
+
+
+def _protected(actions: list[dict[str, Any]], controls: dict[str, Any] | None) -> Check | None:
+    """1.2.0: each target a targeted action declares protected is in the action's target format, and
+    `/controls` holds none of them in effect; None when no action declares any."""
+    declared = {action["name"]: action for action in actions if action.get("protected_targets")}
+    if not declared:
+        return None
+    problems = []
+    for name, action in declared.items():
+        check = FORMATS.get(action.get("target_format", ""))
+        if check is None or not all(check(target) for target in action["protected_targets"]):
+            problems.append(f"{name} protects a target out of its format")
+            continue
+        held = ((controls or {}).get("controls") or {}).get(name) or {}
+        if any(item["in_effect"] and item["target"] in action["protected_targets"] for item in held.get("targets", [])):
+            problems.append(f"{name} holds a target it declares protected")
+    if problems:
+        return Check("FAIL", "Protected targets", "; ".join(sorted(problems)[:4]),
+                     "List only targets in the action's format that the system always refuses (contract 1.2.0).")
+    count = sum(len(action["protected_targets"]) for action in declared.values())
+    return Check("OK", "Protected targets", f"{count} declared by {len(declared)} action(s), each in its format and "
+                 "none held")
 
 
 def _standard_events(events: list[dict[str, Any]]) -> Check | None:

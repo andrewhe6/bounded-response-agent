@@ -323,4 +323,4 @@ def test_an_observe_only_system_declares_no_actions():
     assert capabilities["actions"] == [] and contract.handle("GET", "/controls", {})[1]["controls"] == {}
     body = json.dumps({"operation_id": "OP-000000000001", "target": "x", "run_id": contract.run_id}).encode()
     assert contract.handle("POST", "/controls/anything", CONTROL, body)[1]["error"] == "unknown_action"
-    assert contract.handle("GET", "/ready", {})[1]["contract_version"] == "1.1.0"
+    assert contract.handle("GET", "/ready", {})[1]["contract_version"] == "1.2.0"

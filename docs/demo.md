@@ -31,7 +31,7 @@ bounded-agent attach signin-demo
 ```
 
 Answer its questions with their defaults (controls over HTTP; the reviewed manifest the agent ships).
-Expected: it finds the contract on `127.0.0.1:8780` (agent contract 1.1.0), makes the agent's
+Expected: it finds the contract on `127.0.0.1:8780` (agent contract 1.2.0), makes the agent's
 tokens, prints a `docker compose ... up -d` with the identities override and asks to run it
 (answer **yes**), then runs the system check: every line `[ OK ]`, including *Actions: 2 forward
 action(s): 2 targeted, 1 temporary*, *Standard events* and *Manifest*. It uses the reviewed

@@ -128,6 +128,7 @@ def parser() -> argparse.ArgumentParser:
     drafting.add_argument("system", nargs="?", help="an attached system: the draft goes into its folder")
     drafting.add_argument("--read-url", help="or any system's loopback read URL: the draft goes into drafts/")
     drafting.add_argument("--read-token-file")
+    answers_option(drafting)
     folder_options(drafting, runtime=False)
     commands.add_parser("version", help="print the version, the configuration folder and the runtime folder")
     return top
@@ -210,7 +211,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.system and not args.read_url:
             from bounded_agent import attach
             try:
-                attach.manifest_step(attached(args.system), print)
+                attach.manifest_step(attached(args.system), print, asker=asker_for(args))
             except (attach.Stop, ValueError) as error:
                 print(error)
                 return 1
@@ -219,7 +220,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise SystemExit(f"{PROG} draft: name an attached system, or give --read-url.")
         from bounded_agent import draft
         return draft.main(["--read-url", args.read_url,
-                           *(["--read-token-file", args.read_token_file] if args.read_token_file else [])])
+                           *(["--read-token-file", args.read_token_file] if args.read_token_file else []),
+                           *(["--answers", str(args.answers)] if args.answers else [])])
     port = args.port
     if port is None:
         record = attached(args.system) if args.system else None

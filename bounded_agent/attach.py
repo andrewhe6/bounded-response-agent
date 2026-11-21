@@ -259,8 +259,10 @@ def report(results: list[Check], say: Callable[[str], None]) -> None:
             say(f"       Fix: {result.fix}")
 
 
-def manifest_step(record: Attached, say: Callable[[str], None], *, client=None) -> str:
-    """The committed manifest, or a local one: kept when it exists, drafted from the system otherwise."""
+def manifest_step(record: Attached, say: Callable[[str], None], *, client=None, asker: Asker | None = None) -> str:
+    """The committed manifest, or a local one: kept when it exists, drafted from the system otherwise.
+    Where a targeted action's target comes from, when the system's standard events don't say, is
+    asked (answers-file key `target_from.<action>`, Q17b)."""
     if record.manifest == "committed":
         say(f"Using the reviewed manifest this build ships for {record.system}, pinned in manifests/lock.json.")
         return "committed"
@@ -271,7 +273,14 @@ def manifest_step(record: Attached, say: Callable[[str], None], *, client=None) 
     from integrations.contract.client import ContractClient
     from integrations.contract.manifest import validate
 
-    manifest, reference = draft.draft(client or ContractClient(contract_settings_for(record)))
+    def ask_target(item: dict) -> str:
+        if asker is None:
+            raise draft.NeedsTargetFrom(item["name"])
+        return asker.text(f"target_from.{item['name']}",
+                          f"{item['name']} acts on one {item['target_type']}. Which event field names it "
+                          "(such as detail.address)", check=draft.target_path)
+
+    manifest, reference = draft.draft(client or ContractClient(contract_settings_for(record)), ask_target=ask_target)
     validate(manifest)
     if manifest["system"] != record.system:
         raise Stop(f"The system now calls itself {manifest['system']}, not {record.system}.")
@@ -364,7 +373,7 @@ def attach(text: str | None, asker: Asker, *, name: str | None = None, port: int
             return 0
         if not check_step(record, say, client=client):
             raise Stop(f"Fix what the check reports, then: bounded-agent attach {record.system}")
-        manifest_step(record, say, client=client)
+        manifest_step(record, say, client=client, asker=asker)
         if record.manifest == "local":
             from bounded_agent import review
             review.offer(record, asker, say)

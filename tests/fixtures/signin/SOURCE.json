@@ -5,6 +5,6 @@
   "tag_status": "not yet published: vendored from the lab's attach branch at the commit below; the tag goes on the lab pull request's merge commit, with this file unchanged",
   "commit": "dab29df0c70e5e1f399f22c3cd5779508abe7d5f",
   "sha256_lf": {
-    "signin.py": "f72e7b8080ad7afc02b7aeeda3974d39d37c76c99bcdc2d9be06a6310a6c3c88"
+    "signin.py": "771994313bba5fc97cedd265bd8a9798ce3fa04c874fd7ef3bd25e049de47443"
   }
 }

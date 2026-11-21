@@ -152,6 +152,14 @@ duration the system enforces itself, `expires_at` in `/controls`), the system ch
 whatever it offers. Next: the manifest's targeted actions and one policy gate over every request
 (Q11), and the Response agent's own options (Q13).
 
+**Contract 1.2.0 (revision 12, D44).** The connector reads 1.0.0, 1.1.0 and 1.2.0 systems alike. A
+targeted action may list the targets the system always refuses (`protected_targets`); attach's draft
+(`bounded_agent/draft.py`, Q17) copies them, and loopback for an address target, into the drafted
+policy's `limits.protected`, so the gate denies them before any request reaches the system, and the
+system check fails a protected target out of its format or one the system holds. The draft is now
+complete for targeted controls: their target's type, format and event path, their parameters and
+durations.
+
 **Its flows and its map (section S).** The connector's flow evidence (`integrations/contract/flows.py`)
 comes from the same model: every event a unit comes from is a flow (the first unit field is where it
 starts, the last where it goes), the counters `units.anomalies` names meter flows, and an opted-in
