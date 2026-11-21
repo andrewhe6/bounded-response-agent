@@ -554,8 +554,10 @@ def offer(location: Location, asker: Asker, say: Callable[[str], None], *, name:
         say("No adapter: serve the contract natively with contract_kit instead (docs/connect-a-system.md).")
         return None
     from bounded_agent.attach import Stop, _not_elsewhere, _system
-
-    system = asker.text("system", "The system's short name", default=name or system_name(project), check=_system)
+    # A project whose label names one service's output is named after that service (the SSH host's
+    # `bastion`, say); any other after its project.
+    named = system_name(next(iter(labeled))) if labeled and len(labeled) == 1 else system_name(project)
+    system = asker.text("system", "The system's short name", default=name or named, check=_system)
     _not_elsewhere(system, location)
     config = plan(location, asker, say, system, labeled=labeled, runner=runner)
     ports = host_ports(system)

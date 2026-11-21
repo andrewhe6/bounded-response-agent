@@ -268,6 +268,25 @@ def test_the_logs_read_is_exactly_one_fixed_command_and_nothing_read_is_shown(ho
     assert said == ["api: 4 of 4 lines read as JSON lines."] and "never-shown" not in "".join(said)
 
 
+def test_a_labeled_adapter_system_is_named_after_its_service_and_watches_only(home, monkeypatch):
+    """Q18d, settled 2026-11-21: a project whose label names one service's output is named after
+    that service (the SSH host's `bastion`), with its format from the label and no admin call."""
+    found, docker = location(home, services={"bastion": []})
+    monkeypatch.setattr(adapter, "free_udp", lambda port: True)
+    monkeypatch.setattr(adapter.localhost, "listening", lambda port: False)
+    said = []
+    record = adapter.offer(found, Asker({}, interactive=False, assume_yes=True), said.append, name=None,
+                           container=False, labeled={"bastion": "auth"}, runner=docker)
+    config = json.loads((record.folder / "adapter" / "adapter.json").read_text(encoding="utf-8"))
+    assert record.system == "bastion" and config["actions"] == [] and "admin_token" not in config["secrets"]
+    assert config["logs"][0]["map"]["login_denied_0"]["event_type"] == "login"
+    assert not [command for command in docker.commands if "logs" in command]  # the label named the format
+    found, _ = location(home, services={"web": [], "worker": []})
+    record = adapter.offer(found, Asker({}, interactive=False, assume_yes=True), said.append, name=None,
+                           container=False, labeled={"web": "access", "worker": "access"}, runner=docker)
+    assert record.system == "notes_demo"  # two labeled services: the project's name
+
+
 def test_the_proposed_format_is_the_default_and_the_readable_services_are_read(home, monkeypatch):
     """Q18c: with no answer for them, the services whose output a format reads are proposed, each
     with its format, and JSON lines with their kind field."""

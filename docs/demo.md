@@ -108,7 +108,7 @@ factor for an account, say), the card lists it under *Recommended for a person* 
 under *Denied and recommended*; it is never sent.
 
 **8. The second event source, observed only.** Attached in step 2 with its label's `auth` format
-and no admin call; review it (`bounded-agent review authlog_demo`: the detection part shows *Rule
+and no admin call, named `bastion` after its labeled service; review it (`bounded-agent review bastion`: the detection part shows *Rule
 S1 ... (standard)*) and confirm. Then, from `bounded-response-docker/authlog`:
 
 ```powershell
@@ -122,7 +122,7 @@ option: the host offers no control, so nothing is ever sent.
 **9. Pause, resume, clean up:** `bounded-agent disable signin` offers to undo the disabled account
 (approve it) and pauses the agent; `bounded-agent status` says *paused*; `bounded-agent enable
 signin` resumes it and says what it missed. `bounded-agent dashboard` shows both systems on one
-page. Then `bounded-agent detach signin` and `bounded-agent detach authlog_demo` (answer yes to
+page. Then `bounded-agent detach signin` and `bounded-agent detach bastion` (answer yes to
 remove their folders), and `docker compose down -v` in both lab folders.
 
 The same claims run offline in the test suite (`tests/test_usbc_demo.py` names the test for each),

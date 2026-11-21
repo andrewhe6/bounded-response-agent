@@ -116,6 +116,7 @@ Next: [attach the agent to a system](connect-a-system.md): `bounded-agent attach
 | Private configuration folder | The model settings (`overrides.toml`) and the API key file; the local lock (`lock.json`) and its key (`lock.key`), which pin the manifests you review; and, in `systems/<system>/`, each attached system's settings, tokens, overrides and manifest. Never inside a repository, never printed | `~/.bounded-response-conf` (Windows: `C:\Users\<you>\.bounded-response-conf`); `BRA_CONFIG_DIR` or `--config-dir` chooses another |
 | Runtime folder | Each system's agent: its store (`agent.sqlite3`), journals, log and process ID, in `<system>/` | `~/.bounded-response-runtime`; `BRA_RUNTIME_ROOT` chooses another, and `BRA_RUNTIME_DIR` or `--runtime-dir` one agent's own |
 | System locks | One small file per system, so only one agent writes to it | `<temp>/bounded-response-agent/locks` |
+| Login entry | One per-user entry that starts the agents at login, while any system wants it (`bounded-agent autostart`) | Windows: `bounded-agent.cmd` in your Startup folder; macOS: `~/Library/LaunchAgents/org.bounded-response.agent.plist`; Linux: `~/.config/autostart/bounded-agent.desktop`; `BRA_LOGIN_HOME` names another home for it |
 | The program | The agent and its Python, which uv manages | `uv tool dir` prints where; uv's own Python downloads are in `uv python dir` |
 
 ## Upgrade
