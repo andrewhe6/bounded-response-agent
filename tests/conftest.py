@@ -10,6 +10,8 @@ from pathlib import Path
 # runtime root of the tests' own, never the attached systems' (~/.bounded-response-runtime).
 os.environ["BRA_CONFIG_DIR"] = str(Path(tempfile.gettempdir()) / "bra-tests-private-config-absent")
 os.environ["BRA_RUNTIME_ROOT"] = str(Path(tempfile.gettempdir()) / "bra-tests-runtime-root")
+# And a home of their own for the login entry (Q21c): a test never writes the user's login items.
+os.environ["BRA_LOGIN_HOME"] = str(Path(tempfile.gettempdir()) / "bra-tests-login-home")
 os.environ.pop("BRA_SYSTEM", None)
 
 import pytest  # noqa: E402

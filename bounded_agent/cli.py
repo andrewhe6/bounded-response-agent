@@ -8,6 +8,8 @@
     bounded-agent start SYSTEM | stop SYSTEM    one system's agent, in the background
     bounded-agent stop --all                    every running agent (the installer does, before an upgrade)
     bounded-agent detach SYSTEM                 stop it and, after asking, remove its folders
+    bounded-agent disable SYSTEM | enable SYSTEM pause its agent in place, or resume it (Q21)
+    bounded-agent autostart on|off SYSTEM       whether its agent starts when you log in
     bounded-agent identities SYSTEM             attach's step: the agent's tokens and their override
     bounded-agent verify-system [SYSTEM]        attach's step: the system against the agent contract, read-only
     bounded-agent draft SYSTEM                  attach's step: a draft manifest from the system; never pinned
@@ -109,12 +111,14 @@ def parser() -> argparse.ArgumentParser:
                                   "tokens"),
                        ("detach", "stop a system's agent and, after asking, remove its folders")):
         command = commands.add_parser(verb, help=text)
-        command.add_argument("system", nargs="?" if verb == "stop" else None)
+        command.add_argument("system", nargs="?" if verb in {"stop", "start"} else None)
         if verb == "stop":
             command.add_argument("--all", action="store_true",
                                  help="stop every attached system's running agent (the installer does, before an upgrade)")
         if verb == "start":
             command.add_argument("--port", type=int)
+            command.add_argument("--at-login", action="store_true",
+                                 help="start each agent that starts at login (what the login entry runs)")
         if verb in {"detach", "review"}:
             answers_option(command)
         if verb == "review":
@@ -122,6 +126,17 @@ def parser() -> argparse.ArgumentParser:
                                  help="confirm each part of the draft in turn, instead of once for all")
         folder_options(command, runtime=False)
 
+    for verb, text in (("disable", "pause a system's agent in place: no scan, analysis or control"),
+                       ("enable", "resume a paused agent from where it left off")):
+        command = commands.add_parser(verb, help=text)
+        command.add_argument("system")
+        if verb == "disable":
+            answers_option(command)
+        folder_options(command, runtime=False)
+    starting = commands.add_parser("autostart", help="whether a system's agent starts when you log in")
+    starting.add_argument("switch", choices=["on", "off"])
+    starting.add_argument("system")
+    folder_options(starting, runtime=False)
     asking = commands.add_parser("requests", help="what waits for a person in each running agent")
     asking.add_argument("system", nargs="?")
     folder_options(asking, runtime=False)
@@ -209,10 +224,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Stopped {', '.join(stopped)}: start each again with bounded-agent start <system>." if stopped
               else "No agent was running.")
         return 0
+    if command == "start" and args.at_login:
+        from bounded_agent import autostart
+        return autostart.start_all()
+    if command in {"disable", "enable"}:
+        from bounded_agent import pausing
+        return pausing.disable(args.system, asker_for(args)) if command == "disable" else pausing.enable(args.system)
+    if command == "autostart":
+        from bounded_agent import autostart
+        return autostart.set_for(args.system, args.switch == "on")
     if command in {"start", "stop"}:
         from bounded_agent import agents
         if not args.system:
-            raise SystemExit(f"{PROG} stop: name a system, or give --all.")
+            raise SystemExit(f"{PROG} {command}: name a system" + (", or give --all." if command == "stop" else "."))
         record = attached(args.system)
         state = agents.start(record, port=args.port) if command == "start" else agents.stop(record)
         print(f"{record.system}: {state.url if state.running else state.detail}")

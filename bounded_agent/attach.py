@@ -512,6 +512,11 @@ def _attach_one(text: str | None, asker: Asker, *, name: str | None, port: int |
             from bounded_agent import review
             review.offer(record, asker, say)
         state = run_step(record, say, port=port, start=start)
+        if record.mode != "container":
+            from bounded_agent import autostart
+            record.autostart = asker.yes("autostart", "Start this agent when you log in?", default=True)
+            systems.save(record)
+            autostart.sync(say)
     except (Stop, ValueError, compose.DockerUnavailable) as problem:
         say(str(problem))
         return 1

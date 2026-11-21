@@ -83,7 +83,10 @@ export function systemModel(overview) {
       ...(connector.pinned === undefined ? [] : [['Manifest', connector.pinned
         ? `pinned in ${connector.lock || 'its lock'}` : 'not pinned: observing only, every grant refused']]),
     ],
+    paused: Boolean(overview.paused),
     watch: [
+      ['Agent', overview.paused ? 'paused: it scans, analyzes and sends nothing, and refuses every grant, until you '
+        + 'resume it' : 'running'],
       ['Scans', `every ${watch.interval_seconds ?? '–'} seconds, whether or not this page is open`],
       ['Analyses', watch.analyze_headless ? 'analyzes with no dashboard open (analyze_headless is on)'
         : 'start only while a dashboard is open'],
@@ -120,7 +123,9 @@ export function loadSystem(overview, actions) {
   const model = systemModel(overview);
   fill(byId('system'),
     h('section', { class: 'system-part' }, h('h3', null, 'Connected system'), rows(model.connector)),
-    h('section', { class: 'system-part' }, h('h3', null, 'Watch'), rows(model.watch)),
+    h('section', { class: 'system-part' }, h('h3', null, 'Watch'), rows(model.watch),
+      h('p', null, h('button', { type: 'button', class: 'ghost', onclick: () => actions.pause(!model.paused) },
+        model.paused ? 'Resume' : 'Pause'))),
     h('section', { class: 'system-part' }, h('h3', null, 'Unusual activity in the counters'), rows(model.detection),
       model.anomalies.length ? table(['Anomaly', 'Rule', 'What was measured'], model.anomalies,
         (item) => [h('span', { class: 'mono' }, item.id), item.rule, item.summary])

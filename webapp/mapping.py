@@ -89,6 +89,8 @@ class Mapping:
             return JSONResponse({"error": "Supply exactly {\"map\": true}."}, status_code=400)
         if self.mapping_running():
             return JSONResponse({"error": "The Mapper is already mapping this system."}, status_code=409)
+        if getattr(self, "paused", False):
+            return JSONResponse({"error": "The agent is paused: resume it to map."}, status_code=409)
         self.mapper_state = {**deepcopy(IDLE), "status": "running", "message": "Capturing the run's flows."}
         self.mapper_task = asyncio.create_task(self.run_mapping())
         self.app.state.mapper_task = self.mapper_task

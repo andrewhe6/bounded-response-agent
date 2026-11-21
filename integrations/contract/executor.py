@@ -339,7 +339,9 @@ class ContractExecutor:
             return "denied_precondition"
 
     async def rollback(self, grant_id: str, rollback: dict) -> dict[str, Any]:
-        record = {"proposal_id": rollback.get("rollback_id"), "run_id": rollback.get("run_id")}
+        # A targeted control's undo names the target it was applied to (found by Q21b).
+        record = {"proposal_id": rollback.get("rollback_id"), "run_id": rollback.get("run_id"),
+                  "target": rollback.get("target")}
         attempted, path, mission = False, None, None
         reason = "denied_precondition"
         try:

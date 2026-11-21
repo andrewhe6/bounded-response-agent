@@ -169,13 +169,18 @@ test('the system tab reads the connector, the watch, detection and the operation
         verdict: 'not_applied', authorized_by: 'operator', detail: 'nothing changed', control_event_id: null }] },
   });
   assert.deepEqual(model.connector[0], ['System', 'Kiosk']);
+  assert.equal(model.paused, false);
+  assert.deepEqual(model.watch[0], ['Agent', 'running']);
+  const paused = systemModel({ paused: true });
+  assert.equal(paused.paused, true);
+  assert.match(paused.watch[0][1], /^paused: it scans, analyzes and sends nothing/);
   assert.equal(model.connector[3][1], 'run abcdef01…');
   assert.equal(model.connector.length, 5);  // no manifest row for a connector without one
   const pinned = (lock) => systemModel({ connector: { pinned: lock !== null, lock } }).connector[5];
   assert.deepEqual(pinned('the local lock (reviewed by Ana on 2026-11-19)'),
     ['Manifest', 'pinned in the local lock (reviewed by Ana on 2026-11-19)']);
   assert.deepEqual(pinned(null), ['Manifest', 'not pinned: observing only, every grant refused']);
-  assert.match(model.watch[1][1], /no dashboard open/);
+  assert.match(model.watch[2][1], /no dashboard open/);
   assert.match(model.detection[0][1], /^learning: 40 of 120 seconds \(8 scans\)/);
   assert.equal(model.detection[2][1], 'L1: Uploads above 1 MiB a minute');
   assert.deepEqual(model.anomalies.map((item) => [item.id, item.rule]), [

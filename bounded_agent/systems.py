@@ -54,6 +54,7 @@ class Attached:
     # output it reads.
     adapter_ports: dict[str, int] = field(default_factory=dict)
     log_services: list[str] = field(default_factory=list)
+    autostart: bool = False         # Q21c: its agent starts when the person logs in
 
     @property
     def folder(self) -> Path:

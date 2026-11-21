@@ -230,6 +230,8 @@ class Analysis:
 
     def investigation_busy(self) -> JSONResponse | None:
         """Why Investigation can't start now, as the 409 to return, or None."""
+        if getattr(self, "paused", False):
+            return JSONResponse({"error": "The agent is paused: resume it to analyze."}, status_code=409)
         if self.analysis_running() or self.investigation_state["status"] == "running":
             return JSONResponse({"error": "An Investigation run is already active."}, status_code=409)
         if self.response_state["status"] == "running":

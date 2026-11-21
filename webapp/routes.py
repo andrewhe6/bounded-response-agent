@@ -29,6 +29,7 @@ from webapp.inbox import Inbox
 from webapp.mapping import Mapping
 from webapp.mcp_tools import mcp_for
 from webapp.overview import Overview
+from webapp.pause import Pause
 from webapp.restore import Restore
 from webapp.review import Review
 from webapp.state import State
@@ -70,7 +71,8 @@ def static_files() -> dict[str, Path]:
             if path.is_file() and path.suffix in TYPES}
 
 
-class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, AutonomyWiring, Mapping, Overview, Inbox):
+class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, AutonomyWiring, Mapping, Overview, Inbox,
+                Pause):
     """One dashboard app: the shared state with every stage's behavior."""
 
     def __init__(self, app: Any, port: int, watch_loop: bool, connector: Any, mcp: Any) -> None:
@@ -79,6 +81,7 @@ class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, Autono
         self.build_watch()
         self.init_autonomy()
         self.init_mapping()
+        self.init_pause()
         self.static = static_files()
         # Test seams for Investigation alone and Response alone; no route reaches them.
         app.state.investigation_only = self.investigation_only
@@ -89,6 +92,8 @@ class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, Autono
                 Route("/favicon.ico", self.favicon),
                 Route("/static/{path:path}", self.asset),
                 Route("/api/agent", self.agent),
+                Route("/api/agent/pause", self.pause_toggle, methods=["POST"]),
+                Route("/api/controls", self.controls_status),
                 Route("/api/overview", self.overview),
                 Route("/api/incidents", self.incidents_list),
                 Route("/api/incidents/{incident_id}", self.incident_detail),

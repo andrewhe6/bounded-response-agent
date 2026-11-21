@@ -115,6 +115,7 @@ class Scanner:
             self.events = []
         new = [event for event in page["events"] if event["sequence"] > after]
         gap = page["first_retained"] > after + 1 and page["latest_sequence"] > after
+        lost = max(0, page["first_retained"] - after - 1) if gap and not changed else 0
         self.events = (self.events + new)[-MAX_EVENTS:]
         self.run_id, self.sequence = run, max([after, *(event["sequence"] for event in new)])
         telemetry = health["telemetry"]
@@ -126,6 +127,7 @@ class Scanner:
             series = ((series or []) + self.runtime.series(runtime))[:64]
         return {"run_id": run, "run_changed": changed, "latest_sequence": page["latest_sequence"],
                 "healthy": health["healthy"], "business": health["business"]["count"], "new": new, "gap": gap,
+                "lost": lost,
                 "events": list(self.events), "controls": {"run_id": run, **controls["controls"]},
                 "complete": complete, "control_events": self.control_events(), "health": health,
                 "service_down_event": self.service_down(health), "components": None,

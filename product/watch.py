@@ -146,6 +146,7 @@ class Watch:
                                         key=connector.id)
         self.ledger = CallLedger(store=store, now=clock())
         self.enabled = True
+        self.resume_note = False             # Q21a: the first scan after a resume says what was lost
         self.last_seen: datetime | None = None
         self.status, self.message = "starting", "Waiting for the first scan."
         self.last_scan: dict[str, Any] | None = None
@@ -533,7 +534,8 @@ class Watch:
     async def _tick(self) -> None:
         now, words, system = self.clock(), self.words, self.words.system
         if not self.enabled:
-            self._set("off", "The automatic watch is off.")
+            if self.status != "paused":  # Q21a: a paused agent says so
+                self._set("off", "The automatic watch is off.")
             return
         snap = self.stages()
         self._observe(snap, now)
@@ -610,6 +612,12 @@ class Watch:
                     self.note("agent", "the mission is unhealthy after the agent's own control, as the Executor "
                                        "reported; nothing is analyzed while it is down (0 model calls)")
                 self.healthy = False
+        if self.resume_note:
+            self.resume_note = False
+            lost = scan.get("lost") or 0
+            self.note("info", f"resumed at event {scan['latest_sequence']}: "
+                      + (f"{lost} event(s) left the system's retained log while the agent was paused, unread"
+                         if lost else "nothing was lost while the agent was paused"))
         if scan["gap"] and new:
             self.note("warn", words.tail_gap)
         self._observe_flows(scan, new, now)

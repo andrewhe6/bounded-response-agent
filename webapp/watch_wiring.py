@@ -141,6 +141,8 @@ class WatchWiring:
                 raise ValueError
         except (ValueError, TypeError, UnicodeError):
             return JSONResponse({"error": "Supply exactly {\"enabled\": true|false}."}, status_code=400)
+        if data["enabled"] and getattr(self, "paused", False):
+            return JSONResponse({"error": "The agent is paused: resume it to watch."}, status_code=409)
         self.watch.set_enabled(data["enabled"])
         return JSONResponse(self.watch.view(), headers={"Cache-Control": "no-store"})
 

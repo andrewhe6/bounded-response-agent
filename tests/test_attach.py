@@ -660,6 +660,7 @@ def test_yes_takes_every_default_and_runs_the_up_it_needs(home, signin_listener)
     assert status == 0, said
     record = systems.load("signin")
     assert (record.system, record.control_via, record.manifest) == ("signin", "http", "committed")
+    assert record.autostart is True  # Q21c: --yes takes "start this agent when you log in"
     assert [run[0][-2:] for run in visible.runs] == [["up", "-d"]] and started == [("signin", None)]
     assert "manifest pinned in manifests/lock.json" in said
 
@@ -758,3 +759,27 @@ def test_a_labeled_system_is_drafted_even_when_this_build_ships_its_manifest(hom
     manifest = json.loads((record.folder / "manifest.json").read_text(encoding="utf-8"))
     assert not any(action["autonomy"] for action in manifest["actions"])
     assert not (record.folder / "secrets").exists() and "Let it act: bounded-agent review signin" in said
+
+
+def test_detach_lists_what_its_agent_left_and_offers_each_lasting_undo_first(home, monkeypatch):
+    """Q21b: before detach stops the agent, it lists the controls still in effect; a temporary one
+    ends by itself, and a lasting one the person keeps stays, with what that means."""
+    from bounded_agent import terminal
+
+    record = record_for(home)
+    controls = {"controls": [
+        {"action_id": "OP-00000000000A", "action": "rate_limit_logins", "target": "198.51.100.7", "label": "limit",
+         "temporary": True, "expires_at": "2026-11-21T12:05:00Z"},
+        {"action_id": "OP-00000000000B", "action": "disable_account", "target": "dana", "label": "disable one account",
+         "temporary": False, "expires_at": None}], "paused": False}
+    calls, order = [], []
+    agent = terminal.Agent(record, lambda method, path, headers, body: calls.append(path) or (200, controls), "t" * 40)
+    monkeypatch.setattr(agents, "stop", lambda record: order.append("stop") or agents.Status(False, None, "stopped"))
+    said = []
+    asker = Asker({"undo.OP-00000000000B": False, "remove": False}, interactive=False)
+    assert detach.detach("notes", asker, said.append, agent=agent) == 0
+    text = "\n".join(said)
+    assert "limit on 198.51.100.7 (ends by itself at 2026-11-21T12:05:00Z)" in text
+    assert "disable one account on dana (lasts until it is undone)" in text
+    assert "It stays in effect. Once detached, the agent can't undo it" in text
+    assert calls == ["/api/controls"] and order == ["stop"]  # listed before it stopped; no undo was asked for

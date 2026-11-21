@@ -97,6 +97,16 @@ const actions = {
     if (!ok) return;
     await post('/api/detection', { relearn: true });
   }),
+  pause: (paused) => act(async () => {
+    const ok = await confirmDialog({ title: paused ? 'Pause this agent?' : 'Resume this agent?',
+      confirm: paused ? 'Pause' : 'Resume',
+      body: [h('p', null, paused
+        ? 'The agent stops scanning, starts no analysis and sends nothing; its held grants are cleared and what '
+          + 'waits for you expires. Controls already in effect stay. It stays paused across a restart.'
+        : 'The agent goes on watching from where it left off, and says what it missed.')] });
+    if (!ok) return;
+    await post('/api/agent/pause', { paused });
+  }),
   mapSystem: () => act(async () => {
     const ok = await confirmDialog({ title: 'Map this system?', confirm: 'Map',
       body: [h('p', null, "The Mapper reads the run's flow graph and drafts the system's business functions, what each "

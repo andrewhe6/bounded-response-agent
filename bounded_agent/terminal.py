@@ -113,8 +113,12 @@ def running(system: str | None = None, say: Callable[[str], None] = print) -> li
             say(f"{system} isn't attached (bounded-agent list).")
             continue
         agent = connect(record)
+        from bounded_agent.pausing import paused
         if agent is None:
-            say(f"{record.system}: its agent isn't running here (bounded-agent start {record.system}).")
+            say(f"{record.system}: its agent isn't running here (bounded-agent start {record.system})"
+                + (", and it is paused." if paused(record) else "."))
+        elif paused(record):
+            say(f"{record.system}: paused, so nothing waits (bounded-agent enable {record.system}).")
         else:
             found.append(agent)
     return found
@@ -229,8 +233,8 @@ def outcome(agent: Agent, row: dict[str, Any], say: Callable[[str], None], *, sl
             return 1
         sleep(0.5)
     status, message = state.get("status"), state.get("message", "")
-    if status == "verified":
-        say(f"Applied and verified: {message}")
+    if status in ("verified", "restored"):
+        say(f"{'Undone' if status == 'restored' else 'Applied'} and verified: {message}")
         return 0
     say(f"{str(status).replace('_', ' ').capitalize()}: {message}")
     return 1
@@ -282,25 +286,34 @@ def reject(action_id: str, asker: Asker, say: Callable[[str], None] = print, *, 
     return answer(agent, row, "reject", say, reason=reason)
 
 
+def request_undo(agent: Agent, action_id: str) -> tuple[dict[str, Any] | None, str]:
+    """Ask one agent for the undo of the verified control an action ID applied: the waiting undo's
+    row, or None and why. The undo then waits for an exact approval, like any undo."""
+    try:
+        candidates = agent.get("/api/rollback").get("candidates") or []
+    except Unreachable as problem:
+        return None, str(problem)
+    candidate = next((item for item in candidates if item.get("action_id") == action_id), None)
+    if candidate is None:
+        return None, "no control it applied with that ID can be undone now"
+    status, reply = agent.call("POST", "/api/rollback/request", {key: candidate[key] for key in
+                                                                ("key", "action", "target")})
+    if status != 200 or type(reply) is not dict or not reply.get("proposal"):
+        return None, (reply or {}).get("error", "no undo could be proposed") if type(reply) is dict else "no answer"
+    return waiting(agent.system, {}, {}, reply)[0], ""
+
+
 def undo(action_id: str, say: Callable[[str], None] = print, *, found: list[Agent] | None = None) -> int:
     """Ask for the undo of the verified control an action ID applied; it then waits for approval."""
     for agent in running(None, say) if found is None else found:
-        try:
-            candidates = agent.get("/api/rollback").get("candidates") or []
-        except Unreachable as problem:
-            say(str(problem))
+        row, error = request_undo(agent, action_id)
+        if row is None:
+            if not error.startswith("no control it applied"):
+                say(f"Refused: {error}")
+                return 1
             continue
-        candidate = next((item for item in candidates if item.get("action_id") == action_id), None)
-        if candidate is None:
-            continue
-        status, reply = agent.call("POST", "/api/rollback/request", {key: candidate[key] for key in
-                                                                    ("key", "action", "target")})
-        if status != 200 or type(reply) is not dict or not reply.get("proposal"):
-            say(f"Refused: {(reply or {}).get('error', 'no undo could be proposed') if type(reply) is dict else 'no answer'}")
-            return 1
-        rollback = reply["proposal"]
-        say(f"The undo {rollback['rollback_id']} ({rollback['action']} on {rollback['target']}) waits for your approval: "
-            f"bounded-agent approve {rollback['rollback_id']}")
+        say(f"The undo {row['id']} ({row['action']} on {row['target']}) waits for your approval: "
+            f"bounded-agent approve {row['id']}")
         return 0
     say(f"No control the agents applied with the ID {action_id[:40]} can be undone now.")
     return 1
@@ -323,6 +336,7 @@ def follow(system: str, asker: Asker, say: Callable[[str], None] = print, *, ask
             return 1
     say(f"Following {agent.system}'s agent; Ctrl+C leaves.")
     after: int | None = None
+    was_paused: bool | None = None
     proposals: set[str] = set()
     asked: set[str] = set()
     execution: tuple[Any, Any] | None = None
@@ -338,6 +352,13 @@ def follow(system: str, asker: Asker, say: Callable[[str], None] = print, *, ask
                 for entry in data.get("log") or []:
                     say(f"{str(entry.get('time', ''))[11:19]}  {entry.get('text', '')}")
             after = data.get("log_next", after)
+            if data.get("paused") != was_paused:
+                if data.get("paused"):
+                    say(f"{agent.system} is paused: nothing is scanned, analyzed or sent "
+                        f"(bounded-agent enable {agent.system}).")
+                elif was_paused:
+                    say(f"{agent.system} runs again.")
+                was_paused = bool(data.get("paused"))
             response = data.get("response") or {}
             proposal = response.get("proposal")
             if proposal and proposal.get("proposal_id") not in proposals:

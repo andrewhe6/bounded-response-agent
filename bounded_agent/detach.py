@@ -35,11 +35,15 @@ def pin_state(record: Attached) -> str:
 
 
 def rows() -> list[dict[str, str]]:
+    from bounded_agent.pausing import paused
+
     found = []
     for record in systems.attached():
         state = agents.status(record)
         where = f"project {record.project}" if record.kind == "compose" else record.read_url
         agent = (f"running {state.url}" if state.running else state.detail) + (" (container)" if record.mode == "container" else "")
+        if paused(record):
+            agent += ", paused"
         found.append({"system": record.system, "where": where, "agent": agent,
                       "manifest": f"{record.manifest}, {pin_state(record)}"})
     return found
@@ -65,7 +69,7 @@ def _inside(path: Path, root: Path) -> bool:
     return path.resolve() != root.resolve()
 
 
-def detach(system: str, asker: Asker, say: Callable[[str], None] = print) -> int:
+def detach(system: str, asker: Asker, say: Callable[[str], None] = print, *, agent=None) -> int:
     record = systems.load(system)
     if record is None:
         say(f"{system} isn't attached (bounded-agent list).")
@@ -75,6 +79,11 @@ def detach(system: str, asker: Asker, say: Callable[[str], None] = print) -> int
         say(f"Stop its container first: docker compose {' '.join(record.compose_args())} rm -s -f "
             f"{service_name(record)}")
     else:
+        from bounded_agent import pausing, terminal
+        running = agent or terminal.connect(record)
+        if running is not None:  # Q21b: what it leaves in effect, before it stops
+            pausing.offer_undos(running, asker, say, later="Once detached, the agent can't undo it: it stays in "
+                                                           "the system until it is changed there.")
         state = agents.stop(record)
         say(f"The agent for {system}: {state.detail}.")
         if state.running:
@@ -89,8 +98,9 @@ def detach(system: str, asker: Asker, say: Callable[[str], None] = print) -> int
     for path, root in ((folder, paths.systems_dir()), (runtime, paths.runtime_root())):
         if path.exists() and _inside(path, root):
             shutil.rmtree(path)
-    from bounded_agent import review
+    from bounded_agent import autostart, review
     review.unpin(system)
+    autostart.sync(say)  # the login entry goes with the last system that wants it (Q21c)
     say(f"Detached {system}.")
     if applied and record.project:
         say(f"If you started {record.project} with the agent's override, it stays in force until you start it "

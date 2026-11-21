@@ -83,6 +83,7 @@ class Overview:
             log = log[-LOG_DEFAULT:]
         return JSONResponse({
             "server_time": now.isoformat(),
+            "paused": getattr(self, "paused", False),
             "system": {"status": watch.status, "message": watch.message, "problem": watch.problem,
                        "last_scan": deepcopy(watch.last_scan),
                        "components": deepcopy((watch.components or {}).get("components")),

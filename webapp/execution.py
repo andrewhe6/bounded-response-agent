@@ -194,8 +194,11 @@ class Execution:
                 entry = self.connector.catalog.forward(result["action"])
                 self.agent_controls[entry.name] = {"run_id": result["run_id"],
                                                    "control_event_id": result["control_event_id"]}
+                # A targeted control's record keeps the target it was applied to, so its undo names it
+                # (found by Q21b: an undo naming the action's description was refused).
+                applied_to = proposal["target"] if getattr(entry, "targeted", False) else entry.target
                 self.executions.append({"proposal_id": result["proposal_id"], "run_id": result["run_id"],
-                                        "action": entry.name, "target": entry.target, "reversal": entry.reversal,
+                                        "action": entry.name, "target": applied_to, "reversal": entry.reversal,
                                         "control_event_id": result["control_event_id"],
                                         "references": evidence.references})
                 self.persist_controls()

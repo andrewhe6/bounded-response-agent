@@ -35,6 +35,7 @@ from product import autonomy, gate
 from product.approvals import approvals
 from product.integration import served_system
 from webapp import deps
+from webapp.pause import PAUSE_REFUSAL
 
 NO_STORE = {"Cache-Control": "no-store"}
 LEDGER_VIEW = timedelta(days=1)  # the ledger entries `GET /api/autonomy` lists
@@ -68,6 +69,8 @@ class AutonomyWiring:
         """Why this instance may not write now, as (code, sentence), or None: observe-only, no store
         to record a write before it is sent, another instance holding the writer lease, or an
         operation from before a restart not reconciled yet."""
+        if getattr(self, "paused", False):  # Q21a: paused in place, as observe-only refuses
+            return "paused", PAUSE_REFUSAL
         if self.autonomy_mode == autonomy.OBSERVE:
             return "observe_only", OBSERVE_REFUSAL
         if not self.store.available:
