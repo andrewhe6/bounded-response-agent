@@ -50,6 +50,7 @@ class State:
         self.grants = deps.grant_authority(connector)
         self.grant: str | None = None
         self.proposal_evidence = None  # the capture the waiting proposal is bound to
+        self.inbox: list[dict[str, Any]] = []  # Q12: requests parked to wait for the operator
         self.analysis_anomalies: list[dict[str, Any]] = []  # frozen into the running analysis (N5c)
         self.review_lock = asyncio.Lock()
         self.stage_start_lock = asyncio.Lock()

@@ -28,7 +28,7 @@ from datetime import datetime, timezone
 from typing import Any, Mapping
 
 from integrations.contract.client import ContractProblem
-from integrations.contract.evidence import dependencies, extends, history_complete, same_health, steady
+from integrations.contract.evidence import dependencies, extends, focused, history_complete, same_health, steady
 from product.runtime_store import RuntimeJournal
 from product.timeutil import timestamp
 
@@ -241,7 +241,8 @@ class ContractExecutor:
             # and its health and controls are unchanged.
             if (not self.healthy(initial) or not extends(evidence.data, initial["data"])
                     or not same_health(initial["health"], evidence.health)
-                    or initial["controls"] != evidence.controls):
+                    or focused(initial["controls"], self.connector.focus(proposal))
+                    != focused(evidence.controls, self.connector.focus(proposal))):
                 raise Stopped("denied_precondition")
             if not self.audit(proposal, "execution_started", action=entry.name):
                 raise Stopped("denied_audit_unavailable")
@@ -506,7 +507,8 @@ class ContractGrantChecks:
                     or (proposal["action"] in connector.profile.needs_suspicious_transfer
                         and not set(candidate["supporting_event_ids"]) & set(proposal["event_ids"]))):
                 return False
-            return await evidence.is_current() and datetime.now(timezone.utc) < timestamp(proposal["expires_at"])
+            return (await evidence.is_current(connector.focus(proposal))
+                    and datetime.now(timezone.utc) < timestamp(proposal["expires_at"]))
         except (KeyError, TypeError, ValueError, OSError, AttributeError, StopIteration):
             return False
 

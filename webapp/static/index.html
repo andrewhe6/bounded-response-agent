@@ -77,6 +77,12 @@
       </section>
 
       <div class="stack">
+      <section class="panel" id="inbox-panel" aria-labelledby="inbox-title">
+        <div class="panel-head"><h2 id="inbox-title">Waiting for you</h2><span class="chip warn" id="inbox-chip" hidden></span></div>
+        <div id="inbox-body"><p class="muted">Nothing waits for you.</p></div>
+        <p class="explain">A request that needs your approval waits here while the agent goes on watching. Approving
+          one checks it again, then the Executor applies exactly that, once.</p>
+      </section>
       <section class="panel" id="outcome-panel" aria-labelledby="outcome-title">
         <div class="panel-head"><h2 id="outcome-title">Result</h2><span class="chip" id="outcome-chip" hidden></span></div>
         <div id="outcome-body"><p class="muted">Nothing has run yet.</p></div>

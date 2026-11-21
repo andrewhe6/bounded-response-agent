@@ -46,6 +46,7 @@ PATH = re.compile(r"^[a-z_]{1,40}(\.[a-z_]{1,40})?$")
 PLACEHOLDER = re.compile(r"\{([a-z_]{1,40}(?:\.[a-z_]{1,40})?)(?:\|([0-9]{1,3}))?\}")
 MAX_RULES, MAX_MATCH, MAX_VALUES, MAX_TEXT = 24, 6, 8, 240
 MAX_GROUPS, MAX_KEPT = 256, 1000          # a threshold rule's groups, and the events it keeps per group
+HORIZON = timedelta(hours=1)              # how long a group keeps its events: longer than any capture's window
 REPEAT_FIELDS = ("repeat_count", "repeat_seconds")
 
 # The standard rules (revision 9, Q10b, D32): reviewed detection for the agent contract's standard
@@ -80,15 +81,16 @@ def _moment(value: Any) -> datetime | None:
 
 class _Repeats:
     """One threshold rule's counts: each group's matching events, by event ID and time, at most
-    MAX_GROUPS groups (the least recently seen goes first). The answer for an event depends on the
-    events in the window that ends at its time, never on the order events were judged in, and the
-    event a group fired at fires again when judged again."""
+    MAX_GROUPS groups (the least recently seen goes first), each kept for an hour. The answer for an
+    event depends on the events in the window that ends at its time, never on the order events
+    were judged in, and every event a group fired at fires again when judged again (a capture's
+    comparison is computed again before a grant: Q12)."""
 
     def __init__(self, threshold: Mapping[str, Any]) -> None:
         self.count, self.by = threshold["count"], threshold["by"]
         self.window = timedelta(seconds=threshold["seconds"])
         self.groups: OrderedDict[str, dict[str, datetime]] = OrderedDict()
-        self.fired: dict[str, tuple[str, datetime]] = {}    # group -> the event it last fired at, and when
+        self.fired: dict[str, dict[str, datetime]] = {}     # group -> the events it fired at, and when
 
     def judge(self, event: Mapping[str, Any]) -> int | None:
         """How many events of the group fall in the window if this event fires the rule; else None."""
@@ -102,17 +104,20 @@ class _Repeats:
         while len(self.groups) > MAX_GROUPS:
             self.fired.pop(self.groups.popitem(last=False)[0], None)
         newest = max(group.values())
-        for old in [item for item, when in group.items() if when <= newest - 2 * self.window]:
+        horizon = max(HORIZON, 2 * self.window)
+        for old in [item for item, when in group.items() if when <= newest - horizon]:
             del group[old]
         while len(group) > MAX_KEPT:
             del group[min(group, key=group.__getitem__)]
         within = sum(1 for when in group.values() if moment - self.window < when <= moment)
-        fired = self.fired.get(name)
-        if fired is not None and fired[0] == event_id:
+        fired = self.fired.setdefault(name, {})
+        if event_id in fired:
             return within
-        if within < self.count or (fired is not None and abs(moment - fired[1]) < self.window):
+        if within < self.count or any(abs(moment - when) < self.window for when in fired.values()):
             return None
-        self.fired[name] = (event_id, moment)
+        fired[event_id] = moment
+        for old in [item for item, when in fired.items() if when <= newest - horizon]:
+            del fired[old]
         return within
 
 Check = Callable[[Mapping[str, Any], Any], "str | None"]

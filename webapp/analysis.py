@@ -265,6 +265,9 @@ class Analysis:
         """
         mode = self.connector.id
         self.app.state.analysis_budget = None  # until this run has its own: a failed capture spends nothing
+        # Q12 (D36): a proposal still waiting for the operator moves to the inbox instead of being
+        # replaced, so the agent goes on analyzing new activity while it waits.
+        self.park_waiting()
         self.clear_response(f"{mode.capitalize()} investigation only.")
         self.investigation_state.update({"status": "running", "mode": mode, "report": None, "trace": [],
                                    "retryable": False,

@@ -205,6 +205,12 @@ class AutonomyWiring:
             references = (self.proposal_evidence.references if self.proposal_evidence is not None
                           else self.connector.references())
             reason = self.reference_refusal(references, proposal.get("policy_sha256"))
+        # Q12: a request waiting in the inbox loses its authority the same way.
+        for entry in [] if reason is not None else self.inbox:
+            if entry["evidence"] is not None:
+                reason = self.reference_refusal(entry["evidence"].references, entry["proposal"].get("policy_sha256"))
+                if reason is not None:
+                    break
         if reason is None and undo is not None and self.rollback_state["status"] == "proposed":
             record = next((item for item in self.executions
                            if item["control_event_id"] == undo.get("control_event_id")), None)
@@ -219,6 +225,8 @@ class AutonomyWiring:
         Returns what was withdrawn."""
         proposal, undo = self.pending_response(), self.rollback_state.get("proposal")
         withdrawn: list[str] = []
+        if self.clear_inbox(reason):
+            withdrawn.append("the waiting requests")
         if self.grant is not None:
             withdrawn.append("the held grant")
         self.grant = None

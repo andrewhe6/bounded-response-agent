@@ -188,6 +188,10 @@ class Review:
                 raise ValueError("Supply the displayed proposal, action, target, and choice.")
         except (ValueError, TypeError, UnicodeError):
             return JSONResponse({"error": "Invalid operator decision."}, status_code=400)
+        return await self.review_decision(data)
+
+    async def review_decision(self, data: dict[str, Any]) -> Any:
+        """The operator's checked decision on the proposal in the slot (also reached from the inbox, Q12)."""
         proposal = self.response_state["proposal"]
         if (self.response_state["status"] != "completed" or proposal is None
                 or self.response_state["operator_choice"] is not None):

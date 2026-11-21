@@ -93,6 +93,19 @@ def same_health(first: Mapping[str, Any], second: Mapping[str, Any]) -> bool:
     return state(first) == state(second)
 
 
+def focused(controls: Mapping[str, Any], target: str | None) -> Any:
+    """The controls as they bear on one target (Q12): a targeted action keeps only that target's
+    state, so a control applied meanwhile to another client or account leaves a request that waits
+    for it current. Controls with an exact target are kept whole. With no target, all of it."""
+    if target is None:
+        return controls
+    kept = {}
+    for name, entry in (controls.get("controls") or {}).items():
+        kept[name] = ({"target": entry["target"], "targets": [item for item in entry["targets"] if item["target"] == target]}
+                      if "targets" in entry else entry)
+    return {**controls, "controls": kept}
+
+
 def extends(earlier: Mapping[str, Any], later: Mapping[str, Any]) -> bool:
     """`later` is `earlier`'s run with nothing lost or changed: the same events first, and perhaps
     newer ones after (Q12: monitoring goes on, so new events don't make evidence stale). Controls
@@ -144,7 +157,10 @@ class ContractEvidence:
             raise ValueError("The system changed while it was captured; analyze again.")
         return self
 
-    async def is_current(self) -> bool:
+    async def is_current(self, focus: str | None = None) -> bool:
+        """The capture still describes the system (Q12): its events are still the first ones, and the
+        health, the controls (as they bear on `focus`, a waiting request's target) and the reference
+        are unchanged."""
         try:
             events = await self.read_events()
             health = await asyncio.to_thread(self._read, "/health")
@@ -155,7 +171,8 @@ class ContractEvidence:
         # Q12: new events after the capture don't make it stale (monitoring goes on while a request
         # waits); its own events, the health, the controls and the reference must be unchanged.
         return (extends(self.data, events) and extends(self.data, after) and same_health(health, self.health)
-                and controls == self.controls and self.references.catalog().get("sha256") == self.catalog["sha256"])
+                and focused(controls, focus) == focused(self.controls, focus)
+                and self.references.catalog().get("sha256") == self.catalog["sha256"])
 
     def digest(self) -> str:
         """Bind the events, the window, the state, the manifest and the reference together."""

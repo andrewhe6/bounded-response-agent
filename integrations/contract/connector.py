@@ -364,9 +364,14 @@ class ContractConnector:
                     == policy["sha256"] and proposal["policy_version"] == catalog["version"]
                     and policy["record"]["id"] == self.policy_id
                     and proposal["action"] in policy["record"]["allowed_actions"]
-                    and await evidence.is_current())
+                    and await evidence.is_current(self.focus(proposal)))
         except (ValueError, OSError, KeyError, TypeError, AttributeError):
             return False
+
+    def focus(self, proposal: Mapping[str, Any]) -> str | None:
+        """A targeted proposal's target: the controls that bear on it are those on that target (Q12)."""
+        entry = self.catalog.forward(proposal.get("action"))
+        return proposal.get("target") if entry is not None and entry.targeted else None
 
     def pinned_policy(self, references: Any) -> dict | None:
         """The reviewed policy, only while the manifest is pinned and the reference read is the

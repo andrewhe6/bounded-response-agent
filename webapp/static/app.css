@@ -331,3 +331,9 @@ dialog::backdrop { background: rgba(10, 14, 20, 0.45); }
 
 /* S4: an option that may cut a flow nobody reviewed. */
 .caution { color: var(--warn, #b45309); }
+
+/* The approval queue (Q12). */
+ul.inbox { list-style: none; margin: 0; padding: 0; }
+ul.inbox > li { border-top: 1px solid var(--line, #d8dde3); padding: 0.6rem 0; }
+ul.inbox > li:first-child { border-top: 0; }
+ul.inbox .actions { display: flex; gap: 0.5rem; }

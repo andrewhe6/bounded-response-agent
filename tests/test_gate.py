@@ -234,6 +234,7 @@ def test_a_disabled_account_waits_for_approval_and_a_protected_one_is_denied(s):
     analyze(s)
     response = s.browser.get("/api/response").json()
     assert response["proposal"]["gate"]["outcome"] == "approval" and response["operator_choice"] is None
+    assert any("always needs your approval" in line for line in response["proposal"]["gate"]["reasons"])
     assert s.system.disabled == set()
     assert [item["operation"] for item in s.app.state.store.requests(("approval",))] == ["disable_account"]
 

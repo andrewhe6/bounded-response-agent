@@ -22,6 +22,7 @@ from webapp import deps
 from webapp.analysis import Analysis
 from webapp.autonomy_wiring import AutonomyWiring
 from webapp.execution import Execution
+from webapp.inbox import Inbox
 from webapp.mapping import Mapping
 from webapp.mcp_tools import mcp_for
 from webapp.overview import Overview
@@ -44,7 +45,7 @@ def static_files() -> dict[str, Path]:
             if path.is_file() and path.suffix in TYPES}
 
 
-class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, AutonomyWiring, Mapping, Overview):
+class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, AutonomyWiring, Mapping, Overview, Inbox):
     """One dashboard app: the shared state with every stage's behavior."""
 
     def __init__(self, app: Any, port: int, watch_loop: bool, connector: Any, mcp: Any) -> None:
@@ -74,6 +75,8 @@ class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, Autono
                 Route("/api/response", self.response_status),
                 Route("/api/response/review", self.response_review, methods=["POST"]),
                 Route("/api/response/choose", self.response_choose, methods=["POST"]),
+                Route("/api/inbox", self.inbox_status),
+                Route("/api/inbox/review", self.inbox_review, methods=["POST"]),
                 Route("/api/executor", self.executor_status),
                 Route("/api/executor/start", self.executor_start, methods=["POST"]),
                 Route("/api/rollback", self.rollback_status),

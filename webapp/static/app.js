@@ -6,6 +6,7 @@ import { byId, h, show } from './dom.js';
 import { approvalBody, renderResponse } from './response.js';
 import { confirmDialog } from './dialog.js';
 import { setupExplain } from './explain.js';
+import { renderInbox, requestWords } from './inbox.js';
 import { actionLabel, countdown, setLabels, zoneLabel } from './format.js';
 import { MODES, renderHeader } from './header.js';
 import { renderMap } from './map.js';
@@ -59,6 +60,15 @@ const actions = {
     if (!ok) return;
     await post('/api/response/review', { proposal_id: proposal.proposal_id, action: proposal.action,
       target: proposal.target, choice: 'reject' });
+  }),
+  inbox: (item, choice) => act(async () => {
+    const approve = choice === 'approve';
+    const ok = await confirmDialog({ title: approve ? 'Approve and execute?' : 'Reject this request?', danger: !approve,
+      confirm: approve ? 'Approve' : 'Reject',
+      body: [h('p', { class: 'lead' }, requestWords(item)), h('p', { class: 'muted' }, approve
+        ? 'The agent checks it again first; the Executor then applies exactly this, once.' : 'Nothing changes in the system.')] });
+    if (!ok) return;
+    await post('/api/inbox/review', { action_id: item.action_id, choice });
   }),
   choose: (proposal, candidate) => act(async () => {
     await post('/api/response/choose', { proposal_id: proposal.proposal_id, action: candidate.action, target: candidate.target });
@@ -141,6 +151,7 @@ function render() {
     () => renderResponse(overview, actions));
   once('outcome', overview.execution, () => renderOutcome(overview));
   once('restore', overview.restore, () => renderRestore(overview, actions));
+  once('inbox', overview.inbox, () => renderInbox(overview, actions));
   tickCountdowns();
   addLog(overview);
 }
