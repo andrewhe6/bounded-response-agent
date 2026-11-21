@@ -10,6 +10,10 @@
       "manifest": "e4dc650cf118631c3201590a3f9cf17ed91f004a2dd8e3e55e81bdd9f6bee1d7",
       "reference": "240c0acdaeaba75e9ceb82fd4e767175566759aac19f3440d694350d38bab136",
       "map": "5959d57fc3d9d00400df45dbcc0457abd35b663020ca3bc8faffbe102183ddc6"
+    },
+    "signin": {
+      "manifest": "244cce66ad36f6696db0c238cca8e043d7b01f28aef54cda0f2287f0bd7cd457",
+      "reference": "a870320cb1c58679b77977ce01c38737d410825b15578ef7eb327739beb1c476"
     }
   }
 }

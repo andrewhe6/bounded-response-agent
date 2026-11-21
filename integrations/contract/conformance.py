@@ -69,7 +69,12 @@ def verify(settings: ContractSettings, client: ContractClient | None = None, man
             results.append(Check("OK" if problem.kind == "unauthorized" else "WARN", "Read identity",
                                  "a read without the token is refused" if problem.kind == "unauthorized"
                                  else f"a read without the token failed ({problem.kind})"))
-    text = json.dumps(answers)
+    # A standard login event's `method` names how someone signed in ("password"), never a secret.
+    shown = {**answers, "/events": {**answers["/events"], "events": [
+        {**event, "detail": {key: value for key, value in event["detail"].items()
+                             if not (key == "method" and event["event_type"] in contract_kit.STANDARD_EVENTS)}}
+        for event in answers["/events"]["events"]]}} if "/events" in answers else answers
+    text = json.dumps(shown)
     tokens = [token for token in (_token(settings.read_token_file), _token(settings.control_token_file)) if token]
     leaked = any(token in text for token in tokens) or SECRET_WORDS.search(text)
     results.append(Check("FAIL" if leaked else "OK", "No secret", "an answer carries a token or a secret" if leaked
