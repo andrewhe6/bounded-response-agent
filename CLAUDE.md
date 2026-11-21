@@ -9,7 +9,7 @@ Code session needs to work here; where they seem to differ, AGENTS.md wins.
 
 ### Before a task
 
-- Read the section of [CHECKLIST.md](CHECKLIST.md) (revision 10) that the branch works on, and the
+- Read the section of [CHECKLIST.md](CHECKLIST.md) (revision 11) that the branch works on, and the
   docs the task touches. Read the checklist by heading or line range, not whole.
 - The checklist is the plan of record. Tick a task's boxes in the commit that completes it, and add
   an evidence link (pull request, release or doc) on the task line.

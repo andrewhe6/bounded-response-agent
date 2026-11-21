@@ -1,6 +1,6 @@
 # Plan checklist
 
-Progress on the project plan, **revision 10 (2026-11-21)**. This checklist is the
+Progress on the project plan, **revision 11 (2026-11-21)**. This checklist is the
 plan of record. It lists only open work: what is finished is summarized under
 [Done](#done), and the full task lists of revisions 1–7, with every tick and
 evidence link, are in [revision 7's checklist][rev7].
@@ -19,16 +19,24 @@ else. It lands in section Q as tasks [Q8–Q16](#attach-like-usb-c) (D32–D37),
 and takes over V4b–V4d. Revision 10 makes the connection as simple as it can be:
 attach with one command, let the agent act with one confirmation, approve from
 the terminal or the dashboard, and disable, enable or detach an agent (section Q,
-tasks [Q17–Q23](#the-simplest-connection), D38–D40).
+tasks [Q17–Q23](#the-simplest-connection), D38–D40). Revision 11 closes the loop
+the agent runs once a system is attached: the Mapper maps the system at attach,
+Response thinks again when a person rejects its proposal, and Investigation looks
+at what every action did (section Q, tasks [Q24–Q28](#one-loop), D41). It adds
+two sections: [X](#x-clean-up-the-repository) cleans up the repository and
+settles its terms once section Q is finished, and [Y](#y-everyday-use) makes the
+agent easier to try and to keep running (D42, D43).
 
 | Section | What it adds | Repositories |
 | --- | --- | --- |
-| [Q. Attach to any system](#q-attach-to-any-system) | Install the agent like a program, then attach it to a system with one guided command: our own lab systems, other teams' Docker labs and off-the-shelf Compose apps. Then make every system attach the same way: a common event format, Detection, Investigation and Response agents, action requests through one policy gate, an approval queue, a demo sign-in app and a Linux auth-log source. Then the simplest connection: one command to attach, one confirmation to let it act, approvals from the terminal or the dashboard, and disable, enable and detach | both |
+| [Q. Attach to any system](#q-attach-to-any-system) | Install the agent like a program, then attach it to a system with one guided command: our own lab systems, other teams' Docker labs and off-the-shelf Compose apps. Then make every system attach the same way: a common event format, Detection, Investigation and Response agents, action requests through one policy gate, an approval queue, a demo sign-in app and a Linux auth-log source. Then the simplest connection: one command to attach, one confirmation to let it act, approvals from the terminal or the dashboard, and disable, enable and detach. Then one loop: the Mapper at attach, a re-think after a rejection and an analysis after every action | both |
 | [S. The Mapper](#s-the-mapper) | A third model role that maps a system's services, flows and dependencies, so the comparison weighs each option against the map | agent |
 | [T. Attack knowledge](#t-attack-knowledge) | MITRE ATT&CK and D3FEND: detections tagged with techniques, a reference for the model, options ranked by what they counter, lab attacks modeled on them | both |
 | [U. Decision history](#u-decision-history) | A record of every decision and its outcome, consulted for the next one, and a replay scorecard | agent |
 | [V. More options](#v-more-options) | More containments, container-level controls, the scope of a response, and choices that aren't containment | both |
 | [W. Orders platform](#w-orders-platform) | Our own third lab system, attached with section Q's command | both |
+| [X. Clean up the repository](#x-clean-up-the-repository) | After section Q: one glossary of the project's terms, used everywhere; docs with one index; dead code and superseded tools removed; one style. Nothing behaves differently | agent |
+| [Y. Everyday use](#y-everyday-use) | Try the agent with one command, recipes for well-known apps, why an agent isn't acting, incident reports, a choice of model with a daily budget, and weeks of running | agent |
 
 Section letters P and R are skipped: older commits and records use P0–P7 and
 R1–R3 for revision 3's tasks and checkpoints.
@@ -66,14 +74,18 @@ The app folders share no code. Each has its own Compose project, contract,
 
 1. [O. Finish connectable systems](#o-finish-connectable-systems): the lab
    release, the live checks and the tags.
-2. [Q8–Q16](#attach-like-usb-c) (built) and [Q17–Q23](#the-simplest-connection)
-   on the branch `attach`, in Q's pull request (#19), and then Q's release,
-   `v4.0.0`.
-3. Then any section, each on its own branch. The links between sections are
+2. [Q8–Q16](#attach-like-usb-c) (built), [Q17–Q23](#the-simplest-connection)
+   and [Q24–Q28](#one-loop) on the branch `attach`, in Q's pull request (#19),
+   and then Q's release, `v4.0.0`.
+3. [X. Clean up the repository](#x-clean-up-the-repository), on a branch
+   `cleanup` from `main` once #19 has merged, before the other sections'
+   branches (or they rebase onto it), so that they build on its terms.
+4. Then any section, each on its own branch. The links between sections are
    soft: S6 and W7 use Q2's command if it has merged, S3 uses Q4's local pin,
-   U1 records T2's tags and Q11's action requests, and V3 gives the systems Q3
-   attaches something to apply. A suggested order: T first (the others build
-   on it), then U and S, then V and W, which need lab releases.
+   U1 records T2's tags and Q11's action requests (and Q26's rejection
+   reasons), and V3 gives the systems Q3 attaches something to apply. A
+   suggested order: T first (the others build on it), then U and S, then V and
+   W, which need lab releases. Y builds on X's terms and Q24–Q28's loop.
 
 ---
 
@@ -97,7 +109,7 @@ connects an app) to [Q's done-when](#q-attach-to-any-system).
 
 ## Q. Attach to any system
 
-Decisions D26, D27 and D32–D37. Repo agent, and bounded-response-docker for
+Decisions D26, D27 and D32–D41. Repo agent, and bounded-response-docker for
 Q14 and Q15. Connecting a system took six manual steps before section Q
 ([docs/connect-a-system.md](docs/connect-a-system.md)): serve the contract,
 make tokens, check the system, draft the manifest, hand-edit it and pin it by
@@ -106,7 +118,9 @@ Section Q makes it like installing a program: clear install steps, then one
 command that asks where the agent should attach and does the rest (Q1–Q7).
 Every attached system observes only until a person has reviewed and pinned its
 manifest. Then Q8–Q16 make every system attach the same way, like USB-C (see
-[Attach like USB-C](#attach-like-usb-c)).
+[Attach like USB-C](#attach-like-usb-c)), Q17–Q23 make the connection as simple
+as it can be, and Q24–Q28 close the loop the agent runs once a system is
+attached ([One loop](#one-loop)).
 
 - [ ] **Q1 Install like a program.**
   - [x] **Q1a The `bounded-agent` command.** `pyproject.toml` names the command `bounded-agent`; `bra` stays as an alias until the next major version. *Amended 2026-11-19 (Person A): section Q's release is that major version, `v4.0.0`, so `bra` is dropped; `bra connect` became `bounded-agent draft`.* Evidence: [docs/install.md](docs/install.md), `bounded_agent/cli.py`.
@@ -219,6 +233,43 @@ Built in this order, one commit each.
   - [ ] **Q22b One-line status.** `bounded-agent status`: one line per attached system: enabled or paused, its mode, how many requests wait, and its dashboard link.
 - [ ] **Q23 Verify and document.** Offline tests for each task. Live, from a fresh install: the sign-in app attached with `--yes` from its draft alone, let act with one confirmation, a request approved from the terminal by a person, disable and enable, and detach offering the undo of a disabled account; the auth log attached by its label. Within the calls left of revision 9's 60 (37), recorded in [docs/releases/v4.md](docs/releases/v4.md). The README's quick start, [docs/install.md](docs/install.md), [docs/connect-a-system.md](docs/connect-a-system.md) and [docs/demo.md](docs/demo.md)'s testing steps follow the new commands; `AGENTS.md`'s boundaries (the read-only logs command, the headless default, terminal approvals); the threat model (T38: a request approved from a terminal that isn't the person's, or a runtime token read by another user; T39: a label that points attach somewhere else; T40: a paused agent taken for a watching one).
 
+### One loop
+
+*Added 2026-11-21 (Person A), revision 11 (D41).* Once a system is attached, its
+agent runs one loop:
+
+1. **Attach.** The agent starts watching (Q18).
+2. **Map.** The Mapper drafts the system's map from what the system already
+   holds, and the review pins it with the manifest (Q24).
+3. **Detect.** Detection (rules, thresholds and anomalies, with no model) flags
+   unusual activity and hands it to Investigation. The two keep their names
+   (D37).
+4. **Investigate.** Investigation gathers the context and names the affected
+   units and the target.
+5. **Respond.** Response compares the options and proposes the best one, and
+   the policy gate judges it: automatic, approval, denied or recommendation
+   (Q11).
+6. **Act.** The Executor (trusted code, no model) applies it, journaled and
+   verified, at once within the policy's automatic limits or after a person
+   approves. When the person rejects it, Response thinks again (Q26).
+7. **Follow up.** Investigation analyzes what the action did (Q27), and the
+   loop goes back to step 3.
+
+Steps 3 to 6 are built. Today the Mapper runs only when someone asks for it, a
+rejection gets the next less disruptive option in a fixed order with no model
+call, and after a control the watch skips the events since it and goes on
+without looking at what it did. These tasks change those three, in this order
+after Q23, one commit each.
+
+- [ ] **Q24 The Mapper at attach.** When attach starts a system's agent (with or without `--yes`), the agent builds the flow graph from what the system already holds (its capabilities, its retained events and counters, its health and, for an opted-in project, its networks) and runs the Mapper once, within its own budget (4 calls, 100,000 tokens). Attaching counts as the person asking (D41); a scan still never runs it. The draft map sits beside the drafted manifest: Q19's review shows it (the business functions, what each depends on, what the Mapper wasn't sure of), and the same confirmation pins it in the local lock (D27); until then it only adds caution (S4). With no model, the code-built graph is shown and the Mapper runs once when a model is added. A system that already has a pinned map isn't mapped again at attach; drift (S6) offers a new map when flows the pinned map lacks appear, as they soon will after a map drawn from little evidence. Test: the vendored sign-in app, attached with a fake Mapper reply, has a draft map that its review pins, and no scan runs the Mapper.
+- [ ] **Q25 The loop, shown.** The dashboard, `status` and the terminal's console (Q20b, Q22b) show the step each system's agent is at (watching, mapping, investigating, responding, waiting for a person, acting, following up), and each incident's timeline names who made each entry: Detection, the Mapper, Investigation, Response, the gate, the Executor or a person (and from where). The README and the design notes describe the loop with these roles: Detection and the Executor are trusted code; the Mapper, Investigation and Response are model roles with read-only tools.
+- [ ] **Q26 Think again after a rejection.** Replaces the fixed answer to a rejection (`after_rejection` in `webapp/review.py`).
+  - [ ] **Q26a The reason.** Rejecting a proposal, on the response card, in the inbox or from the terminal (Q20), asks for an optional reason (at most 300 characters). It is saved with the action request, shown in the incident's timeline, and reaches Response as quoted data, never as an instruction.
+  - [ ] **Q26b Response again.** Response runs again on the same capture while it is current (else after a fresh Investigation), with the rejected option out for the rest of the incident and each option's disruption shown beside the rejected one's. Options less disruptive than it come first and are preferred; a more disruptive one has to say why, and the card shows the reason. The new proposal passes the gate like any other, but it is never automatic in that incident: the person who said no answers it too.
+  - [ ] **Q26c Bounds.** At most two re-thinks per incident, within the analysis's model budget. After a third rejection, or once the budget is spent, the agent stands down to monitoring and closes the incident as rejected, saying why. When Response's answer fails its checks, today's fixed order answers instead. Rejecting a request in the inbox whose evidence is no longer current closes it with no re-think.
+- [ ] **Q27 An analysis after every action.** After the Executor applies and verifies a control, automatic or approved (each plan step too), or an undo, Investigation runs a follow-up analysis once the effect has had time to show (a settle period, 30 seconds by default), with the action, its target and its verification as context and the events since it was applied, which the watch no longer skips. Its finding is one of three. *Contained*: the activity stopped or is held; the incident closes as contained, and a lasting control is offered for undo after the quiet period, as today. *Continuing*: Response proposes the next step through the gate, within the repeat caps; for a plan, this is the fresh analysis before its next step (Q13b). *A side effect*: a unit the action wasn't aimed at now fails or reports itself unavailable; Response may propose the undo, which needs approval like any undo. Then Detection watches again. One follow-up per action and at most three per incident, within the analysis's model budget; once the budget is spent, the follow-up is Detection's rules over the events since the action, and says so. It runs with no dashboard open, as other analyses do (Q18e).
+- [ ] **Q28 Verify and document.** Offline, with fake model replies, on the vendored sign-in app: the whole loop from attach to the follow-up and back (the map drafted at attach and pinned by the review; failed logins flagged, investigated and limited automatically; the limit verified and followed up as contained; the watch going on); a rejection thought over twice with less disruptive proposals, then a stand-down; a follow-up that finds the activity continuing, and one that finds a side effect. Live, within a cap Person A sets, recorded in [docs/releases/v4.md](docs/releases/v4.md). The README and [docs/design.md](docs/design.md) describe the loop; decision 0002's budget (the Mapper at attach, the follow-ups); `AGENTS.md`'s boundaries (the Mapper also runs at attach; a rejection's reason is data; a re-thought proposal is never automatic); the threat model (T41: a rejection reason that carries instructions; T42: follow-ups that chain controls on one target, held by the repeat caps and three follow-ups per incident).
+
 - **Done when:**
   - [ ] Someone outside the team installs the agent from the release and, following only the guides, attaches it to an off-the-shelf Compose app and to another team's Docker lab, with no edit to `product/`, `webapp/` or `integrations/` (O13's last box).
   - [x] Every attached system observes only and refuses every grant until its manifest is pinned (`tests/test_review.py`, `tests/test_attach.py`; live: [v4.md](docs/releases/v4.md#attach-q2-q3-q4)).
@@ -229,6 +280,8 @@ Built in this order, one commit each.
   - [ ] From a fresh install, the sign-in app is attached with `bounded-agent attach signin-demo --yes` and let act with one confirmation (`bounded-agent review signin`), with no file written by hand and no manifest shipped for it (Q17–Q19).
   - [ ] Every waiting request can be answered from the terminal or a dashboard, with the same checks and the same record (Q20, Q22).
   - [ ] `disable` pauses an agent, `enable` resumes it and `detach` removes it, and disable and detach offer the undo of each lasting control the agent left (Q21).
+  - [ ] Attaching a system drafts its map, which the review pins with the same confirmation (Q24).
+  - [ ] Every action is followed by an analysis of what it did, and a rejection gets at most two re-thought proposals, less disruptive ones first, before the agent stands down (Q26, Q27).
 
 ---
 
@@ -246,7 +299,7 @@ only add caution.
 - [x] **S3 Map drafts.** Depends on S2. The result becomes a draft beside the system's manifest drafts: the map the dashboard draws, the mission dependencies (`DEP` records) and the entity groupings, with a TODO list and the differences from the pinned map. A person reviews and pins it like any reference change (Q4's local pin if merged, else the committed lock). Q4 hasn't merged, so a reviewed map is `manifests/<system>/map.json`, its digest the system's `map` in `manifests/lock.json`. Evidence: `product/flowmap.py`, `pinned_map()` in [docs/connectors.md](docs/connectors.md#the-members), [manifests/README.md](manifests/README.md), `tests/test_flowmap.py`.
 - [x] **S4 Caution before review.** Depends on S1. A flow in the graph that no pinned dependency or approved flow covers is listed under every option that would cut it ("may interrupt an unreviewed flow"), and bounded autonomy refuses those options (a new gate check). Nothing unreviewed makes an option more permissive. The policy's wording and pinned digest follow. Collateral flows only (besides the activity an option targets); the review sits beside the comparison and never changes it; the gate's `flows_reviewed` fails closed without it. Evidence: [decision 0002's fourth amendment](docs/decisions/0002-autonomy-policy.md#warehouse), reference `0.8.0-reviewed` and portal `1.1.0` re-pinned, `tests/test_caution.py`.
 - [x] **S5 A pinned map in the comparison.** Depends on S3. A pinned map's dependencies drive the business functions each option interrupts and its disruption rank, through O7's engine. Tests: a pinned map changes the chosen option where it should, and an unpinned one never does except toward caution. Both ways (a reviewed map may also show an option lighter), with the manifest's order kept as `manifest_rank` and bounded autonomy's least-disruptive check held under both orders; the warehouse's own connector keeps its coded comparison. Evidence: `Model.mapped` in `product/comparison.py`, `tests/test_pinned_map.py`.
-- [x] **S6 When it runs.** On attach (Q2, if merged) and on demand from the System tab. Drift (nodes or flows the pinned map lacks) is shown there with an offer to map again; the Mapper never runs on every scan. Q2 hasn't merged, so mapping on attach waits for it; on demand it is `POST /api/map/start` from the System tab, which also shows the run's graph, the pinned map and the drift. Evidence: `webapp/mapping.py`, `tests/test_mapping_dashboard.py`.
+- [x] **S6 When it runs.** On attach (Q2, if merged) and on demand from the System tab. Drift (nodes or flows the pinned map lacks) is shown there with an offer to map again; the Mapper never runs on every scan. Q2 hasn't merged, so mapping on attach waits for it; on demand it is `POST /api/map/start` from the System tab, which also shows the run's graph, the pinned map and the drift. Evidence: `webapp/mapping.py`, `tests/test_mapping_dashboard.py`. *Revision 11: mapping at attach is [Q24](#one-loop).*
 - [x] **S7 Threats, docs and verification.** T26: crafted traffic that steers the map (unreviewed, it only adds caution; pinned, a person reviewed it). T27: Mapper output that names a scenario or claims authority (refused by the schema). The architecture, the design notes, `docs/connectors.md`, and `AGENTS.md`'s safety boundaries (a third read-only model role). Offline tests with fake Mapper replies over the warehouse and the portal; live checks within a cap Person A sets, recorded in `docs/releases/`. Person A set 30 calls; 9 were used. Evidence: [docs/releases/S-mapper.md](docs/releases/S-mapper.md), [the threat model](docs/threat-model.md), the reviewed maps `manifests/portal/map.json` and `manifests/warehouse/map.json`.
 - **Done when:**
   - [x] The Mapper drafts maps of the warehouse and the portal, and the record compares each with its reviewed reference: what it found, missed and added ([S-mapper.md](docs/releases/S-mapper.md#the-mappers-drafts-beside-the-reviewed-references)).
@@ -354,6 +407,66 @@ isn't built again. Revision 3's P3–P7 are condensed into these tasks.
 
 ---
 
+## X. Clean up the repository
+
+Decision D42. Repo agent. Built once section Q is finished: on a branch
+`cleanup` from `main` after Q's pull request (#19) has merged and `v4.0.0` is
+tagged, before the other sections' branches (or they rebase onto it), so that
+they build on its terms. Eleven revisions left more than one word for the same
+thing (connector and integration; option, candidate and proposal; flag, alert
+and finding; "console" for the lab's page and for Q20b's terminal view), history
+mixed with how-to in the docs, CRLF and LF line endings mixed in working copies,
+and paths kept for compatibility. Nothing here changes what the agent does, a
+policy, a tier, the contract or a grant: every commit passes the offline suite
+with the same tests (less the dead code's own, each named), and wording a
+manifest pins is pinned again. The lab's copies of the contract's README follow
+at each lab app's next release.
+
+- [ ] **X1 One set of terms.** `docs/glossary.md`: one word for each thing, what it means, the words it replaces, and where an old word may stay (the release records and the decisions keep the words of their time; the contract's field names never change in 1.x). Both people review it before the renames that follow. A starting point:
+  - *The agent*: the program attached to one system (one per system, D22). Its five *roles*: Detection and the Executor (trusted code, no model); the Mapper, Investigation and Response (model roles with read-only tools).
+  - *System* (anything attached), *lab system* (ours), *Compose project*; *connector* (code that implements the connector interface; retires "integration"), *adapter* (a container that serves the contract for an app).
+  - *Flag* (what Detection raises; retires "alert" and "finding"), *incident*, *analysis*, *capture*.
+  - *Action* (what a system declares it can do), *option* (one choice in the comparison; retires "candidate"), *plan* and *step*, *proposal* (the option Response picks), *recommendation*, *action request* (what the gate judges), *operation* (one dispatch, by its operation ID), *control* (an action in effect on a target).
+  - *Approval* (a person's yes), *grant* (the one-use authority trusted code issues: a human grant or a policy grant), *mode* (bounded autonomy, approval-only, observe-only), *paused* (Q21).
+  - *Rollback* (the Executor's own reversal when verification fails), *undo* (a reversal a person approves), *reversal* (what an action declares).
+  - *Manifest*, *reference*, *policy*, *map*, *saved options*, *review*, *pin*, *lock*.
+  - *Dashboard* (the agent's page), *lab console* (the lab's operator page), and one name each for what is now called "console" twice or "watch" twice (the scan loop, and a view that follows the agent).
+- [ ] **X2 The terms in use.** The glossary's words in the docs, this checklist, the dashboard, the CLI's help and messages, the model's instructions and schema descriptions, log messages and internal names (modules, classes, functions, variables; the `integrations/` package if "integration" retires). A public name changes only with a fallback that reads the old one until the next major version: `integrations.toml` and its tables, routes, the store's columns (a schema migration), MCP tool names, manifest keys and the connector entry-point group. A test lists the retired words and fails when one comes back outside the history files, as the label-leak test does for scenario words.
+- [ ] **X3 Docs.** One index, `docs/README.md`: start here (install, attach, the demo), how it works (the loop, the design notes, the contract, connectors), reference (the glossary, the threat model, the decisions) and history (the release records and the old plans). The guides say how things work now, and the release records say what changed when. The README is short: what the agent is, install, attach, the loop and links. Each step is written once and linked where the README, [docs/install.md](docs/install.md), [docs/demo.md](docs/demo.md) and [docs/connect-a-system.md](docs/connect-a-system.md) repeat it now. `AGENTS.md` keeps the rules and one line per folder, with the module list in `docs/layout.md`, which a test keeps complete; `CLAUDE.md`'s commands follow.
+- [ ] **X4 Dead code and old paths.** Unused functions, constants, fixtures and tests, found by a one-off check (no dependency kept); compatibility paths whose reason has passed, each named with why it can go (what `bra` left behind, settings no version reads; the aliases for manifests written before the rename stay until the next major version); `tools/` scripts that a `bounded-agent` command now does, removed or reduced to a call to it, with the docs that named them. The retired `bounded_response/` stays only at the `legacy-main` tag.
+- [ ] **X5 One style.** A `.gitattributes` that keeps text files LF in the repository and in working copies (CRLF working copies broke edits in revision 9), applied in a commit of its own; a pinned, dev-only formatter and linter (ruff) with its settings in `pyproject.toml`, run over the tree in a commit of its own and named in `CLAUDE.md`'s commands (a new dev dependency, justified in the task; the wheel doesn't depend on it). Vendored copies keep the bytes their `SOURCE.json` hashes and are left out of both. A test checks line endings and trailing whitespace with the standard library.
+- [ ] **X6 Tests.** Shared helpers in one place instead of copies (systems run in process, fake model replies, stores), test files named by area, the slowest tests made faster so the suite stays under three minutes with nothing deselected, and the answer keys still only under `tests/`.
+- [ ] **X7 Verify.** The offline suite before and after each task, with the counts in the commit message; the wheel built and installed from a copy, as `tests/test_install.py` does; one live run of the installed wheel through the loop on the sign-in app (a check that the renames reached every path), within a cap Person A sets, recorded in `docs/releases/` with the glossary's retired words.
+- **Done when:**
+  - [ ] Every doc, page, message and model instruction uses the glossary's words, and a test keeps the retired ones out.
+  - [ ] Nothing behaves differently: the same tests pass (less the dead code's own, each named), and the installed wheel attaches and runs the loop live.
+  - [ ] The docs have one index, each step is written once, and the history is apart from the how-to.
+
+---
+
+## Y. Everyday use
+
+Decision D43. Repo agent. What someone outside the team needs once the agent
+attaches: a way to try it before attaching anything, recipes for apps many
+people run, a plain answer to "why isn't it acting?", a report of each incident,
+a choice of model with a bound on what it spends, and an agent that keeps
+running for weeks. Built after X, on its own branch, so that the new code uses
+X's terms.
+
+- [ ] **Y1 Try it first.** `bounded-agent demo` runs a copy of the lab's sign-in app (vendored in the wheel with `SOURCE.json`; synthetic accounts and clients) in a loopback process of its own, attaches the agent to it with its shipped manifest, and opens the dashboard. `bounded-agent demo attack` sends a burst of failed sign-ins from a test client, and `bounded-agent demo stop` stops the demo and removes what it wrote. No Docker and no lab clone. The whole loop runs: with a model, an analysis, the automatic limit and its follow-up; with none, the flag. `AGENTS.md`'s boundary names the demo system (D43).
+- [ ] **Y2 Recipes for well-known apps.** Reviewed attach recipes in the wheel, one per app: the images it matches, each service's log format, the standard rules, its health URLs, and the targets to protect (its health checker, an admin account). Attach says when it uses one (a Compose label, Q18d, still wins), and the review shows it; a recipe offers no admin call, so the app is observed only until a person adds one. To begin with: nginx, Apache httpd, Gitea, Keycloak and WordPress, each tested on synthetic sample lines, and two attached live.
+- [ ] **Y3 Why isn't it acting?** `bounded-agent check <system>`, `status` and the dashboard's System tab say what keeps each attached system's agent from watching, analyzing or acting (the system unreachable, the tokens not mounted, the manifest unpinned or edited, observe-only or approval-only, paused, the kill switch, the budget spent, no model) and the one command that fixes each.
+- [ ] **Y4 Incident reports.** `bounded-agent report <system> [<incident>]` and the dashboard write an incident as Markdown or JSON: what was flagged (event and flag IDs), the business functions the map says it touched, what Investigation found, the options compared with their gate outcomes, who approved or rejected, from where and why, what the Executor did and verified, the follow-up's finding, and what is still in effect. The agent's own summaries only: no secret, no raw model trace, no scenario label.
+- [ ] **Y5 A model to choose, a budget to keep.** Setup offers OpenAI, Anthropic's API, a local OpenAI-compatible server such as Ollama (so no evidence leaves the computer) or another gateway. Each system has a daily model budget (calls and tokens, the default in decision 0002), shown in `status` and the dashboard; once it is spent, the agent detects and flags but analyzes nothing until the next day, and says so.
+- [ ] **Y6 Weeks of running.** The store and the journals stay bounded: incidents, requests and seen events pruned by age and count, and the JSONL journals rotated by size, each limit a setting. An upgrade (the installer run again) keeps every attached system: the store migrates forward after a backup, a store from a newer version is refused calmly, and `bounded-agent list` shows each agent's version.
+- [ ] **Y7 Verify and document.** Tests for each task; the README's first steps start with `bounded-agent demo`; [docs/install.md](docs/install.md) (the model choices and the budget), [docs/connect-a-system.md](docs/connect-a-system.md) (recipes), decision 0002 (the daily budget), `AGENTS.md` (the demo system) and the threat model (T43: a recipe applied to the wrong app; T44: a report that carries a secret or a label). Live checks within a cap Person A sets, recorded in `docs/releases/`.
+- **Done when:**
+  - [ ] Someone without Docker runs the whole loop with `bounded-agent demo` from a fresh install.
+  - [ ] Every attached system's agent can say why it isn't acting, and every incident can be reported.
+  - [ ] An agent runs for a week unattended, its storage and its model use within their bounds.
+
+---
+
 ## Definition of done
 
 Revision 8 is done when:
@@ -362,10 +475,13 @@ Revision 8 is done when:
 - [ ] A person installs the agent from a release and, following the guides, attaches it to our own lab system, another team's Docker lab and an off-the-shelf app (Q, W).
 - [ ] Every system attaches like USB-C: one event format, the same Detection, Investigation and Response agents and one policy gate, shown end to end with the sign-in demo and the Linux auth-log source (Q8–Q16).
 - [ ] Attaching is one command and letting the agent act one confirmation; every waiting request can be answered from the terminal or a dashboard; an agent can be disabled, enabled and detached (Q17–Q23).
+- [ ] The agent runs one loop from attach to response and back: the Mapper maps at attach, Response thinks again after a rejection, and every action is followed up (Q24–Q28).
 - [x] A pinned map from the Mapper steers the comparison, and an unreviewed one only adds caution (S; [S-mapper.md](docs/releases/S-mapper.md)).
 - [ ] Detections, the model's reference and the comparison name ATT&CK and D3FEND techniques, never as proof or authority (T).
 - [ ] Every decision and its outcome is recorded and consulted, and history never relaxes a gate (U).
 - [ ] Decision chooses among more options of more kinds, each reviewed, verified and approval-required unless its kind is allowed for bounded autonomy (V).
+- [ ] The repository uses one set of terms, its docs have one index, and nothing behaves differently for it (X).
+- [ ] The agent can be tried with one command, says why it isn't acting, reports each incident, and runs for weeks within a daily model budget (Y).
 - [ ] The offline suite passes with nothing deselected, and each section's live checks are recorded with their real outcomes.
 
 ## Decisions
@@ -435,6 +551,14 @@ Revision 10 (2026-11-21). Person A made these decisions while planning:
 - [x] **D39. Approve anywhere.** Every waiting request can be answered from the terminal (`requests`, `approve`, `reject`, `console`) or a dashboard (each system's, or the one for every system), with the same gate, review, grant and record; the terminal reaches the agent over loopback with a per-run token in the agent's runtime folder, and never holds a grant. Desktop notifications say when a request waits. An attached system's agent analyzes with no dashboard open by default, bounded autonomy acting only within the pinned policy's automatic limits. Amends D17's headless rule.
 - [x] **D40. Disable, enable, detach.** `disable` pauses an agent in place (no scans, analyses or controls; held grants cleared and waiting requests expired), persistently; `enable` resumes from where it left off; disable and detach offer the undo of each lasting control the agent left, each approved by the person; enabled agents start at login, paused ones stay paused.
 - [x] No Person B confirmation is needed for D38–D40 (D25's note for revision 10).
+
+Revision 11 (2026-11-21). Person A made these decisions while planning:
+
+- [x] **D25, note for revision 11.** Q24–Q28 land on the branch `attach` in Q's pull request (#19) after Q23, one commit per task, each pushed once its local checks pass; `v4.0.0` is tagged after them. Revision 10's exception doesn't extend to them: their changes to `AGENTS.md`'s safety boundaries and to decision 0002's budget need both people (D25). Section X is built on a branch `cleanup` from `main` once #19 has merged, before the other sections' branches (or they rebase onto it), one commit per task, as one pull request that Person B reviews; its glossary (X1) needs both people. Section Y follows X on its own branch, under D25. Each section's live checks stay within a cap Person A sets before they run.
+- [x] **D41. One loop.** Once attached, a system's agent runs one loop: the Mapper maps the system at attach as well as on request (attaching is the person asking; a scan never runs it); Detection, with no model, hands its flags to Investigation, and both keep their names (D37); Response proposes and the gate judges; the Executor applies, at once within the automatic limits or after approval; then Investigation analyzes what each control or undo did (one follow-up each, at most three per incident) before the agent watches again. A rejection makes Response think again, at most twice per incident, without the rejected option and preferring less disruptive ones; a rejection's reason is data, and a re-thought proposal is never automatic in its incident. Amends D28, and replaces the fixed answer to a rejection.
+- [x] **D42. Clean up.** After section Q, one pass makes the repository consistent without changing what it does: one glossary whose words every doc, page, message, model instruction and internal name uses (a public name changes only with a fallback until the next major version, and the contract's field names never change in 1.x); docs with one index and the how-to apart from the history; dead code and superseded tools removed; LF line endings and one formatter. No behavior, policy, tier, contract or grant changes.
+- [x] **D43. Everyday use.** `bounded-agent demo` runs a synthetic copy of the lab's sign-in app in a loopback process of its own, a system `AGENTS.md`'s boundary names once Y1 lands; recipes for well-known apps observe only until a person adds an admin call; each system has a daily model budget, past which it flags and analyzes nothing; setup may name a local model server.
+- [ ] Person B confirms D41–D43, by approving the pull requests that build them or with a dated note here.
 
 ---
 
