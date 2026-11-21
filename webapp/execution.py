@@ -165,6 +165,7 @@ class Execution:
             await self.reconcile_operations()
         except Exception:
             self.watch.note("warn", "reconciling an earlier operation failed; the next scan tries again")
+        self.expire_after_restart()
         if self.watch_loop:
             self.start_watch_loop()
 

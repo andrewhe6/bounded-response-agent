@@ -55,7 +55,7 @@ def contract_settings_for(record: Attached) -> contract_settings.ContractSetting
     secrets = identities.secrets_folder(record)
     return contract_settings.ContractSettings(
         record.system, record.read_url, record.control_url,
-        secrets / "read.token" if record.read_identity == "bearer" else None,
+        secrets / "read.token" if systems.uses_read_token(record) else None,
         secrets / "control.token" if record.control_via == "http" else None, manifest=record.manifest)
 
 

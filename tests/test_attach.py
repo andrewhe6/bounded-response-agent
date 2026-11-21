@@ -186,7 +186,9 @@ def test_attach_goes_from_a_project_to_a_running_agent_that_observes_only(home, 
     assert not [command for command in docker.commands if "up" in command]  # never runs it
     settings = (folder / "integrations.toml").read_text(encoding="utf-8")
     assert f'read_url = "http://127.0.0.1:{live}"' in settings and 'manifest = "local"' in settings
-    assert "read_token_file" not in settings and 'control_token_file = "secrets/control.token"' in settings
+    # Found live (Q16): the read token attach made is used even while reads are open, since its
+    # override may make the system ask for it.
+    assert 'read_token_file = "secrets/read.token"' in settings and 'control_token_file = "secrets/control.token"' in settings
     assert "[ OK ] GET /ready" in said and "Drafted the manifest" in said
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["system"] == "notes" and (folder / "TODO.md").is_file()

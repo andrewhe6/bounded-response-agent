@@ -347,9 +347,13 @@ class AgentStore:
 
     def begin_operation(self, record: dict[str, Any]) -> str | None:
         """Write an operation before anything is dispatched. Refused (None) while another operation
-        is unsettled: nothing new goes out until an earlier one is accounted for."""
+        is unsettled: nothing new goes out until an earlier one is accounted for. An operation ID the
+        journal already holds (an action request's, Q11) is refused too: the same request never goes
+        out twice."""
         def work(db):
             if db.execute("SELECT 1 FROM operations WHERE state IN (?, ?) LIMIT 1", UNSETTLED).fetchone():
+                return None
+            if db.execute("SELECT 1 FROM operations WHERE operation_id = ?", (record["operation_id"],)).fetchone():
                 return None
             db.execute("INSERT INTO operations (operation_id, created_at, state, record) VALUES (?, ?, ?, ?)",
                        (record["operation_id"], record["created_at"], "started", _dump({**record, "state": "started"})))

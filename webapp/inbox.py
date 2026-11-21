@@ -74,6 +74,13 @@ class Inbox:
         self.incident("waiting", f"{proposal['action']} -> {proposal['target']} waits for your approval in the inbox",
                       refs={"proposals": [proposal["proposal_id"]]})
 
+    def expire_after_restart(self) -> None:
+        """The inbox is this server's memory: requests a stopped server left waiting can't be approved
+        any more, and their records say so (found live, Q16)."""
+        for item in self.store.requests(("waiting",), limit=100):
+            self.store.save_request({**item, "reason": "the agent restarted; a waiting request doesn't outlive it"},
+                                    "expired")
+
     def expire_inbox(self) -> None:
         now = datetime.now(timezone.utc)
         for entry in list(self.inbox):
@@ -135,20 +142,21 @@ class Inbox:
                           refs={"proposals": [proposal["proposal_id"]]})
             return JSONResponse(self.inbox_view(), headers={"Cache-Control": "no-store"})
         if (self.analysis_running() or self.executor_state["status"] in {"running", "ready"}
-                or self.rollback_state["status"] == "running" or self.waiting_now()):
+                or self.rollback_state["status"] == "running"):
             return JSONResponse({"error": "The agent is busy with another stage; approve it again in a moment."},
                                 status_code=409)
+        self.inbox.remove(entry)  # out of the inbox first: the card's proposal may be the same request
+        if self.waiting_now():
+            self.park_waiting()  # the card's waiting proposal joins the inbox (found live, Q16)
         evidence = entry["evidence"]
         policy = self.connector.pinned_policy(evidence.references) if evidence is not None else None
         result = gate.judge(gate.request(proposal, served_system(self.connector)), catalog=self.connector.catalog,
                             policy=policy, history=self.applied_requests(), now=datetime.now(timezone.utc),
                             **gate.plan_context(proposal))
         if result["outcome"] not in {"automatic", "approval"}:
-            self.inbox.remove(entry)
             self.note_request({**proposal, "gate": result}, result["outcome"])
             return JSONResponse({"error": f"The policy gate refuses it now: {result['reason']}."}, status_code=409)
         # Back into the slot, as it was when it waited; the review checks the evidence and binds the grant.
-        self.inbox.remove(entry)
         self.response_state.update({"status": "completed", "proposal": proposal, "operator_choice": None,
                                     "approval_request": entry["approval_request"], "autonomy": entry["autonomy"],
                                     "message": "Approved from the inbox: checking it again before the grant."})

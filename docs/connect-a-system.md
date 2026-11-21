@@ -190,12 +190,55 @@ the file itself: give a file that holds it, as `<key>_file`.
 | `committed_manifest` | Use the reviewed manifest this agent ships for the system |
 | `model_provider` (`openai`, `gateway` or `none`), `base_url`, `model`, `api_key_file` | Setup's questions, when attach runs it first |
 | `adapter`, `log_services`, `logs`, `health`, `mission_service`, `mission_requirement`, `business_unit`, `actions`, `probes`, `counters`, `functions` | The adapter (`logs`, `health`, `actions`, `probes` take the template's `adapter.json` shapes) |
-| `log_format_<service>` (`access`, `json` or `patterns`); for `json`: `json_kind_field_<service>`, `json_kinds_<service>`, `json_outcome_field_<service>`, `json_detail_<service>` | How each service writes its output, when `logs` isn't given |
+| `log_format_<service>` (`access`, `json`, `auth` or `patterns`); for `json`: `json_kind_field_<service>`, `json_kinds_<service>`, `json_outcome_field_<service>`, `json_detail_<service>` | How each service writes its output, when `logs` isn't given |
 | `app_admin_token_file` | The file holding the app's admin token |
 | `run_up` | Run the printed `docker compose ... up -d` (a script runs it only when this is `true`) |
 | `started` | Whether the project was started with the override, when attach didn't run it |
 | `review_now`; then for `review`: `confirm_wording` ... `confirm_policy`, `reviewer` | Review now; confirm each part |
 | `remove` (for `detach`) | Remove the system's folders |
+
+## Add an event source or a response connector
+
+The agent attaches to a system the way a device plugs into USB-C (revision 9, D32): every system's
+events reach the same Detection, Investigation and Response agents in one format, and every action
+they want goes through one policy gate. So adding a system means describing it, not changing the
+agent.
+
+**An event source** is anything whose events the agent should watch.
+
+- *It already logs.* Attach it (`bounded-agent attach <project>`): the generated adapter reads a
+  service's output through Docker's GELF driver as web access lines (`access`), JSON lines
+  (`json`), Linux authentication lines (`auth`: sshd's Failed, Invalid user and Accepted lines), or
+  your own patterns. Declare no admin call and the system is observed only.
+- *You can change its code.* Serve the agent contract with `contract_kit`
+  (`tools/vendor_kit.py <folder>` vendors it): describe the system once in a `ContractSystem`, and
+  record each event with `contract.record(event_type, source_asset, outcome, **detail)`.
+- Use a **standard event type** where one fits: a sign-in is `login` with `user` and `address`
+  (and optionally `method`). A manifest then includes the standard rule by name
+  (`{"standard": "repeated_failed_logins"}`) and the system is watched like every other source that
+  reports sign-ins; attach's draft does this for you. Other rules are reviewed data too: a rule may
+  count repeats (`"threshold": {"count": 5, "seconds": 60, "by": "detail.address"}`).
+
+**A response connector** is what lets the agent change something, always through the policy gate.
+
+- Declare each operation the system will accept, in its contract's `/capabilities` and in the
+  reviewed manifest. An operation with an exact target is an `Action`; one whose target comes from
+  the evidence is a `TargetedAction` (contract 1.1.0): a target type (`client`, `account`), a format
+  (`ip_address`, `identifier`), the event path the agent finds targets at (`target_from`, such as
+  `detail.address`), bounded integer parameters and, for a temporary control, a longest duration,
+  which the system enforces itself, agent or not.
+- Refuse what the system must never do, in the system itself (`eligible`: a protected account, its
+  own health checker), whatever the agent asks. The control identity reaches only the declared
+  operations.
+- Write the policy's limits (`limits` in the reviewed reference's policy, decision 0002's fifth
+  amendment): which targets are protected, what may run automatically (eligible targets, the longest
+  duration, parameter bounds), the hard limits and the repeat cap, and how far a plan may go. An
+  operation no connector declares is a recommendation, saved for a person and never sent.
+- Review and pin the manifest and reference (`bounded-agent review <system>`, or the committed lock
+  for this repository's manifests). Until then the system is observed only.
+
+A system the contract can't describe gets a Python connector of its own
+([connectors.md](connectors.md)); the core still needs no change.
 
 ## The agent in a container
 

@@ -162,8 +162,11 @@ def s(tmp_path, monkeypatch):
         cited = [client.evidence.data["events"][-1]["event_id"]]
         report = final_report(event_ids=cited, reference_ids=["BASE-SIGNIN"], risk_level="needs_review",
                               response_review=True)
-        return await InvestigationRunner(FakeModel(report), client, investigation.capped(
+        result = await InvestigationRunner(FakeModel(report), client, investigation.capped(
             replace(settings(), max_api_rounds=8)), progress).run(run_id=run_id, minutes=minutes)
+        if choice.get("ambient_between"):  # an ordinary sign-in lands between Investigation and Response
+            env.system.sign_in("alice", "alice-pass", "198.51.100.20")
+        return result
 
     async def fake_response(client, report, digest, progress):
         effective = investigation.capped(replace(settings(), max_api_rounds=8))

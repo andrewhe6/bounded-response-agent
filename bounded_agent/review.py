@@ -30,6 +30,7 @@ from bounded_agent.systems import Attached
 from integrations.contract import local_lock
 from integrations.contract.manifest import MAP_FILE, load
 from product import paths
+from product.detection.rules import standard
 
 DOING = {
     "wording": "It lets the agent describe the system and its controls in these words, to you and to the model.",
@@ -41,6 +42,14 @@ DOING = {
     "policy": "It lets the agent apply a control only after your exact approval, or, for a flow restriction both the "
               "manifest and the policy list, under bounded autonomy within its budget.",
 }
+
+
+def _shown(rule: Any) -> Any:
+    """A rule as the review shows it: a standard rule's entry as the rule it names (Q10b, found live in Q16)."""
+    try:
+        return standard(rule)
+    except ValueError:
+        return rule
 
 
 def describe(manifest: dict[str, Any], reference: dict[str, Any]) -> dict[str, list[str]]:
@@ -62,7 +71,8 @@ def describe(manifest: dict[str, Any], reference: dict[str, Any]) -> dict[str, l
                     f"Business: {manifest['business']['label']} ({manifest['business']['unit']})",
                     *(f"{item['name']} ({item['kind']}, on {item['target']}): {item['label']}; could stop: "
                       f"{item['could_stop']}; costs: {item['mission_disruption']}" for item in actions)],
-        "detection": [*(f"Rule {rule.get('id', '?')}: {rule.get('title', '')}" for rule in manifest.get("rules", [])),
+        "detection": [*(f"Rule {rule.get('id', '?')}: {rule.get('title', '')}" + (" (standard)" if "standard" in raw else "")
+                        for raw in manifest.get("rules", []) for rule in [_shown(raw)]),
                       *([] if manifest.get("rules") else ["Rules: none: nothing is flagged by a rule"]),
                       f"Reviewed baseline rules: {len(baseline.get('detection_rules', []))}",
                       f"Checks: {', '.join(sorted(manifest.get('checks', {}))) or 'none'}",

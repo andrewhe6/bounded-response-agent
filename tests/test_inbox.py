@@ -77,3 +77,25 @@ def test_observe_only_clears_the_inbox(s):
     assert reply.status_code == 200, reply.text
     assert waiting(s) == [] and s.system.disabled == set()
     assert {item["action_id"]: item["state"] for item in s.app.state.store.requests()}[made["action_id"]] == "cleared"
+
+
+def test_approving_from_the_inbox_moves_the_cards_waiting_proposal_there(s):
+    """Found live (Q16): a request on the card and one in the inbox; approving the inbox's moves the
+    card's into the inbox instead of refusing as busy."""
+    made = propose_a_disable(s)
+    keep_failing(s, action="disable_account", target="dana")      # the first moves to the inbox
+    second = s.browser.get("/api/response").json()["proposal"]      # the second waits on the card
+    reply = s.browser.post("/api/inbox/review", json={"action_id": made["action_id"], "choice": "approve"})
+    assert reply.status_code == 200, reply.text
+    s.browser.portal.call(lambda: s.app.state.executor_task)
+    assert s.system.disabled == {"dana"}
+    assert [item["action_id"] for item in waiting(s)] == [second["action_id"]]
+
+
+def test_a_restart_expires_the_requests_left_waiting(s):
+    propose_a_disable(s)
+    keep_failing(s, action="disable_account", target="dana")
+    store = s.app.state.store
+    assert [item["state"] for item in store.requests(("waiting",))] == ["waiting"]
+    s.app.state.dashboard.expire_after_restart()  # what a restarted server does at startup
+    assert store.requests(("waiting",)) == [] and "restarted" in store.requests(("expired",))[0]["reason"]

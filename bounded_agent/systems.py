@@ -125,6 +125,14 @@ def agent_url(record: Attached, which: str) -> str:
     return record.read_url if which == "read" else record.control_url
 
 
+def uses_read_token(record: Attached) -> bool:
+    """Whether the agent sends its read token: when the system asks for one, and whenever attach made
+    one, since the override that mounts it may make the system ask (found live, Q16: the sign-in app
+    opens its reads only until the agent's identities arrive). A read token sent to open reads is
+    accepted."""
+    return record.read_identity == "bearer" or (record.folder / "secrets" / "read.token").is_file()
+
+
 def settings_text(record: Attached) -> str:
     """The `[contract]` table for the system's agent (integrations/contract/settings.py)."""
     lines = [f"# Written by bounded-agent attach for {record.system}; `bounded-agent check {record.system}` checks it.",
@@ -132,7 +140,7 @@ def settings_text(record: Attached) -> str:
              "[contract]",
              f"system = {toml_string(record.system)}",
              f"read_url = {toml_string(agent_url(record, 'read'))}"]
-    if record.read_identity == "bearer":
+    if uses_read_token(record):
         lines.append('read_token_file = "secrets/read.token"')
     lines.append(f"manifest = {toml_string(record.manifest)}")
     if record.control_via == "exec":

@@ -247,8 +247,18 @@ class ContractConnector:
     async def capture(self, minutes: int, *, end: Any = None, anomalies: Any = None) -> ContractEvidence:
         return await self._evidence().capture(minutes, end=end, anomalies=anomalies)
 
-    async def response_capture(self, minutes: int, *, end: Any, anomalies: Any = None) -> ContractEvidence:
+    async def response_capture(self, minutes: int, *, end: Any, anomalies: Any = None,
+                               base: Any = None) -> ContractEvidence:
+        """Response's view of the capture Investigation read (`base`), while it is still current: the
+        same frozen events, state and digest, so new events that arrived in between (a living system's
+        ambient work, an attack that goes on) don't make the analysis stale (found live, Q16). Without
+        one, a fresh capture."""
         evidence = ContractResponseEvidence(self.manifest, self.client, self._references, self.profile)
+        if (isinstance(base, ContractEvidence) and getattr(base, "run_id", None) and base.minutes == minutes
+                and base.end.isoformat() == str(end) and await base.is_current()):
+            for name in ("run_id", "data", "end", "minutes", "anomalies", "health", "controls", "catalog"):
+                setattr(evidence, name, getattr(base, name))
+            return evidence
         return await evidence.capture(minutes, end=end, anomalies=anomalies)
 
     def evidence_client(self, session: Any, evidence: Any) -> ContractMcpClient:
@@ -306,18 +316,23 @@ class ContractConnector:
         out = []
         for action in self.targeted:
             path, name = action["target_from"], action["name"]
+            state = held.get(name) if type(held) is dict else None
+            # A target the control already holds can't take it again (found live, Q16): the option
+            # aims at the next one the evidence names.
+            holding = {item.get("target") for item in (state or {}).get("targets") or [] if item.get("in_effect") is True}
             counts: dict[str, int] = {}
+            covered = False
             for event in flagged:
                 value = lookup(event, path)
                 if type(value) is str and self.catalog.target_ok(name, value):
+                    if value in holding:
+                        covered = True
+                        continue
                     counts[value] = counts.get(value, 0) + 1
             target = max(sorted(counts), key=lambda item: counts[item]) if counts else ""
             support = [event["event_id"] for event in events if target and lookup(event, path) == target][-12:]
-            state = held.get(name) if type(held) is dict else None
-            holding = any(item.get("target") == target and item.get("in_effect") is True
-                          for item in (state or {}).get("targets") or [])
-            failed = (["the evidence names no target"] if not target else
-                      ["it is already in effect on that target"] if holding else [])
+            failed = ([] if target else ["it is already in effect on every target the evidence names"] if covered
+                      else ["the evidence names no target"])
             out.append({"action": name, "target": target, "disruption_rank": action["disruption"],
                         "exact_target_observed": bool(target), "supporting_event_ids": support,
                         "stops_flows": [], "leaves_open": sorted(set(counts) - {target}),

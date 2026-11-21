@@ -8,6 +8,7 @@ the connector (`self.connector`).
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import secrets
 from copy import deepcopy
@@ -278,6 +279,7 @@ class Analysis:
             # capture gets the same ones, so both bind one digest.
             self.analysis_anomalies = self.watch.detector.evidence(self.watch.scanner.run_id or "")
             evidence = await self.connector.capture(minutes, anomalies=self.analysis_anomalies)
+            self.analysis_evidence = evidence
         except (ValueError, OSError, KeyError, TypeError) as error:
             self.clear_response(f"{mode.capitalize()} investigation only.")
             self.investigation_state.update({"status": "unavailable", "mode": mode, "report": None,
@@ -404,8 +406,12 @@ class Analysis:
         self.clear_response("Response is reading evidence.")
         self.response_state.update({"status": "running", "model": settings.model})
         try:
-            evidence = await self.connector.response_capture(report["window_minutes"], end=report["window_end"],
-                                                             anomalies=self.analysis_anomalies)
+            capture = self.connector.response_capture
+            # Q16: Response reads the capture Investigation read, where the connector can hand it on.
+            base = ({"base": self.analysis_evidence}
+                    if "base" in inspect.signature(capture).parameters else {})
+            evidence = await capture(report["window_minutes"], end=report["window_end"],
+                                     anomalies=self.analysis_anomalies, **base)
             digest = evidence.digest()
             if (report.get("evidence_digest") != digest
                     or report["run_id"] != evidence.run_id):

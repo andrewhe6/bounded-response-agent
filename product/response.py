@@ -85,8 +85,14 @@ def response_schema(profile: Any) -> dict[str, Any]:
                 "plan_next": {"type": ["string", "null"], "enum": [*profile.plan_next_options, None]},
                 "parameters": {"type": "array", "maxItems": 4, "items": PARAMETER},
                 "duration_seconds": {"type": ["integer", "null"]},
-                "option": {"type": "string", "enum": ["listed", "own"]},
-                "steps": {"type": "array", "maxItems": MAX_STEPS, "items": {
+                "option": {"type": "string", "enum": ["listed", "own"],
+                           "description": "listed: one of the compared options, with steps []. own: a plan "
+                                          "you made from the system's declared operations, its steps below."},
+                "steps": {"type": "array", "maxItems": MAX_STEPS,
+                          "description": "Only for an own option: the first step is this proposal, now; each "
+                                         "later one runs after an earlier step is verified, or only if the "
+                                         "activity goes on within within_seconds. Empty for a listed option.",
+                          "items": {
                     "type": "object", "additionalProperties": False,
                     "properties": {"operation": {"type": "string"}, "target": {"type": "string"},
                                    "parameters": {"type": "array", "maxItems": 4, "items": PARAMETER},
@@ -94,7 +100,10 @@ def response_schema(profile: Any) -> dict[str, Any]:
                                    "when": {"type": "string", "enum": list(WHEN)},
                                    "within_seconds": {"type": ["integer", "null"]}},
                     "required": ["operation", "target", "parameters", "duration_seconds", "when", "within_seconds"]}},
-                "recommendations": {"type": "array", "maxItems": MAX_RECOMMENDATIONS, "items": {
+                "recommendations": {"type": "array", "maxItems": MAX_RECOMMENDATIONS,
+                                    "description": "Operations no connector of this system declares that a "
+                                                   "person could consider; never sent. Usually empty.",
+                                    "items": {
                     "type": "object", "additionalProperties": False,
                     "properties": {"operation": {"type": "string"}, "target": {"type": "string"},
                                    "why": {"type": "string"}},
@@ -167,6 +176,10 @@ def _targeting(proposal: dict[str, Any], candidate: dict[str, Any], profile: Any
             or len({item["name"] for item in given}) != len(given)):
         raise ValueError("Response parameters must be a list of distinct {name, value} integers.")
     values = {item["name"]: item["value"] for item in given}
+    if proposal["action"] == profile.monitoring_action:
+        # Monitoring changes nothing: stray values the model gives it are dropped (found live, Q16).
+        proposal["parameters"], proposal["duration_seconds"] = {}, None
+        return
     if targeting is None:
         if values or duration is not None:
             raise ResponsePolicyError(f"{proposal['action']} has an exact target and takes no parameters or duration.")
@@ -207,6 +220,9 @@ def _own_option(proposal: dict[str, Any], comparison: dict[str, Any], profile: A
     if option not in ("listed", "own") or type(steps) is not list:
         raise ValueError("Response option is listed or own, with a list of steps.")
     saved = None
+    if option == "listed" and len(steps) == 1 and type(steps[0]) is dict and steps[0].get("when") == "now" and (
+            steps[0].get("operation"), steps[0].get("target")) == (proposal["action"], proposal["target"]):
+        steps = proposal["steps"] = []  # a listed option named as its own single step (found live, Q16)
     if option == "listed":
         if not steps:
             return

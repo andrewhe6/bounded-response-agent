@@ -50,6 +50,7 @@ class State:
         self.grants = deps.grant_authority(connector)
         self.grant: str | None = None
         self.proposal_evidence = None  # the capture the waiting proposal is bound to
+        self.analysis_evidence = None  # the capture the current analysis's Investigation read (Q16)
         self.inbox: list[dict[str, Any]] = []  # Q12: requests parked to wait for the operator
         self.plan_progress: dict[str, Any] | None = None  # Q13: an approved plan's next step, if any
         self.analysis_anomalies: list[dict[str, Any]] = []  # frozen into the running analysis (N5c)
