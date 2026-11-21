@@ -48,41 +48,56 @@ Want to read the installer first? It is short: [install/install.ps1](install/ins
 Start your system as you always do (`docker compose up -d` in its folder), then:
 
 ```
-bounded-agent attach
+bounded-agent attach --yes                 # every project that says how it attaches, watching at once
+bounded-agent attach my-project --yes      # or one project by name
+bounded-agent review <system>              # one confirmation lets the agent act
+bounded-agent requests                     # what waits for you; or `follow <system>`, or a dashboard
+bounded-agent status                       # one line per attached system
 ```
 
-It lists this computer's Compose projects and asks which one, then:
+Without `--yes`, attach asks each question with its default (press Enter to take it). It:
 
-1. **Finds how to read it.** A system that serves the
+1. **Finds how to read the system.** A system that serves the
    [agent contract](docs/contracts/agent-contract-v1/README.md) is used as it is. For any other
    app, attach writes an **adapter**: one extra container that reads the services' output and
-   health checks. You pick each service's output format: **web access lines** (nginx, Apache,
-   gunicorn, uvicorn, Flask, Express), **JSON lines** (you name the field that says what
-   happened), or your own patterns. You can also give the **controls** the agent may propose,
-   each a fixed call to the app's admin API (suspend one user, say). With none, the agent only
-   observes.
-2. **Starts the system with the agent's override.** It prints the `docker compose ... up -d`
-   command that adds the agent's tokens (and the adapter) to your project, and runs it when you
-   answer yes. Your app's own files are never changed.
-3. **Checks the system and drafts what the agent knows about it**: its title and mission, a
-   detection rule for each kind of refused event and for a service going down, the counters to
-   learn, and the wording of each control.
-4. **Asks you to review the draft**, part by part. Confirming pins it. Until a person pins it,
-   the agent only observes and refuses every control.
-5. **Starts the system's agent** in the background and opens its dashboard.
+   health checks. It proposes each service's output format from its last 50 lines (**web access
+   lines**, **JSON lines** or **Linux authentication lines**), or you write patterns. A Compose
+   label can say it for you: `bounded-response.attach: "contract:<port>"` or `"logs:access"`
+   (`json`, `auth`); `bounded-agent attach` with no project attaches every labeled one, watching
+   only, after one yes.
+2. **Watches at once.** A system whose reads are open on loopback is watched with no token, no
+   change to your project and no restart. One that needs the adapter, or whose reads need a token,
+   starts once with the agent's override; attach prints the `docker compose ... up -d` command and
+   runs it when you say yes. Your app's own files are never changed.
+3. **Drafts what the agent knows about it**: its title and mission, a detection rule for each kind
+   of refused event and for a service going down, the counters to learn, each control's wording,
+   targets, values and durations, and the targets it never acts on (those the system declares, and
+   loopback). The Mapper drafts the system's map, when a model is set up.
+4. **Starts the system's agent** in the background (and, if you say yes, at each login), with its
+   analyses running with no dashboard open, and prints its dashboard's link.
 
-Most questions have a default: press Enter to take it. [docs/connect-a-system.md](docs/connect-a-system.md)
+Until you review the draft, the agent only watches and refuses every control.
+`bounded-agent review <system>` shows every part at once (with the map, when there is one), offers
+the protected targets and a five-minute rate limit the agent may apply on its own, and asks one
+question: **Let the agent act?** On a yes it pins the files, gives the agent its tokens (restarting
+your project once, after your yes) and restarts the agent. [docs/connect-a-system.md](docs/connect-a-system.md)
 walks through each step and what success looks like.
 
 ## Every day
 
 | Command | What it does |
 | --- | --- |
-| `bounded-agent list` | Each attached system, its agent's dashboard link, and whether its manifest is pinned |
+| `bounded-agent status`, `list` | One line per attached system: enabled, paused or not running, its mode, what waits, the loop's step |
+| `bounded-agent requests`, `approve <id>`, `reject <id> [--reason TEXT]` | Answer what waits for you, with the same checks as the dashboard |
+| `bounded-agent follow <system>` | Watch one agent's loop as it goes, and answer what starts waiting |
+| `bounded-agent dashboard` | One page for every attached system: what waits, Pause and Resume, each one's dashboard |
+| `bounded-agent undo <id>` | Ask for the undo of a control the agent applied; it then waits for your approval |
+| `bounded-agent disable <system>`, `enable <system>` | Pause an agent in place (it offers to undo what it left), or resume it |
 | `bounded-agent start <system>`, `stop <system>` | Start or stop one system's agent in the background |
-| `bounded-agent review <system>` | Review and pin a system's manifest (then `stop` and `start` its agent) |
+| `bounded-agent autostart on\|off <system>` | Whether its agent starts when you log in |
+| `bounded-agent review <system>` | Let the agent act (or pin the map the Mapper drafted since) |
 | `bounded-agent check <system>` | Check that agent's setup; it says how to fix each problem and prints no secret |
-| `bounded-agent detach <system>` | Stop its agent and, after asking, remove its settings |
+| `bounded-agent detach <system>` | Stop its agent (after offering to undo what it left) and, after asking, remove its settings |
 | `bounded-agent setup` | Add a model, or check this computer again |
 
 In the dashboard, **The agent now** says what it is doing and **YOUR TURN** marks what needs you.
@@ -112,8 +127,9 @@ which step it is at.
 
 ## What the agent will and won't do
 
-- It proposes; you approve. One exact flow restriction may run without you, and only when both
-  the manifest and the policy you pinned allow it, within the policy's budget.
+- It proposes; you approve. One exact flow restriction, or a rate limit on one client for a few
+  minutes that the system lifts itself, may run without you, and only when both the manifest and
+  the policy you pinned allow it, within the policy's limits. It never acts on a protected target.
 - It applies one control at a time, verifies it, rolls it back once if that fails, and never
   resends a control whose outcome it lost.
 - It never runs a free-form command, never reads beyond what the contract's routes answer, and

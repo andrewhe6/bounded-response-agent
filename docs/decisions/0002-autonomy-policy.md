@@ -392,6 +392,20 @@ calls and 100,000 tokens a mapping, reserved and recorded with the rules above
 analysis from it; the Mapper runs on demand from the System tab, never on a scan. Its calls are
 recorded in the agent store's model ledger like an analysis's.
 
+**Fourth amendment (2026-11-21, Person A, revisions 11 and 12, D41).** The loop spends within the
+same caps:
+
+- *The Mapper at attach.* Attaching a system counts as asking for its map: one mapping at attach (or
+  at the agent's first start with a model), with the Mapper's own cap of 4 calls and 100,000 tokens.
+  A scan still never maps.
+- *Re-thinks.* When the operator rejects a proposal, Response runs again within the budget of the
+  analysis whose proposal was rejected, at most twice per incident; with that budget spent (or no
+  model), trusted code's fixed order answers with no model call.
+- *Follow-ups.* After each verified control or undo, one follow-up analysis (Investigation, then
+  Response only when the activity goes on) runs within an analysis's own budget, the run cap of 8
+  calls and 150,000 tokens; at most three per incident. With its budget spent (or no model),
+  Detection's check alone decides, with no model call.
+
 **Private config.** Today's private config allows 6 rounds each for Investigation and Response. Set
 `max_api_rounds = 4` so both fit the 8-call run cap; the run counter enforces 8 either way (for
 warehouse analyses since 2026-11-13, where each stage usually needs one call). The API key stays in

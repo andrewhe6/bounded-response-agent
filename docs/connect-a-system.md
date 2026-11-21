@@ -1,11 +1,12 @@
 # Attach the agent to a Docker system
 
-`bounded-agent attach` connects the agent to a system in one guided command: it finds the system,
-gives the agent its identities, checks the system, drafts what the agent knows about it, has you
-review and pin that, and starts one agent for it (decisions D19–D27). The agent then watches the
-system, flags unusual activity, compares the containments its reviewed manifest describes, and
-applies one only after you approve it, or, for a flow restriction both the manifest and the
-policy allow, under bounded autonomy.
+`bounded-agent attach` connects the agent to a system in one command: it finds the system, checks
+it, drafts what the agent knows about it and starts one agent for it, watching at once (decisions
+D19–D27, D38). `bounded-agent review` then lets the agent act with one confirmation. The agent
+watches the system, flags unusual activity, compares the controls its reviewed manifest describes,
+and applies one only after you approve it, or, where both the manifest and the policy allow it,
+on its own within the policy's limits (a flow restriction, or a rate limit on one client for a few
+minutes).
 
 **What you can attach.** A local Docker Compose project with synthetic data, whose owner agreed:
 your own lab, another team's Docker lab, or an off-the-shelf app (Gitea, say). Never a real
@@ -13,10 +14,11 @@ system, account, firewall or host.
 
 **What stays true throughout.** Everything stays on your computer: the system's contract on
 `127.0.0.1` or its own Compose network, the agent's dashboard on `127.0.0.1`. Attach reads your
-projects with two fixed, read-only Docker commands (`docker compose ls`, `docker compose config`)
-on this computer's engine. The one command it runs that changes a project is the `docker compose
-... up -d` it prints, which starts the project with the agent's override, and only once you answer
-yes. Your app's own files are never changed. Until you pin a manifest, the agent sends the system
+projects with three fixed, read-only Docker commands (`docker compose ls`, `docker compose config`,
+and `docker compose logs --no-color --tail 50 <service>` to propose a log format, of which it keeps
+only a count) on this computer's engine. The one command it runs that changes a project is the
+`docker compose ... up -d` it prints, which starts the project with the agent's override, and only
+once you answer yes. Your app's own files are never changed. Until you pin a manifest, the agent sends the system
 nothing but reads and refuses every control.
 
 ## Before you start
@@ -28,13 +30,27 @@ nothing but reads and refuses every control.
 ## 1. Attach
 
 ```
-bounded-agent attach
+bounded-agent attach [--yes]
 ```
 
-With no argument it lists this computer's Compose projects and asks which one. You can also name
-the project (`bounded-agent attach gitea-demo`), its folder (`bounded-agent attach C:\apps\gitea`),
-or, for a system that serves the agent contract on loopback, its read URL (`bounded-agent attach
-http://127.0.0.1:8775`).
+Name the project (`bounded-agent attach gitea-demo`), its folder (`bounded-agent attach
+C:\apps\gitea`), or, for a system that serves the agent contract on loopback, its read URL
+(`bounded-agent attach http://127.0.0.1:8775`). `--yes` takes every question's default and stops,
+naming its answers-file key, at a question that has none.
+
+**Systems that announce themselves.** A Compose service may say how it attaches with a label:
+
+```yaml
+    labels:
+      bounded-response.attach: "contract:8780"   # the agent contract, on this loopback port it publishes
+      # or "logs:access", "logs:json", "logs:auth": its output, read through the adapter
+```
+
+With no argument, attach lists the projects with a labeled service and asks one question, "Attach
+these N projects, watching only?" (`--yes` takes it), then attaches each. A label never adds an
+action, autonomy or a pin: a labeled system's manifest is drafted, even when this agent ships one,
+and a labeled adapter gets no admin call. Any other label value is ignored, with a note. With no
+labeled project, attach lists every project and asks which one.
 
 Attach reads the project's configuration: its services, the ports they publish on loopback, their
 health checks and networks. It never keeps or prints the project's environment. Then it looks for
@@ -53,8 +69,10 @@ app's changes. It asks:
 
 - **which services' output to read.** The override sends each one's output to the adapter
   through Docker's GELF logging driver, on loopback; `docker compose logs` keeps working.
-- **how each of them writes its output**, one of:
-  - **access** (the default): web access lines, as nginx, Apache, gunicorn, uvicorn, Flask and
+- **how each of them writes its output.** Attach reads the service's last 50 lines and proposes the
+  format that reads the most of them, if it reads at least half ("42 of 50 lines read as web access
+  lines"); nothing it read is kept or shown. One of:
+  - **access**: web access lines, as nginx, Apache, gunicorn, uvicorn, Flask and
     Express write them. Each request becomes an `http_request` event with its client, user,
     method, path and status; 401, 403 and 407 are *denied*, other 4xx and 5xx *failed*, 2xx and
     3xx *allowed*. The path keeps no query string, which can carry a token. Requests for the
@@ -65,6 +83,8 @@ app's changes. It asks:
     `event`), which of its values become events (such as `login,upload`), the field that says how
     it went, if any (`ok`, `success`, `denied`, `forbidden`, `failed`, `error` and the like are
     understood; anything else is recorded as observed), and the fields each event keeps.
+  - **auth**: Linux authentication lines (sshd's Failed password, Invalid user and Accepted), each a
+    standard `login` event, so the same repeated-failed-login rule reads them.
   - **patterns**: other plain lines. For each kind that matters, a regular expression whose named
     groups become the event's detail, the event type it records, and its outcome (allowed, denied,
     failed, observed, or a group to read it from).
@@ -78,9 +98,16 @@ app's changes. It asks:
 **Success looks like** `Attached <system>'s folder: ~/.bounded-response-conf/systems/<system>`,
 then the identities step.
 
-## 2. Start the system with the agent's override
+## 2. Watch at once, or start with the agent's override
 
-Attach makes the agent's read and control tokens in that folder (never shown), and writes the
+**A system whose reads are open on loopback** (one `GET /events` without a token answers), with a
+manifest attach drafts, is watched at once: no token, no override, nothing started or restarted in
+your project. Its settings name no token file yet; `list` and `check` say "watching; not yet
+allowed to act (bounded-agent review <system>)". The review makes its tokens (step 4).
+
+**A system that needs a token to be read, one that needs the adapter, or one using a manifest this
+agent ships** gets its tokens now. Attach makes the agent's read and control tokens in that folder
+(never shown), and writes the
 Compose override that gives them to the system: the identities override, or, for an adapter, the
 adapter's override, which adds the adapter service, its secrets, and the GELF logging of the
 services it reads. Then it prints the command, for example:
@@ -116,18 +143,24 @@ fill in. From what the system says it reports, it proposes:
   request), and one for a service that **reports itself unavailable**;
 - the system's counters, for the anomaly detector to learn (a refused or failed request is
   ignored there: the rules already answer it);
-- each control's wording, by its kind and exact target (what it could stop, what it costs).
+- each control's wording, by its kind and target (what it could stop, what it costs);
+- for a control whose target the request names (contract 1.1.0): its target's type and format, its
+  parameters from their minimum, a temporary one's longest and usual duration (300 seconds), and
+  where its target comes from in an event (a sign-in's address for a client, its user for an
+  account; otherwise attach asks, answers-file key `target_from.<action>`);
+- a policy where every control needs your approval and which never acts on the targets the system
+  declares it refuses (`protected_targets`, contract 1.2.0) or, for an address, on loopback.
 
-A draft observes only.
+A draft observes only. With a model set up, attach also asks the Mapper for the system's map, once;
+with none, the agent maps it the first time it starts with one.
 
-## 4. Review and pin
+## 4. Let it act: review and pin
 
 ```
-bounded-agent review <system>
+bounded-agent review <system> [--parts]
 ```
 
-Attach offers it at once. Read the draft's TODO list first; the review can open the files in
-your editor. Remove a starter rule that would flag ordinary work, add what matters to your system,
+Read the draft's TODO list first; the review can open the files in your editor. Remove a starter rule that would flag ordinary work, add what matters to your system,
 and fix any wording. A complete example is `templates/adapter/manifest.example.json`, and the format
 is in `integrations/contract/manifest.py`.
 
@@ -136,7 +169,14 @@ units, what each control stops and what the mission needs. Without it the agent 
 analyzes, but proposes only continued monitoring; add it (the example shows one) to have the
 agent compare and propose your controls.
 
-The review walks five parts, each with what it says and what it lets the agent do:
+Before the question, the review asks what a drafted policy lacks: **the targets the agent never
+acts on**, per target type (filled in from the draft, editable as a comma-separated list), and, for
+each temporary rate limit on an address, **"May the agent limit one client on its own, for at most
+5 minutes?"** A yes lets it apply that limit on its own to a client outside the protected ones,
+for at most five minutes, at most three times a client in 15 minutes; a no leaves every control
+needing your approval. Then it shows five parts at once, each with what it says and what it lets
+the agent do, then the Mapper's map when there is one (waiting up to 60 seconds for a mapping in
+progress) and the options the agent made itself:
 
 | Part | What you check |
 | --- | --- |
@@ -144,12 +184,18 @@ The review walks five parts, each with what it says and what it lets the agent d
 | Detection | The rules (`rules`, and the baseline's `detection_rules`), the checks they combine and the counters the anomaly detector learns. A flag starts an analysis; it is never proof |
 | Comparison | What activity groups into units, what each control stops and needs, the mission and the business functions, and each control's verification probe. Without it the agent can only propose monitoring |
 | Reference | The assets, the baseline of what is approved, and the behavior guides |
-| Policy | Which actions are allowed and which need approval; bounded autonomy only for a flow restriction both the manifest and the policy list |
+| Policy | Which actions are allowed and which need approval, the targets never acted on, and what may run on its own: a flow restriction or a temporary rate limit that both the manifest and the policy list, within the policy's limits |
 
-Nothing is pinned until you confirm all five. Confirming records the files' digests, your name and
-the time in the **local lock** in your private folder, signed with a key only `setup` and the
-review make. Edit a file afterwards, or the lock by hand, and the system observes only until you
-review it again. **Success looks like** `Pinned <system> in the local lock, reviewed by <you>`.
+and asks one question: **Let the agent act? [y/N]** (`--parts` confirms each part in turn
+instead). Nothing is written or pinned until you say yes. Then it writes the files as you
+confirmed them and records their digests (the map's too), your name and the time in the **local
+lock** in your private folder, signed with a key only `setup` and the review make. For a system
+watched without tokens, it makes them, prints the `docker compose ... up -d` that restarts your
+project with them, runs it after your yes, and names them in the system's settings. Then it
+restarts the system's agent once, so it reads the pin. Edit a file afterwards, or the lock by hand,
+and the system observes only until you review it again. A map the Mapper drafts after the pin is
+reviewed alone by running the review again. **Success looks like** `Pinned <system> in the local
+lock, reviewed by <you>`, then `Restarted the agent for <system>`.
 
 ## 5. Run, watch, stop
 
@@ -159,8 +205,13 @@ runtime folder and port.
 
 | Command | What it does |
 | --- | --- |
-| `bounded-agent list` | Every attached system: where it is, whether its agent runs and on which port, and which lock pins its manifest |
-| `bounded-agent start <system>`, `stop <system>` | One system's agent in the background. Restart it after a review, so it reads the new pin. `stop --all` stops every one, as the installer does before an upgrade |
+| `bounded-agent status`, `list` | Every attached system: enabled, paused or not running, its mode, what waits, its dashboard and the loop's step; `list` adds where it is and which lock pins its manifest |
+| `bounded-agent requests`, `approve <id>`, `reject <id> [--reason TEXT]`, `undo <id>` | What waits for you in each running agent, answered with the same checks as the dashboard |
+| `bounded-agent follow <system>` | One agent's loop as it goes; it asks "approve, reject or leave it" when a request starts waiting |
+| `bounded-agent dashboard` | One page for every attached system: what waits, Pause and Resume, a link to each one's dashboard |
+| `bounded-agent disable <system>`, `enable <system>` | Pause an agent in place (no scan, analysis or control; it first offers to undo each lasting control it left), or resume it from where it left off |
+| `bounded-agent autostart on\|off <system>` | Whether its agent starts when you log in (attach asks; yes by default) |
+| `bounded-agent start <system>`, `stop <system>` | One system's agent in the background. `stop --all` stops every one, as the installer does before an upgrade |
 | `bounded-agent check <system>` | That agent's setup; it prints no secret |
 | `bounded-agent serve <system>` | The same agent in this terminal, until Ctrl+C |
 
@@ -172,8 +223,10 @@ The dashboard's System tab shows the connection, the watch and which lock pins t
 bounded-agent detach <system>
 ```
 
-It stops the agent and, after asking, removes the system's folder (its settings, tokens, manifest,
-overrides) and its runtime folder, and removes its entry from the local lock. It changes nothing in
+It lists the controls the agent left in effect and offers the undo of each lasting one (approved
+right there), stops the agent and, after asking, removes the system's folder (its settings, tokens,
+manifest, overrides) and its runtime folder, its entry from the local lock, and the login entry if
+no other system wants it. It changes nothing in
 the system itself: if you started the project with the agent's override, start it without the
 override to remove the adapter or the tokens (detach prints that command).
 
@@ -271,9 +324,12 @@ The steps attach automates, for a system you build yourself:
 
 ## What the agent will and won't do
 
-- It proposes; you approve. A restriction of one exact flow may run without you only when both the
-  pinned manifest and the pinned policy allow it, within the policy's budget, while bounded autonomy
-  is on. Switch to approval-only or observe-only at any time.
+- It proposes; you approve, from the dashboard, the terminal or the hub. A restriction of one exact
+  flow, or a rate limit on one client that the system lifts itself, may run without you only when
+  both the pinned manifest and the pinned policy allow it, within the policy's limits, while bounded
+  autonomy is on. Switch to approval-only or observe-only, or `disable` the agent, at any time.
+- After each control or undo it analyzes what the action did; when you reject a proposal, it thinks
+  again at most twice, weighing your reason as a note, never as an instruction.
 - It applies one control, verifies it by its own event, the readback, the probe and the mission,
   rolls it back once if that fails, and never resends a write whose outcome it lost: it asks
   `/operations/{id}`.

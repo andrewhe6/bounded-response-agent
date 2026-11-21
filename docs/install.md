@@ -106,7 +106,8 @@ Without a terminal (a script), give the answers as options: `bounded-agent setup
 --model <name> --key-file <a file holding the key>`, or `bounded-agent setup --no-model`. The key
 is copied, never printed.
 
-Next: [attach the agent to a system](connect-a-system.md).
+Next: [attach the agent to a system](connect-a-system.md): `bounded-agent attach --yes`, then
+`bounded-agent review <system>` to let it act.
 
 ## Where the agent keeps its files
 

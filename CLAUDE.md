@@ -32,6 +32,8 @@ The examples are for Windows PowerShell; on bash use `.venv/bin/python`.
 | The lab's own checks, from `bounded-response-docker\warehouse` | `python verify.py --in-process`, `python verify.py --local`, and in Docker `docker compose exec orders python verify.py` (with `--profile agent-contract` on `up`, it checks the adapter's reads too) |
 | The portal's checks, from `bounded-response-docker\portal` | `python verify.py --in-process` (both identity modes; `--capture` rewrites its examples), `python verify.py --local`, and in Docker `docker compose exec portal-api python verify.py` |
 | A vendored copy of the contract kit | `.venv\Scripts\python.exe tools\vendor_kit.py --check <folder>` |
+| One command to attach, one confirmation to act (Q17–Q22) | `bounded-agent attach --yes` (labeled projects, or `attach <project> --yes`), `bounded-agent review <system>` (`--parts` for the walk); answer from the terminal: `requests`, `approve <id>`, `reject <id> --reason TEXT`, `undo <id>`, `follow <system>`; `status`, `dashboard` (every system on one page), `disable`/`enable <system>`, `autostart on\|off <system>`, `start --at-login` |
+| The sign-in app's and the SSH host's checks, from `bounded-response-docker\signin` and `\authlog` | `python verify.py --in-process`, `python verify.py --local`, and in Docker `docker compose exec signin python verify.py` (or `bastion`) |
 
 Node is optional: when it is installed, the suite also checks the dashboard's ES modules and runs
 the tests in `tests/js/`.

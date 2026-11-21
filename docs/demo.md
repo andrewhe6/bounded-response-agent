@@ -17,25 +17,38 @@ twenty minutes and a handful of model calls. You need Docker Desktop running, th
 (`bounded-agent version` answers; [install.md](install.md)) with a model set up, and a clone of
 bounded-response-docker at its `attach` branch (or a release with `signin/` and `authlog/`).
 
-**1. Start the sign-in app** (from `bounded-response-docker/signin`):
+**1. Start the sign-in app and the SSH host** (in `bounded-response-docker/signin` and `authlog`):
 
 ```powershell
-docker compose up -d --build --wait
+docker compose up -d --build --wait                 # in each folder
 docker compose exec -T signin python verify.py      # "All checks passed." (control checks skipped: no identities yet)
 ```
 
-**2. Attach the agent to it:**
+**2. Attach the agent to both, by their labels:**
 
 ```powershell
-bounded-agent attach signin-demo
+bounded-agent attach --yes
 ```
 
-Answer its questions with their defaults (controls over HTTP; the reviewed manifest the agent ships).
-Expected: it finds the contract on `127.0.0.1:8780` (agent contract 1.2.0), makes the agent's
-tokens, prints a `docker compose ... up -d` with the identities override and asks to run it
-(answer **yes**), then runs the system check: every line `[ OK ]`, including *Actions: 2 forward
-action(s): 2 targeted, 1 temporary*, *Standard events* and *Manifest*. It uses the reviewed
-manifest the agent ships (`manifests/signin`), starts the agent and opens its dashboard.
+Expected: it lists *signin-demo: contract on 127.0.0.1:8780* and *authlog-demo: output read as
+bastion auth* (each service's `bounded-response.attach` label) and attaches both, watching only.
+The sign-in app's reads are open, so it is watched at once with no token and no restart: its
+check is every line `[ OK ]`, including *Protected targets* (agent contract 1.2.0), and its draft
+holds both controls with their targets, values and durations, and a policy protecting `127.0.0.1`,
+`::1` and `admin`. The SSH host gets the adapter and starts once with it. Each ends with its
+dashboard's link and *Let it act: bounded-agent review <system>*; with a model set up, the Mapper
+drafts the sign-in app's map.
+
+**Let the sign-in app's agent act:**
+
+```powershell
+bounded-agent review signin
+```
+
+Keep the protected targets, answer **yes** to *May the agent limit one client on its own, for at
+most 5 minutes?*, look over the five parts and the map, and answer **yes** to *Let the agent act?*.
+It pins the files, makes the agent's tokens, restarts `signin-demo` with them after your yes, and
+restarts the agent. `bounded-agent status` then says *signin enabled* with its mode.
 
 **3. Repeated failed sign-ins are limited automatically** (keep the dashboard open):
 
@@ -73,9 +86,12 @@ docker compose exec -T signin python signin.py attack --client 198.51.100.14 --u
 ```
 
 The waiting request moves to **Waiting for you** (with why it needs you), and the agent analyzes
-the new burst. Approve the waiting request there: the agent checks it again, the Executor applies
-it, and `signin.py status` shows `"disabled": ["dana"]`. (The model chooses its proposals: if it
-proposes something else, approve or reject what it proposes; the inbox works the same.)
+the new burst. Approve the waiting request there, or from a terminal (`bounded-agent requests`, then
+`bounded-agent approve <id>`), or in `bounded-agent follow signin`: the agent checks it again, the
+Executor applies it, and `signin.py status` shows `"disabled": ["dana"]`. Reject one instead
+(`bounded-agent reject <id> --reason "..."`), and Response thinks again without it. After each
+control, the agent follows up what it did. (The model chooses its proposals: if it proposes
+something else, approve or reject what it proposes; the inbox works the same.)
 
 **6. A protected target is denied.** Attack the admin account:
 
@@ -91,16 +107,9 @@ recommended*. A rate limit on `127.0.0.1` would be denied the same way.
 factor for an account, say), the card lists it under *Recommended for a person* and the inbox
 under *Denied and recommended*; it is never sent.
 
-**8. The second event source, observed only** (from `bounded-response-docker/authlog`):
-
-```powershell
-docker compose up -d --build --wait
-bounded-agent attach authlog-demo
-```
-
-There is no contract, so attach offers the adapter: answer **yes**, choose **auth** for how
-`bastion` writes its output, add no admin call, run the printed `up`, and review and confirm each
-part (the detection part shows *Rule S1 ... (standard)*). Then:
+**8. The second event source, observed only.** Attached in step 2 with its label's `auth` format
+and no admin call; review it (`bounded-agent review authlog_demo`: the detection part shows *Rule
+S1 ... (standard)*) and confirm. Then, from `bounded-response-docker/authlog`:
 
 ```powershell
 docker compose exec -T bastion python bastion.py attack
@@ -110,8 +119,11 @@ The authlog agent's dashboard flags *5 failed sign-ins from 198.51.100.7 within 
 bastion*, the same rule as the web app's, analyzes it, and proposes continued monitoring, the only
 option: the host offers no control, so nothing is ever sent.
 
-**9. Clean up:** `bounded-agent detach signin` and `bounded-agent detach authlog` (answer yes to
-remove their folders), then `docker compose down -v` in both lab folders.
+**9. Pause, resume, clean up:** `bounded-agent disable signin` offers to undo the disabled account
+(approve it) and pauses the agent; `bounded-agent status` says *paused*; `bounded-agent enable
+signin` resumes it and says what it missed. `bounded-agent dashboard` shows both systems on one
+page. Then `bounded-agent detach signin` and `bounded-agent detach authlog_demo` (answer yes to
+remove their folders), and `docker compose down -v` in both lab folders.
 
 The same claims run offline in the test suite (`tests/test_usbc_demo.py` names the test for each),
 and the live record is in [releases/v4.md](releases/v4.md#attach-like-usb-c-q8-q16).

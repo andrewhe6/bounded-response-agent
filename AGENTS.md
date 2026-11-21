@@ -88,6 +88,14 @@ the `legacy-main` tag.
   it. It runs only when the operator asks, never on a scan, within its own
   model budget. Attaching a system counts as asking (decision D41): attach
   asks for one mapping, or the agent's next start with a model runs it.
+- Every waiting request can be answered from the dashboard, the terminal or
+  the hub (`bounded-agent dashboard`) with the same gate, review, grant and
+  record (decision D39). The terminal and the hub reach an agent on loopback
+  with a per-run local API token in its runtime folder, for this user alone,
+  and name themselves; they never hold a grant. `disable` pauses an agent in
+  place (D40): no scan, analysis or control, every grant refused. An attached
+  system's agent may start at login from one per-user entry, only when the
+  person said yes, with no administrator rights.
 - When the operator rejects a proposal, Response may think again (decision
   D41): at most twice per incident, without the rejected options. The
   operator's reason reaches it only as data in its input, never in its
