@@ -21,9 +21,11 @@ proposal or undo no longer applies, and the dashboard, the log and the audit say
 
 from __future__ import annotations
 
+import hashlib
 import json
 import secrets
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 from starlette.requests import Request
@@ -287,20 +289,23 @@ class AutonomyWiring:
         never sent. An automatic one goes on to bounded autonomy's gate; anything else waits for an
         exact approval."""
         proposal = self.response_state.get("proposal")
-        if (self.response_state["status"] != "completed" or proposal is None or proposal.get("mode") != self.connector.id
-                or proposal["action"] == self.connector.catalog.MONITORING):
+        if self.response_state["status"] != "completed" or proposal is None or proposal.get("mode") != self.connector.id:
+            return True
+        self.save_recommendations(proposal)
+        if proposal["action"] == self.connector.catalog.MONITORING:
             return True
         if not proposal.get("action_id"):
             proposal["action_id"] = "OP-" + secrets.token_hex(6).upper()
+        self.join_plan(proposal)
         evidence = self.proposal_evidence
         policy = self.connector.pinned_policy(evidence.references) if evidence is not None else None
         request = gate.request(proposal, served_system(self.connector))
         self.store.save_request(request, "requested")
         result = gate.judge(request, catalog=self.connector.catalog, policy=policy, history=self.applied_requests(),
-                            now=datetime.now(timezone.utc), steps=int(proposal.get("steps") or 1),
-                            plan_disruption=proposal.get("plan_disruption"),
-                            own_option=proposal.get("option") == "own")
+                            now=datetime.now(timezone.utc), **gate.plan_context(proposal))
         proposal["gate"] = result
+        if proposal.get("option") == "own":
+            self.save_draft_option(proposal)
         self.note_request(proposal, result["outcome"])
         if result["outcome"] in {"automatic", "approval"}:
             return True
@@ -313,6 +318,109 @@ class AutonomyWiring:
         self.incident("denied" if denied else "recommended", words, refs={"proposals": [proposal["proposal_id"]]})
         self.close_incident("denied" if denied else "recommended", words)
         return False
+
+    # ----- the Response agent's own options and plans (Q13, D35) -----
+
+    def save_recommendations(self, proposal: dict[str, Any]) -> None:
+        """Each operation the Response agent recommends that no connector declares: saved for a person
+        to review, through the gate (which calls it a recommendation), and never sent."""
+        for item in proposal.get("recommendations") or []:
+            request = {**gate.request(proposal, served_system(self.connector)),
+                       "action_id": "OP-" + secrets.token_hex(6).upper(), "operation": item["operation"],
+                       "target": item["target"], "parameters": {}, "duration_seconds": None, "why": item["why"]}
+            result = gate.judge(request, catalog=self.connector.catalog, policy=None, now=datetime.now(timezone.utc))
+            self.store.save_request({**request, "gate": result}, "recommendation")
+            words = f"{item['operation']} -> {item['target'] or 'no target'} is saved as a recommendation for review"
+            self.watch.note("agent", words)
+            self.incident("recommended", words, refs={"proposals": [proposal["proposal_id"]]})
+
+    def draft_options_path(self) -> Any:
+        path = getattr(self.store, "path", None)
+        return None if path in (None, ":memory:") else Path(path).parent / "options.draft.json"
+
+    def save_draft_option(self, proposal: dict[str, Any]) -> None:
+        """An option the Response agent made is saved as a draft (D35), approved or not: its steps'
+        operations, timing and values, never its targets (each run's evidence names them). A person
+        reviews and pins a draft to make it a listed option (`bounded-agent review`)."""
+        path = self.draft_options_path()
+        if path is None:
+            return
+        steps = [{key: step[key] for key in ("operation", "parameters", "duration_seconds", "when", "within_seconds")}
+                 for step in proposal.get("steps") or []]
+        name = "opt-" + hashlib.sha256(json.dumps(steps, sort_keys=True).encode()).hexdigest()[:10]
+        now = datetime.now(timezone.utc).isoformat()
+        try:
+            drafts = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"options": []}
+            options = [item for item in drafts.get("options") or [] if type(item) is dict]
+        except (OSError, ValueError):
+            options = []
+        found = next((item for item in options if item.get("name") == name), None)
+        if found is None:
+            options.append({"name": name, "system": served_system(self.connector), "steps": steps,
+                            "reason": str(proposal.get("reason") or "")[:300], "first_seen": now, "last_seen": now,
+                            "times": 1})
+        else:
+            found.update(last_seen=now, times=int(found.get("times") or 0) + 1)
+        try:
+            path.write_text(json.dumps({"options": options[-20:]}, indent=2) + "\n", encoding="utf-8")
+        except OSError:
+            self.watch.note("warn", "the Response agent's option could not be saved as a draft")
+
+    def plan_view(self) -> dict[str, Any] | None:
+        self.expire_plan()
+        plan = self.plan_progress
+        if plan is None:
+            return None
+        step = plan["steps"][plan["next"] - 1]
+        return {"plan_id": plan["plan_id"], "step": f"{plan['next']} of {len(plan['steps'])}",
+                **{key: step[key] for key in ("operation", "target", "parameters", "duration_seconds", "when",
+                                              "within_seconds")},
+                "deadline": plan["deadline"]}
+
+    def expire_plan(self) -> None:
+        plan = self.plan_progress
+        if plan is not None and plan["deadline"] and datetime.now(timezone.utc) >= datetime.fromisoformat(plan["deadline"]):
+            self.plan_progress = None
+            self.watch.note("agent", f"the activity didn't continue within the plan's time, so its step "
+                                     f"{plan['next']} isn't proposed and the plan ends")
+
+    def join_plan(self, proposal: dict[str, Any]) -> None:
+        """A proposal that is the approved plan's next step (the same operation and target) carries the
+        plan: its place in it, its steps for the gate, and, for an option the Response agent made, the
+        approval it still needs."""
+        self.expire_plan()
+        plan = self.plan_progress
+        if plan is None or proposal.get("option") == "own":
+            return
+        step = plan["steps"][plan["next"] - 1]
+        if (proposal["action"], proposal["target"]) == (step["operation"], step["target"]):
+            proposal.update(plan_id=plan["plan_id"], step=plan["next"], steps=plan["steps"], plan_own=plan["own"])
+
+    def continue_own_plan(self, proposal: dict[str, Any]) -> None:
+        """After a plan's step is verified: its next step waits for the next analysis, from fresh
+        evidence. `after` asks for that analysis now; `if_continues` waits for new flagged activity
+        within its time and then ends. Nothing is approved or run here."""
+        steps, done = proposal.get("steps") or [], int(proposal.get("step") or 1)
+        if done >= len(steps):
+            if len(steps) > 1:
+                self.watch.note("agent", f"the plan's last step ({proposal['action']}) is verified; the plan is done")
+            self.plan_progress = None
+            return
+        following = steps[done]
+        now = datetime.now(timezone.utc)
+        self.plan_progress = {
+            "plan_id": proposal.get("plan_id") or proposal["action_id"], "steps": steps, "next": done + 1,
+            "own": proposal.get("option") == "own" or proposal.get("plan_own") is True,
+            "deadline": (now + timedelta(seconds=following["within_seconds"])).isoformat()
+            if following["when"] == "if_continues" else None}
+        words = (f"step {done} of {len(steps)} is verified; step {done + 1} ({following['operation']} -> "
+                 f"{following['target']}) is proposed "
+                 + ("from fresh evidence now" if following["when"] == "after" else
+                    f"only if the activity goes on within {following['within_seconds']} seconds"))
+        self.watch.note("agent", words)
+        self.incident("plan_continued", words, refs={"proposals": [proposal["proposal_id"]]})
+        if following["when"] == "after":
+            self.watch.continue_plan(proposal["proposal_id"], following["operation"])
 
     async def try_autonomy(self) -> bool:
         """After Response: run the proposal under a policy grant if every gate check passes.

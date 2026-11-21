@@ -215,6 +215,8 @@ class Execution:
             self.note_autonomy_outcome(proposal)
             if self.executor_state["status"] == "verified" and proposal.get("plan_next"):
                 self.continue_plan(proposal)
+            elif self.executor_state["status"] == "verified" and len(proposal.get("steps") or []) > 1:
+                self.continue_own_plan(proposal)  # Q13: a plan's next step, from fresh evidence
 
     def continue_plan(self, proposal: dict[str, Any]) -> None:
         """The verified first step of a two-step plan (M3e): audit `plan_continued`, then let the watch

@@ -142,8 +142,7 @@ class Inbox:
         policy = self.connector.pinned_policy(evidence.references) if evidence is not None else None
         result = gate.judge(gate.request(proposal, served_system(self.connector)), catalog=self.connector.catalog,
                             policy=policy, history=self.applied_requests(), now=datetime.now(timezone.utc),
-                            steps=int(proposal.get("steps") or 1), plan_disruption=proposal.get("plan_disruption"),
-                            own_option=proposal.get("option") == "own")
+                            **gate.plan_context(proposal))
         if result["outcome"] not in {"automatic", "approval"}:
             self.inbox.remove(entry)
             self.note_request({**proposal, "gate": result}, result["outcome"])

@@ -27,7 +27,7 @@ from typing import Any
 LOCK, KEY = "lock.json", "lock.key"
 VERSION = 1
 PARTS = ("wording", "detection", "comparison", "reference", "policy")
-ENTRY_KEYS = {"manifest", "reference", "map", "reviewer", "reviewed_at", "parts", "signature"}
+ENTRY_KEYS = {"manifest", "reference", "map", "options", "reviewer", "reviewed_at", "parts", "signature"}
 DIGEST = re.compile(r"^[0-9a-f]{64}$")
 SYSTEM = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 MAX_BYTES = 256 * 1024
@@ -74,7 +74,7 @@ def _shape(entry: Any) -> bool:
                                                                    "parts", "signature"} <= set(entry):
         return False
     if not all(type(entry.get(name)) is str and DIGEST.fullmatch(entry[name]) for name in
-               ("manifest", "reference", *(("map",) if "map" in entry else ()))):
+               ("manifest", "reference", *(name for name in ("map", "options") if name in entry))):
         return False
     if type(entry["reviewer"]) is not str or not 0 < len(entry["reviewer"]) <= 80:
         return False

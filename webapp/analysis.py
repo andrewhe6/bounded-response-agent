@@ -331,11 +331,13 @@ class Analysis:
 
         try:
             review = response.FLOW_REVIEW.set(self.flow_review(evidence))
+            plan = response.APPROVED_PLAN.set(self.plan_view())  # Q13: an approved plan's next step
             try:
                 async with Client(self.mcp) as mcp_client:
                     evidence_client = self.connector.evidence_client(mcp_client, evidence)
                     result = await deps.run_live_response(evidence_client, report, digest, on_progress)
             finally:
+                response.APPROVED_PLAN.reset(plan)
                 response.FLOW_REVIEW.reset(review)
             if result["status"] == "completed":
                 catalog = evidence.references.catalog()

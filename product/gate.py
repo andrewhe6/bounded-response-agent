@@ -215,3 +215,13 @@ def request(proposal: Mapping[str, Any], connector_id: str) -> dict[str, Any]:
                          "anomaly_ids": list(proposal.get("anomaly_ids") or [])},
             "proposal_id": proposal.get("proposal_id"), "plan_id": proposal.get("plan_id"),
             "step": proposal.get("step")}
+
+
+def plan_context(proposal: Mapping[str, Any]) -> dict[str, Any]:
+    """What the gate needs to know of the plan a proposal belongs to (Q13): how many steps, their
+    combined disruption, and whether the Response agent made the option itself (its own plan's later
+    steps too, until a person pins it as a listed option)."""
+    steps = proposal.get("steps") if type(proposal.get("steps")) is list else []
+    return {"steps": max(1, len(steps)),
+            "plan_disruption": sum(int(step.get("disruption") or 0) for step in steps) if steps else None,
+            "own_option": proposal.get("option") == "own" or proposal.get("plan_own") is True}

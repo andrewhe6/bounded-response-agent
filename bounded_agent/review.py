@@ -20,7 +20,7 @@ import secrets
 import shutil
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -174,8 +174,9 @@ def review(system: str, asker: Asker, say: Callable[[str], None] = print, *,
         return 1
     reviewer = asker.text("reviewer", "Your name, for the lock", default=_user(), check=_reviewer)
     stamp = (now or (lambda: datetime.now(timezone.utc)))().isoformat(timespec="seconds")
+    options = pin_options(system, folder, paths.runtime_root() / system / "options.draft.json", asker, say)
     pin(system, manifest=again["manifest"].digest, reference=again["reference_digest"], map_digest=again["map"],
-        reviewer=reviewer, reviewed_at=stamp)
+        reviewer=reviewer, reviewed_at=stamp, options_digest=options)
     say(f"Pinned {system} in the local lock, reviewed by {reviewer}: the agent may now propose its controls, each "
         "applied only after your approval (or under bounded autonomy where its policy allows it). An agent that "
         f"already runs reads the pin when it restarts: bounded-agent stop {system}, then start.")
@@ -207,8 +208,35 @@ def key(folder: Path) -> bytes:
     return secret
 
 
+def pin_options(system: str, folder: Path, drafts: Path, asker: Asker, say: Callable[[str], None]) -> str | None:
+    """Q13d: the options the Response agent made, saved as drafts in the system's runtime folder, become
+    listed options once a person confirms them here: written beside the manifest as options.json,
+    with their digest in the same signed entry. None when there are none or the person declines."""
+    try:
+        drafts_data = json.loads(drafts.read_text(encoding="utf-8")) if drafts.is_file() else {}
+    except (OSError, ValueError):
+        return None
+    options = [item for item in drafts_data.get("options") or [] if type(item) is dict and item.get("steps")]
+    if not options:
+        return None
+    say("The Response agent made these options itself (each ran only with your approval):")
+    for item in options:
+        steps = " then ".join(f"{step['operation']}" + ("" if step["when"] == "now" else
+                              " (after)" if step["when"] == "after" else f" (if it goes on {step['within_seconds']} s)")
+                              for step in item["steps"])
+        say(f"  {item['name']}: {steps}, proposed {item.get('times', 1)} time(s)")
+    if not asker.yes("pin_options", "Pin them as listed options the agent may propose again?", default=False):
+        return None
+    data = {"system": system, "reviewed_on": date.today().isoformat(),
+            "options": [{"name": item["name"], "reason": str(item.get("reason") or "")[:300], "steps": item["steps"]}
+                        for item in options[:10]]}
+    raw = (json.dumps(data, indent=2) + "\n").encode()
+    private.write(folder / "options.json", raw.decode(), replace=True)
+    return _digest(raw)
+
+
 def pin(system: str, *, manifest: str, reference: str, map_digest: str | None, reviewer: str,
-        reviewed_at: str) -> dict[str, Any]:
+        reviewed_at: str, options_digest: str | None = None) -> dict[str, Any]:
     """The system's entry in the local lock, signed."""
     folder = paths.config_dir()
     secret = key(folder)
@@ -216,6 +244,8 @@ def pin(system: str, *, manifest: str, reference: str, map_digest: str | None, r
                              "reviewed_at": reviewed_at, "parts": list(local_lock.PARTS)}
     if map_digest:
         entry["map"] = map_digest
+    if options_digest:
+        entry["options"] = options_digest  # Q13d: the saved options the person confirmed
     entry["signature"] = local_lock.sign(secret, system, entry)
     entries = {name: value for name, value in local_lock.raw(folder).items() if name != system}
     entries[system] = entry

@@ -26,7 +26,7 @@ from integrations.contract.client import ContractClient, Transport, http_transpo
 from integrations.contract.detection import Detection, describe_series
 from integrations.contract.evidence import (ANALYSIS_TOOLS, ContractResponseEvidence, ContractEvidence, dependencies,
                                             history_complete, state_of)
-from integrations.contract.manifest import MONITORING, Manifest, load, load_map
+from integrations.contract.manifest import MONITORING, Manifest, load, load_map, load_options
 from integrations.contract.runtime import RuntimeReader
 from integrations.contract.settings import ContractSettings, load_contract_settings
 from integrations.contract.executor import ContractExecutor, ContractGrantChecks, derived
@@ -91,6 +91,8 @@ class ContractConnector:
         self.model = Model(spec, [action for action in self.manifest.actions if "target_type" not in action],
                            monitoring=MONITORING, policy_id=self.policy_id) if spec else None
         self.targeted = [action for action in self.manifest.actions if "target_type" in action]
+        # Q13d: options the Response agent made that a person reviewed and pinned beside the manifest.
+        self.saved_options = load_options(self.manifest)["options"]
         effects = [action for action in self.manifest.actions if action["kind"] != "repair"]
         second = [action for action in effects if (action.get("requires") or {}).get("enabled_by")]
         self.profile = SimpleNamespace(
@@ -108,7 +110,7 @@ class ContractConnector:
             needs_suspicious_transfer=tuple(entry["name"] for entry in (self.model.actions[1:] if self.model else ())
                                             if entry["needs_suspicious"]),
             catalog=self.catalog, comparison=self.comparison, model=self.model, baseline=self._baseline,
-            reviewed_map=self.reviewed_map,
+            reviewed_map=self.reviewed_map, saved_options=self.saved_options,
             history_complete=history_complete, refuse_action=self.refuse_action,
             routine_mission_impact=lambda comparison: (
                 "No control changes; the mission is " + ("supported" if comparison["mission"]["mission_supported"]

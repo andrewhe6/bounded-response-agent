@@ -42,6 +42,7 @@ from typing import Any
 MANIFESTS = Path(__file__).resolve().parents[2] / "manifests"
 MAX_BYTES = 128 * 1024
 MAP_FILE, MAX_MAP_BYTES = "map.json", 256 * 1024  # S3: the reviewed map beside the manifest
+OPTIONS_FILE, MAX_OPTIONS = "options.json", 10     # Q13d: the reviewed saved options beside the manifest
 NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 SYSTEM = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 FUNCTION = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
@@ -309,6 +310,52 @@ def load_map(manifest: Manifest, folder: Path | None = None) -> dict[str, Any]:
             "detail": f"The {manifest.system} map reviewed on {data['reviewed_on']}, pinned in {manifest.lock_name}."}
 
 
+def validate_options(data: Any, manifest: Manifest) -> list[dict[str, Any]]:
+    """Saved options (Q13d): each a name, a reason and 1 to 4 steps of the manifest's forward
+    operations (the first now; each later one after an earlier step, or if the activity goes on
+    within 30 to 3600 seconds), with values but never a target: each run's evidence names it."""
+    forward = {action["name"] for action in manifest.actions if action["kind"] != "repair"}
+    if (type(data) is not dict or set(data) != {"system", "reviewed_on", "options"} or data["system"] != manifest.system
+            or type(data["options"]) is not list or not 0 < len(data["options"]) <= MAX_OPTIONS):
+        raise ValueError(f"Saved options name their system, their review date and 1 to {MAX_OPTIONS} options.")
+    for option in data["options"]:
+        steps = option.get("steps") if type(option) is dict else None
+        if (type(option) is not dict or set(option) != {"name", "reason", "steps"}
+                or type(option["name"]) is not str or not re.fullmatch(r"[a-z][a-z0-9-]{0,39}", option["name"])
+                or type(option["reason"]) is not str or len(option["reason"]) > 300
+                or type(steps) is not list or not 1 <= len(steps) <= 4):
+            raise ValueError("A saved option has a name, a reason and 1 to 4 steps.")
+        for index, step in enumerate(steps):
+            if (type(step) is not dict
+                    or set(step) != {"operation", "parameters", "duration_seconds", "when", "within_seconds"}
+                    or step["operation"] not in forward or type(step["parameters"]) is not dict
+                    or step["when"] != ("now" if index == 0 else step["when"])
+                    or step["when"] not in (("now",) if index == 0 else ("after", "if_continues"))
+                    or (step["when"] == "if_continues") != (type(step["within_seconds"]) is int
+                                                           and 30 <= step["within_seconds"] <= 3600)):
+                raise ValueError(f"Step {index + 1} of saved option {option['name']!r} is malformed.")
+    return data["options"]
+
+
+def load_options(manifest: Manifest) -> dict[str, Any]:
+    """The system's saved options beside its manifest (Q13d): listed only when the manifest is pinned
+    and its lock's `options` digest is exactly the file's; an option the Response agent made counts
+    only once a person reviewed and pinned it."""
+    path = manifest.folder / OPTIONS_FILE
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return {"status": "none", "options": []}
+    try:
+        options = validate_options(json.loads(raw.decode("utf-8")), manifest)
+    except (UnicodeError, ValueError) as error:
+        return {"status": "invalid", "options": [], "detail": str(error)[:200]}
+    entry = manifest.lock_entry or {}
+    if not manifest.pinned or entry.get("options") != hashlib.sha256(raw).hexdigest():
+        return {"status": "unpinned", "options": []}
+    return {"status": "pinned", "options": options}
+
+
 def lock(folder: Path = MANIFESTS) -> dict[str, Any]:
     """The pinned digests: {system: {"manifest": sha256, "reference": sha256, and "map" when one is
     pinned}}."""
@@ -370,7 +417,7 @@ def load(system: str, folder: Path | None = None, *, local: bool = False) -> Man
         entries, lock_name = lock(folder), f"{folder.name}/lock.json"
     entry = entries.get(system)
     pinned = (type(entry) is dict and {"manifest", "reference"} <= set(entry)
-              and (local or set(entry) <= {"manifest", "reference", "map"})
+              and (local or set(entry) <= {"manifest", "reference", "map", "options"})
               and entry.get("manifest") == digest and entry.get("reference") == reference_digest)
     if pinned:
         problem = None

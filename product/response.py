@@ -38,9 +38,18 @@ RESPONSE_TOOLS = {**INVESTIGATION_TOOLS, "get_response_policy": _tool(
 # A proposal may leave out plan_next, which then means no next step, and anomaly_ids, which then
 # means it cites no anomaly; parameters and duration_seconds, which then mean the option's usual
 # ones (Q11: a targeted action's; an action with an exact target takes neither).
-OPTIONAL_FIELDS = {"plan_next", "anomaly_ids", "parameters", "duration_seconds"}
+# Q13 (D35): `option` says whether the proposal is a listed option or one Response made itself; an
+# own option's `steps` (the first is the proposal itself) and `recommendations` (operations no
+# connector declares, for a person) may be left out too.
+OPTIONAL_FIELDS = {"plan_next", "anomaly_ids", "parameters", "duration_seconds", "option", "steps", "recommendations"}
 FIELDS = ("action", "target", "reason", "alternatives", "mission_impact", "uncertainties", "preconditions",
-          "event_ids", "reference_ids", "anomaly_ids", "plan_next", "parameters", "duration_seconds")
+          "event_ids", "reference_ids", "anomaly_ids", "plan_next", "parameters", "duration_seconds", "option",
+          "steps", "recommendations")
+WHEN = ("now", "after", "if_continues")
+MAX_STEPS, MAX_RECOMMENDATIONS = 4, 4
+OPERATION = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+# Q13b: an approved plan's next step, set by the server around the Response run that may propose it.
+APPROVED_PLAN: ContextVar[dict[str, Any] | None] = ContextVar("approved_plan", default=None)
 PARAMETER = {"type": "object", "additionalProperties": False,
              "properties": {"name": {"type": "string"}, "value": {"type": "integer"}}, "required": ["name", "value"]}
 ANOMALY_ID = {"type": "string", "pattern": "^ANOM-[0-9A-F]{12}$"}
@@ -76,6 +85,20 @@ def response_schema(profile: Any) -> dict[str, Any]:
                 "plan_next": {"type": ["string", "null"], "enum": [*profile.plan_next_options, None]},
                 "parameters": {"type": "array", "maxItems": 4, "items": PARAMETER},
                 "duration_seconds": {"type": ["integer", "null"]},
+                "option": {"type": "string", "enum": ["listed", "own"]},
+                "steps": {"type": "array", "maxItems": MAX_STEPS, "items": {
+                    "type": "object", "additionalProperties": False,
+                    "properties": {"operation": {"type": "string"}, "target": {"type": "string"},
+                                   "parameters": {"type": "array", "maxItems": 4, "items": PARAMETER},
+                                   "duration_seconds": {"type": ["integer", "null"]},
+                                   "when": {"type": "string", "enum": list(WHEN)},
+                                   "within_seconds": {"type": ["integer", "null"]}},
+                    "required": ["operation", "target", "parameters", "duration_seconds", "when", "within_seconds"]}},
+                "recommendations": {"type": "array", "maxItems": MAX_RECOMMENDATIONS, "items": {
+                    "type": "object", "additionalProperties": False,
+                    "properties": {"operation": {"type": "string"}, "target": {"type": "string"},
+                                   "why": {"type": "string"}},
+                    "required": ["operation", "target", "why"]}},
             },
             "required": list(FIELDS)}
 
@@ -122,7 +145,8 @@ def routine_selection(report: dict[str, Any], comparison: dict[str, Any],
             "event_ids": list(report["event_ids"][:12]) or [events[-1]["event_id"]],
             "reference_ids": sorted({profile.policy_id, profile.baseline_id}),
             "anomaly_ids": list(report.get("anomaly_ids") or [])[:12],
-            "plan_next": None, "parameters": [], "duration_seconds": None}
+            "plan_next": None, "parameters": [], "duration_seconds": None, "option": "listed", "steps": [],
+            "recommendations": []}
 
 
 def _target_ok(catalog: Any, action: str, target: str) -> bool:
@@ -164,6 +188,75 @@ def _targeting(proposal: dict[str, Any], candidate: dict[str, Any], profile: Any
         raise ValueError("Response duration_seconds must be an integer or null.")
 
 
+def _own_option(proposal: dict[str, Any], comparison: dict[str, Any], profile: Any) -> None:
+    """An option Response made itself (Q13, D35): steps of declared operations, the first being the
+    proposal itself, now; each later one after an earlier step is verified, or only if the activity
+    goes on within a time it names; each target one the evidence names. An operation no connector
+    declares is a recommendation, never a step. A listed option has no steps."""
+    option, steps, recommendations = proposal["option"], proposal["steps"], proposal["recommendations"]
+    if (type(recommendations) is not list or len(recommendations) > MAX_RECOMMENDATIONS
+            or any(type(item) is not dict or set(item) != {"operation", "target", "why"}
+                   or type(item["operation"]) is not str or not OPERATION.fullmatch(item["operation"])
+                   or type(item["target"]) is not str or len(item["target"]) > 200
+                   or type(item["why"]) is not str or not 1 <= len(item["why"]) <= 300 for item in recommendations)):
+        raise ValueError("Response recommendations name an operation, a target and why, at most four.")
+    for item in recommendations:
+        if profile.catalog.forward(item["operation"]) is not None:
+            raise ResponsePolicyError(f"{item['operation']} is an operation this system declares: propose it as an "
+                                      "option or a step, not a recommendation.")
+    if option not in ("listed", "own") or type(steps) is not list:
+        raise ValueError("Response option is listed or own, with a list of steps.")
+    saved = None
+    if option == "listed":
+        if not steps:
+            return
+        # A saved option (Q13d) a person reviewed and pinned: listed, with its steps.
+        pattern = [(step.get("operation"), step.get("when"), step.get("within_seconds")) for step in steps
+                   if type(step) is dict]
+        saved = next((item for item in getattr(profile, "saved_options", None) or []
+                      if [(step["operation"], step["when"], step["within_seconds"]) for step in item["steps"]]
+                      == pattern), None)
+        if saved is None:
+            raise ResponsePolicyError("A listed option with steps is one of the saved options; an option Response "
+                                      "makes itself is `own`.")
+    if proposal["action"] == profile.monitoring_action or not 1 <= len(steps) <= MAX_STEPS:
+        raise ResponsePolicyError(f"An own option is 1 to {MAX_STEPS} steps of control, the first the proposal itself.")
+    candidates = {item["action"]: item for item in comparison["candidates"]}
+    checked = []
+    for index, step in enumerate(steps):
+        if (type(step) is not dict or set(step) != {"operation", "target", "parameters", "duration_seconds", "when",
+                                                     "within_seconds"}
+                or type(step["operation"]) is not str or type(step["target"]) is not str or step["when"] not in WHEN):
+            raise ValueError("A Response step names its operation, target, parameters, duration, when and within.")
+        operation, entry = step["operation"], profile.catalog.forward(step["operation"])
+        if entry is None or getattr(entry, "repair", False) or operation == profile.monitoring_action:
+            raise ResponsePolicyError(f"{operation} isn't an operation this system declares: put it in "
+                                      "recommendations for a person, never in a step.")
+        if not _target_ok(profile.catalog, operation, step["target"]) or (
+                getattr(entry, "targeting", None) is not None
+                and step["target"] not in ((candidates.get(operation) or {}).get("targets") or [])):
+            raise ResponsePolicyError(f"Step {index + 1}'s target must be one the evidence names for {operation}.")
+        holder = {"action": operation, "target": step["target"], "parameters": step["parameters"],
+                  "duration_seconds": step["duration_seconds"]}
+        _targeting(holder, {"targets": [step["target"]]}, profile)
+        within = step["within_seconds"]
+        if index == 0:
+            if (step["when"] != "now" or operation != proposal["action"] or step["target"] != proposal["target"]
+                    or holder["parameters"] != proposal["parameters"]
+                    or holder["duration_seconds"] != proposal["duration_seconds"]):
+                raise ResponsePolicyError("An own option's first step is the proposal itself, now.")
+        elif step["when"] == "now" or (step["when"] == "if_continues") != (
+                type(within) is int and 30 <= within <= 3600) or (step["when"] == "after" and within is not None):
+            raise ResponsePolicyError("A later step runs after an earlier one is verified, or only if the activity "
+                                      "goes on within 30 to 3600 seconds.")
+        checked.append({"operation": operation, "target": step["target"], "parameters": holder["parameters"],
+                        "duration_seconds": holder["duration_seconds"], "when": step["when"],
+                        "within_seconds": within, "disruption": getattr(entry, "rank", None) or 0})
+    proposal["steps"] = checked
+    if saved is not None:
+        proposal["option_name"] = saved["name"]
+
+
 class ResponseCitationError(ValueError):
     """Citation format or evidence needs one bounded correction."""
 
@@ -188,6 +281,9 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
     proposal.setdefault("anomaly_ids", [])
     proposal.setdefault("parameters", [])
     proposal.setdefault("duration_seconds", None)
+    proposal.setdefault("option", "listed")
+    proposal.setdefault("steps", [])
+    proposal.setdefault("recommendations", [])
     names, system = profile.actions, profile.mode
     action = proposal["action"]
     if type(action) is not str or action not in names or action not in policy["allowed_actions"]:
@@ -216,6 +312,7 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
     _targeting(proposal, candidate, profile)
     if type(target) is not str or not _target_ok(profile.catalog, action, target):
         raise ResponsePolicyError("The action target is outside the synthetic policy scope.")
+    _own_option(proposal, comparison, profile)
     for key, limit in (("reason", REASON_MAX_CHARS),
                        ("mission_impact", MISSION_IMPACT_MAX_CHARS)):
         value = proposal[key]
@@ -450,7 +547,13 @@ class ResponseRunner:
             # suspicious transfers, which may be older than the listing's newest 100.
             citable = sorted({item["event_id"] for item in events_result["events"]}
                              | set(comparison["suspicious_request_ids"]))
-            prompt = json.dumps({"task": "Independently review the Investigation report and propose one bounded action.",
+            plan = APPROVED_PLAN.get()
+            prompt = json.dumps({"task": "Independently review the Investigation report and propose one bounded action."
+                                         + (" An approved plan's next step is waiting for this analysis: propose it "
+                                            "if the fresh evidence still calls for it." if plan else ""),
+                                 **({"approved_plan": plan} if plan else {}),
+                                 **({"saved_options": profile.saved_options}
+                                    if getattr(profile, "saved_options", None) else {}),
                                  "investigation_report": report, "environment": context,
                                  "events": events_result, "policy": policy_result,
                                  "baseline": baseline_result, "observed_comparison": comparison,

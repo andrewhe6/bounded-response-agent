@@ -25,6 +25,7 @@ from integrations.contract import tools as contract_tools
 from integrations.contract.connector import ContractConnector
 from integrations.contract.settings import ContractSettings
 from product import gate, investigation
+from product import response as response_module
 from product.investigation import InvestigationRunner
 from product.response import ResponseRunner, model_free
 from product.runtime_store import RuntimeJournal
@@ -172,11 +173,17 @@ def s(tmp_path, monkeypatch):
                 return result
         calls.append("response")
         action, target = choice.get("action", "rate_limit_logins"), choice.get("target", ATTACKER)
+        plan = response_module.APPROVED_PLAN.get()
+        if choice.get("follow_plan") and plan:  # Q13: the approved plan's next step, from fresh evidence
+            action, target = plan["operation"], plan["target"]
         cited = [event["event_id"] for event in client.evidence.data["events"][-6:]]
         chosen = proposal(action=action, target=target, event_ids=cited,
                           reference_ids=["BASE-SIGNIN", "POL-SIGNIN-RESPONSE"])
         chosen["parameters"] = choice.get("parameters", [])
         chosen["duration_seconds"] = choice.get("duration_seconds")
+        for key in ("option", "steps", "recommendations"):
+            if key in choice:
+                chosen[key] = choice[key]
         chosen["alternatives"] = [{"action": other, "tradeoff": f"Synthetic impact of {other}"}
                                   for other in env.connector.profile.actions if other != action]
         return await ResponseRunner(FakeModel(final(chosen)), client, effective, progress).run(

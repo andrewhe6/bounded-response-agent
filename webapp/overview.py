@@ -112,7 +112,7 @@ class Overview:
             "execution": {"status": self.executor_state["status"], "message": self.executor_state.get("message", ""),
                           "authorized_by": self.executor_state.get("authorized_by"),
                           "result": deepcopy(self.executor_state.get("result"))},
-            "restore": deepcopy(self.rollback_state), "inbox": self.inbox_view(),
+            "restore": deepcopy(self.rollback_state), "inbox": {**self.inbox_view(), "plan": self.plan_view()},
             "autonomy": self.autonomy_view(),
             "detection": self.detection_view(),
             "map": self.map_model(),
