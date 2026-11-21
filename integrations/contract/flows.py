@@ -14,6 +14,11 @@ Everything comes from the reviewed manifest's comparison model (O7), so a system
   the read-only `docker inspect` the runtime reader already runs (D21);
 - the reviewed reference's assets of an external kind are the targets outside the system;
 - each forward action's `stops` is what it would cut.
+
+A manifest with no comparison model (attach's draft has none until a reviewer adds one) still has the
+flows its standard events show (Q24): each `login` is a flow from the address it came from to the
+service that reported it, none approved by a baseline, a refused or failed one suspicious; so the
+Mapper can map a drafted system from what it already holds.
 """
 
 from __future__ import annotations
@@ -51,9 +56,20 @@ def evidence(model: Model | None, baseline: Any, references: Any, events: Sequen
                 links.append({"kind": "network", "from": {"kind": "service", "name": service},
                               "to": {"kind": "network", "name": network}})
     if model is None:
-        return {"fields": ["source", "target"], "source": "source", "target": "target", "flows": [],
+        tally = Tally()
+        for event in events:
+            detail = event.get("detail") if type(event.get("detail")) is dict else {}
+            if (event.get("event_type") == "login" and type(detail.get("address")) is str
+                    and type(event.get("source_asset")) is str):
+                tally.add({"source": detail["address"], "target": event["source_asset"]},
+                          event_id=event.get("event_id"), at=event.get("timestamp"), approved=False,
+                          suspicious=event.get("outcome") in ("denied", "failed"))
+        flows = tally.flows()
+        return {"fields": ["source", "target"], "source": "source", "target": "target", "flows": flows,
                 "entities": entities, "links": links[:128] if links else links,
-                "limitations": ["The manifest has no comparison model, so it names no flows."]}
+                "limitations": ["The manifest has no comparison model: its flows are its standard events' "
+                                "(each sign-in, from its address to the service), none approved by a baseline."
+                                if flows else "The manifest has no comparison model, so it names no flows."]}
     fields = list(model.unit_fields)
     if len(fields) < 2:
         fields = [*fields, "target"]

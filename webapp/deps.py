@@ -17,6 +17,12 @@ from product.registry import load as load_connector
 from product.runtime_store import RuntimeJournal
 
 
+def model_configured() -> bool:
+    """Whether a model is set up for this agent (product/investigation.py)."""
+    from product import investigation
+    return investigation.model_configured()
+
+
 def open_store() -> AgentStore:
     """The agent's database under runtime/; tests replace this with an in-memory store."""
     return AgentStore()

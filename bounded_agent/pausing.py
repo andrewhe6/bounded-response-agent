@@ -42,17 +42,22 @@ def paused(record: Attached) -> bool:
         return False
 
 
-def store_paused(record: Attached, value: bool) -> bool:
-    """The setting, written in a stopped agent's store (made if it has none yet)."""
+def store_setting(record: Attached, key: str, value: object) -> bool:
+    """One setting, written in the agent's store (made if it has none yet)."""
     from product.agent_store import AgentStore
 
     folder = agents.runtime(record.system)
     folder.mkdir(parents=True, exist_ok=True)
     store = AgentStore(folder / STORE)
     try:
-        return store.available and store.set_setting(SETTING, value)
+        return store.available and store.set_setting(key, value)
     finally:
         store.close()
+
+
+def store_paused(record: Attached, value: bool) -> bool:
+    """The setting, written in a stopped agent's store."""
+    return store_setting(record, SETTING, value)
 
 
 def offer_undos(agent: terminal.Agent, asker: Asker, say: Callable[[str], None], *, later: str,

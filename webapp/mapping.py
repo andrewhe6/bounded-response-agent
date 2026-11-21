@@ -7,6 +7,11 @@ counters and container reads, freezes both into a map capture, runs the Mapper w
 budget (S2, 4 calls and 100,000 tokens) and writes its draft beside the system's other drafts in
 the private configuration folder (S3). Nothing here changes the system or pins anything; the draft
 counts only once a person reviews and pins it.
+
+Attaching counts as the person asking (Q24a, D41): attach asks the agent to map once it starts, or,
+with no model set up yet, leaves `map_at_attach = "wanted"` in the agent's store, and the agent runs
+that one mapping itself at its next start with a model, if the system still has neither a pinned map
+nor a draft. The store remembers that it ran.
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ from webapp import deps
 
 IDLE = {"status": "idle", "message": "", "usage": None, "functions": [], "todo": 0, "finished_at": None,
         "draft": None}
+MAP_SETTING = "map_at_attach"  # "wanted" by attach with no model yet; "ran" once a mapping started
 
 
 class Mapping:
@@ -91,10 +97,32 @@ class Mapping:
             return JSONResponse({"error": "The Mapper is already mapping this system."}, status_code=409)
         if getattr(self, "paused", False):
             return JSONResponse({"error": "The agent is paused: resume it to map."}, status_code=409)
+        self.start_mapping()
+        return JSONResponse({"status": "running"}, status_code=202)
+
+    def start_mapping(self) -> None:
         self.mapper_state = {**deepcopy(IDLE), "status": "running", "message": "Capturing the run's flows."}
         self.mapper_task = asyncio.create_task(self.run_mapping())
         self.app.state.mapper_task = self.mapper_task
-        return JSONResponse({"status": "running"}, status_code=202)
+        self.store.set_setting(MAP_SETTING, "ran")
+
+    def has_map(self) -> bool:
+        """A pinned map beside the manifest, or a draft waiting for a person."""
+        try:
+            pinned = self.connector.pinned_map().get("status") == "pinned"
+        except (ValueError, OSError, KeyError, TypeError, AttributeError):
+            pinned = False
+        return pinned or (paths.config_dir() / "drafts" / self.system_name() / "map.json").is_file()
+
+    def map_at_start(self) -> bool:
+        """Q24a: the one mapping attach asked for with no model set up, run at the first start with one,
+        if the system still has no map. Never on a scan; True when it started."""
+        if (self.store.get_setting(MAP_SETTING) != "wanted" or getattr(self, "paused", False)
+                or self.mapping_running() or not deps.model_configured() or self.has_map()):
+            return False
+        self.start_mapping()
+        self.watch.note("agent", "the Mapper maps the system, as attaching it asked, now that a model is set up")
+        return True
 
     async def run_mapping(self) -> None:
         """Capture, build the graph, run the Mapper within its budget, and write the draft."""

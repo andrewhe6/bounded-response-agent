@@ -223,6 +223,15 @@ def _url(value: Any, *, loopback_only: bool = False) -> str:
     return value
 
 
+def model_configured(path: Path | None = None) -> bool:
+    """Whether a model is set up (overrides.toml present and valid); the key is checked when a run starts."""
+    try:
+        load_settings(path)
+    except ValueError:
+        return False
+    return True
+
+
 def load_settings(path: Path | None = None) -> InvestigationSettings:
     """Read private metadata only; the key is loaded later when a run starts. The default is the
     configuration folder's overrides.toml, looked up at the call."""

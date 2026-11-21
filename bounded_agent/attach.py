@@ -418,6 +418,40 @@ def run_step(record: Attached, say: Callable[[str], None], *, port: int | None =
     return state
 
 
+def has_map(record: Attached) -> bool:
+    """A map beside the system's manifest (pinned or not yet), or the Mapper's draft for it."""
+    from integrations.contract.manifest import MANIFESTS
+
+    folder = record.folder if record.manifest == "local" else MANIFESTS / record.system
+    return (folder / "map.json").is_file() or (paths.config_dir() / "drafts" / record.system / "map.json").is_file()
+
+
+def map_step(record: Attached, say: Callable[[str], None], *, connect=None, model=None) -> str:
+    """Q24a (D41): attaching asks the Mapper for the system's map, once, when it has none. With a model
+    set up, the running agent is asked now; without one, its store remembers, and the agent maps the
+    system at its first start with a model. Returns what happened."""
+    from bounded_agent import pausing, terminal
+    from product import investigation
+
+    if has_map(record):
+        return "has_map"
+    if not (model or investigation.model_configured)():
+        pausing.store_setting(record, "map_at_attach", "wanted")
+        say(f"No model is set up yet: the Mapper maps {record.system} the first time its agent starts with one "
+            "(bounded-agent setup adds one).")
+        return "wanted"
+    agent = (connect or terminal.connect)(record)
+    status, reply = agent.call("POST", "/api/map/start", {"map": True}) if agent is not None else (0, None)
+    if status != 202:
+        say(f"The Mapper couldn't start for {record.system} now"
+            + (f": {reply.get('error')}" if type(reply) is dict and reply.get("error") else "")
+            + ". Ask for it from its dashboard's System tab.")
+        return "not_started"
+    say(f"The Mapper maps {record.system} now, from what it already holds (up to 4 model calls); "
+        f"bounded-agent review {record.system} shows its draft.")
+    return "started"
+
+
 # ----- the guided command -----
 
 class NoContract(Stop):
@@ -517,6 +551,8 @@ def _attach_one(text: str | None, asker: Asker, *, name: str | None, port: int |
             record.autostart = asker.yes("autostart", "Start this agent when you log in?", default=True)
             systems.save(record)
             autostart.sync(say)
+            if state is not None and state.running:
+                map_step(record, say)
     except (Stop, ValueError, compose.DockerUnavailable) as problem:
         say(str(problem))
         return 1

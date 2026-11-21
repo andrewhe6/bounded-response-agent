@@ -166,6 +166,7 @@ class Execution:
         except Exception:
             self.watch.note("warn", "reconciling an earlier operation failed; the next scan tries again")
         self.expire_after_restart()
+        self.map_at_start()  # Q24a: attach's mapping, once a model is set up
         if self.watch_loop:
             self.start_watch_loop()
 

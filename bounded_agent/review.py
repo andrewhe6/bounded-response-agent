@@ -26,6 +26,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -220,9 +221,106 @@ def _json_bytes(value: dict[str, Any]) -> bytes:
     return (json.dumps(value, indent=2) + "\n").encode("utf-8")
 
 
+# ----- the Mapper's draft, reviewed with the manifest (Q24b, D41) -----
+
+MAP_WAIT = 60  # seconds the review waits for a mapping in progress
+
+
+def pinnable(draft: dict[str, Any], system: str) -> dict[str, Any]:
+    """A draft map as it is pinned: its draft-only parts left out, dated today; ValueError if it doesn't fit."""
+    from product.flowmap import DRAFT_KEYS, validate_map
+
+    data = validate_map({**{key: value for key, value in draft.items() if key not in DRAFT_KEYS},
+                         "reviewed_on": date.today().isoformat()})
+    if data["system"] != system:
+        raise ValueError("The draft map names another system.")
+    return data
+
+
+def new_map(record: Attached) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """The Mapper's draft for the system, and its pinnable form, when it differs from the map beside
+    the manifest (or there is none); None otherwise."""
+    try:
+        draft = json.loads((paths.config_dir() / "drafts" / record.system / MAP_FILE).read_text(encoding="utf-8"))
+        ready = pinnable(draft, record.system)
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+    try:
+        current = json.loads((record.folder / MAP_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return draft, ready
+    same = {key: value for key, value in current.items() if key != "reviewed_on"} == \
+        {key: value for key, value in ready.items() if key != "reviewed_on"}
+    return None if same else (draft, ready)
+
+
+def wait_for_map(record: Attached, say: Callable[[str], None], *, mapper: Any = None,
+                 sleep: Callable[[float], None] = time.sleep,
+                 clock: Callable[[], float] = time.monotonic) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """The new draft map; when the Mapper is still mapping, it waits up to 60 seconds for it."""
+    found = new_map(record)
+    if found is not None:
+        return found
+    from bounded_agent import terminal
+
+    agent = mapper if mapper is not None else terminal.connect(record)
+
+    def running() -> bool:
+        try:
+            return bool(agent.get("/api/map")["mapper"]["running"])
+        except (terminal.Unreachable, KeyError, TypeError):
+            return False
+    if agent is None or not running():
+        return None
+    say(f"The Mapper is mapping {record.system}: waiting up to {MAP_WAIT} seconds for its draft ...")
+    start = clock()
+    while clock() - start < MAP_WAIT and running():
+        sleep(2)
+    found = new_map(record)
+    if found is None:
+        say(f"The Mapper's map isn't ready yet: the rest is pinned now. Run bounded-agent review {record.system} "
+            "again once it is, to review and pin the map.")
+    return found
+
+
+def show_map(draft: dict[str, Any], say: Callable[[str], None]) -> None:
+    """The draft map as the review shows it: its business functions, what each depends on, and what
+    the Mapper wasn't sure of. Until it is pinned it only adds caution."""
+    say("\nMap (drafted by the Mapper; until you pin it, it only adds caution):")
+    depends = {item.get("function"): item.get("depends_on") or [] for item in draft.get("dependencies") or []}
+    for item in draft.get("functions") or []:
+        needs = ", ".join(depends.get(item["function"]) or []) or "nothing it could name"
+        say(f"  {item['label']} ({item['criticality']}): depends on {needs}; {len(item.get('flows') or [])} flow(s)")
+    for item in draft.get("unsure") or []:
+        say(f"  The Mapper wasn't sure: {item.get('note', '')}")
+    if not draft.get("functions"):
+        say("  It named no business function.")
+
+
+def pin_map_only(record: Attached, ready: dict[str, Any], asker: Asker, say: Callable[[str], None],
+                 now: Callable[[], datetime] | None, agent: Any) -> int:
+    """Q24b: the manifest is pinned already; the map the Mapper drafted since is reviewed alone, and
+    the entry is signed again with it."""
+    if not asker.yes("act", f"\nPin this map with {record.system}'s reviewed manifest?", default=False):
+        say("Nothing pinned and nothing changed.")
+        return 1
+    entry = local_lock.entries(paths.config_dir())[0].get(record.system) or {}
+    reviewer = asker.text("reviewer", "Your name, for the lock", default=_user(), check=_reviewer)
+    private.write(record.folder / MAP_FILE, _json_bytes(ready).decode(), replace=True)
+    again = checked(record)
+    stamp = (now or (lambda: datetime.now(timezone.utc)))().isoformat(timespec="seconds")
+    pin(record.system, manifest=again["manifest"].digest, reference=again["reference_digest"], map_digest=again["map"],
+        reviewer=reviewer, reviewed_at=stamp, options_digest=entry.get("options"),
+        scripted=not asker.interactive or asker.has("act"))
+    say(f"Pinned {record.system}'s map in the local lock with its manifest, reviewed by {reviewer}.")
+    restart_agent(record, say, agent=agent)
+    return 0
+
+
 def review(system: str, asker: Asker, say: Callable[[str], None] = print, *, parts: bool = False,
            open_files: Callable[[list[Path]], None] = editor, now: Callable[[], datetime] | None = None,
-           runner=None, visible=None, agent: Any = None) -> int:
+           runner=None, visible=None, agent: Any = None, mapper: Any = None,
+           sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic) -> int:
     """One screen and one confirmation (Q19a; `parts` walks them one by one), the drafted policy's
     offers before it (Q19b), and once confirmed the pin, the tokens and one restart (Q19c)."""
     record = systems.load(system)
@@ -250,6 +348,11 @@ def review(system: str, asker: Asker, say: Callable[[str], None] = print, *, par
     except (OSError, ValueError) as error:
         say(f"The draft doesn't pass its checks: {str(error)[:300]}. Fix it, then run the review again.")
         return 1
+    if found["manifest"].pinned:  # Q24b: reviewed already; a map drafted since is reviewed alone
+        drafted = wait_for_map(record, say, mapper=mapper, sleep=sleep, clock=clock)
+        if drafted is not None:
+            show_map(drafted[0], say)
+            return pin_map_only(record, drafted[1], asker, say, now, agent)
     try:
         manifest, reference = offers(found["manifest"].data, found["reference"], asker, say)
         from integrations.contract.manifest import validate
@@ -271,7 +374,10 @@ def review(system: str, asker: Asker, say: Callable[[str], None] = print, *, par
         if parts and not asker.yes(f"confirm_{part}", f"Confirm the {part}?"):
             say(f"The {part} isn't confirmed. " + nothing)
             return 1
-    if found["map"]:
+    drafted = wait_for_map(record, say, mapper=mapper, sleep=sleep, clock=clock)
+    if drafted is not None:
+        show_map(drafted[0], say)
+    elif found["map"]:
         say("\nMap: the reviewed map beside the manifest is pinned with it; until then a map only adds caution.")
     drafts = paths.runtime_root() / system / "options.draft.json"
     if not parts and not asker.yes("act", f"\nLet the agent act on {system}?", default=False):
@@ -291,6 +397,9 @@ def review(system: str, asker: Asker, say: Callable[[str], None] = print, *, par
     if manifest != found["manifest"].data or reference != found["reference"]:
         private.write(folder / "manifest.json", _json_bytes(manifest).decode(), replace=True)
         private.write(found["manifest"].reference_path, _json_bytes(reference).decode(), replace=True)
+        again = checked(record)
+    if drafted is not None:  # Q24b: the Mapper's map, copied beside the manifest and pinned with it
+        private.write(folder / MAP_FILE, _json_bytes(drafted[1]).decode(), replace=True)
         again = checked(record)
     options = pin_options(system, folder, drafts, asker, say)
     pin(system, manifest=again["manifest"].digest, reference=again["reference_digest"], map_digest=again["map"],

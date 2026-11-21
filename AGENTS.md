@@ -86,7 +86,8 @@ the `legacy-main` tag.
   covers only adds caution (bounded autonomy refuses an option that may cut
   one), and a map changes the comparison only once a person reviews and pins
   it. It runs only when the operator asks, never on a scan, within its own
-  model budget.
+  model budget. Attaching a system counts as asking (decision D41): attach
+  asks for one mapping, or the agent's next start with a model runs it.
 - Every execution needs a one-use grant bound to the exact proposal, target,
   run, evidence digest and policy digest. Trusted code creates and consumes
   grants; the model and the browser never see one.
