@@ -4,26 +4,26 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="dashboard-token" content="__TOKEN__">
-  <title>Bounded Response agent dashboard</title>
+  <title>Bounded Response dashboard</title>
   <link rel="icon" href="/favicon.ico">
   <link rel="stylesheet" href="/static/app.css">
   <script type="module" src="/static/app.js"></script>
 </head>
 <body>
-  <a class="skip" href="#response-panel">Skip to the proposed response</a>
+  <a class="skip" href="#response-panel">Skip to the proposal</a>
   <header class="topbar">
     <div class="brand">
-      <h1>Bounded Response <span>agent dashboard</span></h1>
+      <h1>Bounded Response <span>dashboard</span></h1>
       <p class="zone" id="zone-label">Times in your local zone</p>
     </div>
-    <dl class="status-strip" id="status-strip" aria-label="System and agent status">
+    <dl class="status-strip" id="status-strip" aria-label="System and instance status">
       <div class="stat" id="stat-system"><dt>System</dt><dd id="system-health">Connecting…</dd></div>
       <div class="stat"><dt id="business-label">Business work per minute</dt><dd id="business-rate">–</dd></div>
       <div class="stat"><dt>Active controls</dt><dd id="system-controls">–</dd></div>
-      <div class="stat"><dt>Now</dt><dd id="loop-stage">–</dd></div>
+      <div class="stat"><dt>Stage</dt><dd id="loop-stage">–</dd></div>
       <div class="stat stat-autonomy">
         <dt>Mode</dt>
-        <dd><div class="modes" id="mode-group" role="group" aria-label="Agent mode">
+        <dd><div class="modes" id="mode-group" role="group" aria-label="Mode">
             <button type="button" class="mode" data-mode="bounded_autonomy" aria-pressed="false">Bounded autonomy</button>
             <button type="button" class="mode" data-mode="approval_only" aria-pressed="false">Approval only</button>
             <button type="button" class="mode" data-mode="observe_only" aria-pressed="false">Observe only</button>
@@ -39,17 +39,17 @@
       </div>
     </dl>
     <div class="now" id="now-bar">
-      <span class="now-label">The agent now</span>
+      <span class="now-label">Now</span>
       <span class="now-tag" id="now-tag">…</span>
-      <p id="now-line" aria-live="polite">Waiting for the first health check.</p>
-      <a class="button-link" id="review-action" href="#response-panel" hidden>Review response</a>
+      <p id="now-line" aria-live="polite">Waiting for the first scan.</p>
+      <a class="button-link" id="review-action" href="#response-panel" hidden>Review proposal</a>
       <button type="button" id="analyze-now" hidden>Analyze now</button>
     </div>
     <p class="banner" id="system-banner" role="alert" hidden></p>
-    <p class="explain">The agent checks the system every few seconds without a model, whether or not this page is
+    <p class="explain">The Detection agent scans the system every few seconds without a model, whether or not this page is
       open; it flags rule matches and unusual counts. Flagged activity gets one analysis while this page is open
-      (or always, with analyze_headless). Every change waits for you, except the one action bounded autonomy may
-      take; observe only stops every change.</p>
+      (or always, with analyze_headless). Every control waits for you, except what the policy
+      lets run automatically in Bounded autonomy; Observe only stops every control.</p>
   </header>
 
   <main>
@@ -69,31 +69,31 @@
     <div class="columns">
       <section class="panel" id="response-panel" aria-labelledby="response-title" tabindex="-1">
         <div class="panel-head">
-          <h2 id="response-title">Proposed response</h2>
+          <h2 id="response-title">Proposal</h2>
           <span class="chip" id="response-chip" hidden></span>
         </div>
         <div id="response-body"><p class="muted">No proposal yet.</p></div>
-        <p class="explain">Response compares six possible responses and proposes the least disruptive one that stops
-          the activity. Approving lets the Executor apply exactly that, once.</p>
+        <p class="explain">The Response agent compares the options and proposes the least disruptive one that stops
+          the activity. Approving lets the Execution agent apply exactly that, once.</p>
       </section>
 
       <div class="stack">
       <section class="panel" id="inbox-panel" aria-labelledby="inbox-title">
         <div class="panel-head"><h2 id="inbox-title">Waiting for you</h2><span class="chip warn" id="inbox-chip" hidden></span></div>
         <div id="inbox-body"><p class="muted">Nothing waits for you.</p></div>
-        <p class="explain">A request that needs your approval waits here while the agent goes on watching. Approving
-          one checks it again, then the Executor applies exactly that, once.</p>
+        <p class="explain">A request that needs your approval waits here while Bounded Response goes on watching. Approving
+          one checks it again, then the Execution agent applies exactly that, once.</p>
       </section>
       <section class="panel" id="outcome-panel" aria-labelledby="outcome-title">
         <div class="panel-head"><h2 id="outcome-title">Result</h2><span class="chip" id="outcome-chip" hidden></span></div>
         <div id="outcome-body"><p class="muted">Nothing has run yet.</p></div>
-        <p class="explain">Two separate checks after a change: did it take effect, and does the mission still hold?
-          A change that fails either is undone at once.</p>
+        <p class="explain">Two separate checks after a control: did it take effect, and does the mission still hold?
+          A control that fails either is rolled back at once.</p>
       </section>
       <section class="panel" id="restore-panel" aria-labelledby="restore-title" tabindex="-1">
         <div class="panel-head"><h2 id="restore-title">Undo and repair</h2><span class="chip" id="restore-chip" hidden></span></div>
-        <div id="restore-body"><p class="muted">Nothing to restore.</p></div>
-        <p class="explain">After a quiet period the agent offers to undo its control; a failed service gets a
+        <div id="restore-body"><p class="muted">Nothing to undo or repair.</p></div>
+        <p class="explain">After a quiet period Bounded Response offers to undo its control; a failed service gets a
           repair offer at once. Both need your approval.</p>
       </section>
       </div>
@@ -126,8 +126,8 @@
       <div class="pane" role="tabpanel" id="pane-activity" aria-labelledby="tab-activity">
         <div class="filters" id="log-filters" aria-label="Show these log lines"></div>
         <ol class="terminal" id="log"></ol>
-        <p class="explain">One line per health check and one per agent step. Health-check lines are hidden until
-          you tick HEALTH.</p>
+        <p class="explain">One line per scan and one per stage. Scan lines are hidden until
+          you tick SCAN.</p>
       </div>
       <div class="pane" role="tabpanel" id="pane-incidents" aria-labelledby="tab-incidents" hidden>
         <div class="split">
@@ -156,19 +156,19 @@
         </div>
         <div class="table-wrap"><table class="table" id="audit-table"></table></div>
         <p class="explain">The append-only audit journal: every proposal, approval, authorization, execution step and
-          switch change.</p>
+          mode change.</p>
       </div>
       <div class="pane" role="tabpanel" id="pane-model" aria-labelledby="tab-model" hidden>
         <div id="model-use"></div>
         <p class="explain">Each analysis is capped at 8 model calls and 150,000 tokens. There is no hourly cap.
-          Bounded autonomy has its own budget and cooldown.</p>
+          Automatic actions have their own budget and cooldown.</p>
       </div>
       <div class="pane" role="tabpanel" id="pane-system" aria-labelledby="tab-system" hidden>
         <div id="system"></div>
         <p class="explain">The connected system, the watch, anomalies in the system's counters, the flows the watch
-          has seen and the map a person reviewed, and every control, undo and repair as the journal recorded it
-          before it was sent. An anomaly is a measurement worth an analysis, never proof of intent; a map the Mapper
-          drafted counts only once a person reviews and pins it.</p>
+          has seen, the pinned map, and every control, undo and repair as the journal recorded it
+          before it was sent. An anomaly is a measurement worth an analysis, never proof of intent; a map the Mapper agent
+          drafted counts only once you review and pin it.</p>
       </div>
     </section>
   </main>
@@ -188,31 +188,35 @@
     <form method="dialog" class="dialog">
       <h2 id="glossary-title">Glossary</h2>
       <dl class="glossary">
-        <dt>Grant</dt><dd>A one-use permission held by the server for one exact proposal, target, run, evidence and policy.
-          The page and the model never see it.</dd>
-        <dt>Verification</dt><dd>The Executor's check after a control, from fresh probes: did the control take effect,
-          and does the mission still run? Both answers are reported separately.</dd>
-        <dt>Rollback</dt><dd>The registered reversal of a control. It runs at once after a failed verification, and
-          after your approval otherwise.</dd>
-        <dt>Mission</dt><dd id="glossary-mission">What the connected system must keep doing, as its connector
-          describes it.</dd>
-        <dt>Tier</dt><dd>Who must authorize an action, set by the reviewed policy, never by the model: you, or bounded
-          autonomy for the one eligible action.</dd>
-        <dt>Bounded autonomy</dt><dd>The policy lets trusted code apply its one eligible control without a per-action
-          approval, only when every deterministic check passes and within its budget. You can switch it off.</dd>
+        <dt>Flag</dt><dd>What the Detection agent raises on unusual activity. It asks for an analysis; it is never proof.</dd>
+        <dt>Anomaly</dt><dd>A counter outside its learned rate or its reviewed limit: a flow the warm-up never saw, a rate
+          far above the learned one, or a limit exceeded. It asks for an analysis; it proves nothing.</dd>
         <dt>Suspicious flow</dt><dd>A host, a process, its account and a destination that a completed upload used and the
           reviewed baseline doesn't approve, or an approved one whose volume an anomaly flags.</dd>
-        <dt>Anomaly</dt><dd>A measured deviation in the system's counters: a flow the warm-up never saw, a rate far above
-          the learned one, or a reviewed limit exceeded. It asks for an analysis; it proves nothing.</dd>
-        <dt>Observe only</dt><dd>The mode in which the agent watches, analyzes and proposes, and nothing is approved or
-          applied: every grant is refused.</dd>
-        <dt>Writer lease</dt><dd>Which agent instance may change the system. Another instance on the same store
+        <dt>Proposal</dt><dd>The option the Response agent picks from the comparison.</dd>
+        <dt>Request</dt><dd>A proposal, an undo or a repair that waits for your answer.</dd>
+        <dt>Grant</dt><dd>A one-use permission held by the server for one exact proposal, target, run, evidence and policy.
+          The page and the model never see it.</dd>
+        <dt>Tier</dt><dd>Who must authorize an action, set by the reviewed policy, never by the model: you, or the policy
+          itself for what may run automatically.</dd>
+        <dt>Bounded autonomy</dt><dd>The mode in which trusted code may apply, without your approval, the actions the policy
+          lists, only when every check passes and within its budget. You can switch it off.</dd>
+        <dt>Approval only</dt><dd>The mode in which every control waits for your approval.</dd>
+        <dt>Observe only</dt><dd>The mode in which Bounded Response watches, analyzes and proposes, and nothing is approved
+          or applied: every grant is refused.</dd>
+        <dt>Operation</dt><dd>One attempt to send a control, an undo or a repair, recorded before it is sent. After a
+          restart, an unfinished one is checked against the system and never sent again.</dd>
+        <dt>Verification</dt><dd>The Execution agent's check after a control, from fresh reads: did the control take effect,
+          and does the mission still hold? Both answers are reported separately.</dd>
+        <dt>Rollback</dt><dd>The Execution agent's own reversal of a control, at once, when verification fails.</dd>
+        <dt>Undo</dt><dd>The reversal of a control that held, after your approval.</dd>
+        <dt>Mission</dt><dd id="glossary-mission">What the connected system must keep doing, as its connector
+          describes it.</dd>
+        <dt>Pinned map</dt><dd>The system's business functions and the flows each depends on, drafted by the Mapper agent
+          from the flows the watch saw and pinned by you. Until a pinned map covers a flow, an option that may cut it
+          waits for your approval.</dd>
+        <dt>Writer lease</dt><dd>What lets one instance send operations to the system. Another instance on the same store
           observes only.</dd>
-        <dt>Operation</dt><dd>One control, undo or repair, recorded before it is sent. After a restart, an unfinished one
-          is checked against the system and never sent again.</dd>
-        <dt>Reviewed map</dt><dd>The system's business functions and the flows each depends on, drafted by the Mapper from
-          the flows the watch saw and pinned by a person. Until one covers a flow, an option that may cut it waits for
-          your approval.</dd>
       </dl>
       <div class="actions"><button type="submit" value="close">Close</button></div>
     </form>

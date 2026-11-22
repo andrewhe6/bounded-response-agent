@@ -2,7 +2,7 @@
 
 Every API route needs the loopback Host, a same-origin Origin (when sent) and the per-start
 dashboard token from the page, or the per-run local API token the terminal and the hub read from
-the agent's runtime folder (Q20a), naming themselves in `X-Bounded-Source` (`terminal` or `hub`;
+the instance's runtime folder (Q20a), naming themselves in `X-Bounded-Source` (`terminal` or `hub`;
 the page is `dashboard`, and any other value is refused). The page and its static modules need only
 the first two. The page
 is static ES modules under `webapp/static/` with no build step and no external resource; its CSP
@@ -47,7 +47,7 @@ API_TOKEN_FILE = "agent.token"
 
 
 def write_api_token(folder: Path, token: str) -> Path:
-    """The per-run local API token, in the agent's runtime folder, readable by this user alone
+    """The per-run local API token, in the instance's runtime folder, readable by this user alone
     (POSIX 0600; on Windows the profile folder is the user's own already). Never printed."""
     import os
 

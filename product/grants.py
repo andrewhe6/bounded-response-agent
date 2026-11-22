@@ -8,7 +8,7 @@ when the grant is consumed, immediately before the executor's one write.
 
 A `human` grant follows an operator's exact approval. A `policy` grant follows bounded autonomy's
 deterministic gate (decision D11), with the same bindings, and is consumed only while the kill
-switch (`autonomy_allowed`) still allows it. In observe-only mode (`writes_allowed` false, decision
+switch (`autonomy_allowed`) still allows it. In Observe only mode (`writes_allowed` false, decision
 D17) no grant of any kind is issued or consumed: no control, undo or repair. Grants never leave
 memory: they are not stored, sent to the browser or shown to a model.
 """
@@ -36,11 +36,11 @@ class GrantAuthority:
         self.checks = checks
         self._lock = Lock()
         self._grants: dict[str, dict] = {}
-        # Bounded autonomy's kill switch, set by the server. It is read when a policy grant is
-        # issued and once more in consume(), immediately before the Executor dispatches the
+        # Bounded autonomy's mode check, set by the server. It is read when a policy grant is
+        # issued and once more in consume(), immediately before the Execution agent dispatches the
         # control. Unset, no policy grant is issued or consumed.
         self.autonomy_allowed: Callable[[], bool] = lambda: False
-        # The operator's mode, set by the server: false in observe-only (D17), when every grant is
+        # The operator's mode, set by the server: false in Observe only (D17), when every grant is
         # refused, at issue and again at consume. Unset, grants follow their own checks.
         self.writes_allowed: Callable[[], bool] = lambda: True
 
@@ -109,7 +109,7 @@ class GrantAuthority:
                     and grant["proposal"] == proposal and grant["report"] == report
                     and await self._current(proposal, report, evidence)
                     and datetime.now(timezone.utc) < timestamp(grant["expires_at"])
-                    # The mode and the kill switch, last: the Executor dispatches the control right after.
+                    # The mode and the mode check, last: the Execution agent dispatches the control right after.
                     and self._writable()
                     and (grant["kind"] == "human" or self._policy_grantable(proposal, evidence)))
         except (KeyError, TypeError, ValueError):

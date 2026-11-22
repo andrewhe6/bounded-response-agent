@@ -2,9 +2,9 @@
 
 What an execution does, from the manifest alone:
 
-1. **Preconditions.** A fresh, complete snapshot of the run that still equals the capture the
-   proposal was made on; the control not already in effect; the mission healthy. Then the audit
-   entry, then the one-use grant, consumed through the core's authority.
+1. **Preconditions.** A fresh read of the run, without a gap, that still equals the capture the
+   proposal was made on, as far as the system still holds it; the control not already in effect; the
+   mission healthy. Then the audit entry, then the one-use grant, consumed through the core's authority.
 2. **One write.** `POST /controls/{action}` with the exact target, the run, and the operation ID the
    operations journal recorded before dispatch (`before_write`, called immediately before the
    write). A lost answer is never resent: `GET /operations/{id}` says what became of it.
@@ -28,17 +28,21 @@ from datetime import datetime, timezone
 from typing import Any, Mapping
 
 from integrations.contract.client import ContractProblem
-from integrations.contract.evidence import dependencies, extends, focused, history_complete, same_health, steady
+from integrations.contract.evidence import (EVENT_KEYS, dependencies, extends, focused, history_complete, same_health,
+                                            steady)
+from integrations.contract.scan import sequence
+from product.comparison import INCOMPLETE
 from product.runtime_store import RuntimeJournal
 from product.timeutil import timestamp
 
 RUN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{5,63}$")
+EVENT_ID = re.compile(r"^[a-z][a-z0-9]{1,7}-[0-9]{6,12}$")  # the agent contract's
 
 
 def unchanged(before: Mapping[str, Any], fresh: Mapping[str, Any]) -> bool:
     """A fresh snapshot still describes `before`: its events extend them, with no control changed
     since, and the health and the controls are equal."""
-    new = fresh["data"]["events"][len(before["data"]["events"]):]
+    new = [event for event in fresh["data"]["events"] if event["sequence"] > before["data"]["latest_sequence"]]
     return (extends(before["data"], fresh["data"]) and same_health(fresh["health"], before["health"])
             and fresh["controls"] == before["controls"]
             and not any(event["event_type"] == "control_changed" for event in new))
@@ -77,7 +81,6 @@ class ContractExecutor:
         self.before_write = before_write
         self.operation_id = getattr(before_write, "operation_id", None) or "OP-" + secrets.token_hex(6).upper()
         self.audit_failed = False
-        self.writes = 0
 
     def spec(self, name: str) -> Mapping[str, Any]:
         forward = self.catalog.REGISTRY[name].reverses or name
@@ -100,18 +103,18 @@ class ContractExecutor:
     # ----- reads -----
 
     async def snapshot(self, run: str) -> dict[str, Any]:
-        """The whole run, its health and its controls, complete and stable, or Stopped."""
+        """The run's events that the system holds, without a gap, its health and its controls, stable,
+        or Stopped."""
         def read() -> dict[str, Any]:
             ready = self.client.read("/ready")
             if ready["run_id"] != run:
                 raise Stopped("inconclusive_run_changed")
-            page = self.client.events_after(0, run)
+            page = self.client.held_events(run)
             health, controls = steady(self.client.read("/health")), self.client.read("/controls")
-            again = self.client.events_after(0, run)
+            again = self.client.held_events(run)
             if health["run_id"] != run or controls["run_id"] != run:
                 raise Stopped("inconclusive_run_changed")
-            data = {key: page[key] for key in ("run_id", "events", "latest_sequence", "first_retained",
-                                               "dropped_events", "truncated")}
+            data = {key: page[key] for key in EVENT_KEYS}
             if not history_complete(data, {"health": health}, {}):
                 raise Stopped("inconclusive_evidence_incomplete")
             if not extends(page, again):
@@ -167,7 +170,6 @@ class ContractExecutor:
             raise Stopped("denied_not_recorded")
         entry = self.catalog.REGISTRY[action]
         body = self.body(action, operation, record)
-        self.writes += 1
         try:
             answer = await asyncio.to_thread(self.client.send, "controls", action, body)
         except ContractProblem as problem:
@@ -237,8 +239,8 @@ class ContractExecutor:
             initial = await self.snapshot(proposal["run_id"])
             if self.in_effect(entry.name, initial, proposal.get("target")):
                 raise Stopped("denied_already_in_state")
-            # The capture's events are still the system's first events (new ones may follow: Q12),
-            # and its health and controls are unchanged.
+            # The capture's events are unchanged as far as the system still holds them (new ones may
+            # follow: Q12), and its health and controls are unchanged.
             if (not self.healthy(initial) or not extends(evidence.data, initial["data"])
                     or not same_health(initial["health"], evidence.health)
                     or focused(initial["controls"], self.connector.focus(proposal))
@@ -315,20 +317,45 @@ class ContractExecutor:
                 or not reversal.executable or not self.catalog.target_ok(forward.name, rollback.get("target"))
                 or reversal.target != forward.target or not self.connector.manifest.pinned):
             return "denied_precondition"
-        target = rollback.get("target")
+        target, control_event = rollback.get("target"), rollback.get("control_event_id")
         events = snapshot["data"]["events"]
-        own = [event for event in events if event["event_id"] == rollback.get("control_event_id")]
-        if (len(own) != 1 or own[0]["event_type"] != "control_changed" or own[0]["detail"].get("action") != forward.name
+        own = [event for event in events if event["event_id"] == control_event]
+        if not own and self.left_the_log(control_event, events):
+            # D45: the control's event left a long run's log. `/controls` still names the event that last
+            # changed the control: ours, or the control was changed since.
+            if self.changed_event(forward, snapshot, target) != control_event:
+                return "denied_foreign_control"
+            mark = sequence(control_event)
+        elif (len(own) != 1 or own[0]["event_type"] != "control_changed" or own[0]["detail"].get("action") != forward.name
                 or own[0]["detail"].get("in_effect") is not True or own[0]["detail"].get("target") != target):
             return "denied_not_own_control"
+        else:
+            mark = own[0]["sequence"]
         # A later change of the same control, on the same target for a targeted action (Q11).
-        if any(event["event_type"] == "control_changed" and event["sequence"] > own[0]["sequence"]
+        if any(event["event_type"] == "control_changed" and event["sequence"] > mark
                and event["detail"].get("action") in (forward.name, reversal.name)
                and (not forward.targeted or event["detail"].get("target") == target) for event in events):
             return "denied_foreign_control"
         if not self.in_effect(forward.name, snapshot, target):
             return "denied_not_in_effect"
         return None
+
+    @staticmethod
+    def left_the_log(event_id: Any, events: list[dict[str, Any]]) -> bool:
+        """An event of this run that the system no longer holds: the same prefix as the events it
+        holds, and an older sequence."""
+        if type(event_id) is not str or not events or not EVENT_ID.fullmatch(event_id):
+            return False
+        return (event_id.rsplit("-", 1)[0] == events[0]["event_id"].rsplit("-", 1)[0]
+                and sequence(event_id) < events[0]["sequence"])
+
+    def changed_event(self, forward: Any, snapshot: Mapping[str, Any], target: str | None) -> str | None:
+        """The event that last changed a control, as `/controls` reports it: for a targeted action, on
+        the target."""
+        entry = snapshot["controls"]["controls"].get(forward.name) or {}
+        if forward.targeted:
+            entry = next((item for item in entry.get("targets") or [] if item["target"] == target), {})
+        return entry.get("changed_event")
 
     async def check_rollback(self, rollback: dict) -> str | None:
         try:
@@ -498,13 +525,13 @@ class ContractGrantChecks:
                       if timestamp(proposal["window_start"]) <= timestamp(item["timestamp"]) <= evidence.end]
             checked = connector.comparison(events, baseline["record"], {
                 "latest_sequence": evidence.data["latest_sequence"], "run_id": evidence.run_id,
-                "health": evidence.health, "controls": evidence.controls,
+                "health": evidence.health, "controls": evidence.controls, "history": evidence.history(),
                 "mission_dependencies": dependencies(evidence.references), "anomalies": evidence.anomalies})
             candidate = next(item for item in checked["candidates"] if item["action"] == proposal["action"])
             entry = self.catalog.forward(proposal["action"])
             if entry.targeted and not targeted_ok(entry, proposal, candidate):
                 return False
-            if (proposal["observed_comparison"] != checked or not checked["full_run_in_window"]
+            if (proposal["observed_comparison"] != checked or checked["history"] == INCOMPLETE
                     or not checked["mission"]["mission_supported"] or not candidate["preconditions_hold"]
                     or (proposal["action"] in connector.profile.needs_suspicious_transfer
                         and not set(candidate["supporting_event_ids"]) & set(proposal["event_ids"]))):

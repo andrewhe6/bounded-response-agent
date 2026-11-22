@@ -4,6 +4,7 @@ openai==3.19.2
 starlette==1.7.0
 uvicorn==0.54.0
 
-# Local verification only: the suite, and building the wheel it checks (Q1b).
+# Local verification only: the suite, building the wheel it checks (Q1b), and the linter (X5).
 pytest==9.1.1
 setuptools==84.2.1
+ruff==0.17.6

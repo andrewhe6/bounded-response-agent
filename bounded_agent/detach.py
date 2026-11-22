@@ -1,9 +1,9 @@
 """`bounded-agent list` and `bounded-agent detach` (Q2e): the attached systems, and removing one.
 
-`list` shows each attached system, where it is, whether its agent runs and on which port, and
-which lock pins its manifest. `detach` stops the system's agent and, after asking, removes what
+`list` shows each attached system, where it is, whether its instance runs and on which port, and
+which lock pins its manifest. `detach` stops the system's instance and, after asking, removes what
 attach made for it in this computer's folders: its settings, tokens, manifest and overrides (the
-system's folder of the private configuration), its runtime folder and its entry in the local lock.
+system's private folder), its runtime folder and its entry in the local lock.
 It changes nothing in the system itself: an override the person applied stays in force until they
 start the project without it, and detach prints that command.
 """
@@ -43,8 +43,8 @@ def rows() -> list[dict[str, str]]:
         where = f"project {record.project}" if record.kind == "compose" else record.read_url
         agent = (f"running {state.url}" if state.running else state.detail) + (" (container)" if record.mode == "container" else "")
         if paused(record):
-            agent += ", paused"
-        found.append({"system": record.system, "where": where, "agent": agent,
+            agent += ", disabled"
+        found.append({"system": record.system, "where": where, "instance": agent,
                       "manifest": f"{record.manifest}, {pin_state(record)}"})
     return found
 
@@ -82,10 +82,10 @@ def detach(system: str, asker: Asker, say: Callable[[str], None] = print, *, age
         from bounded_agent import pausing, terminal
         running = agent or terminal.connect(record)
         if running is not None:  # Q21b: what it leaves in effect, before it stops
-            pausing.offer_undos(running, asker, say, later="Once detached, the agent can't undo it: it stays in "
+            pausing.offer_undos(running, asker, say, later="Once detached, Bounded Response can't undo it: it stays in "
                                                            "the system until it is changed there.")
         state = agents.stop(record)
-        say(f"The agent for {system}: {state.detail}.")
+        say(f"The instance for {system}: {state.detail}.")
         if state.running:
             return 1
     folder, runtime = record.folder, agents.runtime(system)
@@ -109,6 +109,6 @@ def detach(system: str, asker: Asker, say: Callable[[str], None] = print, *, age
         f"Detached {system}, but {' and '.join(map(str, left))} couldn't be removed: a file there is still in use. "
         "Stop any bounded-agent command still running (dashboard, follow, serve), then remove it.")
     if applied and record.project:
-        say(f"If you started {record.project} with the agent's override, it stays in force until you start it "
+        say(f"If you started {record.project} with Bounded Response's override, it stays in force until you start it "
             f"without it: docker compose {' '.join(record.compose_args())} up -d --remove-orphans")
     return 0

@@ -1,4 +1,4 @@
-"""The approval queue (revision 9, Q12, decision D36): requests wait in an inbox while the agent goes on.
+"""The inbox (revision 9, Q12, decision D36): requests wait in an inbox while Bounded Response goes on.
 
 A proposal that waits for the operator's exact approval stays on the response card until new
 activity needs an analysis. Then, instead of being replaced, it is parked here with everything its
@@ -11,7 +11,7 @@ autonomy answers the new activity as before.
 - Approving one puts it back in the slot, runs the policy gate again (the policy, the target, the
   limits and the repeats so far), and goes through the same review as any proposal: the evidence
   must still be current, and the grant binds the exact request. Rejecting one drops it.
-- Observe-only and a change of the reviewed reference clear the inbox, as they clear held grants
+- Observe only and a change of the reviewed reference clear the inbox, as they clear held grants
   (D17); nothing in it can run after that.
 
 Every move is saved on the request's record (`waiting`, `approved`, `rejected`, `expired`,
@@ -47,8 +47,8 @@ class Inbox:
                     and proposal.get("action") != self.connector.catalog.MONITORING)
 
     def park_waiting(self) -> None:
-        """Move a proposal that waits for approval out of the slot and into the inbox, so the agent
-        goes on. In observe-only a proposal is kept for the record and nothing waits."""
+        """Move a proposal that waits for approval out of the slot and into the inbox, so Bounded Response
+        goes on. In Observe only a proposal is kept for the record and nothing waits."""
         if not self.waiting_now() or self.autonomy_mode == autonomy.OBSERVE:
             return
         proposal = self.response_state["proposal"]
@@ -68,10 +68,10 @@ class Inbox:
             self.note_request(old["proposal"], "cleared", reason=f"the inbox holds {MAX_WAITING} requests")
         self.note_request(proposal, "waiting")
         self.proposal_evidence = None
-        self.clear_response(f"{len(self.inbox)} request(s) wait for your approval in the inbox; the agent goes on "
+        self.clear_response(f"{len(self.inbox)} request(s) wait for your approval in the inbox; Bounded Response goes on "
                             "watching and answering new activity.")
         self.watch.note("agent", f"{proposal['action']} -> {proposal['target']} waits for your approval in the inbox; "
-                                 "the agent goes on")
+                                 "Bounded Response goes on")
         self.incident("waiting", f"{proposal['action']} -> {proposal['target']} waits for your approval in the inbox",
                       refs={"proposals": [proposal["proposal_id"]]})
 
@@ -79,7 +79,7 @@ class Inbox:
         """The inbox is this server's memory: requests a stopped server left waiting can't be approved
         any more, and their records say so (found live, Q16), the card's (`approval`) as the inbox's."""
         for item in self.store.requests(("waiting", "approval"), limit=100):
-            self.store.save_request({**item, "reason": "the agent restarted; a waiting request doesn't outlive it"},
+            self.store.save_request({**item, "reason": "the instance restarted; a waiting request doesn't outlive it"},
                                     "expired")
 
     def expire_inbox(self) -> None:
@@ -90,7 +90,7 @@ class Inbox:
                 self.note_request(entry["proposal"], "expired", reason="it waited past its proposal's lifetime")
 
     def clear_inbox(self, reason: str) -> int:
-        """Withdraw every waiting request (observe-only, or the reviewed reference changed)."""
+        """Withdraw every waiting request (Observe only, or the reviewed reference changed)."""
         count = len(self.inbox)
         for entry in self.inbox:
             self.note_request(entry["proposal"], "cleared", reason=reason[:200])
@@ -104,7 +104,7 @@ class Inbox:
             proposal = entry["proposal"]
             waiting.append({**{key: proposal.get(key) for key in SUMMARY_KEYS if key in proposal},
                             "label": self.connector.catalog.label(proposal["action"]),
-                            "why": (proposal.get("gate") or {}).get("reasons") or [],
+                            "why": gate.why_waiting(proposal, entry["autonomy"]),
                             "parked_at": entry["parked_at"]})
         decided = [{key: item.get(key) for key in ("action_id", "operation", "target", "state", "proposal_id")}
                    | {"reason": (item.get("gate") or {}).get("reason") or item.get("reason")}
@@ -118,7 +118,7 @@ class Inbox:
 
     async def rethink_from_inbox(self, entry: dict[str, Any], reason: str | None, source: str) -> bool:
         """Q26: a waiting request rejected while its evidence is current is answered as the card's
-        would be, Response thinking again; one whose evidence is no longer current closes with no
+        would be, Response re-thinking; one whose evidence is no longer current closes with no
         re-think (False)."""
         evidence = entry["evidence"]
         if (evidence is None or not self.can_rethink() or self.analysis_running()
@@ -149,7 +149,7 @@ class Inbox:
 
     async def inbox_review(self, request: Request) -> Any:
         """The operator's answer to one waiting request: approve it (it runs the gate and the review
-        again, then the Executor) or reject it (nothing changes)."""
+        again, then the Execution agent) or reject it (nothing changes)."""
         if not self.authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
         body = await request.body()
@@ -182,7 +182,7 @@ class Inbox:
             return JSONResponse(self.inbox_view(), headers={"Cache-Control": "no-store"})
         if (self.analysis_running() or self.executor_state["status"] in {"running", "ready"}
                 or self.rollback_state["status"] == "running"):
-            return JSONResponse({"error": "The agent is busy with another stage; approve it again in a moment."},
+            return JSONResponse({"error": "Bounded Response is busy with another stage; approve it again in a moment."},
                                 status_code=409)
         self.inbox.remove(entry)  # out of the inbox first: the card's proposal may be the same request
         if self.waiting_now():

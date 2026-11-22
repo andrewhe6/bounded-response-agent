@@ -1,10 +1,10 @@
-"""One agent per attached system, run in the background on this computer (Q2e, decision D22).
+"""One instance per attached system, run in the background on this computer (Q2e, decision D22).
 
 `start` runs `bounded-agent serve <system>` as a detached process on a free loopback port, its
 output in `agent.log` and its process ID in `agent.json`, both in the system's runtime folder;
-`status` asks the port whether the agent for that system answers there; `stop` leaves a `stop`
-file the agent watches (server.py), so it shuts down gracefully, and ends the process only if it
-is still the same agent after the wait. Nothing here calls a model or reaches the system.
+`status` asks the port whether the instance for that system answers there; `stop` leaves a `stop`
+file Bounded Response watches (server.py), so it shuts down gracefully, and ends the process only if it
+is still the same instance after the wait. Nothing here calls a model or reaches the system.
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ def _state(system: str) -> dict:
 
 
 def answers_as(port: int, system: str, timeout: float = 3.0) -> bool:
-    """Whether the dashboard on this loopback port is the agent for this system."""
+    """Whether the dashboard on this loopback port is the instance for this system."""
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
         with opener.open(f"http://127.0.0.1:{port}/api/agent", timeout=timeout) as response:
@@ -74,7 +74,7 @@ def free_port(system: str, preferred: int | None = None) -> int:
     for port in ([preferred] if preferred else []) + list(PORTS):
         if port not in taken and not localhost.listening(port):
             return port
-    raise RuntimeError("No free loopback port between 8001 and 8099 for the agent.")
+    raise RuntimeError("No free loopback port between 8001 and 8099 for Bounded Response.")
 
 
 def status(record: Attached) -> Status:
@@ -95,7 +95,7 @@ def command(record: Attached, port: int) -> list[str]:
 
 
 def environment(record: Attached) -> dict[str, str]:
-    """The agent's folders, named explicitly so it finds them whatever started it."""
+    """Bounded Response's folders, named explicitly so it finds them whatever started it."""
     env = {key: value for key, value in os.environ.items() if key != paths.RUNTIME_ENV}
     env[paths.ENV] = str(paths.config_dir().resolve())
     env[paths.RUNTIME_ROOT_ENV] = str(paths.runtime_root().resolve())
@@ -108,7 +108,7 @@ def environment(record: Attached) -> dict[str, str]:
 
 def start(record: Attached, *, port: int | None = None, wait: float = 30.0,
           spawn: Callable[..., subprocess.Popen] = subprocess.Popen) -> Status:
-    """Start the system's agent in the background, unless it already runs; wait for its dashboard."""
+    """Start the system's instance in the background, unless it already runs; wait for its dashboard."""
     current = status(record)
     if current.running:
         return current
@@ -163,7 +163,7 @@ def exited(pid: int, seconds: float) -> bool:
 
 
 def stop(record: Attached, *, wait: float = 20.0) -> Status:
-    """Ask the agent to stop, and wait; end it only if the same agent still answers after the wait."""
+    """Ask Bounded Response to stop, and wait; end it only if the same instance still answers after the wait."""
     current = status(record)
     if not current.running:
         return Status(False, current.port, "not running")
@@ -191,14 +191,14 @@ def stop(record: Attached, *, wait: float = 20.0) -> Status:
 
 
 # `stop --all` remembers what it stopped, so `start --again` (the installer, after an upgrade)
-# starts exactly those agents again and no other (found live, revision 12: every upgrade left the
-# agents stopped). The record is used once, and only for a day.
+# starts exactly those instances again and no other (found live, revision 12: every upgrade left the
+# instances stopped). The record is used once, and only for a day.
 STOPPED = "stopped.json"
 AGAIN_WITHIN = 24 * 3600
 
 
 def stop_all(say: Callable[[str], None] = print, *, stop_one=None) -> int:
-    """`bounded-agent stop --all`: stop every running agent, and remember which."""
+    """`bounded-agent stop --all`: stop every running instance, and remember which."""
     from bounded_agent import private
 
     stop_one = stop_one or stop
@@ -207,12 +207,12 @@ def stop_all(say: Callable[[str], None] = print, *, stop_one=None) -> int:
     private.write(paths.runtime_root() / STOPPED, json.dumps(
         {"stopped": stopped, "at": datetime.now(timezone.utc).isoformat()}) + "\n", replace=True)
     say(f"Stopped {', '.join(stopped)}; bounded-agent start --again starts them again." if stopped
-        else "No agent was running.")
+        else "No instance was running.")
     return 0
 
 
 def start_again(say: Callable[[str], None] = print, *, start_one=None, now: datetime | None = None) -> int:
-    """`bounded-agent start --again`: start the agents the last `stop --all` stopped, within a day."""
+    """`bounded-agent start --again`: start the instances the last `stop --all` stopped, within a day."""
     start_one = start_one or start
     path = paths.runtime_root() / STOPPED
     try:
@@ -232,5 +232,5 @@ def start_again(say: Callable[[str], None] = print, *, start_one=None, now: date
             say(f"Started {name} again: {state.url if state.running else state.detail}")
             failed += 0 if state.running else 1
     if not any(name in attached for name in names):
-        say("No agent to start again.")
+        say("No instance to start again.")
     return 1 if failed else 0

@@ -8,7 +8,7 @@ A connector reports what its events, counters and container runtime show
   `source` and `target` naming the key a flow starts at and the one it reaches;
 - `flows`: flows its events show, each with its keys' values, an event count, first and last times,
   up to 12 event IDs, whether the reviewed baseline approves it and whether the connector counts it
-  as suspicious activity (what a containment would target). Event flows add up scan after scan;
+  as suspicious activity (what a control would target). Event flows add up scan after scan;
 - `metered`: flows its counters show (a series, its labels as keys, its total), or None when the
   counters weren't read. The latest metered flows replace the earlier ones;
 - `entities` (services and the like) and `links` (a service on a container network, from `docker
@@ -330,7 +330,7 @@ class FlowGraph:
     # ----- the bounded view -----
 
     def snapshot(self) -> dict[str, Any]:
-        """The graph as stored, shown and handed to the Mapper: bounded, with stable IDs and a digest."""
+        """The graph as stored, shown and handed to the Mapper agent: bounded, with stable IDs and a digest."""
         fields, source, target = self.shape or ((), "", "")
         nodes: dict[str, dict[str, Any]] = {}
         services = {name for kind, name in self.entities if kind == "service"}
@@ -469,7 +469,7 @@ def build(system: str, run_id: str | None, evidence: Any) -> dict[str, Any]:
 
 
 def from_capture(connector: Any, capture: Any, metrics: Any = None, runtime: Any = None) -> dict[str, Any]:
-    """The graph of one capture: its events (the whole run, bound by the capture's digest), with
+    """The graph of one capture: the events it holds (bound by the capture's digest), with
     the latest counters and container reads the watch saw. ValueError if the connector can't say."""
     return build(served_system(connector), capture.run_id,
                  connector.flow_evidence(capture.data["events"], metrics, runtime))

@@ -1,6 +1,6 @@
-"""The agent's identities for one attached system (Q2b): a read token and a control token.
+"""One attached system's tokens (Q2b): a read token and a control token.
 
-Both are random, made once in the system's folder of the private configuration (`secrets/`), and
+Both are random, made once in the system's folder (`secrets/`), and
 never printed, logged or returned. The override written beside them mounts them into the service
 that serves the contract as the Compose secrets `agent_read_token` and `agent_control_token` (the
 contract kit's and the adapter template's names). Attach prints the command that starts the project
@@ -40,10 +40,10 @@ def yaml_path(path: Path) -> str:
 def override_text(record: Attached) -> str:
     folder = secrets_folder(record)
     return "\n".join([
-        f"# Written by bounded-agent attach (Q2b): the agent's identities for {record.system}, mounted into",
+        f"# Written by bounded-agent attach (Q2b): the tokens for {record.system}, mounted into",
         f"# {record.service} as Compose secrets. Attach starts the project with it once you say yes, or run:",
         f"#   docker compose {' '.join(record.compose_args())} -f {OVERRIDE} up -d",
-        "# The tokens stay in the agent's private folder; never copy them into a repository.",
+        "# The tokens stay in the private folder; never copy them into a repository.",
         "services:",
         f"  {record.service}:",
         "    secrets: [agent_read_token, agent_control_token]",
@@ -62,7 +62,7 @@ def write_override(record: Attached) -> Path:
 
 
 def up_command(record: Attached, *overrides: Path, build: bool = False) -> list[str]:
-    """The command that starts the project with the agent's override(s), as an argument list."""
+    """The command that starts the project with Bounded Response's override(s), as an argument list."""
     from bounded_agent import compose
 
     return compose.up_command(record.project or "", list(record.files), list(overrides), build=build)

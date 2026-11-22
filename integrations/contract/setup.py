@@ -25,7 +25,7 @@ class ContractSetup:
         return contract_settings.validate(table, base)
 
     def served(self) -> str:
-        """What the agent's runtime folder is bound to (product.integration.served_system): the connector and
+        """What the instance's runtime folder is bound to (product.integration.served_system): the connector and
         the system its settings name."""
         try:
             return f"{self.id}/{contract_settings.load_contract_settings().system}"
@@ -80,7 +80,7 @@ class ContractSetup:
             from integrations.contract.client import ContractClient
             from integrations.contract.scan import compatible
         except ImportError:
-            return Check("FAIL", "System", "the agent's modules can't be imported", "Install the requirements first.")
+            return Check("FAIL", "System", "Bounded Response's modules can't be imported", "Install the requirements first.")
         client = ContractClient(settings)
         try:
             ready = client.read("/ready")

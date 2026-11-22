@@ -10,9 +10,9 @@ runs three fixed reads of that project, never anything else:
 
 and turns them into labeled cumulative counters the anomaly detector learns like the system's own:
 `docker_restarts{service}`, `docker_net_rx_bytes{service}` and `docker_net_tx_bytes{service}`, plus
-each service's state. Nothing is read unless the engine is this computer's (docker_local.py), the
-agent isn't in a container, and every container of the project carries the opt-in label
-`bounded-response.agent=read`; otherwise the reads are refused, with the reason shown. The agent
+each service's state. Nothing is read unless the engine is this computer's (docker_local.py), Bounded
+Response isn't in a container, and every container of the project carries the opt-in label
+`bounded-response.agent=read`; otherwise the reads are refused, with the reason shown. Bounded Response
 never applies a container-level control (O11 waits for a later decision).
 """
 

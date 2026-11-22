@@ -1,6 +1,6 @@
-// The proposal card: what Response proposes and the operator's buttons first, then why and what it
-// costs; Investigation's assessment, the comparison with the other five actions and the cited events fold
-// away under "Evidence and all six options". Approval goes through an in-page confirmation that names the exact action
+// The proposal card: what the Response agent proposes and the operator's buttons first, then why and what it
+// costs; Investigation's assessment, the comparison with every other option and the cited events fold away
+// under "Evidence and all options". Approval goes through an in-page confirmation that names the exact action
 // and target; the server then holds the one-use grant.
 
 import { byId, fill, h, show } from './dom.js';
@@ -8,9 +8,9 @@ import { FUNCTIONS, actionLabel, humanize, localTime, preconditionLabel, shortFl
 
 const STOPPED = {
   stale_evidence: 'This proposal expired, or the system changed under it, so it no longer applies.',
-  model_output_invalid: 'Response proposed something the checks refused, so nothing is proposed.',
+  model_output_invalid: 'The Response agent proposed something the checks refused, so nothing is proposed.',
   insufficient_evidence: 'The evidence was not enough for a proposal.',
-  unavailable: 'Response could not run.',
+  unavailable: 'The Response agent could not run.',
 };
 
 function chip(text, tone, expires) {
@@ -35,6 +35,15 @@ function functions(candidate) {
 export function unreviewed(proposal, action) {
   const option = (((proposal || {}).flow_review || {}).options || {})[action];
   return option && (option.flows || []).length ? option : null;
+}
+
+// D45 (pure): what a long run's evidence leaves out, as the card says it; null when the window is whole.
+export function evidenceNotice(proposal) {
+  const held = ((proposal || {}).observed_comparison || {}).history;
+  if (held === 'part_window') {
+    return "The system no longer holds this window's oldest events, so earlier activity in it could not be compared. A control needs your approval.";
+  }
+  return held === 'incomplete' ? 'The event history is incomplete, so no control is eligible.' : null;
 }
 
 function comparisonTable(proposal, act, choosable) {
@@ -75,13 +84,13 @@ export function gateNotice(gate) {
 function autonomyNotice(autonomy, awaiting) {
   if (!autonomy) return null;
   if (autonomy.authorized) {
-    return h('div', { class: 'notice ok' }, 'Authorized by policy (bounded autonomy).',
+    return h('div', { class: 'notice ok' }, 'Authorized automatically, by policy.',
       h('details', null, h('summary', null, 'Authorization checks'),
         h('ul', { class: 'checks' }, autonomy.checks.map((item) => h('li', { class: item.passed ? 'pass' : 'fail' }, item.detail)))));
   }
-  return h('div', { class: 'notice' }, awaiting ? 'Your approval is required for this response.'
-    : 'Bounded autonomy did not authorize this response.',
-    h('details', null, h('summary', null, 'Why autonomy did not apply'), h('p', null, humanize(autonomy.reason)),
+  return h('div', { class: 'notice' }, awaiting ? 'This proposal needs your approval.'
+    : 'This did not run automatically.',
+    h('details', null, h('summary', null, 'Why it did not run automatically'), h('p', null, humanize(autonomy.reason)),
       h('ul', { class: 'checks' }, (autonomy.checks || []).map((item) => h('li', { class: item.passed ? 'pass' : 'fail' }, item.detail)))));
 }
 
@@ -101,7 +110,7 @@ export function renderResponse(overview, act) {
   const body = byId('response-body');
   if (response.status === 'running') {
     chip('Deciding', 'info');
-    fill(body, h('p', null, 'Response is comparing six possible responses…'), investigationView(report));
+    fill(body, h('p', null, 'The Response agent is comparing the options…'), investigationView(report));
     return;
   }
   if (!proposal) {
@@ -109,7 +118,7 @@ export function renderResponse(overview, act) {
     const text = STOPPED[response.status] || (response.status === 'idle' ? 'No proposal. Flagged activity is analyzed once it settles.' : response.message);
     fill(body, h('p', { class: 'muted' }, text || 'No proposal yet.'),
       response.status === 'stale_evidence' && response.stale_awaiting
-        ? h('p', { class: 'notice warn' }, 'It was waiting for your answer. The agent analyzes the run again if the system changed under it.') : null,
+        ? h('p', { class: 'notice warn' }, 'It was waiting for your answer. Bounded Response analyzes the run again if the system changed under it.') : null,
       response.message && STOPPED[response.status] ? h('p', { class: 'muted' }, response.message) : null);
     return;
   }
@@ -132,19 +141,20 @@ export function renderResponse(overview, act) {
       proposal.duration_seconds ? [' · for ', `${Math.round(proposal.duration_seconds / 60)} min`] : null) : null,
     monitoring ? null : gateNotice(proposal.gate),
     (proposal.steps || []).length > 1 ? h('div', { class: 'notice info' },
-      proposal.option === 'own' ? 'A plan Response made itself: each step is proposed again from fresh evidence, and needs your approval.'
+      proposal.option === 'own' ? 'A plan the Response agent made itself: each step is proposed again from fresh evidence, and needs your approval.'
         : `A saved plan (${proposal.option_name || 'listed'}): each step is proposed again from fresh evidence.`,
       h('ol', null, proposal.steps.map((step, index) => h('li', { class: proposal.step === index + 1 || (!proposal.step && index === 0) ? 'chosen' : null },
         `${actionLabel(step.operation)} ${step.target}`,
         step.when === 'after' ? ' — after the step before is verified' : step.when === 'if_continues' ? ` — only if the activity goes on within ${step.within_seconds} s` : '')))) : null,
     (proposal.recommendations || []).length ? h('div', { class: 'notice' }, 'Recommended for a person (no connector here can do these):',
       h('ul', null, proposal.recommendations.map((item) => h('li', null, `${item.operation} ${item.target}: ${item.why}`)))) : null,
-    proposal.selected_by === 'application' ? h('p', { class: 'notice' }, "No model call: Investigation found routine activity and the application's checks agree.") : null,
+    proposal.selected_by === 'application' ? h('p', { class: 'notice' }, "No model call: the Investigation agent found routine activity, and trusted code's checks agree.") : null,
     proposal.selected_by === 'operator' ? h('p', { class: 'notice' }, 'You chose this from the comparison.') : null,
     proposal.agent_note ? h('p', { class: proposal.after_rejection === 'resuggested' ? 'notice warn' : 'notice' }, proposal.agent_note) : null,
     autonomyNotice(monitoring ? null : response.autonomy, awaiting),
+    evidenceNotice(proposal) ? h('p', { class: 'notice warn' }, evidenceNotice(proposal)) : null,
     !monitoring && unreviewed(proposal, proposal.action) ? h('p', { class: 'notice warn' }, unreviewed(proposal, proposal.action).note) : null,
-    proposal.plan_next ? h('p', { class: 'notice info' }, `Step 1 of 2. Once this is verified, the agent analyzes again and proposes ${actionLabel(proposal.plan_next)}, which the system's own rules allow only after this step.`) : null,
+    proposal.plan_next ? h('p', { class: 'notice info' }, `Step 1 of 2. Once this is verified, Bounded Response analyzes again and proposes ${actionLabel(proposal.plan_next)}, which the system's own rules allow only after this step.`) : null,
     (proposal.less_disruptive_eligible || []).length ? h('p', { class: 'notice warn' },
       `A less disruptive option would also stop the activity: ${proposal.less_disruptive_eligible.map(actionLabel).join(', ')}.`) : null,
     awaiting && !monitoring ? h('div', { class: 'actions' },
@@ -154,9 +164,9 @@ export function renderResponse(overview, act) {
     h('h3', null, 'Why'), h('p', null, proposal.reason),
     h('h3', null, 'Impact'), h('p', null, proposal.mission_impact),
     monitoring ? null : h('p', { class: 'muted' }, `Business cost: ${functions(candidate)}.`),
-    h('details', { class: 'more' }, h('summary', null, 'Evidence and all six options'),
+    h('details', { class: 'more' }, h('summary', null, 'Evidence and all options'),
       investigationView(report),
-      h('h4', null, 'All six options'), comparisonTable(proposal, act, eligible),
+      h('h4', null, 'All options'), comparisonTable(proposal, act, eligible),
       h('h4', null, 'Cited events'),
       h('p', { class: 'cites' }, (proposal.event_ids || []).map((id) => h('button', { type: 'button', class: 'link', onclick: () => act.showEvents([id]) }, shortId(id)))),
       h('dl', { class: 'facts' },

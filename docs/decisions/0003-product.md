@@ -62,7 +62,7 @@ contract and interface changes.
 ## Consequences
 
 - Adding a system means writing a connector, a reviewed reference and offline tests; the core and
-  the dashboard need no change. [connectors.md](../connectors.md) says how.
+  the dashboard need no change. [connectors.md](../reference/connectors.md) says how.
 - The reviewed reference is `0.7.0-reviewed`: the rule pack, the `metric_limits` (L1 on the
   reconciler's archive uploads), and policy constraint 17 on anomaly-flagged flows; its digest is
   pinned in `integrations/warehouse/grant.py`.

@@ -1,7 +1,7 @@
 """The warehouse action registry: plain data and pure checks. No I/O and no authority.
 
 One entry per response action, per reversal, and per repair. Trusted code (Response's validation, the grant
-authority, the Executor) reads it; a model never does. An action's tier comes from the reviewed
+authority, the Execution agent) reads it; a model never does. An action's tier comes from the reviewed
 policy, never from this file: the registry only says what exists, what exact target it has, how
 the lab applies and verifies it, and whether this build can execute it.
 """
@@ -33,7 +33,7 @@ class Action:
     rank: int | None            # disruption rank among forward actions, least disruptive first
     executable: bool            # whether this build may execute it (a reversal follows its action)
     # A repair (lab contract 2.2) brings a failed service back. It is not one of the six
-    # containment alternatives, has no reversal, and only trusted code proposes it.
+    # control alternatives, has no reversal, and only trusted code proposes it.
     repair: bool = False
 
 

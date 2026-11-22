@@ -34,7 +34,7 @@ RULES = {
     "R2": "Upload outside the baseline",
     "R3": "Inventory read beyond the baseline",
     "R4": "Control denial",
-    "R5": "Control changed outside the agent",
+    "R5": "Control changed outside Bounded Response",
     "R6": "Order service unavailable",
     "I1": "Approved change recorded",
 }

@@ -7,7 +7,7 @@ actions and their exact targets, its wording, its map, its labels. Settings name
 where it listens (`[contract]`, settings.py). A manifest that isn't pinned observes only: no grant,
 human or policy, is ever issued for it.
 
-It reads, scans, captures and analyzes a contract system, compares its containments from the
+It reads, scans, captures and analyzes a contract system, compares its controls from the
 manifest's model (O7), and executes one approved control, undo or repair, verified, with at most one
 rollback (O8, executor.py).
 """
@@ -24,22 +24,22 @@ from integrations.contract import scan as scanning
 from integrations.contract.catalog import Catalog
 from integrations.contract.client import ContractClient, Transport, http_transport
 from integrations.contract.detection import Detection, describe_series
-from integrations.contract.evidence import (ANALYSIS_TOOLS, ContractResponseEvidence, ContractEvidence, dependencies,
+from integrations.contract.evidence import (ANALYSIS_TOOLS, ContractEvidence, ContractResponseEvidence,
                                             history_complete, state_of)
 from integrations.contract.manifest import MONITORING, Manifest, load, load_map, load_options
 from integrations.contract.runtime import RuntimeReader
 from integrations.contract.settings import ContractSettings, load_contract_settings
 from integrations.contract.executor import ContractExecutor, ContractGrantChecks, derived
 from integrations.contract.tools import ContractMcpClient, captures, register_control_tools, register_tools
-from product.comparison import Model
+from product.comparison import HISTORY_LIMITS, INCOMPLETE, Model, history_of
 from product.comparison import matches as scanning_matches
 from product.detection.rules import lookup
 from product.reference_store import ReferenceStore
 
-ROUTINE_REASON = ("Investigation found routine activity and asked for no Response review, and the application's own checks "
-                  "found no eligible containment that would stop observed activity, so the Response model was not "
-                  "called. Trusted code proposes continued monitoring, the least disruptive alternative; an operator "
-                  "may still choose another eligible one. Investigation's assessment: ")
+ROUTINE_REASON = ("The Investigation agent found routine activity and asked for no Response review, and trusted code's checks "
+                  "found no eligible control that would stop observed activity, so the Response agent's model was not "
+                  "called. Trusted code proposes continued monitoring, the least disruptive option; you may still "
+                  "choose another eligible one. The Investigation agent's assessment: ")
 
 
 def _records(manifest: Manifest):
@@ -85,7 +85,7 @@ class ContractConnector:
         self.repair_rules = frozenset(self.manifest.data.get("repair_rules", []))
         self.detection = Detection(self.manifest.data, self.catalog.label)
         self._references = ReferenceStore(self.manifest.reference_path, _records(self.manifest))
-        # The comparison model (O7): without one, monitoring is the only candidate.
+        # The comparison model (O7): without one, monitoring is the only option.
         spec = self.manifest.data.get("comparison")
         # A targeted action's option comes from the evidence (`targeted_candidates`), not the model.
         self.model = Model(spec, [action for action in self.manifest.actions if "target_type" not in action],
@@ -172,11 +172,11 @@ class ContractConnector:
         return scanning.own(self.manifest, agent, scan, names)
 
     def contained(self, flagged: list[dict[str, Any]], own: Mapping[str, int], view: Any) -> list[str] | None:
-        """The agent's own controls that stopped every flagged attempt (a containment echo): each flag
+        """Bounded Response's own controls that stopped every flagged attempt (an echo): each flag
         a denied or failed attempt whose unit an own control, applied before it, stops, or a companion
         of such an attempt in the same batch (the manifest's `units.companions`: its process starting,
-        say), after that control. Anything else (a completed attempt, a control changed outside the
-        agent, an unhealthy mission) is analyzed."""
+        say), after that control. Anything else (a completed attempt, a control changed outside Bounded
+        Response, an unhealthy mission) is analyzed."""
         if not flagged or not own or self.model is None or any(item.get("event") is None for item in flagged):
             return None
         used, stopped, companions = set(), [], []
@@ -271,8 +271,9 @@ class ContractConnector:
 
     def comparison(self, events: list[dict[str, Any]], baseline: Mapping[str, Any], context: Mapping[str, Any],
                    analyses: Any = None) -> dict[str, Any]:
-        """The checked comparison of every candidate, from the manifest's model (O7). Response's
+        """The comparison of every option, from the manifest's model (O7). Response's
         analyses came from the same model through the read tools, so the engine recomputes them."""
+        held = history_of(events, context)
         if self.model is None:
             health = context["health"]
             # The same shape the model gives, with nothing grouped into units: Response can still
@@ -282,7 +283,8 @@ class ContractConnector:
                     "mission": {"mission_supported": health["healthy"]}, "controls": context["controls"],
                     "completed_request_ids": [], "suspicious_flows": [], "suspicious_request_ids": [],
                     "denied_or_failed_request_ids": [], "receipt_ids": [], "request_count": 0,
-                    "full_run_in_window": len(events) == context["latest_sequence"], "change_records": [],
+                    "full_run_in_window": len(events) == context["latest_sequence"], "history": held,
+                    "changes_visible": True, "change_records": [],
                     "candidates": [{"action": MONITORING, "target": "", "disruption_rank": 0,
                                     "exact_target_observed": None, "supporting_event_ids": [], "stops_flows": [],
                                     "leaves_open": [], "would_stop_observed_activity": False, "enables": None,
@@ -292,10 +294,12 @@ class ContractConnector:
                                     "mission_disruption": "No additional disruption.", "limitations": []},
                                    *self.targeted_candidates(events, baseline, context)],
                     "uncertainties": ["The manifest has no comparison model: only monitoring and the actions "
-                                      "the evidence names a target for are compared."]}
+                                      "the evidence names a target for are compared.",
+                                      *HISTORY_LIMITS.get(held, ())]}
         checked = self.model.compare(events, baseline, {
             "state": state_of(context.get("controls"), context.get("health")), "run_id": context["run_id"],
-            "latest_sequence": context["latest_sequence"], "dependencies": context.get("mission_dependencies") or [],
+            "latest_sequence": context["latest_sequence"], "history": held,
+            "dependencies": context.get("mission_dependencies") or [],
             "anomalies": context.get("anomalies"), "controls": context.get("controls"), "map": self.reviewed_map})
         checked["candidates"] = [*checked["candidates"], *self.targeted_candidates(events, baseline, context)]
         return {"baseline_id": baseline["id"], **checked}
@@ -333,6 +337,8 @@ class ContractConnector:
             support = [event["event_id"] for event in events if target and lookup(event, path) == target][-12:]
             failed = ([] if target else ["it is already in effect on every target the evidence names"] if covered
                       else ["the evidence names no target"])
+            if history_of(events, context) == INCOMPLETE:
+                failed.append("complete_run_history")
             out.append({"action": name, "target": target, "disruption_rank": action["disruption"],
                         "exact_target_observed": bool(target), "supporting_event_ids": support,
                         "stops_flows": [], "leaves_open": sorted(set(counts) - {target}),
@@ -408,7 +414,7 @@ class ContractConnector:
         if not proposal or evidence is None or proposal.get("mode") != self.id or self.model is None:
             return None
         try:
-            units = self.model.units(evidence.data["events"], self.reviewed_baseline(), evidence.anomalies)
+            units = self.model.units(evidence.window_events(), self.reviewed_baseline(), evidence.anomalies)
             predicted = self.model.simulate(proposal["action"], state_of(evidence.controls, evidence.health), units)
             if predicted.get("status") != "ok":
                 return None
@@ -457,7 +463,7 @@ class ContractConnector:
 
     def restore_candidates(self, scan: Mapping[str, Any], executions: list[dict[str, Any]]) -> list[dict]:
         """What would bring the system back, most urgent first: the repair of a failed service, the
-        undo of the agent's newest control, then of controls applied outside it."""
+        undo of Bounded Response's newest control, then of controls applied outside it."""
         run, found = scan.get("run_id"), []
         if scan.get("service_down_event") and self.catalog.REPAIR:
             entry = self.catalog.REGISTRY[self.catalog.REPAIR]
@@ -475,7 +481,7 @@ class ContractConnector:
         mine = {record["action"] for record in executions}
         for name, event_id in (scan.get("outside_events") or {}).items():
             entry = self.catalog.forward(name)
-            # A targeted control applied outside the agent names its target only in its event: the
+            # A targeted control applied outside Bounded Response names its target only in its event: the
             # person lifts it where they applied it.
             if event_id and entry is not None and entry.reversal and name not in mine and not entry.targeted:
                 found.append({"key": event_id, "kind": "rollback", "origin": "outside", "action": entry.reversal,

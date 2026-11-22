@@ -10,14 +10,14 @@ contract system sends as it is and a coded connector's events share field for fi
   `failed` or `changed`; `detail`: flat fields of untrusted data.
 
 The core adds `source_id`, `<system>/<source_asset>`: where the event came from among every system
-an agent could be attached to. The Detection agent reads this record whatever the source, so one
+an instance could be attached to. The Detection agent reads this record whatever the source, so one
 rule reads every source alike. An event that isn't in this shape is never guessed at: the watch
 leaves it out and says so.
 """
 
 from __future__ import annotations
 
-from typing import Any, Mapping
+from typing import Any
 
 FIELDS = ("event_id", "timestamp", "event_type", "source_asset", "outcome", "detail")
 OUTCOMES = frozenset({"observed", "allowed", "denied", "failed", "changed"})
@@ -31,8 +31,3 @@ def common(system: str, event: Any) -> dict[str, Any] | None:
                        for key in ("event_id", "timestamp", "event_type", "source_asset"))):
         return None
     return {**event, "source_id": f"{system}/{event['source_asset']}"}
-
-
-def source_id(event: Mapping[str, Any]) -> str | None:
-    value = event.get("source_id")
-    return value if type(value) is str else None

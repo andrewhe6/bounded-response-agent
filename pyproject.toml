@@ -1,17 +1,17 @@
-# The bounded response agent as an installable program (plan tasks N8, Q1; decisions D17, D26).
+# Bounded Response as an installable program (plan tasks N8, Q1; decisions D17, D26).
 #
-# Install it like a program from the wheel on the agent's GitHub release (docs/install.md): the
+# Install it like a program from the wheel on Bounded Response's GitHub release (docs/guides/install.md): the
 # release's installer (install/install.ps1, install/install.sh) runs, after fetching uv if needed,
 #
 #     uv tool install --python 3.14 <the release's wheel URL or file>
 #
 # and `pipx install --python 3.14 <wheel>` works too.
 #
-# The wheel carries everything the agent reads at run time: its packages, the dashboard's static
+# The wheel carries everything Bounded Response reads at run time: its packages, the dashboard's static
 # files, the contract kit, the committed manifests and references, the adapter template, the
 # agent's container files and the settings templates. Then `bounded-agent setup`, `bounded-agent
 # attach` and `bounded-agent version`. In a clone, `.venv\Scripts\python.exe -m pip install -e .`
-# installs the same command into the agent's virtual environment. The runtime pins match
+# installs the same command into Bounded Response's virtual environment. The runtime pins match
 # requirements.txt, which stays the way to install them without the command.
 
 [build-system]
@@ -21,7 +21,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "bounded-response-agent"
 version = "4.0.0"
-description = "Watches a connected system, detects unusual activity and responds with restricted autonomy; an educational lab agent."
+description = "Watches a connected system, detects unusual activity and responds within reviewed limits; an educational lab program."
 readme = "README.md"
 requires-python = ">=3.14"
 license = "MIT"
@@ -34,7 +34,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest==9.1.1", "setuptools==84.2.1"]
+test = ["pytest==9.1.1", "setuptools==84.2.1", "ruff==0.17.6"]
 
 [project.scripts]
 bounded-agent = "bounded_agent.cli:main"
@@ -42,7 +42,7 @@ bounded-agent = "bounded_agent.cli:main"
 [tool.setuptools]
 py-modules = ["server"]
 
-# The agent's packages, and the data folders it reads at run time, installed beside them so a
+# Bounded Response's packages, and the data folders it reads at run time, installed beside them so a
 # module finds them at the same place in a clone and in an installed wheel (product/paths.py).
 [tool.setuptools.packages.find]
 include = ["product*", "integrations*", "webapp*", "contract_kit*", "bounded_agent*",
@@ -59,3 +59,25 @@ reference = ["*.json"]
 templates = ["adapter/*.json", "adapter/*.md", "adapter/*.yaml", "adapter/Dockerfile"]
 deploy = ["Dockerfile", "*.yaml"]
 config = ["*.example.toml"]
+
+# The offline suite: python -m pytest -q -p no:cacheprovider. Shared helpers are in tests/support/.
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests/support"]
+
+# The linter, for development only: the wheel doesn't depend on it. It finds unused names and real
+# mistakes; it doesn't format. Vendored copies keep the bytes their SOURCE.json hashes.
+#     python -m ruff check .
+[tool.ruff]
+target-version = "py314"
+line-length = 120
+extend-exclude = ["tests/fixtures", "integrations/warehouse/contract"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "W"]
+# E701, E731: one-line bodies and named lambdas are this project's style.
+ignore = ["E701", "E731"]
+
+[tool.ruff.lint.per-file-ignores]
+# A pytest fixture imported by name is redefined by each test that takes it as an argument.
+"tests/**" = ["F811"]

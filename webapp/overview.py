@@ -37,8 +37,13 @@ class Overview:
     def mark_stale(self, proposal: dict[str, Any]) -> None:
         """The waiting proposal no longer applies: its time ran out, or the system changed under it."""
         if self.response_state["proposal"] is proposal and self.response_state["status"] == "completed":
+            why = self.stale_reason(proposal)
+            if proposal.get("approval_required") and self.response_state.get("operator_choice") is None:
+                # Its record said that it still waited until a restart (found live, section X).
+                self.note_request(proposal, "expired", reason="it waited past its proposal's lifetime"
+                                  if why == "expired" else "the system changed before it was answered")
             self.response_state.update({"status": "stale_evidence",
-                                        "proposal": None, "stale_reason": self.stale_reason(proposal),
+                                        "proposal": None, "stale_reason": why,
                                         # Whether the operator still owed it an answer; a lapsed monitoring
                                         # recommendation needs no notice.
                                         "stale_awaiting": bool(proposal.get("approval_required")),
@@ -69,7 +74,7 @@ class Overview:
                 raise ValueError
         except ValueError:
             return JSONResponse({"error": "log_after must be a log sequence number."}, status_code=400)
-        self.watch.seen()  # a dashboard is open: an operator can see what the agent does
+        self.watch.seen()  # a dashboard is open: an operator can see what Bounded Response does
         task = self.app.state.watch_task
         if self.watch_loop and (task is None or task.done()):
             self.start_watch_loop()
@@ -125,7 +130,7 @@ class Overview:
         }, headers=NO_STORE)
 
     def loop_stage(self) -> str:
-        """Q25 (D41): where the agent is in its loop now, from its state."""
+        """Q25 (D41): where Bounded Response is in its loop now, from its state."""
         if getattr(self, "paused", False):
             return "paused"
         if self.executor_state["status"] == "running" or self.rollback_state["status"] == "running":
@@ -250,7 +255,7 @@ class Overview:
         rows = []
         view = self.connector.baseline_view(self.watch.baseline())
         for event in events:
-            # Events written while the agent's own control or probes ran were never scanned: no rule.
+            # Events written while Bounded Response's own control or probes ran were never scanned: no rule.
             match = None if event["event_id"] in self.watch.skipped else self.connector.classify(event, view)
             rows.append({**deepcopy(event),
                          "rule": match[0] if match else None, "flag": match[1] if match else None,

@@ -1,4 +1,4 @@
-// The outcome card (what the Executor verified) and the restore card (the undo or the repair).
+// The outcome card (what the Execution agent verified) and the undo and repair card.
 
 import { byId, fill, h, show } from './dom.js';
 import { countdownSpan } from './response.js';
@@ -26,8 +26,8 @@ export function renderOutcome(overview) {
   chip('outcome-chip', execution.status && execution.status !== 'idle' ? EXECUTION[execution.status] || humanize(execution.status) : null,
     TONE[execution.status]);
   if (execution.status === 'running') {
-    fill(body, h('p', null, execution.message || 'The Executor is applying the control and verifying it.'),
-      h('p', { class: 'muted' }, execution.authorized_by === 'policy' ? 'Approved by policy (bounded autonomy).' : 'Approved by you.'));
+    fill(body, h('p', null, execution.message || 'The Execution agent is applying the control and verifying it.'),
+      h('p', { class: 'muted' }, execution.authorized_by === 'policy' ? 'Approved automatically, by policy.' : 'Approved by you.'));
     return;
   }
   if (!result) {
@@ -38,7 +38,7 @@ export function renderOutcome(overview) {
     h('p', { class: 'lead' }, `${actionLabel(result.action)}: ${EXECUTION[result.status] || humanize(result.status)}`),
     h('p', null, result.message),
     h('dl', { class: 'facts' },
-      h('dt', null, 'Approved'), h('dd', null, execution.authorized_by === 'policy' ? 'by policy (bounded autonomy)' : 'by you'),
+      h('dt', null, 'Approved'), h('dd', null, execution.authorized_by === 'policy' ? 'automatically, by policy' : 'by you'),
       h('dt', null, 'Control took effect'), h('dd', null, answer(result.control_took_effect, 'yes, shown by a fresh probe', 'no')),
       h('dt', null, 'Mission still holds'), h('dd', null, answer(result.mission_requirements_met, 'yes', 'no')),
       result.rollback ? h('dt', null, 'Rollback') : null,
@@ -61,8 +61,8 @@ export function renderRestore(overview, act) {
     fill(body,
       h('p', { class: 'lead' }, actionLabel(proposal.action)),
       h('p', { class: 'target' }, 'Target ', h('code', null, proposal.target)),
-      h('p', null, repair ? `A service has failed. The agent proposes ${actionLabel(proposal.action).toLowerCase()}; no control changes.`
-        : `It undoes ${actionLabel(proposal.reverses)}${proposal.origin === 'outside' ? ', applied outside the agent' : ''}.`),
+      h('p', null, repair ? `A service has failed. Bounded Response proposes ${actionLabel(proposal.action).toLowerCase()}; no control changes.`
+        : `It undoes ${actionLabel(proposal.reverses)}${proposal.origin === 'outside' ? ', applied outside Bounded Response' : ''}.`),
       h('div', { class: 'actions' },
         h('button', { type: 'button', id: 'restore-approve', onclick: () => act.restore(proposal, 'approve') },
           `Approve: ${actionLabel(proposal.action)}`),
@@ -70,13 +70,13 @@ export function renderRestore(overview, act) {
       h('p', { class: 'muted' }, 'Expires in ', countdownSpan(proposal.expires_at)),
       h('details', null, h('summary', null, 'Proposal details'),
         h('dl', { class: 'facts' },
-          h('dt', null, 'Proposed by'), h('dd', null, proposal.proposed_by === 'agent' ? 'the agent' : 'you'),
+          h('dt', null, 'Proposed by'), h('dd', null, proposal.proposed_by === 'agent' ? 'Bounded Response' : 'you'),
           h('dt', null, 'Expires'), h('dd', null, localTime(proposal.expires_at)),
           h('dt', null, 'Proposal'), h('dd', { class: 'mono' }, proposal.rollback_id))));
     return;
   }
   if (restore.status === 'running') {
-    fill(body, h('p', null, restore.message || 'The Executor is restoring the system.'));
+    fill(body, h('p', null, restore.message || 'The Execution agent is applying it.'));
     return;
   }
   const source = restore.source;
@@ -86,10 +86,10 @@ export function renderRestore(overview, act) {
       h('dl', { class: 'facts' },
         h('dt', null, 'Path restored'), h('dd', null, answer(result.path_restored, 'yes', 'no')),
         h('dt', null, 'Mission still holds'), h('dd', null, answer(result.mission_requirements_met, 'yes', 'no')))) : null,
-    !result && !source ? h('p', { class: 'muted' }, restore.message || 'Nothing to restore.') : null,
+    !result && !source ? h('p', { class: 'muted' }, restore.message || 'Nothing to undo or repair.') : null,
     source ? h('div', null,
       h('p', null, source.kind === 'repair' ? 'A service has failed.'
-        : `${actionLabel(source.reverses)} is in effect${source.origin === 'outside' ? ', applied outside the agent' : ''}.`),
+        : `${actionLabel(source.reverses)} is in effect${source.origin === 'outside' ? ', applied outside Bounded Response' : ''}.`),
       h('div', { class: 'actions' }, h('button', { type: 'button', class: 'ghost', id: 'restore-request', onclick: () => act.requestRestore(source) },
         `Propose: ${actionLabel(source.action)}`))) : null);
 }

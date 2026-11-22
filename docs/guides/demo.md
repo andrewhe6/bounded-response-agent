@@ -1,0 +1,259 @@
+# Run the demos
+
+Three demos, each with a lab system from
+[bounded-response-docker](https://github.com/andrewhe6/bounded-response-docker). Everything is
+synthetic: nothing here touches a real system.
+
+| Demo | What it shows | Needs |
+| --- | --- | --- |
+| [The sign-in app and the SSH host](#the-sign-in-app-and-the-ssh-host) | Attach, the whole loop, the inbox, a protected target, an observed-only system | Bounded Response installed |
+| [The warehouse lab](#the-warehouse-lab) | The course demo: seven attacks, and a different answer to each | Clones of both repositories |
+| [The document portal](#the-document-portal) | A second system beside the first | A clone, or an install |
+
+To use Bounded Response on your own system, you need no clone: [install it](install.md) and
+[attach your system](attach.md).
+
+## The sign-in app and the SSH host
+
+It takes about twenty minutes and a handful of model calls. You need Docker Desktop running,
+Bounded Response installed with a model, and a clone of bounded-response-docker that has `signin/`
+and `authlog/`.
+
+**1. Start both** (in `bounded-response-docker/signin` and `authlog`):
+
+```powershell
+docker compose up -d --build --wait                 # in each folder
+docker compose exec -T signin python verify.py      # "All checks passed."
+```
+
+**2. Attach both, by their labels:**
+
+```powershell
+bounded-agent attach --yes
+```
+
+It lists *signin-demo: contract on 127.0.0.1:8780* and *authlog-demo: output read as bastion auth*,
+and attaches both, watching only. The sign-in app's reads are open, so it is watched at once. The SSH
+host gets an adapter and starts once with it. With a model set up, the Mapper agent drafts the sign-in
+app's map.
+
+**3. Let Bounded Response act on the sign-in app:**
+
+```powershell
+bounded-agent review signin
+```
+
+Keep the protected targets. Answer **yes** to *May Bounded Response limit one client on its own, for
+at most 5 minutes?* Look over the five parts and the map, and answer **yes** to *Let Bounded Response
+act?* It pins the files, makes the tokens, restarts `signin-demo` with them after your yes, and
+restarts the instance. `bounded-agent status` then says *signin enabled*, with its mode.
+
+**4. Failed sign-ins are limited automatically.** Keep the dashboard open:
+
+```powershell
+docker compose exec -T signin python signin.py attack       # 8 failed sign-ins as dana from 198.51.100.7
+```
+
+Within about a minute, the Activity tab flags *5 failed sign-ins from 198.51.100.7 within 60 seconds*
+(rule S1), the Investigation agent reads the evidence, and the Response agent proposes *Limit one
+client's sign-in attempts* on `198.51.100.7`, 3 a minute for 5 minutes. The card says *Within the
+policy's automatic limits* and *Approved by policy*. Check it in the app:
+
+```powershell
+docker compose exec -T signin python signin.py status       # "limits": {"198.51.100.7": 3}
+```
+
+**5. The app lifts the limit itself.** Run `bounded-agent stop signin`, wait five minutes, and run
+`signin.py status` again: `"limits": {}`. Then `bounded-agent start signin`.
+
+**6. A bigger action waits for you, and the loop goes on:**
+
+```powershell
+docker compose exec -T signin python signin.py attack --client 198.51.100.11 --count 7
+docker compose exec -T signin python signin.py attack --client 198.51.100.12 --count 7
+docker compose exec -T signin python signin.py attack --client 198.51.100.13 --count 7
+```
+
+One client's limit can't stop three, so the Response agent usually proposes *Disable one account* on
+`dana`. The card says *Needs your approval under the policy*. Now start new activity:
+
+```powershell
+docker compose exec -T signin python signin.py attack --client 198.51.100.14 --user bob --count 7
+```
+
+The request moves to **Waiting for you**, and the new burst is analyzed. Answer the request there,
+from a terminal (`bounded-agent requests`, then `bounded-agent approve <id>`), or in
+`bounded-agent follow signin`. Approve it, and `signin.py status` shows `"disabled": ["dana"]`. Reject
+it instead (`bounded-agent reject <id> --reason "..."`), and the Response agent re-thinks without it.
+After each control, a follow-up looks at what it did. The model chooses its own proposals: if it
+proposes something else, answer that one; the inbox works the same.
+
+**7. A protected target is denied:**
+
+```powershell
+docker compose exec -T signin python signin.py attack --client 198.51.100.15 --user admin --count 7
+```
+
+If the Response agent proposes to disable `admin`, the card says the Policy Gate denied it, and
+nothing is sent. The denial is listed under **Waiting for you** > *Denied and recommended*.
+
+**8. An operation no connector offers is a recommendation.** When the Response agent recommends one
+(a second factor for an account, say), the card and the inbox list it. It is never sent.
+
+**9. The second source, observed only.** The SSH host is named `bastion`, after its labeled service.
+Review it (`bounded-agent review bastion`) and confirm. Then, from `authlog/`:
+
+```powershell
+docker compose exec -T bastion python bastion.py attack
+```
+
+Its dashboard flags *5 failed sign-ins from 198.51.100.7 within 60 seconds on bastion*, with the same
+rule as the web app's. It proposes continued monitoring, the only option: the host offers no control.
+
+**10. Disable, enable, clean up.** `bounded-agent disable signin` offers to undo the disabled account
+(approve it) and disables the instance. `bounded-agent enable signin` enables it and says what it
+missed. `bounded-agent dashboard` shows both systems on one page. Then
+`bounded-agent detach signin` and `bounded-agent detach bastion`, and `docker compose down -v` in both
+folders.
+
+The same claims run offline (`tests/systems/test_usbc_demo.py` names the test for each), and the live
+record is in [releases/v4.md](../releases/v4.md#attach-like-usb-c-q8-q16).
+
+## The warehouse lab
+
+You trigger attacks from the **lab console** and answer them in the **dashboard**.
+[demo-script.md](demo-script.md) walks a presenter through it.
+
+### What you need
+
+- **Python 3.14**, **Git** and **Docker Desktop** (running).
+- Ports **8765** and **8766** free for the lab. The dashboard and the lab console choose free loopback
+  ports themselves.
+- For analyses: an **OpenAI-compatible model gateway** (Responses API) and its key. Without it, the
+  lab, the dashboard and detection still work, but nothing is analyzed.
+
+### First time only
+
+Commands are for PowerShell; the bash form follows where it differs.
+
+**1. Clone both repositories into the same folder.**
+
+```powershell
+git clone https://github.com/andrewhe6/bounded-response-agent.git
+git clone --branch warehouse-v3.2.0 https://github.com/andrewhe6/bounded-response-docker.git
+cd bounded-response-agent
+```
+
+The lab is pinned here: **`warehouse-v3.2.0`**, the one release this build works with. Git reports a
+detached HEAD, which is expected.
+
+**2. Set up.** This creates `.venv`, installs the packages, and creates your private settings. It
+never overwrites an existing file.
+
+```powershell
+py -3.14 dev\demo.py setup
+```
+
+bash: `python3.14 dev/demo.py setup`
+
+**3. Fill in the settings it created** in the private folder, `~/.bounded-response-conf/`:
+
+- `integrations.toml`: set `lab_dir` to the full path of the lab's `warehouse` folder.
+- `overrides.toml`: set `model` and `base_url`.
+- `llm_gateway_key.txt` (create it beside them): the API key, alone on one line.
+
+**Optional.** `.venv\Scripts\python.exe -m pip install -e .` installs the `bounded-agent` command into
+the virtual environment.
+
+### Start
+
+Start Docker Desktop, then from the `bounded-response-agent` folder:
+
+```powershell
+.venv\Scripts\python.exe dev\demo.py up
+```
+
+bash: `.venv/bin/python dev/demo.py up`
+
+This starts the lab and an instance, and opens two browser tabs:
+
+- the **dashboard**, on <http://127.0.0.1:8000> if that port is free;
+- the **lab console**, from a link that carries the lab's access token. To open it again, run this in
+  the lab's `warehouse` folder and open the link it prints:
+  `docker compose exec orders python demo.py console`.
+
+`up --port 8001` asks for an exact dashboard port, and `$env:LAB_CONSOLE_PORT = "8768"` for an exact
+console port. Running `up` again reuses the running demo; `dev\demo.py status` says what runs.
+
+### Try it
+
+In the lab console, click an attack under **Attacks**. Within seconds the dashboard flags it, and
+after about 20 seconds there is an answer. Read the dashboard from the top:
+
+1. **Now**: one line that says what the instance is doing. **YOUR TURN** means it needs you, and a
+   shortcut takes you to the right card.
+2. **Current incident**: what happens next, with its statuses and times.
+3. **Proposal**, **Result**, **Undo and repair**: check the exact target and the business impact, then
+   approve or reject.
+4. **Map**: the system as its connector draws it.
+5. **Activity**, **Incidents**, **Evidence**, **Audit**, **Model use** and **System**: the details.
+
+| Attack | What Bounded Response does |
+| --- | --- |
+| `exfil` or `burst` | Restricts that one network flow automatically, then offers to undo it |
+| `stager` | Proposes blocking the archive destination |
+| `drop` | Proposes disabling the helper's account |
+| `compromise` | Proposes moving order intake to the backup, then isolating the workstation |
+| `tamper` | Offers to lift a block applied outside Bounded Response |
+| `covered-burst` | Nothing: an approved change covers the activity |
+| `siphon` | No rule matches; the volume is an anomaly, and it proposes blocking the archive |
+
+Switch the **Mode** in the header at any time. Turn on **Explain** for a description of every panel.
+
+### Stop
+
+```powershell
+.venv\Scripts\python.exe dev\demo.py down
+```
+
+`down --volumes` also deletes the lab's state.
+
+## The document portal
+
+The portal serves the [agent contract](../contracts/agent-contract-v1/README.md) itself. From the lab
+repository's `portal/` folder, with Docker Desktop running:
+
+```powershell
+docker compose up -d --build --wait --wait-timeout 120
+bounded-agent attach portal-demo
+```
+
+Attach finds the contract on `127.0.0.1:8775`, checks it, uses the reviewed manifest this build ships,
+and starts the portal's instance on a free port. The warehouse's instance can keep running beside it.
+
+## If something goes wrong
+
+The setup check says how to fix each problem, and never prints your key:
+
+```powershell
+.venv\Scripts\python.exe dev\check_setup.py
+```
+
+- **`up` says the lab didn't start:** check Docker Desktop and ports 8765 and 8766. If you set
+  `LAB_CONSOLE_PORT`, make sure that port is free.
+- **The log says an analysis was refused, or that the Investigation agent stopped:** fix
+  `overrides.toml` or the key file.
+- **Flagged activity waits for a dashboard:** from a clone, an analysis starts only while the
+  dashboard is open. Set `analyze_headless = true` under `[watch]` in `integrations.toml` to change
+  that; automatic actions can then run with no one watching.
+- **Writes says another instance writes:** a second instance runs on the same settings. Stop it, or
+  wait 30 seconds after it stopped.
+- **The setup check warns about `hourly_model_calls`:** delete that line from `integrations.toml`.
+
+## Run the tests
+
+```powershell
+.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
+```
+
+They run offline: no model, no Docker, no lab and no private settings.

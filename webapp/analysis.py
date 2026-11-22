@@ -37,7 +37,7 @@ class Analysis:
         return found.get("map") if found.get("status") == "pinned" else None
 
     def capture_graph(self, evidence: Any) -> dict[str, Any] | None:
-        """S1: a capture's flow graph (the whole run's events), with the watch's latest counters and
+        """S1: a capture's flow graph (the events it holds), with the watch's latest counters and
         container reads; None when the connector can't give it."""
         try:
             return flowgraph.from_capture(self.connector, evidence, self.watch.last_metrics, self.watch.last_runtime)
@@ -129,7 +129,7 @@ class Analysis:
         response_review false, Response records continued monitoring without a model call.
         """
         self.investigation_state.update({"status": "running", "trace": [], "api_rounds": 0, "model_tool_calls": 0,
-                                   "message": "Investigation is reading evidence."})
+                                   "message": "The Investigation agent is reading evidence."})
         following = self.last_follow_up if investigation.FOLLOW_UP.get() is not None else None
         await self.run_investigation_worker(run_id, minutes, evidence)
         self.note_investigation_outcome()
@@ -139,7 +139,7 @@ class Analysis:
             if following is not None:  # Q27b: Detection's check alone decides, and says so
                 await self.decide_follow_up(following, None, "the analysis's model budget was spent"
                                             if self.investigation_state["status"] == "budget_exhausted"
-                                            else f"Investigation ended {self.investigation_state['status']}")
+                                            else f"the Investigation agent ended {self.investigation_state['status']}")
             return
         if following is not None and not await self.decide_follow_up(following, self.investigation_state["report"]):
             return  # contained, or a side effect answered by the undo's proposal
@@ -167,41 +167,41 @@ class Analysis:
         """Add Investigation's outcome to the open incident."""
         report = self.investigation_state.get("report")
         if self.investigation_state["status"] == "completed" and report:
-            self.incident("assessed", f"Investigation assessed the activity as {report['risk_level']} "
+            self.incident("assessed", f"the Investigation agent assessed the activity as {report['risk_level']} "
                                       f"({report['confidence']} confidence): {report['assessment']}",
                           stage="assessed", run_id=report["run_id"],
                           refs={"reports": [report["report_id"]], "events": report["event_ids"]})
         else:
-            self.incident("investigation_stopped", f"Investigation stopped ({self.investigation_state['status']}): "
+            self.incident("investigation_stopped", f"the Investigation agent stopped ({self.investigation_state['status']}): "
                                              f"{self.investigation_state.get('message', '')}")
 
     def note_response_outcome(self) -> None:
         """Add Response's outcome to the open incident; continued monitoring closes it."""
         proposal = self.response_state.get("proposal")
         if self.response_state["status"] != "completed" or not proposal:
-            self.incident("response_stopped", f"Response stopped ({self.response_state['status']}): "
+            self.incident("response_stopped", f"the Response agent stopped ({self.response_state['status']}): "
                                               f"{self.response_state.get('message', '')}")
             return
         refs = {"proposals": [proposal["proposal_id"]], "events": proposal["event_ids"]}
         if proposal["action"] == self.connector.catalog.MONITORING:
-            self.incident("proposed", f"Response {proposal['proposal_id']}: continue monitoring; no control "
+            self.incident("proposed", f"the Response agent's {proposal['proposal_id']}: continue monitoring; no control "
                                       "changes", stage="proposed", refs=refs, action=proposal["action"])
-            self.close_incident("monitoring", "the agent keeps monitoring; nothing needed a response")
+            self.close_incident("monitoring", "Bounded Response keeps monitoring; nothing needed a response")
             return
-        self.incident("proposed", f"Response {proposal['proposal_id']} proposes {proposal['action']} -> "
+        self.incident("proposed", f"the Response agent proposes, in {proposal['proposal_id']}, {proposal['action']} -> "
                                   f"{proposal['target']}", stage="proposed", refs=refs, action=proposal["action"])
 
     async def request_approval(self) -> None:
-        """C6a: an approval-required proposal is put to the operator through MCP; in observe-only it
+        """C6a: an approval-required proposal is put to the operator through MCP; in Observe only it
         stays a proposal on the record (D17)."""
         proposal = self.response_state["proposal"]
         if (self.response_state["status"] != "completed" or proposal is None
                 or proposal.get("mode") != self.connector.id or proposal.get("approval_required") is not True):
             return
         if self.autonomy_mode == autonomy.OBSERVE:
-            self.watch.note("agent", f"observe-only: {proposal['action']} is proposed for the record; "
-                                     "nothing runs while the agent observes only")
-            self.incident("observed_only", f"observe-only: {proposal['action']} is proposed for the record; "
+            self.watch.note("agent", f"Observe only: {proposal['action']} is proposed for the record; "
+                                     "nothing runs while Bounded Response observes only")
+            self.incident("observed_only", f"Observe only: {proposal['action']} is proposed for the record; "
                                            "no approval is requested", refs={"proposals": [proposal["proposal_id"]]})
             return
         try:
@@ -231,20 +231,20 @@ class Analysis:
         if not self.authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
         if self.stage_start_lock.locked():
-            return JSONResponse({"error": "An agent start is already active."}, status_code=409)
+            return JSONResponse({"error": "An instance start is already active."}, status_code=409)
         async with self.stage_start_lock:
             return await self.prepare_investigation(request)
 
     def investigation_busy(self) -> JSONResponse | None:
         """Why Investigation can't start now, as the 409 to return, or None."""
         if getattr(self, "paused", False):
-            return JSONResponse({"error": "The agent is paused: resume it to analyze."}, status_code=409)
+            return JSONResponse({"error": "This instance is disabled: enable it to analyze."}, status_code=409)
         if self.analysis_running() or self.investigation_state["status"] == "running":
             return JSONResponse({"error": "An Investigation run is already active."}, status_code=409)
         if self.response_state["status"] == "running":
-            return JSONResponse({"error": "Wait for Response to finish before rerunning Investigation."}, status_code=409)
+            return JSONResponse({"error": "Wait for the Response agent to finish before running Investigation again."}, status_code=409)
         if self.executor_state["status"] == "running" or self.rollback_state["status"] == "running":
-            return JSONResponse({"error": "Wait for Executor to finish before rerunning Investigation."}, status_code=409)
+            return JSONResponse({"error": "Wait for the Execution agent to finish before running Investigation again."}, status_code=409)
         return None
 
     async def prepare_investigation(self, request: Request) -> Any:
@@ -276,7 +276,7 @@ class Analysis:
         mode = self.connector.id
         self.app.state.analysis_budget = None  # until this run has its own: a failed capture spends nothing
         # Q12 (D36): a proposal still waiting for the operator moves to the inbox instead of being
-        # replaced, so the agent goes on analyzing new activity while it waits.
+        # replaced, so Bounded Response goes on analyzing new activity while it waits.
         self.park_waiting()
         self.clear_response(f"{mode.capitalize()} investigation only.")
         self.investigation_state.update({"status": "running", "mode": mode, "report": None, "trace": [],
@@ -295,8 +295,8 @@ class Analysis:
                                        "trace": [], "message": str(error), "api_rounds": 0,
                                        "model_tool_calls": 0, "model": settings.model})
             return JSONResponse(deepcopy(self.investigation_state), status_code=202)
-        self.clear_response("Response runs after Investigation; any control needs your exact approval.")
-        self.investigation_state.update({"status": "running", "mode": mode, "message": "Investigation is reading evidence.",
+        self.clear_response("The Response agent runs after the Investigation agent; any control needs your exact approval.")
+        self.investigation_state.update({"status": "running", "mode": mode, "message": "The Investigation agent is reading evidence.",
                                    "retryable": False,
                                    "trace": [], "report": None, "api_rounds": 0,
                                    "model_tool_calls": 0, "model": settings.model})
@@ -378,12 +378,12 @@ class Analysis:
         except Exception:
             self.response_state.update({"status": "unavailable",
                                         "retryable": False,
-                                        "message": "Response could not complete or record its proposal.",
+                                        "message": "The Response agent could not complete or record its proposal.",
                                         "proposal": None})
 
     async def investigation_only(self, minutes: int = 5) -> Any:
         if self.stage_start_lock.locked():
-            return JSONResponse({"error": "An agent start is already active."}, status_code=409)
+            return JSONResponse({"error": "An instance start is already active."}, status_code=409)
         async with self.stage_start_lock:
             busy = self.investigation_busy()
             if busy is not None:
@@ -392,7 +392,7 @@ class Analysis:
 
     async def response_only(self) -> Any:
         if self.stage_start_lock.locked():
-            return JSONResponse({"error": "An agent start is already active."}, status_code=409)
+            return JSONResponse({"error": "An instance start is already active."}, status_code=409)
         async with self.stage_start_lock:
             if self.analysis_running():
                 return JSONResponse({"error": "An analysis run is already active."}, status_code=409)
@@ -402,7 +402,7 @@ class Analysis:
         """Start Response on the accepted Investigation report; the analysis worker calls this."""
         if (self.investigation_state["status"] == "running" or self.response_state["status"] == "running"
                 or self.executor_state["status"] == "running" or self.rollback_state["status"] == "running"):
-            return JSONResponse({"error": "An agent run is already active."}, status_code=409)
+            return JSONResponse({"error": "An instance run is already active."}, status_code=409)
         if self.investigation_state["status"] != "completed" or self.investigation_state["report"] is None:
             return JSONResponse({"error": "An accepted Investigation report is required."}, status_code=400)
         report = deepcopy(self.investigation_state["report"])
@@ -412,7 +412,7 @@ class Analysis:
             settings = deps.load_settings()
         except ValueError as error:
             return JSONResponse({"error": str(error)}, status_code=400)
-        self.clear_response("Response is reading evidence.")
+        self.clear_response("The Response agent is reading evidence.")
         self.response_state.update({"status": "running", "model": settings.model})
         try:
             capture = self.connector.response_capture

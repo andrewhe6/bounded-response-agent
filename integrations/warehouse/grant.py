@@ -2,8 +2,7 @@
 
 The generic authority (product/grants.py) issues, holds and consumes one-use grants; it asks
 `WarehouseGrantChecks` whether what it is about to grant, or about to spend, still matches the lab,
-the reviewed policy and the checked comparison. `WarehouseGrantAuthority` is that authority over
-these checks. Nothing here holds Docker control authority.
+the reviewed policy and the comparison. Nothing here holds Docker control authority.
 """
 
 from __future__ import annotations
@@ -17,11 +16,10 @@ from integrations.warehouse.actions import grantable, policy_covers
 from integrations.warehouse.response import BASELINE_ID, POLICY_ID, comparison, mission_dependencies
 from integrations.warehouse.response import NEEDS_SUSPICIOUS_TRANSFER as NEEDS_SUSPICIOUS_TRANSFER_ACTIONS
 from integrations.warehouse.impact import BACKUP, EFFECTS
-from product.grants import GRANT_KINDS, GRANT_LIFETIME, GrantAuthority  # noqa: F401  (re-exported)
 from product.timeutil import timestamp
 
 # Updating the active policy requires deliberate review and a new pinned digest.
-REVIEWED_POLICY_SHA256 = "fda0fbfa06e87bf383900f13ccf62e2bef62f915619675cac5ad657a004b3cc0"
+REVIEWED_POLICY_SHA256 = "0ebca5cc8719bc2b58a9041ed591c3b124fcd9e42e1cd6cf4bafb6cfe2c2acc7"
 REVIEWED_REFERENCE_VERSION = "0.8.0-reviewed"
 # Containment that needs a suspicious transfer the action stops, cited by the proposal, that no
 # approved change covers (reference 0.6.0).
@@ -126,7 +124,7 @@ class WarehouseGrantChecks:
             return False
 
     # Operator-approved rollback (P2.6b): a rollback grant binds one exact rollback proposal that
-    # trusted code built from a verified execution record, or from a control applied outside the agent.
+    # trusted code built from a verified execution record, or from a control applied outside Bounded Response.
 
     def rollback_current(self, rollback: dict, references) -> bool:
         try:
@@ -168,10 +166,3 @@ class WarehouseGrantChecks:
                     and datetime.now(timezone.utc) < timestamp(repair["expires_at"]))
         except (KeyError, TypeError, ValueError, OSError, AttributeError):
             return False
-
-
-class WarehouseGrantAuthority(GrantAuthority):
-    """The generic grant authority over the warehouse lab's checks."""
-
-    def __init__(self) -> None:
-        super().__init__(WarehouseGrantChecks())

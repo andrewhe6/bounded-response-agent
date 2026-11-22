@@ -14,7 +14,7 @@ import json
 import re
 import urllib.error
 import urllib.request
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 import contract_kit
 
@@ -37,6 +37,13 @@ class ContractProblem(ValueError):
     def __init__(self, kind: str, message: str) -> None:
         super().__init__(message)
         self.kind = kind if kind in KINDS else "invalid"
+
+
+def unrecorded(page: Mapping[str, Any]) -> bool:
+    """The system could not record some events. The ones that left its log on a long run, which
+    `contract_kit` counts in `dropped_events`, are those before its first retained event (D45); any
+    other count is a loss."""
+    return page["dropped_events"] not in (0, page["first_retained"] - 1)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -104,12 +111,23 @@ class ContractClient:
             if merged is None:
                 merged = {**page, "events": list(page["events"])}
             else:
+                # `first_retained` and `dropped_events` stay the first page's: on a long run both move
+                # with each new event, and the events read begin where that page said (D45).
                 merged["events"] += page["events"]
-                merged.update({key: page[key] for key in ("latest_sequence", "dropped_events", "truncated")})
+                merged.update({key: page[key] for key in ("latest_sequence", "truncated")})
             if not page["truncated"] or not page["events"]:
                 break
             after = page["events"][-1]["sequence"]
         return merged
+
+    def held_events(self, run_id: str) -> dict[str, Any]:
+        """The events of `run_id` that the system still holds: one merged page. A log longer than
+        MAX_PAGES pages is read from its newest ones, with two pages to spare for events that arrive
+        while it is read (D45)."""
+        page = self.events_after(0, run_id)
+        if page["truncated"]:
+            page = self.events_after(page["latest_sequence"] - (MAX_PAGES - 2) * 100, run_id)
+        return page
 
     def send(self, kind: str, name: str, body: dict[str, Any]) -> dict[str, Any]:
         """One control (`kind` "controls") or probe ("probes") under the control identity, its
@@ -157,7 +175,7 @@ class ContractClient:
         code = answer.get("error") if type(answer) is dict else None
         code = code if type(code) is str and re.fullmatch(r"[a-z_]{1,30}", code) else None
         if status in {401, 403}:
-            return ContractProblem("unauthorized", "The system refused the agent's identity.")
+            return ContractProblem("unauthorized", "The system refused Bounded Response's identity.")
         if code == "no_run":
             return ContractProblem("no_run", "The system has no active run.")
         if code == "stale_run":

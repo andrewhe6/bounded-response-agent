@@ -1,7 +1,7 @@
 # Add the agent-contract adapter to your app's Compose project (template; O13b):
 #   docker compose -f compose.yaml -f compose.adapter.yaml up -d
 # Set AGENT_SECRETS_DIR to a folder outside every repository holding read.token, control.token
-# (the same files the agent's private folder names) and app-admin.token. Adapt the volume that
+# (the same files the private folder names) and app-admin.token. Adapt the volume that
 # holds your app's JSON-lines logs, and the ports.
 services:
   agent-adapter:
@@ -19,17 +19,17 @@ services:
       - agent-adapter-state:/state
     secrets: [agent_read_token, agent_control_token, app_admin_token]
     labels:
-      # D21's opt-in: the agent may read this project's Docker runtime (fixed ps, inspect and
+      # D21's opt-in: Bounded Response may read this project's Docker runtime (fixed ps, inspect and
       # stats reads). Put it on every service it may read. Never a control.
       bounded-response.agent: "read"
 
 secrets:
   agent_read_token:
-    file: ${AGENT_SECRETS_DIR:?set AGENT_SECRETS_DIR to the folder holding the agent tokens}/read.token
+    file: ${AGENT_SECRETS_DIR:?set AGENT_SECRETS_DIR to the folder holding the tokens}/read.token
   agent_control_token:
-    file: ${AGENT_SECRETS_DIR:?set AGENT_SECRETS_DIR to the folder holding the agent tokens}/control.token
+    file: ${AGENT_SECRETS_DIR:?set AGENT_SECRETS_DIR to the folder holding the tokens}/control.token
   app_admin_token:
-    file: ${AGENT_SECRETS_DIR:?set AGENT_SECRETS_DIR to the folder holding the agent tokens}/app-admin.token
+    file: ${AGENT_SECRETS_DIR:?set AGENT_SECRETS_DIR to the folder holding the tokens}/app-admin.token
 
 volumes:
   agent-adapter-state: {}

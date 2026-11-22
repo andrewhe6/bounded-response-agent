@@ -8,17 +8,17 @@
     control_token_file = "secrets/portal/control.token"
     manifest = "committed"                              # or "local": an attached system's own (Q2, D27)
 
-A URL is `http://` to `127.0.0.1`, `localhost` or one Compose service name (an agent in a container
+A URL is `http://` to `127.0.0.1`, `localhost` or one Compose service name (an instance in a container
 reaches its system over the project's internal network), with a port and no path, query or
 credentials. The token files are read when they are needed and never printed. Standard library only.
 
 Which manifest describes the system: by default (`manifest = "committed"`) the reviewed one this
 build ships in `manifests/<system>/`, pinned in `manifests/lock.json`; with `manifest = "local"`, the
-one `bounded-agent attach` drafted beside these settings in the private configuration folder
+one `bounded-agent attach` drafted beside these settings in the private folder
 (`systems/<system>/`), pinned only by the local lock a person's review writes (decision D27).
 
 Controls go over HTTP by default (O9). A system that keeps its control identity in a program
-instead says so, and the agent then runs that one program in that one service of the system's
+instead says so, and Bounded Response then runs that one program in that one service of the system's
 local Compose project, with the request on standard input, and nothing else:
 
     control_via = "exec"
@@ -119,7 +119,7 @@ def validate(table: Mapping[str, Any], base: Path) -> ContractSettings:
 def _source(value: Any) -> str:
     if value not in MANIFEST_SOURCES:
         raise ValueError('contract.manifest is "committed" (the manifests this build ships) or "local" (an '
-                         "attached system's own, in its folder of the private configuration).")
+                         "attached system's own, in its folder of the private folder).")
     return value
 
 

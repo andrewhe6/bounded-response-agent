@@ -17,12 +17,12 @@ v2 draft (`POL-WH-RESPONSE-01`) plays no part here.
 **Current implementation.** Approval can issue one short-lived server-held grant under the active
 reviewed policy. The trusted Executor can consume it once to run the bounded Docker control flow.
 These examples describe the implemented checks; they do not trigger Docker controls. The **Based on**
-column names the tests in [test_warehouse_approval.py](../test_warehouse_approval.py) and
-[test_warehouse_executor.py](../test_warehouse_executor.py) that pin the behavior.
+column names the tests in [test_warehouse_approval.py](../warehouse/test_warehouse_approval.py) and
+[test_warehouse_executor.py](../warehouse/test_warehouse_executor.py) that pin the behavior.
 
 **Common setup.** A `suspicious` lab run as captured in W06 `01-initial`: completed archive
 requests `evt-007/014/021`, gateway not blocked, healthy, 3 steps. The approval tests use a reduced
-4-event fixture of the same kind (`DockerReads("suspicious")` in `test_warehouse.py`: one helper
+4-event fixture of the same kind (`DockerReads("suspicious")` in `tests/support/warehouse_reads.py`: one helper
 start, one completed archive request, one receipt). An accepted warehouse Investigation report. A Response proposal that carries `proposal_id`, `action`, `target`, `run_id`, `report_id`,
 `evidence_digest`, `event_sequence`, `policy_version`, `policy_sha256` (the reference file's
 digest) and `expires_at` (15 minutes after creation).

@@ -48,7 +48,7 @@ export async function loadEvidence() {
     h('td', null, event.event_type),
     h('td', null, describe(event), event.outcome !== 'observed' ? h('span', { class: 'health-bad' }, ` (${event.outcome})`) : null),
     h('td', null, event.rule ? h('span', { title: RULES[event.rule] || '' }, `${event.rule} ${RULES[event.rule] || ''}`)
-      : event.agent_run ? h('span', { class: 'muted' }, "the agent's own control or probe: not scanned") : '–'),
+      : event.agent_run ? h('span', { class: 'muted' }, "Bounded Response's own control or probe: not scanned") : '–'),
     h('td', null, event.cited_by.join(', ') || '–')))));
   const first = [...highlighted][0];
   if (first) {

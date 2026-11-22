@@ -43,13 +43,13 @@ class Restore:
     def restore_candidates(self) -> list[dict[str, Any]]:
         """What would bring the system back to normal, most urgent first; trusted code, no model.
 
-        From the watch's latest scan and the agent's verified controls, as the connector reads them:
-        the repair of a failed service, then the undo of the agent's newest verified control, then
-        the undo of each control applied outside the agent. Each has a stable key: the event it
+        From the watch's latest scan and Bounded Response's verified controls, as the connector reads them:
+        the repair of a failed service, then the undo of Bounded Response's newest verified control, then
+        the undo of each control applied outside Bounded Response. Each has a stable key: the event it
         answers. Proposing one still rechecks it against a fresh read of the system.
         """
         scan = self.watch.last_scan or {}
-        # A record stops counting once a scan shows its control gone (an undo outside the agent, or
+        # A record stops counting once a scan shows its control gone (an undo outside Bounded Response, or
         # a reset); the connector judges it.
         before = len(self.executions)
         self.executions[:] = self.connector.live_executions(scan, self.executions)
@@ -78,7 +78,7 @@ class Restore:
         return JSONResponse(deepcopy(self.rollback_state), headers={"Cache-Control": "no-store"})
 
     async def rollback_request(self, request: Request) -> Any:
-        """The operator asks for one restore candidate's proposal; trusted code builds it, no model."""
+        """The operator asks for one possible undo or repair's proposal; trusted code builds it, no model."""
         if not self.authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
         async with self.review_lock:
@@ -91,7 +91,7 @@ class Restore:
                 return JSONResponse({"error": "Invalid rollback request."}, status_code=400)
             candidate = next((item for item in self.restore_candidates() if item["key"] == data["key"]), None)
             if candidate is None or any(data[key] != candidate[key] for key in ("action", "target")):
-                return JSONResponse({"error": "Nothing matching can be restored now."}, status_code=409)
+                return JSONResponse({"error": "Nothing matching can be undone or repaired now."}, status_code=409)
             status, error = await self.propose_rollback("operator", candidate["key"])
             if error:
                 return JSONResponse({"error": error}, status_code=status)
@@ -100,7 +100,7 @@ class Restore:
             return JSONResponse(deepcopy(self.rollback_state), headers={"Cache-Control": "no-store"})
 
     async def propose_rollback(self, proposed_by: str, key: str | None = None) -> tuple[int, str | None]:
-        """Build the proposal for one restore candidate, under review_lock; no model.
+        """Build the proposal for one possible undo or repair, under review_lock; no model.
 
         The operator asks for it, or the watch does. Either way it only proposes: the undo or the
         repair runs after an exact approval. Returns (HTTP status, error or None).
@@ -109,7 +109,7 @@ class Restore:
             return 409, "Another undo or repair is pending or running."
         candidate = next((item for item in self.restore_candidates() if key is None or item["key"] == key), None)
         if candidate is None:
-            return 409, "Nothing matching can be restored now."
+            return 409, "Nothing matching can be undone or repaired now."
         created = datetime.now(timezone.utc)
         common = {"mode": self.connector.id, "kind": candidate["kind"], "action": candidate["action"],
                   "target": candidate["target"], "run_id": candidate["run_id"], "origin": candidate["origin"],
@@ -141,9 +141,9 @@ class Restore:
                                     if candidate["kind"] == "repair" else
                                     f"Approve the exact {proposal['action']} to undo {proposal['reverses']}."})
         what = (self.connector.wording.repair_what if candidate["kind"] == "repair" else
-                f"the undo of {proposal['reverses']}" + (" (applied outside the agent)"
+                f"the undo of {proposal['reverses']}" + (" (applied outside Bounded Response)"
                                                          if candidate["origin"] == "outside" else ""))
-        self.incident("undo_proposed", f"{'the agent' if proposed_by == 'agent' else 'the operator'} asked for "
+        self.incident("undo_proposed", f"{'Bounded Response' if proposed_by == 'agent' else 'the operator'} asked for "
                                        f"{what}: {proposal['action']}, awaiting approval", stage="undo_proposed",
                       open_as="restore", run_id=candidate["run_id"], title=f"Restore the system: {what}",
                       refs={"proposals": [proposal["rollback_id"]], "events": [candidate["key"]]})
@@ -243,7 +243,7 @@ class Restore:
                                     f"the operator kept {rollback['reverses']} in effect")
                 self.sync_restore()
                 return JSONResponse(deepcopy(self.rollback_state), headers={"Cache-Control": "no-store"})
-            # The references the agent's own control was checked against, or the current ones.
+            # The references Bounded Response's own control was checked against, or the current ones.
             record = next((item for item in self.executions
                            if item["control_event_id"] == rollback.get("control_event_id")), None)
             references = (record or {}).get("references") or self.connector.references()
@@ -260,12 +260,12 @@ class Restore:
                 self.grants.clear()
                 return JSONResponse({"error": "Rollback review could not be recorded."}, status_code=503)
             self.rollback_state.update({"status": "running", "result": None,
-                                        "message": f"Exact {rollback['action']} approved; Executor is applying it."})
+                                        "message": f"Exact {rollback['action']} approved; the Execution agent is applying it."})
             self.control_runs["rollback"] += 1
             self.watch.mark_resync()
             self.watch.note("agent", f"operator approved {'the repair' if repair else 'the undo'} "
-                                     f"{rollback['action']}; Executor started")
-            self.incident("undo_approved", f"the operator approved {rollback['action']}; the Executor is applying "
+                                     f"{rollback['action']}; the Execution agent started")
+            self.incident("undo_approved", f"the operator approved {rollback['action']}; the Execution agent is applying "
                                            "and verifying it", stage="approved",
                           refs={"proposals": [rollback["rollback_id"]]}, source=source)
             self.app.state.rollback_task = asyncio.create_task(

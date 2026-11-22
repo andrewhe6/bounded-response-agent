@@ -18,9 +18,10 @@ from typing import Callable
 
 from integrations.warehouse import actions
 from product.runtime_store import RuntimeJournal
+from product.timeutil import timestamp
 from integrations.warehouse.response import reviewed_baseline
-from integrations.warehouse.adapter import read_run_events, timestamp, validate_controls, validate_state
-from integrations.warehouse.control import BLOCK, UNBLOCK, DESTINATION, WarehouseControl, probe_operation, valid_run
+from integrations.warehouse.adapter import read_run_events, validate_controls, validate_state
+from integrations.warehouse.control import DESTINATION, WarehouseControl, probe_operation, valid_run
 from integrations.warehouse.impact import BACKUP, EFFECTS, WORKSTATION, anomalous_flows, closes, suspicious_flows
 
 # Lab contract version 3 (integrations/warehouse/contract/): 3.0 or any later 3.x release, for the
@@ -175,7 +176,7 @@ class Check:
 
 
 def suspicious_evidence(action):
-    """The containment evidence for `action`: a completed transfer in this run on a flow the
+    """The control evidence for `action`: a completed transfer in this run on a flow the
     reviewed baseline doesn't approve, or on an approved flow the capture's anomalies flag (N5c),
     within this control's scope (M3d). Without the baseline, there is none."""
     def check(snapshot, baseline):
@@ -205,7 +206,7 @@ CHECKS: dict[str, Check] = {
         precondition=suspicious_evidence("disable_account"),
         took_effect=lambda results: denied_on_workstation(results["helper"], "account disabled"),
         restored=lambda results: delivered(results["helper"])),
-    # activate_backup (C5e): no containment evidence is needed. An orders probe's two order
+    # activate_backup (C5e): no control evidence is needed. An orders probe's two order
     # connections come from the backup; after restore_primary they come from workstation-07.
     "activate_backup": Check(
         precondition=lambda snapshot, baseline: True,
@@ -384,7 +385,7 @@ class WarehouseExecutor:
         return results, current
 
     async def recover(self, proposal, initial, entry):
-        """At most one rollback: the registry's reversal of this agent's own control."""
+        """At most one rollback: the registry's reversal of this instance's own control."""
         try:
             reversal = actions.REGISTRY[entry.reversal]
             current = await self.snapshot(proposal["run_id"])
@@ -476,12 +477,12 @@ class WarehouseExecutor:
                 "run_id": proposal.get("run_id"), "proposal_id": proposal.get("proposal_id"),
                 "control_event_id": control_event if status == "verified" else None}
 
-    # Operator-approved rollback (P2.6): the registry's reversal of this agent's own verified action.
+    # Operator-approved rollback (P2.6): the registry's reversal of this instance's own verified action.
 
     def reversible(self, rollback, snapshot):
         """Why a verified action can't be reversed now (None if it can), from a fresh snapshot.
 
-        The run is the execution's (snapshot() refuses another), the agent's own control event is
+        The run is the execution's (snapshot() refuses another), Bounded Response's own control event is
         present, no control has changed since it, and its control is still in effect.
         """
         forward = actions.forward(rollback.get("reverses"))

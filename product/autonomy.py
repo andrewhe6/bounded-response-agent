@@ -1,4 +1,4 @@
-"""Bounded autonomy (decision D11): the deterministic gate for one containment without a
+"""Bounded autonomy (decision D11): the deterministic gate for one control without a
 per-action approval.
 
 An action qualifies only when the connector's registry (`catalog.AUTONOMY_ELIGIBLE`, code) and
@@ -12,9 +12,9 @@ action catalog; only trusted server code acts on the answer, by asking the grant
 policy grant with a human grant's bindings. The model never sees the gate, its answer or the grant.
 
 The operator picks one of three modes (decision D17): `bounded_autonomy` (the default, D11),
-`approval_only` (every control waits for an exact approval) and `observe_only` (the agent watches,
+`approval_only` (every control waits for an exact approval) and `observe_only` (Bounded Response watches,
 analyzes and proposes, and the grant authority refuses every grant, human or policy). A switch to a
-mode that lets the agent do less takes effect at once; one that lets it do more must be recorded
+mode that lets Bounded Response do less takes effect at once; one that lets it do more must be recorded
 first.
 """
 
@@ -23,7 +23,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from product.comparison import less_disruptive_eligible
+from product.comparison import INCOMPLETE, PART_WINDOW, WHOLE_RUN, WHOLE_WINDOW, less_disruptive_eligible
 
 # Decision D23: the kinds of action this build lets run under bounded autonomy, whatever the system:
 # restricting one exact flow (reversible, the narrowest scope, verified by readback), and since D33 a
@@ -34,10 +34,11 @@ AUTONOMY_KINDS = frozenset({"restrict_flow", "rate_limit"})
 
 ON, OFF, OBSERVE = "bounded_autonomy", "approval_only", "observe_only"
 MODES = (ON, OFF, OBSERVE)
-# How far each mode lets the agent act: a switch up this scale must be recorded before it applies.
+# How far each mode lets Bounded Response act: a switch up this scale must be recorded before it applies.
 REACH = {OBSERVE: 0, OFF: 1, ON: 2}
 DEFAULT_MODE = ON          # a fresh store starts with bounded autonomy on (D11); the switch persists
-SETTING = "autonomy_mode"  # the agent store's setting that keeps the operator's switch
+SETTING = "autonomy_mode"  # the store's setting that keeps the operator's switch
+PART_EVIDENCE = "the system no longer holds the whole window of evidence"  # D45: what a request then says
 CHECKS = ("mode", "policy_pinned", "review_due", "action_eligible", "within_limits", "eligible_now", "stops_activity",
           "least_disruptive", "flows_reviewed", "investigation_needs_review", "evidence_current", "mission_healthy",
           "nothing_executing", "budget", "cooldown")
@@ -74,15 +75,15 @@ def policy_refusal(action: Any, policy: Any, today: date, catalog: Any) -> str |
     """Why the registry and the reviewed policy don't let `action` run under a policy grant today,
     or None when they do."""
     if limits(policy) is None:
-        return "the reviewed policy sets no autonomy limits"
+        return "the reviewed policy sets no automatic limits"
     if action not in eligible_actions(policy, catalog):
         allowed = ", ".join(eligible_actions(policy, catalog)) or "no action"
-        return f"{action} always needs your approval; only {allowed} may run under bounded autonomy"
+        return f"{action} always needs your approval; only {allowed} may run automatically"
     due = review_due(policy)
     if due is None:
-        return "the policy's autonomy review date is unreadable"
+        return "the policy's automatic-action review date is unreadable"
     if today > due:
-        return f"the policy's autonomy review was due on {due.isoformat()}"
+        return f"the policy's automatic-action review was due on {due.isoformat()}"
     return None
 
 
@@ -131,21 +132,21 @@ def gate(*, mode: str, store_available: bool, policy: Any, policy_pinned: bool, 
     comparison = proposal.get("observed_comparison") or {}
     candidate = next((item for item in comparison.get("candidates") or [] if item.get("action") == action), {})
     rules = limits(policy) or {}
-    check("mode", store_available and mode == ON, "bounded autonomy is on",
-          "the agent observes only, so no control runs" if mode == OBSERVE else
-          "bounded autonomy is switched off" if store_available else
-          "the agent's store is unavailable, so bounded autonomy is off")
+    check("mode", store_available and mode == ON, "Bounded autonomy is on",
+          "Bounded Response observes only, so no control runs" if mode == OBSERVE else
+          "Bounded autonomy is switched off" if store_available else
+          "the store is unavailable, so Bounded autonomy is off")
     check("policy_pinned", policy_pinned, "the reviewed policy's digest and version are the pinned ones",
           "the policy is not the pinned reviewed one")
     due = review_due(policy)
     check("review_due", due is not None and now.date() <= due,
-          f"the policy's autonomy review is due on {due.isoformat() if due else '?'}",
-          f"the policy's autonomy review was due on {due.isoformat()}" if due else
-          "the policy's autonomy review date is unreadable")
+          f"the policy's automatic-action review is due on {due.isoformat() if due else '?'}",
+          f"the policy's automatic-action review was due on {due.isoformat()}" if due else
+          "the policy's automatic-action review date is unreadable")
     refusal = policy_refusal(action, policy, now.date(), catalog)
     check("action_eligible", action in eligible_actions(policy, catalog),
-          f"{action} is autonomy-eligible in this build and the reviewed policy",
-          refusal or f"{action} is not autonomy-eligible")
+          f"{action} may run automatically by this build and the reviewed policy",
+          refusal or f"{action} may not run automatically")
     # Q11 (D33, D34): the policy gate judged the exact request automatic: its target, parameters and
     # duration within the policy's automatic limits. A targeted action never runs without that.
     judged = (proposal.get("gate") or {}).get("outcome")
@@ -181,10 +182,17 @@ def gate(*, mode: str, store_available: bool, policy: Any, policy_pinned: bool, 
           "may interrupt an unreviewed flow: " + "; ".join(unreviewed) if reviewed and unreviewed
           else "the flow graph is unavailable, so whether it would cut an unreviewed flow is unknown")
     check("investigation_needs_review", report.get("risk_level") == "needs_review",
-          "Investigation assessed the activity as needing review",
-          f"Investigation assessed the activity as {report.get('risk_level') or 'unknown'}, not needs_review")
-    check("evidence_current", current and comparison.get("full_run_in_window") is True,
-          "the evidence is complete and current", "the evidence is incomplete or changed since the proposal")
+          "the Investigation agent assessed the activity as needing review",
+          f"the Investigation agent assessed the activity as {report.get('risk_level') or 'unknown'}, not needs_review")
+    # D45: an automatic action needs the whole window of evidence, and no approved change that could
+    # have been recorded before it. A connector that doesn't say needs the whole run in the window.
+    held = comparison.get("history") or (WHOLE_RUN if comparison.get("full_run_in_window") is True else INCOMPLETE)
+    visible = comparison.get("changes_visible", True) is True
+    check("evidence_current", current and held in (WHOLE_RUN, WHOLE_WINDOW) and visible,
+          "the evidence is complete and current",
+          PART_EVIDENCE if current and held == PART_WINDOW else
+          "an approved change may have been recorded before the window of evidence"
+          if current and held == WHOLE_WINDOW else "the evidence is incomplete or changed since the proposal")
     check("mission_healthy", (comparison.get("mission") or {}).get("mission_supported") is True,
           "the mission is healthy", "the mission is not healthy")
     in_flight = 1 if executing else 0
@@ -192,8 +200,8 @@ def gate(*, mode: str, store_available: bool, policy: Any, policy_pinned: bool, 
           "nothing else is executing", "another execution or rollback is running")
     seen = usage(policy, ledger, now)
     check("budget", seen["limit"] is not None and seen["used"] < seen["limit"],
-          f"{seen['used']} of {seen['limit']} autonomous actions used in {seen['window_seconds']} seconds",
-          f"the budget of {seen['limit']} autonomous actions per {seen['window_seconds']} seconds is used up")
+          f"{seen['used']} of {seen['limit']} automatic actions used in {seen['window_seconds']} seconds",
+          f"the budget of {seen['limit']} automatic actions per {seen['window_seconds']} seconds is used up")
     check("cooldown", seen["cooldown_until"] is None,
           f"the {seen['cooldown_seconds']}-second cooldown has passed",
           f"the cooldown runs until {seen['cooldown_until']}")

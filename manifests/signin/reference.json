@@ -63,7 +63,7 @@
       ],
       "limitations": [
         "Synthetic sign-in app: every control acts on the local demo app only.",
-        "A rate limit runs without a person only on one client in the test range, for at most five minutes; anything else waits for your approval."
+        "A rate limit runs automatically only on one client in the test range, for at most five minutes; anything else waits for your approval."
       ],
       "autonomy": {
         "eligible_actions": [

@@ -1,5 +1,5 @@
-// The header: the system's health, live business rate, active controls, what the agent is doing
-// now, the agent's mode (bounded autonomy, approval only or observe only) and whether it may write.
+// The header: the system's health, live business rate, active controls, what the instance is doing
+// now, its mode (Bounded autonomy, Approval only or Observe only) and whether it may write.
 
 import { byId, show } from './dom.js';
 import { actionLabel, countdown, localTime, rate } from './format.js';
@@ -10,14 +10,14 @@ export const MODES = [
   { mode: 'observe_only', label: 'Observe only' },
 ];
 
-// Pure: the three mode buttons: which one is on, and which can be chosen (bounded autonomy needs
-// the agent's store, which keeps its ledger).
+// Pure: the three mode buttons: which one is on, and which can be chosen (Bounded autonomy needs
+// the store, which keeps its ledger).
 export function modeView(autonomy = {}) {
   return MODES.map((item) => ({ ...item, pressed: autonomy.mode === item.mode,
     disabled: item.mode === 'bounded_autonomy' && autonomy.store_available === false }));
 }
 
-const BLOCKS = { observe_only: 'observe only', no_store: 'no store: observing', lease: 'another instance writes',
+const BLOCKS = { observe_only: 'Observe only', no_store: 'no store: observing', lease: 'another instance writes',
   reconciling: 'reconciling a write' };
 
 // Pure: whether this instance may write now, in a few words, with the server's sentence as the title.
@@ -37,7 +37,7 @@ export function reviewDestination(overview) {
   if (overview.activity?.kind !== 'wait') return null;
   const response = overview.response || {};
   if (response.status === 'completed' && response.proposal?.approval_required && !response.operator_choice) {
-    return { id: 'response-panel', label: 'Review response' };
+    return { id: 'response-panel', label: 'Review proposal' };
   }
   const restore = overview.restore || {};
   if (restore.status === 'proposed' && restore.proposal) {
@@ -46,11 +46,11 @@ export function reviewDestination(overview) {
   return null;
 }
 
-// Q25: the agent's step in its loop, as the overview names it.
+// Q25: the instance's stage in its loop, as the overview names it.
 const STAGES = {
-  watching: 'Detection watching', mapping: 'the Mapper mapping', investigating: 'Investigation analyzing',
-  responding: 'Response comparing options', waiting: 'waiting for you', acting: 'the Executor acting',
-  following_up: 'following up its last action', paused: 'paused',
+  watching: 'Detection watching', mapping: 'Mapper mapping', investigating: 'Investigation analyzing',
+  responding: 'Response comparing options', waiting: 'waiting for you', acting: 'Execution acting',
+  following_up: 'following up its last action', paused: 'disabled',
 };
 
 export function stageText(stage) {
@@ -83,7 +83,7 @@ export function renderHeader(overview, now = new Date()) {
   const applied = (scan && [...(scan.applied || [])]) || [];
   const outside = new Set((scan && scan.outside) || []);
   byId('system-controls').textContent = applied.length
-    ? applied.map((name) => `${actionLabel(name)}${outside.has(name) ? ' (outside the agent)' : ''}`).join(' · ') : 'none';
+    ? applied.map((name) => `${actionLabel(name)}${outside.has(name) ? ' (outside Bounded Response)' : ''}`).join(' · ') : 'none';
 
   const activity = overview.activity || { kind: 'scan', text: '' };
   const bar = byId('now-bar');
@@ -123,9 +123,9 @@ export function renderHeader(overview, now = new Date()) {
   state.title = writes.title;
   state.className = writes.ok ? 'health-ok' : 'health-wait';
   const budget = byId('autonomy-budget');
-  if (autonomy.mode === 'observe_only') budget.textContent = 'nothing runs: the agent watches, analyzes and proposes';
-  else if (!autonomy.store_available) budget.textContent = 'off: the agent store is unavailable';
-  else if (!autonomy.on) budget.textContent = 'every change waits for you';
+  if (autonomy.mode === 'observe_only') budget.textContent = 'nothing runs: it watches, analyzes and proposes';
+  else if (!autonomy.store_available) budget.textContent = 'off: the store is unavailable';
+  else if (!autonomy.on) budget.textContent = 'every control waits for you';
   else {
     const cooling = autonomy.cooldown_until ? ` · cooldown until ${localTime(autonomy.cooldown_until)}` : '';
     budget.textContent = `may ${(autonomy.eligible_actions || []).map((name) => actionLabel(name).toLowerCase()).join(', ') || 'do nothing'}`

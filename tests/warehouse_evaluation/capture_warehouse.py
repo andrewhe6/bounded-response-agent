@@ -9,7 +9,7 @@ Boundaries:
   The trusted CLI reads the control credential inside the container. This script
   never reads, prints, or stores it.
 - Evidence reads are unauthenticated GETs on the coordinator's published read port.
-- No agent, policy, MCP, or lab file is touched. No host logs are collected.
+- No instance, policy, MCP, or lab file is touched. No host logs are collected.
 
 Usage (PowerShell, repository root, lab already up and reset). --lab-dir is the warehouse/
 folder of the bounded-response-docker clone the lab was started from; the manifest records
@@ -263,7 +263,7 @@ def scan_evidence() -> None:
 
 
 def package_files() -> list[Path]:
-    roots = [REPO / "warehouse", EVAL, REPO / "tests" / "test_warehouse_evidence.py"]
+    roots = [REPO / "warehouse", EVAL, REPO / "tests" / "warehouse" / "test_warehouse_evidence.py"]
     files: list[Path] = []
     for root in roots:
         if root.is_file():
@@ -350,7 +350,7 @@ def capture(replace: bool, skip_verify: bool) -> None:
         label = spec["label"]
         transcript.section(f"{label} — `{' '.join(spec['start'])}`")
         print(f"{label}: {' '.join(spec['start'])}")
-        started = operator(transcript, spec["start"], f"01-initial")
+        started = operator(transcript, spec["start"], "01-initial")
         run_id = started["run_id"]
         checkpoints = [checkpoint(label, 1, "initial", run_id, spec.get("tail_views", []))]
         for index, (args, name) in enumerate(spec["steps"], start=2):

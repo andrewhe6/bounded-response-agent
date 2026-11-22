@@ -1,20 +1,20 @@
 """An analysis after every action (Q27, decision D41): what each verified control or undo did.
 
-After the Executor verifies a control (automatic or approved, each plan step too) or an undo, a
+After the Execution agent verifies a control (automatic or approved, each plan step too) or an undo, a
 follow-up is due once the system settles (`[watch] follow_up_seconds`, 30 by default). The watch
 starts it on its next scan with nothing else running, with no dashboard open too: Investigation runs
 with the action as its `follow_up` context and reports a finding (contained, continuing or a side
 effect), which trusted code checks against Detection, run again over the events since the action:
 
-- not `contained` while Detection still flags the action's target since it;
+- not `contained` while the Detection agent still flags the action's target since it;
 - not `side_effect` without a unit other than the action's target and an event of the capture.
 
 A finding that fails a check becomes `continuing`, with the reason. With the analysis's budget spent
 (or no model), Detection's check alone decides, and says so. Then: contained closes the incident (a
 lasting control is offered for undo after the quiet period, as before); continuing lets Response
 propose the next step through the gate; a side effect has the undo proposed, which waits for an
-exact approval like any undo. One follow-up per action and at most three per incident; a pause
-drops a due one with a note; observe-only applies nothing, so nothing follows up.
+exact approval like any undo. One follow-up per action and at most three per incident; disabling
+drops a due one with a note; Observe only applies nothing, so nothing follows up.
 """
 
 from __future__ import annotations
@@ -90,9 +90,9 @@ class FollowUp:
             return False
         self.follow_ups.remove(due)
         self.last_follow_up = self.following = due
-        self.incident("follow_up", f"the agent follows up {due['action']} on {due['target']}: what did it do?",
+        self.incident("follow_up", f"Bounded Response follows up {due['action']} on {due['target']}: what did it do?",
                       stage="following_up")
-        self.watch.note("agent", f"follow-up analysis of {due['action']} on {due['target']}: Investigation looks at "
+        self.watch.note("agent", f"follow-up analysis of {due['action']} on {due['target']}: the Investigation agent looks at "
                                  "the events since it")
         try:
             settings = deps.load_settings()
@@ -156,7 +156,7 @@ class FollowUp:
         what = f"{entry['action']} on {entry['target']}"
         if report is None or type(report.get("follow_up")) is not dict:
             finding = "continuing" if flagged else "contained"
-            summary = (f"Detection's check alone decides ({alone or 'the analysis gave no finding'}): "
+            summary = (f"the Detection agent's check alone decides ({alone or 'the analysis gave no finding'}): "
                        + (f"it still flags {entry['target']} ({', '.join(flagged[:3])})" if flagged else
                           "nothing is flagged since the action"))
         else:
@@ -164,7 +164,7 @@ class FollowUp:
             finding, summary = claimed["finding"], claimed["summary"]
             refusal = None
             if finding == "contained" and flagged:
-                refusal = f"Detection still flags {entry['target']} since the action ({', '.join(flagged[:3])})"
+                refusal = f"the Detection agent still flags {entry['target']} since the action ({', '.join(flagged[:3])})"
             elif finding == "side_effect":
                 captured = {event.get("event_id") for event in events}
                 if not [unit for unit in claimed["units"] if unit != entry["target"]]:

@@ -3,7 +3,7 @@
   "dataset_id": "warehouse-configuration-proposal",
   "version": "0.8.0-reviewed",
   "synthetic": true,
-  "reviewed_on": "2026-11-19; section S: autonomy refuses an option that may cut an unreviewed flow; synthetic demo",
+  "reviewed_on": "2026-11-22; section X: wording only, the glossary's terms; synthetic demo",
   "organization": "Warehouse lab: configuration proposal for operator and teammate review",
   "assets": [
     {
@@ -126,7 +126,7 @@
         {"id": "R4", "kind": "alert", "title": "a control refused or denied activity", "match": {"event_type": "network_connection", "source_asset": "gateway", "outcome": ["denied", "failed"]}, "summary": "approved upload by {detail.process} to {detail.destination} {outcome_text}"},
         {"id": "R3", "kind": "alert", "title": "an inventory read beyond the baseline's readers or bound", "match": {"event_type": "db_query"}, "check": "read_unallowed", "summary": "{detail.process} as {detail.account} read {detail.rows} rows of {detail.table} ({detail.query}); the baseline doesn't allow that read"},
         {"id": "R4", "kind": "alert", "title": "a control refused or denied activity", "match": {"event_type": "control_denial"}, "summary": "{source_asset} refused an activity: {detail.reason}"},
-        {"id": "R5", "kind": "alert", "title": "a control changed outside the agent", "match": {"event_type": "control_changed"}, "summary": "a control changed outside the agent: {action_label} ({detail.target|80})"},
+        {"id": "R5", "kind": "alert", "title": "a control changed outside Bounded Response", "match": {"event_type": "control_changed"}, "summary": "a control changed outside Bounded Response: {action_label} ({detail.target|80})"},
         {"id": "R6", "kind": "alert", "title": "the order service unavailable", "match": {"event_type": "health_condition", "detail.available": false}, "summary": "the order service reports it is unavailable"},
         {"id": "I1", "kind": "info", "title": "an approved change recorded", "match": {"event_type": "change_record", "detail.status": "approved"}, "summary": "approved change {detail.change_id} recorded for {detail.process}: {detail.purpose|80}"}
       ],
@@ -231,7 +231,7 @@
         "restart_order_service"
       ],
       "constraints": [
-        "Every action except continue_monitoring needs approval of the exact proposal, unless bounded autonomy authorizes it. Either way trusted code holds a one-use grant; the Executor rechecks every precondition and makes one control change.",
+        "Every action except continue_monitoring needs approval of the exact proposal, unless it may run automatically. Either way trusted code holds a one-use grant; the Execution agent rechecks every precondition and applies one control.",
         "Exact targets: restrict_network_flow workstation-07/warehouse-helper>archive.example.test; block_one_destination archive.example.test; disable_account svc-warehouse-helper; activate_backup order-intake; isolate_workstation workstation-07.",
         "Choose the least disruptive action that stops every observed suspicious flow. Least disruptive first: continue_monitoring, restrict_network_flow, block_one_destination, disable_account, activate_backup, isolate_workstation.",
         "A suspicious flow: a completed gateway request on a host, process and destination the baseline doesn't approve, that no approved change covers. Each control but activate_backup needs one open that it closes (suspicious_transfer_observed).",
@@ -242,11 +242,11 @@
         "isolate_workstation stops every activity on workstation-07, reconciliation included. activate_backup moves lane A's order intake to backup-station-01 and stops nothing by itself.",
         "When only isolate_workstation stops every suspicious flow and order intake is on workstation-07, propose activate_backup with plan_next isolate_workstation; a fresh analysis after the verified backup proposes the isolation.",
         "After any control, verify its effect with a fresh probe, and separately verify the mission: fresh accepted order updates, a rising processed count and healthy state. A failed verification is rolled back.",
-        "Reversals run after a failed verification, or operator-approved to lift one control in effect: this agent's verified control or one applied outside it, citing its control_changed event; no later change to that control may follow.",
+        "Reversals run after a failed verification, or operator-approved to lift one control in effect: this instance's verified control or one applied outside it, citing its control_changed event; no later change to that control may follow.",
         "Check approved changes against run, asset scope, process, destination, purpose and request bound. Only one-time inventory reconciliation is a recognized purpose; its record is work evidence, not response approval.",
         "restart_order_service (target order-service) restarts the order service only while it has failed, after approval of the exact proposal. It changes no control and has no reversal; an orders probe verifies it.",
-        "Bounded autonomy: an action in autonomy.eligible_actions may run without a per-action approval only while the operator's switch allows it, before review_due and within the limits. Reversals and repairs always need approval.",
-        "An autonomous action must stop every suspicious flow with no less disruptive eligible option, on complete and current evidence, with a healthy mission and nothing else executing; any failed check falls back to approval.",
+        "Automatic actions: an action in autonomy.eligible_actions may run without a per-action approval only while the operator's mode allows it, before review_due and within the limits. Reversals and repairs always need approval.",
+        "An automatic action must stop every suspicious flow with no less disruptive eligible option, on complete and current evidence, with a healthy mission and nothing else executing; any failed check falls back to approval.",
         "An approved flow counts as suspicious too while an alert anomaly names it: its uploads far above their learned rate, or over a reviewed limit. An anomaly is evidence to weigh, never proof of intent."
       ],
       "autonomy": {
@@ -262,8 +262,8 @@
       "limitations": [
         "Reviewed for this synthetic lab only. Controls change only the local Docker warehouse lab, never a real system.",
         "Modeled process telemetry and change records do not prove intent or payload safety. A blocked destination, a restricted flow or a disabled account does not prove a clean host.",
-        "Bounded autonomy acts only inside an analysis, and analyses run only while the dashboard is open, so an operator is always watching and can switch it off.",
-        "Bounded autonomy refuses an option that may cut a flow, besides the activity it targets, that neither the reviewed baseline approves nor a pinned map covers (D28). Only a map a person reviewed and pinned counts."
+        "An automatic action runs only inside an analysis, which starts only while a dashboard is open, unless the operator set analyze_headless: then, within the same limits, with no one watching. The operator can switch it off at any time.",
+        "An option never runs automatically if it may cut a flow, besides the activity it targets, that neither the reviewed baseline approves nor a pinned map covers (D28). Only a pinned map counts."
       ]
     }
   ],

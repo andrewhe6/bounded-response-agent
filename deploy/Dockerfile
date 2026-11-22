@@ -1,13 +1,13 @@
-# The bounded response agent as a container (O13d, decision D22): one agent for one system, joined to
+# Bounded Response as a container (O13d, decision D22): one instance for one system, joined to
 # that system's internal Compose network by deploy/compose.agent.yaml. Build it from a clone:
 #
 #     docker build -f deploy/Dockerfile -t bounded-response-agent:local .
 #
 # or let `bounded-agent attach --container` (Q2e) write a build context with these same files from the
-# installed agent, and the override that builds it on the system's network.
+# installed program, and the override that builds it on the system's network.
 #
 # It is built locally and never pushed. It runs as a non-root user, never gets the Docker socket
-# (BRA_IN_CONTAINER makes the agent refuse every Docker command), and reads its private
+# (BRA_IN_CONTAINER makes Bounded Response refuse every Docker command), and reads its private
 # configuration from a read-only mount at /config and keeps its store in a volume at /runtime.
 FROM python:3.14-slim
 

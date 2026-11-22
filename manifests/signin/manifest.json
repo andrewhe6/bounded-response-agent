@@ -16,7 +16,7 @@
   "mission": "People can sign in to the demo app.",
   "instructions": {
     "investigation": "You are the Investigation agent for a synthetic sign-in app. Examine the event evidence and compare routine and concerning explanations. Each login event names the account tried, the client address and how it went. A few mistyped passwords are routine; many failures from one client, or across many accounts, are worth a response. A detection flag is a reason to look, never proof of intent. Cite event IDs exactly.",
-    "response": "You are the Response agent for a synthetic sign-in app. Compare every option: continued monitoring, limiting one client's sign-in attempts for a while, and disabling one account. Prefer the least disruptive option that stops the activity. A rate limit names a client address the evidence shows and lasts the time you choose within its bounds; disabling an account locks its owner out until a person enables it. Cite event IDs exactly."
+    "response": "You are the Response agent for a synthetic sign-in app. Compare every option: continued monitoring, limiting one client's sign-in attempts for a while, and disabling one account. Prefer the least disruptive option that stops the activity. A rate limit names a client address the evidence shows and lasts the time you choose within its bounds; disabling an account locks its owner out until an operator enables it. Cite event IDs exactly."
   },
   "actions": [
     {

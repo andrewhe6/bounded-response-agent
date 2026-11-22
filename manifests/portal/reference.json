@@ -45,9 +45,9 @@
         {"id": "P4", "kind": "alert", "title": "a request a control refused",
          "match": {"event_type": "document_access", "outcome": "denied", "detail.probe": false},
          "summary": "a {detail.operation} with {detail.key} was refused ({detail.reason})"},
-        {"id": "P5", "kind": "alert", "title": "a control changed outside the agent",
+        {"id": "P5", "kind": "alert", "title": "a control changed outside Bounded Response",
          "match": {"event_type": "control_changed"},
-         "summary": "a control changed outside the agent: {action_label} ({detail.target|80})"},
+         "summary": "a control changed outside Bounded Response: {action_label} ({detail.target|80})"},
         {"id": "P6", "kind": "alert", "title": "a service unavailable",
          "match": {"event_type": "health_condition", "detail.available": false},
          "summary": "{detail.service} stopped answering portal-api"}
@@ -80,7 +80,7 @@
                                 "set_read_only", "set_read_write"],
       "constraints": ["P1", "P3"],
       "limitations": ["Synthetic portal: every control acts on the local Docker portal only.",
-                      "Bounded autonomy refuses an option that may cut a flow, besides the activity it targets, that neither the reviewed baseline approves nor a pinned map covers (D28). Only a map a person reviewed and pinned counts."],
+                      "An option never runs automatically if it may cut a flow, besides the activity it targets, that neither the reviewed baseline approves nor a pinned map covers (D28). Only a pinned map counts."],
       "autonomy": {
         "eligible_actions": ["restrict_helper_flow"],
         "max_in_flight": 1,

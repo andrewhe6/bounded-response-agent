@@ -4,10 +4,10 @@ Everything comes from the reviewed manifest's comparison model (O7), so a system
 
 - a flow is a unit: the model's unit fields are the graph's keys, the first the flow's source and
   the last its target (a host and a destination, say). Every event a unit comes from is a flow
-  observation, the approved ones too; the agent's own probes are already outside the model's unit
+  observation, the approved ones too; Bounded Response's own probes are already outside the model's unit
   sources;
 - the baseline's approved table says which flows it approves; an event flow it doesn't approve, or
-  that an alert anomaly names, is suspicious: a unit the comparison's containments target;
+  that an alert anomaly names, is suspicious: a unit the comparison's controls target;
 - the counters the model names for its anomalies (`units.anomalies`: the series, the labels that must
   match, and which label is which unit field) meter flows, which join the event flows they may be;
 - with an opted-in Compose project (O10), the services and the networks each is attached to, from
@@ -18,7 +18,7 @@ Everything comes from the reviewed manifest's comparison model (O7), so a system
 A manifest with no comparison model (attach's draft has none until a reviewer adds one) still has the
 flows its standard events show (Q24): each `login` is a flow from the address it came from to the
 service that reported it, none approved by a baseline, a refused or failed one suspicious; so the
-Mapper can map a drafted system from what it already holds.
+Mapper agent can map a drafted system from what it already holds.
 """
 
 from __future__ import annotations

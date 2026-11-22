@@ -1,8 +1,8 @@
-"""An attached system's folder in the private configuration, and what attach recorded there (Q2).
+"""An attached system's folder in the private folder, and what attach recorded there (Q2).
 
-    <configuration folder>/systems/<system>/
-        attach.json               where the system is and how the agent reaches it (no secret)
-        integrations.toml         the agent's [contract] table for it
+    <private folder>/systems/<system>/
+        attach.json               where the system is and how Bounded Response reaches it (no secret)
+        integrations.toml         Bounded Response's [contract] table for it
         secrets/read.token, control.token (and app-admin.token for an adapter): never printed
         compose.identities.yaml   the override that mounts the tokens into the system (Q2b)
         adapter/, compose.adapter.yaml   the generated adapter and its override (Q3)
@@ -10,7 +10,7 @@
 
 The record holds where the system is (a Compose project, or a contract URL), the service that
 serves the contract, the URLs, the control transport, which manifest describes it, and the port
-and mode its agent runs with. Standard library only.
+and mode its instance runs with. Standard library only.
 """
 
 from __future__ import annotations
@@ -44,9 +44,9 @@ class Attached:
     adapter: bool = False           # Q3 generated an adapter for it
     manifest: str = "local"         # "committed" (this build's reviewed manifests/) or "local"
     docker_project: str | None = None  # D21's opt-in container counters, when the project opted in
-    mode: str = "host"              # where its agent runs: "host" or "container"
+    mode: str = "host"              # where its instance runs: "host" or "container"
     port: int | None = None
-    # How an agent on the project's own network reaches the contract (Q2e's container mode).
+    # How an instance on the project's own network reaches the contract (Q2e's container mode).
     agent_read_url: str | None = None
     agent_control_url: str | None = None
     networks: list[str] = field(default_factory=list)
@@ -54,7 +54,7 @@ class Attached:
     # output it reads.
     adapter_ports: dict[str, int] = field(default_factory=dict)
     log_services: list[str] = field(default_factory=list)
-    autostart: bool = False         # Q21c: its agent starts when the person logs in
+    autostart: bool = False         # Q21c: its instance starts when the person logs in
 
     @property
     def folder(self) -> Path:
@@ -85,7 +85,7 @@ def load(system: str) -> Attached | None:
         raise ValueError(f"{path} can't be read; detach the system and attach it again.") from None
     known = {item.name for item in fields(Attached)}
     if type(data) is not dict or data.get("attach_version") != VERSION:
-        raise ValueError(f"{path} is from another version of the agent; detach and attach again.")
+        raise ValueError(f"{path} is from another version of Bounded Response; detach and attach again.")
     return Attached(**{key: value for key, value in data.items() if key in known})
 
 
@@ -118,7 +118,7 @@ def toml_string(value: str) -> str:
 
 
 def agent_url(record: Attached, which: str) -> str:
-    """The URL the system's agent uses: on the project's network in a container, else on loopback."""
+    """The URL the system's instance uses: on the project's network in a container, else on loopback."""
     if record.mode == "container":
         url = record.agent_read_url if which == "read" else record.agent_control_url
         if url:
@@ -127,16 +127,16 @@ def agent_url(record: Attached, which: str) -> str:
 
 
 def uses_read_token(record: Attached) -> bool:
-    """Whether the agent sends its read token: when the system asks for one, and whenever attach made
+    """Whether Bounded Response sends its read token: when the system asks for one, and whenever attach made
     one, since the override that mounts it may make the system ask (found live, Q16: the sign-in app
-    opens its reads only until the agent's identities arrive). A read token sent to open reads is
+    opens its reads only until its tokens are made). A read token sent to open reads is
     accepted."""
     return record.read_identity == "bearer" or (record.folder / "secrets" / "read.token").is_file()
 
 
 def settings_text(record: Attached) -> str:
-    """The `[contract]` table for the system's agent (integrations/contract/settings.py), and its
-    `[watch]` table: an attached system's agent analyzes with no dashboard open (Q18e, D39). A system
+    """The `[contract]` table for the system's instance (integrations/contract/settings.py), and its
+    `[watch]` table: an attached system's instance analyzes with no dashboard open (Q18e, D39). A system
     watched before its tokens exist (Q18a) names no token file yet; the review adds them (Q19c)."""
     lines = [f"# Written by bounded-agent attach for {record.system}; `bounded-agent check {record.system}` checks it.",
              "# Edit it freely: attach never overwrites it. Token files resolve beside this file.",
@@ -154,10 +154,10 @@ def settings_text(record: Attached) -> str:
         lines.append(f"control_url = {toml_string(agent_url(record, 'control'))}")
         if (record.folder / "secrets" / "control.token").is_file():
             lines.append('control_token_file = "secrets/control.token"')
-    if record.docker_project and record.mode != "container":  # an agent in a container reaches no Docker
+    if record.docker_project and record.mode != "container":  # an instance in a container reaches no Docker
         lines.append(f"docker_project = {toml_string(record.docker_project)}")
-    lines += ["", "# Analyses run with no dashboard open; bounded autonomy acts only within the pinned policy's",
-              "# automatic limits, and every other control waits for a person (decision D39).", "[watch]",
+    lines += ["", "# Analyses run with no dashboard open; automatic actions stay within the pinned policy's",
+              "# limits, and every other control waits for you (decision D39).", "[watch]",
               "analyze_headless = true"]
     return "\n".join(lines) + "\n"
 
@@ -191,7 +191,7 @@ def add_token_files(record: Attached) -> bool:
 
 
 def stale_settings(record: Attached) -> str | None:
-    """Why the kept integrations.toml doesn't fit this agent (its mode or URLs changed), or None."""
+    """Why the kept integrations.toml doesn't fit this instance (its mode or URLs changed), or None."""
     import tomllib
 
     try:
@@ -201,9 +201,9 @@ def stale_settings(record: Attached) -> str | None:
     if type(table) is not dict:
         return "it has no [contract] table"
     if table.get("read_url") != agent_url(record, "read"):
-        return f"it names read_url {table.get('read_url')}, while this agent reaches the system at {agent_url(record, 'read')}"
+        return f"it names read_url {table.get('read_url')}, while this instance reaches the system at {agent_url(record, 'read')}"
     if record.mode == "container" and table.get("control_via") == "exec":
-        return "it sends controls through docker compose exec, which an agent in a container can't"
+        return "it sends controls through docker compose exec, which an instance in a container can't"
     return None
 
 

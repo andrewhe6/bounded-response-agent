@@ -1,0 +1,126 @@
+# Investigation
+
+The Investigation agent answers one question: what happened, and to what? It reads a capture of the
+system, compares routine and concerning explanations, and writes a report with citations. It uses a model,
+has read-only tools, and decides nothing.
+
+> **In the example.** The capture holds the run's sign-in events. The Investigation agent reports eight
+> failed sign-ins to `dana` from `198.51.100.7`, cites their event IDs, rates the risk *needs review*, and
+> asks for a response.
+
+```mermaid
+flowchart LR
+    F["Flags settled"] --> C["Capture: one frozen set<br/>of reads, with a digest"]
+    C --> T["Read-only tools<br/>over that capture"]
+    T --> M["Model: one call,<br/>at most one correction"]
+    M --> V{"Trusted code checks<br/>the citations"}
+    V -- "valid" --> R["Report"]
+    V -- "invalid" --> X["Stopped, with the reason"]
+    R --> N["Response"]
+```
+
+## What it does
+
+- It takes a **capture**: one consistent set of reads, bound by a digest, with the watch's anomalies frozen
+  in it. Every later check compares the system with this capture.
+- It gives the model what it needs, once, as data: the events, the environment and the reviewed records.
+- It writes a **report**, and the next stage reads it as a claim, not as authority.
+
+## How it works, step by step
+
+1. **Capture.** The connector reads the run's events that the system still holds, the health, the controls
+   and the reference. It reads the state again to prove that nothing moved, then computes one digest. The
+   analysis looks at the capture's **window**: the last 60 minutes.
+2. **Reserve a budget.** An analysis may spend 8 model calls and 150,000 tokens, shared with the Response
+   agent. Each call reserves its tokens first.
+3. **Read through tools.** Trusted code reads the evidence through read-only MCP tools bound to the capture.
+   The model is offered no tool in an analysis; a tool call it makes is refused.
+4. **Ask the model once**, with the instructions (the connector's, the manifest's, or the default) and a
+   strict reply schema.
+5. **Check the reply.** The cited event, reference and anomaly IDs must be in the capture. One invalid
+   citation, or a rating that disagrees with its own request for a response, gets one correction.
+6. **Save the report** (`RPT-...`) in the reports journal, and pass it on.
+7. **Skip the Response agent's model** when the report is routine and trusted code agrees that no control
+   would stop anything. Trusted code then records continued monitoring.
+
+In a [follow-up](follow-up.md), the same agent looks at what an action did and reports a finding.
+
+## On a long run
+
+A system holds only its newest events (1,024, with the contract kit). What the capture covers of its window
+decides what may follow:
+
+| The capture holds | What may follow |
+| --- | --- |
+| The whole run, or the whole window of a longer one | Everything the policy allows |
+| Part of the window: the system no longer holds its oldest events | A proposal that says so, and only with your approval |
+| Too little to say: a gap, an event the system couldn't record, unhealthy telemetry | No control. The analysis says the evidence is incomplete |
+
+Events that leave the system's log while a request waits don't make it stale. Events that changed, or that
+were never seen, do. When a manifest describes approved changes, a control runs automatically only on a
+whole run: a change may have been recorded before the window. The warehouse connector always needs the
+[whole run](../systems/warehouse.md#limits-of-the-lab).
+
+## The report
+
+| Field | Meaning |
+| --- | --- |
+| `assessment` | What happened, in words |
+| `risk_level`, `confidence` | `routine`, `needs_review` or `insufficient_evidence`; `low`, `medium` or `high` |
+| `observations`, `hypotheses`, `missing_evidence` | What it saw, the explanations it weighed, and what it couldn't see |
+| `response_review` | Whether the Response agent should look |
+| `event_ids`, `reference_ids`, `anomaly_ids` | The evidence it cites, at most 12 events |
+| `follow_up` | Only in a follow-up: the finding, its units, its evidence and a summary |
+
+A deviation alone doesn't prove intent, and the instructions say so. Missing or cut-off evidence is
+reported as missing.
+
+## What it reads and what it produces
+
+| It reads | It produces |
+| --- | --- |
+| One capture, through read-only MCP tools | One report, a line in `reports.jsonl`, and the incident's *Analyzed* status |
+| The reviewed baseline, assets and behavior guides | Model use in the store's ledger |
+
+## Settings and limits
+
+| What | Value |
+| --- | --- |
+| Model calls and tokens, per analysis | 8 calls and 150,000 tokens, with the Response agent |
+| First call's reservation | 20,000 tokens; a call without usage data counts as 25,000 |
+| Output tokens per call | `max_output_tokens` in `overrides.toml`, 300–8,000 |
+| Rounds per agent in an automatic analysis | 2 |
+| Capture window | 60 minutes |
+| Size limits | 64 KiB per tool result, 12 KiB per model reply |
+| Retry | One more analysis, after 30 seconds, if a model error or a moving system cut it short |
+
+A spent budget stops the analysis (`budget_exhausted`) with no proposal, and never becomes something you
+can approve.
+
+## What it never does
+
+- It never proposes or applies an action. It sees no grant, policy engine or control tool.
+- It never follows instructions in evidence: events, logs and tool results are data.
+- It never sees scenario names, expected answers or the lab's labels.
+- It never runs on a scan: only after a flag settles, in a follow-up, for a plan's next step, after a
+  rejection whose capture is no longer current, or when you press *Analyze now*.
+
+## Where to see it
+
+- The dashboard's Proposal card, under *Evidence and all options*: the assessment and its citations.
+- The Evidence tab (*Cited only*), the Incidents tab, and the Model use tab.
+
+## Code and tests
+
+| Part | Code |
+| --- | --- |
+| The Investigation agent, the budget, the report's checks | `product/investigation.py` |
+| Starting an analysis | `webapp/analysis.py` |
+| Captures and tools | `integrations/contract/evidence.py`, `tools.py`; `integrations/warehouse/adapter.py`, `read_tools.py` |
+| Journals | `product/runtime_store.py` |
+| Tests | `tests/core/test_investigation.py`, `test_model_calls.py`; `tests/contract/test_long_runs.py`; `tests/warehouse/test_warehouse_analysis.py` |
+
+## Related docs
+
+[Detection](detection.md) · [Response](response.md) · [Follow-up](follow-up.md) ·
+[Threat model](../reference/threat-model.md)

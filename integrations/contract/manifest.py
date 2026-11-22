@@ -1,11 +1,11 @@
 """A contract system's reviewed manifest, and its pinning (decisions D20; O5a, O5b).
 
-What the agent knows about a system that serves the agent contract is reviewed data, never code:
+What Bounded Response knows about a system that serves the agent contract is reviewed data, never code:
 `manifests/<system>/manifest.json` and the system's reviewed reference beside it. Their SHA-256
 digests are pinned in `manifests/lock.json`, which a test recomputes. A system `bounded-agent
-attach` connected has its manifest in its own folder of the private configuration instead
+attach` connected has its manifest in its own folder of the private folder instead
 (`systems/<system>/`, Q2), pinned only by the local lock a person's review writes (D27). A manifest
-that isn't pinned, or whose bytes changed since, still loads (the agent watches and analyzes) but
+that isn't pinned, or whose bytes changed since, still loads (Bounded Response watches and analyzes) but
 `pinned` is false: the connector then refuses every grant, human or policy, and says why.
 
 The manifest, strictly validated here (unknown keys are refused, so is any scenario name):
@@ -15,7 +15,7 @@ The manifest, strictly validated here (unknown keys are refused, so is any scena
 - `reference`: the reviewed reference's file beside the manifest, and its policy and baseline IDs.
 - `business`, `mission`: the business count's name and unit, and the mission in one sentence.
 - `instructions`: Investigation's and Response's instructions for this system.
-- `actions`: the forward controls the agent may compare, each with its kind, exact target, reversal,
+- `actions`: the forward controls Bounded Response may compare, each with its kind, exact target, reversal,
   disruption rank, labels, whether this build may run it, and whether the manifest lists it for
   bounded autonomy (decision D23: only `restrict_flow` may be; the pinned policy must agree).
 - `probes`, `functions`, `labels`, `map`: verification probes, business functions, plain words for
@@ -115,12 +115,12 @@ def validate(data: Any) -> None:
     if type(data) is not dict or set(data) - TOP_KEYS - OPTIONAL_KEYS or TOP_KEYS - OPTIONAL_KEYS - set(data):
         raise ValueError("A manifest has missing or unknown fields.")
     if data["manifest_version"] != 1 or type(data["manifest_version"]) is not int:
-        raise ValueError("This agent build reads manifest version 1.")
+        raise ValueError("This build reads manifest version 1.")
     if type(data["system"]) is not str or not SYSTEM.fullmatch(data["system"]):
         raise ValueError("A manifest's system is a short lowercase name.")
     _text(data["title"], 80, "title")
     if data["contract_major"] != 1 or type(data["contract_major"]) is not int:
-        raise ValueError("This agent build speaks agent contract 1.")
+        raise ValueError("This build speaks agent contract 1.")
     pattern = data["event_id_pattern"]
     if type(pattern) is not str or not 0 < len(pattern) <= 100 or not (pattern.startswith("^") and pattern.endswith("$")):
         raise ValueError("event_id_pattern is an anchored regular expression.")
@@ -245,7 +245,7 @@ def _actions(actions: Any) -> None:
             raise ValueError(f"Action {name!r}'s verify names a probe and the outcome expected once applied and "
                              "once lifted.")
         if action["autonomy"] and action["kind"] not in AUTONOMY_KINDS:
-            raise ValueError(f"Action {name!r} claims bounded autonomy, which only the "
+            raise ValueError(f"Action {name!r} may run automatically, which only the "
                              f"{' and '.join(sorted(AUTONOMY_KINDS))} kinds may have.")
         _text(action["target"], 200, f"{name}.target")
         for key in ("label", "could_stop", "mission_disruption"):
@@ -384,7 +384,7 @@ def _local_name(entry: dict[str, Any] | None) -> str:
 def load(system: str, folder: Path | None = None, *, local: bool = False) -> Manifest:
     """The system's manifest, validated, with whether the lock pins it; ValueError when it is
     missing or malformed (the connector then can't describe the system at all). `local` reads an
-    attached system's own manifest from the private configuration folder (Q2), which only the
+    attached system's own manifest from the private folder (Q2), which only the
     local lock pins."""
     folder = Path(folder or (paths.systems_dir() if local else MANIFESTS))
     if not SYSTEM.fullmatch(system or ""):
@@ -422,11 +422,11 @@ def load(system: str, folder: Path | None = None, *, local: bool = False) -> Man
     if pinned:
         problem = None
     elif system in refused:  # T24: an entry edited outside the review, or copied from elsewhere
-        problem = f"The {system} manifest isn't pinned: {refused[system]}. The agent observes only."
+        problem = f"The {system} manifest isn't pinned: {refused[system]}. Bounded Response observes only."
     elif local and entry:
-        problem = (f"The {system} manifest or its reference changed since {lock_name}: the agent observes only "
+        problem = (f"The {system} manifest or its reference changed since {lock_name}: Bounded Response observes only "
                    f"until it is reviewed again (bounded-agent review {system}).")
     else:
-        problem = (f"The {system} manifest or its reference isn't pinned in {lock_name}: the agent observes only."
+        problem = (f"The {system} manifest or its reference isn't pinned in {lock_name}: Bounded Response observes only."
                    + (f" Review it to pin it: bounded-agent review {system}." if local else ""))
     return Manifest(data, path.parent, digest, reference_digest, pinned, problem, entry if pinned else None, lock_name)

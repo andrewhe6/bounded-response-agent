@@ -68,7 +68,7 @@ from its manifest with no Python of its own.
 - A Python app serves the contract with `contract_kit` (its actions, probes, counters and events
   described once); any app can add the adapter template instead; `bra verify-system` checks a
   running system, `bra connect` drafts a manifest that observes only until a person reviews and
-  pins it, and [connect-a-system.md](../connect-a-system.md) walks through it.
+  pins it, and [connect-a-system.md](../guides/attach.md) walks through it.
 - The core gained what living systems needed: a capture neither shows nor binds the business count,
   which moves with ambient work; a manifest's unit *companions* (a process starting beside its
   denied uploads) join a containment echo; one MCP server per served system.

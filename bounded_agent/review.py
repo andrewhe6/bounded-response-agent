@@ -1,13 +1,13 @@
 """`bounded-agent review <system>`: a person reviews an attached system's manifest and pins it (Q4, D27).
 
 The review shows the draft's five parts at once (wording, detection, comparison, reference,
-policy): what each part says, what it lets the agent do, and the reviewer's TODO list the draft came
-with, then the map and the drafted options, and asks one question: "Let the agent act?" (Q19a;
+policy): what each part says, what it lets Bounded Response do, and the reviewer's TODO list the draft came
+with, then the map and the drafted options, and asks one question: "Let Bounded Response act?" (Q19a;
 `--parts` walks the parts one by one, as before). It opens the files in an editor on request.
-Before that question it offers what a drafted policy lacks (Q19b): the targets the agent never acts
-on, and a five-minute limit on one client the agent may apply on its own. Nothing is written or
+Before that question it offers what a drafted policy lacks (Q19b): the targets Bounded Response never acts
+on, and a five-minute limit on one client Bounded Response may apply on its own. Nothing is written or
 pinned until the person says yes; then the edited files are pinned, and a system watched without
-tokens (Q18a) gets them, its project restarts with them once the person says yes, and its agent
+tokens (Q18a) gets them, its project restarts with them once the person says yes, and its instance
 restarts once to read the pin (Q19c).
 Then it checks the files again (the manifest, its reference and, if there is one, its map), and
 records their digests, the reviewer and the time in the local lock, signed
@@ -40,13 +40,13 @@ from product import paths
 from product.detection.rules import standard
 
 DOING = {
-    "wording": "It lets the agent describe the system and its controls in these words, to you and to the model.",
-    "detection": "It lets the agent flag matching activity and unusual counters for one analysis. A flag is evidence "
+    "wording": "It lets Bounded Response describe the system and its controls in these words, to you and to the model.",
+    "detection": "It lets Bounded Response flag matching activity and unusual counters for one analysis. A flag is evidence "
                  "to weigh, never proof of intent and never authority.",
-    "comparison": "It lets the agent rank each control by what it stops and what it costs the mission, and verify "
+    "comparison": "It lets Bounded Response rank each control by what it stops and what it costs the mission, and verify "
                   "a control by its probe.",
-    "reference": "It lets the agent tell approved activity from unusual activity.",
-    "policy": "It lets the agent apply a control only after your exact approval, or, where both the manifest and the "
+    "reference": "It lets Bounded Response tell approved activity from unusual activity.",
+    "policy": "It lets Bounded Response apply a control only after your exact approval, or, where both the manifest and the "
               "policy list it, on its own within the policy's automatic limits; it never acts on a protected target.",
 }
 
@@ -88,14 +88,14 @@ def describe(manifest: dict[str, Any], reference: dict[str, Any]) -> dict[str, l
                         *(f"{item['name']} stops {', '.join(map(str, item.get('stops', []))) or 'nothing listed'}"
                           for item in actions)]
                        if "comparison" in manifest else
-                       ["No comparison: the agent can only propose continued monitoring."]),
+                       ["No comparison: Bounded Response can only propose continued monitoring."]),
         "reference": [f"Assets: {', '.join(item['id'] for item in reference.get('assets', [])) or 'none'}",
                       f"Baseline {baseline.get('id', '?')}: what is approved",
                       f"Behavior guides: {', '.join(item['id'] for item in reference.get('behavior_guides', []))}"],
         "policy": [f"Policy {policy.get('id', '?')}: allowed {', '.join(policy.get('allowed_actions', []))}",
                    *(f"Never acted on ({target_type}): {', '.join(targets)}" for target_type, targets in
                      sorted(((policy.get("limits") or {}).get("protected") or {}).items())),
-                   *(f"{item['name']}: " + ("may run under bounded autonomy" if item["name"] in autonomy and
+                   *(f"{item['name']}: " + ("may run automatically" if item["name"] in autonomy and
                                             item.get("autonomy") else "needs your approval" if item["name"] in approval
                                             else "allowed without approval: check this")
                      for item in actions)],
@@ -170,7 +170,7 @@ def offers(manifest: dict[str, Any], reference: dict[str, Any], asker: Asker, sa
            ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Q19b: what a drafted system's policy lacks, asked before the confirmation, as edited copies:
     the targets it protects, per target type (filled in from the draft, editable), and for each
-    temporary rate limit on an address, a five-minute limit on one client the agent may apply on
+    temporary rate limit on an address, a five-minute limit on one client Bounded Response may apply on
     its own. Nothing is written here."""
     manifest, reference = json.loads(json.dumps(manifest)), json.loads(json.dumps(reference))
     policy = _policy(manifest, reference)
@@ -182,7 +182,7 @@ def offers(manifest: dict[str, Any], reference: dict[str, Any], asker: Asker, sa
     formats = {item["target_type"]: item["target_format"] for item in targeted}
     for target_type, target_format in sorted(formats.items()):
         current = ", ".join(protected.get(target_type, []))
-        chosen = asker.text(f"protected.{target_type}", f"The {target_type}s the agent never acts on (comma-separated)",
+        chosen = asker.text(f"protected.{target_type}", f"The {target_type}s Bounded Response never acts on (comma-separated)",
                             default=current, check=lambda value, form=target_format: ",".join(_targets(value, form)))
         protected[target_type] = [item for item in chosen.split(",") if item]
     protected = {key: value for key, value in protected.items() if value}
@@ -192,7 +192,7 @@ def offers(manifest: dict[str, Any], reference: dict[str, Any], asker: Asker, sa
         if action["kind"] != "rate_limit" or longest is None or action["target_format"] != "ip_address":
             continue
         seconds = min(AUTOMATIC_SECONDS, longest)
-        if not asker.yes(f"autonomy.{action['name']}", f"May the agent limit one {action['target_type']} on its own "
+        if not asker.yes(f"autonomy.{action['name']}", f"May Bounded Response limit one {action['target_type']} on its own "
                                                         f"({action['name']}), for at most {seconds // 60 or 1} "
                                                         f"minute(s)?", default=True):
             continue
@@ -221,7 +221,7 @@ def _json_bytes(value: dict[str, Any]) -> bytes:
     return (json.dumps(value, indent=2) + "\n").encode("utf-8")
 
 
-# ----- the Mapper's draft, reviewed with the manifest (Q24b, D41) -----
+# ----- the Mapper agent's draft, reviewed with the manifest (Q24b, D41) -----
 
 MAP_WAIT = 60  # seconds the review waits for a mapping in progress
 
@@ -238,7 +238,7 @@ def pinnable(draft: dict[str, Any], system: str) -> dict[str, Any]:
 
 
 def new_map(record: Attached) -> tuple[dict[str, Any], dict[str, Any]] | None:
-    """The Mapper's draft for the system, and its pinnable form, when it differs from the map beside
+    """The Mapper agent's draft for the system, and its pinnable form, when it differs from the map beside
     the manifest (or there is none); None otherwise."""
     try:
         draft = json.loads((paths.config_dir() / "drafts" / record.system / MAP_FILE).read_text(encoding="utf-8"))
@@ -257,7 +257,7 @@ def new_map(record: Attached) -> tuple[dict[str, Any], dict[str, Any]] | None:
 def wait_for_map(record: Attached, say: Callable[[str], None], *, mapper: Any = None,
                  sleep: Callable[[float], None] = time.sleep,
                  clock: Callable[[], float] = time.monotonic) -> tuple[dict[str, Any], dict[str, Any]] | None:
-    """The new draft map; when the Mapper is still mapping, it waits up to 60 seconds for it."""
+    """The new draft map; when the Mapper agent is still mapping, it waits up to 60 seconds for it."""
     found = new_map(record)
     if found is not None:
         return found
@@ -272,34 +272,34 @@ def wait_for_map(record: Attached, say: Callable[[str], None], *, mapper: Any = 
             return False
     if agent is None or not running():
         return None
-    say(f"The Mapper is mapping {record.system}: waiting up to {MAP_WAIT} seconds for its draft ...")
+    say(f"The Mapper agent is mapping {record.system}: waiting up to {MAP_WAIT} seconds for its draft ...")
     start = clock()
     while clock() - start < MAP_WAIT and running():
         sleep(2)
     found = new_map(record)
     if found is None:
-        say(f"The Mapper's map isn't ready yet: the rest is pinned now. Run bounded-agent review {record.system} "
+        say(f"The Mapper agent's map isn't ready yet: the rest is pinned now. Run bounded-agent review {record.system} "
             "again once it is, to review and pin the map.")
     return found
 
 
 def show_map(draft: dict[str, Any], say: Callable[[str], None]) -> None:
     """The draft map as the review shows it: its business functions, what each depends on, and what
-    the Mapper wasn't sure of. Until it is pinned it only adds caution."""
-    say("\nMap (drafted by the Mapper; until you pin it, it only adds caution):")
+    the Mapper agent wasn't sure of. Until it is pinned it only adds caution."""
+    say("\nMap (drafted by the Mapper agent; until you pin it, it only adds caution):")
     depends = {item.get("function"): item.get("depends_on") or [] for item in draft.get("dependencies") or []}
     for item in draft.get("functions") or []:
         needs = ", ".join(depends.get(item["function"]) or []) or "nothing it could name"
         say(f"  {item['label']} ({item['criticality']}): depends on {needs}; {len(item.get('flows') or [])} flow(s)")
     for item in draft.get("unsure") or []:
-        say(f"  The Mapper wasn't sure: {item.get('note', '')}")
+        say(f"  The Mapper agent wasn't sure: {item.get('note', '')}")
     if not draft.get("functions"):
         say("  It named no business function.")
 
 
 def pin_map_only(record: Attached, ready: dict[str, Any], asker: Asker, say: Callable[[str], None],
                  now: Callable[[], datetime] | None, agent: Any) -> int:
-    """Q24b: the manifest is pinned already; the map the Mapper drafted since is reviewed alone, and
+    """Q24b: the manifest is pinned already; the map the Mapper agent drafted since is reviewed alone, and
     the entry is signed again with it."""
     if not asker.yes("act", f"\nPin this map with {record.system}'s reviewed manifest?", default=False):
         say("Nothing pinned and nothing changed.")
@@ -365,7 +365,7 @@ def review(system: str, asker: Asker, say: Callable[[str], None] = print, *, par
         return 1
     shown = describe(manifest, reference)
     nothing = (f"Nothing pinned and nothing changed. Edit the files in {folder}, then run bounded-agent review "
-               f"{system} again. The agent watches only.")
+               f"{system} again. Bounded Response watches only.")
     for part in local_lock.PARTS:
         say(f"\n{part.capitalize()}:")
         for line in shown[part]:
@@ -380,7 +380,7 @@ def review(system: str, asker: Asker, say: Callable[[str], None] = print, *, par
     elif found["map"]:
         say("\nMap: the reviewed map beside the manifest is pinned with it; until then a map only adds caution.")
     drafts = paths.runtime_root() / system / "options.draft.json"
-    if not parts and not asker.yes("act", f"\nLet the agent act on {system}?", default=False):
+    if not parts and not asker.yes("act", f"\nLet Bounded Response act on {system}?", default=False):
         say(nothing)
         return 1
     try:
@@ -398,14 +398,14 @@ def review(system: str, asker: Asker, say: Callable[[str], None] = print, *, par
         private.write(folder / "manifest.json", _json_bytes(manifest).decode(), replace=True)
         private.write(found["manifest"].reference_path, _json_bytes(reference).decode(), replace=True)
         again = checked(record)
-    if drafted is not None:  # Q24b: the Mapper's map, copied beside the manifest and pinned with it
+    if drafted is not None:  # Q24b: the Mapper agent's map, copied beside the manifest and pinned with it
         private.write(folder / MAP_FILE, _json_bytes(drafted[1]).decode(), replace=True)
         again = checked(record)
     options = pin_options(system, folder, drafts, asker, say)
     pin(system, manifest=again["manifest"].digest, reference=again["reference_digest"], map_digest=again["map"],
         reviewer=reviewer, reviewed_at=stamp, options_digest=options,
         scripted=not asker.interactive or asker.has("act") or any(asker.has(f"confirm_{part}") for part in local_lock.PARTS))
-    say(f"Pinned {system} in the local lock, reviewed by {reviewer}: the agent may now propose its controls, each "
+    say(f"Pinned {system} in the local lock, reviewed by {reviewer}: Bounded Response may now propose its controls, each "
         "applied only after your approval, or on its own where its policy allows it.")
     if not identities_for(record, asker, say, runner=runner, visible=visible):
         return 1
@@ -417,17 +417,17 @@ def identities_for(record: Attached, asker: Asker, say: Callable[[str], None], *
     """Q19c: a system watched without tokens (Q18a) gets them now: made, mounted by the override,
     the project restarted with exactly the printed command once the person says yes, and named in
     its settings. False when the restart failed."""
-    from bounded_agent import attach, compose, identities
+    from bounded_agent import compose, identities
 
     if record.control_via != "http" or record.adapter or (identities.secrets_folder(record) / "control.token").exists():
         return True
     made = identities.make(record)
-    say(f"Made the agent's {' and '.join(made)} for {record.system} (kept in its private folder, never shown).")
+    say(f"Made Bounded Response's {' and '.join(made)} for {record.system} (kept in its private folder, never shown).")
     if record.kind == "compose" and record.service is not None:
         command = identities.up_command(record, identities.write_override(record))
-        say(f"To mount them into {record.service}, {record.project} restarts with the agent's override:\n"
+        say(f"To mount them into {record.service}, {record.project} restarts with Bounded Response's override:\n"
             f"  {compose.shown(command)}")
-        if asker.yes("restart", f"Restart {record.project} with the agent's identities now?", default=True):
+        if asker.yes("restart", f"Restart {record.project} with its tokens now?", default=True):
             try:
                 compose.up(command, Path(record.directory or "."), **({"runner": runner} if runner else {}),
                            **({"visible": visible} if visible else {}))
@@ -436,7 +436,7 @@ def identities_for(record: Attached, asker: Asker, say: Callable[[str], None], *
                     f"{record.system}, then start.")
                 return False
         else:
-            say("Run it when you are ready; until then the agent can't send a control.")
+            say("Run it when you are ready; until then Bounded Response can't send a control.")
     else:
         say(f"Give the system the tokens in {identities.secrets_folder(record)} its own way: read.token for reads, "
             "control.token for controls.")
@@ -446,18 +446,18 @@ def identities_for(record: Attached, asker: Asker, say: Callable[[str], None], *
 
 
 def restart_agent(record: Attached, say: Callable[[str], None], *, agent: Any = None) -> None:
-    """Q19c: the system's agent, stopped and started once, reads the pin and its tokens; its store
+    """Q19c: the system's instance, stopped and started once, reads the pin and its tokens; its store
     keeps the watch's cursor."""
     from bounded_agent import agents
 
     agent = agent or agents
     if record.mode == "container" or not agent.status(record).running:
-        say(f"Start its agent to let it act: bounded-agent start {record.system}")
+        say(f"Start its instance to let it act: bounded-agent start {record.system}")
         return
     agent.stop(record)
     state = agent.start(record, port=record.port)
-    say(f"Restarted the agent for {record.system}: {state.url}" if state.running else
-        f"The agent for {record.system} didn't start again: {state.detail}")
+    say(f"Restarted the instance for {record.system}: {state.url}" if state.running else
+        f"The instance for {record.system} didn't start again: {state.detail}")
 
 
 def _user() -> str:
@@ -502,7 +502,7 @@ def pin_options(system: str, folder: Path, drafts: Path, asker: Asker, say: Call
                               " (after)" if step["when"] == "after" else f" (if it goes on {step['within_seconds']} s)")
                               for step in item["steps"])
         say(f"  {item['name']}: {steps}, proposed {item.get('times', 1)} time(s)")
-    if not asker.yes("pin_options", "Pin them as listed options the agent may propose again?", default=False):
+    if not asker.yes("pin_options", "Pin them as listed options Bounded Response may propose again?", default=False):
         return None
     data = {"system": system, "reviewed_on": date.today().isoformat(),
             "options": [{"name": item["name"], "reason": str(item.get("reason") or "")[:300], "steps": item["steps"]}
@@ -546,7 +546,7 @@ def unpin(system: str) -> bool:
 
 def offer(record: Attached, asker: Asker, say: Callable[[str], None]) -> int | None:
     """Attach's handover (Q2d): review now, or later with `bounded-agent review`."""
-    if asker.yes("review_now", f"Review {record.system}'s draft now? Until a person pins it, the agent observes "
+    if asker.yes("review_now", f"Review {record.system}'s draft now? Until you pin it, Bounded Response observes "
                                "only. A draft usually needs its TODO list done first.", default=False):
         return review(record.system, asker, say)
     say(f"Review it when it is ready: bounded-agent review {record.system}")

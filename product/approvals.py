@@ -63,7 +63,7 @@ class ApprovalRequests:
             self._current = None
 
     def take(self) -> dict[str, Any] | None:
-        """The current request, removed: a proposal parked in the approval queue (Q12) takes it along."""
+        """The current request, removed: a proposal parked in the inbox (Q12) takes it along."""
         with self._lock:
             current, self._current = self._current, None
             return current
@@ -99,9 +99,9 @@ class ApprovalRequests:
         return {"status": status, "proposal_id": proposal_id, "action": current["action"],
                 "target": current["target"], "expires_at": current["expires_at"],
                 "limitations": [*([f"Withdrawn: {current['reason']}."] if current.get("reason") else []),
-                                "An approval request grants nothing. Only an operator's exact approval in the "
-                                "dashboard, or bounded autonomy's deterministic checks for an eligible action, "
-                                "lets trusted code issue a one-use grant."]}
+                                "An approval request grants nothing. Only an operator's exact approval, or the "
+                                "automatic checks for an eligible action, lets trusted code issue a one-use "
+                                "grant."]}
 
     def status(self, proposal_id: str) -> dict[str, Any]:
         with self._lock:

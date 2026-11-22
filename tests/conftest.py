@@ -1,11 +1,11 @@
-"""Keep every test away from the developer's private settings, the agent's real database, a lab
+"""Keep every test away from the developer's private settings, Bounded Response's real database, a lab
 running on this computer and the server's own watch loop."""
 
 import os
 import tempfile
 from pathlib import Path
 
-# Before any agent module is imported: a configuration folder that doesn't exist, so nothing read
+# Before any instance module is imported: a private folder that doesn't exist, so nothing read
 # at import time or by a subprocess a test starts comes from the developer's private files; and a
 # runtime root of the tests' own, never the attached systems' (~/.bounded-response-runtime).
 os.environ["BRA_CONFIG_DIR"] = str(Path(tempfile.gettempdir()) / "bra-tests-private-config-absent")
@@ -48,7 +48,7 @@ def no_private_integration_settings(tmp_path_factory, monkeypatch):
 @pytest.fixture(autouse=True)
 def private_agent_store(monkeypatch, tmp_path):
     """Each app a test creates gets its own empty in-memory store, never runtime/agent.sqlite3, and
-    its system locks live in the test's own folder, never the one real agents share."""
+    its system locks live in the test's own folder, never the one real instances share."""
     monkeypatch.setattr(deps, "open_store", AgentStore.in_memory)
     monkeypatch.setattr(deps, "system_lock", lambda connector, key: SystemLock(connector, key, tmp_path / "locks"))
 

@@ -1,6 +1,6 @@
-"""Durable operations and the write lease (decision D17): what the agent sent, and who may send.
+"""Durable operations and the write lease (decision D17): what Bounded Response sent, and who may send.
 
-Every control, undo and repair is an operation in the agent store, written before anything is
+Every control, undo and repair is an operation in the store, written before anything is
 dispatched (`started`), marked `dispatched` immediately before each write reaches the system, and
 settled when it ends (`finished`, with the executor's outcome). If the server stops in between, the
 operation stays unsettled. The next server reconciles it through the connector's read-only
@@ -9,15 +9,15 @@ operation stays unsettled. The next server reconciles it through the connector's
 but never dispatched settles as `abandoned`, since nothing reached the system. While any operation
 is unsettled, nothing new is dispatched.
 
-The lease makes one agent instance the writer. It is held in the store for `LEASE_TTL` and renewed
+The lease makes one instance the writer. It is held in the store for `LEASE_TTL` and renewed
 while the instance runs; a write is recorded as dispatched only in the transaction that renews it.
 Another instance on the same store, or an instance whose store can't hold the lease, writes
 nothing: it observes, and says why. A clean shutdown releases the lease; after a crash it lapses.
 
 O2b: the lease is named for its connector and the system that connector is configured for
 (`lease_name`), and a system lock (`SystemLock`) extends it across runtime folders: an exclusive
-OS lock on a file named the same way, in a folder every agent of this user on this computer shares.
-Agents for two systems both write; a second agent for the same system observes, whatever its
+OS lock on a file named the same way, in a folder every instance of this user on this computer shares.
+Instances for two systems both write; a second instance for the same system observes, whatever its
 runtime folder. The OS releases the lock when the process ends, so a crash leaves nothing behind.
 """
 
@@ -39,7 +39,6 @@ RENEW_EVERY = timedelta(seconds=5)   # a held lease is renewed at most this ofte
 KINDS = ("control", "rollback", "repair")
 OPERATION_ID = re.compile(r"^OP-[0-9A-F]{12}$")
 VERDICTS = ("applied", "reversed", "not_applied", "unknown")
-SETTLED = ("finished", "abandoned", "reconciled")
 
 
 def system_name(connector: str, system_key: str) -> str:
@@ -110,7 +109,7 @@ class SystemLock:
 
 class Lease:
     """This instance's claim to be the one that writes: the store's lease for its system and,
-    when given, the system lock that keeps other agents for the same system out."""
+    when given, the system lock that keeps other instances for the same system out."""
 
     def __init__(self, store: Any, *, clock: Callable[[], datetime] = now_utc, ttl: timedelta = LEASE_TTL,
                  name: str = LEASE_NAME, lock: SystemLock | None = None) -> None:
@@ -119,7 +118,7 @@ class Lease:
         self.expires_at: datetime | None = None   # when this instance's hold lapses unless renewed
         self.renewed_at: datetime | None = None
         self.other_expires_at: str | None = None  # when another instance's hold lapses, as last seen
-        self.locked_out = False                   # another agent for this system holds its lock
+        self.locked_out = False                   # another instance for this system holds its lock
 
     def hold(self) -> bool:
         """Take or renew the lease; whether this instance holds it now."""
@@ -135,7 +134,7 @@ class Lease:
             return False
         held, _holder, expires = claimed
         if held and self.lock is not None and not self.lock.acquire():
-            # The store's lease is free, but another agent (another runtime folder) writes to this system.
+            # The store's lease is free, but another instance (another runtime folder) writes to this system.
             self.store.release_lease(self.name, self.holder)
             held, expires, self.locked_out = False, None, True
         if held:
@@ -167,7 +166,7 @@ class Lease:
 
 
 class OperationLog:
-    """The operations journal over the agent store, for one instance and its lease."""
+    """The operations journal over the store, for one instance and its lease."""
 
     def __init__(self, store: Any, lease: Lease, *, clock: Callable[[], datetime] = now_utc) -> None:
         self.store, self.lease, self.clock = store, lease, clock

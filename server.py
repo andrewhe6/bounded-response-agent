@@ -13,7 +13,7 @@ from typing import Sequence
 
 from webapp import create_app
 
-__all__ = ["create_app", "main", "mcp"]
+__all__ = ["create_app", "main", "mcp"]  # noqa: F822 - `mcp` comes from __getattr__ below
 
 
 def __getattr__(name: str):
@@ -28,11 +28,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8000, help="Loopback HTTP port (default: 8000)")
     parser.add_argument("--listen-all", action="store_true",
-                        help="listen on every interface; only in the agent's container, which Compose publishes on "
+                        help="listen on every interface; only in Bounded Response's container, which Compose publishes on "
                              "127.0.0.1 (deploy/compose.agent.yaml)")
     args = parser.parse_args(argv)
     if args.listen_all and not os.environ.get("BRA_IN_CONTAINER"):
-        raise SystemExit("--listen-all is only for the agent's container: on a host the dashboard stays on loopback.")
+        raise SystemExit("--listen-all is only for Bounded Response's container: on a host the dashboard stays on loopback.")
     host = "0.0.0.0" if args.listen_all else "127.0.0.1"
     try:
         app = create_app(port=args.port)
@@ -44,7 +44,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     server = uvicorn.Server(uvicorn.Config(app, host=host, port=args.port, access_log=False))
     watch_stop_request(server)
     # Q20a: the per-run local API token the terminal and the hub send, for this user alone; removed
-    # when the agent stops. Never printed.
+    # when the instance stops. Never printed.
     from product import paths
     from webapp.routes import remove_api_token, write_api_token
 
@@ -61,7 +61,7 @@ STOP_FILE = "stop"
 
 def watch_stop_request(server, interval: float = 1.0) -> None:
     """Stop gracefully (the lease released, the journal settled) when `bounded-agent stop` leaves a
-    `stop` file in this agent's runtime folder (Q2e): a background agent has no terminal to stop it."""
+    `stop` file in this instance's runtime folder (Q2e): a background agent has no terminal to stop it."""
     import threading
     from pathlib import Path
 

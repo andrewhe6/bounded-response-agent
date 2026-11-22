@@ -6,7 +6,7 @@ Approve, handled by trusted server code, can lead to one.
 
 The control tools (C7b) are the description's firewall, identity, endpoint-isolation, backup and
 rollback capabilities. Each takes a one-use grant ID, a proposal ID and the exact target, and runs
-the one matching deterministic Executor path. Only trusted server code calls them, through the
+the one matching deterministic Execution agent path. Only trusted server code calls them, through the
 in-process MCP client, with the grant it holds; without the matching unspent grant a call is
 `denied` and changes nothing.
 """
@@ -20,7 +20,7 @@ from pydantic import Field
 
 from integrations.warehouse import actions
 # The generic approval record and control desk, re-exported for the warehouse's callers and tests.
-from product.approvals import STATUSES, ApprovalRequests, ControlDesk, approvals, denied, desk  # noqa: F401
+from product.approvals import approvals, denied, desk
 
 # Records a request; changes no control. Never offered to a model.
 RECORDS = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True,

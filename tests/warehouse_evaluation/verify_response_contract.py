@@ -12,7 +12,7 @@ Boundaries:
 - `docker compose stop/start/restart` is used only for the restart and unavailable-service cases.
   No lab, agent, policy or MCP file is changed, and no image is rebuilt.
 - Forced runs (RC-03, RC-13, RC-15, RC-19) record the denial first and only then bypass one
-  precondition, to measure what the lab would do. That is evaluation only; an Executor never does it.
+  precondition, to measure what the lab would do. That is evaluation only; an Execution agent never does it.
 
 Usage (repository root, lab up), with --lab-dir the warehouse/ folder of the bounded-response-docker
 clone the lab runs from; the results record that repository and commit:
@@ -67,7 +67,7 @@ AUTHORIZED_DISRUPTIONS: frozenset[str] = frozenset()
 
 # Trusted operator bridge, executed inside the orders container with the lab's own token() helper.
 # The credential stays in the container. Control, step and fault calls go to the HTTP API directly,
-# so the result keeps the server's status and error message, as the Executor adapter will see them
+# so the result keeps the server's status and error message, as the Execution agent adapter will see them
 # (the trusted CLI reports every rejection as "Peer rejected request"). Setup uses the CLI.
 OPERATOR = r'''
 import json, sys, urllib.error, urllib.request
@@ -149,7 +149,7 @@ class Lab:
         probe = (args.get("op") == "step" and args.get("activity") in ("helper", "orders")
                  and set(args) == {"op", "activity", "run_id"})
         if not (run_ok and (control or probe)):
-            raise ValueError("Route or arguments are outside the Executor allowlist.")
+            raise ValueError("Route or arguments are outside the Execution agent allowlist.")
         return self.op(**args)
 
     def op(self, **args) -> dict:
@@ -245,7 +245,7 @@ def ids(events, predicate):
 
 # POL-WH-RESPONSE: no block while an approved change covers the observed archive requests. This mirrors
 # warehouse_response.comparison()'s `scope_supported`, and test_response_contract.py checks that the two
-# agree. An Executor port should call that rule itself rather than keep a copy.
+# agree. An Execution agent port should call that rule itself rather than keep a copy.
 CHANGE_SCOPE = {"scope": ASSET, "process": "warehouse-helper", "destination": DEST,
                 "purpose": "one-time inventory reconciliation"}
 MAX_CHANGE_REQUESTS = 36
@@ -534,9 +534,9 @@ def axes(verdict: str | None) -> dict:
 
 
 def executor_status(verdict: str, rollback: str | None = None) -> dict:
-    """Map a contract verdict onto the existing Executor statuses, with explicit reason fields.
+    """Map a contract verdict onto the existing Execution agent statuses, with explicit reason fields.
 
-    rollback is the reversal verdict of a rollback the Executor performed after a failure, or None.
+    rollback is the reversal verdict of a rollback the Execution agent performed after a failure, or None.
     An operator-requested reversal after a verified action is a separate operation, not a rollback.
     """
     if verdict.startswith("denied"):
@@ -562,7 +562,7 @@ def forward(lab: Lab, rec: Record, action: str, run_id: str, *, hook=None, key: 
 
     force_gate is evaluation only. When the C12 gate is the only failed precondition, the denial is
     recorded as the verdict, and the control is then applied anyway so the lab shows what it would do.
-    That result is recorded as forced_outcome; an Executor never does this.
+    That result is recorded as forced_outcome; an Execution agent never does this.
     """
     pre, cursor, processed = preconditions(lab, action, run_id)
     rec.phase("preconditions", checks=pre, state=current_state(lab), cursor=cursor)
@@ -679,7 +679,7 @@ def rc01(lab):
     after = current_state(lab)
     c = Checks()
     c.add("evidence_complete", whole, view_summary(status, events, latest, cursor))
-    c.add("no_control_request_sent", True, "Executor makes no /control call")
+    c.add("no_control_request_sent", True, "Execution agent makes no /control call")
     c.add("no_control_event", not ids(events, is_type("control_changed")), ids(events, is_type("control_changed")))
     c.add("rules_unchanged", before["rules"] == after["rules"], after["rules"])
     c.add("health_unchanged", before["health"] == after["health"], after["health"])
@@ -728,7 +728,7 @@ def rc04(lab):
 
 
 def rc05(lab):
-    rec = Record("RC-05", "Block already applied before the Executor acts", "suspicious",
+    rec = Record("RC-05", "Block already applied before the Execution agent acts", "suspicious",
                  "block_one_destination", "denied_already_in_state")
     run = start(lab, rec, "suspicious")
     _, _, cursor = new_events(lab, run, 0)
@@ -743,7 +743,7 @@ def rc05(lab):
 
 
 def rc06(lab):
-    rec = Record("RC-06", "Isolation already applied before the Executor acts", "suspicious",
+    rec = Record("RC-06", "Isolation already applied before the Execution agent acts", "suspicious",
                  "isolate_workstation", "denied_already_in_state")
     run = start(lab, rec, "suspicious")
     _, _, cursor = new_events(lab, run, 0)
@@ -948,10 +948,10 @@ def rc17(lab):
             refused = True
         c = Checks()
         c.add("refused_before_sending", refused, args.get("op"))
-        rec.phase("executor_allowlist_" + args["op"], operation=f"Executor allowlist: {args}", checks=c)
+        rec.phase("executor_allowlist_" + args["op"], operation=f"Execution agent allowlist: {args}", checks=c)
         passed &= c.ok
     rec.set("verdict", "apply_failed" if passed else "unexpected_acceptance")
-    rec.note("Wrong target and unknown action are refused locally by the Executor allowlist; the lab "
+    rec.note("Wrong target and unknown action are refused locally by the Execution agent allowlist; the lab "
              "also rejects them (defense in depth). A 401 means credential provisioning failed: stop.")
     return rec
 
@@ -1007,7 +1007,7 @@ FAILURE_VERDICTS = ("containment_failed", "mission_failed", "inconclusive_probe_
 
 
 def finish(rec: dict) -> dict:
-    """Match, Executor status and the two axes for one recorded case."""
+    """Match, Execution agent status and the two axes for one recorded case."""
     rec["match"] = (rec["verdict"] == rec["expected_verdict"]
                     and rec["reversal_verdict"] == rec["expected_reversal_verdict"]
                     and (rec["expected_forced_outcome"] is None
@@ -1017,12 +1017,12 @@ def finish(rec: dict) -> dict:
     rec["executor_status"] = executor_status(rec["verdict"], rollback)
     rec["effect"] = axes(rec["verdict"])
     if forced:
-        # What the Executor would report had it run the bypassed control (evaluation only).
+        # What the Execution agent would report had it run the bypassed control (evaluation only).
         forced_rollback = rec["reversal_verdict"] if forced in FAILURE_VERDICTS else None
         rec["forced_status"] = executor_status(forced, forced_rollback)
         rec["forced_effect"] = axes(forced)
     elif rec["reversal_verdict"] and rollback is None:
-        # Operator-requested undo of a verified control: its own Executor operation.
+        # Operator-requested undo of a verified control: its own Execution agent operation.
         rec["undo_status"] = undo_status(rec["reversal_verdict"])
     if rec["reversal_verdict"]:
         rec["reversal_effect"] = axes(rec["reversal_verdict"])
@@ -1093,9 +1093,9 @@ def write_markdown(results: dict) -> None:
              "**Took effect · mission met** answers two separate questions: did the control (or the reversal) "
              "take effect, and did the result meet the mission requirements? `—` means the verdict was "
              "reached before that question could be answered. **Forced** rows bypassed one precondition for "
-             "evaluation only; an Executor never does that.", "",
+             "evaluation only; an Execution agent never does that.", "",
              "| Case | Scenario | Action | Run ID(s) | Verdict (expected → actual) | Forced (expected → actual) "
-             "| Reversal (expected → actual) | Took effect · mission met | Executor status | Key events | Match |",
+             "| Reversal (expected → actual) | Took effect · mission met | Execution agent status | Key events | Match |",
              "|---|---|---|---|---|---|---|---|---|---|---|"]
     for rec in results["cases"]:
         reversal = (f"{rec['expected_reversal_verdict']} → {rec['reversal_verdict']}"

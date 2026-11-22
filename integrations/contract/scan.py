@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Mapping, Sequence
 
-from integrations.contract.client import ContractClient, ContractProblem
+from integrations.contract.client import ContractClient, ContractProblem, unrecorded
 from integrations.contract.manifest import Manifest
 
 MAX_EVENTS = 1024
@@ -119,8 +119,8 @@ class Scanner:
         self.events = (self.events + new)[-MAX_EVENTS:]
         self.run_id, self.sequence = run, max([after, *(event["sequence"] for event in new)])
         telemetry = health["telemetry"]
-        complete = (not gap and not page["truncated"] and page["dropped_events"] == 0 and telemetry["healthy"]
-                    and telemetry["dropped_events"] == 0)
+        # Events that only left a long run's log are no loss (D45); a gap since the last scan is one.
+        complete = not gap and not page["truncated"] and not unrecorded(page) and telemetry["healthy"]
         series = list(metrics["series"]) if metrics is not None else None
         runtime = self.runtime.read() if self.runtime is not None else None
         if runtime is not None:  # O10: the opted-in project's container counters, after the system's own
@@ -129,15 +129,22 @@ class Scanner:
                 "healthy": health["healthy"], "business": health["business"]["count"], "new": new, "gap": gap,
                 "lost": lost,
                 "events": list(self.events), "controls": {"run_id": run, **controls["controls"]},
-                "complete": complete, "control_events": self.control_events(), "health": health,
+                "complete": complete, "control_events": self.control_events(controls["controls"]), "health": health,
                 "service_down_event": self.service_down(health), "components": None,
                 "metrics": {"run_id": run, "series": series} if series is not None else None,
                 "runtime": runtime}
 
-    def control_events(self) -> dict[str, str | None]:
+    def control_events(self, controls: Mapping[str, Any]) -> dict[str, str | None]:
         """Each forward control's last change this run: the event that applied it, or None once a
-        later event lifted it."""
+        later event lifted it. A change whose event left a long run's log (D45) is the one `/controls`
+        still names."""
+        first = self.events[0]["sequence"] if self.events else self.sequence + 1
         changes: dict[str, str | None] = {}
+        for name in self.forward:
+            entry = controls.get(name) or {}
+            changed = entry.get("changed_event")
+            if entry.get("in_effect") is True and type(changed) is str and sequence(changed) < first:
+                changes[name] = changed
         for event in self.events:
             if event["event_type"] != "control_changed":
                 continue
@@ -173,20 +180,24 @@ def sequence(event_id: str) -> int:
 
 def own(manifest: Manifest, agent: Mapping[str, Mapping[str, Any]], scan: Mapping[str, Any],
         names: Sequence[str] | None = None) -> dict[str, int]:
-    """The agent's verified controls still in effect, each with its own control event's sequence: in
-    effect now, the event still the last change of that control, and nothing lost since."""
+    """Bounded Response's verified controls still in effect, each with its own control event's sequence: in
+    effect now, the event still the last change of that control, and no later change among the events
+    held. On a long run the event may have left the log: `/controls` then names it (D45)."""
     events, active = scan["events"], {}
-    first = sequence(events[0]["event_id"]) if events else scan["latest_sequence"] + 1
     reversals = {action["name"]: action["reversal"] for action in manifest.actions}
     for action, record in agent.items():
         if (action not in reversals or (names is not None and action not in names)
                 or record.get("run_id") != scan["run_id"] or action not in applied(manifest, scan["controls"])
                 or scan["control_events"].get(action) != record.get("control_event_id")):
             continue
+        entry = scan["controls"][action]
+        named = {item.get("changed_event") for item in entry.get("targets") or [] if item.get("in_effect") is True
+                 } or {entry.get("changed_event")}
+        if named != {None} and record["control_event_id"] not in named:
+            continue  # the system names another change of it since, which the scan didn't see
         mark = sequence(record["control_event_id"])
-        if first > mark + 1 or any(event["event_type"] == "control_changed" and sequence(event["event_id"]) > mark
-                                   and event["detail"].get("action") in (action, reversals[action])
-                                   for event in events):
+        if any(event["event_type"] == "control_changed" and sequence(event["event_id"]) > mark
+               and event["detail"].get("action") in (action, reversals[action]) for event in events):
             continue
         active[action] = mark
     return active
@@ -200,7 +211,7 @@ class Wording:
         unit = manifest.data["business"]["unit"]
         repair = next((action for action in manifest.actions if action["kind"] == "repair"), None)
         self.system = title
-        self.unhealthy = (f"{title} is unhealthy: its mission isn't met, and the agent has nothing more it may "
+        self.unhealthy = (f"{title} is unhealthy: its mission isn't met, and Bounded Response has nothing more it may "
                           "propose; recover it with the system's own tools")
         self.unhealthy_status = f"{title} is unhealthy: its mission isn't met."
         self.mission_unhealthy = f"{title} reports its mission unhealthy"
@@ -209,7 +220,7 @@ class Wording:
         what = repair["label"] if repair else "the repair"
         self.repair_running = f"{what}, and verifying it"
         self.repair_offer = what[0].lower() + what[1:]
-        self.repair_needed = f"a service has failed: the agent proposes {self.repair_offer}, for your approval"
+        self.repair_needed = f"a service has failed: Bounded Response proposes {self.repair_offer}, for your approval"
         self.repair_goal = self.repair_offer
         self.repair_what = f"{self.repair_offer} of the failed service"
         self.repair_refused = "the failed service stays down"
@@ -224,4 +235,4 @@ class Wording:
                 f"controls: {', '.join(labels) or 'none'}")
 
     def mission_stopped(self, reverses: str) -> str:
-        return f"the mission stopped while {reverses} is in effect: the agent proposes its undo, for your approval"
+        return f"the mission stopped while {reverses} is in effect: Bounded Response proposes its undo, for your approval"

@@ -1,11 +1,16 @@
 """One consistent capture of a contract system, and Investigation's and Response's read-only view of it (O5c).
 
-A capture reads the whole run's events (every page), `/health`, `/controls` and `/metrics`,
-checks each against the contract and the run, re-reads to prove nothing moved while it read, and
-binds it all, with the manifest's and the reviewed reference's digests and the watch's frozen
-anomalies, into one SHA-256 digest. Investigation and Response then read only that capture, through the
-tools here (the role's usual tool names), and a tool answers `stale_evidence` once the system or the
-reference has moved on. Nothing here can change the system.
+A capture reads the run's events that the system still holds (every page), `/health`, `/controls` and
+`/metrics`, checks each against the contract and the run, re-reads to prove nothing moved while it
+read, and binds it all, with the manifest's and the reviewed reference's digests and the watch's
+frozen anomalies, into one SHA-256 digest. Investigation and Response then read only that capture,
+through the tools here (the role's usual tool names), and a tool answers `stale_evidence` once the
+system or the reference has moved on. Nothing here can change the system.
+
+**A long run (D45).** A system holds only its newest events, so on a long run the oldest leave its log
+while it is watched. That is no gap: a capture stays current while the events it holds, as far as the
+system still has them, are unchanged and none is missing between them and the newest. What a capture
+covers is judged on its window (`history`): the whole run, the whole window, or part of the window.
 """
 
 from __future__ import annotations
@@ -19,8 +24,9 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any, Mapping
 
-from integrations.contract.client import ContractClient, ContractProblem
+from integrations.contract.client import ContractClient, ContractProblem, unrecorded
 from integrations.contract.manifest import Manifest
+from product.comparison import INCOMPLETE, PART_WINDOW, WHOLE_RUN, WHOLE_WINDOW
 from product.investigation import INVESTIGATION_TOOL_NAMES
 from product.reference_store import ReferenceStore
 from product.timeutil import in_window, timestamp
@@ -29,6 +35,7 @@ from product.timeutil import in_window, timestamp
 ANOMALY_KEYS = {"anomaly_id", "rule", "kind", "run_id", "series", "labels", "observed_per_minute",
                 "learned_per_minute", "limit", "interval_seconds", "summary"}
 MAX_ANOMALIES = 20
+EVENT_KEYS = ("run_id", "events", "latest_sequence", "first_retained", "dropped_events", "truncated")
 
 
 def frozen_anomalies(anomalies: Any, run_id: str) -> list[dict[str, Any]]:
@@ -74,22 +81,37 @@ def steady(health: dict[str, Any]) -> dict[str, Any]:
 
 
 def history_complete(captured: dict[str, Any], context: dict[str, Any], events_result: dict[str, Any]) -> bool:
-    """The whole run is in the capture: nothing truncated or dropped, sequences gapless from 1, and
-    the system's telemetry healthy and holding at least those events (health is read after the
-    events, so a newer event may already count: Q12)."""
-    telemetry = context["health"]["telemetry"]
-    return not (captured["truncated"] or captured["dropped_events"] or events_result.get("dropped_events")
-                or captured["first_retained"] != 1 or not telemetry["healthy"]
-                or len(captured["events"]) != captured["latest_sequence"]
-                or any(event["sequence"] != index for index, event in enumerate(captured["events"], 1))
-                or telemetry["retained_events"] < len(captured["events"]) or telemetry["dropped_events"] != 0)
+    """The capture has no gap: every sequence from its first event to the newest, nothing truncated
+    or unrecorded, and the system's telemetry healthy and holding those events. On a long run (D45)
+    its first event isn't the run's first: `history` says what it covers. Health is read after the
+    events, so newer events may already count, or have pushed the oldest out (Q12)."""
+    events, telemetry = captured["events"], context["health"]["telemetry"]
+    first = events[0]["sequence"] if events else 1
+    return not (captured["truncated"] or unrecorded(captured) or not telemetry["healthy"]
+                or first < captured["first_retained"] or len(events) != captured["latest_sequence"] - first + 1
+                or any(event["sequence"] != index for index, event in enumerate(events, first))
+                or telemetry["retained_events"] < len(events))
+
+
+def history(captured: Mapping[str, Any], start: datetime, end: datetime) -> str:
+    """What a capture without a gap covers of its window (D45; product/comparison.py names the
+    values): the whole run, the whole window (the run has older events), or part of the window (the
+    system no longer holds its oldest events). An event dated after the capture's end leaves the
+    window incomplete, because it can't be trusted to hold everything."""
+    events = captured["events"]
+    if any(timestamp(event["timestamp"]) > end for event in events):
+        return INCOMPLETE
+    if len(in_window(events, start, end)) == captured["latest_sequence"]:
+        return WHOLE_RUN
+    reaches = bool(events) and (events[0]["sequence"] == 1 or timestamp(events[0]["timestamp"]) <= start)
+    return WHOLE_WINDOW if reaches else PART_WINDOW
 
 
 def same_health(first: Mapping[str, Any], second: Mapping[str, Any]) -> bool:
-    """Two health answers agree on the system's state: in everything but the count of events it
-    retains, which grows with every new event (Q12)."""
+    """Two health answers agree on the system's state: in everything but the counts of the events it
+    retains and of those that left its log, which move with every new event (Q12, D45)."""
     def state(health: Mapping[str, Any]) -> dict[str, Any]:
-        return {**health, "telemetry": {**health["telemetry"], "retained_events": None}}
+        return {**health, "telemetry": {**health["telemetry"], "retained_events": None, "dropped_events": None}}
     return state(first) == state(second)
 
 
@@ -107,13 +129,20 @@ def focused(controls: Mapping[str, Any], target: str | None) -> Any:
 
 
 def extends(earlier: Mapping[str, Any], later: Mapping[str, Any]) -> bool:
-    """`later` is `earlier`'s run with nothing lost or changed: the same events first, and perhaps
-    newer ones after (Q12: monitoring goes on, so new events don't make evidence stale). Controls
-    and health are compared whole, elsewhere."""
-    first, then = earlier["events"], later["events"]
-    return (later["run_id"] == earlier["run_id"] and then[:len(first)] == first
-            and later["first_retained"] == earlier["first_retained"]
-            and later["dropped_events"] == earlier["dropped_events"])
+    """`later` is `earlier`'s run with nothing lost or changed: the same events, as far as the system
+    still holds them, and perhaps newer ones after (Q12: monitoring goes on, so new events don't make
+    evidence stale; D45: on a long run each new event pushes the oldest out of the log). A missing
+    event between the two, or one that couldn't be recorded, is a loss. Controls and health are
+    compared whole, elsewhere."""
+    first, then, newest = earlier["events"], later["events"], earlier["latest_sequence"]
+    begins = then[0]["sequence"] if then else later["first_retained"]
+    held = first[0]["sequence"] if first else newest + 1
+    return (later["run_id"] == earlier["run_id"] and later["latest_sequence"] >= newest
+            and earlier["first_retained"] <= later["first_retained"] <= begins <= newest + 1
+            and unrecorded(later) == unrecorded(earlier)
+            and all(event["sequence"] == index for index, event in enumerate(then, begins))
+            and [event for event in first if event["sequence"] >= begins]
+            == [event for event in then if held <= event["sequence"] <= newest])
 
 
 class ContractEvidence:
@@ -131,9 +160,8 @@ class ContractEvidence:
         return steady(answer) if route == "/health" else answer
 
     async def read_events(self) -> dict[str, Any]:
-        page = await asyncio.to_thread(self.client.events_after, 0, self.run_id)
-        return {key: page[key] for key in ("run_id", "events", "latest_sequence", "first_retained", "dropped_events",
-                                           "truncated")}
+        page = await asyncio.to_thread(self.client.held_events, self.run_id)
+        return {key: page[key] for key in EVENT_KEYS}
 
     async def capture(self, minutes: int, *, end: Any = None, anomalies: Any = None) -> "ContractEvidence":
         if type(minutes) is not int or not 1 <= minutes <= 60:
@@ -174,6 +202,14 @@ class ContractEvidence:
                 and focused(controls, focus) == focused(self.controls, focus)
                 and self.references.catalog().get("sha256") == self.catalog["sha256"])
 
+    def history(self) -> str:
+        """What this capture covers of its window (D45)."""
+        return history(self.data, self.end - timedelta(minutes=self.minutes), self.end)
+
+    def window_events(self) -> list[dict[str, Any]]:
+        """The capture's events that are in its window: what is compared and cited."""
+        return in_window(self.data["events"], self.end - timedelta(minutes=self.minutes), self.end)
+
     def digest(self) -> str:
         """Bind the events, the window, the state, the manifest and the reference together."""
         return hashlib.sha256(json.dumps({
@@ -203,9 +239,15 @@ class ContractEvidence:
                 start = self.end - timedelta(minutes=minutes)
                 matching = in_window(self.data["events"], start, self.end)
                 limitations = [f"Events as {self.manifest.data['title']} reports them; no proof of intent."]
-                if self.data["dropped_events"] or self.data["truncated"] or self.data["first_retained"] != 1:
-                    limitations.append("Incomplete event history: dropped or unretained events may hide activity.")
-                elif len(matching) > limit:
+                held = self.history()
+                if self.data["truncated"] or unrecorded(self.data) or held == INCOMPLETE:
+                    limitations.append("Incomplete event history: missing events may hide activity.")
+                elif held == PART_WINDOW:
+                    limitations.append("The system no longer holds this window's oldest events: earlier activity in it "
+                                       "can't be seen.")
+                elif held == WHOLE_WINDOW:
+                    limitations.append("The run has events older than this window; they aren't listed.")
+                if len(matching) > limit:
                     limitations.append(f"Only the newest {limit} of the window's {len(matching)} events are listed; "
                                        "the capture holds them all.")
                 result = {"status": "ok", "mode": self.mode, "run_id": self.run_id, "window_minutes": minutes,
@@ -218,12 +260,12 @@ class ContractEvidence:
             result = {"status": "ok", "mode": self.mode, "system": self.manifest.system, "run_id": self.run_id,
                       "captured_at": self.end.isoformat(), "mission": self.manifest.data["mission"],
                       "health": self.health, "controls": self.controls, "anomalies": self.anomalies,
+                      "history": self.history(),
                       "reference_sha256": self.catalog["sha256"],
                       "mission_dependencies": dependencies(self.references),
-                      "limitations": ["Read-only evidence. Response only proposes; a control runs only after an "
-                                      "operator approves the exact proposal, or bounded autonomy's deterministic "
-                                      "checks pass for an eligible action, and the deterministic Executor "
-                                      "rechecks it."]}
+                      "limitations": ["Read-only evidence. The Response agent only proposes; a control runs only after an "
+                                      "operator approves the exact proposal, or the automatic checks pass for an "
+                                      "eligible action, and the Execution agent rechecks it."]}
         elif name == "get_reference_catalog":
             result = self.references.catalog()
         else:
@@ -246,7 +288,7 @@ class ContractResponseEvidence(ContractEvidence):
             raise ValueError("Unknown analysis tool.")
         state = state_of(self.controls, self.health)
         if name == "simulate_response":
-            units = self.model.units(self.data["events"], self.profile.baseline(self.references), self.anomalies)
+            units = self.model.units(self.window_events(), self.profile.baseline(self.references), self.anomalies)
             return self.model.simulate(action, state, units)
         return self.model.impact(action, state, dependencies(self.references),
                                  getattr(self.profile, "reviewed_map", None))

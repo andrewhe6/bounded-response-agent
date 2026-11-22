@@ -1,4 +1,4 @@
-"""`bounded-agent attach`: one guided command from a location to a running agent (Q2, decision D26).
+"""`bounded-agent attach`: one guided command from a location to a running instance (Q2, decision D26).
 
     bounded-agent attach [LOCATION] [--name SYSTEM] [--port N] [--container] [--answers FILE] [--yes]
 
@@ -19,16 +19,16 @@ that has none (Q18b). On a computer `bounded-agent setup` hasn't prepared yet, a
    with it and, if the person says yes, runs exactly that command (D26, amended by Q7), then waits
    for the contract to answer. A system whose reads answer with no token and whose manifest attach
    drafts is watched at once instead (Q18a, D38): no token, no override and no restart until a
-   person lets the agent act (`bounded-agent review`, Q19).
+   person lets Bounded Response act (`bounded-agent review`, Q19).
 4. **Check** (Q2c, `bounded-agent verify-system`): the system against the contract, read-only.
 5. **Manifest** (Q2d, `bounded-agent draft`, then Q4's `bounded-agent review`): the reviewed manifest
    this build ships for the system, or a local draft that observes only until a person reviews it
    part by part and pins it in the local lock (D27); attach offers that review at once.
 6. **Run** (Q2e, `bounded-agent start`): the settings (with `[watch] analyze_headless`, so its
-   analyses run with no dashboard open, Q18e), a free loopback port, one agent in the background,
+   analyses run with no dashboard open, Q18e), a free loopback port, one instance in the background,
    and the dashboard, opened in the browser when someone is at the terminal.
 
-Until the manifest is pinned, attach and the agent send the system nothing but reads. Attach runs no
+Until the manifest is pinned, attach and Bounded Response send the system nothing but reads. Attach runs no
 Docker command but the fixed reads (`ls`, `config`, and `logs` to propose a log format) and the
 confirmed `up` (compose.py), and never prints a token.
 """
@@ -50,10 +50,10 @@ from integrations.contract.manifest import load
 from product import paths
 from product.integration import Check
 
-OPT_IN = ("bounded-response.agent", "read")  # D21's label: the agent may read this service's runtime
+OPT_IN = ("bounded-response.agent", "read")  # D21's label: Bounded Response may read this service's runtime
 LABEL = "bounded-response.attach"            # Q18d's label: how a service attaches
 LOG_FORMATS = ("access", "json", "auth")
-CONTROLS = [("http", "over HTTP, with the agent's control token (the contract's way)"),
+CONTROLS = [("http", "over HTTP, with Bounded Response's control token (the contract's way)"),
             ("exec", "through the system's own control program, run in one of its services")]
 READY_WAIT = 120  # seconds the contract has to answer after attach started the project
 
@@ -123,7 +123,7 @@ def contract_step(location: locate.Location, asker: Asker, say: Callable[[str], 
         default = name or locate.system_name(location.project.name if location.project else "system")
         system = asker.text("system", "The system wants a read token before it says its name. Its short name",
                             default=default, check=_system)
-        say(f"{chosen.url} serves the agent contract and wants the agent's read token first.")
+        say(f"{chosen.url} serves the agent contract and wants Bounded Response's read token first.")
     _not_elsewhere(system, location)
     record = Attached(system=system, kind=location.kind, read_url=chosen.url, control_url=chosen.url,
                       service=chosen.service, read_identity=(chosen.ready or {}).get("read_identity", "bearer"),
@@ -134,7 +134,7 @@ def contract_step(location: locate.Location, asker: Asker, say: Callable[[str], 
         record.files = [str(path) for path in location.project.files]
         if any(service.labels.get(OPT_IN[0]) == OPT_IN[1] for service in location.summary.services.values()):
             record.docker_project = location.project.name
-            say(f"The project opted in to read-only container counters ({OPT_IN[0]}={OPT_IN[1]}): the agent reads them.")
+            say(f"The project opted in to read-only container counters ({OPT_IN[0]}={OPT_IN[1]}): Bounded Response reads them.")
     _controls(record, location, asker, say)
     if location.kind == "compose":
         internal(record, location)
@@ -153,8 +153,8 @@ def reads_open(url: str) -> bool:
 def watches_first(record: Attached, reads: Callable[[str], bool] = reads_open) -> bool:
     """Q18a (D38): a contract system whose reads answer with no token, whose manifest attach drafts
     and whose controls go over HTTP is watched at once, with no token, no override and no restart;
-    its tokens come when a person lets the agent act (Q19). One whose reads need a token, one that
-    needs the adapter (its output reaches the agent through the override) and one with a manifest
+    its tokens come when a person lets Bounded Response act (Q19). One whose reads need a token, one that
+    needs the adapter (its output reaches Bounded Response through the override) and one with a manifest
     this build ships keep today's order."""
     return (not record.adapter and record.read_identity != "bearer" and record.manifest == "local"
             and record.control_via == "http" and not (identities.secrets_folder(record) / "control.token").exists()
@@ -220,7 +220,7 @@ def labeled_projects(say: Callable[[str], None], *, runner=compose.docker_local.
 
 
 def internal(record: Attached, location: locate.Location) -> None:
-    """The contract's URLs on the project's own network, for an agent in a container (Q2e)."""
+    """The contract's URLs on the project's own network, for an instance in a container (Q2e)."""
     service = location.summary.services.get(record.service or "")
     if service is None:
         return
@@ -250,12 +250,12 @@ def _not_elsewhere(system: str, location: locate.Location) -> None:
 
 
 def _controls(record: Attached, location: locate.Location, asker: Asker, say: Callable[[str], None]) -> None:
-    via = asker.choose("control_via", f"How does the agent send controls to {record.system}?", CONTROLS,
+    via = asker.choose("control_via", f"How does Bounded Response send controls to {record.system}?", CONTROLS,
                        default="http") if location.kind == "compose" else "http"
     record.control_via = via
     if via == "exec":
         if record.mode == "container":
-            raise Stop("An agent in a container reaches no Docker: choose controls over HTTP for it.")
+            raise Stop("An instance in a container reaches no Docker: choose controls over HTTP for it.")
         services = sorted(location.summary.services)
         record.exec_service = asker.choose("exec_service", "Which service runs the control program?",
                                            [(name, "") for name in services], default=record.service)
@@ -278,12 +278,12 @@ def _program(value: str) -> str:
 def identities_step(record: Attached, say: Callable[[str], None]) -> list[list[str]]:
     """The tokens, and the override command; returns the commands that start the project with it."""
     if record.read_identity != "bearer" and record.control_via != "http" and not record.adapter:
-        say(f"The agent needs no token for {record.system}: its reads are open on loopback and its controls go "
+        say(f"Bounded Response needs no token for {record.system}: its reads are open on loopback and its controls go "
             "through its own control program.")
         return []
     made = identities.make(record)
-    say(f"Made the agent's {' and '.join(made)} for {record.system} (kept in its private folder, never shown)."
-        if made else f"Kept the agent's tokens for {record.system}.")
+    say(f"Made Bounded Response's {' and '.join(made)} for {record.system} (kept in its private folder, never shown)."
+        if made else f"Kept Bounded Response's tokens for {record.system}.")
     if record.adapter:
         return []  # the adapter's own override mounts them (Q3)
     if record.kind != "compose" or record.service is None:
@@ -302,11 +302,11 @@ def identities_step(record: Attached, say: Callable[[str], None]) -> list[list[s
 def start_project(record: Attached, commands: list[list[str]], asker: Asker, say: Callable[[str], None], *,
                   runner=compose.docker_local.run, visible=compose.run_visible, prober=locate.probe,
                   sleep: Callable[[float], None] = time.sleep) -> bool:
-    """Start the project with the agent's override: attach runs the printed command once the person
+    """Start the project with Bounded Response's override: attach runs the printed command once the person
     says yes (D26, amended by Q7), or the person has run it. False: stop here, and continue later."""
     # A script runs it only when its answers say so; one that answered `started` ran it itself.
     if asker.yes("run_up", f"Run {'it' if len(commands) == 1 else 'them'} now? (it starts {record.project} with "
-                           "the agent's override on this computer's Docker)",
+                           "Bounded Response's override on this computer's Docker)",
                  default=asker.assume_yes or (asker.interactive and not asker.has("started"))):
         for command in commands:
             say(f"Running: {compose.shown(command)}")
@@ -341,7 +341,7 @@ def check_step(record: Attached, say: Callable[[str], None], *, client=None) -> 
     report(results, say)
     failed = [result for result in results if result.status == "FAIL"]
     if failed and record.read_identity == "bearer" and any("unauthorized" in result.detail for result in failed):
-        say("The system refuses the agent's read token: start it with the identities override first.")
+        say("The system refuses Bounded Response's read token: start it with the identities override first.")
     return not failed
 
 
@@ -379,7 +379,7 @@ def manifest_step(record: Attached, say: Callable[[str], None], *, client=None, 
         raise Stop(f"The system now calls itself {manifest['system']}, not {record.system}.")
     draft.write(folder, manifest, reference)
     say(f"Drafted the manifest and reference in {folder}: {len(manifest['actions'])} actions, "
-        f"{len(manifest['probes'])} probes. It observes only until a person reviews and pins it "
+        f"{len(manifest['probes'])} probes. It observes only until you review and pin it "
         f"(bounded-agent review {record.system}; TODO.md there lists what to decide).")
     return "drafted"
 
@@ -392,7 +392,7 @@ def setup_step(asker: Asker, say: Callable[[str], None]) -> None:
         return
     from bounded_agent import firstrun
 
-    say("This computer isn't set up for the agent yet: setting it up first (bounded-agent setup).")
+    say("This computer isn't set up for Bounded Response yet: setting it up first (bounded-agent setup).")
     if firstrun.setup(asker, say=say):
         raise Stop("Setup couldn't finish: fix what it says, then run bounded-agent attach again.")
 
@@ -405,21 +405,21 @@ def run_step(record: Attached, say: Callable[[str], None], *, port: int | None =
         stale = systems.stale_settings(record)
         if stale:
             raise Stop(f"Kept your {record.folder / 'integrations.toml'}, but {stale}. Fix it, or remove the file and "
-                       f"run bounded-agent attach {record.system} again to write it for this agent.")
+                       f"run bounded-agent attach {record.system} again to write it for this instance.")
     if record.mode == "container":
         from bounded_agent import container
         command = container.prepare(record, port=port)
-        say(f"The agent runs on {record.project}'s network. Start it with:\n  {command}\n"
+        say(f"The instance runs on {record.project}'s network. Start it with:\n  {command}\n"
             f"Then its dashboard is http://127.0.0.1:{record.port}.")
         return None
     state = start(record, port=port)
-    say(f"The agent for {record.system} runs: {state.url}" if state.running else
-        f"The agent for {record.system} didn't start: {state.detail}")
+    say(f"The instance for {record.system} runs: {state.url}" if state.running else
+        f"The instance for {record.system} didn't start: {state.detail}")
     return state
 
 
 def has_map(record: Attached) -> bool:
-    """A map beside the system's manifest (pinned or not yet), or the Mapper's draft for it."""
+    """A map beside the system's manifest (pinned or not yet), or the Mapper agent's draft for it."""
     from integrations.contract.manifest import MANIFESTS
 
     folder = record.folder if record.manifest == "local" else MANIFESTS / record.system
@@ -427,8 +427,8 @@ def has_map(record: Attached) -> bool:
 
 
 def map_step(record: Attached, say: Callable[[str], None], *, connect=None, model=None) -> str:
-    """Q24a (D41): attaching asks the Mapper for the system's map, once, when it has none. With a model
-    set up, the running agent is asked now; without one, its store remembers, and the agent maps the
+    """Q24a (D41): attaching asks the Mapper agent for the system's map, once, when it has none. With a model
+    set up, the running instance is asked now; without one, its store remembers, and Bounded Response maps the
     system at its first start with a model. Returns what happened."""
     from bounded_agent import pausing, terminal
     from product import investigation
@@ -437,17 +437,17 @@ def map_step(record: Attached, say: Callable[[str], None], *, connect=None, mode
         return "has_map"
     if not (model or investigation.model_configured)():
         pausing.store_setting(record, "map_at_attach", "wanted")
-        say(f"No model is set up yet: the Mapper maps {record.system} the first time its agent starts with one "
+        say(f"No model is set up yet: the Mapper agent maps {record.system} the first time its instance starts with one "
             "(bounded-agent setup adds one).")
         return "wanted"
     agent = (connect or terminal.connect)(record)
     status, reply = agent.call("POST", "/api/map/start", {"map": True}) if agent is not None else (0, None)
     if status != 202:
-        say(f"The Mapper couldn't start for {record.system} now"
+        say(f"The Mapper agent couldn't start for {record.system} now"
             + (f": {reply.get('error')}" if type(reply) is dict and reply.get("error") else "")
             + ". Ask for it from its dashboard's System tab.")
         return "not_started"
-    say(f"The Mapper maps {record.system} now, from what it already holds (up to 4 model calls); "
+    say(f"The Mapper agent maps {record.system} now, from what it already holds (up to 4 model calls); "
         f"bounded-agent review {record.system} shows its draft.")
     return "started"
 
@@ -528,7 +528,7 @@ def _attach_one(text: str | None, asker: Asker, *, name: str | None, port: int |
             say(f"Continuing with {record.system}, attached at {record.project or record.read_url}.")
         watching = watches_first(record, reads)
         if watching:
-            say(f"{record.system}'s reads answer with no token: the agent watches it now, with no token, no override "
+            say(f"{record.system}'s reads answer with no token: Bounded Response watches it now, with no token, no override "
                 "and no restart. Its tokens, and one restart, come when you let it act.")
             commands = []
         else:
@@ -548,7 +548,7 @@ def _attach_one(text: str | None, asker: Asker, *, name: str | None, port: int |
         state = run_step(record, say, port=port, start=start)
         if record.mode != "container":
             from bounded_agent import autostart
-            record.autostart = asker.yes("autostart", "Start this agent when you log in?", default=True)
+            record.autostart = asker.yes("autostart", "Start this instance when you log in?", default=True)
             systems.save(record)
             autostart.sync(say)
             if state is not None and state.running:
@@ -563,8 +563,8 @@ def _attach_one(text: str | None, asker: Asker, *, name: str | None, port: int |
     from bounded_agent.detach import pin_state
     pinned = pin_state(record)
     if pinned.startswith("pinned") and not watching:
-        say(f"{record.system}: manifest {pinned}; its controls run only after your approval, or under bounded "
-            "autonomy where its pinned policy allows it.")
+        say(f"{record.system}: manifest {pinned}; its controls run only after your approval, or automatically "
+            "where its pinned policy allows it.")
     else:
         say(f"{record.system}: watching; not yet allowed to act. Let it act: bounded-agent review {record.system}")
     return 0

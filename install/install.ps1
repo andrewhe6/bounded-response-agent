@@ -1,4 +1,4 @@
-# Install the bounded response agent on Windows (plan task Q7, decision D26).
+# Install Bounded Response on Windows (plan task Q7, decision D26).
 #
 # In PowerShell; it runs in your own session, so `bounded-agent` works in it at once:
 #
@@ -13,13 +13,13 @@
 #   powershell -ExecutionPolicy ByPass -File install.ps1 .\bounded_response_agent-4.0.0-py3-none-any.whl
 #
 # It installs uv if this computer has none (pinned below, from astral.sh), and uv installs Python
-# 3.14 if needed and the agent in a folder of its own, with the `bounded-agent` command on your PATH.
+# 3.14 if needed and Bounded Response in a folder of its own, with the `bounded-agent` command on your PATH.
 # Then it checks for Docker and runs `bounded-agent setup`; on a first install, setup offers to
 # attach a Compose project that is running. It needs no administrator rights and changes nothing
 # outside your user's folders (a clone keeps the build's own output, which git ignores).
 # BRA_NO_SETUP=1 skips the setup. Run it again to upgrade or repair: your settings are kept, and
-# the agents it stops for the upgrade start again afterwards. Everything runs inside the block
-# below, so nothing is left behind in your PowerShell session but the PATH that finds the agent.
+# the instances it stops for the upgrade start again afterwards. Everything runs inside the block
+# below, so nothing is left behind in your PowerShell session but the PATH that finds Bounded Response.
 
 & {
     $Version = "4.0.0"
@@ -46,7 +46,7 @@
     }
 
     if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
-        Write-Host "Installing uv $UvVersion (it installs Python 3.14 and the agent in folders of their own) ..."
+        Write-Host "Installing uv $UvVersion (it installs Python 3.14 and Bounded Response in folders of their own) ..."
         try {
             $UvInstaller = Invoke-RestMethod "https://astral.sh/uv/$UvVersion/install.ps1" -ErrorAction Stop
         } catch {
@@ -61,29 +61,29 @@
 
     $Upgrade = [bool](Get-Command bounded-agent -ErrorAction SilentlyContinue)
     if ($Upgrade) {
-        # A running agent holds its files open, and Windows won't replace them. `stop --all`
+        # A running instance holds its files open, and Windows won't replace them. `stop --all`
         # remembers which it stopped, and `start --again` starts those again after the install.
-        Write-Host "Stopping the running agents for the upgrade ..."
+        Write-Host "Stopping the running instances for the upgrade ..."
         & bounded-agent stop --all
     }
     $Out = $null
     try {
         if ($Clone) {
             $Out = Join-Path ([System.IO.Path]::GetTempPath()) ("bounded-agent-build-" + [guid]::NewGuid().ToString("N"))
-            Write-Host "Building the agent from the clone $Clone ..."
+            Write-Host "Building Bounded Response from the clone $Clone ..."
             & uv build --quiet --python 3.14 --out-dir $Out $Clone
             $Built = Get-ChildItem -Path $Out -Filter *.whl -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($LASTEXITCODE -ne 0 -or -not $Built) { Stop-Install "uv couldn't build the agent from the clone (its message is above)." }
+            if ($LASTEXITCODE -ne 0 -or -not $Built) { Stop-Install "uv couldn't build Bounded Response from the clone (its message is above)." }
             $Wheel = $Built.FullName
         }
-        Write-Host "Installing the agent from $Wheel ..."
+        Write-Host "Installing Bounded Response from $Wheel ..."
         & uv tool install --force --python 3.14 $Wheel
         if ($LASTEXITCODE -ne 0) {
             # A stopped agent's process may still be releasing the program's files: try once more.
             Start-Sleep -Seconds 5
             & uv tool install --force --python 3.14 $Wheel
         }
-        if ($LASTEXITCODE -ne 0) { Stop-Install "uv couldn't install the agent (its message is above). If a bounded-agent command still runs in another terminal (follow, dashboard, serve), stop it with Ctrl+C and run the installer again." }
+        if ($LASTEXITCODE -ne 0) { Stop-Install "uv couldn't install Bounded Response (its message is above). If a bounded-agent command still runs in another terminal (follow, dashboard, serve), stop it with Ctrl+C and run the installer again." }
     } finally {
         if ($Out) { Remove-Item -Recurse -Force $Out -ErrorAction SilentlyContinue }
     }

@@ -2,9 +2,9 @@
 # folder BRA_CONFIG_DIR names). It holds no secrets. Every key is checked strictly; unknown keys
 # are refused.
 #
-# The file holds exactly one connector table, named for the connector it configures; the agent runs
+# The file holds exactly one connector table, named for the connector it configures; the instance runs
 # that connector. Its keys are that connector's own (`bounded-agent check` validates them). This one is the
-# warehouse lab's. [watch] and [detection] below are the agent's own, for any connector.
+# warehouse lab's. [watch] and [detection] below are Bounded Response's own, for any connector.
 
 [warehouse]
 # The lab's read listener. Loopback only.
@@ -12,7 +12,7 @@ read_url = "http://127.0.0.1:8765"
 # The warehouse/ folder of a bounded-response-docker clone at the pinned lab tag.
 # Relative paths resolve beside this private file. Approved controls need it.
 lab_dir = "C:/path/to/bounded-response-docker/warehouse"
-# The lab contract MAJOR this agent build speaks.
+# The lab contract MAJOR this build speaks.
 contract = "3"
 
 # Or, for a system that serves the agent contract (docs/contracts/agent-contract-v1), instead of
@@ -28,9 +28,9 @@ contract = "3"
 [watch]
 # Seconds between the watch's model-free scans of the lab (2-30).
 scan_seconds = 2
-# Seconds with nothing flagged before the agent proposes the undo of its control (10-600).
+# Seconds with nothing flagged before Bounded Response proposes the undo of its control (10-600).
 undo_quiet_seconds = 30
-# Seconds a verified control or undo settles before the agent's follow-up analysis of it (10-600).
+# Seconds a verified control or undo settles before Bounded Response's follow-up analysis of it (10-600).
 follow_up_seconds = 30
 # The scan runs whenever the server runs. A model analysis of flagged activity starts with no
 # dashboard open only when this is true; bounded autonomy can then act with no one watching.
