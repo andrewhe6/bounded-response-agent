@@ -85,7 +85,7 @@ def test_the_command_prints_its_version_and_runs_the_checker_and_the_server(monk
     with pytest.raises(SystemExit):
         cli.main(["connect", "--read-url", "http://127.0.0.1:8775"])  # `bra connect` became `draft`
     # The clone keeps a script for the checker, which the launcher runs.
-    assert (REPO / "tools" / "check_setup.py").is_file()
+    assert (REPO / "dev" / "check_setup.py").is_file()
 
 
 def test_pyproject_matches_the_pins_and_names_the_command():

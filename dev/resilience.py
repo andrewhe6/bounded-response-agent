@@ -1,8 +1,8 @@
 """Q5's resilience runs, from a clone: an attached system's agent with one fault at its first control.
 
-    .venv\\Scripts\\python.exe tools\\resilience.py --fault before <system> [--port N]
-    .venv\\Scripts\\python.exe tools\\resilience.py --fault after  <system> [--port N]
-    .venv\\Scripts\\python.exe tools\\resilience.py --fault lost   <system> [--port N]
+    .venv\\Scripts\\python.exe dev\\resilience.py --fault before <system> [--port N]
+    .venv\\Scripts\\python.exe dev\\resilience.py --fault after  <system> [--port N]
+    .venv\\Scripts\\python.exe dev\\resilience.py --fault lost   <system> [--port N]
 
 It runs the same agent as `bounded-agent serve <system>`, with one change made here and nowhere in
 the shipped code: the first control the agent sends to the system meets the fault.

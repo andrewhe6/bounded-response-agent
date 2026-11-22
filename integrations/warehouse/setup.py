@@ -1,6 +1,6 @@
 """The warehouse connector's setup hooks (O1c): its settings, its setup checks and its launcher.
 
-`bounded_agent/check_setup.py` (`bounded-agent check`) and `tools/demo.py` reach the lab only through these hooks
+`bounded_agent/check_setup.py` (`bounded-agent check`) and `dev/demo.py` reach the lab only through these hooks
 (`product.integration.ConnectorSetup`), found by name through `product.registry`. This module loads
 with the standard library alone; a check that needs the agent's packages imports them when it runs
 and says so if they are missing. Nothing here writes to the lab, calls a model, opens the lab
@@ -155,7 +155,7 @@ def check_console_port(lab_answers: bool | None) -> Check:
     if not localhost.listening(port):
         return Check("OK", name, "free for the lab's console")
     if "LAB_CONSOLE_PORT" not in os.environ and lab_answers is not None:
-        return Check("WARN", name, "used by another program; tools/demo.py up picks the next free port for the "
+        return Check("WARN", name, "used by another program; dev/demo.py up picks the next free port for the "
                      "console", "Nothing to do with the launcher. Starting the lab by hand with docker compose? "
                      "Set LAB_CONSOLE_PORT to a free port first.")
     other = port + 1 if port < 65535 else 8768
@@ -199,7 +199,7 @@ def choose_console_port() -> tuple[int | None, str]:
 
 
 class WarehouseLauncher:
-    """Starts and stops the lab with `docker compose` in its folder (tools/demo.py up, down, status)."""
+    """Starts and stops the lab with `docker compose` in its folder (dev/demo.py up, down, status)."""
 
     console_name = "the lab console"
     console_hint = "For the lab console run, in the lab folder: docker compose exec orders python demo.py console"
@@ -284,7 +284,7 @@ class WarehouseSetup:
         try:
             settings = warehouse_settings.load_warehouse_settings()
         except ValueError as error:
-            raise ValueError(f"integrations.toml: {error} Run: python tools/demo.py setup") from None
+            raise ValueError(f"integrations.toml: {error} Run: python dev/demo.py setup") from None
         if settings.lab_dir is None or not (settings.lab_dir / "compose.yaml").is_file():
             raise ValueError(f"Set lab_dir in integrations.toml in {paths.config_hint()} to the warehouse folder of "
                              "a bounded-response-docker clone (the folder with compose.yaml).")

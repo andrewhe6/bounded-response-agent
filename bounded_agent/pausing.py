@@ -148,10 +148,3 @@ def enable(system: str, say: Callable[[str], None] = print, *, agent: terminal.A
             break
         sleep(0.5)
     return 0
-
-
-def state_text(record: Attached, running: bool) -> str:
-    """How `list`, `status` and `requests` name an agent's state: running, paused or not running."""
-    if paused(record):
-        return "paused" + ("" if running else ", not running")
-    return "running" if running else "not running"

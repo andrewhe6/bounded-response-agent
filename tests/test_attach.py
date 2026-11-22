@@ -20,7 +20,6 @@ import pytest
 from bounded_agent import agents, attach, cli, compose, container, detach, identities, locate, systems
 from bounded_agent.ask import Asker
 from contract_kit.listener import serve
-from integrations.contract import docker_local
 from integrations.contract.connector import ContractConnector
 from integrations.contract.settings import ContractSettings
 from notes_system import NotesSystem
@@ -434,13 +433,13 @@ def test_the_dashboard_says_which_agent_answers_without_a_token():
 
 
 def test_the_resilience_harness_faults_only_the_first_control(monkeypatch):
-    # Q5's clone-only harness (tools/resilience.py) changes no shipped code: it wraps the client here.
+    # Q5's clone-only harness (dev/resilience.py) changes no shipped code: it wraps the client here.
     import importlib.util
 
     from integrations.contract import client
 
     monkeypatch.setattr(client.ContractClient, "send", client.ContractClient.send)  # restored afterwards
-    spec = importlib.util.spec_from_file_location("resilience", REPO / "tools" / "resilience.py")
+    spec = importlib.util.spec_from_file_location("resilience", REPO / "dev" / "resilience.py")
     harness = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(harness)
     harness.install("lost")
@@ -537,7 +536,7 @@ def test_the_container_mode_writes_a_hardened_override_and_never_runs_it(home, m
     text = (record.folder / container.OVERRIDE).read_text(encoding="utf-8")
     assert '"127.0.0.1:8001:8001"' in text and '"--port", "8001", "--listen-all"' in text and "read_only: true" in text and "cap_drop: [ALL]" in text
     assert "docker.sock" not in text and "network_mode" not in text and "privileged" not in text
-    assert f"/config/systems/notes:ro" in text and "systems/other" not in text  # only this system's tokens
+    assert "/config/systems/notes:ro" in text and "systems/other" not in text  # only this system's tokens
     assert "llm_gateway_key.txt:ro" in text and "networks: [default, backend]" in text
     context = home / "runtime" / "notes" / "image"
     assert (context / "Dockerfile").is_file() and (context / "product" / "paths.py").is_file()
@@ -567,7 +566,6 @@ def test_the_container_mode_writes_a_hardened_override_and_never_runs_it(home, m
 
 
 def test_the_checker_knows_an_attached_systems_store_and_port(home, monkeypatch):
-    import importlib
 
     from bounded_agent import check_setup
     from integrations.contract.setup import ContractSetup

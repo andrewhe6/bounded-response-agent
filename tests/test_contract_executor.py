@@ -17,7 +17,6 @@ from contract_fixture import connected
 from fakes import FakeModel, final, final_report, proposal, settings
 from integrations.contract.client import ContractProblem
 from integrations.contract.executor import derived
-from notes_system import FLOW
 from product.response import ResponseRunner
 from product.grants import GrantAuthority
 from product.investigation import InvestigationRunner

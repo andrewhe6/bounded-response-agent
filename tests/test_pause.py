@@ -144,7 +144,6 @@ def test_disable_and_enable_with_the_agent_stopped_write_its_store(attached_sign
     said = []
     assert pausing.disable("signin", Asker(interactive=False), said.append) == 0
     assert "it starts paused" in said[0] and pausing.paused(RECORD) is True
-    assert pausing.state_text(RECORD, running=False) == "paused, not running"
     assert pausing.enable("signin", said.append) == 0 and pausing.paused(RECORD) is False
 
 

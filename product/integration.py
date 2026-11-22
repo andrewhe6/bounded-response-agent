@@ -67,7 +67,7 @@ class Check(NamedTuple):
 
 @runtime_checkable
 class Launcher(Protocol):
-    """How `tools/demo.py` starts and stops a system on this computer. It never sends an operator
+    """How `dev/demo.py` starts and stops a system on this computer. It never sends an operator
     action (an attack, a scenario, a fault) to the system: those stay in the system's own tools."""
 
     console_name: str    # what the operator calls the system's own console ("the system console")

@@ -2,10 +2,10 @@
 
 Run it from the repository root with any Python 3.14:
 
-    python tools/demo.py setup     # the virtual environment, its packages, and the private files
-    python tools/demo.py up        # the connected system, then the dashboard; opens both in the browser
-    python tools/demo.py status    # what is running
-    python tools/demo.py down      # stops the dashboard, then the system (--volumes deletes its state)
+    python dev/demo.py setup     # the virtual environment, its packages, and the private files
+    python dev/demo.py up        # the connected system, then the dashboard; opens both in the browser
+    python dev/demo.py status    # what is running
+    python dev/demo.py down      # stops the dashboard, then the system (--volumes deletes its state)
 
 `setup` never overwrites a private file: it copies a template only where none exists, and says
 what to fill in. `up` starts the system the private settings name through its connector's launcher
@@ -134,7 +134,7 @@ def setup(_args) -> int:
         "warehouse folder); in overrides.toml set the model, base_url and api_key_file of your "
         "OpenAI-compatible gateway, and put the key in that file.")
     say("Checking the setup (the system isn't started yet) ...")
-    return localhost.run([str(venv_python()), str(ROOT / "tools" / "check_setup.py"), "--no-lab"]).returncode
+    return localhost.run([str(venv_python()), str(ROOT / "dev" / "check_setup.py"), "--no-lab"]).returncode
 
 
 def up(args) -> int:
@@ -205,7 +205,7 @@ def status(_args) -> int:
     if record and dashboard_answers(record["port"]):
         say(f"Dashboard: running at {dashboard_url(record['port'])}")
     else:
-        say("Dashboard: not running (start both with: python tools/demo.py up)")
+        say("Dashboard: not running (start both with: python dev/demo.py up)")
     return 0 if ready else 1
 
 

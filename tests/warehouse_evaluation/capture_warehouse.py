@@ -350,7 +350,7 @@ def capture(replace: bool, skip_verify: bool) -> None:
         label = spec["label"]
         transcript.section(f"{label} — `{' '.join(spec['start'])}`")
         print(f"{label}: {' '.join(spec['start'])}")
-        started = operator(transcript, spec["start"], f"01-initial")
+        started = operator(transcript, spec["start"], "01-initial")
         run_id = started["run_id"]
         checkpoints = [checkpoint(label, 1, "initial", run_id, spec.get("tail_views", []))]
         for index, (args, name) in enumerate(spec["steps"], start=2):

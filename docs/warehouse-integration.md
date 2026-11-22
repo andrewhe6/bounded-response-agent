@@ -67,7 +67,7 @@ The contract's "What the agent may call" table (contract 3.1) is the rule:
   pages, through the same read-only adapter. `/metrics` is read strictly: the exact
   key sets, the bound run, the series and label values this build knows, and at
   most 256 series; anything else fails closed. The setup checker
-  (`tools/check_setup.py`) reads the same routes once, plus `/rules`.
+  (`dev/check_setup.py`) reads the same routes once, plus `/rules`.
 - Reconciliation after a restart (`integrations/warehouse/operations.py`): the
   same reads, never a write.
 - The Executor: those reads, with the `run_id` guard on `/events`, plus `/ready`.

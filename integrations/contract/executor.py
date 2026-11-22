@@ -77,7 +77,6 @@ class ContractExecutor:
         self.before_write = before_write
         self.operation_id = getattr(before_write, "operation_id", None) or "OP-" + secrets.token_hex(6).upper()
         self.audit_failed = False
-        self.writes = 0
 
     def spec(self, name: str) -> Mapping[str, Any]:
         forward = self.catalog.REGISTRY[name].reverses or name
@@ -167,7 +166,6 @@ class ContractExecutor:
             raise Stopped("denied_not_recorded")
         entry = self.catalog.REGISTRY[action]
         body = self.body(action, operation, record)
-        self.writes += 1
         try:
             answer = await asyncio.to_thread(self.client.send, "controls", action, body)
         except ContractProblem as problem:

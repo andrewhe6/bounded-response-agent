@@ -5,6 +5,7 @@ import json
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -236,7 +237,7 @@ def test_configured_read_url_and_invalid_settings(monkeypatch, tmp_path):
 @pytest.mark.parametrize("change", ["reset", "new_event", "references"])
 def test_changes_during_model_reject_report(change, tmp_path):
     ref = tmp_path / "reference.json"
-    ref.write_bytes((warehouse.Path(warehouse.__file__).parents[2] / "reference" / "warehouse_reference.json").read_bytes())
+    ref.write_bytes((Path(warehouse.__file__).parents[2] / "reference" / "warehouse_reference.json").read_bytes())
     reads = DockerReads()
     async def check():
         client = await warehouse.WarehouseEvidence(reads, ReferenceStore(ref)).capture(5)

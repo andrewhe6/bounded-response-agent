@@ -156,10 +156,10 @@ in `~/.bounded-response-conf/` (it never overwrites existing files). To keep the
 set `BRA_CONFIG_DIR` to a folder outside every repository first.
 
 ```powershell
-py -3.14 tools\demo.py setup
+py -3.14 dev\demo.py setup
 ```
 
-bash: `python3.14 tools/demo.py setup`
+bash: `python3.14 dev/demo.py setup`
 
 **3. Fill in the settings it created**, in that folder:
 
@@ -179,10 +179,10 @@ runs the setup checker and `bounded-agent version` prints the version and the se
 Start Docker Desktop, then from the `bounded-response-agent` folder:
 
 ```powershell
-.venv\Scripts\python.exe tools\demo.py up
+.venv\Scripts\python.exe dev\demo.py up
 ```
 
-bash: `.venv/bin/python tools/demo.py up`
+bash: `.venv/bin/python dev/demo.py up`
 
 This starts the lab and the agent, and opens two browser tabs:
 
@@ -197,7 +197,7 @@ This starts the lab and the agent, and opens two browser tabs:
 
 The dashboard tries 8000–8099 and the console tries 8767–8799, skipping occupied ports. If those
 ranges are full, the OS chooses a free port. Running `up` again reuses the running demo;
-`tools\demo.py status` shows its dashboard URL and recorded console port.
+`dev\demo.py status` shows its dashboard URL and recorded console port.
 
 To require an exact port, use `up --port 8001` for the dashboard or set
 `$env:LAB_CONSOLE_PORT = "8768"` (bash: `export LAB_CONSOLE_PORT=8768`) for the console. An occupied
@@ -247,10 +247,10 @@ attack.
 ## Stop
 
 ```powershell
-.venv\Scripts\python.exe tools\demo.py down
+.venv\Scripts\python.exe dev\demo.py down
 ```
 
-`down --volumes` also deletes the lab's state. `tools\demo.py status` says what is running.
+`down --volumes` also deletes the lab's state. `dev\demo.py status` says what is running.
 
 ## The document portal, from a clone
 
@@ -274,7 +274,7 @@ beside it.
 Run the setup checker. Every problem it finds comes with a fix, and it never prints your key:
 
 ```powershell
-.venv\Scripts\python.exe tools\check_setup.py
+.venv\Scripts\python.exe dev\check_setup.py
 ```
 
 - **`up` says the lab didn't start:** check Docker Desktop and ports 8765/8766. If you set
@@ -288,7 +288,7 @@ Run the setup checker. Every problem it finds comes with a fix, and it never pri
   or wait 30 seconds after it stopped.
 - **The setup checker warns that `hourly_model_calls` is no longer used:** delete that line from
   `integrations.toml`; there is no hourly cap any more.
-- **An explicit dashboard port is taken:** omit `--port`; plain `tools\demo.py up` selects a free one.
+- **An explicit dashboard port is taken:** omit `--port`; plain `dev\demo.py up` selects a free one.
 
 ## Run the tests
 

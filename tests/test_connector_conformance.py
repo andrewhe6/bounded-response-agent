@@ -6,7 +6,7 @@ the kiosk and two more contract systems (the notes service, and the document por
 manifest, O15e) through the same parametrized checks: the interface and its
 version, no grant in anything shown, a malformed or refused read classified honestly, an
 idempotent lookup that only reads, and a map consistent with its topology. O12a checks the notes
-service with `tools/verify_system.py`'s checks, and a system that leaks a token or names a
+service with `bounded-agent verify-system`'s checks, and a system that leaks a token or names a
 scenario; tests/test_portal.py checks the portal the same way.
 """
 

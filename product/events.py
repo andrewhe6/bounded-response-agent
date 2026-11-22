@@ -17,7 +17,7 @@ leaves it out and says so.
 
 from __future__ import annotations
 
-from typing import Any, Mapping
+from typing import Any
 
 FIELDS = ("event_id", "timestamp", "event_type", "source_asset", "outcome", "detail")
 OUTCOMES = frozenset({"observed", "allowed", "denied", "failed", "changed"})
@@ -31,8 +31,3 @@ def common(system: str, event: Any) -> dict[str, Any] | None:
                        for key in ("event_id", "timestamp", "event_type", "source_asset"))):
         return None
     return {**event, "source_id": f"{system}/{event['source_asset']}"}
-
-
-def source_id(event: Mapping[str, Any]) -> str | None:
-    value = event.get("source_id")
-    return value if type(value) is str else None

@@ -20,7 +20,7 @@ from pydantic import Field
 
 from integrations.warehouse import actions
 # The generic approval record and control desk, re-exported for the warehouse's callers and tests.
-from product.approvals import STATUSES, ApprovalRequests, ControlDesk, approvals, denied, desk  # noqa: F401
+from product.approvals import approvals, denied, desk
 
 # Records a request; changes no control. Never offered to a model.
 RECORDS = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True,

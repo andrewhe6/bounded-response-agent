@@ -39,7 +39,6 @@ BUDGET_MESSAGE = ("The Mapper reached its model budget (decision 0002: 4 calls a
 MAX_FUNCTIONS, MAX_CITED, MAX_ROUTINE, MAX_UNSURE = 12, 60, 320, 12
 CRITICALITY = ("mission", "business", "supporting")
 FUNCTION = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
-MAP_ID = re.compile(r"^MAP-[A-F0-9]{16}$")
 ITEM_ID = r"^[NE]-[0-9A-F]{10}$"
 # Words that never reach or leave the Mapper: what the operators call their attacks and scenarios.
 SCENARIO_WORDS = re.compile(r"\b(scenarios?|attacks?|answer[_ ]key|expected[_ ]answers?)\b", re.IGNORECASE)

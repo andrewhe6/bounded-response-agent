@@ -67,7 +67,7 @@ def test_the_wheel_carries_everything_the_agent_reads_at_run_time(wheel):
                    "reference/warehouse_reference.json", "deploy/Dockerfile", "config/overrides.example.toml"):
         assert needed in names, needed
     # Nothing private, generated or clone-only.
-    assert not [name for name in names if name.split("/")[0] in {"tests", "tools", "runtime", "secrets", ".venv", "docs"}]
+    assert not [name for name in names if name.split("/")[0] in {"tests", "dev", "runtime", "secrets", ".venv", "docs"}]
     assert not [name for name in names if "__pycache__" in name or name.endswith(".pyc")]
     entry = next(name for name in names if name.endswith(".dist-info/entry_points.txt"))
     scripts = zipfile.ZipFile(wheel).read(entry).decode("utf-8")

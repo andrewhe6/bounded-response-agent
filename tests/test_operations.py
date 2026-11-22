@@ -11,7 +11,6 @@ import asyncio
 import json
 from datetime import datetime, timedelta, timezone
 
-import pytest
 from starlette.testclient import TestClient
 
 import server

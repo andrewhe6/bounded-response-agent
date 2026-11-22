@@ -1,6 +1,5 @@
 """The automatic watch through the dashboard server, on the vendored lab, with fake models."""
 
-import asyncio
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -11,7 +10,7 @@ from starlette.testclient import TestClient
 from product import investigation
 import server
 from integrations.warehouse import read_tools as warehouse_mcp
-from integrations.warehouse import watch as warehouse_watch
+from product import watch as watch_core
 from product.response import ResponseRunner
 from product.investigation import InvestigationRunner
 from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
@@ -405,7 +404,7 @@ def test_the_agent_proposes_the_undo_after_a_quiet_period_and_the_lab_returns_to
     assert browser.get("/api/watch").json()["last_scan"]["applied"] == ["restrict_network_flow"]
     tick(browser, app)
     assert browser.get("/api/rollback").json()["status"] == "available"  # not quiet for long enough yet
-    app.state.watch.quiet_since -= warehouse_watch.UNDO_QUIET
+    app.state.watch.quiet_since -= watch_core.UNDO_QUIET
     tick(browser, app)
     undo = browser.get("/api/rollback").json()
     assert undo["status"] == "proposed" and undo["proposal"]["proposed_by"] == "agent"
@@ -435,13 +434,13 @@ def test_a_rejected_undo_keeps_the_control_and_stays_requestable(lab, watched):
     browser.post("/api/response/review", json={**exact(proposal), "choice": "approve", "execute": True})
     browser.portal.call(lambda: app.state.executor_task)
     tick(browser, app)
-    app.state.watch.quiet_since -= warehouse_watch.UNDO_QUIET
+    app.state.watch.quiet_since -= watch_core.UNDO_QUIET
     tick(browser, app)
     undo = browser.get("/api/rollback").json()["proposal"]
     review = {key: undo[key] for key in ("rollback_id", "action", "target")}
     assert browser.post("/api/rollback/review", json={**review, "choice": "reject"}).json()["status"] == "rejected"
     assert log(browser, "agent")[-1] == "operator rejected the undo; restrict_network_flow stays in effect"
-    app.state.watch.quiet_since -= warehouse_watch.UNDO_QUIET
+    app.state.watch.quiet_since -= watch_core.UNDO_QUIET
     for _ in range(3):
         tick(browser, app)
     state = browser.get("/api/rollback").json()
@@ -492,7 +491,7 @@ def restore(browser, app, choice="approve"):
 
 
 def quiet(app):
-    app.state.watch.quiet_since -= warehouse_watch.UNDO_QUIET
+    app.state.watch.quiet_since -= watch_core.UNDO_QUIET
 
 
 def test_a_stack_of_controls_is_undone_newest_first_and_the_lab_returns_to_normal(lab, watched):

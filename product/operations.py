@@ -39,7 +39,6 @@ RENEW_EVERY = timedelta(seconds=5)   # a held lease is renewed at most this ofte
 KINDS = ("control", "rollback", "repair")
 OPERATION_ID = re.compile(r"^OP-[0-9A-F]{12}$")
 VERDICTS = ("applied", "reversed", "not_applied", "unknown")
-SETTLED = ("finished", "abandoned", "reconciled")
 
 
 def system_name(connector: str, system_key: str) -> str:

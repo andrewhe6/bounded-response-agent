@@ -5,7 +5,6 @@ built or started, and the app's admin token comes from a file and is never print
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 import pytest

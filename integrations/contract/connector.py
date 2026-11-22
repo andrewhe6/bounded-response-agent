@@ -24,7 +24,7 @@ from integrations.contract import scan as scanning
 from integrations.contract.catalog import Catalog
 from integrations.contract.client import ContractClient, Transport, http_transport
 from integrations.contract.detection import Detection, describe_series
-from integrations.contract.evidence import (ANALYSIS_TOOLS, ContractResponseEvidence, ContractEvidence, dependencies,
+from integrations.contract.evidence import (ANALYSIS_TOOLS, ContractEvidence, ContractResponseEvidence,
                                             history_complete, state_of)
 from integrations.contract.manifest import MONITORING, Manifest, load, load_map, load_options
 from integrations.contract.runtime import RuntimeReader

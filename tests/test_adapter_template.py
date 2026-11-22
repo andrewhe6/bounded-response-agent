@@ -29,7 +29,7 @@ def load(path: Path, name: str):
 
 
 adapter_module = load(TEMPLATE / "adapter.py", "adapter_template")
-vendor_kit = load(REPO / "tools" / "vendor_kit.py", "vendor_kit")
+vendor_kit = load(REPO / "dev" / "vendor_kit.py", "vendor_kit")
 
 
 class App:

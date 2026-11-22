@@ -417,7 +417,7 @@ def identities_for(record: Attached, asker: Asker, say: Callable[[str], None], *
     """Q19c: a system watched without tokens (Q18a) gets them now: made, mounted by the override,
     the project restarted with exactly the printed command once the person says yes, and named in
     its settings. False when the restart failed."""
-    from bounded_agent import attach, compose, identities
+    from bounded_agent import compose, identities
 
     if record.control_via != "http" or record.adapter or (identities.secrets_folder(record) / "control.token").exists():
         return True

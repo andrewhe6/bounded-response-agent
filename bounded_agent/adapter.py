@@ -63,10 +63,6 @@ KINDS = ["restrict_flow", "block_destination", "revoke_credential", "disable_acc
 OUTCOMES = {"allowed", "denied", "failed", "observed"}
 
 
-class Declined(Exception):
-    """The person chose no adapter."""
-
-
 def template_module():
     """The adapter template, loaded in process to check a configuration before it is written."""
     path = paths.shipped("templates/adapter/adapter.py")

@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 
 from integrations.warehouse import actions
-from integrations.warehouse import response as warehouse_response
 from product.response import ResponseRunner
 from product.investigation import InvestigationRunner
 from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore

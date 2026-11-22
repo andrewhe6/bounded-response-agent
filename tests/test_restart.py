@@ -12,7 +12,7 @@ from starlette.testclient import TestClient
 from product import investigation
 import server
 from integrations.warehouse import read_tools as warehouse_mcp
-from integrations.warehouse import watch as warehouse_watch
+from product import watch as watch_core
 from product.agent_store import AgentStore
 from product.response import ResponseRunner
 from fakes import FakeModel, final, settings
@@ -109,7 +109,7 @@ def test_a_restart_after_a_verified_control_analyzes_nothing_again_and_can_still
     assert [record["action"] for record in dashboard.executions] == ["restrict_network_flow"]
     assert browser.get("/api/watch").json()["last_scan"]["outside"] == []  # still recognized as the agent's own
 
-    app.state.watch.quiet_since -= warehouse_watch.UNDO_QUIET
+    app.state.watch.quiet_since -= watch_core.UNDO_QUIET
     tick(browser, app)
     undo = browser.get("/api/rollback").json()["proposal"]
     assert undo["proposed_by"] == "agent" and undo["action"] == "allow_network_flow"
@@ -122,7 +122,7 @@ def test_a_restart_after_a_verified_control_analyzes_nothing_again_and_can_still
 
     browser, app = start()  # a third start: the undo was offered once, and nothing else is pending
     tick(browser, app)
-    app.state.watch.quiet_since -= warehouse_watch.UNDO_QUIET
+    app.state.watch.quiet_since -= watch_core.UNDO_QUIET
     tick(browser, app)
     assert browser.get("/api/rollback").json()["status"] in {"idle", "available"} and calls == ["investigation", "response"]
 

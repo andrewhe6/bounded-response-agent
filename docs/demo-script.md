@@ -7,7 +7,7 @@ every step without Docker or a model (`tests/test_matrix.py`).
 
 ## Before the audience arrives
 
-1. Start Docker Desktop. From the agent folder run `tools/demo.py up` (see [demo.md](demo.md); free ports
+1. Start Docker Desktop. From the agent folder run `dev/demo.py up` (see [demo.md](demo.md); free ports
    are selected automatically for both interfaces). It opens two tabs: the **agent dashboard**
    and the **lab console**. Put them side by side.
 2. Check the dashboard's header: **Lab** healthy, **Orders per minute** about 40, **Active
@@ -125,7 +125,7 @@ and cooldown; expand it only when explaining those limits.
   restriction, but nothing runs and no approval is asked for; **Writes** says observe only. Switch
   back to **Bounded autonomy**.
 - Stop the agent while it applies a control (Ctrl+C in the agent window during **Applying**), then
-  `tools/demo.py up` again. The System tab's operations list shows the control **reconciled after a
+  `dev/demo.py up` again. The System tab's operations list shows the control **reconciled after a
   restart**: the agent read the lab to see whether it took effect, and sent nothing again.
 
 ## 12. A second system: the document portal
@@ -152,4 +152,4 @@ Keep the warehouse's agent running: each system has its own agent.
   approval, mode change, revocation and outcome (never a grant itself); the **Evidence** tab every
   anomaly and event with the rule it matched and what cited it; the **System** tab every control the
   agent sent, as its journal recorded it.
-- `tools/demo.py down` stops the dashboard and the lab.
+- `dev/demo.py down` stops the dashboard and the lab.

@@ -35,9 +35,9 @@ steps below are the same work by hand.
 
 1. Copy this folder into your app's repository as `agent-adapter/`.
 2. Vendor the contract kit beside `adapter.py`, from a clone of the agent:
-   `python tools/vendor_kit.py <your-repo>/agent-adapter`. It copies `contract_kit/` and writes
+   `python dev/vendor_kit.py <your-repo>/agent-adapter`. It copies `contract_kit/` and writes
    `contract_kit/SOURCE.json` with the agent commit and each file's SHA-256;
-   `python tools/vendor_kit.py --check <folder>` verifies a copy later.
+   `python dev/vendor_kit.py --check <folder>` verifies a copy later.
 3. Write `adapter.json` from [`adapter.example.json`](adapter.example.json):
    - `system`, `event_prefix`: the app's short name and its event-ID prefix (2–8 characters).
    - `listen`: the container's read and control ports, and `gelf`, its UDP port for services' output.

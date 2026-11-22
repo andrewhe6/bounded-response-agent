@@ -71,7 +71,6 @@ class Port:
 class Service:
     name: str
     ports: tuple[Port, ...] = ()
-    expose: tuple[int, ...] = ()
     health_test: tuple[str, ...] = ()
     networks: tuple[str, ...] = ()
     logging: str = "json-file"
@@ -272,7 +271,6 @@ def summarize(data: Any) -> Summary:
         logging = spec.get("logging") if type(spec.get("logging")) is dict else {}
         services[service] = Service(
             name=service, ports=tuple(ports),
-            expose=tuple(number for number in (_int(value) for value in spec.get("expose") or []) if number),
             health_test=test, networks=tuple(sorted(networks)) if type(networks) in (dict, list) else (),
             logging=str(logging.get("driver") or "json-file")[:40],
             labels={str(key)[:100]: str(value)[:200] for key, value in labels.items()} if type(labels) is dict else {})

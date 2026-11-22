@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from product import incidents
-from integrations.warehouse import watch as warehouse_watch
+from product import watch as watch_core
 from product.agent_store import AgentStore
 from product.incidents import IncidentLog
 from test_dashboard_watch import analyzed, exact, tick, watched  # noqa: F401 - the dashboard on the lab
@@ -100,7 +100,7 @@ def test_an_attack_its_containment_and_its_undo_make_one_incident(lab, watched):
                                                       "execute": True}).status_code == 200
     browser.portal.call(lambda: app.state.executor_task)
     tick(browser, app)
-    app.state.watch.quiet_since -= warehouse_watch.UNDO_QUIET
+    app.state.watch.quiet_since -= watch_core.UNDO_QUIET
     tick(browser, app)
     undo = browser.get("/api/rollback").json()["proposal"]
     review = {key: undo[key] for key in ("rollback_id", "action", "target")}

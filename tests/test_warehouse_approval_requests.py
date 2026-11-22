@@ -4,11 +4,11 @@ import asyncio
 import json
 from datetime import datetime, timedelta, timezone
 
-import pytest
 from mcp import Client
 
 import server
 from integrations.warehouse import control_tools as warehouse_mcp_control
+from product.approvals import ApprovalRequests
 from product.runtime_store import RuntimeJournal
 from test_warehouse_approval import audit, propose, review  # noqa: F401 - shared dashboard fixture
 
@@ -17,7 +17,7 @@ PROPOSAL = {"proposal_id": "DEC-ABC123", "mode": "warehouse", "action": "block_o
 
 
 def offered(tmp_path, minutes=10):
-    requests = warehouse_mcp_control.ApprovalRequests()
+    requests = ApprovalRequests()
     expires = (datetime.now(timezone.utc) + timedelta(minutes=minutes)).isoformat()
     journal = RuntimeJournal(tmp_path)
     requests.offer({**PROPOSAL, "expires_at": expires}, journal)

@@ -8,14 +8,13 @@ import json
 import re
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from types import SimpleNamespace
 from urllib.request import ProxyHandler, HTTPRedirectHandler, build_opener
 
 from integrations.warehouse.settings import load_warehouse_settings
 from product.investigation import INVESTIGATION_TOOL_NAMES
 from integrations.warehouse.reference import WarehouseReferenceStore
-from product.timeutil import in_window, timestamp  # noqa: F401  (re-exported for the warehouse modules)
+from product.timeutil import in_window, timestamp
 
 
 class NoRedirect(HTTPRedirectHandler):

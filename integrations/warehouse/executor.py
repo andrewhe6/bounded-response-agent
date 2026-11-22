@@ -18,9 +18,10 @@ from typing import Callable
 
 from integrations.warehouse import actions
 from product.runtime_store import RuntimeJournal
+from product.timeutil import timestamp
 from integrations.warehouse.response import reviewed_baseline
-from integrations.warehouse.adapter import read_run_events, timestamp, validate_controls, validate_state
-from integrations.warehouse.control import BLOCK, UNBLOCK, DESTINATION, WarehouseControl, probe_operation, valid_run
+from integrations.warehouse.adapter import read_run_events, validate_controls, validate_state
+from integrations.warehouse.control import DESTINATION, WarehouseControl, probe_operation, valid_run
 from integrations.warehouse.impact import BACKUP, EFFECTS, WORKSTATION, anomalous_flows, closes, suspicious_flows
 
 # Lab contract version 3 (integrations/warehouse/contract/): 3.0 or any later 3.x release, for the

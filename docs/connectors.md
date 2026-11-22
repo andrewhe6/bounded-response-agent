@@ -34,7 +34,7 @@ connector they are handed, and `tests/test_product_boundary.py` fails if any mod
 
 ## Setup hooks
 
-The setup checker (`bounded-agent check`) and the launcher (`tools/demo.py`) run before the agent's packages
+The setup checker (`bounded-agent check`) and the launcher (`dev/demo.py`) run before the agent's packages
 are installed, so a connector's setup hooks (`ConnectorSetup` in `product/integration.py`) load
 with the standard library alone, apart from the connector:
 
@@ -43,7 +43,7 @@ with the standard library alone, apart from the connector:
 | `id` | The connector's name |
 | `settings(table, base)` | Validates the connector's own table of `integrations.toml`; `ValueError` says what is wrong |
 | `checks(live=)` | The connector's own setup checks (`Check(status, name, detail, fix)`), read-only; with `live`, the running system too |
-| `launcher()` | How `tools/demo.py up`, `down` and `status` start, stop and describe the system, or None when the operator does it |
+| `launcher()` | How `dev/demo.py up`, `down` and `status` start, stop and describe the system, or None when the operator does it |
 
 The warehouse's are in `integrations/warehouse/setup.py`: its settings (`settings.py`), the lab
 folder, Docker, the lab's read-only routes and its ports, and a launcher that runs `docker compose`

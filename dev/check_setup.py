@@ -1,7 +1,7 @@
 """The setup checker, from a clone: `bounded-agent check` without installing the command.
 
-    .venv\\Scripts\\python.exe tools\\check_setup.py            # everything, once the system is up
-    .venv\\Scripts\\python.exe tools\\check_setup.py --no-lab   # before the system is started
+    .venv\\Scripts\\python.exe dev\\check_setup.py            # everything, once the system is up
+    .venv\\Scripts\\python.exe dev\\check_setup.py --no-lab   # before the system is started
 
 The checks themselves are in bounded_agent/check_setup.py.
 """

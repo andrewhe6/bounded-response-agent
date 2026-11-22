@@ -36,7 +36,6 @@ EFFECTS = {
     "activate_backup": ("order_intake", "active", BACKUP),
     "restore_primary": ("order_intake", "active", WORKSTATION),
 }
-EFFECT_KINDS = ("none", "interrupted", "moved_to_backup")
 HELPER = "warehouse-helper"
 
 

@@ -10,7 +10,6 @@ import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
-import pytest
 
 from bounded_agent import attach, firstrun, review, systems
 from bounded_agent.ask import Asker

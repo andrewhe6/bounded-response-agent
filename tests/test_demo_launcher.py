@@ -20,7 +20,7 @@ RUN = "a" * 24
 
 
 def load_launcher():
-    spec = importlib.util.spec_from_file_location("demo_launcher", REPO / "tools" / "demo.py")
+    spec = importlib.util.spec_from_file_location("demo_launcher", REPO / "dev" / "demo.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -87,7 +87,7 @@ def test_setup_copies_the_templates_only_where_none_exists(launcher, capsys, mon
     assert "never overwritten" in output and "edit it now" in output
     ran = [command for command, _ in launcher.commands]
     assert any("requirements.txt" in part for command in ran for part in command)
-    assert ran[-1][-2:] == [str(REPO / "tools" / "check_setup.py"), "--no-lab"]
+    assert ran[-1][-2:] == [str(REPO / "dev" / "check_setup.py"), "--no-lab"]
 
 
 def test_up_starts_the_lab_then_the_dashboard_and_opens_both(launcher, capsys):

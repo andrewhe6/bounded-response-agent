@@ -13,7 +13,7 @@ import json
 
 from starlette.testclient import TestClient
 
-from bounded_agent import attach, review, systems, terminal
+from bounded_agent import attach, review, systems
 from bounded_agent.ask import Asker
 from fakes import FakeModel, final, settings
 from integrations.contract import local_lock
@@ -153,7 +153,7 @@ def test_the_review_shows_the_map_and_pins_it_with_the_manifest(home, tmp_path):
 
 
 def test_the_review_waits_60_seconds_then_pins_the_rest_and_the_map_alone_later(home, tmp_path):
-    record = drafted_signin(home)
+    drafted_signin(home)
     now = [0.0]
     said = []
     asker = Asker({"act": True, "reviewer": "Ana", "restart": False}, interactive=False)

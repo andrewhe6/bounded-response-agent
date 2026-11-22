@@ -25,9 +25,6 @@ from integrations.warehouse.impact import EFFECTS, BaselineView, closes
 from integrations.warehouse.rules import DEFAULT_PACK, pack_for
 from product import paths
 from product import watch as generic
-# The generic loop's names, re-exported for the warehouse's callers and tests.
-from product.watch import (AUTO_MINUTES, AUTO_ROUNDS, BLOCKED, DASHBOARD_TIMEOUT, FINISHED, LOG_LIMIT,  # noqa: F401
-                           RETRY_REFUSED, SCAN_SECONDS, STALE, UNDO_QUIET, CallLedger, now_utc, run_forever)
 from product.watch import text as _text
 
 LAB_DOWN = {"unreachable", "no_run", "between_runs", "incompatible", "settings", "invalid", "retrying"}

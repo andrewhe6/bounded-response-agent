@@ -13,7 +13,6 @@ from __future__ import annotations
 import os
 import time
 
-import pytest
 
 from bounded_agent import agents, systems, terminal
 from bounded_agent.ask import Asker

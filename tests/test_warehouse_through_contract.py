@@ -21,7 +21,6 @@ from pathlib import Path
 
 import pytest
 
-from integrations.contract.detection import Detection
 from integrations.warehouse import actions, rules
 from integrations.warehouse.response import comparison, mission_dependencies
 from integrations.warehouse.impact import BaselineView

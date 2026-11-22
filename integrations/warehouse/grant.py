@@ -17,7 +17,7 @@ from integrations.warehouse.actions import grantable, policy_covers
 from integrations.warehouse.response import BASELINE_ID, POLICY_ID, comparison, mission_dependencies
 from integrations.warehouse.response import NEEDS_SUSPICIOUS_TRANSFER as NEEDS_SUSPICIOUS_TRANSFER_ACTIONS
 from integrations.warehouse.impact import BACKUP, EFFECTS
-from product.grants import GRANT_KINDS, GRANT_LIFETIME, GrantAuthority  # noqa: F401  (re-exported)
+from product.grants import GrantAuthority
 from product.timeutil import timestamp
 
 # Updating the active policy requires deliberate review and a new pinned digest.

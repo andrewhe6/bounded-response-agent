@@ -2,8 +2,8 @@
 
 Run it from a clone of the agent:
 
-    python tools/vendor_kit.py <folder>          # copies contract_kit/ into <folder>/contract_kit
-    python tools/vendor_kit.py --check <folder>  # checks <folder>/contract_kit against its SOURCE.json
+    python dev/vendor_kit.py <folder>          # copies contract_kit/ into <folder>/contract_kit
+    python dev/vendor_kit.py --check <folder>  # checks <folder>/contract_kit against its SOURCE.json
 
 The copy is the kit's Python modules and schemas, and `SOURCE.json`: the agent commit it came from
 and each file's SHA-256, so a system's own tests can prove the copy is unchanged. The work is in

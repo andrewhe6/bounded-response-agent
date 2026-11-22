@@ -266,7 +266,7 @@ agent.
   (`json`), Linux authentication lines (`auth`: sshd's Failed, Invalid user and Accepted lines), or
   your own patterns. Declare no admin call and the system is observed only.
 - *You can change its code.* Serve the agent contract with `contract_kit`
-  (`tools/vendor_kit.py <folder>` vendors it): describe the system once in a `ContractSystem`, and
+  (`dev/vendor_kit.py <folder>` vendors it): describe the system once in a `ContractSystem`, and
   record each event with `contract.record(event_type, source_asset, outcome, **detail)`.
 - Use a **standard event type** where one fits: a sign-in is `login` with `user` and `address`
   (and optionally `method`). A manifest then includes the standard rule by name
@@ -313,7 +313,7 @@ The steps attach automates, for a system you build yourself:
 - **Serve the contract natively.** A Python app imports the agent's `contract_kit`: describe your
   actions (exact target, kind, reversal, disruption), probes and counters once, and record events
   as you work. The kit answers every route and keeps controls idempotent. Vendor it with
-  `python tools/vendor_kit.py <your folder>` from a clone of the agent; `tests/notes_system.py` is a
+  `python dev/vendor_kit.py <your folder>` from a clone of the agent; `tests/notes_system.py` is a
   complete small example. The [agent contract](contracts/agent-contract-v1/README.md) is the
   interface.
 - **Or write an adapter.** Follow the [template](../templates/adapter/README.md).

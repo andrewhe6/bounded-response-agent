@@ -11,7 +11,8 @@ import pytest
 from integrations.warehouse import actions
 from lab_fixture import start_lab
 from test_warehouse import DockerReads, RUN, default_controls
-from integrations.warehouse.adapter import WarehouseEvidence, timestamp
+from integrations.warehouse.adapter import WarehouseEvidence
+from product.timeutil import timestamp
 from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from integrations.warehouse.impact import simulate_response, suspicious_flows
 

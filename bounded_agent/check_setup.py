@@ -1,6 +1,6 @@
 """Check this computer's setup for the bounded response agent, without printing any secret.
 
-Plan task P2.1a; `bounded-agent check` runs it, and so does `tools/check_setup.py` in a clone:
+Plan task P2.1a; `bounded-agent check` runs it, and so does `dev/check_setup.py` in a clone:
 
     bounded-agent check            # everything, once the system is up
     bounded-agent check --no-lab   # before the system is started

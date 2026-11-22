@@ -2,7 +2,7 @@
 
 The copy is the kit's Python modules and schemas, and `SOURCE.json`: where it came from (the agent
 commit in a clone, the installed version otherwise) and each file's SHA-256, so a system's own
-tests can prove the copy is unchanged. `tools/vendor_kit.py` runs it from a clone; `bounded-agent
+tests can prove the copy is unchanged. `dev/vendor_kit.py` runs it from a clone; `bounded-agent
 attach` (Q3) uses it for the adapter it generates. The standard library only; nothing is fetched
 and nothing outside the two folders is touched.
 """

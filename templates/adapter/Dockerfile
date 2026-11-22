@@ -1,5 +1,5 @@
 # The agent-contract adapter for one app (template; O13b). Build context: this folder, with
-# contract_kit/ vendored beside adapter.py (python tools/vendor_kit.py <folder> in the agent's clone)
+# contract_kit/ vendored beside adapter.py (python dev/vendor_kit.py <folder> in the agent's clone)
 # and your adapter.json. Pin the base image by digest in your copy.
 FROM python:3.14-slim
 

@@ -3,7 +3,6 @@
 from types import SimpleNamespace
 
 from integrations.warehouse import actions
-from product.comparison import less_disruptive_eligible  # noqa: F401  (re-exported; the shape is generic)
 from product.investigation import INVESTIGATION_TOOL_NAMES
 from integrations.warehouse.adapter import WarehouseEvidence
 from integrations.warehouse.impact import (BACKUP, WORKSTATION, analyze_mission_impact, anomalous_flows, closes,

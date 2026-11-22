@@ -1,7 +1,7 @@
 """An adapter container that serves the agent contract for an app that doesn't (O13b).
 
 Copy this folder into your app's repository, vendor `contract_kit` beside it
-(`python tools/vendor_kit.py <folder>` from the agent's clone), write `adapter.json` from
+(`python dev/vendor_kit.py <folder>` from the agent's clone), write `adapter.json` from
 `adapter.example.json`, and add the service in `compose.adapter.yaml` to your app's Compose
 project. The adapter then:
 

@@ -8,8 +8,9 @@ import pytest
 
 from integrations.warehouse import watch as watch_module
 from product import watch as watch_core
+from product.watch import CallLedger
 from test_warehouse import LAB_PEERS, DockerReads, RUN
-from integrations.warehouse.watch import BaselineView, CallLedger, Scanner, Watch, classify, reviewed_baseline
+from integrations.warehouse.watch import BaselineView, Scanner, Watch, classify, reviewed_baseline
 
 T0 = datetime(2026, 11, 13, 20, 0, tzinfo=timezone.utc)
 
@@ -522,9 +523,9 @@ def test_an_unhealthy_mission_is_an_alert_once():
 
 def test_the_log_is_bounded_and_the_loop_survives_a_failed_tick(monkeypatch):
     _, _, clock, watch = make()
-    for number in range(watch_module.LOG_LIMIT + 50):
+    for number in range(watch_core.LOG_LIMIT + 50):
         watch.note("info", f"line {number}")
-    assert len(watch.log) == watch_module.LOG_LIMIT
+    assert len(watch.log) == watch_core.LOG_LIMIT
     calls = []
 
     async def failing():
@@ -533,7 +534,7 @@ def test_the_log_is_bounded_and_the_loop_survives_a_failed_tick(monkeypatch):
     monkeypatch.setattr(watch, "tick", failing)
 
     async def run():
-        task = asyncio.create_task(watch_module.run_forever(watch, interval=0.01))
+        task = asyncio.create_task(watch_core.run_forever(watch, interval=0.01))
         await asyncio.sleep(0.05)
         task.cancel()
     asyncio.run(run())
@@ -729,7 +730,7 @@ def test_loop_counts_scan_time_towards_the_interval(monkeypatch):
     monkeypatch.setattr(watch_core, "monotonic", lambda: elapsed)
     monkeypatch.setattr(asyncio, "sleep", sleep)
     with pytest.raises(asyncio.CancelledError):
-        asyncio.run(watch_module.run_forever(watch))
+        asyncio.run(watch_core.run_forever(watch))
     assert starts == [0, 2] and delays == [1, 0]  # the 2-second interval (Q10c)
 
 
