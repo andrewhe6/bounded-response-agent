@@ -1,17 +1,17 @@
-# Mapping existing contracts onto the agent contract (O4c)
+# Mapping existing contracts onto the agent contract
 
 How the warehouse lab's contract 3.1 maps onto agent contract 1.0.0, through the adapter the lab
-gains in `warehouse-v3.2.0` (O16a), where the two differ, and what the orders platform (P3, stretch)
-would need. The warehouse keeps its own Python connector as well (decision D19), so the lab's
+gains in `warehouse-v3.2.0`, where the two differ, and what the orders platform
+would need. The warehouse keeps its own Python connector as well, so the lab's
 contract 3 doesn't change: the adapter translates.
 
 ## The warehouse lab, contract 3.1, through its adapter
 
-The adapter is one more service in the lab's Compose project, built from the agent's adapter
-template (`templates/adapter/`, O13b) with its own vendored `contract_kit`. It reads the
+The adapter is one more service in the lab's Compose project, built from Bounded Response's adapter
+template (`templates/adapter/`) with its own vendored `contract_kit`. It reads the
 coordinator over the lab's internal network and serves the agent contract on its own loopback
 port. It holds a scoped control identity inside the lab: the lab's own runtime credential never
-leaves the lab, and the agent's control token is an operator-provisioned file both sides mount.
+leaves the lab, and Bounded Response's control token is an operator-provisioned file both sides mount.
 
 | Agent contract | Warehouse 3.1 | Translation |
 | --- | --- | --- |
@@ -28,7 +28,7 @@ leaves the lab, and the agent's control token is an operator-provisioned file bo
 **Where they differ, accepted.**
 
 - The lab has no operation IDs. The adapter's journal gives them, so an adapter restart loses
-  the journal and the agent's lookup falls back to the control event after the recorded sequence
+  the journal and Bounded Response's lookup falls back to the control event after the recorded sequence
   (O8). Accepted: the adapter keeps the journal in its own volume, and a lost answer is still
   never resent.
 - The lab's events name the host in `workstation_id`; the agent contract's event has one
@@ -49,5 +49,5 @@ would need: a run model with a run ID and a reset; an event log with sequences; 
 for its three controls (retry, pause, resume) with exact targets; `/controls`, `/health` (the
 mission: orders accepted and settled) and `/metrics`; operation IDs on its management API (it
 plans idempotency keys already); and separate read and control identities (P4.6a's intent). Its
-retry is a repair-like control, not a containment: it would need the `repair` kind or a new kind,
+retry is a repair-like control, not a control: it would need the `repair` kind or a new kind,
 which is a contract MINOR release.

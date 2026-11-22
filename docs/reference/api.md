@@ -1,0 +1,68 @@
+# API
+
+The local HTTP API of one instance, the hub's, and the MCP tools. They serve the dashboard, the terminal
+and the hub; nothing else should need them. A test (`tests/repository/test_docs.py`) checks that this page
+names every route.
+
+## Rules
+
+- Every request needs the loopback Host and, when the browser sends one, a same-origin Origin.
+- Every `/api/` route but `GET /api/agent` needs a token in `X-Dashboard-Token`: the page's own (a new one
+  at each start), or the runtime folder's `agent.token` with `X-Bounded-Source: terminal` or `hub`.
+- A state change is a `POST` with a small JSON body. Every answer runs the Policy Gate and the review again.
+- The page loads nothing from outside: its policy is `script-src 'self'`.
+
+## Routes of an instance
+
+| Route | What it answers or does |
+| --- | --- |
+| `GET /`, `/static/{path:path}`, `/favicon.ico` | The dashboard's page and its files |
+| `GET /api/agent` | The version and the system; no token |
+| `POST /api/agent/pause` | Disables (`{"paused": true}`) or enables the instance |
+| `GET /api/overview` | One picture of everything the page shows: the stage, the mode, the proposal, the inbox, the log |
+| `GET /api/controls` | The controls this instance applied that are still in effect |
+| `GET /api/incidents`, `/api/incidents/{incident_id}` | The incidents, and one with its timeline |
+| `GET /api/evidence` | The run's events with their rules, and the anomalies |
+| `GET /api/audit` | The audit journal |
+| `GET /api/model-use` | The model ledger, and the ledger of automatic actions |
+| `GET /api/investigation`, `POST /api/analysis/start` | The Investigation agent's state; start an analysis |
+| `GET /api/response`, `POST /api/response/review`, `/api/response/choose` | The proposal; approve or reject it; choose another option |
+| `GET /api/inbox`, `POST /api/inbox/review` | The inbox; answer a request in it |
+| `GET /api/executor`, `POST /api/executor/start` | The Execution agent's state; run an approved control |
+| `GET /api/rollback`, `POST /api/rollback/request`, `/api/rollback/review` | Undo and repair: what could be proposed; ask for it; answer it |
+| `GET /api/watch`, `POST /api/watch` | The watch's state; switch it on or off |
+| `GET /api/autonomy`, `POST /api/autonomy` | The mode, the budget and the cooldown; change the mode |
+| `GET /api/detection`, `POST /api/detection` | The anomaly detector; learn the rates again |
+| `GET /api/map`, `POST /api/map/start` | The flow graph, the pinned map and the drift; map again |
+| `/mcp` | The MCP server, on loopback |
+
+## Routes of the hub
+
+| Route | What it does |
+| --- | --- |
+| `GET /`, `/static/{name}` | The page |
+| `GET /api/systems` | Every attached system: its state, mode, stage and what waits |
+| `POST /api/answer` | Approve or reject one request |
+| `POST /api/pause` | Disable or enable one instance |
+
+The hub has its own token, and reaches each instance with that instance's token, which never comes to the
+page.
+
+## MCP tools
+
+The MCP server offers the agents' read tools, and the control tools that only trusted code calls.
+
+| Tools | For |
+| --- | --- |
+| `get_system_capture`, `get_system_events`, `get_system_environment`, `get_system_reference_catalog`, `get_system_reference_asset`, `get_system_reference_baseline`, `get_system_behavior_guide` | Reading one capture (contract systems; the warehouse's are named `get_warehouse_*`) |
+| `get_response_policy`, `get_investigation_findings`, `get_mission_dependencies`, `verify_system_state`, `analyze_mission_impact`, `simulate_response`, `get_audit_log` | The policy, the report, the mission and the comparison |
+| `get_map_context`, `get_flow_graph`, `get_flow_item` | The Mapper agent's capture |
+| `request_operator_approval` | Records that a proposal awaits you; it never grants anything |
+| `apply_control`, `rollback_action`, `restart_service` (contract systems); `block_network_flow`, `disable_account`, `isolate_endpoint`, `activate_backup_system`, `rollback_action`, `restart_service` (warehouse) | Controls. Each needs a grant that only the server holds; without it a call is denied |
+
+Every read tool is bound to one capture, and answers `stale_evidence` once the system has moved on.
+
+## Related docs
+
+[Answering requests](../parts/answering-requests.md) · [Connectors](connectors.md) ·
+[Threat model](threat-model.md)

@@ -4,7 +4,7 @@ It implements `product.integration.Connector` with nothing from the warehouse, s
 run the core over it show the core needs nothing else. The kiosk has one event stream (logins and
 uploads), one control (`pause_feed`, reversed by `resume_feed`) and a reviewed policy that lets
 `pause_feed` run under bounded autonomy. Everything is in memory; nothing here touches a real
-system. It doubles as the smallest example of a connector (docs/connectors.md).
+system. It doubles as the smallest example of a connector (docs/reference/connectors.md).
 """
 
 from __future__ import annotations

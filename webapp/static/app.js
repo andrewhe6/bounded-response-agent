@@ -68,7 +68,7 @@ const actions = {
     const note = reasonBox();
     const ok = await confirmDialog({ title: 'Reject this proposal?', danger: true, confirm: 'Reject',
       body: [h('p', null, 'Nothing changes in the system. The Response agent re-thinks without this option, or Bounded Response '
-        + 'offers the next less disruptive response, or stands down.'),
+        + 'offers the next less disruptive option, or stops proposing.'),
         h('p', { class: 'lead' }, actionLabel(proposal.action)), ...note.parts] });
     if (!ok) return;
     await post('/api/response/review', { proposal_id: proposal.proposal_id, action: proposal.action,

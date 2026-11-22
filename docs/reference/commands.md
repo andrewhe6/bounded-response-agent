@@ -1,0 +1,73 @@
+# Commands
+
+Every `bounded-agent` command. `bounded-agent <command> --help` prints the same. A test
+(`tests/repository/test_docs.py`) checks that this page names every command and option.
+
+A **system** is the short name of an attached system, such as `portal`; `bounded-agent list` shows them.
+Every command but `list` and `version` takes `--config-dir DIR` (the private folder).
+
+## Set up
+
+| Command | What it does |
+| --- | --- |
+| `setup` | Creates the private folder, asks for a model, and checks this computer. Options: `--base-url`, `--model`, `--key-file FILE`, `--no-model`, `--offer-attach` |
+| `check [<system>]` | Checks this computer's setup, or one system's. It prints no secret, and says how to fix each problem. `--no-lab` skips the live checks; `--runtime-dir DIR` |
+| `version` | Prints the version, the private folder and the runtime folder |
+
+## Attach a system
+
+| Command | What it does |
+| --- | --- |
+| `attach [<location>]` | Attaches a system: a Compose project, its folder, a loopback contract URL, or an attached system to go on with. With no location, every labeled project. Options: `--yes`, `--name NAME`, `--port N`, `--container`, `--answers FILE` |
+| `review <system>` | Reviews the draft, pins it and lets Bounded Response act, with one confirmation. Options: `--parts` (confirm each part), `--answers FILE` |
+| `detach <system>` | Stops its instance and, after asking, removes its folders. Option: `--answers FILE` |
+
+Attach's steps, each a command of its own:
+
+| Command | What it does |
+| --- | --- |
+| `identities <system>` | Makes the system's tokens and the override that mounts them |
+| `verify-system [<system>]` | Checks a running system against the agent contract, read-only. Options: `--read-url URL`, `--read-token-file FILE` |
+| `draft [<system>]` | Drafts a manifest from a running system; never pinned. Options: `--read-url URL`, `--read-token-file FILE`, `--answers FILE` |
+
+## Run and stop
+
+| Command | What it does |
+| --- | --- |
+| `list` | The attached systems, their instances and their pin state |
+| `status` | One line for each attached system: enabled, disabled or not running, its mode, what waits, and its stage |
+| `start <system>`, `stop <system>` | Starts or stops one instance in the background. `start --port N`; `stop --all` stops every one; `start --again` starts the same ones again; `start --at-login` starts those that start when you log in |
+| `serve [<system>]` | Runs an instance in this terminal. Options: `--port N`, `--runtime-dir DIR` |
+| `disable <system>`, `enable <system>` | Disables an instance in place (offering to undo what it left), or enables it. Option of `disable`: `--answers FILE` |
+| `autostart on <system>`, `autostart off <system>` | Whether its instance starts when you log in |
+| `dashboard` | The hub: one page for every attached system. Option: `--port N` |
+
+## Answer requests
+
+| Command | What it does |
+| --- | --- |
+| `requests [<system>]` | What waits for you |
+| `approve <id>` | Approves one request exactly, and waits for its real outcome. Options: `--yes`, `--answers FILE` |
+| `reject <id>` | Rejects one. Options: `--reason TEXT` (at most 300 characters), `--yes`, `--answers FILE` |
+| `undo <id>` | Asks for the undo of a verified control; it then waits for your approval |
+| `follow <system>` | One line for each stage of its loop; it asks when a request starts to wait. Option: `--no-ask` |
+
+## Examples
+
+```
+bounded-agent attach --yes                     # every labeled project, watching only
+bounded-agent attach my-project --yes          # one project
+bounded-agent review my-system                 # let Bounded Response act
+bounded-agent requests                         # what waits for you
+bounded-agent approve OP-1A2B3C4D5E6F          # approve one request
+bounded-agent reject OP-1A2B3C4D5E6F --reason "that account is a service"
+```
+
+From a clone, three scripts in `dev/` go beside the command: `dev/demo.py` (the warehouse lab and an
+instance together), `dev/check_setup.py` (`check`, before an install) and `dev/vendor_kit.py` (copies the
+contract kit into a system's folder). `dev/resilience.py` runs an instance with one fault, for live runs.
+
+## Related docs
+
+[Settings](settings.md) · [Install](../guides/install.md) · [Attach](../guides/attach.md) ·
+[Answering requests](../parts/answering-requests.md)

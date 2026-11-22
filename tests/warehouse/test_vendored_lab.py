@@ -45,7 +45,7 @@ def test_fixture_and_contract_come_from_one_release():
 
 
 def test_the_demo_guide_pins_the_vendored_tag():
-    guide = (REPO / "docs" / "demo.md").read_text(encoding="utf-8")  # the demo from a clone, out of the README (Q7)
+    guide = (REPO / "docs" / "guides" / "demo.md").read_text(encoding="utf-8")  # the demo from a clone, out of the README (Q7)
     tag = source(FIXTURE)["tag"]
     clones = re.findall(r"git clone --branch (\S+) https://github\.com/andrewhe6/bounded-response-docker", guide)
     pins = re.findall(r"pinned here:\s+\*\*`([^`]+)`\*\*", guide)

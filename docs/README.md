@@ -1,0 +1,71 @@
+# Documentation
+
+Start with the [README](../README.md). Every word used here is in the
+[glossary](reference/glossary.md).
+
+## Start here
+
+| Doc | For |
+| --- | --- |
+| [Install](guides/install.md) | Install, upgrade and uninstall Bounded Response |
+| [Attach a system](guides/attach.md) | Connect a system, review it, and let Bounded Response act |
+| [Demos](guides/demo.md) | The sign-in app, the warehouse lab and the document portal |
+| [Demo script](guides/demo-script.md) | Present the warehouse lab, step by step |
+
+## How it works
+
+[Architecture](architecture.md) is the overview. Then one doc for each part:
+
+| Part | What it answers |
+| --- | --- |
+| [Attach](parts/attach.md) | How does a system connect? |
+| [Mapping](parts/mapping.md) | How does it learn which flows matter? |
+| [Detection](parts/detection.md) | How is unusual activity noticed? |
+| [Investigation](parts/investigation.md) | What happened, and to what? |
+| [Response](parts/response.md) | Which option is the least disruptive? |
+| [Policy Gate](parts/policy-gate.md) | May it run, and who decides? |
+| [Execution](parts/execution.md) | How is a control applied and proven? |
+| [Follow-up](parts/follow-up.md) | Did it work? |
+| [Answering requests](parts/answering-requests.md) | How do you approve, reject and undo? |
+| [Modes and safety](parts/modes-and-safety.md) | How far may it go? |
+| [Storage](parts/storage.md) | What does it remember? |
+
+## Reference
+
+| Doc | What is in it |
+| --- | --- |
+| [Glossary](reference/glossary.md) | Every term, and the words that are retired |
+| [Commands](reference/commands.md) | Every `bounded-agent` command |
+| [Settings](reference/settings.md) | Every setting, file, folder and port |
+| [API](reference/api.md) | The dashboard's local API and the MCP tools |
+| [Layout](reference/layout.md) | Every module in the repository |
+| [Connectors](reference/connectors.md) | How a system is reached, and how to add a connector |
+| [Agent contract](contracts/agent-contract-v1/README.md) | What a system serves, and its [schemas](contracts/agent-contract-v1/schemas/) |
+| [Adapter template](../templates/adapter/README.md) | Serve the contract for an app |
+| [Action catalog](reference/action-catalog.md) | Every action, its tier and its business impact |
+| [Threat model](reference/threat-model.md) | What could go wrong, and what stops it |
+
+## Systems
+
+[Warehouse lab](systems/warehouse.md) · [Document portal](systems/portal.md) ·
+[Sign-in app and SSH host](systems/signin.md) · [Reviewed manifests](../manifests/README.md)
+
+## Decisions
+
+Why it is built this way. Each keeps the words of its time.
+
+- [0001](decisions/0001-repositories.md): repositories and ownership
+- [0002](decisions/0002-autonomy-policy.md): the policy format and the model budget
+- [0003](decisions/0003-product.md): from demo to product
+- [0004](decisions/0004-connectable-systems.md): connectable systems
+
+[CHECKLIST.md](../CHECKLIST.md) is the plan, with the decisions in force.
+
+## History
+
+Live records: what ran, what happened, and what was found. Each keeps the words of its time.
+
+- [RC](releases/RC.md), [MVP](releases/MVP.md), [v2](releases/v2.md), [S: the Mapper](releases/S-mapper.md),
+  [v4](releases/v4.md), [X: the cleanup](releases/X-cleanup.md)
+- Draft contracts that aren't built: [orders platform](contracts/orders-v1/README.md), and the superseded
+  [warehouse v1](contracts/warehouse-v1/README.md)

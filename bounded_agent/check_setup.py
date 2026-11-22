@@ -49,7 +49,7 @@ def check_python() -> Result:
     text = f"Python {version.major}.{version.minor}.{version.micro}"
     if version[:2] == PYTHON:
         return Result("OK", "Python", text)
-    fix = ("Install Bounded Response with its installer, which brings Python 3.14 (docs/install.md); in a clone, "
+    fix = ("Install Bounded Response with its installer, which brings Python 3.14 (docs/guides/install.md); in a clone, "
            "py -3.14 -m venv .venv")
     if version[:2] > PYTHON:
         return Result("WARN", "Python", f"{text}; this project is tested on 3.14", f"If anything below fails: {fix}")
@@ -75,12 +75,12 @@ def pinned_requirements() -> dict[str, str]:
 
 def check_requirements() -> Result:
     fix = (r"Install them: .venv\Scripts\python.exe -m pip install -r requirements.txt" if paths.CLONE
-           else "Reinstall Bounded Response: run its installer again (docs/install.md)")
+           else "Reinstall Bounded Response: run its installer again (docs/guides/install.md)")
     try:
         pins = pinned_requirements()
     except (OSError, metadata.PackageNotFoundError):
         return Result("FAIL", "Requirements", "Bounded Response's pins are unreadable",
-                      "Run this from a clone of Bounded Response, or reinstall it (docs/install.md).")
+                      "Run this from a clone of Bounded Response, or reinstall it (docs/guides/install.md).")
     wrong = []
     for name, version in pins.items():
         try:

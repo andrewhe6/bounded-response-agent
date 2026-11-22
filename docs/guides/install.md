@@ -1,0 +1,180 @@
+# Install Bounded Response
+
+Bounded Response installs like a program. You get one command, `bounded-agent`, in an environment
+of its own. The installer takes one line, and `bounded-agent setup` and
+[`bounded-agent attach`](attach.md) take it from there.
+
+This is an educational program. Attach it only to local Docker Compose systems with synthetic data
+whose owners agreed. Never attach it to a real system, account, firewall or host.
+
+## 1. What to have first
+
+| What | Why | Check that it works |
+| --- | --- | --- |
+| Docker Desktop (or Docker Engine with Compose v2), running | The systems you attach run in it | `docker compose version` prints `Docker Compose version v2...` or later |
+| A model's API key, from OpenAI or another OpenAI-compatible gateway that serves the Responses API (optional) | The Mapper, Investigation and Response agents call the model | You have the key and, for another gateway, its base URL, such as `https://gateway.example/v1` |
+
+Without a model, Bounded Response watches and flags, but analyzes nothing. You don't need Python or
+pipx: the installer brings [uv](https://docs.astral.sh/uv/), and uv brings Python 3.14.
+
+## 2. Install
+
+### With the one-line installer
+
+It installs the latest release.
+
+**Windows**, in PowerShell:
+
+```powershell
+irm https://github.com/andrewhe6/bounded-response-agent/releases/latest/download/install.ps1 | iex
+```
+
+**macOS and Linux:**
+
+```sh
+curl -LsSf https://github.com/andrewhe6/bounded-response-agent/releases/latest/download/install.sh | sh
+```
+
+### From a clone
+
+Use this before the release is public, or to read the code first. You also need git.
+
+**Windows:**
+
+```powershell
+git clone https://github.com/andrewhe6/bounded-response-agent.git
+cd bounded-response-agent
+powershell -ExecutionPolicy ByPass -File install\install.ps1
+```
+
+**macOS and Linux:**
+
+```sh
+git clone https://github.com/andrewhe6/bounded-response-agent.git
+cd bounded-response-agent
+sh install/install.sh
+```
+
+With no wheel named, the script builds the clone with uv in a temporary folder and installs it.
+
+### From files you were given
+
+Download `install.ps1` or `install.sh` and the wheel from the
+[release](https://github.com/andrewhe6/bounded-response-agent/releases/latest). Read the script,
+then give it the wheel:
+
+```powershell
+powershell -ExecutionPolicy ByPass -File install.ps1 .\bounded_response_agent-4.0.0-py3-none-any.whl
+```
+
+```sh
+sh install.sh ./bounded_response_agent-4.0.0-py3-none-any.whl
+```
+
+`BRA_WHEEL` names a wheel (a file or a URL) the same way. `BRA_NO_SETUP=1` skips the setup.
+
+### By hand, with uv or pipx
+
+- uv: `uv tool install --python 3.14 <the wheel's URL or file>`
+- pipx, with Python 3.14: `pipx install --python 3.14 <the wheel's URL or file>`
+- From the source at a release tag: give either one
+  `git+https://github.com/andrewhe6/bounded-response-agent@<tag>`.
+
+Then run `bounded-agent setup`.
+
+### What the installer does
+
+1. It installs uv, if this computer has none (a pinned version, from astral.sh).
+2. uv installs the wheel, with Python 3.14 if this computer has none, in a folder of its own. It
+   puts `bounded-agent` on your PATH.
+3. It checks that Docker with Compose v2 is there, and says so if it isn't.
+4. It runs `bounded-agent setup`. On a first install, when a Compose project is running, setup
+   offers to go on to `bounded-agent attach`.
+
+It needs no administrator rights and changes nothing outside your user's folders.
+
+**Success looks like** uv's `Installed 1 executable: bounded-agent`, then:
+
+```
+bounded-response-agent 4.0.0
+private folder: ~/.bounded-response-conf
+runtime folder: C:\Users\<you>\.bounded-response-runtime\default
+```
+
+## 3. First run
+
+The installer runs setup for you. Run it yourself after a manual install, or again at any time:
+
+```
+bounded-agent setup
+```
+
+It creates the private folder outside every repository. Then it asks which model to use:
+
+1. **openai**: OpenAI's API. Its URL is filled in. You give the model name (Enter takes
+   `gpt-4.1-nano`) and paste the API key.
+2. **gateway**: another OpenAI-compatible gateway that serves the Responses API. You give its base
+   URL (HTTPS unless it is on `127.0.0.1`), the model name and the key.
+3. **none**: no model for now. Run `bounded-agent setup` again to add one.
+
+Setup takes the key without showing it, and never prints it. Then it makes the key that signs your
+reviews, and checks this computer. **Success looks like** `[ OK ]` on each check (`[WARN]` for no
+model) and `Setup OK.`
+
+Run again, setup keeps every file that exists. To change your model, edit or remove
+`overrides.toml` in the private folder and run setup again.
+
+For a script, give the answers as options: `bounded-agent setup --base-url <url> --model <name>
+--key-file <a file holding the key>`, or `bounded-agent setup --no-model`.
+
+Next: [attach a system](attach.md).
+
+## Where the files are
+
+| Folder | What is in it | Default |
+| --- | --- | --- |
+| Private folder | The model settings (`overrides.toml`) and the API key file; the local lock (`lock.json`) and its key (`lock.key`); and, in `systems/<system>/`, each attached system's settings, tokens, overrides and manifest. Never inside a repository, never printed | `~/.bounded-response-conf`; `BRA_CONFIG_DIR` or `--config-dir` names another |
+| Runtime folder | One folder per system, `<system>/`: the store (`agent.sqlite3`), the journals, the log and the process ID | `~/.bounded-response-runtime`; `BRA_RUNTIME_ROOT` names another, and `BRA_RUNTIME_DIR` or `--runtime-dir` one instance's own |
+| System locks | One small file per system, so that only one instance writes to it | `<temp>/bounded-response-agent/locks` |
+| Login entry | One per-user entry that starts the instances when you log in, while any system wants it | Windows: `bounded-agent.cmd` in your Startup folder; macOS: `~/Library/LaunchAgents/org.bounded-response.agent.plist`; Linux: `~/.config/autostart/bounded-agent.desktop`; `BRA_LOGIN_HOME` names another home for it |
+| The program | Bounded Response and its Python, which uv manages | `uv tool dir` prints where |
+
+[settings.md](../reference/settings.md) lists every setting.
+
+## Upgrade
+
+Run the installer again: the one-line command, the script in an updated clone (`git pull` first), or
+the script with the new wheel. Your folders are kept. The installer stops every running instance,
+because Windows can't replace files that are open, and starts the same ones again afterwards. Then
+check each system: `bounded-agent check <system>`.
+
+To upgrade with uv or pipx by hand, stop the instances yourself first (`bounded-agent stop --all`)
+and start them again afterwards (`bounded-agent start --again`).
+
+## Uninstall
+
+Detach every system first. `bounded-agent detach <system>` stops its instance and, after asking,
+removes its folders. Then:
+
+```
+uv tool uninstall bounded-response-agent
+```
+
+(`pipx uninstall bounded-response-agent` if you installed it with pipx.) **Success looks like**
+`Uninstalled 1 executable: bounded-agent`. Your folders stay. To remove them too, delete:
+
+- the runtime folder, `~/.bounded-response-runtime`;
+- the private folder, `~/.bounded-response-conf`. It holds your API key and each attached system's
+  tokens: delete it only when no system still uses them.
+
+uv stays installed, with any Python it downloaded. To remove it too, follow
+[uv's guide](https://docs.astral.sh/uv/getting-started/installation/#uninstallation).
+
+## If something goes wrong
+
+- **`bounded-agent` isn't found.** Open a new terminal, or run it by the full path the installer
+  printed. A script run as a file can't change the PATH of the terminal that ran it.
+- **The installer stops with "Access is denied".** A `bounded-agent` command still runs in another
+  terminal (`follow`, `dashboard` or `serve`). Stop it with Ctrl+C and run the installer again.
+- **A check fails.** Each failed check says how to fix it. Then run `bounded-agent check` again.
+- **Nothing is analyzed.** No model is set up. `bounded-agent setup` adds one.

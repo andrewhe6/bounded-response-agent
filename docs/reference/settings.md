@@ -1,0 +1,122 @@
+# Settings
+
+Every setting, the files that hold them, and the folders and ports Bounded Response uses. Settings are
+strict: an unknown key, a wrong type or a value out of range is refused, and `bounded-agent check` says
+which. A test (`tests/repository/test_docs.py`) checks that this page names every key and its default.
+
+## Files in the private folder
+
+| File | What it holds |
+| --- | --- |
+| `overrides.toml` | The model settings. No key |
+| The key file it names (`llm_gateway_key.txt`) | The model's API key, on one line |
+| `integrations.toml` | The connected system, for a clone; an attached system has its own in `systems/<system>/` |
+| `lock.json`, `lock.key` | The local lock, and the key that signs it |
+| `systems/<system>/` | One attached system: `attach.json`, `integrations.toml`, `secrets/`, overrides, `manifest.json`, `reference.json`, `TODO.md`, `map.json` |
+| `drafts/<system>/` | Drafts that aren't pinned |
+
+The private folder is `~/.bounded-response-conf`, and must be outside every repository. Templates are in
+`config/`.
+
+## `overrides.toml`
+
+Every key is required.
+
+| Key | Meaning | Range |
+| --- | --- | --- |
+| `model` | The model's name | 1–120 characters |
+| `base_url` | The gateway's base URL | HTTPS, or HTTP on loopback |
+| `api_key_file` | The file that holds the key; relative paths resolve beside this file | — |
+| `mcp_server_url` | The instance's own MCP endpoint | A loopback `/mcp` URL |
+| `trace_directory` | Unused today; kept so that older files still load | A string |
+| `max_tool_calls` | Tool calls per agent | 1–32 |
+| `max_api_rounds` | Model rounds per agent | 2–16 |
+| `max_output_tokens` | Output tokens per call | 300–8,000 |
+
+## `integrations.toml`
+
+It holds exactly one connector table, and two optional tables of the core.
+
+### `[contract]`
+
+| Key | Meaning | Default |
+| --- | --- | --- |
+| `system` | Which system, and which manifest | Required |
+| `read_url`, `control_url` | Where it serves reads and controls: loopback, or one Compose service | Required; `control_url` is `read_url` |
+| `read_token_file`, `control_token_file` | The token files | None: open reads |
+| `manifest` | `"committed"` (this build's) or `"local"` (the attached system's own) | `"committed"` |
+| `control_via` | `"http"` or `"exec"` | `"http"` |
+| `exec_dir`, `exec_service`, `exec_program` | With `"exec"`: the one program in the one service that sends controls | — |
+| `docker_project` | Read this labeled local project's container counters | Off |
+
+### `[warehouse]`
+
+| Key | Meaning | Default |
+| --- | --- | --- |
+| `read_url` | The lab's read listener, on loopback | `http://127.0.0.1:8765` |
+| `lab_dir` | The lab clone's `warehouse/` folder | Required for controls |
+| `contract` | The lab contract's MAJOR version | `"3"` |
+
+### `[watch]`
+
+| Key | Meaning | Default | Range |
+| --- | --- | --- | --- |
+| `scan_seconds` | Seconds between scans | 2 | 2–30 |
+| `undo_quiet_seconds` | The quiet period before an undo is proposed | 30 | 10–600 |
+| `follow_up_seconds` | How long a control settles before its follow-up | 30 | 10–600 |
+| `analyze_headless` | Analyses with no dashboard open | `false`; `true` for an attached system | `true`, `false` |
+
+`hourly_model_calls` is retired: an old file that still has it loads, with a warning.
+
+### `[detection]`
+
+| Key | Meaning | Default | Range |
+| --- | --- | --- | --- |
+| `warmup_seconds` | Normal work to learn before judging counters | 120 | 30–3600 |
+| `spike_sigma` | A spike's deviations above the mean | 4.0 | 2–10 |
+| `spike_ratio` | A spike's multiple of the mean | 3.0 | 1.5–20 |
+
+## Environment variables
+
+| Variable | Meaning |
+| --- | --- |
+| `BRA_CONFIG_DIR` | The private folder |
+| `BRA_RUNTIME_DIR` | One instance's runtime folder |
+| `BRA_RUNTIME_ROOT` | The folder above the attached systems' runtime folders |
+| `BRA_SYSTEM` | The attached system an instance runs for; `bounded-agent serve <system>` sets it |
+| `BRA_LOGIN_HOME` | Another home for the login entry |
+| `BRA_IN_CONTAINER` | Set in the container image: every Docker command is refused |
+| `BRA_WHEEL`, `BRA_NO_SETUP` | The installer's: a wheel to install; skip setup |
+
+## Folders
+
+| Folder | Default |
+| --- | --- |
+| Private folder | `~/.bounded-response-conf` |
+| Runtime folder | `~/.bounded-response-runtime/<system>`; `runtime/` in a clone |
+| System locks | `<temp>/bounded-response-agent/locks` |
+
+## Ports
+
+All on `127.0.0.1`.
+
+| Port | What |
+| --- | --- |
+| 8000 | The dashboard from a clone, or a free port from 8000 to 8099 with `dev/demo.py` |
+| 8001–8099 | Each attached system's dashboard: a free one |
+| 8100–8199 | The hub: a free one |
+| 8765, 8766, 8767, 8769 | The warehouse lab: reads, controls, console, adapter |
+| 8775, 8776, 8777 | The document portal: reads, controls, console |
+| 8780, 8782 | The sign-in app: contract, web app |
+
+## Compose labels
+
+| Label | Meaning |
+| --- | --- |
+| `bounded-response.attach` | How a service attaches: `contract:<port>` or `logs:<access, json or auth>` |
+| `bounded-response.agent: read` | Container counters may be read for this project |
+
+## Related docs
+
+[Commands](commands.md) · [Install](../guides/install.md#where-the-files-are) ·
+[Storage](../parts/storage.md) · [Connectors](connectors.md)

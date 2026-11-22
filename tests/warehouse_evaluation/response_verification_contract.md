@@ -7,7 +7,7 @@
 This is a definition of a successful, safe response in the Docker warehouse lab, written as checks
 you can translate into deterministic Executor code. The test-only reference implementation is
 [verify_response_contract.py](verify_response_contract.py); check names here match its functions.
-[tests/core/test_response_contract.py](../test_response_contract.py) pins the rules offline:
+[tests/core/test_response_contract.py](../core/test_response_contract.py) pins the rules offline:
 - the allowlist and the isolation gate (C12);
 - the covering-change precondition for a block (`no_covering_change`), replayed against W07 and
   checked against Response's rule;

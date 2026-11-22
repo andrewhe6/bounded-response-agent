@@ -9,8 +9,8 @@ This decides three things:
 2. how code pins a policy so that an unreviewed edit grants nothing;
 3. the ceiling on live model use.
 
-The actions and expected results are in the [action catalog](../action-catalog.md). The threats are
-in the [threat model](../threat-model.md).
+The actions and expected results are in the [action catalog](https://github.com/andrewhe6/bounded-response-agent/blob/caee6209f005a18dd9ab6df415cb431c512e758d/docs/action-catalog.md). The threats are
+in the [threat model](../reference/threat-model.md).
 
 ## Policy format `bounded-policy/1`
 
@@ -209,7 +209,7 @@ contract 2.2); Person A made that change at the user's request, and Person B con
 approving the pull request. On 2026-11-15 version `0.6.0-reviewed` (task M3f, decisions D9 and
 D11) moved it to lab contract 3: suspicious flows from the baseline's approved processes and flows,
 the controls' effects on reporting and label sync, the two-step plan for isolation, and bounded
-autonomy for `restrict_network_flow`. Person A made it alone under D8. The [action catalog](../action-catalog.md) is the human-readable
+autonomy for `restrict_network_flow`. Person A made it alone under D8. The [action catalog](https://github.com/andrewhe6/bounded-response-agent/blob/caee6209f005a18dd9ab6df415cb431c512e758d/docs/action-catalog.md) is the human-readable
 source. In `bounded-policy/1` terms it is:
 
 | Action | Tier | Checks | Verification |
@@ -324,6 +324,17 @@ review under D25).**
   app's health checker (`127.0.0.1`, `::1`) and the `admin` account, anything over an hour, a fourth
   limit on one client within 15 minutes, one account disabled twice within an hour, and a plan
   whose disruption adds up to more than 6; a plan runs automatically only as a single step.
+
+### Sixth amendment: wording only (section X)
+
+*Approved by Person A on 2026-11-22.*
+
+The glossary's words ([docs/reference/glossary.md](../reference/glossary.md)) replaced older ones in the
+reviewed policies, references and manifests: Bounded Response or an instance for "the agent", the Execution
+agent for "the Executor", and automatic for an act that bounded autonomy allows. No action, limit, target,
+tier, rule or review date changed. `POL-WH-RESPONSE` is pinned again as
+`4dccd9304d20d649a2cfb305e83091f3d264974787534114f6bab15acf387cd5` in `integrations/warehouse/grant.py`
+(reference still `0.8.0-reviewed`), and the shipped manifests and references in `manifests/lock.json`.
 
 ## Model budget
 

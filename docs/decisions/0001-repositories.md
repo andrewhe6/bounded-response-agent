@@ -7,7 +7,7 @@ added positions and amendments on 2026-11-09; they are marked **A**. Merging it
 records both people's agreement to every row. Branch protection is intentionally
 not configured; see the review rule. The proposal is reference material and does
 not authorize repository creation, Git operations, settings changes, or later
-tasks. Only this document and [the baseline](../baseline/2026-11-baseline.md)
+tasks. Only this document and [the baseline](https://github.com/andrewhe6/bounded-response-agent/blob/caee6209f005a18dd9ab6df415cb431c512e758d/docs/baseline/2026-11-baseline.md)
 are in scope.
 
 ## People and authority
@@ -264,7 +264,7 @@ see [GitHub's protected-branch documentation](https://docs.github.com/en/reposit
 
 ## Completion gate and next action
 
-- **P0.1** is complete when [the baseline](../baseline/2026-11-baseline.md) merges.
+- **P0.1** is complete when [the baseline](https://github.com/andrewhe6/bounded-response-agent/blob/caee6209f005a18dd9ab6df415cb431c512e758d/docs/baseline/2026-11-baseline.md) merges.
 - **P0.2** is complete when this record merges. Its branch-protection and
   CODEOWNERS steps are settled by the decisions above, so no repository settings
   change is needed.

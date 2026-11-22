@@ -1,0 +1,175 @@
+# Layout
+
+Every folder and module, in one line each. A test (`tests/repository/test_docs.py`) checks that no module is
+missing. Two rules shape the layout:
+
+- **The core knows no system.** `product/` and `webapp/` never import a connector.
+- **The front end may.** `bounded_agent/` may import connectors; the core never imports `bounded_agent/`.
+
+## Top level
+
+| Path | What is in it |
+| --- | --- |
+| `server.py` | Starts the dashboard and the MCP endpoint, on loopback |
+| `product/` | The core: agents, Policy Gate, grants, store |
+| `webapp/` | The dashboard, its API and the MCP server; `webapp/static/` is the page (ES modules, no build step) |
+| `bounded_agent/` | The `bounded-agent` command; `bounded_agent/hub_static/` is the hub's page |
+| `integrations/` | The connectors: `contract/` and `warehouse/` |
+| `contract_kit/` | The agent contract's schemas and helper, which a Python system vendors |
+| `manifests/` | Shipped manifests, references and maps, pinned in `lock.json` |
+| `reference/` | The warehouse lab's reference and policy |
+| `templates/adapter/` | The adapter: code, Dockerfile, override and examples |
+| `deploy/` | The container image and its override |
+| `install/` | The installers |
+| `config/` | Templates of the private settings |
+| `dev/` | Scripts for a clone |
+| `docs/` | These docs, and the agent contract |
+| `warehouse/` | The recorded warehouse evidence (W01 to W09) that tests and replays read |
+| `tests/` | The offline suite |
+
+## `product/`: the core
+
+| Module | What it does |
+| --- | --- |
+| `integration.py` | The connector interface |
+| `registry.py` | Builds the connector the settings name |
+| `integration_settings.py` | Loads `integrations.toml` strictly |
+| `paths.py` | The private folder, the runtime folder and the system locks' folder |
+| `localhost.py` | Loopback ports and fixed local commands |
+| `events.py` | The common event format |
+| `watch.py` | The watch: scans, flags, when an analysis starts |
+| `detection/rules.py` | Evaluates reviewed detection rules |
+| `detection/predicates.py` | The predicates that checks and comparisons combine |
+| `detection/anomaly.py` | The anomaly detector |
+| `incidents.py` | Incidents and their timelines |
+| `flowgraph.py` | The flow graph |
+| `flowmap.py` | Drafts, the pinned map, caution and drift |
+| `mapper.py` | The Mapper agent |
+| `investigation.py` | The Investigation agent, and an analysis's budget |
+| `comparison.py` | The comparison, and the engine that computes it from a manifest |
+| `response.py` | The Response agent |
+| `gate.py` | The Policy Gate |
+| `autonomy.py` | The modes and the automatic checks |
+| `approvals.py` | Approval requests, and the control desk |
+| `grants.py` | One-use grants |
+| `operations.py` | The operations journal, the writer lease and the system lock |
+| `agent_store.py` | The SQLite store |
+| `runtime_store.py` | The JSONL journals |
+| `reference_store.py` | Reads a reviewed reference |
+| `timeutil.py` | Timestamps |
+
+## `webapp/`: the dashboard and its API
+
+| Module | What it does |
+| --- | --- |
+| `routes.py` | Authentication, the page, the routes |
+| `state.py` | What the server holds for the page |
+| `deps.py` | What the app reaches outside itself, replaceable in tests |
+| `analysis.py` | Runs an analysis |
+| `review.py` | Approve, reject, choose another option, re-think |
+| `inbox.py` | The inbox |
+| `autonomy_wiring.py` | The mode, the automatic checks and the policy grant |
+| `execution.py` | Runs an approved control |
+| `restore.py` | Undo and repair |
+| `follow_up.py` | Follow-ups |
+| `mapping.py` | Mapping on request and at attach |
+| `pause.py` | Disable and enable; what is still in effect |
+| `watch_wiring.py` | What the watch may read and ask for |
+| `overview.py` | The page's read routes |
+| `mcp_tools.py` | The MCP server |
+
+## `bounded_agent/`: the command
+
+| Module | What it does |
+| --- | --- |
+| `cli.py`, `__main__.py` | The command and its options |
+| `firstrun.py` | `setup` |
+| `check_setup.py` | `check` |
+| `attach.py` | `attach` |
+| `locate.py` | Finds a project or a contract |
+| `compose.py` | The Docker commands attach may run |
+| `adapter.py` | Writes an adapter from a project's configuration |
+| `identities.py` | Makes a system's tokens |
+| `draft.py` | `draft`: a manifest from a system's answers |
+| `review.py` | `review`: pins and lets Bounded Response act |
+| `verify_system.py` | `verify-system` |
+| `agents.py` | Instances in the background |
+| `autostart.py` | Starting when you log in |
+| `detach.py` | `list` and `detach` |
+| `container.py` | An instance in a container |
+| `pausing.py` | `disable` and `enable` |
+| `terminal.py` | `requests`, `approve`, `reject`, `undo`, `follow`, `status` |
+| `hub.py` | `dashboard`: the hub |
+| `systems.py` | An attached system's folder and record |
+| `private.py` | Private files and folders |
+| `ask.py` | Questions, or an answers file |
+| `vendoring.py` | Copies and checks the contract kit |
+
+## `integrations/contract/`: the contract connector
+
+| Module | What it does |
+| --- | --- |
+| `connector.py` | The interface, over the modules below |
+| `settings.py`, `setup.py` | The `[contract]` table and the setup hooks |
+| `manifest.py`, `local_lock.py` | Manifests, and what pins them |
+| `client.py` | Reads and controls, checked against the contract |
+| `scan.py` | The scan |
+| `evidence.py` | One capture |
+| `tools.py` | The MCP tools |
+| `catalog.py` | The actions the manifest lists |
+| `detection.py` | The manifest's checks, computed fields and counters |
+| `flows.py` | Its flows for the flow graph |
+| `executor.py` | One control, verified; the grant checks |
+| `runtime.py`, `docker_local.py` | Read-only container counters, on this computer's Docker only |
+| `conformance.py` | The system check |
+
+## `integrations/warehouse/`: the warehouse connector
+
+| Module | What it does |
+| --- | --- |
+| `connector.py` | The interface, over the modules below |
+| `settings.py`, `setup.py` | The `[warehouse]` table and the setup hooks |
+| `adapter.py` | Strict reads of the lab |
+| `watch.py` | The scan, the echo and the watch's words |
+| `rules.py`, `metrics.py` | The rules' checks and default pack; the counters to judge |
+| `flows.py` | Its flows for the flow graph |
+| `reference.py`, `labels.py` | The reference's record checks; the dashboard's words |
+| `actions.py`, `impact.py` | The actions; mission impact and simulation |
+| `response.py`, `profile.py` | The comparison; what the agents need to know about the lab |
+| `grant.py` | Grant checks and the pinned policy digest |
+| `control.py`, `executor.py` | The control transport; one control, verified |
+| `operations.py` | The read-only lookup of an unsettled operation |
+| `read_tools.py`, `control_tools.py` | The MCP tools |
+| `topology.py` | The dashboard's map of the lab |
+| `deps.py` | What it builds its parts from, replaceable in tests |
+| `contract/` | The lab's contract, vendored |
+
+## `contract_kit/`, `templates/`, `dev/`
+
+| Module | What it does |
+| --- | --- |
+| `contract_kit/system.py` | Serves the contract from a Python system |
+| `contract_kit/listener.py` | Loopback HTTP with a Host check |
+| `contract_kit/exec_control.py` | The control program for `control_via = "exec"` |
+| `contract_kit/validate.py` | The strict validator of the schemas |
+| `templates/adapter/adapter.py` | The adapter container |
+| `dev/demo.py` | Starts and stops the warehouse lab and an instance |
+| `dev/check_setup.py` | The setup check, before an install |
+| `dev/vendor_kit.py` | Copies or checks the contract kit |
+| `dev/resilience.py` | An instance with one fault, for live runs |
+
+## `tests/`
+
+| Folder | What it tests |
+| --- | --- |
+| `tests/core/` | `product/` |
+| `tests/webapp/` | The dashboard and its API |
+| `tests/contract/` | The agent contract, the kit and the contract connector |
+| `tests/warehouse/` | The warehouse connector and its matrix |
+| `tests/program/` | The `bounded-agent` command, the installers and the wheel |
+| `tests/systems/` | The portal, the sign-in app, the SSH host and the whole loop |
+| `tests/repository/` | Rules of the repository: words, docs, layout, the core's boundary |
+| `tests/support/` | Shared helpers: systems run in process, fake model replies, dashboards |
+| `tests/js/` | The dashboard's pure functions, with Node when it is installed |
+| `tests/fixtures/` | Vendored lab code and test manifests, pinned by `SOURCE.json` or a lock |
+| `tests/warehouse_evaluation/`, `tests/portal_evaluation/` | Answer keys, which nothing a model sees may read |

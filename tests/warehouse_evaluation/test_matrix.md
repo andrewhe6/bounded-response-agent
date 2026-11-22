@@ -74,7 +74,7 @@ Event IDs are shortened: `evt-028` means `evt-000028` in that run.
 ## Lab 3.0.0's attack matrix (the MVP demo)
 
 These rows have no recorded evidence: each one is a fresh run on the vendored lab, with ambient
-business traffic ticking, and [tests/warehouse/test_matrix.py](../test_matrix.py) runs them offline. The
+business traffic ticking, and [tests/warehouse/test_matrix.py](../warehouse/test_matrix.py) runs them offline. The
 machine-readable rows are `variants` in [expected_outcomes.json](expected_outcomes.json); the same
 test replays WH-01, WH-02, WH-06, WH-07, WH-08 and WH-12 through the watch's rules and Response's
 comparison.
