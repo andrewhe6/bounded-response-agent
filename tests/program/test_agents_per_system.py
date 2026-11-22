@@ -1,8 +1,8 @@
-"""One agent per system (O2, decision D22): its own runtime folder, its own port, a writer lease and
+"""One instance per system (O2, decision D22): its own runtime folder, its own port, a writer lease and
 a system lock named for the system it is configured for.
 
-Agents for two systems both write; a second agent for the same system observes only, whatever its
-runtime folder; a runtime folder another connector's agent created is refused. Everything runs in
+Instances for two systems both write; a second instance for the same system observes only, whatever its
+runtime folder; a runtime folder another connector's instance created is refused. Everything runs in
 process over the kiosk (tests/support/fake_connector.py); the locks live in this test's own folder.
 """
 
@@ -29,7 +29,7 @@ REPO = Path(__file__).resolve().parents[2]
 
 
 def agent(monkeypatch, runtime: Path, connector, port: int = 8000):
-    """One agent: its connector, a store in its own runtime folder, its own port."""
+    """One instance: its connector, a store in its own runtime folder, its own port."""
     monkeypatch.setattr(deps, "open_store", lambda: AgentStore(runtime / "agent.sqlite3"))
     app = server.create_app(port=port, watch_loop=False, connector=connector)
     browser = TestClient(app, base_url=f"http://127.0.0.1:{port}")
@@ -49,12 +49,12 @@ def test_two_agents_for_two_systems_run_side_by_side(monkeypatch, tmp_path):
     assert writes(one) == (True, None) and writes(two) == (True, None)
     assert (tmp_path / "kiosk-a" / "agent.sqlite3").is_file() and (tmp_path / "kiosk-b" / "agent.sqlite3").is_file()
     assert first.state.dashboard.lease.name != second.state.dashboard.lease.name
-    # A second agent for system A, from a third runtime folder, observes only and says why.
+    # A second instance for system A, from a third runtime folder, observes only and says why.
     third, three = agent(monkeypatch, tmp_path / "kiosk-a-again", KioskConnector(KioskSystem("kiosk-a")), 8003)
     allowed, refusal = writes(three)
-    assert allowed is False and refusal.startswith("Another agent on this computer writes to this system")
+    assert allowed is False and refusal.startswith("Another instance on this computer writes to this system")
     assert three.get("/api/overview").json()["operations"]["lease"]["other_agent"] is True
-    # Once the first agent stops, the second agent for system A may take over.
+    # Once the first agent stops, the second instance for system A may take over.
     first.state.dashboard.shutdown()
     assert writes(three) == (True, None)
 
@@ -63,7 +63,7 @@ def test_a_runtime_folder_serves_one_connector(monkeypatch, tmp_path):
     folder = tmp_path / "runtime"
     agent(monkeypatch, folder, KioskConnector(KioskSystem("kiosk-a")))
     monkeypatch.setattr(deps, "open_store", lambda: AgentStore(folder / "agent.sqlite3"))
-    with pytest.raises(ValueError, match="belongs to the kiosk connector's agent.*BRA_RUNTIME_DIR"):
+    with pytest.raises(ValueError, match="belongs to the kiosk connector's instance.*BRA_RUNTIME_DIR"):
         server.create_app(watch_loop=False, connector=WarehouseConnector())
     store = AgentStore(folder / "agent.sqlite3")
     assert store.bind_connector("kiosk") and store.available
@@ -71,7 +71,7 @@ def test_a_runtime_folder_serves_one_connector(monkeypatch, tmp_path):
     # The setup checker says so too, reading the store without changing it.
     before = (folder / "agent.sqlite3").read_bytes()
     result = checker.check_store(folder / "agent.sqlite3", connector="warehouse")
-    assert result.status == "FAIL" and "belongs to the kiosk connector's agent" in result.detail
+    assert result.status == "FAIL" and "belongs to the kiosk connector's instance" in result.detail
     assert "--runtime-dir" in result.fix and checker.check_store(folder / "agent.sqlite3", "kiosk").status == "OK"
     assert (folder / "agent.sqlite3").read_bytes() == before
 

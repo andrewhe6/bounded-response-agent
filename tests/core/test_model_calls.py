@@ -96,7 +96,7 @@ def test_only_a_routine_report_may_skip_the_response_model():
 
 def test_a_routine_report_the_checks_dispute_still_gets_the_model():
     # Investigation (perhaps misled by event text) calls a completed, uncovered helper upload routine;
-    # the application's checks find containment that would stop it, so trusted code doesn't decide.
+    # the application's checks find control that would stop it, so trusted code doesn't decide.
     async def check():
         report, client = await capture(DockerReads("suspicious"))
         assert report["risk_level"] == "routine" and response.model_free(report, "warehouse")
@@ -115,7 +115,7 @@ def test_a_routine_report_gets_monitoring_from_trusted_code(kind):
         assert result["status"] == "completed" and result["api_rounds"] == 0, result
         p = result["proposal"]
         assert p["action"] == "continue_monitoring" and p["target"] == "" and p["approval_required"] is False
-        assert p["selected_by"] == "application" and "Response model was not called" in p["reason"]
+        assert p["selected_by"] == "application" and "model was not called" in p["reason"]
         assert [a["action"] for a in p["alternatives"]] == [
             "restrict_network_flow", "block_one_destination", "disable_account", "activate_backup",
             "isolate_workstation"]

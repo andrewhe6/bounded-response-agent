@@ -93,7 +93,7 @@ def test_contained_is_refused_while_the_client_is_still_flagged_and_continuing_a
     s.system.tick(61)  # a new window for the repeat rule
     s.system.failures(ATTACKER, 6)  # the client goes on, refused beyond its limit
     follow_up_now(s)
-    assert any("the follow-up's finding 'contained' was refused: Detection still flags 198.51.100.7" in line
+    assert any("the follow-up's finding 'contained' was refused: the Detection agent still flags 198.51.100.7" in line
                for line in log(s.browser, "agent")), log(s.browser, "agent")
     assert s.app.state.dashboard.last_follow_up["finding"] == "continuing"
     assert s.calls.count("response") == 2  # continuing: Response proposes the next step through the gate
@@ -128,7 +128,7 @@ def test_at_most_three_follow_ups_per_incident_and_a_pause_drops_a_due_one(limit
     assert any("this incident had its 3 follow-ups" in line for line in log(s.browser, "agent"))
     assert s.browser.post("/api/agent/pause", json={"paused": True}).status_code == 200
     assert dashboard.follow_ups == []
-    assert any("is dropped: the agent is paused" in line for line in log(s.browser, "agent"))
+    assert any("is dropped: the instance is disabled" in line for line in log(s.browser, "agent"))
     seen = []
     monkeypatch.setattr(deps, "run_live_investigation", follow_investigation([], seen))
     follow_up_now(s)

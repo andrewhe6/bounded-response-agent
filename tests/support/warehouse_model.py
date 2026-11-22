@@ -87,7 +87,7 @@ COMPARISON = {
     "uncertainties": ["The warehouse baseline remains provisional pending operator/team review.",
                       "Modeled processes and completed requests do not establish intent, payload safety or a clean host.",
                       "Change purpose and approval authenticity are recorded claims, not independently verified.",
-                      "Predicted control effects come from the lab contract; the Executor verifies them with fresh probes."],
+                      "Predicted control effects come from the lab contract; the Execution agent verifies them with fresh probes."],
 }
 MODEL = Model(COMPARISON, ACTIONS, monitoring=actions.MONITORING, policy_id=POLICY_ID)
 

@@ -3,7 +3,7 @@
 A rejection's reason reaches Response only as data in its input; Response proposes again without the
 rejected option, and trusted code refuses a pick that repeats one or that is no less disruptive
 without saying why, the fixed order answering instead. A re-thought pick within the automatic limits
-runs on its own; the third rejection stands the agent down; a spent budget uses the fixed order.
+runs on its own; the third rejection stands Bounded Response down; a spent budget uses the fixed order.
 """
 
 from __future__ import annotations
@@ -89,7 +89,7 @@ def test_the_reason_is_data_and_a_less_disruptive_pick_runs_within_the_automatic
     assert after["proposal"]["action"] == "rate_limit_logins" and after["proposal"]["rethink"] == 1
     assert after["proposal"]["gate"]["outcome"] == "automatic" and after["operator_choice"] == "policy"
     assert s.system.limits == {ATTACKER: 3} and s.system.disabled == set()  # applied by policy, verified
-    assert any("Response thinks again" in line for line in log(s.browser, "agent"))
+    assert any("Response agent re-thinks" in line for line in log(s.browser, "agent"))
 
 
 @pytest.mark.parametrize("pick,why", [
@@ -123,7 +123,7 @@ def test_the_third_rejection_stands_the_agent_down(s, monkeypatch):
     assert second["proposal"]["parameters"] == {"per_minute": 3} and second["proposal"]["rethink"] == 2
     assert len(json.loads(requests[1]["input"])["rejections"]) == 2
     third = reject(s, second["proposal"])
-    assert len(requests) == 2 and "so the agent stands down" in third["message"]
+    assert len(requests) == 2 and "so Bounded Response stops proposing" in third["message"]
     assert s.app.state.incidents.current is None or s.app.state.incidents.current.get("status") != "open"
     assert s.system.limits == {}
 
@@ -169,8 +169,8 @@ def test_a_rethink_may_leave_the_rejected_option_out_of_its_comparison(s, monkey
 
 def test_a_rethink_through_a_fresh_analysis_stands_down_when_it_gives_nothing(s, monkeypatch):
     """Found live (revision 12): when the capture had moved on, the re-think ran a fresh analysis,
-    and when that analysis's Response gave no proposal, nothing answered the rejection. Now the agent
-    says so and stands down, since the rejected proposal's evidence moved on too."""
+    and when that analysis's Response gave no proposal, nothing answered the rejection. Now Bounded Response
+    says so and stops proposing, since the rejected proposal's evidence moved on too."""
     from starlette.responses import JSONResponse
 
     made = waiting_first(s, monkeypatch, action="rate_limit_logins", target=OTHER,
@@ -190,8 +190,8 @@ def test_a_rethink_through_a_fresh_analysis_stands_down_when_it_gives_nothing(s,
                                                             requests))  # no less disruptive, no reason: refused
     after = reject(s, made)
     assert calls == ["begin", "begin"] and len(requests) == 1
-    # The evidence moved on, so the old proposal's fixed-order answer would be stale: it stands down.
-    assert "stands down and keeps watching" in after["message"] and s.system.disabled == set()
+    # The evidence moved on, so the old proposal's fixed-order answer would be stale: it stops proposing.
+    assert "stops proposing and keeps watching" in after["message"] and s.system.disabled == set()
     assert any("the re-think's fresh analysis gave no proposal" in line for line in log(s.browser, "agent"))
 
 

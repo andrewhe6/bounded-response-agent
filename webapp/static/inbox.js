@@ -1,6 +1,6 @@
-// The approval queue (Q12): requests that wait for your exact approval while the agent goes on, and
+// The inbox (Q12): requests that wait for your exact approval while Bounded Response goes on, and
 // the latest requests the policy gate denied or saved as recommendations. Approving one runs the
-// gate and the review again before the Executor applies exactly it.
+// gate and the review again before the Execution agent applies exactly it.
 
 import { byId, fill, h, show } from './dom.js';
 import { actionLabel, humanize } from './format.js';

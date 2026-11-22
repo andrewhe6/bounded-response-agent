@@ -3,7 +3,7 @@
 They predict, from a control state and the lab contract (version 3), what one registered action
 would change, what verification probes would then show, and which observed suspicious flows it
 would stop. A prediction is analysis, never authority: Response may use it to compare alternatives,
-and the Executor still verifies every control with fresh observations. Anything unknown or
+and the Execution agent still verifies every control with fresh observations. Anything unknown or
 incomplete gives a limitation, never a guess.
 
 A flow is a host, a process, the account it runs as, and a destination. A suspicious flow is one a
@@ -226,9 +226,9 @@ def simulate_response(action: Any, state: Any, target: Any = None, flows: Any = 
         after[part][field] = value
     before_probes = {name: probe(name, controls, available) for name in PROBES}
     after_probes = {name: probe(name, after, available_after) for name in PROBES}
-    limitations = ["A prediction from the lab contract, not an observation; the Executor verifies with fresh probes."]
+    limitations = ["A prediction from the lab contract, not an observation; the Execution agent verifies with fresh probes."]
     if not available and not entry.repair:
-        limitations.append(f"The order service is unavailable before the action; no containment restores it, "
+        limitations.append(f"The order service is unavailable before the action; no control restores it, "
                            f"only {actions.REPAIR}.")
     result = {"status": "ok", "action": action, "target": entry.target,
               "already_in_effect": (action != actions.MONITORING and after == controls

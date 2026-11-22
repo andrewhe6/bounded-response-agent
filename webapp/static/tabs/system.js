@@ -15,7 +15,7 @@ function learned(detection) {
 
 function leaseText(lease = {}) {
   if (lease.held) return `held by this instance (${lease.instance}) until ${localTime(lease.expires_at)}, renewed while it runs`;
-  if (lease.other_agent) return 'another agent on this computer writes to this system: this one observes only';
+  if (lease.other_agent) return 'another instance on this computer writes to this system: this one observes only';
   if (lease.other_expires_at) return `held by another instance until ${localTime(lease.other_expires_at)}: this one observes only`;
   return 'not held: this instance observes only';
 }
@@ -39,7 +39,7 @@ function mapperText(mapper) {
   return 'runs only when you ask: up to 4 model calls and 100,000 tokens a mapping';
 }
 
-// Pure (S6): the run's flow graph, the pinned map, the drift between them and the Mapper.
+// Pure (S6): the run's flow graph, the pinned map, the drift between them and the Mapper agent.
 export function flowmapModel(flowmap = {}) {
   const graph = flowmap.graph;
   const pinned = flowmap.pinned || {};
@@ -59,7 +59,7 @@ export function flowmapModel(flowmap = {}) {
       : 'none: the pinned map covers every flow';
   }
   return {
-    rows: [['Flow graph', graphText], ['Reviewed map', pinnedText], ['Drift', driftText], ['Mapper', mapperText(mapper)]],
+    rows: [['Flow graph', graphText], ['Pinned map', pinnedText], ['Drift', driftText], ['Mapper', mapperText(mapper)]],
     drift: drift ? drift.flow_labels || [] : [],
     offer: Boolean(drift && drift.offer),
     running: Boolean(mapper.running),
@@ -85,8 +85,8 @@ export function systemModel(overview) {
     ],
     paused: Boolean(overview.paused),
     watch: [
-      ['Agent', overview.paused ? 'paused: it scans, analyzes and sends nothing, and refuses every grant, until you '
-        + 'resume it' : 'running'],
+      ['Instance', overview.paused ? 'disabled: it scans, analyzes and sends nothing, and refuses every grant, until you '
+        + 'enable it' : 'running'],
       ['Scans', `every ${watch.interval_seconds ?? '–'} seconds, whether or not this page is open`],
       ['Analyses', watch.analyze_headless ? 'analyzes with no dashboard open (analyze_headless is on)'
         : 'start only while a dashboard is open'],
@@ -125,7 +125,7 @@ export function loadSystem(overview, actions) {
     h('section', { class: 'system-part' }, h('h3', null, 'Connected system'), rows(model.connector)),
     h('section', { class: 'system-part' }, h('h3', null, 'Watch'), rows(model.watch),
       h('p', null, h('button', { type: 'button', class: 'ghost', onclick: () => actions.pause(!model.paused) },
-        model.paused ? 'Resume' : 'Pause'))),
+        model.paused ? 'Enable' : 'Disable'))),
     h('section', { class: 'system-part' }, h('h3', null, 'Unusual activity in the counters'), rows(model.detection),
       model.anomalies.length ? table(['Anomaly', 'Rule', 'What was measured'], model.anomalies,
         (item) => [h('span', { class: 'mono' }, item.id), item.rule, item.summary])

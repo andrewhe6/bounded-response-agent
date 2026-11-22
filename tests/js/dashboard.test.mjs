@@ -78,13 +78,13 @@ test('the pipeline marks each reached stage, the current one, and the alternativ
 });
 
 test('one line says what happens next', () => {
-  assert.equal(nextStep(null), 'Nothing needs a response. The agent keeps watching.');
+  assert.equal(nextStep(null), 'Nothing needs a response. Bounded Response keeps watching.');
   assert.match(nextStep({ status: 'open', stages: { detected: 'x' } }), /^Next: once the activity settles/);
   assert.equal(nextStep({ status: 'open', stages: { detected: 'x', assessed: 'y', proposed: 'z' } }, { kind: 'wait' }),
     'Your turn: approve or reject below.');
-  assert.match(nextStep({ status: 'open', stages: { detected: 'x', verified: 'y' } }), /^Done: the change holds/);
+  assert.match(nextStep({ status: 'open', stages: { detected: 'x', verified: 'y' } }), /^Done: the control holds/);
   assert.equal(nextStep({ status: 'closed', outcome: 'contained', stages: { detected: 'x' } }),
-    'Closed: contained. The agent keeps watching.');
+    'Closed: contained. Bounded Response keeps watching.');
 });
 
 test('the incident summary follows the current activity even without an open incident', () => {
@@ -101,7 +101,7 @@ test('the review shortcut follows the pending response, undo or repair and disap
   const response = { status: 'completed', proposal: { approval_required: true }, operator_choice: null };
   const restore = { status: 'proposed', proposal: { kind: 'undo' } };
   const waiting = { activity: { kind: 'wait' }, response, restore };
-  assert.deepEqual(reviewDestination(waiting), { id: 'response-panel', label: 'Review response' });
+  assert.deepEqual(reviewDestination(waiting), { id: 'response-panel', label: 'Review proposal' });
   for (const done of [{ ...response, operator_choice: 'approve' }, { ...response, operator_choice: 'policy' },
     { ...response, status: 'stale_evidence' }, { ...response, proposal: { approval_required: false } }]) {
     assert.deepEqual(reviewDestination({ ...waiting, response: done }), { id: 'restore-panel', label: 'Review undo' });
@@ -149,7 +149,7 @@ test('the three modes show which is on, and bounded autonomy needs the store', (
     ['bounded_autonomy', false, false], ['approval_only', false, false], ['observe_only', true, false]]);
   assert.equal(modeView({ mode: 'approval_only', store_available: false })[0].disabled, true);
   assert.deepEqual(writeState({ writes_allowed: true }).text, 'allowed');
-  for (const [block, text] of [['observe_only', 'observe only'], ['lease', 'another instance writes'],
+  for (const [block, text] of [['observe_only', 'Observe only'], ['lease', 'another instance writes'],
     ['reconciling', 'reconciling a write'], ['no_store', 'no store: observing'], ['other', 'refused']]) {
     const state = writeState({ writes_allowed: false, write_block: block, write_refusal: 'Because.' });
     assert.deepEqual([state.text, state.title, state.ok], [text, 'Because.', false]);
@@ -177,10 +177,10 @@ test('the system tab reads the connector, the watch, detection and the operation
   });
   assert.deepEqual(model.connector[0], ['System', 'Kiosk']);
   assert.equal(model.paused, false);
-  assert.deepEqual(model.watch[0], ['Agent', 'running']);
+  assert.deepEqual(model.watch[0], ['Instance', 'running']);
   const paused = systemModel({ paused: true });
   assert.equal(paused.paused, true);
-  assert.match(paused.watch[0][1], /^paused: it scans, analyzes and sends nothing/);
+  assert.match(paused.watch[0][1], /^disabled: it scans, analyzes and sends nothing/);
   assert.equal(model.connector[3][1], 'run abcdef01…');
   assert.equal(model.connector.length, 5);  // no manifest row for a connector without one
   const pinned = (lock) => systemModel({ connector: { pinned: lock !== null, lock } }).connector[5];

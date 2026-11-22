@@ -1,6 +1,6 @@
-"""S2: the Mapper's call, with scripted model replies (no API call, no key).
+"""S2: the Mapper agent's call, with scripted model replies (no API call, no key).
 
-The Mapper reads a frozen map capture through read-only MCP tools, names the graph in a strict
+The Mapper agent reads a frozen map capture through read-only MCP tools, names the graph in a strict
 schema that cites only the graph's node and edge IDs, gets up to two corrections for an unknown ID
 within its own budget (4 calls, 100,000 tokens), and is refused outright when its reply names a
 scenario or claims authority (T27). No scenario word reaches it from the labs' graphs.

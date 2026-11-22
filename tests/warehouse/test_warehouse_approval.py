@@ -29,7 +29,7 @@ def test_choice_audited_and_only_block_approval_gets_grant(review, action, choic
     before_ref = ref.read_bytes()
     reply = browser.post("/api/response/review", json=request)
     assert reply.status_code == 200, reply.text
-    # A rejected containment is answered with the next less disruptive eligible response.
+    # A rejected control is answered with the next less disruptive eligible response.
     followed = choice == "reject" and action == "block_one_destination"
     if followed:
         answer = reply.json()["proposal"]

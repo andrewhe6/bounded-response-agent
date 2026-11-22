@@ -4,7 +4,7 @@ The watch loop itself is generic (product/watch.py). This module gives it what o
 knows: `Scanner` reads `/ready`, `/health`, `/controls`, `/components` and the event tail through
 the read-only adapter; `classify` matches an event against the review rules (R1-R6, I1), three of
 which compare it with the reviewed baseline's approved processes, flows and inventory reads;
-`contained` and `own_controls` recognize attempts the agent's own verified control already stopped;
+`contained` and `own_controls` recognize attempts Bounded Response's own verified control already stopped;
 `read_problem` names what stops a scan and its fix; and `Wording` holds the watch's sentences about
 the lab. A flag means "worth an analysis", never proof of intent.
 
@@ -28,7 +28,7 @@ from product import watch as generic
 from product.watch import text as _text
 
 LAB_DOWN = {"unreachable", "no_run", "between_runs", "incompatible", "settings", "invalid", "retrying"}
-UNHEALTHY = ("the lab is unhealthy: orders are not being processed, and the agent has nothing more it may "
+UNHEALTHY = ("the lab is unhealthy: orders are not being processed, and Bounded Response has nothing more it may "
              "propose; "
              "recover it in the lab (`demo.py fault clear`, or `demo.py reset` for a fresh run)")
 
@@ -85,11 +85,11 @@ def _sequence(event_id: str) -> int:
 
 def own_controls(agent: dict[str, dict[str, str]], scan: dict[str, Any],
                  names: tuple[str, ...] = ECHO_CONTROLS) -> dict[str, int]:
-    """The agent's verified controls still in effect, each with its own control event's sequence.
+    """Bounded Response's verified controls still in effect, each with its own control event's sequence.
 
-    `agent` maps a forward action to the run and the agent's own control event. A control counts
-    only if /controls shows it applied now, the event tail still shows everything since the
-    agent's control event, and no later `control_changed` touched the same control (an operator
+    `agent` maps a forward action to the run and Bounded Response's own control event. A control counts
+    only if /controls shows it applied now, the event tail still shows everything since Bounded
+    Response's control event, and no later `control_changed` touched the same control (an operator
     could have undone it and applied it again from the lab CLI). `names` limits the answer; by
     default, to the controls that can stop an attempt.
     """
@@ -121,7 +121,7 @@ def _origin(event: dict[str, Any]) -> tuple[Any, Any]:
 
 
 def _stopped_by(event: dict[str, Any], active: dict[str, int], view: BaselineView) -> str | None:
-    """The agent control that stopped this attempt after the control was applied, or None.
+    """The control of Bounded Response's that stopped this attempt after the control was applied, or None.
 
     Only uploads on flows the reviewed baseline doesn't approve count, and only when the control's
     scope covers the flow (M3d): a block that also denies an approved upload is a disruption worth
@@ -147,20 +147,20 @@ def _stopped_by(event: dict[str, Any], active: dict[str, int], view: BaselineVie
 
 def contained(flagged: list[dict[str, Any]], active: dict[str, int],
               baseline: BaselineView | dict[str, Any] | None = None) -> list[str] | None:
-    """The agent controls that stopped every flagged attempt, or None if any flag needs an analysis.
+    """The controls of Bounded Response's that stopped every flagged attempt, or None if any flag needs an analysis.
 
     A denied upload on a flow the baseline doesn't approve, or a refused activity, counts when one
-    of the agent's own active controls was applied before it and explains it. The start of the
+    of Bounded Response's own active controls was applied before it and explains it. The start of the
     same process on the same host, and its inventory read, count too, but only when the same batch
     holds an upload of theirs such a control denied, and they came after that control. Anything
-    else (a completed upload, a denied approved upload, a control changed outside the agent, an
+    else (a completed upload, a denied approved upload, a control changed outside Bounded Response, an
     unhealthy mission) needs an analysis.
     """
     if not flagged or not active or any(item["event"] is None for item in flagged):
         return None
     view = baseline if isinstance(baseline, BaselineView) else BaselineView(baseline)
     stopped = {item["id"]: _stopped_by(item["event"], active, view) for item in flagged}
-    # Each host and process with an upload an agent control denied in this batch, and the
+    # Each host and process with an upload one of its controls denied in this batch, and the
     # earliest such control's event.
     denied: dict[tuple[Any, Any], int] = {}
     for item in flagged:
@@ -222,7 +222,7 @@ def check_ready(ready: Any) -> str:
     version = ready.get("contract_version")
     match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", version) if type(version) is str else None
     if not match or int(match[1]) != 3:
-        raise LabProblem("incompatible", f"The lab reports contract {str(version)[:20]}, but this agent needs "
+        raise LabProblem("incompatible", f"The lab reports contract {str(version)[:20]}, but this instance needs "
                          "3.0 or a later 3.x. Clone the lab at the README's pinned tag and rebuild it "
                          "(`docker compose up -d --build --wait`).")
     run = ready.get("run_id")
@@ -274,7 +274,7 @@ class Scanner:
         first = _sequence(events[0]["event_id"]) if events else data["latest_sequence"] + 1
         gap = first > start + 1 and data["latest_sequence"] > start
         self.run_id, self.sequence = run_id, data["latest_sequence"]
-        # The whole run is readable: what Response needs before any containment (complete_run_history).
+        # The whole run is readable: what Response needs before any control (complete_run_history).
         # Each forward control's latest change in the readable history: the event that applied it,
         # or None once its reversal came later. A failed order service: its latest failure event.
         changes: dict[str, str | None] = {}
@@ -310,7 +310,7 @@ class Wording:
     tail_gap = "some events left the lab's 100-event tail before this scan"
     repair_running = "Restarting the order service and verifying it"
     repair_offer = "restarting the order service"
-    repair_needed = "the order service has failed: the agent proposes restarting it, for your approval"
+    repair_needed = "the order service has failed: Bounded Response proposes restarting it, for your approval"
     repair_goal = "restart the order service"
     repair_what = "the restart of the failed order service"
     repair_refused = "the order service stays down"
@@ -325,7 +325,7 @@ class Wording:
 
     @staticmethod
     def mission_stopped(reverses: str) -> str:
-        return f"orders stopped while {reverses} is in effect: the agent proposes its undo, for your approval"
+        return f"orders stopped while {reverses} is in effect: Bounded Response proposes its undo, for your approval"
 
 
 def business_count(scan: dict[str, Any]) -> int | None:

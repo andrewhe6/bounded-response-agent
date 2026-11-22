@@ -1,12 +1,12 @@
 """The local lock: a person's review pins an attached system's manifest on this computer (Q4b, D27).
 
-    <configuration folder>/lock.json   {"lock_version": 1, "kind": "local", "systems": {<system>: entry}}
-    <configuration folder>/lock.key    a random key, made once; never printed, never committed
+    <private folder>/lock.json   {"lock_version": 1, "kind": "local", "systems": {<system>: entry}}
+    <private folder>/lock.key    a random key, made once; never printed, never committed
 
 An entry records the SHA-256 digests of the system's manifest, reference and (if one was reviewed)
 map, who reviewed them and when, and every part the review confirmed; `bounded-agent review`
 (bounded_agent/review.py) writes it, signed with HMAC-SHA256 under the key. This module only reads
-and checks it. The agent pins a local manifest only when its entry has exactly that shape, every
+and checks it. Bounded Response pins a local manifest only when its entry has exactly that shape, every
 part confirmed, a signature that verifies, and digests equal to the files' bytes now. An entry
 edited by hand or copied from another computer doesn't verify (T24): that system observes only.
 Whoever holds this folder holds the key too, so the signature stops edits made outside the review,

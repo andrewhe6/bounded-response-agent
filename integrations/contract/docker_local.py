@@ -1,8 +1,8 @@
-"""The one Docker the agent may use: this computer's, from the host (decisions D19, D21; O9, O10).
+"""The one Docker Bounded Response may use: this computer's, from the host (decisions D19, D21; O9, O10).
 
-The agent runs `docker` only as fixed argument lists, never through a shell, and only when the
+The instance runs `docker` only as fixed argument lists, never through a shell, and only when the
 engine is local: no `DOCKER_HOST`, a current context whose endpoint is a local socket or named pipe,
-and never from inside a container (the agent's image sets `BRA_IN_CONTAINER`; a container never
+and never from inside a container (Bounded Response's image sets `BRA_IN_CONTAINER`; a container never
 gets the Docker socket). Anything else is refused with the reason, before a command runs.
 """
 
@@ -20,9 +20,9 @@ def run(command: list[str], **options) -> subprocess.CompletedProcess:
 
 
 def refusal(runner: Runner = run) -> str | None:
-    """Why the agent may not use Docker here, or None when the engine is this computer's."""
+    """Why Bounded Response may not use Docker here, or None when the engine is this computer's."""
     if os.environ.get("BRA_IN_CONTAINER"):
-        return "The agent runs in a container: it never reaches the Docker engine (no socket is mounted)."
+        return "The instance runs in a container: it never reaches the Docker engine (no socket is mounted)."
     if os.environ.get("DOCKER_HOST") or os.environ.get("DOCKER_CONTEXT", "default") not in {"default", "desktop-linux"}:
         return "DOCKER_HOST or DOCKER_CONTEXT points at another engine: only this computer's is allowed."
     try:

@@ -79,7 +79,7 @@ def test_the_registry_checks_the_interface_and_the_id(kiosk_registered):
         registry.unregister("impostor")
     registry.register("broken", "fake_connector:KioskSystem")
     try:
-        with pytest.raises(registry.ConnectorProblem, match="interface None; this agent build speaks interface 2"):
+        with pytest.raises(registry.ConnectorProblem, match="interface None; this build speaks interface 2"):
             registry.load("broken")
     finally:
         registry.unregister("broken")
@@ -151,12 +151,12 @@ def test_installed_plugins_are_found_by_entry_point_and_never_replace_a_connecto
     def broken(*, group):
         raise RuntimeError("damaged metadata")
     monkeypatch.setattr(registry.metadata, "entry_points", broken)
-    assert registry.names() == ("contract", "warehouse")  # damaged metadata: no plugins, and the agent still runs
+    assert registry.names() == ("contract", "warehouse")  # damaged metadata: no plugins, and Bounded Response still runs
 
 
 def test_the_warehouse_setup_hooks_load_with_the_standard_library_alone():
     # The setup checker and the launcher run before the requirements are installed: the hooks'
-    # modules must not import the agent's packages (mcp, openai, starlette, uvicorn).
+    # modules must not import Bounded Response's packages (mcp, openai, starlette, uvicorn).
     code = ("import sys; from product import registry; hooks = registry.setup('warehouse'); "
             "heavy = sorted(m for m in ('mcp', 'openai', 'starlette', 'uvicorn') if m in sys.modules); "
             "print(type(hooks).__name__, heavy)")
@@ -260,7 +260,7 @@ def test_a_policy_grant_over_the_kiosk_needs_the_switch_and_an_eligible_action()
         grants.autonomy_allowed = lambda: True
         on = await grants.issue(proposal_for(evidence), report, evidence, kind="policy")
         held = grants.kind(on)
-        grants.autonomy_allowed = lambda: False  # the kill switch, read again at consumption
+        grants.autonomy_allowed = lambda: False  # the mode check, read again at consumption
         spent = await grants.consume(on, proposal_for(evidence), report, evidence)
         stale = await grants.issue(proposal_for(evidence, evidence_digest="0" * 64), report, evidence)
         return off, held, spent, stale

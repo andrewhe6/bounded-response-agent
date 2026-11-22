@@ -1,6 +1,6 @@
-"""Answering the agent from the terminal (Q20, decision D39), against the in-process sign-in app's agent.
+"""Answering Bounded Response from the terminal (Q20, decision D39), against the in-process sign-in app's instance.
 
-The terminal reaches a running agent with the per-run local API token the agent wrote in its runtime
+The terminal reaches a running instance with the per-run local API token Bounded Response wrote in its runtime
 folder, naming itself; it sends what the dashboard's buttons send, so the gate and the review run
 again before any grant, and the answer's source is recorded on the request and in the audit. A
 request is listed, approved (its real outcome printed), rejected with a reason, and refused when its
@@ -42,7 +42,7 @@ def test_a_waiting_request_is_listed_then_approved_and_its_outcome_printed(s):
     assert s.system.disabled == {"dana"}
     assert request_record(s, action_id)["source"] == "terminal"
     said = []
-    assert terminal.requests(None, said.append, found=[agent_for(s)]) == 0 and said == ["Nothing waits for a person."]
+    assert terminal.requests(None, said.append, found=[agent_for(s)]) == 0 and said == ["Nothing waits for you."]
 
 
 def test_a_rejection_carries_its_reason_and_nothing_changes(s):
@@ -114,7 +114,7 @@ def test_follow_prints_the_loop_and_answers_what_waits(s):
     assert terminal.follow("signin", asker, said.append, agent=agent, polls=1,
                            sleep=lambda seconds: time.sleep(0.05)) == 0
     text = "\n".join(said)
-    assert "Following signin's agent" in text and "proposal: disable_account -> dana; the gate: approval" in text
+    assert "Following signin's instance" in text and "proposal: disable_account -> dana; the gate: approval" in text
     assert "A request waits for you:" in text and "approve, reject or leave it [a/r/L]" in text
     assert "Applied and verified" in text and s.system.disabled == {"dana"}
     # --no-ask only prints.

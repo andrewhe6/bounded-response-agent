@@ -1,11 +1,11 @@
-"""Q5's resilience runs, from a clone: an attached system's agent with one fault at its first control.
+"""Q5's resilience runs, from a clone: an attached system's instance with one fault at its first control.
 
     .venv\\Scripts\\python.exe dev\\resilience.py --fault before <system> [--port N]
     .venv\\Scripts\\python.exe dev\\resilience.py --fault after  <system> [--port N]
     .venv\\Scripts\\python.exe dev\\resilience.py --fault lost   <system> [--port N]
 
-It runs the same agent as `bounded-agent serve <system>`, with one change made here and nowhere in
-the shipped code: the first control the agent sends to the system meets the fault.
+It runs the same instance as `bounded-agent serve <system>`, with one change made here and nowhere in
+the shipped code: the first control Bounded Response sends to the system meets the fault.
 
 - `before`: the process ends at once, after the operations journal marked the control dispatched
   and before anything is sent (a crash just before a dispatch);
@@ -13,10 +13,10 @@ the shipped code: the first control the agent sends to the system meets the faul
   is recorded (a crash just after a dispatch);
 - `lost`: the control is sent and applied, and its answer is lost on the way back.
 
-Then start the agent normally (`bounded-agent start <system>`) and read what it did: an unsettled
+Then start Bounded Response normally (`bounded-agent start <system>`) and read what it did: an unsettled
 operation is reconciled through the system's read-only `/operations/{id}`, never sent again. The
 process exits with 70 (before) or 71 (after). Nothing here calls a model on its own; the runs'
-analyses are the agent's usual ones, recorded in docs/releases/.
+analyses are Bounded Response's usual ones, recorded in docs/releases/.
 """
 
 from __future__ import annotations

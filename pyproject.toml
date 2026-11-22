@@ -1,17 +1,17 @@
-# The bounded response agent as an installable program (plan tasks N8, Q1; decisions D17, D26).
+# Bounded Response as an installable program (plan tasks N8, Q1; decisions D17, D26).
 #
-# Install it like a program from the wheel on the agent's GitHub release (docs/install.md): the
+# Install it like a program from the wheel on Bounded Response's GitHub release (docs/install.md): the
 # release's installer (install/install.ps1, install/install.sh) runs, after fetching uv if needed,
 #
 #     uv tool install --python 3.14 <the release's wheel URL or file>
 #
 # and `pipx install --python 3.14 <wheel>` works too.
 #
-# The wheel carries everything the agent reads at run time: its packages, the dashboard's static
+# The wheel carries everything Bounded Response reads at run time: its packages, the dashboard's static
 # files, the contract kit, the committed manifests and references, the adapter template, the
 # agent's container files and the settings templates. Then `bounded-agent setup`, `bounded-agent
 # attach` and `bounded-agent version`. In a clone, `.venv\Scripts\python.exe -m pip install -e .`
-# installs the same command into the agent's virtual environment. The runtime pins match
+# installs the same command into Bounded Response's virtual environment. The runtime pins match
 # requirements.txt, which stays the way to install them without the command.
 
 [build-system]
@@ -21,7 +21,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "bounded-response-agent"
 version = "4.0.0"
-description = "Watches a connected system, detects unusual activity and responds with restricted autonomy; an educational lab agent."
+description = "Watches a connected system, detects unusual activity and responds within reviewed limits; an educational lab program."
 readme = "README.md"
 requires-python = ">=3.14"
 license = "MIT"
@@ -42,7 +42,7 @@ bounded-agent = "bounded_agent.cli:main"
 [tool.setuptools]
 py-modules = ["server"]
 
-# The agent's packages, and the data folders it reads at run time, installed beside them so a
+# Bounded Response's packages, and the data folders it reads at run time, installed beside them so a
 # module finds them at the same place in a clone and in an installed wheel (product/paths.py).
 [tool.setuptools.packages.find]
 include = ["product*", "integrations*", "webapp*", "contract_kit*", "bounded_agent*",

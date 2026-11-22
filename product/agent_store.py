@@ -1,19 +1,19 @@
-"""The agent's durable state: SQLite in the agent's runtime folder (decision D10; O2a: `BRA_RUNTIME_DIR`,
+"""Bounded Response's durable state: SQLite in the instance's runtime folder (decision D10; O2a: `BRA_RUNTIME_DIR`,
 else the ignored `runtime/`).
 
 What it keeps, so a restarted server neither repeats work nor forgets what it did:
 
 - `settings`: operator choices such as the autonomy mode.
 - `watch_cursor`: the watch's event cursor per run, with the flags it has not analyzed yet.
-- `restore_offered`: undo and repair candidates the watch already proposed, per run.
-- `agent_controls`: the agent's own verified controls and its stack of verified executions.
-- `model_ledger`: model calls the agent's analyses spent, shown for the last hour (not a cap).
+- `restore_offered`: undo and repair options the watch already proposed, per run.
+- `agent_controls`: Bounded Response's own verified controls and its stack of verified executions.
+- `model_ledger`: model calls Bounded Response's analyses spent, shown for the last hour (not a cap).
 - `autonomy_ledger`: what bounded autonomy did, for its budget and cooldown.
 - `incidents` and `incident_events`: each incident and its timeline.
 - `metric_profiles` (schema 2): each connector's learned counter rates (product/detection/anomaly.py).
 - `operations` (schema 3): every control, undo and repair, written before it is dispatched and
   settled when it ends or, after a restart, by reconciliation (product/operations.py).
-- `lease` (schema 3): which agent instance may write; the others only observe.
+- `lease` (schema 3): which instance may write; the others only observe.
 - `flow_graphs` (schema 4): the flow graph of each of the newest runs (S1, product/flowgraph.py).
 
 Grants are never stored: they live only in server memory, and a restart drops them. The audit and
@@ -147,7 +147,7 @@ class AgentStore:
             db.execute("ROLLBACK")
             self._db = db
         except (sqlite3.Error, OSError, ValueError) as error:
-            self.problem = f"The agent's database is unavailable ({type(error).__name__}); state won't survive a restart."
+            self.problem = f"Bounded Response's database is unavailable ({type(error).__name__}); state won't survive a restart."
 
     @classmethod
     def in_memory(cls) -> "AgentStore":
@@ -174,7 +174,7 @@ class AgentStore:
     def _migrate(db: sqlite3.Connection) -> None:
         version = db.execute("PRAGMA user_version").fetchone()[0]
         if version > SCHEMA_VERSION:
-            raise ValueError("The agent database is newer than this agent build.")
+            raise ValueError("The store is newer than this build.")
         for target in range(version + 1, SCHEMA_VERSION + 1):
             db.execute("BEGIN")
             try:
@@ -207,7 +207,7 @@ class AgentStore:
             except (ValueError, TypeError):
                 return default
             except sqlite3.Error as error:
-                self.problem = (f"The agent's database failed ({type(error).__name__}); state won't survive "
+                self.problem = (f"Bounded Response's database failed ({type(error).__name__}); state won't survive "
                                 "a restart.")
                 try:
                     self._db.close()
@@ -230,7 +230,7 @@ class AgentStore:
         return self._run(False, work)
 
     def bind_connector(self, connector: str) -> bool:
-        """O2b: a runtime folder serves the agent of one connector. The first agent to open the
+        """O2b: a runtime folder serves the instance of one connector. The first instance to open the
         store records its connector; for another connector the store closes, says why and returns
         False, and the server refuses to start on it."""
         def work(db):
@@ -244,7 +244,7 @@ class AgentStore:
         if owner == connector:
             return True
         self.close()
-        self.problem = (f"This runtime folder belongs to the {owner} connector's agent. Give the {connector} "
+        self.problem = (f"This runtime folder belongs to the {owner} connector's instance. Give the {connector} "
                         "agent its own runtime folder (BRA_RUNTIME_DIR, or bounded-agent serve --runtime-dir).")
         return False
 
@@ -431,7 +431,7 @@ class AgentStore:
     def load_cursor(self) -> dict[str, Any] | None:
         """The newest saved cursor: {run_id, sequence, pending, resync}, or None.
 
-        `resync` means the agent's own control or probe ran after `sequence`: the next scan skips
+        `resync` means Bounded Response's own control or probe ran after `sequence`: the next scan skips
         the events that came in between instead of flagging them.
         """
         row = self._run(None, lambda db: db.execute(
@@ -479,7 +479,7 @@ class AgentStore:
             (kind, since.isoformat())).fetchall())
         return [(datetime.fromisoformat(at), int(calls)) for at, calls in rows]
 
-    # ----- the agent's own controls -----
+    # ----- Bounded Response's own controls -----
 
     def load_controls(self) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         row = self._run(None, lambda db: db.execute(

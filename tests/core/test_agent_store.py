@@ -1,4 +1,4 @@
-"""The agent's SQLite store: what survives a restart, its bounds, and failing closed (M1c)."""
+"""Bounded Response's SQLite store: what survives a restart, its bounds, and failing closed (M1c)."""
 
 from __future__ import annotations
 

@@ -1,16 +1,16 @@
-"""Pausing an agent in place, and what it leaves in effect (Q21, decision D40).
+"""Disabling an instance in place, and what it leaves in effect (Q21, decision D40).
 
-`POST /api/agent/pause` with `{"paused": true}` pauses the agent; `{"paused": false}` resumes it. A
-paused agent scans nothing, starts no analysis, Mapper run or follow-up, and its grant authority
-refuses every grant at issue and at consume, as in observe-only; pausing clears its held grants,
+`POST /api/agent/pause` with `{"paused": true}` disables the instance; `{"paused": false}` enables it. A
+disabled instance scans nothing, starts no analysis, Mapper run or follow-up, and its grant authority
+refuses every grant at issue and at consume, as in Observe only; disabling clears its held grants,
 and the card's proposal and the inbox expire with the reason "paused". The store keeps the setting,
-so an agent restarted while paused starts paused. Resuming lets the watch go on from its stored
+so an instance restarted while disabled starts disabled. Enabling lets the watch go on from its stored
 cursor; its first scan says how many events the system's retention lost meanwhile, if any.
 
-`GET /api/controls` lists the controls this agent applied that are still in effect, from its own
+`GET /api/controls` lists the controls this instance applied that are still in effect, from its own
 records of verified controls checked against the system's latest scan, each with its action ID and,
 when the system says so, when it ends: the terminal offers the undo of each lasting one before it
-pauses or detaches the agent. It changes nothing.
+disables or detaches the instance. It changes nothing.
 """
 
 from __future__ import annotations
@@ -20,8 +20,8 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-PAUSED = "paused"  # the agent store's setting
-PAUSE_REFUSAL = "The agent is paused: no scan, analysis or control runs until it is resumed."
+PAUSED = "paused"  # the store's setting
+PAUSE_REFUSAL = "This instance is disabled: no scan, analysis or control runs until you enable it."
 NO_STORE = {"Cache-Control": "no-store"}
 
 
@@ -31,13 +31,13 @@ class Pause:
         if self.paused:
             self.watch.set_enabled(False)
             self.watch.status, self.watch.message = "paused", PAUSE_REFUSAL
-            self.watch.note("agent", "started paused: nothing is scanned, analyzed or sent until it is resumed")
+            self.watch.note("agent", "started disabled: nothing is scanned, analyzed or sent until you enable it")
 
     def pause_view(self) -> dict[str, Any]:
-        return {"paused": self.paused, "message": PAUSE_REFUSAL if self.paused else "The agent runs."}
+        return {"paused": self.paused, "message": PAUSE_REFUSAL if self.paused else "The instance runs."}
 
     def set_paused(self, paused: bool, source: str = "dashboard") -> bool:
-        """Pause or resume; False when the setting couldn't be kept (the store is unavailable)."""
+        """Disable or enable; False when the setting couldn't be kept (the store is unavailable)."""
         if paused == self.paused:
             return True
         kept = self.store.set_setting(PAUSED, paused)
@@ -46,18 +46,18 @@ class Pause:
         if paused:
             self.watch.set_enabled(False)
             self.watch.status, self.watch.message = "paused", PAUSE_REFUSAL
-            self.watch.paused_at = self.watch.clock()  # what follows is read on resume, never skipped
-            self.drop_follow_ups("the agent is paused")  # Q27a
+            self.watch.paused_at = self.watch.clock()  # what follows is read once enabled, never skipped
+            self.drop_follow_ups("the instance is disabled")  # Q27a
             waiting = self.pending_response()
             if waiting is not None and self.response_state.get("operator_choice") is None:
                 self.note_request(waiting, "expired", reason="paused")
             withdrawn = self.revoke_authority("paused")
-            self.watch.note("agent", f"paused{where}: nothing is scanned, analyzed or sent until it is resumed"
+            self.watch.note("agent", f"disabled{where}: nothing is scanned, analyzed or sent until you enable it"
                             + (f"; withdrawn: {', '.join(withdrawn)}" if withdrawn else ""))
         else:
             self.watch.set_enabled(True)
             self.watch.resume_note = True  # its first scan says what retention lost meanwhile
-            self.watch.note("agent", f"resumed{where}: the watch goes on from where it left off")
+            self.watch.note("agent", f"enabled{where}: the watch goes on from where it left off")
         return bool(kept)
 
     async def pause_toggle(self, request: Request) -> Any:
@@ -74,7 +74,7 @@ class Pause:
         return JSONResponse({**self.pause_view(), "kept": kept}, status_code=200 if kept else 503, headers=NO_STORE)
 
     def controls_view(self) -> list[dict[str, Any]]:
-        """The controls this agent applied that are still in effect, with their action IDs."""
+        """The controls this instance applied that are still in effect, with their action IDs."""
         scan = self.watch.last_scan or {}
         live = self.connector.live_executions(scan, self.executions) if scan else list(self.executions)
         applied = {item.get("proposal_id"): item for item in self.store.requests(("applied",), limit=200)}

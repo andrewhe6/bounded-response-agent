@@ -1,10 +1,10 @@
-"""Onboarding a system (O13): the adapter template's starter manifest, `bounded-agent draft`'s drafts, and the
-agent's own container.
+"""Onboarding a system (O13): the adapter template's starter manifest, `bounded-agent draft`'s drafts, and Bounded
+Response's own container.
 
 The template's adapter (an example wiki) runs in process behind the contract connector with the
-template's starter manifest, pinned in a test lock: the agent reads it and flags from its manifest
-alone. `bounded-agent draft` drafts a valid, unpinned manifest from a running system's own answers. The
-agent's image and Compose override keep to loopback, read-only, no capability and no socket.
+template's starter manifest, pinned in a test lock: Bounded Response reads it and flags from its manifest
+alone. `bounded-agent draft` drafts a valid, unpinned manifest from a running system's own answers. Bounded
+Response's image and Compose override keep to loopback, read-only, no capability and no socket.
 """
 
 from __future__ import annotations
@@ -88,7 +88,7 @@ def test_the_draft_is_a_valid_manifest_that_observes_only(tmp_path):
 
 
 def test_a_manifest_from_before_the_rename_still_loads(tmp_path):
-    """Q8 (D37): a manifest drafted before revision 9 names the agents Monitor and Decision; it is read
+    """Q8 (D37): a manifest drafted before revision 9 names the instances Monitor and Decision; it is read
     under the new names, and anything else is still refused."""
     env = connected(tmp_path)
     manifest, _ = drafting.draft(env.connector.client)
@@ -148,7 +148,7 @@ def test_the_agents_container_keeps_to_loopback_and_holds_no_socket(monkeypatch)
     assert "docker.sock" not in compose and "privileged" not in compose and "network_mode" not in compose
     import server
     monkeypatch.delenv("BRA_IN_CONTAINER", raising=False)
-    with pytest.raises(SystemExit, match="only for the agent's container"):
+    with pytest.raises(SystemExit, match="only for Bounded Response's container"):
         server.main(["--listen-all"])
 
 

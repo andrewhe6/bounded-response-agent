@@ -112,7 +112,7 @@ def dashboard_answers(port: int) -> bool:
 def setup(_args) -> int:
     """The virtual environment, the pinned packages and the private files from their templates."""
     if sys.version_info[:2] != (3, 14):
-        say(f"Python {sys.version_info.major}.{sys.version_info.minor} runs this; the agent needs 3.14.")
+        say(f"Python {sys.version_info.major}.{sys.version_info.minor} runs this; Bounded Response needs 3.14.")
         return 1
     if not venv_python().exists():
         say("Creating the virtual environment in .venv ...")

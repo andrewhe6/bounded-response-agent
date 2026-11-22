@@ -11,7 +11,7 @@ RECORD = systems.Attached(system="signin", kind="url", read_url="http://127.0.0.
 
 
 def agent_for(s, *, source: str = "terminal", token: str | None = None) -> terminal.Agent:
-    """The terminal's view of the agent: its HTTP routes, through the in-process app."""
+    """The terminal's view of Bounded Response: its HTTP routes, through the in-process app."""
     def transport(method, path, headers, body):
         reply = s.browser.request(method, path, headers=headers, content=body)
         try:

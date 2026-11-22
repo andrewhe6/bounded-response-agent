@@ -1,7 +1,7 @@
 """Declarative comparison over a contract system (O7): the notes service, from its manifest alone.
 
 The manifest says what each control stops, what it costs and what the mission needs; the engine
-(product/comparison.py) compares every candidate on a capture, and Response runs over it with its
+(product/comparison.py) compares every option on a capture, and Response runs over it with its
 usual tools: the least disruptive control that stops every suspicious unit is the one compared
 eligible, a two-step requirement refuses its second step, and a proposal stays current until the
 system moves.
@@ -124,7 +124,7 @@ def test_response_runs_over_a_contract_capture_with_its_usual_tools(tmp_path):
     assert effect["controls_after"]["revoke_key"] is True and effect["mission_requirement_met"] is True
     env.notes.read("key-staff")  # a new event: monitoring goes on, and the proposal still holds (Q12)
     assert asyncio.run(env.connector.proposal_current(made, report, client)) is True
-    env.notes.restricted = True  # a control changed outside the agent: now it doesn't
+    env.notes.restricted = True  # a control changed outside Bounded Response: now it doesn't
     assert asyncio.run(env.connector.proposal_current(made, report, client)) is False
 
 

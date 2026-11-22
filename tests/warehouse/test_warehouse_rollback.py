@@ -1,4 +1,4 @@
-"""P2.6: operator-approved rollback of this agent's own verified action, on the vendored lab, offline."""
+"""P2.6: operator-approved rollback of this instance's own verified action, on the vendored lab, offline."""
 
 import asyncio
 import json
@@ -132,7 +132,7 @@ def test_forward_and_rollback_grants_never_cross(lab):
         executor, result, references = await verified(lab, "block_one_destination")
         rollback = rollback_for(result)
         # A rollback grant cannot run a forward action (the backup: with the helper's flow blocked,
-        # no other containment is eligible) ...
+        # no other control is eligible) ...
         _, _, proposal, report, evidence = await approve(lab, "activate_backup")
         grant = executor.grants.issue_rollback(rollback, references)
         assert not await executor.grants.consume(grant, proposal, report, evidence)
@@ -157,7 +157,7 @@ def test_a_changed_policy_gets_no_rollback_grant(lab, tmp_path):
 
 @pytest.fixture
 def dashboard(lab, monkeypatch):
-    """A verified block through the dashboard, with the lab's Executor and journal."""
+    """A verified block through the dashboard, with the lab's Execution agent and journal."""
     executor, grant, proposal, report, evidence = asyncio.run(approve(lab, "block_one_destination"))
     monkeypatch.setattr(deps, "grant_authority", lambda connector: executor.grants)
     monkeypatch.setattr(warehouse_deps, "WarehouseExecutor", lambda *a, **k: executor)
@@ -232,7 +232,7 @@ def test_dashboard_rejection_changes_nothing(lab, dashboard):
 
 def test_dashboard_refuses_a_rollback_after_a_foreign_control(lab, dashboard):
     browser, app, exact = dashboard
-    for action in ("unblock_one_destination", "block_one_destination"):  # the same control, outside the agent
+    for action in ("unblock_one_destination", "block_one_destination"):  # the same control, outside Bounded Response
         lab.orders.operator("/control", {"run_id": lab.run, "action": action, "target": actions.DESTINATION})
     refused = browser.post("/api/rollback/request", json=app.state.undo_request)
     assert refused.status_code == 409 and "denied_foreign_control" in refused.json()["error"]

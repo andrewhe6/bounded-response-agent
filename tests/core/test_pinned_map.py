@@ -22,7 +22,7 @@ from product.comparison import Model, less_disruptive_eligible
 from product.flowgraph import flow_id
 
 MONITORING = "continue_monitoring"
-# Two containments that both stop the unit: `cut_destination` (the manifest's lighter) also cuts the
+# Two controls that both stop the unit: `cut_destination` (the manifest's lighter) also cuts the
 # ledger's flow to the same destination, which the manifest's reviewer didn't know of.
 SPEC = {"units": {"fields": ["host", "process", "destination"],
                   "from": {"match": {"event_type": "upload"},

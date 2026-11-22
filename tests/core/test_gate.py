@@ -138,7 +138,7 @@ def test_repeated_failed_sign_ins_are_limited_automatically_and_the_app_lifts_th
                                     )[1]["state"] == "applied"
     # The limit takes effect: the client's next attempts beyond three a minute are refused.
     assert [s.system.sign_in("dana", "dana-pass", ATTACKER) for _ in range(4)][-1] == "denied"
-    # The app lifts the limit itself after five minutes, with no agent involved.
+    # The app lifts the limit itself after five minutes, with no instance involved.
     s.system.tick(301)
     assert s.system.limits == {}
 

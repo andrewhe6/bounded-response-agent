@@ -475,7 +475,7 @@ def test_dashboard_executes_server_held_grant_once(lab, monkeypatch, automatic, 
                     json={**request, "choice": "approve", "execute": True}), range(2)))
             assert sorted(r.status_code for r in replies) == [200, 409]
             accepted = next(r.json() for r in replies if r.status_code == 200)
-            assert accepted["operator_choice"] == "approve" and "Executor started" in accepted["message"]
+            assert accepted["operator_choice"] == "approve" and "Execution agent started" in accepted["message"]
         else:
             assert browser.post("/api/response/review", json={**request, "choice": "approve"}).status_code == 200
             assert browser.get("/api/executor").json()["status"] == "ready"

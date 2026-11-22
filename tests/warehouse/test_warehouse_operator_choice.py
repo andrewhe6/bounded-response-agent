@@ -1,4 +1,4 @@
-"""C6c: the operator may approve another eligible candidate; trusted code builds its proposal."""
+"""C6c: the operator may approve another eligible option; trusted code builds its proposal."""
 
 import asyncio
 import json

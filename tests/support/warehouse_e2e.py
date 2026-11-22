@@ -1,6 +1,6 @@
 """Shared end-to-end helpers for C5c-C5f: approval to outcome on the vendored lab, offline.
 
-Investigation and Response run with fake model replies; the grant authority, the Executor and the lab's
+Investigation and Response run with fake model replies; the grant authority, the Execution agent and the lab's
 real state machine (tests/fixtures/warehouse_lab/service.py, in process) are the real ones.
 """
 
@@ -29,7 +29,7 @@ async def propose(lab, action):
     investigation = await WarehouseEvidence(lab.transport.reader, refs).capture(5)
     report = (await InvestigationRunner(model_for(), investigation, settings()).run(run_id=lab.run))["report"]
     evidence = await WarehouseResponseEvidence(lab.transport.reader, refs).capture(5, end=report["window_end"])
-    # A containment cites suspicious transfers on the flows within its scope: ones it would stop.
+    # A control cites suspicious transfers on the flows within its scope: ones it would stop.
     flows = suspicious_flows(evidence.data["events"], reviewed_baseline(refs))
     suspicious = [event_id for flow in flows if closes(action, flow) for event_id in flow["event_ids"]]
     choice = selection(action, event_ids=suspicious[-12:] if action in NEEDS_SUSPICIOUS_TRANSFER else ["evt-000001"])
@@ -48,7 +48,7 @@ async def approve(lab, action):
 
 
 def execute(lab, action, change=None):
-    """Approve `action`, optionally change something, then run the Executor once."""
+    """Approve `action`, optionally change something, then run the Execution agent once."""
     async def run():
         executor, grant, proposal, report, evidence = await approve(lab, action)
         if change:

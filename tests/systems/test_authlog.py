@@ -2,7 +2,7 @@
 
 attach's `auth` log format turns a synthetic SSH host's sshd lines into the contract's standard
 `login` events in the generated adapter, which declares no action. Its draft holds the standard rule
-for repeated failed sign-ins; pinned, the agent flags a burst of failures exactly as it does on the
+for repeated failed sign-ins; pinned, Bounded Response flags a burst of failures exactly as it does on the
 demo sign-in app, analyzes it, and can only keep monitoring: nothing is ever sent to the host.
 """
 
@@ -150,4 +150,4 @@ def test_the_same_rule_flags_the_host_and_the_agent_only_watches(observed):
     assert o.calls == ["investigation", "response"]
     response = o.browser.get("/api/response").json()
     assert response["proposal"]["action"] == "continue_monitoring"
-    assert o.sent == []  # observe-only: nothing was ever sent to the host
+    assert o.sent == []  # Observe only: nothing was ever sent to the host

@@ -1,5 +1,5 @@
 // Model use: the current analysis's own cap, the calls of the last hour (a record, not a cap), and
-// bounded autonomy's budget.
+// the automatic actions' budget.
 
 import { get } from '../api.js';
 import { byId, fill, h } from '../dom.js';

@@ -1,7 +1,7 @@
-"""Disable, enable and what an agent leaves (Q21a, Q21b; decision D40), on the in-process sign-in app.
+"""Disable, enable and what an instance leaves (Q21a, Q21b; decision D40), on the in-process sign-in app.
 
 A paused agent scans, analyzes, maps and grants nothing, and what waited for a person expires with
-the reason "paused"; the store keeps the setting, so it starts paused after a restart. Resumed, the
+the reason "paused"; the store keeps the setting, so it starts disabled after a restart. Resumed, the
 watch goes on from its stored cursor and says how many events retention lost meanwhile. `GET
 /api/controls` lists what the agent applied that is still in effect; `disable` offers the undo of
 each lasting one, approved right there, and says how to undo one the person keeps.
@@ -26,7 +26,7 @@ from webapp import create_app, deps
 
 
 def app_on(env, path, monkeypatch):
-    """An agent over the sign-in app whose store is a file, so it outlives one server."""
+    """An instance over the sign-in app whose store is a file, so it outlives one server."""
     monkeypatch.setattr(deps, "open_store", lambda: AgentStore(path))
     app = create_app(watch_loop=False, connector=env.connector)
     app.state.watch.reader = env.connector.reader()
@@ -65,10 +65,10 @@ def test_a_paused_agent_does_nothing_stays_paused_after_a_restart_and_resumes_fr
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
         tick(browser, app)
         assert app.state.watch.last_scan is None and browser.get("/api/overview").json()["paused"] is True
-        assert any("started paused" in line for line in log(browser, "agent"))
+        assert any("started disabled" in line for line in log(browser, "agent"))
         assert browser.post("/api/agent/pause", json={"paused": False}).json()["paused"] is False
         tick(browser, app)
-        assert any("2 event(s) left the system's retained log while the agent was paused, unread" in line
+        assert any("2 event(s) left the system's retained log while the instance was disabled, unread" in line
                    for line in log(browser, "info")), log(browser)
         assert app.state.watch.last_scan["sequence"] == seen + 6  # read from where it left off
         # The four the app still held are read; four aren't enough for the repeat rule, so they are noted.
@@ -81,7 +81,7 @@ def test_pausing_expires_what_waits_with_the_reason(s):
     record = next(item for item in s.app.state.store.requests() if item["action_id"] == action_id)
     assert record["state"] == "expired" and record["reason"] == "paused"
     assert s.browser.get("/api/response").json()["status"] == "stale_evidence"
-    assert any(line.startswith("paused: nothing is scanned") for line in log(s.browser, "agent"))
+    assert any(line.startswith("disabled: nothing is scanned") for line in log(s.browser, "agent"))
 
 
 @pytest.fixture
@@ -123,10 +123,10 @@ def test_the_controls_left_in_effect_and_disable_undoing_the_lasting_one(s, atta
     assert "limit one client's sign-in attempts on 198.51.100.7 (ends by itself at" in text
     assert "disable one account on dana (lasts until it is undone)" in text
     assert "Undone and verified" in text and s.system.disabled == set(), text
-    assert "Paused signin" in text and s.browser.get("/api/overview").json()["paused"] is True
+    assert "Disabled signin" in text and s.browser.get("/api/overview").json()["paused"] is True
     said = []
     assert pausing.enable("signin", said.append, agent=agent_for(s), wait=0) == 0
-    assert said[0].startswith("Resumed signin")
+    assert said[0].startswith("Enabled signin")
 
 
 def test_a_declined_undo_stays_and_says_how_to_undo_it_later(s, attached_signin):
@@ -144,7 +144,7 @@ def test_disable_and_enable_with_the_agent_stopped_write_its_store(attached_sign
     monkeypatch.setattr(terminal, "connect", lambda record, **options: None)
     said = []
     assert pausing.disable("signin", Asker(interactive=False), said.append) == 0
-    assert "it starts paused" in said[0] and pausing.paused(RECORD) is True
+    assert "it starts disabled" in said[0] and pausing.paused(RECORD) is True
     assert pausing.enable("signin", said.append) == 0 and pausing.paused(RECORD) is False
 
 
@@ -165,25 +165,25 @@ def test_disable_offers_the_undo_the_agent_already_proposed(s, attached_signin):
 
 def test_what_happened_while_paused_is_read_even_right_after_an_undo(s, attached_signin):
     """Found live (revision 12): an undo that ended just before the pause left the watch's skip of
-    the Executor's own events for the first scan after the resume, which then skipped the failed
-    sign-ins made while the agent was paused. Events after the pause are now always read."""
-    s.app.state.watch.clock = lambda: s.system.now  # the app's and the agent's clocks agree, as on one computer
+    the Execution agent's own events for the first scan after the resume, which then skipped the failed
+    sign-ins made while the instance was disabled. Events after the pause are now always read."""
+    s.app.state.watch.clock = lambda: s.system.now  # the app's and Bounded Response's clocks agree, as on one computer
     applied_both(s)
     said, replies = [], iter(["y", "y"])
     asker = Asker(interactive=True, read=lambda question: next(replies), write=said.append)
     assert pausing.disable("signin", asker, said.append, agent=agent_for(s), sleep=lambda seconds: time.sleep(0.05)) == 0
     assert "Undone and verified" in "\n".join(said) and s.system.disabled == set()
     s.system.tick(61)
-    s.system.failures("198.51.100.40", 6)  # while the agent is paused
+    s.system.failures("198.51.100.40", 6)  # while Bounded Response is paused
     assert s.browser.post("/api/agent/pause", json={"paused": False}).status_code == 200
     tick(s.browser, s.app)
     lines = log(s.browser)
-    assert any("the 6 event(s) since the pause are read" in line for line in lines), lines[-6:]
+    assert any("the 6 event(s) since it was disabled are read" in line for line in lines), lines[-6:]
     assert any(line.startswith("flagged: 5 failed sign-ins from 198.51.100.40") for line in lines)
 
 
 def test_reading_whether_an_agent_is_paused_leaves_its_store_free(attached_signin, monkeypatch, tmp_path):
-    """Found live (revision 12): the hub, reading whether each agent was paused, kept every store open,
+    """Found live (revision 12): the hub, reading whether each instance was paused, kept every store open,
     so `detach` couldn't remove a detached system's runtime folder on Windows."""
     import shutil
 

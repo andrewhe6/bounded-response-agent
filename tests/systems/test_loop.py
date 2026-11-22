@@ -1,10 +1,10 @@
 """The whole loop (Q28, decision D41), on the sign-in app served on loopback, with fake model replies.
 
-Attach watches the app at once and drafts its manifest; the agent's first start with a model maps
-it; one confirmation pins the manifest and the map, and gives the agent its tokens. Then repeated
+Attach watches the app at once and drafts its manifest; Bounded Response's first start with a model maps
+it; one confirmation pins the manifest and the map, and gives Bounded Response its tokens. Then repeated
 failed sign-ins are flagged by Detection, analyzed by Investigation, answered by Response with a rate
-limit the gate lets run on its own, applied and verified by the Executor, and followed up as
-contained once the system has settled; the agent is back to watching. Nothing reaches a model, a
+limit the gate lets run on its own, applied and verified by the Execution agent, and followed up as
+contained once the system has settled; Bounded Response is back to watching. Nothing reaches a model, a
 real project or the developer's private folder.
 """
 
@@ -117,10 +117,10 @@ def test_the_loop_from_attach_to_a_contained_follow_up(home, signin_listener, mo
                          start=lambda record, port=None: agents.Status(True, 8001, "running"),
                          reads=attach.reads_open) == 0, said
     text = "\n".join(said)
-    assert "watches it now, with no token" in text and "the Mapper maps signin the first time" in text
+    assert "watches it now, with no token" in text and "the Mapper agent maps signin the first time" in text
     record = systems.load("signin")
 
-    # 2. Map: the agent's first start with a model maps what the system already holds, once.
+    # 2. Map: Bounded Response's first start with a model maps what the system already holds, once.
     monkeypatch.setattr(deps, "model_configured", lambda: True)
     for user, client in (("alice", "198.51.100.20"), ("bob", "198.51.100.21")):
         app_system.sign_in(user, f"{user}-pass", client)
@@ -129,7 +129,7 @@ def test_the_loop_from_attach_to_a_contained_follow_up(home, signin_listener, mo
         settle(browser, app)
         assert calls == ["mapper"] and app.state.dashboard.mapper_state["status"] == "completed"
 
-    # One confirmation pins the manifest and the map, and gives the agent its tokens.
+    # One confirmation pins the manifest and the map, and gives Bounded Response its tokens.
     visible, running, said = Visible(), Running(), []
     assert review.review("signin", Asker({"act": True, "reviewer": "Ana"}, interactive=False), said.append,
                          runner=docker, visible=visible, agent=running, mapper=None) == 0, said
@@ -137,7 +137,7 @@ def test_the_loop_from_attach_to_a_contained_follow_up(home, signin_listener, mo
     assert "Signing in" in text and "Pinned signin in the local lock" in text
     assert [run[0][-2:] for run in visible.runs] == [["up", "-d"]] and running.calls == ["stop", "start"]
     assert (record.folder / "map.json").is_file()
-    secrets = record.folder / "secrets"  # the project restarted with the agent's identities
+    secrets = record.folder / "secrets"  # the project restarted with Bounded Response's identities
     app_system.contract.read_token = (secrets / "read.token").read_text(encoding="utf-8").strip()
     app_system.contract.control_token = (secrets / "control.token").read_text(encoding="utf-8").strip()
 

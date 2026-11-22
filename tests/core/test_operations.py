@@ -190,13 +190,13 @@ def test_a_write_a_stopped_server_sent_is_reconciled_and_never_sent_again(lab, r
     assert (settled["operation_id"], settled["state"], settled["verdict"]) == (operation_id, "reconciled", "applied")
     assert view["operations"]["reconcile_pending"] is False and view["autonomy"]["writes_allowed"] is True
     note = next(text for text in (entry["text"] for entry in view["log"]) if text.startswith("reconciled OP-"))
-    assert "applied" in note and "a control outside the agent, which you may lift" in note
+    assert "applied" in note and "a control outside Bounded Response, which you may lift" in note
     assert note.endswith("nothing was sent again")
     assert lab.transport.sent == []  # reconciled by reading; the restriction was never resent
     audit = [entry for entry in lab.journal.tail("audit", 20) if entry["event_type"] == "operation_reconciled"]
     assert len(audit) == 1 and json.loads(audit[0]["details"])["verdict"] == "applied"
     tick(browser, app)
-    assert browser.get("/api/watch").json()["last_scan"]["outside"] == [RESTRICT]  # not the agent's verified own
+    assert browser.get("/api/watch").json()["last_scan"]["outside"] == [RESTRICT]  # not Bounded Response's verified own
 
 
 def test_a_write_never_sent_is_settled_without_a_lookup(lab, restartable, monkeypatch):
@@ -251,7 +251,7 @@ def test_a_second_instance_on_the_same_store_observes_only(lab, tmp_path, monkey
         assert one.get("/api/overview").json()["autonomy"]["writes_allowed"] is True
         view = two.get("/api/overview").json()
         assert view["autonomy"]["writes_allowed"] is False and view["operations"]["lease"]["held"] is False
-        assert view["autonomy"]["write_refusal"].startswith("Another agent instance holds the writer lease")
+        assert view["autonomy"]["write_refusal"].startswith("Another instance holds the writer lease")
         assert view["operations"]["lease"]["other_expires_at"]
         first.state.dashboard.shutdown()  # the first stops cleanly and releases it
         assert two.get("/api/overview").json()["autonomy"]["writes_allowed"] is True

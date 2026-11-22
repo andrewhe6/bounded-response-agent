@@ -3,7 +3,7 @@
 The lab (tests/fixtures/warehouse_lab/, lab 3.2.0) runs as tests/support/lab_fixture.py runs it, with its
 scoped adapter identity in a file; the adapter (tests/fixtures/warehouse_adapter/, from the same lab
 commit) reaches the coordinator through the lab's real request handler, so the scoped identity is
-enforced as in Docker. The agent reaches the adapter through a ContractConnector over an in-process
+enforced as in Docker. Bounded Response reaches the adapter through a ContractConnector over an in-process
 transport, with the reviewed, pinned manifest in manifests/warehouse/.
 """
 

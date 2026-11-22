@@ -173,7 +173,7 @@ def sequence(event_id: str) -> int:
 
 def own(manifest: Manifest, agent: Mapping[str, Mapping[str, Any]], scan: Mapping[str, Any],
         names: Sequence[str] | None = None) -> dict[str, int]:
-    """The agent's verified controls still in effect, each with its own control event's sequence: in
+    """Bounded Response's verified controls still in effect, each with its own control event's sequence: in
     effect now, the event still the last change of that control, and nothing lost since."""
     events, active = scan["events"], {}
     first = sequence(events[0]["event_id"]) if events else scan["latest_sequence"] + 1
@@ -200,7 +200,7 @@ class Wording:
         unit = manifest.data["business"]["unit"]
         repair = next((action for action in manifest.actions if action["kind"] == "repair"), None)
         self.system = title
-        self.unhealthy = (f"{title} is unhealthy: its mission isn't met, and the agent has nothing more it may "
+        self.unhealthy = (f"{title} is unhealthy: its mission isn't met, and Bounded Response has nothing more it may "
                           "propose; recover it with the system's own tools")
         self.unhealthy_status = f"{title} is unhealthy: its mission isn't met."
         self.mission_unhealthy = f"{title} reports its mission unhealthy"
@@ -209,7 +209,7 @@ class Wording:
         what = repair["label"] if repair else "the repair"
         self.repair_running = f"{what}, and verifying it"
         self.repair_offer = what[0].lower() + what[1:]
-        self.repair_needed = f"a service has failed: the agent proposes {self.repair_offer}, for your approval"
+        self.repair_needed = f"a service has failed: Bounded Response proposes {self.repair_offer}, for your approval"
         self.repair_goal = self.repair_offer
         self.repair_what = f"{self.repair_offer} of the failed service"
         self.repair_refused = "the failed service stays down"
@@ -224,4 +224,4 @@ class Wording:
                 f"controls: {', '.join(labels) or 'none'}")
 
     def mission_stopped(self, reverses: str) -> str:
-        return f"the mission stopped while {reverses} is in effect: the agent proposes its undo, for your approval"
+        return f"the mission stopped while {reverses} is in effect: Bounded Response proposes its undo, for your approval"

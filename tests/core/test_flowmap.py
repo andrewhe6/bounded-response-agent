@@ -1,6 +1,6 @@
 """S3: map drafts, and the reviewed map a person pins (product/flowmap.py).
 
-The Mapper's naming becomes a draft beside the system's other drafts, with a TODO list and the
+The Mapper agent's naming becomes a draft beside the system's other drafts, with a TODO list and the
 differences from the pinned map and the reviewed reference; suspicious flows are left out. A draft
 can't be pinned as it is: `validate_map` refuses its draft-only parts, a flow whose ID isn't the
 digest of its keys, a function citing a flow the map lacks and any scenario word. The contract
@@ -47,7 +47,7 @@ def test_a_draft_names_functions_leaves_suspicious_flows_out_and_lists_what_to_r
     assert suspicious == {item["id"] for item in draft["left_out"]}
     sync = [item for item in draft["flows"] if "partner-sync" in item["functions"]]
     assert sync and all(item["routine"] for item in sync)
-    assert any("staff-uploads" in item for item in draft["todo"]), "a known function the Mapper didn't name"
+    assert any("staff-uploads" in item for item in draft["todo"]), "a known function the Mapper agent didn't name"
     assert any("wasn't sure" in item for item in draft["todo"])
     assert draft["differences"]["pinned_map"] is None
     assert draft["differences"]["reference"] == {

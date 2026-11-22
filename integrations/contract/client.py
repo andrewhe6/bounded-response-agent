@@ -157,7 +157,7 @@ class ContractClient:
         code = answer.get("error") if type(answer) is dict else None
         code = code if type(code) is str and re.fullmatch(r"[a-z_]{1,30}", code) else None
         if status in {401, 403}:
-            return ContractProblem("unauthorized", "The system refused the agent's identity.")
+            return ContractProblem("unauthorized", "The system refused Bounded Response's identity.")
         if code == "no_run":
             return ContractProblem("no_run", "The system has no active run.")
         if code == "stale_run":

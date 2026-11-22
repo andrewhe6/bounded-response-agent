@@ -1,5 +1,5 @@
 """The adapter template (O13b) and the kit's vendoring tool: an app's logs, health and admin API
-become the agent contract, with nothing chosen by the agent and nothing printed.
+become the agent contract, with nothing chosen by Bounded Response and nothing printed.
 
 The template's adapter runs in process here, over a temporary log file and a fake admin API.
 """

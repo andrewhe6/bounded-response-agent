@@ -60,7 +60,7 @@ def test_model_visible_text_matches_capability():
                            (await response.call_tool("get_it_environment", {})).structured_content["limitations"],
                            checked["candidates"]])
         assert "unavailable" not in text.lower() and "none is available" not in text
-        assert "operator approv" in text and "Executor" in text
+        assert "operator's approval" in text and "Execution agent" in text
     asyncio.run(check())
 
 
@@ -215,7 +215,7 @@ def test_dashboard_warehouse_run_and_response_boundary(monkeypatch):
     app = server.create_app()
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
-        assert "agent dashboard" in browser.get("/").text
+        assert "dashboard" in browser.get("/").text
         assert browser.portal.call(app.state.investigation_only, 5).status_code == 202
         # Waiting on the task avoids sleeps and proves the actual dashboard worker path.
         browser.portal.call(lambda: app.state.investigation_task)

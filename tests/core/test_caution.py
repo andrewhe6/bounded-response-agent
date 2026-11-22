@@ -121,7 +121,7 @@ def test_an_unreviewed_flow_makes_the_restriction_wait_for_a_person(p, monkeypat
     option = proposal["flow_review"]["options"][HELPER]
     assert option["flows"] == ["sync-worker/share-helper/svc-mirror > partner.example.test"]
     assert overview["execution"]["status"] != "verified" and p.portal.restricted is False
-    assert any("bounded autonomy declined" in line and "may interrupt an unreviewed flow" in line
+    assert any("not automatic" in line and "may interrupt an unreviewed flow" in line
                for line in log(p.browser, "agent")), log(p.browser)
     execution = approve(p)  # a person may still approve it
     assert execution["status"] == "verified" and execution["authorized_by"] == "operator"

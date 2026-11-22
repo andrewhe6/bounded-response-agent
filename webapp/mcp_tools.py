@@ -4,7 +4,7 @@ control tools.
 Each connector registers its own tools (`connector.register_tools`); a server is built once per
 connector and system (the contract connector serves one named system of many) and shared by every
 app over it. `mcp` is the configured connector's server, which `server.py` re-exports. Investigation,
-Response and the Mapper (whose map-capture tools every server has) are offered read tools only; the
+Response and the Mapper agent (whose map-capture tools every server has) are offered read tools only; the
 control tools are called by trusted server code, with a grant it holds.
 """
 
@@ -32,7 +32,7 @@ def mcp_for(connector: Any) -> MCPServer:
                          "the system only with a server-held one-use grant for an exact approved proposal.",
         )
         connector.register_tools(server)
-        mapper.register_tools(server)  # S2: the Mapper's read-only tools, bound to a map capture
+        mapper.register_tools(server)  # S2: the Mapper agent's read-only tools, bound to a map capture
         _servers[key] = server
     return server
 

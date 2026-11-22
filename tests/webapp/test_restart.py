@@ -23,7 +23,7 @@ def test_a_restart_after_a_verified_control_analyzes_nothing_again_and_can_still
     assert browser.post("/api/response/review", json={**exact(proposal), "choice": "approve",
                                                       "execute": True}).status_code == 200
     browser.portal.call(lambda: app.state.executor_task)
-    tick(browser, app)  # past the Executor's own probes
+    tick(browser, app)  # past the Execution agent's own probes
     assert calls == ["investigation", "response"] and store.load_controls()[0]["restrict_network_flow"]
     incident = app.state.incidents.current["incident_id"]
 
@@ -31,13 +31,13 @@ def test_a_restart_after_a_verified_control_analyzes_nothing_again_and_can_still
     for _ in range(3):
         tick(browser, app)
     assert calls == ["investigation", "response"]  # nothing analyzed again
-    assert any("resumed lab run" in text and "not analyzed again" in text for text in logged(browser))
+    assert any("back on lab run" in text and "not analyzed again" in text for text in logged(browser))
     assert app.state.watch.ledger.used(app.state.watch.clock()) == 2  # the model-call ledger carried over
     assert app.state.incidents.current["incident_id"] == incident  # the same incident continues
     dashboard = app.state.dashboard
     assert list(dashboard.agent_controls) == ["restrict_network_flow"]
     assert [record["action"] for record in dashboard.executions] == ["restrict_network_flow"]
-    assert browser.get("/api/watch").json()["last_scan"]["outside"] == []  # still recognized as the agent's own
+    assert browser.get("/api/watch").json()["last_scan"]["outside"] == []  # still recognized as Bounded Response's own
 
     app.state.watch.quiet_since -= watch_core.UNDO_QUIET
     tick(browser, app)
@@ -77,5 +77,5 @@ def test_a_new_run_after_a_restart_starts_fresh(lab, restartable):
     lab.run = lab.orders.operator("/operator/reset", {"run_id": lab.run})["run_id"]
     browser, app = start()
     tick(browser, app)
-    assert not any("resumed lab run" in text for text in logged(browser))
+    assert not any("back on lab run" in text for text in logged(browser))
     assert store.load_cursor()["run_id"] == lab.run and store.load_cursor()["pending"] == []

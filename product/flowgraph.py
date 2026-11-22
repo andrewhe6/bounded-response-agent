@@ -8,7 +8,7 @@ A connector reports what its events, counters and container runtime show
   `source` and `target` naming the key a flow starts at and the one it reaches;
 - `flows`: flows its events show, each with its keys' values, an event count, first and last times,
   up to 12 event IDs, whether the reviewed baseline approves it and whether the connector counts it
-  as suspicious activity (what a containment would target). Event flows add up scan after scan;
+  as suspicious activity (what a control would target). Event flows add up scan after scan;
 - `metered`: flows its counters show (a series, its labels as keys, its total), or None when the
   counters weren't read. The latest metered flows replace the earlier ones;
 - `entities` (services and the like) and `links` (a service on a container network, from `docker
@@ -330,7 +330,7 @@ class FlowGraph:
     # ----- the bounded view -----
 
     def snapshot(self) -> dict[str, Any]:
-        """The graph as stored, shown and handed to the Mapper: bounded, with stable IDs and a digest."""
+        """The graph as stored, shown and handed to the Mapper agent: bounded, with stable IDs and a digest."""
         fields, source, target = self.shape or ((), "", "")
         nodes: dict[str, dict[str, Any]] = {}
         services = {name for kind, name in self.entities if kind == "service"}

@@ -10,7 +10,7 @@ learns these series and judges the ones named here:
 - `orders_total`: a lane whose steady orders stopped (A3, a note: the mission's health and the
   rules answer what stops it).
 
-Denied and failed outcomes are a control's effect, which the rules and the containment echo
+Denied and failed outcomes are a control's effect, which the rules and the echo
 already answer, so the detector ignores them. The reviewed baseline's `metric_limits` (A4) can
 name any series.
 """

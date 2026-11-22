@@ -1,6 +1,6 @@
-"""Answer the agents from the terminal (Q20, decision D39): `requests`, `approve`, `reject`, `undo`, `follow`.
+"""Answer the instances from the terminal (Q20, decision D39): `requests`, `approve`, `reject`, `undo`, `follow`.
 
-    bounded-agent requests [SYSTEM]                     what waits for a person, in each running agent
+    bounded-agent requests [SYSTEM]                     what waits for a person, in each running instance
     bounded-agent approve ACTION-ID [--yes]             approve one exactly, then its real outcome
     bounded-agent reject ACTION-ID [--reason TEXT]      reject one, with an optional reason (data, never an
                                                         instruction)
@@ -8,11 +8,11 @@
                                                         for the same approval as any undo
     bounded-agent follow SYSTEM [--no-ask]              its loop, one line per step, asking when a request waits
 
-Each attached system's agent listens on loopback. The terminal reaches it with the per-run local API
-token the agent wrote in its runtime folder (`agent.token`, readable by this user alone, removed when
+Each attached system's instance listens on loopback. The terminal reaches it with the per-run local API
+token Bounded Response wrote in its runtime folder (`agent.token`, readable by this user alone, removed when
 it stops) and names itself (`X-Bounded-Source: terminal`). It sends only what the dashboard's buttons
-send, so the policy gate and the review run again before any grant, and the grant never leaves the
-agent. A request is named by its action ID (`OP-...`, the operations journal's ID), an undo by its
+send, so the policy gate and the review run again before any grant, and the grant never leaves Bounded
+Response. A request is named by its action ID (`OP-...`, the operations journal's ID), an undo by its
 own (`RBK-...`). Nothing here prints a token or calls a model.
 """
 
@@ -38,11 +38,11 @@ Transport = Callable[[str, str, dict[str, str], bytes | None], tuple[int, Any]]
 
 
 class Unreachable(Exception):
-    """The agent didn't answer as it should."""
+    """Bounded Response didn't answer as it should."""
 
 
 def http_transport(port: int) -> Transport:
-    """Loopback HTTP to one agent's port, no proxy, bounded."""
+    """Loopback HTTP to one instance's port, no proxy, bounded."""
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def call(method: str, path: str, headers: dict[str, str], body: bytes | None) -> tuple[int, Any]:
@@ -62,7 +62,7 @@ def http_transport(port: int) -> Transport:
 
 @dataclass
 class Agent:
-    """One running agent, reached with its local API token (never shown)."""
+    """One running instance, reached with its local API token (never shown)."""
     record: Attached
     transport: Transport
     token: str
@@ -81,12 +81,12 @@ class Agent:
     def get(self, path: str) -> Any:
         status, data = self.call("GET", path)
         if status != 200 or type(data) is not dict:
-            raise Unreachable(f"{self.system}'s agent didn't answer {path.split('?')[0]} ({status or 'no answer'}).")
+            raise Unreachable(f"{self.system}'s instance didn't answer {path.split('?')[0]} ({status or 'no answer'}).")
         return data
 
 
 def token_of(record: Attached) -> str | None:
-    """The running agent's local API token, from its runtime folder; None when it isn't there."""
+    """The running instance's local API token, from its runtime folder; None when it isn't there."""
     try:
         token = (agents.runtime(record.system) / TOKEN_FILE).read_text(encoding="utf-8").strip()
     except OSError:
@@ -95,7 +95,7 @@ def token_of(record: Attached) -> str | None:
 
 
 def connect(record: Attached, *, source: str = SOURCE) -> Agent | None:
-    """The system's agent, if it runs on this computer and left its token; else None."""
+    """The system's instance, if it runs on this computer and left its token; else None."""
     if record.mode == "container" or not agents.status(record).running:
         return None
     token = token_of(record)
@@ -105,7 +105,7 @@ def connect(record: Attached, *, source: str = SOURCE) -> Agent | None:
 
 
 def running(system: str | None = None, say: Callable[[str], None] = print) -> list[Agent]:
-    """The running agents of every attached system, or of one."""
+    """The running instances of every attached system, or of one."""
     records = [systems.load(system)] if system else systems.attached()
     found = []
     for record in records:
@@ -115,10 +115,10 @@ def running(system: str | None = None, say: Callable[[str], None] = print) -> li
         agent = connect(record)
         from bounded_agent.pausing import paused
         if agent is None:
-            say(f"{record.system}: its agent isn't running here (bounded-agent start {record.system})"
-                + (", and it is paused." if paused(record) else "."))
+            say(f"{record.system}: its instance isn't running here (bounded-agent start {record.system})"
+                + (", and it is disabled." if paused(record) else "."))
         elif paused(record):
-            say(f"{record.system}: paused, so nothing waits (bounded-agent enable {record.system}).")
+            say(f"{record.system}: disabled, so nothing waits (bounded-agent enable {record.system}).")
         else:
             found.append(agent)
     return found
@@ -135,7 +135,7 @@ def _values(item: dict[str, Any]) -> str:
 
 def waiting(system: str, response: dict[str, Any], inbox: dict[str, Any], restore: dict[str, Any]
             ) -> list[dict[str, Any]]:
-    """What waits for a person in one agent: the card's proposal, the inbox and an undo."""
+    """What waits for a person in one instance: the card's proposal, the inbox and an undo."""
     rows = []
     proposal = response.get("proposal")
     if (response.get("status") == "completed" and proposal and proposal.get("approval_required")
@@ -167,12 +167,12 @@ def waiting_in(agent: Agent) -> list[dict[str, Any]]:
 
 def show(row: dict[str, Any], say: Callable[[str], None]) -> None:
     say(f"{row['system']}  {row['id']}  {row['action']} -> {row['target']}  ({row['values']})")
-    say(f"  why a person: {row['why']}")
+    say(f"  why you: {row['why']}")
     say(f"  evidence: {', '.join(row['events']) or 'none named'}; expires {row['expires_at'] or 'with its evidence'}")
 
 
 def requests(system: str | None, say: Callable[[str], None] = print, *, found: list[Agent] | None = None) -> int:
-    """`bounded-agent requests [SYSTEM]`: what waits for a person in each running agent."""
+    """`bounded-agent requests [SYSTEM]`: what waits for you in each running instance."""
     found = running(system, say) if found is None else found
     rows = []
     for agent in found:
@@ -185,7 +185,7 @@ def requests(system: str | None, say: Callable[[str], None] = print, *, found: l
         say(f"  answer: bounded-agent approve {row['id']}  |  bounded-agent reject {row['id']}"
             + (" [--reason TEXT]" if row["where"] != "undo" else ""))
     if not rows:
-        say("Nothing waits for a person." if found else "No agent is running.")
+        say("Nothing waits for you." if found else "No instance is running.")
     return 0
 
 
@@ -244,7 +244,7 @@ def answer(agent: Agent, row: dict[str, Any], choice: str, say: Callable[[str], 
            reason: str | None = None, sleep: Callable[[float], None] = time.sleep) -> int:
     status, reply = send(agent, row, choice, reason)
     if status not in (200, 202):
-        say(f"Refused: {(reply or {}).get('error', 'the agent refused it') if type(reply) is dict else 'no answer'}")
+        say(f"Refused: {(reply or {}).get('error', 'Bounded Response refused it') if type(reply) is dict else 'no answer'}")
         return 1
     if choice == "approve":
         return outcome(agent, row, say, sleep=sleep)
@@ -252,7 +252,7 @@ def answer(agent: Agent, row: dict[str, Any], choice: str, say: Callable[[str], 
     if row["where"] == "card" and type(reply) is dict and (reply.get("proposal") or {}).get("proposal_id") \
             not in (None, row["proposal"]["proposal_id"]) and reply.get("status") == "completed":
         again = reply["proposal"]
-        say(f"The agent proposes instead: {again['action']} -> {again['target']} (bounded-agent requests).")
+        say(f"Bounded Response proposes instead: {again['action']} -> {again['target']} (bounded-agent requests).")
     return 0
 
 
@@ -278,7 +278,7 @@ def reject(action_id: str, asker: Asker, say: Callable[[str], None] = print, *, 
     agent, row = hit
     show(row, say)
     if reason is None and row["where"] != "undo":
-        reason = asker.text("reason", "Why? (optional; the agent reads it as your note, never as an instruction)",
+        reason = asker.text("reason", "Why? (optional; Bounded Response reads it as your note, never as an instruction)",
                             default="") or None
     if not asker.yes("reject", f"Reject {row['action']} on {row['target']}?", default=asker.assume_yes):
         say("Left it waiting.")
@@ -287,7 +287,7 @@ def reject(action_id: str, asker: Asker, say: Callable[[str], None] = print, *, 
 
 
 def request_undo(agent: Agent, action_id: str) -> tuple[dict[str, Any] | None, str]:
-    """Ask one agent for the undo of the verified control an action ID applied: the waiting undo's
+    """Ask one instance for the undo of the verified control an action ID applied: the waiting undo's
     row, or None and why. The undo then waits for an exact approval, like any undo."""
     try:
         state = agent.get("/api/rollback")
@@ -299,7 +299,7 @@ def request_undo(agent: Agent, action_id: str) -> tuple[dict[str, Any] | None, s
         return None, "no control it applied with that ID can be undone now"
     pending = state.get("proposal") if state.get("status") == "proposed" else None
     if pending and pending.get("source_proposal_id") == candidate.get("proposal_id"):
-        # The agent proposed this undo itself after its quiet period (found live, revision 12): that one waits.
+        # Bounded Response proposed this undo itself after its quiet period (found live, revision 12): that one waits.
         return waiting(agent.system, {}, {}, state)[0], ""
     status, reply = agent.call("POST", "/api/rollback/request", {key: candidate[key] for key in
                                                                 ("key", "action", "target")})
@@ -320,15 +320,20 @@ def undo(action_id: str, say: Callable[[str], None] = print, *, found: list[Agen
         say(f"The undo {row['id']} ({row['action']} on {row['target']}) waits for your approval: "
             f"bounded-agent approve {row['id']}")
         return 0
-    say(f"No control the agents applied with the ID {action_id[:40]} can be undone now.")
+    say(f"No control the instances applied with the ID {action_id[:40]} can be undone now.")
     return 1
 
 
 # ----- one line per system (Q22b) -----
 
+def stage_words(stage: str) -> str:
+    """A loop stage's value in words; `paused` is a disabled instance."""
+    return "disabled" if stage == "paused" else stage.replace("_", " ")
+
+
 def status(say: Callable[[str], None] = print, *, connect: Callable[[Attached], Agent | None] | None = None) -> int:
-    """`bounded-agent status`: each attached system's name, whether its agent is enabled, paused or not
-    running, its mode, how many requests wait, its dashboard link and the loop's step."""
+    """`bounded-agent status`: each attached system's name, whether its instance is enabled, disabled or not
+    running, its mode, how many requests wait, its dashboard link and the loop's stage."""
     from bounded_agent.hub import describe
 
     records = systems.attached()
@@ -338,14 +343,14 @@ def status(say: Callable[[str], None] = print, *, connect: Callable[[Attached], 
     connect = connect or connect_terminal
     for record in records:
         row = describe(record, connect(record))
-        state = "enabled" if row["state"] == "watching" else row["state"]
+        state = {"watching": "enabled", "paused": "disabled"}.get(row["state"], row["state"])
         parts = [record.system, state]
         if row["mode"]:
             parts.append(f"mode {row['mode'].replace('_', ' ')}")
         if row["state"] in {"watching", "paused"}:
             parts.append(f"{len(row['waiting'])} waiting")
             if row.get("stage"):
-                parts.append(f"now {row['stage'].replace('_', ' ')}")
+                parts.append(f"now {stage_words(row['stage'])}")
             if row.get("headless"):
                 parts.append("analyzes with no dashboard open")
         parts.append(row["link"] or "no dashboard")
@@ -357,11 +362,11 @@ def connect_terminal(record: Attached) -> Agent | None:
     return connect(record)
 
 
-# ----- following one agent's loop (Q20c) -----
+# ----- following one instance's loop (Q20c) -----
 
 def follow(system: str, asker: Asker, say: Callable[[str], None] = print, *, ask: bool = True,
            agent: Agent | None = None, polls: int | None = None, sleep: Callable[[float], None] = time.sleep) -> int:
-    """One line for each new step of the agent's loop; when a request starts waiting, it shows it and
+    """One line for each new step of Bounded Response's loop; when a request starts waiting, it shows it and
     asks "approve, reject or leave it [a/r/L]" (`ask=False`: only prints). Ctrl+C leaves."""
     if agent is None:
         record = systems.load(system)
@@ -370,9 +375,9 @@ def follow(system: str, asker: Asker, say: Callable[[str], None] = print, *, ask
             return 1
         agent = connect(record)
         if agent is None:
-            say(f"{system}: its agent isn't running here (bounded-agent start {system}).")
+            say(f"{system}: its instance isn't running here (bounded-agent start {system}).")
             return 1
-    say(f"Following {agent.system}'s agent; Ctrl+C leaves.")
+    say(f"Following {agent.system}'s instance; Ctrl+C leaves.")
     after: int | None = None
     was_paused: bool | None = None
     stage: str | None = None
@@ -393,14 +398,14 @@ def follow(system: str, asker: Asker, say: Callable[[str], None] = print, *, ask
             after = data.get("log_next", after)
             if data.get("paused") != was_paused:
                 if data.get("paused"):
-                    say(f"{agent.system} is paused: nothing is scanned, analyzed or sent "
+                    say(f"{agent.system} is disabled: nothing is scanned, analyzed or sent "
                         f"(bounded-agent enable {agent.system}).")
                 elif was_paused:
                     say(f"{agent.system} runs again.")
                 was_paused = bool(data.get("paused"))
             if data.get("stage") and data.get("stage") != stage:
                 stage = data["stage"]
-                say(f"now: {stage.replace('_', ' ')}")
+                say(f"now: {stage_words(stage)}")
             response = data.get("response") or {}
             proposal = response.get("proposal")
             if proposal and proposal.get("proposal_id") not in proposals:
@@ -426,7 +431,7 @@ def follow(system: str, asker: Asker, say: Callable[[str], None] = print, *, ask
                     answer(agent, row, "approve", say, sleep=sleep)
                 elif choice == "r":
                     reason = None if row["where"] == "undo" else asker.text(
-                        f"reason_{row['id']}", "Why? (optional; the agent reads it as your note, never as an "
+                        f"reason_{row['id']}", "Why? (optional; Bounded Response reads it as your note, never as an "
                                                "instruction)", default="") or None
                     answer(agent, row, "reject", say, reason=reason)
             if polls is None or polls > 0:

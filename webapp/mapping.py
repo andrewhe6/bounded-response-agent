@@ -1,15 +1,15 @@
-"""The Mapper on demand (section S): `/api/map` and `/api/map/start`, and the System tab's map view.
+"""The Mapper agent on demand (section S): `/api/map` and `/api/map/start`, and the System tab's map view.
 
 The watch keeps the run's flow graph from its scans (S1); the overview shows it, the pinned map and
 the drift between them (S6), and offers to map again. A mapping runs only when the operator asks,
 from the System tab, never on a scan: it captures the run, builds its graph with the watch's latest
-counters and container reads, freezes both into a map capture, runs the Mapper within its own
+counters and container reads, freezes both into a map capture, runs the Mapper agent within its own
 budget (S2, 4 calls and 100,000 tokens) and writes its draft beside the system's other drafts in
-the private configuration folder (S3). Nothing here changes the system or pins anything; the draft
+the private folder (S3). Nothing here changes the system or pins anything; the draft
 counts only once a person reviews and pins it.
 
-Attaching counts as the person asking (Q24a, D41): attach asks the agent to map once it starts, or,
-with no model set up yet, leaves `map_at_attach = "wanted"` in the agent's store, and the agent runs
+Attaching counts as the person asking (Q24a, D41): attach asks Bounded Response to map once it starts, or,
+with no model set up yet, leaves `map_at_attach = "wanted"` in the store, and the instance runs
 that one mapping itself at its next start with a model, if the system still has neither a pinned map
 nor a draft. The store remembers that it ran.
 """
@@ -61,7 +61,7 @@ class Mapping:
         return self._graph_view[1]
 
     def flowmap_view(self) -> dict[str, Any]:
-        """The System tab's map: the run's graph, the pinned map, the drift between them, the Mapper."""
+        """The System tab's map: the run's graph, the pinned map, the drift between them, the Mapper agent."""
         graph = self.run_graph()
         try:
             found = self.connector.pinned_map()
@@ -94,9 +94,9 @@ class Mapping:
         except (ValueError, TypeError, UnicodeError):
             return JSONResponse({"error": "Supply exactly {\"map\": true}."}, status_code=400)
         if self.mapping_running():
-            return JSONResponse({"error": "The Mapper is already mapping this system."}, status_code=409)
+            return JSONResponse({"error": "The Mapper agent is already mapping this system."}, status_code=409)
         if getattr(self, "paused", False):
-            return JSONResponse({"error": "The agent is paused: resume it to map."}, status_code=409)
+            return JSONResponse({"error": "This instance is disabled: enable it to map."}, status_code=409)
         self.start_mapping()
         return JSONResponse({"status": "running"}, status_code=202)
 
@@ -121,11 +121,11 @@ class Mapping:
                 or self.mapping_running() or not deps.model_configured() or self.has_map()):
             return False
         self.start_mapping()
-        self.watch.note("agent", "the Mapper maps the system, as attaching it asked, now that a model is set up")
+        self.watch.note("agent", "the Mapper agent maps the system, as attaching it asked, now that a model is set up")
         return True
 
     async def run_mapping(self) -> None:
-        """Capture, build the graph, run the Mapper within its budget, and write the draft."""
+        """Capture, build the graph, run the Mapper agent within its budget, and write the draft."""
         state = self.mapper_state
         budget = RunBudget(mapper.MAPPER_CALLS, mapper.MAPPER_TOKENS)
         try:
@@ -135,19 +135,19 @@ class Mapping:
 
             def progress(entry: dict[str, Any]) -> None:
                 if entry.get("stage") == "model_request":
-                    state["message"] = f"The Mapper's model round {entry['round']} is naming the graph."
-            state["message"] = "The Mapper is reading the graph."
+                    state["message"] = f"The Mapper agent's model round {entry['round']} is naming the graph."
+            state["message"] = "The Mapper agent is reading the graph."
             async with Client(self.mcp) as session:
                 result = await deps.run_live_mapper(mapper.MapperMcpClient(session, map_id), progress, budget)
         except ValueError as error:
             state.update({"status": "unavailable", "message": str(error)[:240]})
             result = None
         except Exception:
-            state.update({"status": "unavailable", "message": "The Mapper couldn't capture the run or start."})
+            state.update({"status": "unavailable", "message": "The Mapper agent couldn't capture the run or start."})
             result = None
         now = datetime.now(timezone.utc)
         if budget.calls:
-            self.watch.ledger.record(now, budget.calls)  # the model ledger keeps the Mapper's calls too
+            self.watch.ledger.record(now, budget.calls)  # the model ledger keeps the Mapper agent's calls too
         state.update({"usage": budget.view(), "finished_at": now.isoformat()})
         if result is None:
             return
@@ -163,11 +163,11 @@ class Mapping:
             flowmap.write_draft(paths.config_dir() / "drafts" / self.system_name(), draft)
         except (OSError, ValueError, KeyError, TypeError) as error:
             state.update({"status": "unavailable",
-                          "message": f"The Mapper named the graph, but its draft couldn't be written "
+                          "message": f"The Mapper agent named the graph, but its draft couldn't be written "
                                      f"({type(error).__name__})."})
             return
         self.last_draft = draft
-        state.update({"status": "completed", "message": "A draft map waits for a person's review; it changes nothing "
+        state.update({"status": "completed", "message": "A draft map waits for your review; it changes nothing "
                                                         "until it is pinned.",
                       "functions": [{"function": item["function"], "label": item["label"],
                                      "criticality": item["criticality"], "flows": len(item["flows"])}
@@ -175,13 +175,13 @@ class Mapping:
                       "todo": len(draft["todo"]), "draft": f"drafts/{self.system_name()}/map.json, with MAP-TODO.md, "
                                                            f"in {paths.config_hint()}",
                       "differences": deepcopy(draft["differences"])})
-        self.watch.note("agent", f"the Mapper drafted a map of {self.connector.title} ({len(draft['functions'])} "
-                                 f"functions, {budget.calls} model call(s)); it waits for a person's review")
+        self.watch.note("agent", f"the Mapper agent drafted a map of {self.connector.title} ({len(draft['functions'])} "
+                                 f"functions, {budget.calls} model call(s)); it waits for your review")
         self.audit_mapping("map_drafted", f"functions={len(draft['functions'])} calls={budget.calls} "
                                           f"graph={str(graph.get('digest'))[:12]}")
 
     def reference_dependencies(self) -> list[dict[str, Any]]:
-        """The reviewed reference's mission dependencies, to compare a draft with (never shown to the Mapper)."""
+        """The reviewed reference's mission dependencies, to compare a draft with (never shown to the Mapper agent)."""
         try:
             references = self.connector.references()
             found = [references.lookup("mission_dependencies", identifier)

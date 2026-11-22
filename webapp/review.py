@@ -1,13 +1,13 @@
 """The operator's review of a proposal: approve, reject, or choose another checked alternative.
 
-Approval issues the one-use grant. A rejection makes Response think again (Q26, D41): when a model
+Approval issues the one-use grant. A rejection makes Response re-think (Q26, D41): when a model
 is set up and the analysis's budget allows, Response runs once more on the same capture while it is
 current (else after a fresh Investigation), with the incident's rejected options (and the operator's
 reasons, as data) in its input; trusted code refuses a pick that repeats a rejected option or that is
 no less disruptive without saying why, and the new proposal passes the policy gate like any other. At
-most two re-thinks per incident: a third rejection stands the agent down. Without a model, with the
+most two re-thinks per incident: after a third rejection Bounded Response stops proposing. Without a model, with the
 budget spent, or when the re-think fails, trusted code answers in a fixed order instead: the next
-less disruptive eligible response, then the same once more, then the agent stands down.
+less disruptive eligible response, then the same once more, then Bounded Response stops proposing.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from webapp import deps
 
 FOLLOW_UP_FIELDS = ("selected_by", "replaces_selected_by", "after_rejection", "agent_note", "rejected_actions")
 MAX_REASON = 300  # a rejection's reason (Q26a): the operator's note, data, never an instruction
-MAX_RETHINKS = 2  # Q26c: re-thought proposals per incident; a third rejection stands the agent down
+MAX_RETHINKS = 2  # Q26c: re-thought proposals per incident; after a third rejection Bounded Response stops proposing
 
 
 def clean_reason(value: Any) -> str | None:
@@ -53,7 +53,7 @@ class Review:
 
     def alternative_proposal(self, proposal: dict[str, Any], candidate: dict[str, Any], reason: str,
                              **fields: Any) -> dict[str, Any]:
-        """A proposal for another candidate of the same checked comparison; trusted code, no model.
+        """A proposal for another option of the same comparison; trusted code, no model.
 
         It keeps the replaced proposal's report, evidence digest, policy, comparison and expiry, so
         the grant authority checks it exactly as it checks a model's proposal.
@@ -72,10 +72,10 @@ class Review:
                 "event_ids": (candidate["supporting_event_ids"] or proposal["event_ids"])[:12],
                 "preconditions": ["The fresh system state still equals the approved capture.",
                                   f"{candidate['action']} is not already in effect.",
-                                  "The Executor rechecks the policy, the grant and this action's own "
+                                  "The Execution agent rechecks the policy, the grant and this action's own "
                                   "preconditions before any write."],
                 "approval_required": True,
-                # The two-step plan comes from the checked comparison, never from the replaced proposal.
+                # The two-step plan comes from the comparison, never from the replaced proposal.
                 "plan_next": candidate.get("enables"),
                 "replaces_proposal_id": proposal["proposal_id"],
                 "less_disruptive_eligible": less_disruptive_eligible(
@@ -83,11 +83,11 @@ class Review:
                 **fields}
 
     def after_rejection(self, proposal: dict[str, Any]) -> dict[str, Any] | None:
-        """What the agent proposes when the operator rejects a containment, or None to stand down.
+        """What Bounded Response proposes when the operator rejects a control, or None to stop proposing.
 
-        First the next less disruptive candidate that the application's checks find eligible and
+        First the next less disruptive option that trusted code's checks find eligible and
         able to stop the observed activity, skipping what this operator already rejected. When
-        there is none, the agent's own recommendation once more; rejecting that ends it. An action
+        there is none, Bounded Response's own recommendation once more; rejecting that ends it. An action
         the operator chose themselves is never suggested back to them. No model is called.
         """
         if (proposal.get("mode") != self.connector.id or proposal["action"] == self.connector.catalog.MONITORING
@@ -106,7 +106,7 @@ class Review:
             return self.alternative_proposal(
                 proposal, candidate,
                 f"The operator rejected {proposal['action']} ({proposal['proposal_id']}). {candidate['action']} is "
-                "the next less disruptive response that the application's checks find eligible and able to stop "
+                "the next less disruptive response that trusted code's checks find eligible and able to stop "
                 f"the observed activity. {candidate['could_stop']}",
                 selected_by="application", after_rejection="less_disruptive", rejected_actions=rejected,
                 agent_note=f"You rejected {proposal['action']}. This is the next less disruptive response that "
@@ -118,14 +118,14 @@ class Review:
                 "replaces_proposal_id": proposal["proposal_id"],
                 "after_rejection": "resuggested", "rejected_actions": rejected,
                 "agent_note": f"You rejected {proposal['action']}. The checks find no less disruptive response "
-                              "that would stop the observed activity, so the agent suggests it once more. "
+                              "that would stop the observed activity, so Bounded Response suggests it once more. "
                               "Rejecting it again ends this response; monitoring continues."}
 
     async def response_choose(self, request: Request) -> Any:
-        """C6c: the operator picks another checked candidate; trusted code builds its proposal.
+        """C6c: the operator picks another checked option; trusted code builds its proposal.
 
         The new proposal keeps the model proposal's evidence, digest, policy, comparison and
-        expiry. Only a policy-allowed, executable, approval-required candidate whose
+        expiry. Only a policy-allowed, executable, approval-required option whose
         preconditions hold now can be chosen, and it still needs the normal exact approval.
         """
         if not self.authorized(request):
@@ -152,16 +152,16 @@ class Review:
                     or data["target"] != candidate["target"] or not candidate["preconditions_hold"]
                     or not candidate["executable"] or policy.get("status") != "ok"
                     or self.connector.catalog.selectable(data["action"], policy["record"]) is not None):
-                return JSONResponse({"error": "That alternative is not eligible now."}, status_code=409)
+                return JSONResponse({"error": "That option is not eligible now."}, status_code=409)
             if not await self.proposal_is_current():
                 return JSONResponse({"error": "Proposal expired or evidence changed."}, status_code=409)
             chosen = self.alternative_proposal(
                 proposal, candidate,
-                f"Operator selected {data['action']} from the application-checked comparison "
+                f"Operator selected {data['action']} from the comparison trusted code checked, "
                 f"instead of the proposed {proposal['action']} ({proposal['proposal_id']}). "
                 f"{candidate['could_stop']}",
                 selected_by="operator",
-                # What the operator chose instead of: a model's proposal, or the application's
+                # What the operator chose instead of: a model's proposal, or trusted code's
                 # monitoring when Investigation found routine activity.
                 replaces_selected_by=proposal.get("selected_by") or "model",
                 **({"rejected_actions": proposal["rejected_actions"]} if proposal.get("rejected_actions") else {}))
@@ -192,7 +192,7 @@ class Review:
         if not self.authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
         if self.executor_state["status"] == "running" or self.rollback_state["status"] == "running":
-            return JSONResponse({"error": "Wait for Executor to finish."}, status_code=409)
+            return JSONResponse({"error": "Wait for the Execution agent to finish."}, status_code=409)
         body = bytearray()
         async for chunk in request.stream():
             if len(body) + len(chunk) > 2048:
@@ -284,24 +284,24 @@ class Review:
             self.response_state["approval_request"] = approvals.status(proposal["proposal_id"])
         self.response_state.update({"status": "reviewed", "operator_choice": choice,
                                     "message": (f"Exact {self.connector.id} {proposal['action']} approved; a one-use grant is "
-                                                "held by the server. Run Executor to apply and verify it."
+                                                "held by the server. Run the Execution agent to apply and verify it."
                                                 if control_approval else
                                                 f"{self.connector.id.capitalize()} review recorded. No control grant issued.")})
         self.executor_state.update({"status": "ready" if control_approval else "blocked",
-                                    "message": f"Approved exact {proposal['action']} is ready for Executor."
+                                    "message": f"Approved exact {proposal['action']} is ready for the Execution agent."
                                     if control_approval else f"No {self.connector.id} control grant issued.",
                                     "trace": [], "result": None})
         if control_approval and data.get("execute", False):
             self.start_execution(proposal)
             self.response_state["message"] = (
-                f"Exact {self.connector.id} {proposal['action']} approved and Executor started. "
+                f"Exact {self.connector.id} {proposal['action']} approved and the Execution agent started. "
                 "See Outcome for its checks and result.")
-            self.watch.note("agent", f"operator approved {proposal['action']}; Executor started")
+            self.watch.note("agent", f"operator approved {proposal['action']}; the Execution agent started")
         elif choice == "reject":
             self.answer_rejection(proposal, data.get("reason"))
         return JSONResponse(deepcopy(self.response_state), headers={"Cache-Control": "no-store"})
 
-    # ----- thinking again after a rejection (Q26) -----
+    # ----- re-thinking after a rejection (Q26) -----
 
     def incident_rejections(self) -> dict[str, Any]:
         """The open incident's rejected options, oldest first, and how many re-thinks it has had."""
@@ -318,7 +318,7 @@ class Review:
                 and self.investigation_state.get("report") is not None and not getattr(self, "paused", False))
 
     def answer_rejection(self, proposal: dict[str, Any], reason: str | None = None) -> None:
-        """Answer a rejected proposal, under review_lock: think again, stand down, or the fixed order."""
+        """Answer a rejected proposal, under review_lock: re-think, stop proposing, or the fixed order."""
         if proposal["action"] == self.connector.catalog.MONITORING:
             return  # nothing was proposed to change, so there is nothing to step down from
         held = self.incident_rejections()
@@ -331,12 +331,12 @@ class Review:
                            "reason": reason})
         if held["rethinks"] >= MAX_RETHINKS:
             self.response_state["message"] = (f"Rejected. You rejected {len(rejections)} proposals in this incident, "
-                                              f"{MAX_RETHINKS} of them re-thought, so the agent stands down; it goes "
+                                              f"{MAX_RETHINKS} of them re-thought, so Bounded Response stops proposing; it goes "
                                               "on watching and proposes again only if new activity needs it.")
-            self.watch.note("agent", f"operator rejected {proposal['action']}; after {len(rejections)} rejections the "
-                                     "agent stands down and keeps watching")
-            self.close_incident("rejected", f"the operator rejected {len(rejections)} proposals; the agent stands "
-                                            "down and keeps watching")
+            self.watch.note("agent", f"operator rejected {proposal['action']}; after {len(rejections)} rejections "
+                                     "Bounded Response stops proposing and keeps watching")
+            self.close_incident("rejected", f"the operator rejected {len(rejections)} proposals; Bounded Response stops "
+                                            "proposing and keeps watching")
             return
         if self.can_rethink():
             held["rethinks"] += 1
@@ -345,14 +345,14 @@ class Review:
         self.fixed_followup(proposal)
 
     def start_rethink(self, proposal: dict[str, Any], rejections: list[dict[str, Any]], number: int) -> None:
-        self.response_state["message"] = "Rejected. Response thinks again, without the options you rejected."
-        self.watch.note("agent", f"operator rejected {proposal['action']}; Response thinks again "
+        self.response_state["message"] = "Rejected. The Response agent re-thinks, without the options you rejected."
+        self.watch.note("agent", f"operator rejected {proposal['action']}; the Response agent re-thinks "
                                  f"({number} of {MAX_RETHINKS} re-thinks in this incident)")
-        self.incident("rethinking", f"Response thinks again after the rejection of {proposal['action']} "
+        self.incident("rethinking", f"the Response agent re-thinks after the rejection of {proposal['action']} "
                                     f"(re-think {number} of {MAX_RETHINKS})")
         task = asyncio.create_task(self.run_rethink(proposal, rejections, number))
         self.app.state.analysis_task = task  # the watch starts no other analysis meanwhile
-        self.watch.manual_seen = True  # the agent's own analysis, not a manual one (found live)
+        self.watch.manual_seen = True  # Bounded Response's own analysis, not a manual one (found live)
 
     async def run_rethink(self, proposal: dict[str, Any], rejections: list[dict[str, Any]], number: int) -> None:
         """Response again, on the same capture while it is current, else after a fresh Investigation;
@@ -385,15 +385,15 @@ class Review:
         if (fresh and self.response_state.get("status") != "completed") or (
                 fresh and self.response_state.get("proposal") is None):
             # The evidence moved on, so the rejected proposal's fixed-order answer would be stale too.
-            why = self.response_state.get("message") or "Response couldn't think again."
-            self.watch.note("agent", f"the re-think's fresh analysis gave no proposal ({why[:160]}); the agent stands "
-                                     "down and keeps watching")
-            self.response_state["message"] = ("Rejected. Response's second look found nothing to propose, so the agent "
-                                              "stands down and keeps watching.")
-            self.close_incident("stood_down", "the re-think found nothing to propose; the agent keeps watching")
+            why = self.response_state.get("message") or "The Response agent couldn't re-think."
+            self.watch.note("agent", f"the re-think's fresh analysis gave no proposal ({why[:160]}); Bounded Response stops "
+                                     "proposing and keeps watching")
+            self.response_state["message"] = ("Rejected. The Response agent's second look found nothing to propose, so Bounded Response "
+                                              "stops proposing and keeps watching.")
+            self.close_incident("stood_down", "the re-think found nothing to propose; Bounded Response keeps watching")
             return
         if self.response_state.get("status") != "completed" or self.response_state.get("proposal") is None:
-            why = self.response_state.get("message") or "Response couldn't think again."
+            why = self.response_state.get("message") or "The Response agent couldn't re-think."
             self.watch.note("agent", f"the re-think gave no proposal ({why[:160]}); the fixed order answers")
             self.response_state.update({"status": "reviewed", "operator_choice": "reject", "proposal": proposal})
             async with self.review_lock:
@@ -433,11 +433,11 @@ class Review:
             except (OSError, ValueError):
                 followup = None  # unrecorded, so not offered: the rejection stands as final
         if followup is None:
-            self.response_state["message"] = ("Rejected. No control changed. The agent stands down and keeps "
+            self.response_state["message"] = ("Rejected. No control changed. Bounded Response stops proposing and keeps "
                                               "monitoring; it proposes again only if new suspicious activity appears.")
-            self.watch.note("agent", f"operator rejected {proposal['action']}; the agent stands down and "
+            self.watch.note("agent", f"operator rejected {proposal['action']}; Bounded Response stops proposing and "
                                      "keeps monitoring")
-            self.close_incident("stood_down", "the agent stands down and keeps monitoring")
+            self.close_incident("stood_down", "Bounded Response stops proposing and keeps watching")
             return
         approvals.offer(followup, deps.RuntimeJournal())
         self.response_state.update({"status": "completed", "operator_choice": None, "proposal": followup,
@@ -445,8 +445,8 @@ class Review:
         self.executor_state.update({"status": "idle", "message": "Approve a Response proposal first.",
                                     "trace": [], "result": None})
         self.watch.note("agent", f"operator rejected {proposal['action']}; " + (
-            f"nothing less disruptive would stop the activity, so the agent suggests {followup['action']} "
+            f"nothing less disruptive would stop the activity, so Bounded Response suggests {followup['action']} "
             "once more: awaiting your approval" if again else
-            f"the agent proposes the less disruptive {followup['action']}: awaiting your approval"))
+            f"Bounded Response proposes the less disruptive {followup['action']}: awaiting your approval"))
         self.incident("followup", followup["agent_note"], stage="proposed", action=followup["action"],
                       refs={"proposals": [followup["proposal_id"]], "audits": [audit_id]})

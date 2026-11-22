@@ -117,7 +117,7 @@ def test_both_comparisons_agree_on_every_recorded_checkpoint(label, events, heal
 @pytest.fixture
 def w(tmp_path, monkeypatch):
     """A dashboard over the contract connector, the adapter and the in-process lab, with fake models:
-    the fake Response proposes what the instructions ask for from the checked comparison."""
+    the fake Response proposes what the instructions ask for from the comparison."""
     from dataclasses import replace
     from types import SimpleNamespace
 
@@ -282,7 +282,7 @@ def test_mx08_through_the_adapter_an_outside_block_is_lifted_after_quiet_seconds
                                                  "target": "archive.example.test"}, True)
     overview = analyze(w)
     assert overview["response"]["proposal"]["action"] == actions.MONITORING, overview["response"]
-    assert any(text.startswith("flagged: a control changed outside the agent") and " · R5, evt-" in text
+    assert any(text.startswith("flagged: a control changed outside Bounded Response") and " · R5, evt-" in text
                for text in log(w.browser, "alert")), log(w.browser)
     quiet(w.app)
     w.tick(w.browser, w.app)

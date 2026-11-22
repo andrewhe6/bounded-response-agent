@@ -29,7 +29,7 @@ class State:
         self.connector, self.mcp = connector, mcp
         app.state.connector = connector
         # Durable state (M1c). Without a usable database the app still runs, with nothing persisted.
-        # A runtime folder serves one connector's agent (O2b): another connector's refuses to start.
+        # A runtime folder serves one connector's instance (O2b): another connector's refuses to start.
         self.store = deps.open_store()
         if not self.store.bind_connector(served_system(connector)):
             raise ValueError(self.store.problem)
@@ -39,7 +39,7 @@ class State:
         app.state.incidents = self.incidents
         # N7: one instance writes, under a lease in the store; every write is journaled before it is
         # sent, and what a stopped server left unsettled is reconciled before anything new runs.
-        # O2b: the lease is named for the system, and its lock keeps a second agent for the same
+        # O2b: the lease is named for the system, and its lock keeps a second instance for the same
         # system out, whatever its runtime folder.
         system = connector.system_key()
         self.lease = Lease(self.store if self.store.available else None, name=lease_name(connector.id, system),
@@ -67,11 +67,11 @@ class State:
         app.state.grants = self.grants
         app.state.dashboard_token = self.token
         self.investigation_state: dict[str, Any] = {"status": "idle",
-                                              "message": "The watch starts Investigation when it flags activity.",
+                                              "message": "The watch starts the Investigation agent when something is flagged.",
                                               "trace": [], "report": None, "api_rounds": 0,
                                               "model_tool_calls": 0, "model": None}
         app.state.investigation_state = self.investigation_state
-        self.response_state: dict[str, Any] = {"status": "idle", "message": "Run Investigation before Response.",
+        self.response_state: dict[str, Any] = {"status": "idle", "message": "Run the Investigation agent before the Response agent.",
                                                "trace": [], "proposal": None, "operator_choice": None,
                                                "approval_request": None,
                                                "api_rounds": 0, "model_tool_calls": 0, "model": None}
@@ -82,15 +82,15 @@ class State:
         # Restoring the system (P2.6, extended): the operator-approved undo of a control in effect, or the
         # repair of a failed service. `source` is the first thing that could be
         # restored, for the dashboard's request button; `candidates` lists them all, most urgent first.
-        self.rollback_state: dict[str, Any] = {"status": "idle", "message": "Nothing to restore.",
+        self.rollback_state: dict[str, Any] = {"status": "idle", "message": "Nothing to undo or repair.",
                                                "available": False, "proposal": None, "result": None,
                                                "source": None, "candidates": []}
         app.state.rollback_state = self.rollback_state
-        # The agent's verified controls still in effect, oldest first: an undo reverses the newest.
+        # Bounded Response's verified controls still in effect, oldest first: an undo reverses the newest.
         # Server-held; never sent to the browser as is.
         self.executions: list[dict[str, Any]] = []
         self.control_runs = {"execution": 0, "rollback": 0}  # system writes started; the watch skips their probes
-        # Controls this agent applied and verified, by forward action: the run and the agent's own control
+        # Controls this instance applied and verified, by forward action: the run and Bounded Response's own control
         # event. A restored rollback removes one. The watch uses them to recognize attempts they stopped.
         self.agent_controls: dict[str, dict[str, str]] = {}
         app.state.analysis_budget = None  # the current analysis's model budget (investigation.RunBudget)
@@ -98,7 +98,7 @@ class State:
         # this, so the watch logs every outcome and knows when the one that just ended failed the mission.
         self.finished: dict[str, Any] = {"last": None}
         # C7b: the approved control runs through its MCP control tool. The server holds the grant and
-        # the approved context; the tool's handler runs the Executor only for that exact match.
+        # the approved context; the tool's handler runs the Execution agent only for that exact match.
         self.held: dict[str, Any] = {"execution": None, "rollback": None, "repair": None}
         self.restore_controls()
 
@@ -126,7 +126,7 @@ class State:
                                     "autonomy": None, "api_rounds": 0, "model_tool_calls": 0, "model": None})
 
     def restore_controls(self) -> None:
-        """After a restart, the agent's own verified controls and execution stack, as last saved (M1e).
+        """After a restart, Bounded Response's own verified controls and execution stack, as last saved (M1e).
 
         They count again only once the watch's next scan shows them on the same run and still in
         effect (the connector's own_controls and restore_candidates check that). A restored
@@ -141,7 +141,7 @@ class State:
                                if type(record) is dict and set(EXECUTION_KEYS) <= set(record))
 
     def persist_controls(self) -> None:
-        """Save the agent's verified controls and execution stack; never a grant or a reference store."""
+        """Save Bounded Response's verified controls and execution stack; never a grant or a reference store."""
         self.store.save_controls(self.agent_controls,
                                  [{key: record[key] for key in EXECUTION_KEYS} for record in self.executions])
 

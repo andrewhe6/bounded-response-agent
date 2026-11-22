@@ -113,7 +113,7 @@ class WarehouseConnector:
         return flows.evidence(events, metrics, self.reviewed_baseline())
 
     def pinned_map(self) -> dict[str, Any]:
-        """The lab's own connector keeps no reviewed map: the Mapper drafts one, and a flow no
+        """The lab's own connector keeps no reviewed map: the Mapper agent drafts one, and a flow no
         reviewed baseline covers only adds caution (S4). The lab's map is pinned for its
         agent-contract adapter (manifests/warehouse/)."""
         return {"status": "none", "map": None, "digest": None,

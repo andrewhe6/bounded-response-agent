@@ -1,36 +1,36 @@
 """The `bounded-agent` command (plan tasks N8, O2a, Q1, Q2; decision D26).
 
-    bounded-agent setup [--no-model]            the private configuration folder, the model settings and key
-    bounded-agent attach [LOCATION] [--yes]     attach the agent to a system, guided (bounded_agent/attach.py);
+    bounded-agent setup [--no-model]            the private folder, the model settings and key
+    bounded-agent attach [LOCATION] [--yes]     attach Bounded Response to a system, guided (bounded_agent/attach.py);
                                                 runs setup first on a computer it hasn't prepared; with no
                                                 LOCATION, the projects whose labels say how they attach
-    bounded-agent list                          the attached systems, their agents and their pin state
-    bounded-agent start SYSTEM | stop SYSTEM    one system's agent, in the background
-    bounded-agent stop --all | start --again    every running agent, then the same ones again (the installer
+    bounded-agent list                          the attached systems, their instances and their pin state
+    bounded-agent start SYSTEM | stop SYSTEM    one system's instance, in the background
+    bounded-agent stop --all | start --again    every running instance, then the same ones again (the installer
                                                 does, around an upgrade)
     bounded-agent detach SYSTEM                 stop it and, after asking, remove its folders
-    bounded-agent disable SYSTEM | enable SYSTEM pause its agent in place, or resume it (Q21)
-    bounded-agent autostart on|off SYSTEM       whether its agent starts when you log in
-    bounded-agent identities SYSTEM             attach's step: the agent's tokens and their override
+    bounded-agent disable SYSTEM | enable SYSTEM its instance does nothing until you enable it again (Q21)
+    bounded-agent autostart on|off SYSTEM       whether its instance starts when you log in
+    bounded-agent identities SYSTEM             attach's step: the system's tokens and their override
     bounded-agent verify-system [SYSTEM]        attach's step: the system against the agent contract, read-only
     bounded-agent draft SYSTEM                  attach's step: a draft manifest from the system; never pinned
     bounded-agent review SYSTEM [--parts]       let it act: review the draft, pin it locally, give it its tokens
-    bounded-agent requests [SYSTEM]             what waits for a person in each running agent (Q20)
+    bounded-agent requests [SYSTEM]             what waits for you in each running instance (Q20)
     bounded-agent approve ID [--yes]            approve one waiting request exactly, then its outcome
     bounded-agent reject ID [--reason TEXT]     reject one, with an optional reason
     bounded-agent undo ID                       ask for the undo of a verified control (then approve it)
-    bounded-agent follow SYSTEM [--no-ask]      one line per step of its loop; asks when a request waits
+    bounded-agent follow SYSTEM [--no-ask]      one line per stage of its loop; asks when a request waits
     bounded-agent status                        one line per attached system (Q22b)
-    bounded-agent dashboard [--port N]          one page for every attached system, in this terminal (Q22a)
+    bounded-agent dashboard [--port N]          the hub: every attached system on one page (Q22a)
     bounded-agent check [SYSTEM] [--no-lab]     this computer's setup, printing no secret
     bounded-agent serve [SYSTEM] [--port N]     the dashboard and its MCP endpoint, on loopback, in this terminal
     bounded-agent version                       the version and the folders
 
-The configuration folder follows `BRA_CONFIG_DIR` and the runtime folder `BRA_RUNTIME_DIR`
+The private folder follows `BRA_CONFIG_DIR` and the runtime folder `BRA_RUNTIME_DIR`
 (product/paths.py); `--config-dir` and `--runtime-dir` set them for this run. A SYSTEM names an
-attached system: its agent reads its settings from its own folder of the configuration and keeps
-its runtime in its own folder (`BRA_SYSTEM`), so each system has its own agent (decision D22).
-Nothing here calls a model, and nothing but an agent's own reads reaches a system before its
+attached system: its instance reads its settings from its own folder of the configuration and keeps
+its runtime in its own folder (`BRA_SYSTEM`), so each system has its own instance (decision D22).
+Nothing here calls a model, and nothing but an instance's own reads reaches a system before its
 manifest is pinned; the one command attach may run that changes a project is the `docker compose
 up` it printed, once the person says yes (D26, amended by Q7). The command was `bra` until v4.0.0.
 """
@@ -70,10 +70,10 @@ def folders(args: argparse.Namespace) -> None:
 
 def folder_options(command: argparse.ArgumentParser, *, runtime: bool = True) -> None:
     command.add_argument("--config-dir", metavar="DIR",
-                         help="the private configuration folder (default: BRA_CONFIG_DIR, else ~/.bounded-response-conf)")
+                         help="the private folder (default: BRA_CONFIG_DIR, else ~/.bounded-response-conf)")
     if runtime:
         command.add_argument("--runtime-dir", metavar="DIR",
-                             help="the agent's store and journals (default: BRA_RUNTIME_DIR, else its system's or runtime/)")
+                             help="the store and journals (default: BRA_RUNTIME_DIR, else its system's or runtime/)")
 
 
 def answers_option(command: argparse.ArgumentParser) -> None:
@@ -82,52 +82,52 @@ def answers_option(command: argparse.ArgumentParser) -> None:
 
 
 def parser() -> argparse.ArgumentParser:
-    top = argparse.ArgumentParser(prog=PROG, description="The bounded response agent: install it, attach it to a "
-                                                         "system, and run one agent per system.")
+    top = argparse.ArgumentParser(prog=PROG, description="Bounded Response: install it, attach it to a "
+                                                         "system, and run one instance per system.")
     commands = top.add_subparsers(dest="command", required=True, metavar="COMMAND")
-    setting_up = commands.add_parser("setup", help="create the private configuration folder and check this computer")
+    setting_up = commands.add_parser("setup", help="create the private folder and check this computer")
     setting_up.add_argument("--base-url", help="the model gateway's base URL (asked when missing)")
     setting_up.add_argument("--model", help="the model name (asked when missing)")
     setting_up.add_argument("--key-file", type=Path,
                             help="copy the model key from this file instead of asking for it (never printed)")
     setting_up.add_argument("--no-model", action="store_true",
-                            help="no model for now: the agent watches and flags but analyzes nothing")
+                            help="no model for now: Bounded Response watches and flags but analyzes nothing")
     setting_up.add_argument("--offer-attach", action="store_true",
                             help="then offer to attach a running Compose project (the installer does, on a "
                                  "first install)")
     folder_options(setting_up, runtime=False)
 
-    attaching = commands.add_parser("attach", help="attach the agent to a system: a Compose project, its folder, or "
+    attaching = commands.add_parser("attach", help="attach Bounded Response to a system: a Compose project, its folder, or "
                                                    "a contract URL; or continue with an attached system")
     attaching.add_argument("location", nargs="?", help="a Compose project, a folder of one, a loopback contract URL, "
                                                        "or an attached system's name (default: choose a project)")
     attaching.add_argument("--name", help="the system's short name, when the system doesn't say it")
-    attaching.add_argument("--port", type=int, help="the agent's loopback port (default: a free one from 8001)")
+    attaching.add_argument("--port", type=int, help="the instance's loopback port (default: a free one from 8001)")
     attaching.add_argument("--container", action="store_true",
-                           help="run the agent as a container on the system's network instead of on this computer")
+                           help="run Bounded Response as a container on the system's network instead of on this computer")
     attaching.add_argument("--yes", action="store_true",
                            help="ask nothing: take every default, and stop at a question that has none")
     answers_option(attaching)
     folder_options(attaching, runtime=False)
 
-    commands.add_parser("list", help="the attached systems, their agents and their pin state")
-    for verb, text in (("start", "start a system's agent in the background"), ("stop", "stop a system's agent"),
-                       ("identities", "make a system's agent tokens and the override that mounts them"),
-                       ("review", "let a system's agent act: review its draft, pin it in the local lock, make its "
+    commands.add_parser("list", help="the attached systems, their instances and their pin state")
+    for verb, text in (("start", "start a system's instance in the background"), ("stop", "stop a system's instance"),
+                       ("identities", "make a system's tokens and the override that mounts them"),
+                       ("review", "let a system's instance act: review its draft, pin it in the local lock, make its "
                                   "tokens"),
-                       ("detach", "stop a system's agent and, after asking, remove its folders")):
+                       ("detach", "stop a system's instance and, after asking, remove its folders")):
         command = commands.add_parser(verb, help=text)
         command.add_argument("system", nargs="?" if verb in {"stop", "start"} else None)
         if verb == "stop":
             command.add_argument("--all", action="store_true",
-                                 help="stop every attached system's running agent, and remember which (the installer does, "
+                                 help="stop every attached system's running instance, and remember which (the installer does, "
                                       "before an upgrade)")
         if verb == "start":
             command.add_argument("--port", type=int)
             command.add_argument("--at-login", action="store_true",
-                                 help="start each agent that starts at login (what the login entry runs)")
+                                 help="start each instance that starts at login (what the login entry runs)")
             command.add_argument("--again", action="store_true",
-                                 help="start again the agents the last `stop --all` stopped (the installer does, "
+                                 help="start again the instances the last `stop --all` stopped (the installer does, "
                                       "after an upgrade)")
         if verb in {"detach", "review"}:
             answers_option(command)
@@ -136,18 +136,18 @@ def parser() -> argparse.ArgumentParser:
                                  help="confirm each part of the draft in turn, instead of once for all")
         folder_options(command, runtime=False)
 
-    for verb, text in (("disable", "pause a system's agent in place: no scan, analysis or control"),
-                       ("enable", "resume a paused agent from where it left off")):
+    for verb, text in (("disable", "disable a system's instance in place: no scan, analysis or control"),
+                       ("enable", "enable a disabled instance: it goes on from where it left off")):
         command = commands.add_parser(verb, help=text)
         command.add_argument("system")
         if verb == "disable":
             answers_option(command)
         folder_options(command, runtime=False)
-    starting = commands.add_parser("autostart", help="whether a system's agent starts when you log in")
+    starting = commands.add_parser("autostart", help="whether a system's instance starts when you log in")
     starting.add_argument("switch", choices=["on", "off"])
     starting.add_argument("system")
     folder_options(starting, runtime=False)
-    asking = commands.add_parser("requests", help="what waits for a person in each running agent")
+    asking = commands.add_parser("requests", help="what waits for you in each running instance")
     asking.add_argument("system", nargs="?")
     folder_options(asking, runtime=False)
     for verb, text in (("approve", "approve one waiting request exactly, then wait for its real outcome"),
@@ -159,14 +159,14 @@ def parser() -> argparse.ArgumentParser:
             command.add_argument("--yes", action="store_true", help="answer without asking to confirm (for scripts)")
             answers_option(command)
         if verb == "reject":
-            command.add_argument("--reason", help="why, in at most 300 characters: the agent reads it as your note")
+            command.add_argument("--reason", help="why, in at most 300 characters: Bounded Response reads it as your note")
         folder_options(command, runtime=False)
     statusing = commands.add_parser("status", help="one line per attached system")
     folder_options(statusing, runtime=False)
-    hubbing = commands.add_parser("dashboard", help="one page for every attached system, in this terminal")
+    hubbing = commands.add_parser("dashboard", help="the hub: one page for every attached system, in this terminal")
     hubbing.add_argument("--port", type=int, help="its loopback port (default: a free one from 8100)")
     folder_options(hubbing, runtime=False)
-    following = commands.add_parser("follow", help="follow one agent's loop, and answer what waits")
+    following = commands.add_parser("follow", help="follow one instance's loop, and answer what waits")
     following.add_argument("system")
     following.add_argument("--no-ask", action="store_true", help="only print; never ask")
     folder_options(following, runtime=False)
@@ -176,7 +176,7 @@ def parser() -> argparse.ArgumentParser:
     checking.add_argument("--no-lab", action="store_true",
                           help="skip the connected system's live checks, before it is started")
     folder_options(checking)
-    serving = commands.add_parser("serve", help="run an agent in this terminal: its dashboard and MCP endpoint")
+    serving = commands.add_parser("serve", help="run an instance in this terminal: its dashboard and MCP endpoint")
     serving.add_argument("system", nargs="?", help="an attached system (default: the single-system settings)")
     serving.add_argument("--port", type=int, help="loopback HTTP port (default: the system's, else 8000)")
     folder_options(serving)
@@ -191,7 +191,7 @@ def parser() -> argparse.ArgumentParser:
     drafting.add_argument("--read-token-file")
     answers_option(drafting)
     folder_options(drafting, runtime=False)
-    commands.add_parser("version", help="print the version, the configuration folder and the runtime folder")
+    commands.add_parser("version", help="print the version, the private folder and the runtime folder")
     return top
 
 
@@ -217,7 +217,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser().parse_args(argv)
     if args.command == "version":
         print(f"bounded-response-agent {__version__}")
-        print(f"configuration folder: {paths.config_hint()}")
+        print(f"private folder: {paths.config_hint()}")
         print(f"runtime folder: {paths.runtime_hint()}")
         return 0
     folders(args)

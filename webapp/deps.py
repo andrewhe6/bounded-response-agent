@@ -18,13 +18,13 @@ from product.runtime_store import RuntimeJournal
 
 
 def model_configured() -> bool:
-    """Whether a model is set up for this agent (product/investigation.py)."""
+    """Whether a model is set up for this instance (product/investigation.py)."""
     from product import investigation
     return investigation.model_configured()
 
 
 def open_store() -> AgentStore:
-    """The agent's database under runtime/; tests replace this with an in-memory store."""
+    """Bounded Response's database under runtime/; tests replace this with an in-memory store."""
     return AgentStore()
 
 
@@ -34,7 +34,7 @@ def connector():
 
 
 def system_lock(connector_id: str, system_key: str) -> SystemLock:
-    """The lock that lets one agent on this computer write to this system (O2b); tests use their own folder."""
+    """The lock that lets one instance on this computer write to this system (O2b); tests use their own folder."""
     return SystemLock(connector_id, system_key, paths.lock_dir())
 
 

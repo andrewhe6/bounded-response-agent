@@ -1,4 +1,4 @@
-"""Bounded autonomy (M3g, decision D11): the gate, the policy grant, the kill switch and the switch.
+"""Bounded autonomy (M3g, decision D11): the gate, the policy grant, the mode check and the switch.
 
 Offline: the vendored lab runs in process, and Investigation and Response get fake model replies.
 """
@@ -97,7 +97,7 @@ def broken(name):
     elif name == "stops_activity":
         item.update(would_stop_observed_activity=False, leaves_open=["a > b"])
     elif name == "least_disruptive":
-        # A cheaper candidate (rank 0 is monitoring, so give the restriction a lighter rival) stops it too.
+        # A cheaper option (rank 0 is monitoring, so give the restriction a lighter rival) stops it too.
         inputs["proposal"]["observed_comparison"]["candidates"].insert(0, candidate(
             "continue_monitoring", disruption_rank=0, would_stop_observed_activity=True))
     elif name == "flows_reviewed":
@@ -170,7 +170,7 @@ def test_the_stored_switch_is_on_for_a_fresh_store_and_off_without_one():
     assert autonomy.stored_mode(AgentStore(None)) == autonomy.OFF
 
 
-# ----- the policy grant and the kill switch -----
+# ----- the policy grant and the mode check -----
 
 def test_a_policy_grant_needs_the_switch_at_issue_and_again_at_consume(lab):
     async def run():
@@ -315,8 +315,8 @@ def test_an_eligible_restriction_runs_by_policy_and_is_verified(lab, autonomous)
     # The incident's pipeline says who authorized it, and the log says so too.
     incident = browser.get(f"/api/incidents/{overview['incident']['incident_id']}").json()
     assert {"authorized", "executing", "verified"} <= set(incident["stages"]) and "approved" not in incident["stages"]
-    assert any("bounded autonomy authorized it by policy" in text for text in log(browser, "alert"))
-    # Its undo still needs the operator: the restriction is an agent control the undo can name.
+    assert any("authorized automatically by policy" in text for text in log(browser, "alert"))
+    # Its undo still needs the operator: the restriction is an instance control the undo can name.
     assert RESTRICT in app.state.dashboard.agent_controls
 
 
@@ -342,8 +342,8 @@ def test_switched_off_the_restriction_waits_for_approval_and_the_choice_persists
     analyze(browser, app)
     response = browser.get("/api/overview").json()["response"]
     assert response["status"] == "completed" and response["proposal"]["action"] == RESTRICT
-    assert response["autonomy"]["reason"] == "bounded autonomy is switched off"
-    assert lab.transport.sent == [] and "bounded autonomy switched off" in " ".join(log(browser, "agent"))
+    assert response["autonomy"]["reason"] == "Bounded autonomy is switched off"
+    assert lab.transport.sent == [] and "Bounded autonomy switched off" in " ".join(log(browser, "agent"))
     assert browser.post("/api/autonomy", json={"mode": autonomy.ON}).json()["mode"] == autonomy.ON
     assert app.state.store.get_setting(autonomy.SETTING) == autonomy.ON
 
@@ -396,7 +396,7 @@ def test_observe_only_refuses_every_grant_at_issue_and_at_consume(lab):
         refused = [await grants.issue(proposal, report, evidence, kind=kind) for kind in ("human", "policy")]
         mode["writes"] = True
         grant = await grants.issue(proposal, report, evidence)
-        mode["writes"] = False  # the operator switches to observe-only before the Executor runs
+        mode["writes"] = False  # the operator switches to Observe only before the Execution agent runs
         executor = WarehouseExecutor(grants, lab.transport, lab.journal)
         return refused, grant, await executor.execute(grant, proposal, report, evidence)
     refused, grant, result = asyncio.run(run())
@@ -418,18 +418,18 @@ def test_observe_only_watches_and_proposes_but_nothing_runs(lab, autonomous, mon
     assert calls == ["investigation", "response"]
     response = browser.get("/api/overview").json()["response"]
     assert response["status"] == "completed" and response["proposal"]["action"] == RESTRICT
-    assert response["autonomy"]["reason"] == "the agent observes only, so no control runs"
+    assert response["autonomy"]["reason"] == "Bounded Response observes only, so no control runs"
     assert response["approval_request"] is None  # none requested: nothing could approve it
-    assert any(text.startswith("observe-only: restrict_network_flow is proposed for the record")
+    assert any(text.startswith("Observe only: restrict_network_flow is proposed for the record")
                for text in log(browser, "agent"))
-    assert any("kept for the record, since the agent observes only" in text for text in log(browser, "alert"))
+    assert any("kept for the record, since Bounded Response observes only" in text for text in log(browser, "alert"))
     assert not any("awaiting your approval" in text for text in log(browser, "alert"))
     activity = browser.get("/api/overview").json()["activity"]
     assert activity["kind"] == "scan" and activity["text"].startswith("Observing only: the proposal to")
     refused = browser.post("/api/response/review", json=exact(response["proposal"], execute=True))
-    assert refused.status_code == 409 and "observes only" in refused.json()["error"]
+    assert refused.status_code == 409 and "Observe only" in refused.json()["error"]
     assert app.state.grants._grants == {} and lab.transport.sent == []
-    # Back to approval-only: the switch lets the agent do more, so it waits for its record.
+    # Back to Approval only: the switch lets Bounded Response do more, so it waits for its record.
     monkeypatch.setattr(deps, "RuntimeJournal", lambda: RefusingJournal(lab.journal))
     assert browser.post("/api/autonomy", json={"mode": autonomy.OFF}).status_code == 503
     assert app.state.dashboard.autonomy_mode == autonomy.OBSERVE
@@ -460,7 +460,7 @@ def test_switching_to_observe_only_withdraws_an_approval_and_its_held_grant(lab,
     assert app.state.grants._grants == {} and app.state.dashboard.grant is None
     revoked = audits(lab, "authority_revoked")
     assert len(revoked) == 1 and revoked[0]["subject_id"] == proposal["proposal_id"]
-    assert json.loads(revoked[0]["details"]) == {"reason": "the operator switched the agent to observe-only",
+    assert json.loads(revoked[0]["details"]) == {"reason": "the operator switched Bounded Response to Observe only",
                                                  "withdrawn": ["the held grant", proposal["proposal_id"]]}
     assert any(text.startswith("pending authority withdrawn (the held grant, DEC-") for text in log(browser, "warn"))
     assert browser.post("/api/executor/start", json={"proposal_id": proposal["proposal_id"]}).status_code in (400, 409)

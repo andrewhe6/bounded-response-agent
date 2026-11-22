@@ -1,15 +1,15 @@
 """Incidents: one stretch of flagged activity, or one need to restore the system, with its timeline (M1d).
 
-An incident opens when the watch flags activity, or when the agent first proposes an undo or a
+An incident opens when the watch flags activity, or when Bounded Response first proposes an undo or a
 repair with nothing open. Every later step joins it: the Investigation report, the proposal, the
 operator's choice or the policy's authorization, the execution and its verification, the undo or
 repair. It closes when the episode ends:
 
 - `monitoring`: Response chose continued monitoring.
-- `contained`: the flagged attempts were stopped by a control the agent had already verified.
+- `contained`: the flagged attempts were stopped by a control Bounded Response had already verified.
 - `restored`: the undo or the repair brought the system back.
 - `undo_rejected`, `repair_rejected`: the operator kept the control, or the service down.
-- `stood_down`: the operator rejected the containment and the agent's follow-up.
+- `stood_down`: the operator rejected the control and Bounded Response's follow-up.
 - `run_changed`: the system started a new run.
 
 Each timeline entry may cite the records it came from (event, report, proposal and audit IDs).
@@ -38,8 +38,8 @@ def now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
-# Q25 (D41): which part of the loop each timeline entry comes from. Detection and the Executor are
-# trusted code; the Mapper, Investigation and Response are model roles with read-only tools; the
+# Q25 (D41): which part of the loop each timeline entry comes from. Detection and the Execution agent are
+# trusted code; the Mapper agent, Investigation and Response use a model, with read-only tools; the
 # gate is trusted code too; a person approves, rejects or chooses.
 ROLES = ("detection", "mapper", "investigation", "response", "gate", "executor", "person")
 SOURCES = ("dashboard", "terminal", "hub")
@@ -68,7 +68,7 @@ def role_of(kind: str) -> str:
 
 
 class IncidentLog:
-    """The open incident and the recent ones; persisted through the agent store when it works."""
+    """The open incident and the recent ones; persisted through the store when it works."""
 
     def __init__(self, store: Any, clock: Callable[[], datetime] = now_utc) -> None:
         self.store, self.clock = store, clock

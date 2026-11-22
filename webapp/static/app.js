@@ -1,4 +1,4 @@
-// The agent dashboard: one /api/overview poll per second; tabs load when opened and refresh while
+// The dashboard: one /api/overview poll per second; tabs load when opened and refresh while
 // open. Every change to the system goes through the server's exact-approval routes; the page holds no grant.
 
 import { get, post } from './api.js';
@@ -19,12 +19,12 @@ import { loadIncidents } from './tabs/incidents.js';
 import { loadModelUse } from './tabs/model.js';
 import { loadSystem } from './tabs/system.js';
 
-// Q26a: a rejection may carry the operator's reason, at most 300 characters; the agent hands it to
-// Response as the operator's note, data and never an instruction.
+// Q26a: a rejection may carry the operator's reason, at most 300 characters; Bounded Response hands it to
+// the Response agent as the operator's note, data and never an instruction.
 function reasonBox() {
   const box = h('textarea', { id: 'reject-reason', maxlength: '300', rows: '3' });
   return {
-    parts: [h('label', { for: 'reject-reason' }, 'Why? (optional; Response reads it as your note, never as an instruction)'),
+    parts: [h('label', { for: 'reject-reason' }, 'Why? (optional; the Response agent reads it as your note, never as an instruction)'),
       box],
     value: () => (box.value.trim() ? { reason: box.value.trim().slice(0, 300) } : {}),
   };
@@ -67,7 +67,7 @@ const actions = {
   reject: (proposal) => act(async () => {
     const note = reasonBox();
     const ok = await confirmDialog({ title: 'Reject this proposal?', danger: true, confirm: 'Reject',
-      body: [h('p', null, 'Nothing changes in the system. Response thinks again without this option, or the agent '
+      body: [h('p', null, 'Nothing changes in the system. The Response agent re-thinks without this option, or Bounded Response '
         + 'offers the next less disruptive response, or stands down.'),
         h('p', { class: 'lead' }, actionLabel(proposal.action)), ...note.parts] });
     if (!ok) return;
@@ -80,7 +80,7 @@ const actions = {
     const ok = await confirmDialog({ title: approve ? 'Approve and execute?' : 'Reject this request?', danger: !approve,
       confirm: approve ? 'Approve' : 'Reject',
       body: [h('p', { class: 'lead' }, requestWords(item)), h('p', { class: 'muted' }, approve
-        ? 'The agent checks it again first; the Executor then applies exactly this, once.' : 'Nothing changes in the system.'),
+        ? 'It is checked again first; the Execution agent then applies exactly this, once.' : 'Nothing changes in the system.'),
         ...(approve ? [] : note.parts)] });
     if (!ok) return;
     await post('/api/inbox/review', { action_id: item.action_id, choice, ...(approve ? {} : note.value()) });
@@ -93,7 +93,7 @@ const actions = {
     const ok = await confirmDialog({
       title: approve ? 'Approve this undo or repair?' : 'Reject it?', danger: !approve, confirm: approve ? 'Approve' : 'Reject',
       body: [h('p', { class: 'lead' }, actionLabel(proposal.action)), h('p', null, 'Target ', h('code', null, proposal.target)),
-        h('p', { class: 'muted' }, approve ? 'The Executor applies it and verifies the path and the mission separately.'
+        h('p', { class: 'muted' }, approve ? 'The Execution agent applies it and verifies the path and the mission separately.'
           : 'Nothing changes; you can ask for it again later.')] });
     if (!ok) return;
     await post('/api/rollback/review', { rollback_id: proposal.rollback_id, action: proposal.action, target: proposal.target, choice });
@@ -113,18 +113,18 @@ const actions = {
     await post('/api/detection', { relearn: true });
   }),
   pause: (paused) => act(async () => {
-    const ok = await confirmDialog({ title: paused ? 'Pause this agent?' : 'Resume this agent?',
-      confirm: paused ? 'Pause' : 'Resume',
+    const ok = await confirmDialog({ title: paused ? 'Disable this instance?' : 'Enable this instance?',
+      confirm: paused ? 'Disable' : 'Enable',
       body: [h('p', null, paused
-        ? 'The agent stops scanning, starts no analysis and sends nothing; its held grants are cleared and what '
-          + 'waits for you expires. Controls already in effect stay. It stays paused across a restart.'
-        : 'The agent goes on watching from where it left off, and says what it missed.')] });
+        ? 'This instance stops scanning, starts no analysis and sends nothing; its held grants are cleared and what '
+          + 'waits for you expires. Controls already in effect stay. It stays disabled across a restart.'
+        : 'It goes on watching from where it left off, and says what it missed.')] });
     if (!ok) return;
     await post('/api/agent/pause', { paused });
   }),
   mapSystem: () => act(async () => {
     const ok = await confirmDialog({ title: 'Map this system?', confirm: 'Map',
-      body: [h('p', null, "The Mapper reads the run's flow graph and drafts the system's business functions, what each "
+      body: [h('p', null, "The Mapper agent reads the run's flow graph and drafts the system's business functions, what each "
         + 'depends on and which flows look routine: up to 4 model calls and 100,000 tokens. It changes nothing in the '
         + 'system, and its draft counts only once a person reviews and pins it.')] });
     if (!ok) return;
@@ -133,12 +133,12 @@ const actions = {
 };
 
 const MODE_NOTES = {
-  bounded_autonomy: (eligible) => `${eligible.length ? `The policy's autonomy-eligible control (${eligible.map(actionLabel).join('; ')}) `
-    : "The policy's autonomy-eligible control "}may then run without your approval, when every check passes and `
+  bounded_autonomy: (eligible) => `${eligible.length ? `The control the policy lets run automatically (${eligible.map(actionLabel).join('; ')}) `
+    : "The control the policy lets run automatically "}may then run without your approval, when every check passes and `
     + "within the policy's budget and cooldown. Everything else, and every undo, still waits for you.",
   approval_only: 'Every control, undo and repair waits for your approval. A control already authorized by policy is '
     + 'stopped before it is applied.',
-  observe_only: 'The agent keeps watching, analyzing and proposing, and nothing is approved or applied. Pending '
+  observe_only: 'Bounded Response keeps watching, analyzing and proposing, and nothing is approved or applied. Pending '
     + 'approvals are withdrawn.',
 };
 
@@ -192,8 +192,8 @@ async function poll() {
   } catch (error) {
     const banner = byId('server-banner');
     banner.textContent = error.status === 403
-      ? 'This page is no longer valid for the agent server (it restarted). Reload the page.'
-      : "The agent server isn't answering. Retrying every second.";
+      ? 'This page is no longer valid: the instance restarted. Reload the page.'
+      : "The instance isn't answering. Retrying every second.";
     show(banner, true);
   }
   timer = window.setTimeout(poll, POLL_MS);

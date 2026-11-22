@@ -212,7 +212,7 @@ def validate_components(data, run_id=None):
         raise ValueError("Warehouse traffic state is malformed.")
     components = data["components"]
     if type(components) is not dict or set(components) != set(COMPONENTS):
-        raise ValueError("Warehouse components are malformed or unknown to this agent build.")
+        raise ValueError("Warehouse components are malformed or unknown to this build.")
     for name, keys in COMPONENTS.items():
         counters = components[name]
         if (type(counters) is not dict or set(counters) != set(keys)
@@ -255,14 +255,14 @@ def validate_metrics(data, run_id=None):
     seen = set()
     for item in data["series"]:
         if type(item) is not dict or set(item) != {"name", "labels", "value"} or item["name"] not in METRIC_LABELS:
-            raise ValueError("Warehouse metrics name a series this agent build doesn't know.")
+            raise ValueError("Warehouse metrics name a series this build doesn't know.")
         labels, name = item["labels"], item["name"]
         if (type(labels) is not dict or set(labels) != set(METRIC_LABELS[name])
                 or any(type(value) is not str for value in labels.values())
                 or any(labels[key] not in (OUTCOMES[name] if key == "outcome" else LABEL_VALUES[key])
                        for key in labels)
                 or type(item["value"]) is not int or item["value"] < 0):
-            raise ValueError("Warehouse metrics carry a label or a count this agent build doesn't accept.")
+            raise ValueError("Warehouse metrics carry a label or a count this build doesn't accept.")
         key = (name, tuple(sorted(labels.items())))
         if key in seen:
             raise ValueError("Warehouse metrics repeat a series.")
@@ -386,10 +386,9 @@ class WarehouseEvidence:
             result = {"status": "ok", "mode": self.mode, "run_id": self.run_id,
                       "captured_at": self.end.isoformat(), "health": self.health, "rules": self.rules,
                       "controls": self.controls, "anomalies": getattr(self, "anomalies", []),
-                      "limitations": ["Read-only evidence. Response only proposes; a control runs only after an "
-                                      "operator approves the exact proposal, or bounded autonomy's deterministic "
-                                      "checks pass for the one eligible action, and the deterministic Executor "
-                                      "rechecks it."]}
+                      "limitations": ["Read-only evidence. The Response agent only proposes; a control runs only after an "
+                                      "operator approves the exact proposal, or the automatic checks pass for an "
+                                      "eligible action, and the Execution agent rechecks it."]}
         elif name == "get_reference_catalog":
             result = self.references.catalog()
         else:

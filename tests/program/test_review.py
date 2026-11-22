@@ -158,7 +158,7 @@ def test_files_changed_during_the_review_are_not_pinned(home):
     path = record.folder / "manifest.json"
 
     def read(question):
-        if "Let the agent act" in question:  # changed while the person reads the one screen
+        if "Let Bounded Response act" in question:  # changed while the person reads the one screen
             path.write_text(path.read_text(encoding="utf-8").replace("Notes service (test system)", "Changed"),
                             encoding="utf-8")
         return "y"
@@ -260,7 +260,7 @@ class Agent:
 def test_the_drafted_sign_in_apps_offers_let_one_confirmation_limit_a_client_on_its_own(home):
     """Q19b, Q19c: the protected targets kept, the five-minute limit taken, one yes: the files are
     pinned, the tokens made, the project restarted with exactly the printed command, the settings
-    name the tokens, and the agent restarts once. The gate then lets a five-minute limit on a test
+    name the tokens, and the instance restarts once. The gate then lets a five-minute limit on a test
     client run on its own, and denies one on loopback."""
     from bounded_agent import compose, identities
     from integrations.contract.catalog import Catalog
@@ -286,7 +286,7 @@ def test_the_drafted_sign_in_apps_offers_let_one_confirmation_limit_a_client_on_
     lines = settings_before.splitlines()
     at = next(index for index, line in enumerate(lines) if line.startswith("control_url")) + 1
     assert settings.splitlines() == lines[:at] + added + lines[at:]  # after control_url, the rest kept
-    assert agent.calls == ["stop", ("start", 8001)] and "Restarted the agent for signin" in text
+    assert agent.calls == ["stop", ("start", 8001)] and "Restarted the instance for signin" in text
     manifest = load("signin", local=True)
     assert manifest.pinned and next(item for item in manifest.actions if item["name"] == "rate_limit_logins")["autonomy"]
     reference = json.loads(manifest.reference_path.read_text(encoding="utf-8"))
@@ -330,4 +330,4 @@ def test_a_no_writes_nothing_and_the_protected_targets_can_be_edited(home):
     assert review.review("signin", asker, said.append, now=NOW, visible=visible, agent=Agent(running=False)) == 0
     policy = json.loads(load("signin", local=True).reference_path.read_text(encoding="utf-8"))["response_policies"][0]
     assert "autonomy" not in policy and "actions" not in policy["limits"] and visible.runs == []
-    assert "Start its agent to let it act: bounded-agent start signin" in said[-1]
+    assert "Start its instance to let it act: bounded-agent start signin" in said[-1]

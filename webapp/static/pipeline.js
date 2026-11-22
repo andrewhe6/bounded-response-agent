@@ -16,26 +16,26 @@ export const STEPS = [
   { keys: ['restored'], label: 'Undone' },
 ];
 
-// What each last-reached step means for the operator. `wait` is the agent's own "your turn".
+// What each last-reached status means for the operator. `wait` is "your turn".
 const NEXT = {
-  detected: 'Next: once the activity settles, Investigation reads the evidence and Response picks a response.',
-  assessed: 'Next: Response picks the least disruptive response.',
-  proposed: 'Next: the agent applies it if bounded autonomy allows; otherwise it waits for you.',
-  approved: 'Next: the Executor applies the change and checks it.',
-  authorized: 'Next: the Executor applies the change and checks it.',
-  executing: 'Now: the Executor is applying the change and checking it.',
-  verified: 'Done: the change holds and the mission still holds. After a quiet period the agent offers to undo it.',
-  rolled_back: 'The change did not hold, so it was undone at once. See Result.',
+  detected: 'Next: once the activity settles, the Investigation agent reads the evidence and the Response agent picks an option.',
+  assessed: 'Next: the Response agent picks the least disruptive option.',
+  proposed: 'Next: it runs automatically if the mode and the policy allow; otherwise it waits for you.',
+  approved: 'Next: the Execution agent applies the control and verifies it.',
+  authorized: 'Next: the Execution agent applies the control and verifies it.',
+  executing: 'Now: the Execution agent is applying the control and verifying it.',
+  verified: 'Done: the control holds and the mission still holds. After a quiet period Bounded Response offers to undo it.',
+  rolled_back: 'The control did not hold, so it was rolled back at once. See Result.',
   undo_proposed: 'Next: your answer to the undo, under Undo and repair.',
   restored: 'Back to normal.',
 };
 
-// Pure: one plain sentence for the operator, from the incident and what the agent is doing.
+// Pure: one plain sentence for the operator, from the incident and what the instance is doing.
 export function nextStep(incident, activity = {}) {
   if (activity.kind === 'wait') return 'Your turn: approve or reject below.';
-  if (['down', 'off', 'busy'].includes(activity.kind)) return activity.text || 'Check the agent status above.';
-  if (!incident) return 'Nothing needs a response. The agent keeps watching.';
-  if (incident.status !== 'open') return `Closed: ${humanize(incident.outcome).toLowerCase()}. The agent keeps watching.`;
+  if (['down', 'off', 'busy'].includes(activity.kind)) return activity.text || 'Check the status above.';
+  if (!incident) return 'Nothing needs a response. Bounded Response keeps watching.';
+  if (incident.status !== 'open') return `Closed: ${humanize(incident.outcome).toLowerCase()}. Bounded Response keeps watching.`;
   const reached = pipelineSteps(incident).filter((step) => step.reached).pop();
   return (reached && NEXT[reached.key]) || '';
 }

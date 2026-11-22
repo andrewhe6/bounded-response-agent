@@ -69,7 +69,7 @@ class WatchWiring:
                              "expires_at": proposal.get("expires_at"),
                              # Bounded autonomy (D11) authorized it: no operator decision is awaited.
                              "authorized_by_policy": self.response_state.get("operator_choice") == "policy",
-                             # Observe-only (D17): a waiting proposal is kept for the record; nothing runs.
+                             # Observe only (D17): a waiting proposal is kept for the record; nothing runs.
                              "observe_only": self.autonomy_mode == autonomy.OBSERVE,
                              # A control the operator has not decided on yet.
                              "awaiting": (self.response_state["status"] == "completed"
@@ -119,7 +119,7 @@ class WatchWiring:
             return True
 
     async def watch_propose_undo(self, key: str) -> str | None:
-        """The watch's request for one restore candidate's proposal: None, or why not."""
+        """The watch's request for one possible undo or repair's proposal: None, or why not."""
         async with self.review_lock:
             return (await self.propose_rollback("agent", key))[1]
 
@@ -142,7 +142,7 @@ class WatchWiring:
         except (ValueError, TypeError, UnicodeError):
             return JSONResponse({"error": "Supply exactly {\"enabled\": true|false}."}, status_code=400)
         if data["enabled"] and getattr(self, "paused", False):
-            return JSONResponse({"error": "The agent is paused: resume it to watch."}, status_code=409)
+            return JSONResponse({"error": "This instance is disabled: enable it to watch."}, status_code=409)
         self.watch.set_enabled(data["enabled"])
         return JSONResponse(self.watch.view(), headers={"Cache-Control": "no-store"})
 

@@ -96,7 +96,7 @@ def record_for(home, system="notes", port=None) -> systems.Attached:
 @pytest.fixture
 def signin_listener():
     """The vendored sign-in app (contract 1.2.0) on a free loopback port, its reads open, as the lab's
-    app serves them until the agent's identities arrive."""
+    app serves them until Bounded Response's identities arrive."""
     from signin_system import SignInSystem
 
     app = SignInSystem(read_token=None)

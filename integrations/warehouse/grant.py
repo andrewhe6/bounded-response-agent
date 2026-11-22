@@ -2,7 +2,7 @@
 
 The generic authority (product/grants.py) issues, holds and consumes one-use grants; it asks
 `WarehouseGrantChecks` whether what it is about to grant, or about to spend, still matches the lab,
-the reviewed policy and the checked comparison. Nothing here holds Docker control authority.
+the reviewed policy and the comparison. Nothing here holds Docker control authority.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from integrations.warehouse.impact import BACKUP, EFFECTS
 from product.timeutil import timestamp
 
 # Updating the active policy requires deliberate review and a new pinned digest.
-REVIEWED_POLICY_SHA256 = "fda0fbfa06e87bf383900f13ccf62e2bef62f915619675cac5ad657a004b3cc0"
+REVIEWED_POLICY_SHA256 = "4dccd9304d20d649a2cfb305e83091f3d264974787534114f6bab15acf387cd5"
 REVIEWED_REFERENCE_VERSION = "0.8.0-reviewed"
 # Containment that needs a suspicious transfer the action stops, cited by the proposal, that no
 # approved change covers (reference 0.6.0).
@@ -124,7 +124,7 @@ class WarehouseGrantChecks:
             return False
 
     # Operator-approved rollback (P2.6b): a rollback grant binds one exact rollback proposal that
-    # trusted code built from a verified execution record, or from a control applied outside the agent.
+    # trusted code built from a verified execution record, or from a control applied outside Bounded Response.
 
     def rollback_current(self, rollback: dict, references) -> bool:
         try:

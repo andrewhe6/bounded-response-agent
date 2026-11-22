@@ -1,8 +1,8 @@
-"""The Mapper at attach (Q24, decision D41), over the in-process sign-in app with a fake Mapper reply.
+"""The Mapper agent at attach (Q24, decision D41), over the in-process sign-in app with a fake Mapper reply.
 
 Attaching counts as the person asking for the system's map: with a model set up, attach asks the
-running agent to map; with none, the agent's store remembers, and the agent maps the system at its
-first start with a model, once. A scan never maps. The review shows the Mapper's draft and pins it
+running instance to map; with none, the store remembers, and Bounded Response maps the system at its
+first start with a model, once. A scan never maps. The review shows the Mapper agent's draft and pins it
 with the manifest; when a mapping is still running, it waits up to 60 seconds, then pins the rest
 and leaves the map for a second review, which shows only the map and signs the entry again.
 """
@@ -29,7 +29,7 @@ from mapper_run import fake_mapper, naming_for
 
 
 class Recorder:
-    """A running agent that records what attach asks of it."""
+    """A running instance that records what attach asks of it."""
 
     def __init__(self, status=202):
         self.calls, self.status = [], status
@@ -45,10 +45,10 @@ def test_attach_asks_for_one_map_with_a_model_and_leaves_it_wanted_without(home)
     systems.save(record)
     agent, said = Recorder(), []
     assert attach.map_step(record, said.append, connect=lambda record: agent, model=lambda: True) == "started"
-    assert agent.calls == [("POST", "/api/map/start", {"map": True})] and "The Mapper maps signin now" in said[-1]
+    assert agent.calls == [("POST", "/api/map/start", {"map": True})] and "The Mapper agent maps signin now" in said[-1]
     agent.calls.clear()
     assert attach.map_step(record, said.append, connect=lambda record: agent, model=lambda: False) == "wanted"
-    assert agent.calls == [] and "the first time its agent starts with one" in said[-1]
+    assert agent.calls == [] and "the first time its instance starts with one" in said[-1]
     store = AgentStore(home / "runtime" / "signin" / "agent.sqlite3")
     assert store.get_setting(MAP_SETTING) == "wanted"
     store.close()
@@ -83,7 +83,7 @@ def test_the_agent_maps_once_at_its_first_start_with_a_model_and_never_on_a_scan
         for _ in range(3):
             tick(browser, app)
         assert calls == [] and app.state.store.get_setting(MAP_SETTING) == "wanted"  # no model; never on a scan
-    app = app_for(env, path, monkeypatch, model=True)  # a model was set up; the agent restarts
+    app = app_for(env, path, monkeypatch, model=True)  # a model was set up; the instance restarts
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
         browser.portal.call(lambda: app.state.mapper_task)
@@ -97,7 +97,7 @@ def test_the_agent_maps_once_at_its_first_start_with_a_model_and_never_on_a_scan
 
 
 def write_draft(tmp_path):
-    """The Mapper's draft of the sign-in app, as the agent writes it: from the run's own flow graph."""
+    """The Mapper agent's draft of the sign-in app, as Bounded Response writes it: from the run's own flow graph."""
     import asyncio
 
     from product import flowgraph, flowmap
@@ -113,7 +113,7 @@ def write_draft(tmp_path):
 
 
 class Mapping:
-    """The agent's /api/map, still mapping."""
+    """Bounded Response's /api/map, still mapping."""
 
     def get(self, path):
         assert path == "/api/map"
@@ -128,7 +128,7 @@ def test_the_review_shows_the_map_and_pins_it_with_the_manifest(home, tmp_path):
     assert review.review("signin", asker, said.append, now=NOW, agent=_Stopped(), mapper=_Idle()) == 0
     text = "\n".join(said)
     assert "Signing in (mission): depends on 198.51.100.20, web; 1 flow(s)" in text
-    assert "The Mapper wasn't sure: whether the health checker's sign-ins are routine" in text
+    assert "The Mapper agent wasn't sure: whether the health checker's sign-ins are routine" in text
     entry = local_lock.entries(paths.config_dir())[0]["signin"]
     pinned = json.loads((record.folder / "map.json").read_text(encoding="utf-8"))
     assert "map" in entry and "draft" not in pinned and pinned["reviewed_on"]
@@ -143,7 +143,7 @@ def test_the_review_waits_60_seconds_then_pins_the_rest_and_the_map_alone_later(
     assert review.review("signin", asker, said.append, now=NOW, agent=_Stopped(), mapper=Mapping(),
                          sleep=lambda seconds: now.__setitem__(0, now[0] + seconds), clock=lambda: now[0]) == 0
     text = "\n".join(said)
-    assert "waiting up to 60 seconds" in text and "The Mapper's map isn't ready yet: the rest is pinned now" in text
+    assert "waiting up to 60 seconds" in text and "The Mapper agent's map isn't ready yet: the rest is pinned now" in text
     assert now[0] >= 60 and "map" not in local_lock.entries(paths.config_dir())[0]["signin"]
     write_draft(tmp_path)  # the mapping finished
     said = []
@@ -161,7 +161,7 @@ class _Idle:
 
 
 class _Stopped:
-    """The system's agent, not running: the review leaves it so."""
+    """The system's instance, not running: the review leaves it so."""
 
     def status(self, record):
         from bounded_agent import agents

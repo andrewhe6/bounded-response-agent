@@ -9,7 +9,7 @@ Boundaries:
   The trusted CLI reads the control credential inside the container. This script
   never reads, prints, or stores it.
 - Evidence reads are unauthenticated GETs on the coordinator's published read port.
-- No agent, policy, MCP, or lab file is touched. No host logs are collected.
+- No instance, policy, MCP, or lab file is touched. No host logs are collected.
 
 Usage (PowerShell, repository root, lab already up and reset). --lab-dir is the warehouse/
 folder of the bounded-response-docker clone the lab was started from; the manifest records

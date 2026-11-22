@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install the bounded response agent on macOS or Linux (plan task Q7, decision D26).
+# Install Bounded Response on macOS or Linux (plan task Q7, decision D26).
 #
 #   curl -LsSf https://github.com/andrewhe6/bounded-response-agent/releases/latest/download/install.sh | sh
 #
@@ -12,11 +12,11 @@
 #   sh install.sh ./bounded_response_agent-4.0.0-py3-none-any.whl
 #
 # It installs uv if this computer has none (pinned below, from astral.sh), and uv installs Python
-# 3.14 if needed and the agent in a folder of its own, with the `bounded-agent` command on your PATH.
+# 3.14 if needed and Bounded Response in a folder of its own, with the `bounded-agent` command on your PATH.
 # Then it checks for Docker and runs `bounded-agent setup`; on a first install, setup offers to
 # attach a Compose project that is running. It needs no sudo and changes nothing outside your home
 # folder (a clone keeps the build's own output, which git ignores). BRA_NO_SETUP=1 skips the setup.
-# Run it again to upgrade or repair: your settings are kept, and the agents it stops for the upgrade
+# Run it again to upgrade or repair: your settings are kept, and the instances it stops for the upgrade
 # start again afterwards.
 
 set -eu
@@ -46,7 +46,7 @@ if [ "$#" -eq 0 ] && [ -z "${BRA_WHEEL:-}" ]; then
 fi
 
 if ! command -v uv >/dev/null 2>&1; then
-    say "Installing uv $UV_VERSION (it installs Python 3.14 and the agent in folders of their own) ..."
+    say "Installing uv $UV_VERSION (it installs Python 3.14 and Bounded Response in folders of their own) ..."
     if command -v curl >/dev/null 2>&1; then
         curl -LsSf "https://astral.sh/uv/$UV_VERSION/install.sh" | sh
     elif command -v wget >/dev/null 2>&1; then
@@ -61,21 +61,21 @@ fi
 
 UPGRADE=""
 if command -v bounded-agent >/dev/null 2>&1; then
-    # An upgrade: a running agent would go on running the old version. `stop --all` remembers which
+    # An upgrade: a running instance would go on running the old version. `stop --all` remembers which
     # it stopped, and `start --again` starts those again after the install.
     UPGRADE=1
-    say "Stopping the running agents for the upgrade ..."
+    say "Stopping the running instances for the upgrade ..."
     bounded-agent stop --all || true
 fi
 if [ -n "$CLONE" ]; then
     OUT="$(mktemp -d)"
-    say "Building the agent from the clone $CLONE ..."
-    uv build --quiet --python 3.14 --out-dir "$OUT" "$CLONE" || fail "uv couldn't build the agent from the clone (its message is above)."
+    say "Building Bounded Response from the clone $CLONE ..."
+    uv build --quiet --python 3.14 --out-dir "$OUT" "$CLONE" || fail "uv couldn't build Bounded Response from the clone (its message is above)."
     WHEEL="$(ls "$OUT"/*.whl 2>/dev/null | head -n 1)"
     [ -n "$WHEEL" ] || fail "uv built no wheel from the clone."
 fi
-say "Installing the agent from $WHEEL ..."
-uv tool install --force --python 3.14 "$WHEEL" || { sleep 5; uv tool install --force --python 3.14 "$WHEEL"; } || fail "uv couldn't install the agent (its message is above). If a bounded-agent command still runs in another terminal (follow, dashboard, serve), stop it with Ctrl+C and run the installer again."
+say "Installing Bounded Response from $WHEEL ..."
+uv tool install --force --python 3.14 "$WHEEL" || { sleep 5; uv tool install --force --python 3.14 "$WHEEL"; } || fail "uv couldn't install Bounded Response (its message is above). If a bounded-agent command still runs in another terminal (follow, dashboard, serve), stop it with Ctrl+C and run the installer again."
 BIN="$(uv tool dir --bin)"
 PATH="$BIN:$PATH"
 export PATH

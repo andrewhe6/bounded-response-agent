@@ -126,7 +126,7 @@ def test_the_template_refuses_what_the_answers_get_wrong(home, monkeypatch):
 
 def test_a_standard_kind_keeps_the_standard_shape(home):
     """Q9 (contract 1.1.0): a login kind from JSON lines says how it went, and its user and address
-    come from the fields the person names (guessed where a name suggests one), so the agent's rules
+    come from the fields the person names (guessed where a name suggests one), so Bounded Response's rules
     read it like every other source's."""
     found, _ = location(home)
     given = answers(home, actions=[], log_services="worker", log_format_worker="json", json_kinds_worker="login,export",
@@ -177,7 +177,7 @@ def test_the_log_formats_need_no_regular_expression(home, tmp_path):
                                             "path": "/notes/1", "status": 200}),
         ("login", "worker", "denied", {"user": "bob", "address": "10.0.0.9"}),  # the standard shape (Q9)
         ("export", "worker", "observed", {"user": "bob", "client_ip": None})]
-    assert "abc123" not in json.dumps(events)  # a query string never reaches the agent
+    assert "abc123" not in json.dumps(events)  # a query string never reaches Bounded Response
     assert app.business_count == 1 and {key[1]: value for key, value in app.contract._metrics.items()} == {
         (("outcome", "denied"),): 1, (("outcome", "allowed"),): 1}
     assert app._line(access, b'::1 - - [19/Nov/2026:10:00:03 +0000] "GET /healthy-cats HTTP/1.1" 200 2') == 1  # only /health

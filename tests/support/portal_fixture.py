@@ -1,9 +1,9 @@
 """The vendored document portal (tests/fixtures/portal/) running in process, for offline tests (O15e).
 
-The portal's modules load from the fixture folder by name (`portal`, `worker`, `net`), with the
-agent's own `contract_kit`, which the portal vendors at the same agent commit. Its sync worker and
+The portal's modules load from the fixture folder by name (`portal`, `worker`, `net`), with Bounded
+Response's own `contract_kit`, which the portal vendors at the same instance commit. Its sync worker and
 its partner run in memory behind `net.request`, and no timer runs: ambient traffic advances only
-when a test calls `tick`. The agent reaches the portal through a ContractConnector over an
+when a test calls `tick`. Bounded Response reaches the portal through a ContractConnector over an
 in-process transport, with provisioned read and control identities in files, exactly as the
 portal's listeners would answer. The connector runs the reviewed, pinned manifest in manifests/.
 """

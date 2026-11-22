@@ -1,4 +1,4 @@
-"""Check this computer's setup for the bounded response agent, without printing any secret.
+"""Check this computer's setup for Bounded Response, without printing any secret.
 
 Plan task P2.1a; `bounded-agent check` runs it, and so does `dev/check_setup.py` in a clone:
 
@@ -6,7 +6,7 @@ Plan task P2.1a; `bounded-agent check` runs it, and so does `dev/check_setup.py`
     bounded-agent check --no-lab   # before the system is started
 
 Each check prints OK, WARN or FAIL, and every failure says how to fix it. The exit code is 1 if
-any check failed. It reads the two private files in the configuration folder (`BRA_CONFIG_DIR`,
+any check failed. It reads the two private files in the private folder (`BRA_CONFIG_DIR`,
 else ~/.bounded-response-conf), checks that the folder is outside every repository and that the API
 key file holds a key without printing it, and says which connector the settings name, whether this
 build can run it and whether its settings table is valid. The connector's own checks follow (O1c;
@@ -49,7 +49,7 @@ def check_python() -> Result:
     text = f"Python {version.major}.{version.minor}.{version.micro}"
     if version[:2] == PYTHON:
         return Result("OK", "Python", text)
-    fix = ("Install the agent with its installer, which brings Python 3.14 (docs/install.md); in a clone, "
+    fix = ("Install Bounded Response with its installer, which brings Python 3.14 (docs/install.md); in a clone, "
            "py -3.14 -m venv .venv")
     if version[:2] > PYTHON:
         return Result("WARN", "Python", f"{text}; this project is tested on 3.14", f"If anything below fails: {fix}")
@@ -75,12 +75,12 @@ def pinned_requirements() -> dict[str, str]:
 
 def check_requirements() -> Result:
     fix = (r"Install them: .venv\Scripts\python.exe -m pip install -r requirements.txt" if paths.CLONE
-           else "Reinstall the agent: run its installer again (docs/install.md)")
+           else "Reinstall Bounded Response: run its installer again (docs/install.md)")
     try:
         pins = pinned_requirements()
     except (OSError, metadata.PackageNotFoundError):
-        return Result("FAIL", "Requirements", "the agent's pins are unreadable",
-                      "Run this from a clone of the agent, or reinstall it (docs/install.md).")
+        return Result("FAIL", "Requirements", "Bounded Response's pins are unreadable",
+                      "Run this from a clone of Bounded Response, or reinstall it (docs/install.md).")
     wrong = []
     for name, version in pins.items():
         try:
@@ -110,11 +110,11 @@ def check_model_settings() -> list[Result]:
     try:
         from product import investigation
         if not investigation.CONFIG_PATH.exists():
-            return [Result("WARN", "Model settings", "no model is set up: the agent watches, detects and flags, but "
+            return [Result("WARN", "Model settings", "no model is set up: Bounded Response watches, detects and flags, but "
                                                       "analyzes nothing", "To add one: bounded-agent setup")]
         settings = investigation.load_settings(investigation.CONFIG_PATH)
     except ImportError:
-        return [Result("FAIL", "Model settings", "the agent's modules can't be imported",
+        return [Result("FAIL", "Model settings", "Bounded Response's modules can't be imported",
                        "Install the requirements first (see above).")]
     except ValueError as error:
         return [Result("FAIL", "Model settings", f"overrides.toml: {error}",
@@ -133,7 +133,7 @@ def check_model_settings() -> list[Result]:
 
 
 def check_config_dir() -> Result:
-    """The private configuration folder: present, and outside every git repository (no secret in a
+    """The private folder: present, and outside every git repository (no secret in a
     clone). Only the folder is looked at here; its files are read by the checks below."""
     try:
         from product import integration_settings
@@ -167,7 +167,7 @@ def connector_setup() -> tuple[Result, object | None]:
         name = found.name or registry.DEFAULT
         hooks = registry.setup(name)
     except ImportError:
-        return Result("FAIL", "Connector", "the agent's modules can't be imported",
+        return Result("FAIL", "Connector", "Bounded Response's modules can't be imported",
                       "Install the requirements first (see above)."), None
     except registry.ConnectorProblem as error:
         return Result("FAIL", "Connector", str(error), "See the message: name a connector this build knows, "
@@ -202,7 +202,7 @@ def check_watch_settings() -> Result:
         from product import integration_settings
         watch = integration_settings.load_watch_settings()
     except ImportError:
-        return Result("FAIL", "Watch settings", "the agent's modules can't be imported",
+        return Result("FAIL", "Watch settings", "Bounded Response's modules can't be imported",
                       "Install the requirements first (see above).")
     except ValueError as error:
         return Result("FAIL", "Watch settings", f"integrations.toml: {error}",
@@ -218,9 +218,9 @@ def check_watch_settings() -> Result:
 
 
 def check_store(path: Path | None = None, connector: str | None = None) -> Result:
-    """The agent's SQLite store (M1c) in its runtime folder (O2a): the folder takes files, and an
+    """Bounded Response's SQLite store (M1c) in its runtime folder (O2a): the folder takes files, and an
     existing database opens read only at a schema this build knows and belongs to this connector's
-    agent (O2b). Nothing is created or changed."""
+    instance (O2b). Nothing is created or changed."""
     from product import agent_store
 
     path = Path(path or agent_store.DEFAULT_PATH)
@@ -230,46 +230,46 @@ def check_store(path: Path | None = None, connector: str | None = None) -> Resul
         with tempfile.TemporaryFile(dir=folder):
             pass
     except OSError:
-        return Result("WARN", "Agent store", f"{folder.name}/ isn't writable: the agent runs without persistence "
+        return Result("WARN", "Store", f"{folder.name}/ isn't writable: the instance runs without persistence "
                       "and observes only, since no write can be recorded before it is sent",
                       f"Make {folder} writable.")
     if not path.exists():
-        return Result("OK", "Agent store", f"{folder.name}/{path.name} will be created at the first start")
+        return Result("OK", "Store", f"{folder.name}/{path.name} will be created at the first start")
     try:
         with closing(sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, timeout=2)) as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             row = db.execute("SELECT value FROM settings WHERE key = 'connector'").fetchone() if version else None
     except sqlite3.Error as error:
-        return Result("WARN", "Agent store", f"{path.name} doesn't open ({type(error).__name__})",
+        return Result("WARN", "Store", f"{path.name} doesn't open ({type(error).__name__})",
                       f"Stop the dashboard and move {path.name} aside; a new one is created at the next start.")
     if version > agent_store.SCHEMA_VERSION:
-        return Result("FAIL", "Agent store", f"{path.name} is from a newer build (schema {version})",
-                      "Run the agent build that created it, or move the file aside.")
+        return Result("FAIL", "Store", f"{path.name} is from a newer build (schema {version})",
+                      "Run the build that created it, or move the file aside.")
     try:
         owner = json.loads(row[0]) if row else None
     except ValueError:
         owner = None
     if connector and type(owner) is str and owner != connector:
-        return Result("FAIL", "Agent store", f"{folder.name}/{path.name} belongs to the {owner} connector's agent",
-                      f"Give the {connector} agent its own runtime folder: set BRA_RUNTIME_DIR, or run "
+        return Result("FAIL", "Store", f"{folder.name}/{path.name} belongs to the {owner} connector's instance",
+                      f"Give the {connector} instance its own runtime folder: set BRA_RUNTIME_DIR, or run "
                       "bounded-agent serve --runtime-dir <folder>.")
-    return Result("OK", "Agent store", f"{folder.name}/{path.name}, schema {version}")
+    return Result("OK", "Store", f"{folder.name}/{path.name}, schema {version}")
 
 
 def check_dashboard_port() -> Result:
     system = paths.system()
-    if system:  # an attached system's agent has a port of its own (Q2e)
+    if system:  # an attached system's instance has a port of its own (Q2e)
         from bounded_agent import agents, systems
         record = systems.load(system)
         if record is None:
             return Result("FAIL", "Dashboard port", f"{system} isn't attached", "Attach it: bounded-agent attach")
         state = agents.status(record)
         if state.running:
-            return Result("OK", f"Port {state.port}", f"{system}'s agent runs there")
+            return Result("OK", f"Port {state.port}", f"{system}'s instance runs there")
         if record.port and localhost.listening(record.port):
             return Result("WARN", f"Port {record.port}", "in use by something else",
                           f"bounded-agent start {system} picks another free port")
-        return Result("OK", "Dashboard port", f"{record.port or 'a free port'} for {system}'s agent")
+        return Result("OK", "Dashboard port", f"{record.port or 'a free port'} for {system}'s instance")
     if localhost.listening(DASHBOARD_PORT):
         return Result("WARN", f"Port {DASHBOARD_PORT}", "in use: is the dashboard already running?",
                       "If it isn't, start the dashboard on another port: bounded-agent serve --port 8001")
@@ -277,7 +277,7 @@ def check_dashboard_port() -> Result:
 
 
 def base_checks() -> list[Result]:
-    """What every agent on this computer needs, before any system is attached (Q1c's first run)."""
+    """What every instance on this computer needs, before any system is attached (Q1c's first run)."""
     return [check_python(), check_requirements(), check_config_dir(), *check_model_settings()]
 
 

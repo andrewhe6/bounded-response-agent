@@ -1,4 +1,4 @@
-"""Read-only Response Agent: one bounded proposal over a connector's capture and checked comparison.
+"""Read-only Response Agent: one bounded proposal over a connector's capture and comparison.
 
 Everything about the connected system (the comparable actions and their exact targets, the reviewed
 policy and baseline IDs, the comparison, the model's instructions, the system's own proposal rules)
@@ -76,7 +76,7 @@ def captured_anomalies(context: dict[str, Any]) -> set[str]:
 
 def response_schema(profile: Any) -> dict[str, Any]:
     """The proposal's JSON schema for one connector: its comparable actions (C4e), and the next steps
-    a two-step plan may name (M3d), which the checked comparison must also say are enabled."""
+    a two-step plan may name (M3d), which the comparison must also say are enabled."""
     alternative = {"type": "object", "additionalProperties": False,
                    "properties": {"action": {"type": "string", "enum": list(profile.actions)},
                                   "tradeoff": {"type": "string"}},
@@ -117,8 +117,8 @@ def response_schema(profile: Any) -> dict[str, Any]:
                                                        "disruptive than the least disruptive one rejected. "
                                                        "Otherwise null."},
                 "recommendations": {"type": "array", "maxItems": MAX_RECOMMENDATIONS,
-                                    "description": "Operations no connector of this system declares that a "
-                                                   "person could consider; never sent. Usually empty.",
+                                    "description": "Operations no connector of this system declares that an "
+                                                   "operator could consider; never sent. Usually empty.",
                                     "items": {
                     "type": "object", "additionalProperties": False,
                     "properties": {"operation": {"type": "string"}, "target": {"type": "string"},
@@ -139,7 +139,7 @@ def model_free(report: dict[str, Any], mode: Any) -> bool:
 
 
 def contested(comparison: dict[str, Any], monitoring_action: str) -> list[str]:
-    """Containment the application's checks find eligible and able to stop observed activity.
+    """Containment trusted code's checks find eligible and able to stop observed activity.
 
     When Investigation calls the activity routine but this list isn't empty, the two disagree, and
     Response's model reviews the evidence independently instead of trusted code recording monitoring.
@@ -152,7 +152,7 @@ def contested(comparison: dict[str, Any], monitoring_action: str) -> list[str]:
 
 def routine_selection(report: dict[str, Any], comparison: dict[str, Any],
                       events: list[dict[str, Any]], profile: Any) -> dict[str, Any]:
-    """Continued monitoring, built by trusted code from the checked comparison; no model is called."""
+    """Continued monitoring, built by trusted code from the comparison; no model is called."""
     others = [item for item in comparison["candidates"] if item["action"] != profile.monitoring_action]
     alternatives = []
     for item in others:
@@ -165,7 +165,7 @@ def routine_selection(report: dict[str, Any], comparison: dict[str, Any],
             "alternatives": alternatives,
             "mission_impact": profile.routine_mission_impact(comparison)[:MISSION_IMPACT_MAX_CHARS],
             "uncertainties": list(dict.fromkeys(comparison["uncertainties"]))[:12],
-            "preconditions": ["New activity starts a new analysis; any containment needs its own proposal "
+            "preconditions": ["New activity starts a new analysis; any control needs its own proposal "
                               "and an exact operator approval."],
             "event_ids": list(report["event_ids"][:12]) or [events[-1]["event_id"]],
             "reference_ids": sorted({profile.policy_id, profile.baseline_id}),
@@ -249,7 +249,7 @@ def _own_option(proposal: dict[str, Any], comparison: dict[str, Any], profile: A
                       if [(step["operation"], step["when"], step["within_seconds"]) for step in item["steps"]]
                       == pattern), None)
         if saved is None:
-            raise ResponsePolicyError("A listed option with steps is one of the saved options; an option Response "
+            raise ResponsePolicyError("A listed option with steps is one of the saved options; an option the Response agent "
                                       "makes itself is `own`.")
     if proposal["action"] == profile.monitoring_action or not 1 <= len(steps) <= MAX_STEPS:
         raise ResponsePolicyError(f"An own option is 1 to {MAX_STEPS} steps of control, the first the proposal itself.")
@@ -263,7 +263,7 @@ def _own_option(proposal: dict[str, Any], comparison: dict[str, Any], profile: A
         operation, entry = step["operation"], profile.catalog.forward(step["operation"])
         if entry is None or getattr(entry, "repair", False) or operation == profile.monitoring_action:
             raise ResponsePolicyError(f"{operation} isn't an operation this system declares: put it in "
-                                      "recommendations for a person, never in a step.")
+                                      "recommendations for the operator, never in a step.")
         if not _target_ok(profile.catalog, operation, step["target"]) or (
                 getattr(entry, "targeting", None) is not None
                 and step["target"] not in ((candidates.get(operation) or {}).get("targets") or [])):
@@ -290,7 +290,7 @@ def _own_option(proposal: dict[str, Any], comparison: dict[str, Any], profile: A
 
 
 def rank_of(comparison: dict[str, Any], action: str) -> int | None:
-    """An option's disruption rank in the checked comparison (lower is less disruptive)."""
+    """An option's disruption rank in the comparison (lower is less disruptive)."""
     found = next((item for item in comparison.get("candidates") or [] if item.get("action") == action), None)
     rank = (found or {}).get("disruption_rank")
     return rank if type(rank) is int else None
@@ -339,7 +339,7 @@ def rethink_refusal(selection: dict[str, Any], rejections: list[dict[str, Any]],
     rank = rank_of(comparison, selection.get("action"))
     if (ranks and rank is not None and rank >= min(ranks)
             and not str(selection.get("why_more_disruptive") or "").strip()):
-        return (f"{selection.get('action')} is no less disruptive than an option the operator rejected, and it says "
+        return (f"{selection.get('action')} is no less disruptive than an option the operator rejected, and it doesn't say "
                 "not why")
     return None
 
@@ -402,7 +402,7 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
             f"The {system} {action} lacks complete, healthy, uncovered suspicious-transfer evidence ({failed})."
             if action in profile.needs_suspicious_transfer else
             f"The {system} {action} preconditions do not hold now ({failed}).")
-    # The two-step plan names a next step only where the checked comparison says one is enabled.
+    # The two-step plan names a next step only where the comparison says one is enabled.
     if proposal["plan_next"] is not None and proposal["plan_next"] != candidate.get("enables"):
         raise ResponsePolicyError(profile.plan_next_rule)
     target = proposal["target"]
@@ -621,9 +621,9 @@ class ResponseRunner:
                 self._record({"stage": "proposal_accepted", "proposal_id": proposal["proposal_id"],
                               "action": proposal["action"], "target": proposal["target"],
                               **({"selected_by": "application"} if application else {})})
-                return self._result("completed", "Monitoring recorded; Investigation found nothing for Response to "
-                                    "review, so no model was called." if application else
-                                    "Response proposal ready for operator review.",
+                return self._result("completed", "Monitoring recorded: the Investigation agent found nothing for the "
+                                    "Response agent to review, so no model was called." if application else
+                                    "The proposal is ready for your review.",
                                     proposal=proposal, api_rounds=api_rounds,
                                     model_tool_calls=model_tool_calls)
 
@@ -631,8 +631,8 @@ class ResponseRunner:
                 disputed = contested(comparison, profile.monitoring_action)
                 if disputed:
                     self._record({"stage": "model_needed", "contested": disputed})
-                    return self._result("needs_model", "The application's checks find eligible containment that "
-                                        "would stop observed activity, so Response's model must review it.",
+                    return self._result("needs_model", "Trusted code's checks find an eligible control that "
+                                        "would stop observed activity, so the Response agent's model must review it.",
                                         retryable=False)
                 try:
                     selection = _validate_proposal(
@@ -653,7 +653,7 @@ class ResponseRunner:
             prompt = json.dumps({"task": "Independently review the Investigation report and propose one bounded action."
                                          + (" An approved plan's next step is waiting for this analysis: propose it "
                                             "if the fresh evidence still calls for it." if plan else "")
-                                         + (" The operator rejected the options under rejections: think again and "
+                                         + (" The operator rejected the options under rejections: re-think and "
                                             "propose another, preferring a less disruptive one." if rejections else ""),
                                  **({"approved_plan": plan} if plan else {}),
                                  **(rethink_view(comparison, rejections) if rejections else {}),
@@ -743,7 +743,7 @@ class ResponseRunner:
                                     "Cite only IDs actually received; do not invent evidence or change "
                                     "the action merely to satisfy citations. Select 1-12 unique, representative "
                                     "event ID strings; do not cite every repetitive event. Compare every other "
-                                    "allowed action once in alternatives.",
+                                    "allowed action once under alternatives.",
                             "error": reason,
                             "observed_event_ids": citable,
                             "opened_reference_ids": sorted(references),
@@ -775,7 +775,7 @@ async def run_live_response(mcp_client: Any, report: dict[str, Any], evidence_di
                             progress: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
     settings = capped(load_settings())
     if model_free(report, getattr(mcp_client, "mode", None)):
-        # Investigation found routine activity: unless the application's own checks disagree, no key is read
+        # Investigation found routine activity: unless trusted code's own checks disagree, no key is read
         # and no model is called. On a disagreement, the model run below rereads the evidence itself.
         result = await ResponseRunner(None, mcp_client, settings).run(
             report=report, evidence_digest=evidence_digest)

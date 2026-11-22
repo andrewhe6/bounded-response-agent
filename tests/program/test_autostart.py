@@ -2,7 +2,7 @@
 
 Each platform's entry is written in a temporary home and nowhere else, names the program by its
 absolute path and runs `start --at-login`; it is removed with the last system that wants it (the
-last `autostart off`, or `detach`). `start --at-login` starts each such system's agent.
+last `autostart off`, or `detach`). `start --at-login` starts each such system's instance.
 """
 
 from __future__ import annotations

@@ -10,7 +10,7 @@ contract system sends as it is and a coded connector's events share field for fi
   `failed` or `changed`; `detail`: flat fields of untrusted data.
 
 The core adds `source_id`, `<system>/<source_asset>`: where the event came from among every system
-an agent could be attached to. The Detection agent reads this record whatever the source, so one
+an instance could be attached to. The Detection agent reads this record whatever the source, so one
 rule reads every source alike. An event that isn't in this shape is never guessed at: the watch
 leaves it out and says so.
 """

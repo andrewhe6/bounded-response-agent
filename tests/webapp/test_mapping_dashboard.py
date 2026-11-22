@@ -1,8 +1,8 @@
-"""S6: when the Mapper runs, and the drift the System tab shows (decision D28).
+"""S6: when the Mapper agent runs, and the drift the System tab shows (decision D28).
 
 The overview carries the run's flow graph (kept by the watch from its scans), the pinned map and the
-drift between them. The Mapper runs only when the operator asks (`POST /api/map/start`), never on a
-scan; its draft lands beside the system's other drafts in the private configuration folder, its
+drift between them. The Mapper agent runs only when the operator asks (`POST /api/map/start`), never on a
+scan; its draft lands beside the system's other drafts in the private folder, its
 calls are recorded in the model ledger, and the audit says so. Q2's attach command hasn't merged, so
 mapping on attach waits for it.
 """
@@ -61,7 +61,7 @@ def test_the_mapper_runs_on_demand_never_on_a_scan_and_drafts_beside_the_other_d
     p.portal.routine()
     for _ in range(3):
         tick(p.browser, p.app)
-    assert calls == [], "the Mapper never runs on a scan"
+    assert calls == [], "the Mapper agent never runs on a scan"
     assert p.browser.post("/api/map/start", json={"map": "yes"}).status_code == 400
     response = p.browser.post("/api/map/start", json={"map": True})
     assert response.status_code == 202
@@ -74,7 +74,7 @@ def test_the_mapper_runs_on_demand_never_on_a_scan_and_drafts_beside_the_other_d
     assert draft["draft"] is True and draft["system"] == "portal"
     assert (tmp_path / "conf" / "drafts" / "portal" / "MAP-TODO.md").is_file()
     assert draft["differences"]["reference"]["missed"] == ["scheduled-reports", "staff-uploads"]
-    assert p.app.state.watch.ledger.used(p.app.state.watch.clock()) >= 1, "the model ledger keeps the Mapper's call"
+    assert p.app.state.watch.ledger.used(p.app.state.watch.clock()) >= 1, "the model ledger keeps the Mapper agent's call"
     assert "map_drafted" in p.browser.get("/api/audit").text
     assert p.browser.post("/api/map/start", json={"map": True}).status_code == 202  # again, on demand
     p.browser.portal.call(lambda: p.app.state.mapper_task)

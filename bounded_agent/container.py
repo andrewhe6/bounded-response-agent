@@ -1,13 +1,13 @@
-"""An attached system's agent as a container on the system's own network (Q2e, O13d, decision D22).
+"""An attached system's instance as a container on the system's own network (Q2e, O13d, decision D22).
 
 `prepare` writes, and never runs:
 
-- the image's build context in the system's runtime folder: the agent's own files, copied from this
+- the image's build context in the system's runtime folder: Bounded Response's own files, copied from this
   install (a clone's or a wheel's), its pinned requirements and `deploy/Dockerfile`;
 - `compose.agent.yaml` in the system's private folder: one service, `bounded-agent-<system>`, on
   the networks of the service that serves the contract, its dashboard published on loopback only,
   read-only, non-root, with every capability dropped and no Docker socket. It mounts only what this
-  one agent needs, read-only: the model settings and key, the system's own folder and the local lock.
+  one instance needs, read-only: the model settings and key, the system's own folder and the local lock.
 
 The person runs the `docker compose ... up -d --build` command it returns (decision D26).
 """
@@ -24,7 +24,7 @@ from product import __version__, paths
 
 OVERRIDE = "compose.agent.yaml"
 COPIED = ["server.py", "product", "integrations", "webapp", "contract_kit", "manifests", "reference"]
-# The local lock and the key that checks it (D27), read-only: the agent never writes either.
+# The local lock and the key that checks it (D27), read-only: Bounded Response never writes either.
 LOCK_FILES = ["lock.json", "lock.key"]
 
 
@@ -33,7 +33,7 @@ def service_name(record: Attached) -> str:
 
 
 def build_context(record: Attached) -> Path:
-    """The agent's files, fresh, in the system's runtime folder (no secret is ever copied there)."""
+    """Bounded Response's files, fresh, in the system's runtime folder (no secret is ever copied there)."""
     from bounded_agent.check_setup import pinned_requirements
 
     context = agents.runtime(record.system) / "image"
@@ -83,10 +83,10 @@ def override_text(record: Attached, context: Path) -> str:
     volume = f"{service_name(record)}-runtime"
     networks = record.networks or ["default"]
     lines = [
-        f"# Written by bounded-agent attach (Q2e): the agent for {record.system}, on {record.project}'s own network.",
+        f"# Written by bounded-agent attach (Q2e): the instance for {record.system}, on {record.project}'s own network.",
         f"#   docker compose {' '.join(record.compose_args())} -f {OVERRIDE} up -d --build {service_name(record)}",
-        "# Built locally from the agent's files and never pushed. No Docker socket, no host network, no",
-        "# capability: the agent reaches the system only over the contract's HTTP. Its dashboard is on 127.0.0.1.",
+        "# Built locally from Bounded Response's files and never pushed. No Docker socket, no host network, no",
+        "# capability: Bounded Response reaches the system only over the contract's HTTP. Its dashboard is on 127.0.0.1.",
         "services:",
         f"  {service_name(record)}:",
         "    build:",
@@ -117,7 +117,7 @@ def override_text(record: Attached, context: Path) -> str:
 def prepare(record: Attached, *, port: int | None = None) -> str:
     """Write the build context and the override; return the command the person runs."""
     if not record.agent_read_url:
-        raise ValueError("The agent's container reaches the contract only on the project's network, and attach "
+        raise ValueError("Bounded Response's container reaches the contract only on the project's network, and attach "
                          "found no published port of the contract's service to map: attach on the host instead.")
     record.port = agents.free_port(record.system, port or record.port)
     systems.save(record)

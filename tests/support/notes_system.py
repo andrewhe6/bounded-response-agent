@@ -1,7 +1,7 @@
 """A small synthetic system built on contract_kit, for tests (O13a, O5): a notes service.
 
 Staff read notes through an API with API keys; an export job uploads a nightly export to
-`export.example.test`. It has one action of each shape the agent compares: a flow restriction, a
+`export.example.test`. It has one action of each shape Bounded Response compares: a flow restriction, a
 key revocation, a destination block, a read-only switch (each with its reversal) and a repair.
 Everything is in memory; nothing here touches a real system.
 """

@@ -7,8 +7,8 @@
 | An unsupported proposal is saved for review | `tests/core/test_options.py::test_an_own_plan_needs_approval_first_and_goes_on_only_if_the_activity_does` |
 | A protected target is denied | here, and `tests/core/test_gate.py::test_protected_targets_and_hard_limits_are_denied` |
 | A retry with the same action ID changes nothing | here, and `tests/contract/test_contract_kit.py` (idempotent operation IDs) |
-| The app lifts a limit itself, with no agent | `tests/contract/test_contract_kit.py::test_a_temporary_control_ends_by_itself_with_no_agent` |
-| The Linux auth-log source is flagged by the same rule, observe-only | `tests/systems/test_authlog.py::test_the_same_rule_flags_the_host_and_the_agent_only_watches` |
+| The app lifts a limit itself, with no instance | `tests/contract/test_contract_kit.py::test_a_temporary_control_ends_by_itself_with_no_agent` |
+| The Linux auth-log source is flagged by the same rule, Observe only | `tests/systems/test_authlog.py::test_the_same_rule_flags_the_host_and_the_agent_only_watches` |
 """
 
 from __future__ import annotations
@@ -81,7 +81,7 @@ def test_a_client_already_limited_leaves_the_option_for_the_next_one(s):
     s.system.failures(ATTACKER, 6)
     analyze(s)
     assert s.system.limits == {ATTACKER: 3}
-    tick(s.browser, s.app)  # the watch's next scan after the Executor
+    tick(s.browser, s.app)  # the watch's next scan after the Execution agent
     s.choice.update(target="198.51.100.8")
     s.system.failures("198.51.100.8", 6)
     analyze(s)

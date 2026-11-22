@@ -1,6 +1,6 @@
 """Check a running system against the agent contract, read-only (O12a; `bounded-agent verify-system`).
 
-The agent's counterpart of a lab's own `verify.py`: every read route against its schema, the
+Bounded Response's counterpart of a lab's own `verify.py`: every read route against its schema, the
 deployment and the run named the same everywhere, event paging (`after`, `limit`, `truncated`,
 the retention fields), the listener on loopback or one Compose service, the read identity enforced
 when the system says it is, no token, secret or scenario word in any answer, the contract MAJOR,
@@ -51,7 +51,7 @@ def verify(settings: ContractSettings, client: ContractClient | None = None, man
         return results
     major = ready["contract_version"].split(".")[0]
     results.append(Check("OK" if major == "1" else "FAIL", "Contract", f"agent contract {ready['contract_version']}",
-                         "This agent build speaks agent contract 1."))
+                         "This build speaks agent contract 1."))
     run, deployment = ready["run_id"], ready["deployment_id"]
     bound = [name for name, answer in answers.items() if name != "/ready"
              and (answer.get("deployment_id") != deployment or (run is not None and answer.get("run_id") != run))]
@@ -115,7 +115,7 @@ def _actions(actions: list[dict[str, Any]]) -> Check:
     """1.1.0: a targeted action and its reversal name a target format; a parameter's bounds are in
     order; a system with no actions is observed only."""
     if not actions:
-        return Check("OK", "Actions", "none: the agent observes this system only")
+        return Check("OK", "Actions", "none: Bounded Response observes this system only")
     forward = {action["name"]: action for action in actions if action["kind"] != "reversal"}
     problems = []
     for action in actions:

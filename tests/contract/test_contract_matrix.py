@@ -4,9 +4,9 @@ The notes service (tests/support/notes_system.py), served by contract_kit and ru
 the matrix's kinds of rows on a real dashboard: ambient work is never analyzed; an unapproved
 helper's uploads are restricted under bounded autonomy (decision D23: the restrict_flow kind, named
 by both the pinned manifest and the pinned policy); a key's misuse waits for approval and is
-revoked; the agent's own control explains the next attempts without a model call; a failed service
+revoked; Bounded Response's own control explains the next attempts without a model call; a failed service
 is repaired after approval. Investigation and Response get fake model replies; the fake Response picks
-what the instructions ask for from the checked comparison. Nothing here names the notes service in
+what the instructions ask for from the comparison. Nothing here names the notes service in
 Python outside its own test fixture.
 """
 
@@ -44,7 +44,7 @@ def test_an_unapproved_helper_is_restricted_under_bounded_autonomy(n):
     assert response["proposal"]["action"] == "restrict_export_flow" and response["operator_choice"] == "policy"
     assert execution["status"] == "verified" and execution["authorized_by"] == "policy"
     assert n.notes.restricted is True and n.calls == ["investigation", "response"]
-    # The next attempt is denied by the agent's own control: contained, with no model call.
+    # The next attempt is denied by Bounded Response's own control: contained, with no model call.
     tick(n.browser, n.app)
     n.notes.export(4096, process="export-helper")
     tick(n.browser, n.app)

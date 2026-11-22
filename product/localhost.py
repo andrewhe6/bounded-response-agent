@@ -1,7 +1,7 @@
 """Loopback ports and fixed local commands, for the launcher and the setup checker (O1c).
 
-The standard library alone loads this module: the setup checker and the launcher run before the
-agent's packages are installed. A command is always a fixed argument list, never a shell; a port
+The standard library alone loads this module: the setup checker and the launcher run before Bounded
+Response's packages are installed. A command is always a fixed argument list, never a shell; a port
 is always on 127.0.0.1. Tests replace these functions to run the launcher and the checker offline.
 """
 

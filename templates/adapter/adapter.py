@@ -1,7 +1,7 @@
 """An adapter container that serves the agent contract for an app that doesn't (O13b).
 
 Copy this folder into your app's repository, vendor `contract_kit` beside it
-(`python dev/vendor_kit.py <folder>` from the agent's clone), write `adapter.json` from
+(`python dev/vendor_kit.py <folder>` from a clone of Bounded Response), write `adapter.json` from
 `adapter.example.json`, and add the service in `compose.adapter.yaml` to your app's Compose
 project. The adapter then:
 
@@ -13,10 +13,10 @@ project. The adapter then:
   become the record, and the pattern's `kind` its kind;
 - **polls** the app's health URLs on the project's internal network for `/health`;
 - **controls** the app only through the fixed admin calls the configuration names for each action
-  (method, URL and JSON body, all written here, never chosen by the agent), with the app's admin
+  (method, URL and JSON body, all written here, never chosen by Bounded Response), with the app's admin
   token, which stays inside the project; and reads each control's state the same way.
 
-The agent's read and control tokens, and the app's admin token, are files Compose mounts as
+Bounded Response's read and control tokens, and the app's admin token, are files Compose mounts as
 secrets. Nothing is ever printed. Standard library and `contract_kit` only.
 """
 

@@ -120,7 +120,7 @@ def test_an_attack_its_containment_and_its_undo_make_one_incident(lab, watched):
 def test_a_rejected_containment_that_stands_down_closes_its_incident(lab, watched):
     browser, app, _, _ = watched
     proposal = analyzed(browser, app)
-    for _ in range(3):  # the agent steps down, suggests once more, then stands down
+    for _ in range(3):  # Bounded Response steps down, suggests once more, then stops proposing
         state = browser.post("/api/response/review", json={**exact(proposal), "choice": "reject"}).json()
         proposal = state["proposal"]
         if proposal is None or state["status"] != "completed":
@@ -144,10 +144,10 @@ def test_an_echo_of_the_agents_own_control_joins_the_open_incident(lab, watched)
     proposal = analyzed(browser, app)
     browser.post("/api/response/review", json={**exact(proposal), "choice": "approve", "execute": True})
     browser.portal.call(lambda: app.state.executor_task)
-    tick(browser, app)  # past the Executor's own probes
+    tick(browser, app)  # past the Execution agent's own probes
     lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "helper"})
     tick(browser, app)  # flagged
-    tick(browser, app)  # settled: the agent's verified restriction stopped it
+    tick(browser, app)  # settled: Bounded Response's verified restriction stopped it
     incident = timeline(app)
     assert incident["status"] == "open" and "verified" in incident["stages"]
     assert [entry["kind"] for entry in incident["timeline"]][-1] == "echo"

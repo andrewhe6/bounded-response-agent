@@ -193,7 +193,7 @@ def test_denied_outcomes_are_never_judged():
 
 def test_the_agents_own_writes_and_a_new_run_start_over_without_judging():
     learned, counters = warmed()
-    counters.add("bytes", 90000, flow="f1", outcome="observed")  # the agent's own probes, say
+    counters.add("bytes", 90000, flow="f1", outcome="observed")  # Bounded Response's own probes, say
     counters.at += timedelta(seconds=20)
     learned.rebaseline(RUN, counters.metrics(), counters.at)
     counters.ambient()

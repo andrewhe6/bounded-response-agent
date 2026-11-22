@@ -1,4 +1,4 @@
-"""Install like a program (Q1, decision D26): the release wheel carries everything the agent reads at
+"""Install like a program (Q1, decision D26): the release wheel carries everything Bounded Response reads at
 run time, an installed agent finds it with no clone beside it, and `bounded-agent setup` makes the
 private folder once. The wheel is built offline from a copy of this tree (setuptools, pinned in
 requirements.txt), installed without its dependencies into a temporary folder, never published."""
@@ -22,7 +22,7 @@ from product import paths
 
 REPO = Path(__file__).resolve().parents[2]
 PACKAGES = ["product", "integrations", "webapp", "contract_kit", "bounded_agent"]
-# What the agent reads at run time beside its packages (product/paths.py's `shipped`).
+# What Bounded Response reads at run time beside its packages (product/paths.py's `shipped`).
 DATA = ["manifests", "reference", "templates", "deploy", "config"]
 TOP_FILES = ["pyproject.toml", "README.md", "LICENSE", "server.py"]
 SKIP = shutil.ignore_patterns("__pycache__", "*.pyc")
@@ -123,7 +123,7 @@ def test_setup_makes_the_private_folder_once_and_never_prints_the_key(tmp_path, 
     asker.answers["base_url"] = "https://gateway.example.test/v1"
     assert firstrun.main(asker=asker, check=False) == 0
     out = capsys.readouterr().out
-    assert KEY not in out and "Created the configuration folder" in out
+    assert KEY not in out and "Created the private folder" in out
     overrides = (folder / "overrides.toml").read_text(encoding="utf-8")
     assert 'base_url = "https://gateway.example.test/v1"' in overrides and f'model = "{firstrun.DEFAULT_MODEL}"' in overrides
     assert overrides.startswith("# Written by bounded-agent setup") and "Copy this file" not in overrides
@@ -139,7 +139,7 @@ def test_setup_makes_the_private_folder_once_and_never_prints_the_key(tmp_path, 
     silent = Asker(interactive=False)
     assert firstrun.main(asker=silent, check=False) == 0
     out = capsys.readouterr().out
-    assert "Kept the configuration folder" in out and "Kept overrides.toml" in out and "Kept the key file" in out
+    assert "Kept the private folder" in out and "Kept overrides.toml" in out and "Kept the key file" in out
     assert {path.name: path.read_bytes() for path in folder.iterdir()} == before
 
 
@@ -167,7 +167,7 @@ def test_setup_refuses_a_folder_in_a_repository_and_a_bad_gateway(tmp_path, monk
 
 
 def test_setup_offers_openai_another_gateway_or_no_model_for_now(tmp_path, monkeypatch, capsys):
-    """Q7: nobody types OpenAI's URL, and a model can wait: with none, the agent watches and flags."""
+    """Q7: nobody types OpenAI's URL, and a model can wait: with none, Bounded Response watches and flags."""
     monkeypatch.setenv(paths.ENV, str(tmp_path / "openai"))
     replies = iter(["1", ""])  # OpenAI, the default model
     asker = Asker(interactive=True, read=lambda question: next(replies), secret=lambda question: KEY,
@@ -220,7 +220,7 @@ INSTALLERS = REPO / "install"
 def test_the_installers_install_this_version_with_uv_and_nothing_else():
     """The release's one-line installers (Q7): uv, pinned, installs Python 3.14 and this version's
     wheel, from the release or from a wheel file; no administrator rights, no shell profile edit of
-    their own, nothing but the agent's setup afterwards."""
+    their own, nothing but Bounded Response's setup afterwards."""
     from product import __version__
 
     sh = (INSTALLERS / "install.sh").read_text(encoding="utf-8")
@@ -231,7 +231,7 @@ def test_the_installers_install_this_version_with_uv_and_nothing_else():
                 and f"/releases/download/v${version}/bounded_response_agent-${version}-py3-none-any.whl" in text
                 and '"https://github.com/andrewhe6/bounded-response-agent"' in text)
         assert "uv tool install --force --python 3.14" in text and "bounded-agent setup" in text
-        # An upgrade stops the running agents first (found live: Windows won't replace files in use),
+        # An upgrade stops the running instances first (found live: Windows won't replace files in use),
         # and starts the same ones again after the install (found live, revision 12).
         assert (-1 < text.index("bounded-agent stop --all") < text.index("uv tool install --force")
                 < text.index("bounded-agent start --again") < text.index("bounded-agent setup --offer-attach"))
@@ -301,7 +301,7 @@ def first_install(tmp_path, monkeypatch, reply="", projects=("running(2)",), int
 def test_a_first_install_offers_to_attach_a_running_project(tmp_path, monkeypatch, capsys):
     status, asked, attached = first_install(tmp_path, monkeypatch)
     assert status == 0 and attached == [None]  # Enter takes yes: the guided attach, which asks which project
-    assert asked == ["A Compose project runs on this computer. Attach the agent to it now? [Y/n]: "]
+    assert asked == ["A Compose project runs on this computer. Attach Bounded Response to it now? [Y/n]: "]
     assert firstrun.NEXT not in capsys.readouterr().out
 
 

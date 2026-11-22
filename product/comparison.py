@@ -1,8 +1,8 @@
-"""The checked comparison: the shape every connector's comparison follows, and a declarative engine
+"""The comparison: the shape every connector's comparison follows, and a declarative engine
 that computes it from reviewed data (O7).
 
-Response's comparison is trusted code's account of every candidate response, computed from one
-capture before any model reads it. The core reads every candidate through the same fields:
+Response's comparison is trusted code's account of every possible response, computed from one
+capture before any model reads it. The core reads every option through the same fields:
 
 - `action`, `target`: the registered action and its exact target.
 - `disruption_rank`: lower is less disruptive; monitoring is the lowest.
@@ -10,7 +10,7 @@ capture before any model reads it. The core reads every candidate through the sa
 - `executable`: whether this build can run it.
 - `would_stop_observed_activity`, `leaves_open`: whether it would stop every suspicious flow it
   could, and what it leaves open.
-- `supporting_event_ids`: the transfers a containment proposal must cite.
+- `supporting_event_ids`: the transfers a control proposal must cite.
 - `enables`: the next step it makes possible (a two-step plan), or None.
 - `affected_functions`, `mission_disruption`, `could_stop`: the business cost, in words.
 
@@ -60,7 +60,7 @@ State = Mapping[str, Any]
 
 
 def less_disruptive_eligible(checked: Mapping[str, Any], chosen: str, rank: str = "disruption_rank") -> list[str]:
-    """Eligible, executable candidates that would stop the activity and rank below the chosen action.
+    """Eligible, executable options that would stop the activity and rank below the chosen action.
     `rank` may name the manifest's own order (`manifest_rank`, S5) where a pinned map reordered them."""
     def place(item: Mapping[str, Any]) -> Any:
         return item.get(rank, item["disruption_rank"])
@@ -152,7 +152,7 @@ class Model:
         self.changes = self._changes(spec["changes"]) if "changes" in spec else None
         self.uncertainties = list(spec.get("uncertainties") or [])
         self.limitation = spec.get("limitation", "A prediction from the system's reviewed model, not an observation; "
-                                                 "the Executor verifies with fresh evidence.")
+                                                 "the Execution agent verifies with fresh evidence.")
         self.actions = [{"name": monitoring, "target": "", "rank": 0, "executable": True, "stops": [],
                          "needs_suspicious": False, "requires": None, "target_observed": None, "repair": None,
                          "could_stop": "No behavior is stopped.", "mission_disruption": "No additional disruption."}]
@@ -216,7 +216,7 @@ class Model:
         self.anomalies = anomalies
         # Events that accompany a unit's attempts without being attempts themselves (a process
         # starting, say): a match and the unit fields they carry. The watch counts one as part of a
-        # containment echo when the same batch holds an attempt of that unit the agent's control denied.
+        # echo when the same batch holds an attempt of that unit Bounded Response's control denied.
         self.companions = []
         companions = units.get("companions", [])
         if type(companions) is not list or len(companions) > 4:
@@ -496,7 +496,7 @@ class Model:
 
     def compare(self, events: Sequence[Mapping[str, Any]], baseline: Mapping[str, Any], context: Mapping[str, Any]
                 ) -> dict[str, Any]:
-        """The checked comparison of every candidate on one capture.
+        """The comparison of every option on one capture.
 
         `context` has the state (`state`, or None when the control state is unavailable), the run
         (`run_id`, `latest_sequence`), the mission dependency records (`dependencies`), the frozen

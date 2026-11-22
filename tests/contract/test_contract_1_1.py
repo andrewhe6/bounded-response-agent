@@ -1,4 +1,4 @@
-"""Agent contract 1.1.0 on the agent's side (Q9, decision D32).
+"""Agent contract 1.1.0 on Bounded Response's side (Q9, decision D32).
 
 The contract connector's client reads a 1.1.0 system (targeted, temporary controls) and a 1.0.0 one
 alike; the system check (`bounded-agent verify-system`) checks the 1.1.0 rules; and a pinned manifest
@@ -91,7 +91,7 @@ def test_a_manifest_with_no_actions_observes_only_whatever_the_system_offers(tmp
     assert connector.manifest.pinned and connector.manifest.actions == []
     assert list(connector.catalog.REGISTRY) == [connector.catalog.MONITORING]
     assert connector.profile.actions == (connector.catalog.MONITORING,) and connector.model is None
-    # The notes system offers controls; none exists for the agent, so none can be granted.
+    # The notes system offers controls; none exists for Bounded Response, so none can be granted.
     for name in ("restrict_export_flow", "revoke_key", "set_read_only"):
         assert connector.catalog.forward(name) is None
         assert connector.catalog.grantable(name, "anything", {"allowed_actions": [name]}) is False

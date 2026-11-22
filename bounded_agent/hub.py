@@ -3,12 +3,12 @@
     bounded-agent dashboard [--port N]     in the foreground; Ctrl+C stops it
 
 It serves one page on a free loopback port and opens it in the browser. The page lists every attached
-system: whether its agent is watching, paused or not running, and its mode; what waits for a person,
-with Approve and Reject (Reject asks for the reason); Pause and Resume; and a link to the system's own
-dashboard. Each system keeps its own agent, store and lease (D22): the hub reaches each agent as the
-terminal does, with the agent's local API token and `X-Bounded-Source: hub`, sends only those fixed
-requests, and never gives the browser an agent's token. The page has its own per-run token, a Host
-and Origin check, a `script-src 'self'` CSP and no external resource, as an agent's dashboard has.
+system: whether its instance is watching, disabled or not running, and its mode; what waits for a person,
+with Approve and Reject (Reject asks for the reason); Disable and Enable; and a link to the system's own
+dashboard. Each system keeps its own instance, store and lease (D22): the hub reaches each instance as the
+terminal does, with Bounded Response's local API token and `X-Bounded-Source: hub`, sends only those fixed
+requests, and never gives the browser an instance's token. The page has its own per-run token, a Host
+and Origin check, a `script-src 'self'` CSP and no external resource, as an instance's dashboard has.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str
     row: dict[str, Any] = {"system": record.system, "state": "not running", "mode": None, "waiting": [],
                            "link": None, "problem": None}
     if agent is None:
-        row["state"] = "paused, not running" if paused(record) else "not running"
+        row["state"] = "disabled, not running" if paused(record) else "not running"
         return row
     try:
         overview = agent.get("/api/overview?log_after=0")
@@ -57,7 +57,7 @@ def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str
 
 
 class Hub:
-    """The hub's state: its port, its page token and how it reaches each attached system's agent."""
+    """The hub's state: its port, its page token and how it reaches each attached system's instance."""
 
     def __init__(self, port: int, *, connect: Callable[[systems.Attached], terminal.Agent | None] | None = None
                  ) -> None:
@@ -79,8 +79,8 @@ class Hub:
         return [describe(record, agent) for record, agent in self.agents().values()]
 
     def answer(self, data: Any) -> tuple[int, dict[str, Any]]:
-        """Approve or reject one waiting request of one listed system's agent."""
-        from webapp.review import clean_reason  # the agent cleans it again; the hub sends no more than it may
+        """Approve or reject one waiting request of one listed system's instance."""
+        from webapp.review import clean_reason  # Bounded Response cleans it again; the hub sends no more than it may
 
         if (type(data) is not dict or not {"system", "id", "choice"} <= set(data)
                 or set(data) - {"system", "id", "choice", "reason"} or data["choice"] not in {"approve", "reject"}
@@ -92,7 +92,7 @@ class Hub:
             return 400, {"error": "A reason is text."}
         found = self.agents().get(data["system"])
         if found is None or found[1] is None:
-            return 404, {"error": "No running agent of that name is listed."}
+            return 404, {"error": "No running instance of that name is listed."}
         agent = found[1]
         try:
             row = next((item for item in terminal.waiting_in(agent) if item["id"] == data["id"]), None)
@@ -102,23 +102,23 @@ class Hub:
             return 409, {"error": "Nothing waits with that ID: it was answered, replaced or expired."}
         status, reply = terminal.send(agent, row, data["choice"], reason)
         if status not in (200, 202):
-            return 409, {"error": (reply or {}).get("error", "The agent refused it.") if type(reply) is dict
-                         else "The agent didn't answer."}
+            return 409, {"error": (reply or {}).get("error", "Bounded Response refused it.") if type(reply) is dict
+                         else "Bounded Response didn't answer."}
         return 200, {"answered": data["choice"], "system": agent.system, "id": row["id"],
-                     "message": "Approved: the agent applies and verifies it." if data["choice"] == "approve"
+                     "message": "Approved: Bounded Response applies and verifies it." if data["choice"] == "approve"
                      else "Rejected: nothing changes."}
 
     def pause(self, data: Any) -> tuple[int, dict[str, Any]]:
         if (type(data) is not dict or set(data) != {"system", "paused"} or type(data["system"]) is not str
                 or type(data["paused"]) is not bool):
-            return 400, {"error": "Name a listed system and whether it is paused."}
+            return 400, {"error": "Name a listed system and whether to disable it."}
         found = self.agents().get(data["system"])
         if found is None or found[1] is None:
-            return 404, {"error": "No running agent of that name is listed."}
+            return 404, {"error": "No running instance of that name is listed."}
         status, reply = found[1].call("POST", "/api/agent/pause", {"paused": data["paused"]})
         return (200, reply) if status == 200 and type(reply) is dict else (
-            409, {"error": (reply or {}).get("error", "The agent refused it.") if type(reply) is dict
-                  else "The agent didn't answer."})
+            409, {"error": (reply or {}).get("error", "Bounded Response refused it.") if type(reply) is dict
+                  else "Bounded Response didn't answer."})
 
 
 def create_app(hub: Hub) -> Any:
@@ -190,7 +190,7 @@ def main(port: int | None = None, *, open_page: Callable[[str], object] = webbro
 
     hub = Hub(port or free_port())
     url = f"http://127.0.0.1:{hub.port}"
-    print(f"Every attached system's agent: {url} (Ctrl+C stops this page; the agents go on)", flush=True)
+    print(f"Every attached system's instance: {url} (Ctrl+C stops this page; the instances go on)", flush=True)
     open_page(url)
     uvicorn.run(create_app(hub), host="127.0.0.1", port=hub.port, access_log=False, log_level="warning")
     return 0

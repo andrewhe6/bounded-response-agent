@@ -2,7 +2,7 @@
 
 `bounded_agent/check_setup.py` (`bounded-agent check`) and `dev/demo.py` reach the lab only through these hooks
 (`product.integration.ConnectorSetup`), found by name through `product.registry`. This module loads
-with the standard library alone; a check that needs the agent's packages imports them when it runs
+with the standard library alone; a check that needs Bounded Response's packages imports them when it runs
 and says so if they are missing. Nothing here writes to the lab, calls a model, opens the lab
 console or prints a secret: the console's link carries a per-boot token, so it is opened, never
 printed. Operator actions (attacks, scenarios, faults) stay in the lab's own console and CLI.
@@ -60,7 +60,7 @@ def check_lab_settings() -> Check:
         from integrations.warehouse import control as warehouse_control
         settings = warehouse_settings.load_warehouse_settings()
     except ImportError:
-        return Check("FAIL", "Lab settings", "the agent's modules can't be imported",
+        return Check("FAIL", "Lab settings", "Bounded Response's modules can't be imported",
                      "Install the requirements first (see above).")
     except ValueError as error:
         return Check("FAIL", "Lab settings", f"integrations.toml: {error}", fix)
@@ -99,7 +99,7 @@ def check_lab(read: Callable[[str], dict] | None = None) -> tuple[Check, bool]:
         from integrations.warehouse import adapter as warehouse_adapter
         from integrations.warehouse import watch as warehouse_watch
     except ImportError:
-        return Check("FAIL", "Lab", "the agent's modules can't be imported", "Install the requirements first."), False
+        return Check("FAIL", "Lab", "Bounded Response's modules can't be imported", "Install the requirements first."), False
     read = read or warehouse_adapter.read_docker
     answered = False
     try:

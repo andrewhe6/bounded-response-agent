@@ -1,8 +1,8 @@
 """One page for every attached system (Q22a, decision D39), and one line each (Q22b).
 
-The hub lists every attached system's agent, answers what waits and pauses or resumes an agent, each
-through that agent's own routes with its local API token and `X-Bounded-Source: hub`; the page gets
-its own token and never an agent's. Here one agent is the in-process sign-in app's and the other a
+The hub lists every attached system's instance, answers what waits and pauses or resumes an instance, each
+through that instance's own routes with its local API token and `X-Bounded-Source: hub`; the page gets
+its own token and never an instance's. Here one instance is the in-process sign-in app's and the other a
 recorded stand-in, so each request can be seen to reach the right one; a system or route the hub
 doesn't list is refused.
 """
@@ -30,7 +30,7 @@ OVERVIEW = {"paused": False, "autonomy": {"mode": "approval_only"}, "watch": {"a
 
 
 class StandIn:
-    """Another system's agent: it answers its overview and records every request it gets."""
+    """Another system's instance: it answers its overview and records every request it gets."""
 
     def __init__(self) -> None:
         self.calls = []

@@ -1,4 +1,4 @@
-"""Where the agent should attach (Q2a): a Compose project, a folder of one, or a contract URL.
+"""Where Bounded Response should attach (Q2a): a Compose project, a folder of one, or a contract URL.
 
 A Compose project is found with the fixed `docker compose ls` (compose.py); its configuration
 says which ports each service publishes on loopback. The agent contract is then looked for on
@@ -51,7 +51,7 @@ def system_name(text: str) -> str:
 def loopback_url(text: str) -> str:
     url = contract_settings.url(text, "read_url")
     if url.split("//", 1)[1].split(":", 1)[0] not in LOOPBACK:
-        raise ValueError("Give a URL on 127.0.0.1 or localhost: attach checks the system from this computer. An agent "
+        raise ValueError("Give a URL on 127.0.0.1 or localhost: attach checks the system from this computer. An instance "
                          "in a container reaches a project's internal network; attach the project to get there.")
     return url
 
@@ -78,7 +78,7 @@ def resolve(text: str | None, asker: Asker, *, runner=compose.docker_local.run,
         if not listed:
             raise ValueError("No Compose project on this computer: start the system first, or give its folder or "
                              "its contract's URL.")
-        name = asker.choose("project", "Which Compose project should the agent attach to?",
+        name = asker.choose("project", "Which Compose project should Bounded Response attach to?",
                             [(project.name, f"{project.status}, {project.directory}") for project in listed])
         chosen = next(project for project in listed if project.name == name)
     return Location("compose", project=chosen, summary=compose.config(project=chosen, runner=runner))

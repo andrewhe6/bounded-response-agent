@@ -1,10 +1,10 @@
-"""The approval queue (Q12, decision D36), on a real dashboard over the sign-in test system.
+"""The inbox (Q12, decision D36), on a real dashboard over the sign-in test system.
 
 A request that needs approval waits on the response card; when new activity needs an analysis, it
-moves to the inbox instead of being replaced, and the agent goes on: the same client keeps failing,
+moves to the inbox instead of being replaced, and Bounded Response goes on: the same client keeps failing,
 a new flag is analyzed and answered with a rate limit under bounded autonomy, and the waiting
 request, approved later, is checked again and applied. A rejected request changes nothing; a newer
-request for the same action and target replaces the older; observe-only clears the inbox.
+request for the same action and target replaces the older; Observe only clears the inbox.
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ def test_a_waiting_request_lets_the_agent_go_on_and_is_approved_later(s):
         (made["action_id"], "disable_account", "dana")]
     assert s.system.disabled == set()
     # Approved now: the gate and the review run again on its own capture (a limit applied to the
-    # client since bears on another target), then the Executor applies exactly it.
+    # client since bears on another target), then the Execution agent applies exactly it.
     reply = s.browser.post("/api/inbox/review", json={"action_id": made["action_id"], "choice": "approve"})
     assert reply.status_code == 200, reply.text
     s.browser.portal.call(lambda: s.app.state.executor_task)

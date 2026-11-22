@@ -96,7 +96,7 @@ class Server:
             {"key": key, "kind": kind, "origin": origin, "action": action, "reverses": reverses})
 
     def verified(self, action="restrict_network_flow"):
-        """The operator approved the proposal and the Executor verified it."""
+        """The operator approved the proposal and the Execution agent verified it."""
         self.generation += 1
         self.response.update(status="reviewed", awaiting=False)
         self.executor.update(status="verified", message="Exact control verified.", id=f"exec-{self.generation}")
@@ -216,7 +216,7 @@ def test_scanner_reads_only_new_events_and_resets_on_a_new_run():
 
 
 def denied_attempt(reads, *, restricted=True):
-    """A later `attack exfil` after the agent's flow restriction: the start and its denied upload."""
+    """A later `attack exfil` after Bounded Response's flow restriction: the start and its denied upload."""
     start = reads.events["latest_sequence"]
     added = [event(start + 1, "process_start", {"process": "warehouse-helper", "approved_status": "unknown",
                                                 "modeled": True}),
@@ -229,7 +229,7 @@ def denied_attempt(reads, *, restricted=True):
 
 
 def agent_restriction(reads, mark=1):
-    """The agent's own verified restriction: its control event, as the server reports it."""
+    """Bounded Response's own verified restriction: its control event, as the server reports it."""
     return {"restrict_network_flow": {"run_id": RUN, "control_event_id": f"evt-{mark:06d}"}}
 
 
@@ -242,7 +242,7 @@ def test_an_attempt_the_agents_own_control_stopped_needs_no_analysis():
     assert len(texts(watch, "alert")) == 2 and watch.status == "settling"
     tick(watch, clock)
     assert server.started == 0 and watch.pending == [] and watch.status == "watching"
-    assert "stopped by the agent's own verified restrict_network_flow" in texts(watch, "agent")[-1]
+    assert "stopped by Bounded Response's own verified restrict_network_flow" in texts(watch, "agent")[-1]
     assert "0 model calls" in texts(watch, "agent")[-1]
 
 
@@ -267,11 +267,11 @@ def test_anything_the_agents_control_does_not_explain_is_analyzed(case):
         reads.health["healthy"] = False
     tick(watch, clock)
     tick(watch, clock)
-    if case == "unhealthy":  # held while the mission is down: no containment is eligible then
+    if case == "unhealthy":  # held while the mission is down: no control is eligible then
         assert server.started == 0 and watch.status == "unhealthy" and watch.pending
         reads.health["healthy"] = True
         tick(watch, clock)  # healthy again: the held attempts were the restriction's echo after all
-        assert server.started == 0 and "stopped by the agent's own" in texts(watch, "agent")[-1]
+        assert server.started == 0 and "stopped by Bounded Response's own" in texts(watch, "agent")[-1]
         return
     assert server.started == 1 and not any("stopped by" in text for text in texts(watch, "agent"))
 
@@ -292,10 +292,10 @@ def test_containment_rules_cover_each_control_that_stops_an_attempt():
 
     def echo(items, active):
         return contained(items, active, baseline)
-    # Each active control maps to the sequence of the agent's own control event (here evt-000004).
+    # Each active control maps to the sequence of Bounded Response's own control event (here evt-000004).
     assert echo(flagged(start, helper), {"restrict_network_flow": 4}) == ["restrict_network_flow"]
     assert echo(flagged(start, helper), {"block_one_destination": 4}) == ["block_one_destination"]
-    # The approved reconciler's denied upload is a disruption to analyze, even under the agent's block.
+    # The approved reconciler's denied upload is a disruption to analyze, even under Bounded Response's block.
     assert echo(flagged(start, helper, reconciler), {"block_one_destination": 4}) is None
     assert echo(flagged(reconciler), {"restrict_network_flow": 4}) is None
     assert echo(flagged(start), {"restrict_network_flow": 4}) is None       # a start alone is analyzed
@@ -304,7 +304,7 @@ def test_containment_rules_cover_each_control_that_stops_an_attempt():
     assert echo(flagged(isolated), {"disable_account": 4}) is None
     assert echo(flagged(start, helper) + [{"id": "health-9", "event": None}], {"restrict_network_flow": 4}) is None
     assert echo([], {"restrict_network_flow": 4}) is None
-    # An attempt from before the agent applied its control isn't the control's doing.
+    # An attempt from before Bounded Response applied its control isn't the control's doing.
     assert echo(flagged(start, helper), {"restrict_network_flow": 6}) is None
     assert echo(flagged(start, helper), {"restrict_network_flow": 5}) is None  # the start predates it
     # Without the reviewed baseline no denied upload is known to be unapproved: analyze it.
@@ -322,7 +322,7 @@ def test_containment_rules_cover_each_control_that_stops_an_attempt():
     foreign = event(10, "control_changed", {"action": "enable_account", "target": "svc-warehouse-helper"})
     assert own_controls(agent, {**scan, "latest_sequence": 10, "events": scan["events"] + [foreign]}) == {
         "restrict_network_flow": 3}
-    scan["events"] = scan["events"][5:]  # the tail no longer reaches back to the agent's control events
+    scan["events"] = scan["events"][5:]  # the tail no longer reaches back to Bounded Response's control events
     assert own_controls(agent, scan) == {}
 
 
@@ -334,7 +334,7 @@ def test_containment_echoes_follow_each_flow_and_the_controls_scope():
 
     def echo(items, active):
         return contained(items, active, reviewed_baseline())
-    # The stager (lab 3.0.0) under the agent's block: its start, its stock export and its two
+    # The stager (lab 3.0.0) under Bounded Response's block: its start, its stock export and its two
     # denied archive uploads are all one stopped attempt.
     start = event(5, "process_start", {"process": "archive-sync", "approved_status": "unknown",
                                        "account": "svc-archive-sync", "modeled": True})
@@ -350,10 +350,10 @@ def test_containment_echoes_follow_each_flow_and_the_controls_scope():
     other = event(9, "process_start", {"process": "update-agent", "approved_status": "unknown",
                                        "account": "svc-update", "modeled": True})
     assert echo(flagged(start, export, *uploads, other), {"block_one_destination": 4}) is None
-    # The drop upload (lab 3.0.0) under the agent's account disable never starts: a refusal.
+    # The drop upload (lab 3.0.0) under Bounded Response's account disable never starts: a refusal.
     drop_refused = event(10, "control_denial", {"reason": "account disabled"}, outcome="denied")
     assert echo(flagged(drop_refused), {"disable_account": 4}) == ["disable_account"]
-    # A completed drop upload under the agent's block is open activity, not an echo.
+    # A completed drop upload under Bounded Response's block is open activity, not an echo.
     drop = event(11, "network_connection", {"process": "warehouse-helper", "destination": "drop.example.test",
                                             "connection": "completed"}, "gateway")
     assert echo(flagged(drop), {"block_one_destination": 4}) is None
@@ -396,7 +396,7 @@ def test_monitoring_outcome_and_failures_are_logged():
     server.investigation.update(status="api_round_limit_reached", message="The Investigation reached its model-round limit.",
                           api_rounds=2)
     tick(watch, clock)
-    assert "Investigation stopped (api_round_limit_reached)" in texts(watch, "agent")[-1]
+    assert "the Investigation agent stopped (api_round_limit_reached)" in texts(watch, "agent")[-1]
 
 
 def test_no_hourly_cap_holds_flagged_activity_back():
@@ -455,7 +455,7 @@ def test_an_unhealthy_mission_the_executor_reported_is_not_analyzed(reported):
     tick(watch, clock)
     assert server.started == 0  # nothing is analyzed while the mission is down
     assert watch.status == "unhealthy" and watch.view()["activity"]["kind"] == "down"
-    assert any("as the Executor reported" in text for text in texts(watch, "agent")) is reported
+    assert any("as the Execution agent reported" in text for text in texts(watch, "agent")) is reported
     assert ("lab /health reports the mission unhealthy" in texts(watch, "alert")) is not reported
 
 
@@ -680,13 +680,13 @@ def test_every_scan_is_logged_once():
     assert watch.log[-2]["time"] == (T0 + timedelta(seconds=25)).isoformat()
 
 
-@pytest.mark.parametrize("stage, activity", [("executor", "the Executor"), ("rollback", "rollback")])
+@pytest.mark.parametrize("stage, activity", [("executor", "the Execution agent"), ("rollback", "rollback")])
 def test_skipped_scan_names_the_active_stage(stage, activity):
     reads, server, clock, watch = make()
     getattr(server, stage)["status"] = "running"
     tick(watch, clock)
     assert texts(watch, "scan") == [] and len(texts(watch, "busy")) == 1
-    assert texts(watch, "busy")[0].endswith("; health checks paused")
+    assert texts(watch, "busy")[0].endswith("; scans wait")
     assert ("undo" in texts(watch, "busy")[0]) is (stage == "rollback")
     assert reads.paths == [] and watch.status == "waiting"
     assert watch.view()["activity"]["kind"] == "busy"
@@ -744,10 +744,10 @@ def test_every_tick_names_what_the_agent_is_doing():
     tick(watch, clock)  # flagged
     tick(watch, clock)  # settled: the analysis starts
     assert texts(watch, "busy") == ["2 flagged event(s): the analysis starts when the activity settles · lab healthy"]
-    assert watch.view()["activity"] == {"kind": "busy", "text": "Investigation is reading the evidence"}
+    assert watch.view()["activity"] == {"kind": "busy", "text": "the Investigation agent is reading the evidence"}
     server.investigation["status"], server.response["status"] = "completed", "running"
     tick(watch, clock)
-    assert texts(watch, "busy")[-1] == "Response is choosing a response · lab healthy"
+    assert texts(watch, "busy")[-1] == "the Response agent is choosing an option · lab healthy"
     server.finish()
     tick(watch, clock)
     tick(watch, clock)
@@ -755,14 +755,14 @@ def test_every_tick_names_what_the_agent_is_doing():
     assert texts(watch, "wait") == [f"{proposal} · lab healthy"] * 2
     assert watch.view()["activity"] == {"kind": "wait", "text": proposal,
                                         "expires_at": (T0 + timedelta(minutes=15)).isoformat()}
-    # One line per tick says what the agent was doing, so the log moves at least every five seconds.
+    # One line per tick says what Bounded Response was doing, so the log moves at least every five seconds.
     beats = [entry["time"] for entry in watch.log if entry["kind"] in {"scan", "busy", "wait"}]
     assert beats == [(T0 + timedelta(seconds=5 * n)).isoformat() for n in range(1, 7)]
     reads.controls["flow"]["restricted"] = True
     server.response["awaiting"] = False
     tick(watch, clock)
     assert texts(watch, "scan")[-1].endswith("controls: restrict the helper's archive flow · 0 new events")
-    # The lab shows the restriction, but this agent never applied it: an outside control.
+    # The lab shows the restriction, but this instance never applied it: an outside control.
     assert watch.last_scan["applied"] == watch.last_scan["outside"] == ["restrict_network_flow"]
     server.agent_controls = agent_restriction(reads)
     tick(watch, clock)
@@ -796,7 +796,7 @@ def verified_restriction(reads, server, clock, watch):
     tick(watch, clock)
     server.verified()
     reads.controls["flow"]["restricted"] = True
-    tick(watch, clock)  # past the Executor's own probes: the quiet period starts here
+    tick(watch, clock)  # past the Execution agent's own probes: the quiet period starts here
 
 
 def test_the_undo_is_proposed_once_after_a_quiet_period():
@@ -808,12 +808,12 @@ def test_the_undo_is_proposed_once_after_a_quiet_period():
     tick(watch, clock)
     assert server.undo_requests == 1
     assert texts(watch, "agent")[-1] == ("nothing flagged for 30 seconds since \"restrict the helper's archive flow\" "
-                                         "was verified: the agent proposes its undo, for your approval")
+                                         "was verified: Bounded Response proposes its undo, for your approval")
     undo = "Your turn: approve or reject the proposal to lift the flow restriction"
     assert watch.view()["activity"]["text"] == undo
     tick(watch, clock)
     assert texts(watch, "wait")[-1] == f"{undo} · lab healthy"
-    server.rollback["status"] = "rejected"  # the operator keeps the control: the agent doesn't ask again
+    server.rollback["status"] = "rejected"  # the operator keeps the control: Bounded Response doesn't ask again
     for _ in range(12):
         tick(watch, clock)
     assert server.undo_requests == 1 and server.started == 1
@@ -825,10 +825,10 @@ def test_flagged_activity_restarts_the_quiet_period_and_a_pending_proposal_holds
     for _ in range(4):
         tick(watch, clock)
     server.agent_controls = agent_restriction(reads, mark=reads.events["latest_sequence"])
-    denied_attempt(reads)  # the helper tries again and the agent's restriction stops it
+    denied_attempt(reads)  # the helper tries again and Bounded Response's restriction stops it
     tick(watch, clock)
     tick(watch, clock)
-    assert "stopped by the agent's own verified restrict_network_flow" in texts(watch, "agent")[-1]
+    assert "stopped by Bounded Response's own verified restrict_network_flow" in texts(watch, "agent")[-1]
     for _ in range(4):
         tick(watch, clock)
     assert server.undo_requests == 0  # 25 seconds since the attempt
@@ -876,7 +876,7 @@ def test_an_analysis_cut_short_is_tried_once_more(stage):
                                       retryable=True, api_rounds=1)
     fail()
     tick(watch, clock)
-    assert texts(watch, "warn")[-1] == "the analysis did not finish; the agent tries it once more in 30 seconds"
+    assert texts(watch, "warn")[-1] == "the analysis did not finish; Bounded Response tries it once more in 30 seconds"
     assert watch.status == "blocked" and server.started == 1
     for _ in range(5):
         tick(watch, clock)
@@ -927,7 +927,7 @@ def test_a_proposal_that_lapsed_is_analyzed_again_only_if_the_lab_changed(reason
 def test_an_unhealthy_lab_is_named_as_the_operators_to_recover():
     reads, server, clock, watch = make()
     tick(watch, clock)
-    server.generation += 1  # the agent's control failed the mission; the Executor undid it and said so
+    server.generation += 1  # Bounded Response's control failed the mission; the Execution agent undid it and said so
     server.executor.update(status="rolled_back", id="exec-1", message="Path restored, mission not restored.")
     server.mission_failed = True
     reads.health["healthy"] = False
@@ -955,7 +955,7 @@ def test_a_backup_the_agent_activated_is_not_called_an_outside_control():
 
 
 def failed_service(reads, server):
-    """The order service fails: /health and the event that says so, and the server's repair candidate."""
+    """The order service fails: /health and the event that says so, and the server's repair option."""
     sequence = reads.events["latest_sequence"] + 1
     reads.events["events"].append(event(sequence, "health_condition", {"available": False}, "order-service"))
     reads.events["latest_sequence"] = sequence
@@ -974,7 +974,7 @@ def test_a_failed_order_service_gets_a_repair_proposal_at_once_and_flags_wait():
     tick(watch, clock)
     assert watch.last_scan["service_down_event"] == key
     assert server.proposed == [key] and server.started == 0  # no quiet period, and no analysis
-    assert texts(watch, "agent")[-1] == "the order service has failed: the agent proposes restarting it, for your approval"
+    assert texts(watch, "agent")[-1] == "the order service has failed: Bounded Response proposes restarting it, for your approval"
     assert watch.view()["activity"] == {"kind": "wait", "text": "Your turn: approve or reject the proposal to "
                                         "restart the order service", "expires_at": None}
     for _ in range(3):
@@ -1023,8 +1023,8 @@ def test_an_outside_control_is_found_and_its_undo_offered_after_the_quiet_period
     assert server.proposed == []  # 25 quiet seconds
     tick(watch, clock)
     assert server.proposed == [key]
-    assert texts(watch, "agent")[-1] == ("\"block archive.example.test\" was applied outside the agent, and nothing has "
-                                         "been flagged for 30 seconds: the agent proposes lifting it, for your approval")
+    assert texts(watch, "agent")[-1] == ("\"block archive.example.test\" was applied outside Bounded Response, and nothing has "
+                                         "been flagged for 30 seconds: Bounded Response proposes lifting it, for your approval")
     # Undone from the lab CLI later: no event applies it any more.
     sequence += 1
     reads.events["events"].append(event(sequence, "control_changed", {
@@ -1042,7 +1042,7 @@ def test_a_control_that_broke_the_mission_gets_its_undo_at_once():
     server.candidate("evt-000009", origin="outside", action="reconnect_workstation", reverses="isolate_workstation")
     tick(watch, clock)
     assert server.proposed == ["evt-000009"]
-    assert texts(watch, "agent")[-1] == ("orders stopped while \"isolate workstation-07\" is in effect: the agent "
+    assert texts(watch, "agent")[-1] == ("orders stopped while \"isolate workstation-07\" is in effect: Bounded Response "
                                          "proposes its undo, for your approval")
 
 

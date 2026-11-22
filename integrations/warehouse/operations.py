@@ -1,6 +1,6 @@
 """What happened to a warehouse operation a stopped server left unsettled (N7, decision D17).
 
-The agent records each control, undo and repair before it dispatches it (product/operations.py).
+Bounded Response records each control, undo and repair before it dispatches it (product/operations.py).
 If the server stops before the operation is settled, the next server asks `lookup`, which reads
 the lab (read-only, never writing) and says whether each recorded write took effect: the lab's own
 control event for it, after the event sequence it was dispatched at, and the control state now. A

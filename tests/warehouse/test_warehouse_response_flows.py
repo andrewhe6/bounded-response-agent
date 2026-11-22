@@ -1,4 +1,4 @@
-"""Response on lab 3.0.0's attacks (M3d): candidates from suspicious flows, one least disruptive
+"""Response on lab 3.0.0's attacks (M3d): options from suspicious flows, one least disruptive
 answer per attack, the two-step plan, and a window longer than the event listing.
 
 Offline: the vendored lab runs in process, and Investigation and Response get fake model replies.

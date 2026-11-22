@@ -1,6 +1,6 @@
-// The hub (Q22a): every attached system's agent on one page. It reads /api/systems every two seconds and
-// sends only Approve, Reject (with an optional reason) and Pause or Resume; the hub reaches each agent
-// with that agent's own token, which never comes to this page.
+// The hub (Q22a): every attached system's instance on one page. It reads /api/systems every two seconds and
+// sends only Approve, Reject (with an optional reason) and Disable or Enable; the hub reaches each instance
+// with that instance's own token, which never comes to this page.
 
 const TOKEN = document.querySelector('meta[name="hub-token"]').content;
 const HEADERS = { 'X-Hub-Token': TOKEN, 'Content-Type': 'application/json' };
@@ -63,12 +63,12 @@ function system(row) {
   const running = row.state === 'watching' || row.state === 'paused';
   return h('section', { class: 'system' },
     h('header', null, h('h2', null, row.system), h('span', { class: `state ${row.state === 'paused' ? 'paused' : ''}` },
-      row.state), row.mode ? h('span', { class: 'muted' }, `mode: ${row.mode.replace(/_/g, ' ')}`) : null,
-      row.stage ? h('span', { class: 'muted' }, `now: ${row.stage.replace(/_/g, ' ')}`) : null,
+      row.state === 'paused' ? 'disabled' : row.state), row.mode ? h('span', { class: 'muted' }, `mode: ${row.mode.replace(/_/g, ' ')}`) : null,
+      row.stage ? h('span', { class: 'muted' }, `now: ${row.stage === 'paused' ? 'disabled' : row.stage.replace(/_/g, ' ')}`) : null,
       row.link ? h('a', { href: row.link, target: '_blank', rel: 'noopener noreferrer' }, 'its dashboard') : null),
     row.problem ? h('p', { class: 'problem' }, row.problem) : null,
     running ? h('p', null, h('button', { type: 'button', class: 'ghost', onclick: () => post('/api/pause',
-      { system: row.system, paused: row.state !== 'paused' }) }, row.state === 'paused' ? 'Resume' : 'Pause')) : null,
+      { system: row.system, paused: row.state !== 'paused' }) }, row.state === 'paused' ? 'Enable' : 'Disable')) : null,
     row.waiting.length ? row.waiting.map((item) => request(row.system, item))
       : h('p', { class: 'muted' }, running ? 'Nothing waits for you.' : `Start it: bounded-agent start ${row.system}`));
 }

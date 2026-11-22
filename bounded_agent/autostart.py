@@ -1,13 +1,13 @@
-"""Start the agents at login (Q21c, decision D40): one per-user entry while any system wants it.
+"""Start the instances at login (Q21c, decision D40): one per-user entry while any system wants it.
 
-    bounded-agent autostart on|off SYSTEM     whether this system's agent starts when you log in
-    bounded-agent start --at-login            what the entry runs: each such system's agent
+    bounded-agent autostart on|off SYSTEM     whether this system's instance starts when you log in
+    bounded-agent start --at-login            what the entry runs: each such system's instance
 
-Attach asks "Start this agent when you log in? [Y/n]" (`--yes` takes yes; answers-file key
+Attach asks "Start this instance when you log in? [Y/n]" (`--yes` takes yes; answers-file key
 `autostart`), and the answer is kept in the system's record. While any attached system has it on,
 one entry in this user's own login items runs `bounded-agent start --at-login`, naming the installed
 program by its absolute path; it needs no administrator rights and is removed when no system wants
-it (the last `autostart off`, or `detach`). A paused agent starts paused: its store keeps that.
+it (the last `autostart off`, or `detach`). A disabled instance starts disabled: its store keeps that.
 
 - Windows: `bounded-agent.cmd` in the user's Startup folder.
 - macOS: `~/Library/LaunchAgents/<LABEL>.plist`, with `RunAtLoad`.
@@ -55,7 +55,7 @@ def entry_text(command: list[str], platform: str | None = None) -> str:
     platform = platform or sys.platform
     if platform == "win32":
         quoted = " ".join(f'"{part}"' for part in command)
-        return f"@echo off\r\nrem Written by bounded-agent: starts the attached systems' agents at login.\r\n" \
+        return f"@echo off\r\nrem Written by bounded-agent: starts the attached systems' instances at login.\r\n" \
                f"start \"\" /min {quoted} start --at-login\r\n"
     if platform == "darwin":
         arguments = "".join(f"\n    <string>{escape(part)}</string>" for part in [*command, "start", "--at-login"])
@@ -66,8 +66,8 @@ def entry_text(command: list[str], platform: str | None = None) -> str:
                 f"  <key>ProgramArguments</key>\n  <array>{arguments}\n  </array>\n"
                 "  <key>RunAtLoad</key>\n  <true/>\n</dict>\n</plist>\n")
     quoted = " ".join('"' + part.replace("\\", "\\\\").replace('"', '\\"') + '"' for part in command)
-    return ("[Desktop Entry]\nType=Application\nName=Bounded response agent\n"
-            "Comment=Starts the attached systems' agents at login\n"
+    return ("[Desktop Entry]\nType=Application\nName=Bounded Response\n"
+            "Comment=Starts the attached systems' instances at login\n"
             f"Exec={quoted} start --at-login\nX-GNOME-Autostart-enabled=true\nNoDisplay=true\n")
 
 
@@ -87,7 +87,7 @@ def sync(say: Callable[[str], None] = print, *, home: Path | None = None, platfo
             same = False
         if not same:
             private.write(path, text, replace=True, mode=0o644)
-            say(f"The agents start when you log in ({path}).")
+            say(f"The instances start when you log in ({path}).")
         return True
     if path.exists():
         path.unlink()
@@ -102,13 +102,13 @@ def set_for(system: str, on: bool, say: Callable[[str], None] = print, **options
         return 1
     record.autostart = on
     systems.save(record)
-    say(f"{system}'s agent {'starts' if on else 'no longer starts'} when you log in.")
+    say(f"{system}'s instance {'starts' if on else 'no longer starts'} when you log in.")
     sync(say, **options)
     return 0
 
 
 def start_all(say: Callable[[str], None] = print, *, start=None) -> int:
-    """`bounded-agent start --at-login`: each system that wants it; a paused one starts paused."""
+    """`bounded-agent start --at-login`: each system that wants it; a disabled one starts disabled."""
     from bounded_agent import agents
 
     start = start or agents.start

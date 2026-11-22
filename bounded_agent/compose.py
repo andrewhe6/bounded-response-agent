@@ -5,7 +5,7 @@
     docker compose -p NAME logs --no-color --tail 50 SERVICE   a service's last 50 lines, to propose
                                                                how the adapter reads them (Q18c, D38)
     docker compose -p NAME -f FILE ... -f OVERRIDE up -d [--build]
-                                                               the project with the agent's override,
+                                                               the project with Bounded Response's override,
                                                                only after the person confirms it
 
 The first three are reads; of the logs, nothing is kept, written or printed but a count of the lines
@@ -116,7 +116,7 @@ def projects(runner: docker_local.Runner = docker_local.run) -> list[Project]:
         name, files = item.get("Name"), item.get("ConfigFiles")
         if type(name) is not str or not PROJECT.fullmatch(name) or type(files) is not str or not files:
             continue
-        # A project last started with the agent's own override lists that file too: it isn't the
+        # A project last started with Bounded Response's own override lists that file too: it isn't the
         # project's, and attach adds the current one itself (found live, Q7).
         own = [Path(part.strip()) for part in files.split(",") if part.strip() and not agents_file(part.strip())]
         if own:
@@ -125,7 +125,7 @@ def projects(runner: docker_local.Runner = docker_local.run) -> list[Project]:
 
 
 def agents_file(path: str | Path) -> bool:
-    """A file in the agent's private folder: one of the overrides attach wrote."""
+    """A file in the private folder: one of the overrides attach wrote."""
     from product import paths
 
     try:
@@ -191,7 +191,7 @@ PREFIX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\s*\|\s?")
 def up_command(project: str, files: list[str], overrides: list[Path], *, build: bool = False) -> list[str]:
     """`docker compose -p <project> -f <its files> -f <the agent's overrides> up -d [--build]`."""
     if not PROJECT.fullmatch(project or "") or not files or not overrides:
-        raise ValueError("Starting a project needs its name, its Compose files and the agent's override.")
+        raise ValueError("Starting a project needs its name, its Compose files and Bounded Response's override.")
     command = ["docker", "compose", "-p", project]
     for path in dict.fromkeys([*map(str, files), *map(str, overrides)]):  # each file once, in order
         command += ["-f", path]

@@ -1,11 +1,11 @@
 """Vendor the agent contract kit into a system's folder, or check a vendored copy (O13a, O13b).
 
-Run it from a clone of the agent:
+Run it from a clone of Bounded Response:
 
     python dev/vendor_kit.py <folder>          # copies contract_kit/ into <folder>/contract_kit
     python dev/vendor_kit.py --check <folder>  # checks <folder>/contract_kit against its SOURCE.json
 
-The copy is the kit's Python modules and schemas, and `SOURCE.json`: the agent commit it came from
+The copy is the kit's Python modules and schemas, and `SOURCE.json`: the commit it came from
 and each file's SHA-256, so a system's own tests can prove the copy is unchanged. The work is in
 bounded_agent/vendoring.py; nothing is fetched and nothing outside the two folders is touched.
 """

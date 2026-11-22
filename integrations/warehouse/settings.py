@@ -18,7 +18,7 @@ from product import integration_settings
 
 NAME = "warehouse"
 DEFAULT_READ_URL = "http://127.0.0.1:8765"
-# The lab contract MAJOR this agent build speaks. The setting must name it exactly.
+# The lab contract MAJOR this build speaks. The setting must name it exactly.
 SUPPORTED_CONTRACT = "3"
 KEYS = {"read_url", "lab_dir", "contract"}
 
@@ -57,7 +57,7 @@ def validate(table: Mapping[str, Any], base: Path) -> WarehouseSettings:
     if not set(table) <= KEYS or "contract" not in table:
         raise ValueError("[warehouse] has unknown keys or lacks contract.")
     if table["contract"] != SUPPORTED_CONTRACT:
-        raise ValueError(f"[warehouse] contract must be \"{SUPPORTED_CONTRACT}\" for this agent build.")
+        raise ValueError(f"[warehouse] contract must be \"{SUPPORTED_CONTRACT}\" for this build.")
     return WarehouseSettings(
         read_url=_read_url(table["read_url"]) if "read_url" in table else DEFAULT_READ_URL,
         lab_dir=_lab_dir(table["lab_dir"], base) if "lab_dir" in table else None,

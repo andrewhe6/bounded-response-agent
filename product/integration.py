@@ -30,14 +30,14 @@ Rules every connector follows:
 
 Proposals and reports name the system in the same fields for every connector: `mode` is the
 connector's `id`, `run_id` its deployment's current run, `event_sequence` the newest event a
-capture covers, and `evidence_digest` the capture both are bound to. A comparison's candidates
+capture covers, and `evidence_digest` the capture both are bound to. A comparison's options
 follow `product/comparison.py`.
 
 Every connector declares the interface version it implements (`interface`, O1b); the registry
 refuses one that doesn't declare `INTERFACE`. Beside the connector, a connector may offer its
 setup hooks (`ConnectorSetup`): its settings table's validation, its setup checks and its
 launcher. They load with the standard library alone, because the setup checker and the launcher
-run before the agent's packages are installed.
+run before Bounded Response's packages are installed.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ INTERFACE = 2
 
 
 def served_system(connector: Any) -> str:
-    """What one agent's runtime folder and MCP tools are bound to: the connector, and, for a connector
+    """What one instance's runtime folder and MCP tools are bound to: the connector, and, for a connector
     that serves one named system of many (the contract connector), that system too."""
     system = getattr(connector, "system", None)
     return f"{connector.id}/{system}" if type(system) is str and system != connector.id else connector.id
@@ -168,9 +168,9 @@ class Connector(Protocol):
         Never raises for an incompatible system; it says so."""
 
     def system_key(self) -> str:
-        """Which system this connector is configured for, the same for every agent configured for
+        """Which system this connector is configured for, the same for every instance configured for
         it (an address, never a secret). The writer lease and the system lock are named for it
-        (O2b), so a second agent for the same system observes only."""
+        (O2b), so a second instance for the same system observes only."""
 
     # ----- reading the system: the watch's model-free scan
     def scanner(self) -> Any:
@@ -190,11 +190,11 @@ class Connector(Protocol):
 
     def own_controls(self, agent: Mapping[str, Any], scan: Mapping[str, Any],
                      names: Sequence[str] | None = None) -> dict[str, int]:
-        """The agent's verified controls still in effect (limited to `names`, or to those that can
+        """Bounded Response's verified controls still in effect (limited to `names`, or to those that can
         stop an attempt), each with its own control event's sequence."""
 
     def contained(self, flagged: list[dict[str, Any]], own: Mapping[str, int], view: Any) -> list[str] | None:
-        """The agent's own controls that stopped every flagged attempt (a containment echo, which
+        """Bounded Response's own controls that stopped every flagged attempt (an echo, which
         needs no analysis), or None when any flag needs one."""
 
     def read_problem(self, error: Exception) -> Exception:
@@ -226,7 +226,7 @@ class Connector(Protocol):
         `runtime`, or None) show of the system's flows, in its own entity keys: each flow with its
         count, times, event IDs, whether the reviewed baseline approves it and whether the
         connector counts it as suspicious activity; the services and their links; the targets
-        outside the system; and which flows each forward action would cut. The agent's own probes
+        outside the system; and which flows each forward action would cut. Bounded Response's own probes
         are left out. Read-only and model-free; ValueError if the evidence can't be read."""
 
     def pinned_map(self) -> dict[str, Any]:
@@ -277,11 +277,11 @@ class Connector(Protocol):
         """Add the connector's capture-bound read tools and grant-bound control tools to `mcp`."""
 
     def live_executions(self, scan: Mapping[str, Any], executions: list[dict[str, Any]]) -> list[dict]:
-        """The agent's verified execution records that the latest scan still shows in effect."""
+        """Bounded Response's verified execution records that the latest scan still shows in effect."""
 
     def restore_candidates(self, scan: Mapping[str, Any], executions: list[dict[str, Any]]) -> list[dict]:
         """What would bring the system back to normal, most urgent first: the repair of a failed
-        service, then the undo of the agent's newest control, then of controls applied outside it.
+        service, then the undo of Bounded Response's newest control, then of controls applied outside it.
         Each has a stable `key` (the event it answers), `kind`, `origin`, `action`, `target`,
         `reverses`, `run_id` and `proposal_id`."""
 

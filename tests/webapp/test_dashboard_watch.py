@@ -86,15 +86,15 @@ def test_after_an_approved_execution_the_probes_are_not_alerts(lab, watched):
     assert not any("stopped" in text for text in log(browser, "agent"))
     assert any(text.startswith("executor: verified") for text in log(browser, "agent"))
     assert any("probe events were not scanned" in text for text in log(browser, "info"))
-    # The operator's next attack is flagged, but the agent's own verified restriction stopped it:
+    # The operator's next attack is flagged, but Bounded Response's own verified restriction stopped it:
     # the process start and the denied upload need no model call.
     lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "helper"})
     tick(browser, app)
     assert len(log(browser, "alert")) == alerts + 2
     tick(browser, app)
     assert len(caps) == 2 and app.state.watch.pending == []
-    assert "stopped by the agent's own verified restrict_network_flow" in log(browser, "agent")[-1]
-    # Undoing the restriction from the lab CLI is a control changed outside the agent: analyzed.
+    assert "stopped by Bounded Response's own verified restrict_network_flow" in log(browser, "agent")[-1]
+    # Undoing the restriction from the lab CLI is a control changed outside Bounded Response: analyzed.
     lab.orders.operator("/control", {"run_id": lab.run, "action": "allow_network_flow",
                                      "target": proposal["target"]})
     tick(browser, app)
@@ -118,10 +118,10 @@ def test_an_outcome_outlives_an_analysis_started_right_after_it(lab, watched):
     assert browser.get("/api/executor").json()["result"] is None
     tick(browser, app)
     tick(browser, app)
-    # ... but not the log, and the mission failure the Executor reported starts no analysis of its own.
+    # ... but not the log, and the mission failure the Execution agent reported starts no analysis of its own.
     agent = log(browser, "agent")
     assert any(text.startswith("executor: rolled_back") for text in agent)
-    assert any("as the Executor reported" in text for text in agent)
+    assert any("as the Execution agent reported" in text for text in agent)
     assert len(caps) == 4 and "lab /health reports the mission unhealthy" not in log(browser, "alert")
 
 
@@ -136,7 +136,7 @@ def test_a_disabled_account_echo_needs_no_model_call(lab, watched):
     assert browser.post("/api/response/review", json={**exact, "choice": "approve", "execute": True}).status_code == 200
     browser.portal.call(lambda: app.state.executor_task)
     assert browser.get("/api/executor").json()["status"] == "verified"
-    tick(browser, app)  # past the Executor's own probe events
+    tick(browser, app)  # past the Execution agent's own probe events
     lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "helper"})  # refused: account disabled
     tick(browser, app)
     tick(browser, app)
@@ -165,11 +165,11 @@ def test_rollback_stays_requestable_after_a_later_automatic_analysis(lab, watche
     source = browser.get("/api/rollback").json()["source"]
     assert source["proposal_id"] == exact["proposal_id"] and source["origin"] == "agent"
     assert source["reverses"] == exact["action"] and source["action"] == "allow_network_flow"
-    tick(browser, app)  # the scan that moves past the Executor's own probe events
+    tick(browser, app)  # the scan that moves past the Execution agent's own probe events
     # The restriction doesn't cover the drop site: the helper's upload there is flagged, not an echo.
     lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "drop"})
     tick(browser, app)
-    tick(browser, app)  # its automatic analysis clears the Executor's result ...
+    tick(browser, app)  # its automatic analysis clears the Execution agent's result ...
     assert len(caps) == 4 and browser.get("/api/executor").json()["result"] is None
     state = browser.get("/api/rollback").json()  # ... but not what a rollback would reverse
     assert state["available"] is True and state["source"] == source
@@ -263,10 +263,10 @@ def test_a_rejection_steps_down_then_suggests_again_then_stands_down(lab, watche
     assert "once more" in third["agent_note"] and "once more" in log(browser, "agent")[-1]
     assert browser.get("/api/watch").json()["activity"]["text"] == (
         "Your turn: approve or reject the proposal to restrict the helper's archive flow")
-    # Rejected again: the agent stands down, and nothing ran.
+    # Rejected again: Bounded Response stops proposing, and nothing ran.
     state = reject(browser, third)
     assert state["status"] == "reviewed" and state["operator_choice"] == "reject"
-    assert "stands down" in state["message"] and "stands down" in log(browser, "agent")[-1]
+    assert "stops proposing" in state["message"] and "stops proposing" in log(browser, "agent")[-1]
     assert lab.transport.sent == [] and len(caps) == 2  # no control, and no model call beyond the analysis
     events = [entry["event_type"] for entry in lab.journal.tail("audit", 15)]
     assert events.count("warehouse_response_rejected") == 3 and events.count("warehouse_followup_proposed") == 2
@@ -286,7 +286,7 @@ def test_a_follow_up_proposal_is_approved_and_executed_like_any_other(lab, watch
     browser.portal.call(lambda: app.state.executor_task)
     result = browser.get("/api/executor").json()
     assert result["status"] == "verified" and result["result"]["action"] == "restrict_network_flow"
-    assert any(text == "operator approved restrict_network_flow; Executor started" for text in log(browser, "agent"))
+    assert any(text == "operator approved restrict_network_flow; the Execution agent started" for text in log(browser, "agent"))
 
 
 def test_the_operators_own_choice_is_not_suggested_back(lab, watched):
@@ -323,7 +323,7 @@ def test_the_agent_proposes_the_undo_after_a_quiet_period_and_the_lab_returns_to
                                                       "execute": True}).status_code == 200
     browser.portal.call(lambda: app.state.executor_task)
     assert browser.get("/api/watch").json()["last_scan"]["applied"] == []  # scanned before the control
-    tick(browser, app)  # past the Executor's own probes
+    tick(browser, app)  # past the Execution agent's own probes
     assert browser.get("/api/watch").json()["last_scan"]["applied"] == ["restrict_network_flow"]
     tick(browser, app)
     assert browser.get("/api/rollback").json()["status"] == "available"  # not quiet for long enough yet
@@ -367,7 +367,7 @@ def test_a_rejected_undo_keeps_the_control_and_stays_requestable(lab, watched):
     for _ in range(3):
         tick(browser, app)
     state = browser.get("/api/rollback").json()
-    assert state["status"] == "rejected" and state["available"] is True  # not proposed again by the agent
+    assert state["status"] == "rejected" and state["available"] is True  # not proposed again by Bounded Response
     assert browser.get("/api/watch").json()["last_scan"]["applied"] == ["restrict_network_flow"]
     requested = browser.post("/api/rollback/request",
                              json={k: state["source"][k] for k in ("key", "action", "target")}).json()
@@ -423,7 +423,7 @@ def test_a_stack_of_controls_is_undone_newest_first_and_the_lab_returns_to_norma
     assert browser.get("/api/executor").json()["status"] == "verified"
     tick(browser, app)  # past the probes
     assert browser.get("/api/watch").json()["last_scan"]["applied"] == ["activate_backup", "isolate_workstation"]
-    # Newest first: the isolation, then the backup; each proposed by the agent after a quiet period.
+    # Newest first: the isolation, then the backup; each proposed by Bounded Response after a quiet period.
     for reverses, reversal in (("isolate_workstation", "reconnect_workstation"), ("activate_backup", "restore_primary")):
         quiet(app)
         tick(browser, app)

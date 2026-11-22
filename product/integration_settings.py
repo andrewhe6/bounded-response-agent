@@ -1,6 +1,6 @@
 """Strict loader for the private integration settings; no secrets live in this file.
 
-`integrations.toml`, in the private configuration folder (`BRA_CONFIG_DIR`, else
+`integrations.toml`, in the private folder (`BRA_CONFIG_DIR`, else
 `~/.bounded-response-conf`; product/paths.py), or in an attached system's folder of it
 (`systems/<system>/`, when `BRA_SYSTEM` names one), holds exactly one connector table, named for the
 connector it configures (O1a), an optional `[watch]` table (the automatic watch's limits, and
@@ -9,7 +9,7 @@ anomaly detector's warm-up and thresholds, N5c). The core reads only its own two
 connector the file names; the connector table's keys are that connector's to validate
 (`ConnectorSetup.settings`). Unknown tables or keys, wrong types and out-of-range values are
 refused, never guessed at. The standard library alone loads this module, so the setup checker and
-the launcher use it before the agent's packages are installed.
+the launcher use it before Bounded Response's packages are installed.
 """
 
 from __future__ import annotations
@@ -73,17 +73,17 @@ def _load(path: Path) -> dict[str, Any] | None:
     except FileNotFoundError:
         return None
     except OSError as error:
-        raise ValueError(f"Integration settings unavailable ({type(error).__name__}).") from None
+        raise ValueError(f"The settings are unavailable ({type(error).__name__}).") from None
     if len(raw) > MAX_SETTINGS_BYTES:
-        raise ValueError("Integration settings exceed their size limit.")
+        raise ValueError("The settings exceed their size limit.")
     try:
         data = tomllib.loads(raw.decode("utf-8-sig"))  # tolerate a byte-order mark from Windows editors
     except (UnicodeError, tomllib.TOMLDecodeError) as error:
-        raise ValueError(f"Integration settings are not valid TOML ({type(error).__name__}).") from None
+        raise ValueError(f"integrations.toml is not valid TOML ({type(error).__name__}).") from None
     connectors = set(data) - CORE_TABLES
     if (len(connectors) != 1 or not CONNECTOR_NAME.fullmatch(next(iter(connectors)))
             or type(data[next(iter(connectors))]) is not dict):
-        raise ValueError("Integration settings must hold exactly one connector table, named for its connector, "
+        raise ValueError("integrations.toml must hold exactly one connector table, named for its connector, "
                          "and at most one [watch] and one [detection] table.")
     for table in CORE_TABLES:
         if table in data and type(data[table]) is not dict:

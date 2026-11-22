@@ -1,10 +1,10 @@
-"""`bounded-agent setup`: the agent's first run on this computer (Q1c).
+"""`bounded-agent setup`: Bounded Response's first run on this computer (Q1c).
 
-It creates the private configuration folder (`BRA_CONFIG_DIR`, else ~/.bounded-response-conf)
-outside every repository and asks which model the agent's analyses use (Q7): OpenAI's API, another
+It creates the private folder (`BRA_CONFIG_DIR`, else ~/.bounded-response-conf)
+outside every repository and asks which model Bounded Response's analyses use (Q7): OpenAI's API, another
 OpenAI-compatible gateway that serves the Responses API, or none for now. For a model it writes
 `overrides.toml` from the shipped template and takes the key without echoing it (or copies it from
-a file) into the key file that `overrides.toml` names. With none, the agent still watches, detects
+a file) into the key file that `overrides.toml` names. With none, Bounded Response still watches, detects
 and flags, but analyzes nothing; running setup again adds a model. Then it makes the local lock's
 key and runs the setup checker's first checks. Run again, it keeps every file that exists and
 changes nothing; to change one, edit it or remove it and run setup again. It never prints the
@@ -30,7 +30,7 @@ MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,119}$")
 OPENAI = "https://api.openai.com/v1"
 PROVIDERS = [("openai", f"OpenAI's API ({OPENAI}): you need an OpenAI API key"),
              ("gateway", "another OpenAI-compatible gateway that serves the Responses API: you give its URL"),
-             ("none", "none for now: the agent watches and flags but analyzes nothing; run setup again to add one")]
+             ("none", "none for now: Bounded Response watches and flags but analyzes nothing; run setup again to add one")]
 
 
 def gateway(value: str) -> str:
@@ -85,7 +85,7 @@ def setup(asker: Asker, *, say: Callable[[str], None] = print) -> int:
         say(f"{hint} is inside the git repository {repository}: private settings stay outside every "
             "repository. Set BRA_CONFIG_DIR to another folder, or use --config-dir.")
         return 1
-    say(f"{'Created' if private.folder(folder) else 'Kept'} the configuration folder {hint}.")
+    say(f"{'Created' if private.folder(folder) else 'Kept'} the private folder {hint}.")
     overrides = folder / "overrides.toml"
     if overrides.exists():
         say("Kept overrides.toml (never overwritten).")
@@ -98,10 +98,10 @@ def setup(asker: Asker, *, say: Callable[[str], None] = print) -> int:
             say(f"Wrote the key file {key.name} (not shown).")
     else:
         provider = "gateway" if asker.has("base_url") else asker.choose(
-            "model_provider", "Which model should the agent use for its analyses?", PROVIDERS,
+            "model_provider", "Which model should Bounded Response use for its analyses?", PROVIDERS,
             default="openai" if asker.interactive else None)
         if provider == "none":
-            say("No model for now: the agent watches, detects and flags, but analyzes nothing. To add one later, "
+            say("No model for now: Bounded Response watches, detects and flags, but analyzes nothing. To add one later, "
                 "run bounded-agent setup again.")
         else:
             base_url = OPENAI if provider == "openai" else asker.text(
@@ -163,7 +163,7 @@ def main(*, base_url: str | None = None, model: str | None = None, key_file: Pat
         return status
     # A first install goes on to attach when a person is there to answer and a project runs.
     if offer_attach and asker.interactive and running_project(projects) and asker.yes(
-            "attach_now", "A Compose project runs on this computer. Attach the agent to it now?", default=True):
+            "attach_now", "A Compose project runs on this computer. Attach Bounded Response to it now?", default=True):
         if attach is None:
             from bounded_agent.attach import attach
         return attach(None, Asker())

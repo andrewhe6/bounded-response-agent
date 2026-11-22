@@ -2,7 +2,7 @@
 
 The warehouse's model as reviewed data (tests/support/warehouse_model.py) runs through the engine on every
 recorded run W01-W09, under every control state a run can be in, with and without the reviewed
-mission dependencies and with anomaly-flagged flows; the candidates, flows, requests and change
+mission dependencies and with anomaly-flagged flows; the options, flows, requests and change
 records it computes equal the warehouse comparison's. tests/warehouse/test_matrix.py checks the same on every
 matrix row, at each Response the dashboard runs.
 """

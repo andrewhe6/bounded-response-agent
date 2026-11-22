@@ -6,7 +6,7 @@ Approve, handled by trusted server code, can lead to one.
 
 The control tools (C7b) are the description's firewall, identity, endpoint-isolation, backup and
 rollback capabilities. Each takes a one-use grant ID, a proposal ID and the exact target, and runs
-the one matching deterministic Executor path. Only trusted server code calls them, through the
+the one matching deterministic Execution agent path. Only trusted server code calls them, through the
 in-process MCP client, with the grant it holds; without the matching unspent grant a call is
 `denied` and changes nothing.
 """

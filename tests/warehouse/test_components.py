@@ -65,7 +65,7 @@ def test_malformed_components_fail_closed(change):
 
 def test_ambient_ticks_change_only_components(tmp_path, monkeypatch):
     """Business traffic is metered, never logged: ticks change /components alone, so evidence and the
-    Executor's exact before-and-after reads never see it."""
+    Execution agent's exact before-and-after reads never see it."""
     _service, labs, request = start_lab(tmp_path, monkeypatch)
     orders = labs["orders"]
     run = orders.reset()["run_id"]

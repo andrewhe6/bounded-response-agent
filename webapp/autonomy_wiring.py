@@ -2,20 +2,20 @@
 
 Autonomy acts only inside an analysis, right after Response proposes. Analyses run while a
 dashboard is open, so an operator is watching, unless the operator set `[watch] analyze_headless`
-(N8), which lets them run, and autonomy act, with no one watching; approval-only prevents that. When
+(N8), which lets them run, and autonomy act, with no one watching; Approval only prevents that. When
 every check of `autonomy.gate`
 passes, trusted code asks the grant authority for a policy grant with a human grant's bindings,
 reserves the budget in the store's autonomy ledger, audits `autonomy_authorized` with the checks
-and starts the Executor. The grant authority reads the switch once more immediately before the
+and starts the Execution agent. The grant authority reads the switch once more immediately before the
 control is dispatched. Any failed check leaves the proposal on the normal approval card, with the
 reason. An undo or a repair always needs the operator's approval.
 
-The mode (`POST /api/autonomy`: bounded autonomy, approval-only or observe-only, decision D17) is
-audited and kept in the agent store; a fresh store starts with bounded autonomy on, and without a
-working store it is approval-only. In observe-only the grant authority refuses every grant.
+The mode (`POST /api/autonomy`: bounded autonomy, Approval only or Observe only, decision D17) is
+audited and kept in the store; a fresh store starts with bounded autonomy on, and without a
+working store it is Approval only. In Observe only the grant authority refuses every grant.
 
 Pending authority is revoked (N6) when the reviewed reference changes under it, or when the
-operator switches to observe-only: held grants are cleared, the approval request expires, a waiting
+operator switches to Observe only: held grants are cleared, the approval request expires, a waiting
 proposal or undo no longer applies, and the dashboard, the log and the audit say why.
 """
 
@@ -39,12 +39,12 @@ from webapp.pause import PAUSE_REFUSAL
 
 NO_STORE = {"Cache-Control": "no-store"}
 LEDGER_VIEW = timedelta(days=1)  # the ledger entries `GET /api/autonomy` lists
-OBSERVE_REFUSAL = ("The agent observes only: no control, undo or repair runs. Switch to approval-only or "
-                   "bounded autonomy to approve.")
+OBSERVE_REFUSAL = ("Observe only: no control, undo or repair runs. Switch to Approval only or Bounded autonomy to "
+                   "approve.")
 MODE_NOTES = {
     autonomy.ON: None,  # built from the eligible actions
-    autonomy.OFF: "bounded autonomy switched off: every control waits for your approval",
-    autonomy.OBSERVE: ("observe-only: the agent watches, analyzes and proposes; no control, undo or repair runs "
+    autonomy.OFF: "Bounded autonomy switched off: every control waits for your approval",
+    autonomy.OBSERVE: ("Observe only: Bounded Response watches, analyzes and proposes; no control, undo or repair runs "
                        "until you switch back"),
 }
 
@@ -58,7 +58,7 @@ class AutonomyWiring:
         self.grants.writes_allowed = self.writes_allowed
 
     def autonomy_on(self) -> bool:
-        """The kill switch as the grant authority reads it: on, with a store that keeps the ledger."""
+        """The mode check as the grant authority reads it: on, with a store that keeps the ledger."""
         return self.autonomy_mode == autonomy.ON and self.store.available
 
     def writes_allowed(self) -> bool:
@@ -66,22 +66,22 @@ class AutonomyWiring:
         return self.write_refusal() is None
 
     def write_block(self) -> tuple[str, str] | None:
-        """Why this instance may not write now, as (code, sentence), or None: observe-only, no store
+        """Why this instance may not write now, as (code, sentence), or None: Observe only, no store
         to record a write before it is sent, another instance holding the writer lease, or an
         operation from before a restart not reconciled yet."""
-        if getattr(self, "paused", False):  # Q21a: paused in place, as observe-only refuses
+        if getattr(self, "paused", False):  # Q21a: paused in place, as Observe only refuses
             return "paused", PAUSE_REFUSAL
         if self.autonomy_mode == autonomy.OBSERVE:
             return "observe_only", OBSERVE_REFUSAL
         if not self.store.available:
-            return "no_store", ("The agent's store is unavailable, so no write can be recorded before it is sent: "
-                                "the agent observes only.")
+            return "no_store", ("The store is unavailable, so no write can be recorded before it is sent: "
+                                "Bounded Response observes only.")
         if not self.lease.hold():
             if self.lease.view()["other_agent"]:
-                return "lease", ("Another agent on this computer writes to this system (it holds the system's lock): "
+                return "lease", ("Another instance on this computer writes to this system (it holds the system's lock): "
                                  "this one observes only.")
             until = self.lease.view()["other_expires_at"]
-            return "lease", ("Another agent instance holds the writer lease"
+            return "lease", ("Another instance holds the writer lease"
                              + (f" (until {until} unless it renews it)" if until else "") + ": this one observes only.")
         if self.reconcile_pending:
             return "reconciling", ("An operation from before the restart is not reconciled yet: nothing new runs "
@@ -124,9 +124,9 @@ class AutonomyWiring:
     async def autonomy_toggle(self, request: Request) -> Any:
         """The operator's mode: `{"mode": "bounded_autonomy" | "approval_only" | "observe_only"}`, audited.
 
-        A mode that lets the agent do less takes effect at once, even if it can't be recorded: a
+        A mode that lets Bounded Response do less takes effect at once, even if it can't be recorded: a
         policy grant already issued is then refused before its control is dispatched, and
-        observe-only also revokes every pending approval and held grant. A mode that lets it do
+        Observe only also revokes every pending approval and held grant. A mode that lets it do
         more takes effect only once its audit entry is written; bounded autonomy also needs a
         store that keeps the choice and the ledger.
         """
@@ -141,7 +141,7 @@ class AutonomyWiring:
                                           "\"observe_only\"}."}, status_code=400)
         mode, before = data["mode"], self.autonomy_mode
         if mode == autonomy.ON and not self.store.available:
-            return JSONResponse({"error": "The agent's store is unavailable, so bounded autonomy stays off."},
+            return JSONResponse({"error": "The store is unavailable, so Bounded autonomy stays off."},
                                 status_code=409)
         looser = autonomy.REACH[mode] > autonomy.REACH[before]
         if not looser:
@@ -157,9 +157,9 @@ class AutonomyWiring:
             recorded = False
         if looser:
             if not recorded or (mode == autonomy.ON and not self.store.set_setting(autonomy.SETTING, mode)):
-                return JSONResponse({"error": f"The switch could not be recorded, so the agent stays {before}."
+                return JSONResponse({"error": f"The switch could not be recorded, so Bounded Response stays {before}."
                                      if before != autonomy.OFF else
-                                     "The switch could not be recorded, so bounded autonomy stays off."},
+                                     "The switch could not be recorded, so Bounded autonomy stays off."},
                                     status_code=503)
             if mode != autonomy.ON:
                 self.store.set_setting(autonomy.SETTING, mode)
@@ -167,9 +167,9 @@ class AutonomyWiring:
         else:
             self.store.set_setting(autonomy.SETTING, mode)
         if mode == autonomy.OBSERVE and before != autonomy.OBSERVE:
-            self.revoke_authority("the operator switched the agent to observe-only")
+            self.revoke_authority("the operator switched Bounded Response to Observe only")
         if mode != before:
-            self.watch.note("agent", MODE_NOTES[mode] or "bounded autonomy switched on: the agent may apply "
+            self.watch.note("agent", MODE_NOTES[mode] or "Bounded autonomy switched on: Bounded Response may apply "
                             f"{', '.join(self.autonomy_view()['eligible_actions']) or 'nothing'} by policy, "
                             "within its limits")
         return JSONResponse({**self.autonomy_view(), "recorded": recorded}, headers=NO_STORE)
@@ -428,7 +428,7 @@ class AutonomyWiring:
     async def try_autonomy(self) -> bool:
         """After Response: run the proposal under a policy grant if every gate check passes.
 
-        Returns True when the Executor started. Otherwise the proposal waits for the operator, and
+        Returns True when the Execution agent started. Otherwise the proposal waits for the operator, and
         the response state says why autonomy declined.
         """
         proposal = self.response_state.get("proposal")
@@ -464,7 +464,7 @@ class AutonomyWiring:
             if not self.store.record_autonomy(now, proposal["proposal_id"], proposal["action"], "authorized"):
                 self.grants.clear()
                 self.decline_autonomy(proposal, {**result, "authorized": False,
-                                                 "reason": "the autonomy ledger could not be written"}, policy)
+                                                 "reason": "the ledger of automatic actions could not be written"}, policy)
                 return False
             audit_id = "AUD-" + secrets.token_hex(6).upper()
             try:
@@ -490,15 +490,15 @@ class AutonomyWiring:
             self.response_state.update({
                 "status": "reviewed", "operator_choice": "policy",
                 "autonomy": {"authorized": True, "reason": None, "checks": result["checks"], "audit_id": audit_id},
-                "message": (f"Authorized by policy (bounded autonomy): {proposal['action']} passed all "
-                            f"{len(result['checks'])} checks. The Executor applies and verifies it; its undo "
+                "message": (f"Authorized automatically by policy: {proposal['action']} passed all "
+                            f"{len(result['checks'])} checks. The Execution agent applies and verifies it; its undo "
                             "still needs your approval.")})
-            self.incident("authorized", f"bounded autonomy authorized {proposal['action']} -> {proposal['target']} "
+            self.incident("authorized", f"automatic: authorized {proposal['action']} -> {proposal['target']} "
                                         f"by policy: all {len(result['checks'])} checks passed",
                           stage="authorized", refs={"proposals": [proposal["proposal_id"]], "audits": [audit_id]})
             self.start_execution(proposal, authorized_by="policy")
-            self.watch.note("agent", f"bounded autonomy authorized {proposal['action']} -> {proposal['target']} "
-                                     "by policy; Executor started")
+            self.watch.note("agent", f"automatic: authorized {proposal['action']} -> {proposal['target']} "
+                                     "by policy; the Execution agent started")
             return True
 
     def decline_autonomy(self, proposal: dict[str, Any], result: dict[str, Any], policy: Any) -> None:
@@ -510,9 +510,9 @@ class AutonomyWiring:
         self.note_request(proposal, "approval")
         # Worth a line only when autonomy could have acted: an eligible action with the switch on.
         if proposal["action"] in autonomy.eligible_actions(policy, self.connector.catalog) and self.autonomy_on():
-            self.watch.note("agent", f"bounded autonomy declined {proposal['action']}: {result['reason']}; "
+            self.watch.note("agent", f"not automatic: {proposal['action']}: {result['reason']}; "
                                      "it waits for your approval")
-            self.incident("autonomy_declined", f"bounded autonomy declined {proposal['action']}: {result['reason']}",
+            self.incident("autonomy_declined", f"not automatic: {proposal['action']}: {result['reason']}",
                           refs={"proposals": [proposal["proposal_id"]]})
 
     def note_autonomy_outcome(self, proposal: dict[str, Any]) -> None:

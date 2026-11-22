@@ -1,7 +1,7 @@
 """The agent contract 1.1.0 (O4, Q9; decisions D19, D32): its schemas, its examples and the validator.
 
 The canonical contract is docs/contracts/agent-contract-v1/; contract_kit/schemas is its copy for
-systems and the agent's contract connector. Every schema stays inside the validator's subset,
+systems and Bounded Response's contract connector. Every schema stays inside the validator's subset,
 every example validates, and the shapes the contract refuses are refused. The examples named
 `<route>.json` are 1.0.0 answers, unchanged, so a 1.0.0 system still validates; `<route>.targeted.json`
 show what 1.1.0 adds (D32): a targeted, temporary control, its expiry and an action list a system
@@ -63,7 +63,7 @@ def test_every_1_1_example_validates(name):
 
 
 def test_a_system_may_declare_no_actions_and_hold_no_controls():
-    """Q9c: an observe-only system answers with no actions and no controls."""
+    """Q9c: an Observe only system answers with no actions and no controls."""
     contract_kit.check({**example("capabilities"), "actions": []}, "capabilities")
     contract_kit.check({**example("controls"), "controls": {}}, "controls")
 

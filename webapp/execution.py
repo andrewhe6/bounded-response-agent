@@ -1,7 +1,7 @@
-"""The Executor's run of an approved control, through its grant-bound MCP control tool (C7b).
+"""The Execution agent's run of an approved control, through its grant-bound MCP control tool (C7b).
 
-The server holds the grant and the approved context; the tool's handler runs the Executor only
-for that exact match, and the outcome is reported as the Executor verified it.
+The server holds the grant and the approved context; the tool's handler runs the Execution agent only
+for that exact match, and the outcome is reported as the Execution agent verified it.
 """
 
 from __future__ import annotations
@@ -134,7 +134,7 @@ class Execution:
         outside = verdict == "applied" and fields.get("in_effect") is True
         text = (f"reconciled {operation['operation_id']} ({operation['kind']} {operation['action']}) left by a "
                 f"stopped server: {verdict.replace('_', ' ')}: {fields['detail']}"
-                + ("; it counts as a control outside the agent, which you may lift" if outside else "")
+                + ("; it counts as a control outside Bounded Response, which you may lift" if outside else "")
                 + "; nothing was sent again")
         audit_id = "AUD-" + secrets.token_hex(6).upper()
         try:
@@ -242,12 +242,12 @@ class Execution:
                                     "analyzed automatically; use Analyze now")
             return
         self.incident("plan_continued", f"{proposal['action']} was verified and enables {proposal['plan_next']}: "
-                                        "the agent analyzes the run once more", refs={
+                                        "Bounded Response analyzes the run once more", refs={
                           "proposals": [proposal["proposal_id"]], "audits": [audit_id]})
         self.watch.continue_plan(proposal["proposal_id"], proposal["plan_next"])
 
     def note_execution_outcome(self, proposal: dict[str, Any]) -> None:
-        """Add the Executor's reported outcome to the open incident, as the Executor verified it."""
+        """Add the Execution agent's reported outcome to the open incident, as the Execution agent verified it."""
         result = self.executor_state.get("result") or {}
         status = self.executor_state["status"]
         refs = {"proposals": [proposal["proposal_id"]],
@@ -264,7 +264,7 @@ class Execution:
                                          f"the control {effect}; the mission requirement is {mission}",
                           stage="rolled_back", refs=refs)
         else:
-            self.incident("execution_" + status, f"Executor: {status}: {self.executor_state.get('message', '')}",
+            self.incident("execution_" + status, f"Execution: {status}: {self.executor_state.get('message', '')}",
                           refs=refs)
 
     def start_execution(self, proposal: dict[str, Any], *, authorized_by: str = "operator") -> None:
@@ -273,11 +273,11 @@ class Execution:
         grant, self.grant = self.grant, None
         # A pending undo or repair proposal no longer describes the system once a new control runs.
         self.rollback_state.update({"status": "idle", "proposal": None, "result": None,
-                                    "message": "Nothing to restore."})
+                                    "message": "Nothing to undo or repair."})
         self.executor_state.update({"status": "running", "message": f"Checking {self.connector.id} approval and readiness.",
                                     "trace": [], "result": None, "authorized_by": authorized_by})
         self.watch.mark_resync()
-        self.incident("executing", f"Executor is applying {proposal['action']} -> {proposal['target']} and "
+        self.incident("executing", f"The Execution agent is applying {proposal['action']} -> {proposal['target']} and "
                                    "verifying it", stage="executing", refs={"proposals": [proposal["proposal_id"]]})
         self.control_runs["execution"] += 1
         self.app.state.executor_task = asyncio.create_task(self.run_executor(
@@ -303,13 +303,13 @@ class Execution:
                         or any(type(v) is not str for v in data.values())):
                     raise ValueError
             except (ValueError, TypeError, UnicodeError):
-                return JSONResponse({"error": "Invalid Executor request."}, status_code=400)
+                return JSONResponse({"error": "Invalid execution request."}, status_code=400)
             entry = self.connector.catalog.forward((proposal or {}).get("action"))
             if (proposal is None or proposal.get("mode") != self.connector.id
                     or entry is None or entry.control is None or not entry.executable
                     or proposal.get("target") != entry.target
                     or any(data[k] != proposal[k] for k in data)):
-                return JSONResponse({"error": "Executor request does not match the approved action."}, status_code=409)
+                return JSONResponse({"error": "The execution request does not match the approved action."}, status_code=409)
             self.start_execution(proposal)
             return JSONResponse(deepcopy(self.executor_state), status_code=202, headers={"Cache-Control": "no-store"})
 

@@ -5,7 +5,7 @@ the watch see volume that no single event shows. Each scan's counters become per
 rates per minute. The detector then:
 
 - **learns** each series' normal rate during a warm-up (`[detection] warmup_seconds`), with its mean
-  and spread, and keeps the profile in the agent store, so a restart doesn't relearn;
+  and spread, and keeps the profile in the store, so a restart doesn't relearn;
 - **A1** flags a series the warm-up never saw, when the connector says new ones matter (a new flow);
 - **A2** flags a spike: a rate far above the learned one, by deviations, by a ratio, and by a floor;
 - **A3** notes a drop: a steady series that stopped (shown, never analyzed: the rules and the
@@ -14,7 +14,7 @@ rates per minute. The detector then:
   baseline and apply during the warm-up too, so activity during learning can't hide behind it.
 
 Series whose labels show a control's effect (denied or failed outcomes, as the connector says) are
-ignored: the rules and the containment echo already answer those. A flag only asks for an
+ignored: the rules and the echo already answer those. A flag only asks for an
 analysis: it is never proof of intent and never grants authority. The learned profile can be
 poisoned by activity during the warm-up; the reviewed limits and the event rules stand regardless,
 and the operator can ask for the profile to be learned again.
@@ -134,7 +134,7 @@ class AnomalyDetector:
         self._save()
 
     def rebaseline(self, run_id: str | None, metrics: Mapping[str, Any] | None, now: datetime) -> None:
-        """Take this scan's counters as the new starting point without judging them: the agent's own
+        """Take this scan's counters as the new starting point without judging them: Bounded Response's own
         control or probes ran since the last scan."""
         self._run(run_id)
         self.last = self._values(metrics) if metrics else None

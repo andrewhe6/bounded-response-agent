@@ -78,7 +78,7 @@ def planned(lab, monkeypatch):
 
 
 def approve(browser, app):
-    """Approve and execute the waiting proposal, and wait for the Executor's verdict."""
+    """Approve and execute the waiting proposal, and wait for the Execution agent's verdict."""
     proposal = browser.get("/api/response").json()["proposal"]
     exact = {key: proposal[key] for key in ("proposal_id", "action", "target")}
     assert browser.post("/api/response/review", json={**exact, "choice": "approve", "execute": True}).status_code == 200

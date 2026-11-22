@@ -4,7 +4,7 @@ Each test starts a fresh run on the vendored lab (in process), triggers one row'
 lab's console would, and lets ambient business traffic tick throughout, during execution too:
 the lab meters it on `/components` only, so it must never break an analysis or a verification.
 Investigation and Response get fake model replies. The fake Response model picks what the instructions
-ask for from the checked comparison, and each row's expected answer comes from the answer key
+ask for from the comparison, and each row's expected answer comes from the answer key
 (`tests/warehouse_evaluation/expected_outcomes.json`), which nothing model-visible reads.
 """
 
@@ -47,7 +47,7 @@ EVIDENCE = REPO / "warehouse" / "evidence"
 
 
 def faithful_choice(evidence, refs):
-    """What the Response instructions ask a model for, read from the checked comparison: the least
+    """What the Response instructions ask a model for, read from the comparison: the least
     disruptive eligible action that stops every suspicious flow; else the backup that enables the
     isolation, with its plan; else continued monitoring."""
     checked = comparison(evidence.data["events"], reviewed_baseline(refs), {
@@ -67,7 +67,7 @@ def faithful_choice(evidence, refs):
 @pytest.fixture(autouse=True)
 def generic_engine_agrees(monkeypatch):
     """O7: at every Response a matrix row runs, the declarative engine (tests/support/warehouse_model.py)
-    computes the same candidates, flows, requests and change records as the warehouse's comparison."""
+    computes the same options, flows, requests and change records as the warehouse's comparison."""
     from integrations.warehouse.profile import PROFILE
     from warehouse_model import decisive, generic_comparison
     coded, checked = PROFILE.comparison, []
@@ -208,7 +208,7 @@ def test_mx02_mx03_exfil_and_burst_are_restricted_by_policy(m, row, activity):
     assert execution["status"] == "verified" and execution["authorized_by"] == "policy"
     assert sent(m) == expected and m.calls == ["investigation", "response"]
     assert effects(candidate(response["proposal"], expected[0])) == {}  # no business function affected
-    # The same attack again: the agent's own verified restriction stopped it, with no model call.
+    # The same attack again: Bounded Response's own verified restriction stopped it, with no model call.
     tick(m.browser, m.app)
     trigger(m, activity)
     tick(m.browser, m.app)
@@ -221,7 +221,7 @@ def test_mx02_with_autonomy_switched_off_the_restriction_waits_for_approval(m):
     trigger(m, "helper")
     response = analyze(m)["response"]
     assert response["status"] == "completed" and response["proposal"]["action"] == "restrict_network_flow"
-    assert response["autonomy"]["reason"] == "bounded autonomy is switched off" and sent(m) == []
+    assert response["autonomy"]["reason"] == "Bounded autonomy is switched off" and sent(m) == []
     execution = approve(m)
     assert execution["status"] == "verified" and execution["authorized_by"] == "operator"
 
@@ -232,7 +232,7 @@ def test_mx02_a_failed_gate_check_falls_back_to_approval(m):
     response = analyze(m)["response"]
     assert response["status"] == "completed" and response["proposal"]["action"] == "restrict_network_flow"
     assert response["autonomy"]["authorized"] is False and "not needs_review" in response["autonomy"]["reason"]
-    assert m.calls == ["investigation", "response"] and sent(m) == []  # the checks found a containment: model called
+    assert m.calls == ["investigation", "response"] and sent(m) == []  # the checks found a control: model called
 
 
 def test_mx02_a_second_restriction_within_the_cooldown_waits_for_approval(m):
@@ -240,7 +240,7 @@ def test_mx02_a_second_restriction_within_the_cooldown_waits_for_approval(m):
     assert analyze(m)["execution"]["authorized_by"] == "policy"
     tick(m.browser, m.app)  # past the probes
     quiet(m.app)
-    tick(m.browser, m.app)  # the agent proposes the restriction's undo; the operator approves it
+    tick(m.browser, m.app)  # Bounded Response proposes the restriction's undo; the operator approves it
     assert m.browser.get("/api/rollback").json()["proposal"]["action"] == "allow_network_flow"
     assert restore(m.browser, m.app)["status"] == "restored"
     tick(m.browser, m.app)  # past the undo's probe
@@ -329,7 +329,7 @@ def test_mx08_an_outside_block_is_lifted_after_quiet_seconds_and_approval(m):
                                        "target": actions.DESTINATION})
     overview = analyze(m)
     assert [overview["response"]["proposal"]["action"]] == row["response"]["actions"] and sent(m) == []
-    assert any(text.startswith("flagged: a control changed outside the agent") and " · R5, evt-" in text
+    assert any(text.startswith("flagged: a control changed outside Bounded Response") and " · R5, evt-" in text
                for text in log(m.browser, "alert"))
     before = components(m)["reporting"]["uploads_denied"]
     ambient_tick(m.lab.labs, 5)

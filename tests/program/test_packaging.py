@@ -1,4 +1,4 @@
-"""Headless and packaging (N8, Q1; decisions D17, D26): the configuration folder, the always-on scan,
+"""Headless and packaging (N8, Q1; decisions D17, D26): the private folder, the always-on scan,
 the `bounded-agent` command and pyproject.toml. Nothing here reads the developer's private settings
 or a real lab."""
 
@@ -72,7 +72,7 @@ def test_the_command_prints_its_version_and_runs_the_checker_and_the_server(monk
     monkeypatch.delenv(paths.RUNTIME_ENV, raising=False)
     assert cli.main(["version"]) == 0
     assert capsys.readouterr().out.splitlines() == [f"bounded-response-agent {product.__version__}",
-                                                    "configuration folder: ~/.bounded-response-conf",
+                                                    "private folder: ~/.bounded-response-conf",
                                                     "runtime folder: runtime/"]
     checked = []
     monkeypatch.setattr(check_setup, "main", lambda argv: checked.append(argv) or 3)

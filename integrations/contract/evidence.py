@@ -220,10 +220,9 @@ class ContractEvidence:
                       "health": self.health, "controls": self.controls, "anomalies": self.anomalies,
                       "reference_sha256": self.catalog["sha256"],
                       "mission_dependencies": dependencies(self.references),
-                      "limitations": ["Read-only evidence. Response only proposes; a control runs only after an "
-                                      "operator approves the exact proposal, or bounded autonomy's deterministic "
-                                      "checks pass for an eligible action, and the deterministic Executor "
-                                      "rechecks it."]}
+                      "limitations": ["Read-only evidence. The Response agent only proposes; a control runs only after an "
+                                      "operator approves the exact proposal, or the automatic checks pass for an "
+                                      "eligible action, and the Execution agent rechecks it."]}
         elif name == "get_reference_catalog":
             result = self.references.catalog()
         else:

@@ -1,5 +1,5 @@
 """`bounded-agent attach` (Q2, decision D26): locate a system, find its contract, make its identities,
-check it, draft its manifest and run one agent for it; `list`, `start`, `stop` and `detach`.
+check it, draft its manifest and run one instance for it; `list`, `start`, `stop` and `detach`.
 
 Docker is a fake that answers the two fixed reads attach may run; the system is the notes service
 (tests/support/notes_system.py) on a real loopback listener. Nothing here reaches a real project, starts a
@@ -142,7 +142,7 @@ def test_attach_goes_from_a_project_to_a_running_agent_that_observes_only(home, 
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["system"] == "notes" and (folder / "TODO.md").is_file()
     assert started == [("notes", None)] and "runs: http://127.0.0.1:8001" in said
-    # The agent this attach configured loads the local draft, and observes only.
+    # Bounded Response this attach configured loads the local draft, and observes only.
     os.environ[paths.SYSTEM_ENV] = "notes"
     try:
         connector = ContractConnector(ContractSettings("notes", f"http://127.0.0.1:{live}", f"http://127.0.0.1:{live}",
@@ -150,10 +150,10 @@ def test_attach_goes_from_a_project_to_a_running_agent_that_observes_only(home, 
     finally:
         del os.environ[paths.SYSTEM_ENV]
     assert connector.manifest.pinned is False and connector.manifest.folder == folder
-    assert "isn't pinned in the local lock: the agent observes only" in connector.manifest.problem
+    assert "isn't pinned in the local lock: Bounded Response observes only" in connector.manifest.problem
     # Run again by the system's name, attach continues: the tokens and the draft are kept.
     status, said, _ = run_attach(home, docker, {}, text="notes")
-    assert status == 0 and "Continuing with notes" in said and "Kept the agent's tokens" in said
+    assert status == 0 and "Continuing with notes" in said and "Kept Bounded Response's tokens" in said
     assert "Kept the manifest" in said
     assert {name: (folder / "secrets" / name).read_text(encoding="utf-8").strip() for name in identities.TOKENS} == tokens
 
@@ -234,7 +234,7 @@ def test_up_runs_only_the_shape_attach_prints_on_this_computers_engine(tmp_path,
 
 
 def test_a_project_started_with_the_agents_override_lists_only_its_own_files(home):
-    """Found live (Q7): attached again, a project lists the agent's earlier override as one of its
+    """Found live (Q7): attached again, a project lists Bounded Response's earlier override as one of its
     files; passed twice to Compose, the merged file repeats itself and Compose refuses it."""
     override = home / "conf" / "systems" / "notes" / "compose.adapter.yaml"
 
@@ -252,7 +252,7 @@ def test_a_project_started_with_the_agents_override_lists_only_its_own_files(hom
 
 
 def test_attach_sets_up_a_computer_that_setup_hasnt_prepared(home, notes_listener):
-    """Q7: one command after install. The model can wait: with none, the agent watches and flags."""
+    """Q7: one command after install. The model can wait: with none, Bounded Response watches and flags."""
     (home / "conf" / "lock.key").unlink()
     _, live = notes_listener
     docker = FakeDocker(home / "project", {"api": [port(live)]})
@@ -282,7 +282,7 @@ def test_a_system_with_a_committed_manifest_uses_it(home, monkeypatch):
     assert attach.manifest_step(record, said.append) == "committed" and "pinned in manifests/lock.json" in said[0]
 
 
-# ----- folders, settings and the agent's processes -----
+# ----- folders, settings and Bounded Response's processes -----
 
 def test_an_attached_system_has_its_own_settings_and_runtime(home):
     shown = subprocess.run(
@@ -329,7 +329,7 @@ def test_start_runs_one_background_agent_on_a_free_port(home, monkeypatch):
     assert json.loads((home / "runtime" / "notes" / "agent.json").read_text()) == {"pid": 4242, "port": 8003}
     assert systems.load("notes").port == 8003
     assert agents.start(record, spawn=spawn).running and len(spawned) == 1  # already running: not started twice
-    # stop leaves the request the agent watches, and waits for the port to close.
+    # stop leaves the request Bounded Response watches, and waits for the port to close.
     listening = {8003}
     monkeypatch.setattr(agents.localhost, "listening", lambda port: port in listening)
     threading.Timer(0.3, lambda: listening.clear()).start()
@@ -403,7 +403,7 @@ def test_the_server_stops_gracefully_on_a_stop_request(home, monkeypatch):
 
 
 def test_stop_all_stops_only_the_running_agents_before_an_upgrade(home, monkeypatch, capsys):
-    """Found live (Q7): on Windows an upgrade can't replace an environment a running agent holds open."""
+    """Found live (Q7): on Windows an upgrade can't replace an environment a running instance holds open."""
     for system in ("notes", "other", "third"):
         systems.save(record_for(home, system))
     running = {"notes", "third"}
@@ -417,7 +417,7 @@ def test_stop_all_stops_only_the_running_agents_before_an_upgrade(home, monkeypa
     monkeypatch.setattr(agents, "stop", stop)
     assert cli.main(["stop", "--all"]) == 0
     assert stopped == ["notes", "third"] and "Stopped notes, third" in capsys.readouterr().out
-    assert cli.main(["stop", "--all"]) == 0 and "No agent was running." in capsys.readouterr().out
+    assert cli.main(["stop", "--all"]) == 0 and "No instance was running." in capsys.readouterr().out
     with pytest.raises(SystemExit, match="name a system, or give --all"):
         cli.main(["stop"])
 
@@ -466,12 +466,12 @@ def test_the_container_mode_writes_a_hardened_override_and_never_runs_it(home, m
     assert "mcp==2.2.0" in requirements and "pytest" not in requirements and "setuptools" not in requirements
     record.docker_project = "notes-demo"
     settings = systems.settings_text(record)
-    assert 'read_url = "http://api:8000"' in settings  # the agent reads on the project's network
-    assert "docker_project" not in settings  # an agent in a container reaches no Docker
+    assert 'read_url = "http://api:8000"' in settings  # Bounded Response reads on the project's network
+    assert "docker_project" not in settings  # an instance in a container reaches no Docker
     # Settings kept from a host attach don't fit the container: attach says so instead of starting it.
     (record.folder / "integrations.toml").write_text('[contract]\nsystem = "notes"\nread_url = "http://127.0.0.1:18775"\n',
                                                     encoding="utf-8")
-    assert "while this agent reaches the system at http://api:8000" in systems.stale_settings(record)
+    assert "while this instance reaches the system at http://api:8000" in systems.stale_settings(record)
     with pytest.raises(attach.Stop, match="remove the file"):
         attach.run_step(record, lambda text: None)
     # A file that isn't there is never mounted (Docker would make a folder of it); the local lock
@@ -498,10 +498,10 @@ def test_the_checker_knows_an_attached_systems_store_and_port(home, monkeypatch)
     monkeypatch.setattr(integration_settings, "INTEGRATIONS_PATH", record.folder / "integrations.toml")
     assert ContractSetup().served() == "contract/notes"  # as the server binds the runtime folder
     monkeypatch.setattr(agents, "answers_as", lambda port, system, timeout=3.0: port == 8009)
-    assert check_setup.check_dashboard_port() == check_setup.Result("OK", "Port 8009", "notes's agent runs there")
+    assert check_setup.check_dashboard_port() == check_setup.Result("OK", "Port 8009", "notes's instance runs there")
     monkeypatch.setattr(agents, "answers_as", lambda port, system, timeout=3.0: False)
     monkeypatch.setattr(check_setup.localhost, "listening", lambda port: False)
-    assert check_setup.check_dashboard_port().detail == "8009 for notes's agent"
+    assert check_setup.check_dashboard_port().detail == "8009 for notes's instance"
 
 
 def test_the_command_names_a_system_for_serve_and_check(home, monkeypatch):
@@ -524,7 +524,7 @@ def test_the_command_names_a_system_for_serve_and_check(home, monkeypatch):
 
 def test_a_system_whose_reads_are_open_is_watched_with_no_token_and_no_restart(home, signin_listener, monkeypatch):
     """Q18a, Q18e: the sign-in app, drafted, is watched at once: no secrets folder, no override, no
-    `up`; its settings name no token file and analyze with no dashboard open; its agent observes."""
+    `up`; its settings name no token file and analyze with no dashboard open; its instance observes."""
     from integrations.contract import manifest as manifests
     from integrations.contract.setup import ContractSetup
 
@@ -567,7 +567,7 @@ def test_yes_takes_every_default_and_runs_the_up_it_needs(home, signin_listener)
     assert status == 0, said
     record = systems.load("signin")
     assert (record.system, record.control_via, record.manifest) == ("signin", "http", "committed")
-    assert record.autostart is True  # Q21c: --yes takes "start this agent when you log in"
+    assert record.autostart is True  # Q21c: --yes takes "start this instance when you log in"
     assert [run[0][-2:] for run in visible.runs] == [["up", "-d"]] and started == [("signin", None)]
     assert "manifest pinned in manifests/lock.json" in said
 
@@ -669,7 +669,7 @@ def test_a_labeled_system_is_drafted_even_when_this_build_ships_its_manifest(hom
 
 
 def test_detach_lists_what_its_agent_left_and_offers_each_lasting_undo_first(home, monkeypatch):
-    """Q21b: before detach stops the agent, it lists the controls still in effect; a temporary one
+    """Q21b: before detach stops Bounded Response, it lists the controls still in effect; a temporary one
     ends by itself, and a lasting one the person keeps stays, with what that means."""
     from bounded_agent import terminal
 
@@ -688,7 +688,7 @@ def test_detach_lists_what_its_agent_left_and_offers_each_lasting_undo_first(hom
     text = "\n".join(said)
     assert "limit on 198.51.100.7 (ends by itself at 2026-11-21T12:05:00Z)" in text
     assert "disable one account on dana (lasts until it is undone)" in text
-    assert "It stays in effect. Once detached, the agent can't undo it" in text
+    assert "It stays in effect. Once detached, Bounded Response can't undo it" in text
     assert calls == ["/api/controls"] and order == ["stop"]  # listed before it stopped; no undo was asked for
 
 
@@ -728,7 +728,7 @@ def test_detach_goes_on_past_a_file_still_in_use(home, monkeypatch):
 
 
 def test_an_upgrade_starts_again_exactly_the_agents_it_stopped(home, monkeypatch):
-    """Found live (revision 12): every upgrade left the agents stopped. `stop --all` remembers which
+    """Found live (revision 12): every upgrade left the instances stopped. `stop --all` remembers which
     it stopped, and `start --again` (the installer, after the install) starts those once."""
     from datetime import datetime, timedelta, timezone
 
@@ -745,12 +745,12 @@ def test_an_upgrade_starts_again_exactly_the_agents_it_stopped(home, monkeypatch
     assert started == ["notes", "portal"] and said[-1] == "Started portal again: http://127.0.0.1:8002"
     # Used once: a second call starts nothing.
     assert agents.start_again(said.append, start_one=start) == 0 and started == ["notes", "portal"]
-    assert said[-1] == "No agent to start again."
+    assert said[-1] == "No instance to start again."
     # A record older than a day is ignored, and a `stop --all` that stopped nothing starts nothing.
     agents.stop_all(said.append, stop_one=lambda record: agents.Status(False, 8001, "stopped"))
     later = datetime.now(timezone.utc) + timedelta(days=2)
     assert agents.start_again(said.append, start_one=start, now=later) == 0 and started == ["notes", "portal"]
     running.clear()
     agents.stop_all(said.append)
-    assert said[-1] == "No agent was running."
+    assert said[-1] == "No instance was running."
     assert agents.start_again(said.append, start_one=start) == 0 and started == ["notes", "portal"]

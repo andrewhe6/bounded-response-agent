@@ -129,7 +129,7 @@ def judge(request: Mapping[str, Any], *, catalog: Any, policy: Any, history: Ite
     entry = catalog.forward(operation) if type(operation) is str else None
     if entry is None or getattr(entry, "repair", False):
         return _outcome("recommendation", [f"no connector of this system declares {str(operation)[:40]!s}: it is "
-                                           "saved for a person to review, and never sent"])
+                                           "saved for you to review, and never sent"])
     if type(policy) is not dict:
         return _outcome("denied", ["the reviewed policy is unavailable"])
     if operation not in (policy.get("allowed_actions") or []):

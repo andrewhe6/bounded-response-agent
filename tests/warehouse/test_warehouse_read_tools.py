@@ -192,7 +192,7 @@ def test_response_preflight_reads_the_analysis_of_all_six_over_mcp():
                    if entry["stage"] == "tool_result" and entry["tool"] in ANALYSIS_TOOLS)
         assert outcome["api_rounds"] == 1 and outcome["model_tool_calls"] == 0
         assert {"analyze_mission_impact", "simulate_response"} <= set(client.calls)
-        # The candidates built from the MCP results equal the ones computed in process.
+        # The options built from the MCP results equal the ones computed in process.
         events = reads.events["events"]
         context = {**(await evidence.call_tool("get_it_environment", {})).structured_content,
                    "latest_sequence": reads.events["latest_sequence"]}

@@ -6,10 +6,10 @@ combines them over the shared state in `state.State`:
 - `mcp_tools`: the MCP server and its tools.
 - `analysis`: evidence capture, the Investigation and Response workers, approval requests.
 - `review`: the operator's review, an operator-chosen alternative, the answer to a rejection.
-- `execution`: the Executor, through the grant-bound MCP control tools.
+- `execution`: the Execution agent, through the grant-bound MCP control tools.
 - `restore`: undo and repair proposals, their review and their runs.
 - `watch_wiring`: what the automatic watch reads and asks for.
-- `overview`: the read APIs for the agent dashboard: one snapshot, incidents, evidence.
+- `overview`: the read APIs for the dashboard: one snapshot, incidents, evidence.
 - `routes`: authentication, the dashboard page and the route table.
 - `deps`: what the app reaches outside itself, in one place so tests can replace it.
 """

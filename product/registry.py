@@ -1,6 +1,6 @@
-"""Which connector the agent runs with (decisions D15, D19): built from a name, never imported by the core.
+"""Which connector the instance runs with (decisions D15, D19): built from a name, never imported by the core.
 
-Each connector has a name and a dotted path (`package.module:Class`), loaded only when the agent
+Each connector has a name and a dotted path (`package.module:Class`), loaded only when Bounded Response
 asks for it, so nothing in `product/` or `webapp/` imports a connector module. A connector may also
 name its setup hooks (`product.integration.ConnectorSetup`), which load with the standard library
 alone. Three sources, in order:
@@ -11,7 +11,7 @@ alone. Three sources, in order:
   (the connector class) and, optionally, `bounded_response.setup` (its setup hooks).
 
 The private settings choose the connector by the one connector table they hold (O1a); without a
-settings file the agent runs the default connector. A connector that is unknown, isn't a connector
+settings file the instance runs the default connector. A connector that is unknown, isn't a connector
 or implements another interface version is refused with what to do about it.
 """
 
@@ -40,7 +40,7 @@ _setups: dict[str, str] = dict(BUILT_IN_SETUP)
 
 
 class ConnectorProblem(ValueError):
-    """A connector the agent can't run: unknown, not a connector, or another interface version.
+    """A connector Bounded Response can't run: unknown, not a connector, or another interface version.
     The message says which connector and how to fix it."""
 
 
@@ -68,7 +68,7 @@ def _plugins(group: str) -> dict[str, str]:
     built-in or registered name, is left out: an installed package never replaces a connector."""
     try:
         points = metadata.entry_points(group=group)
-    except Exception:  # a broken installation's metadata must not stop the agent: no plugins then
+    except Exception:  # a broken installation's metadata must not stop Bounded Response: no plugins then
         return {}
     found: dict[str, str] = {}
     for point in points:
@@ -112,8 +112,8 @@ def connector_class(name: str | None = None) -> type:
     declared = getattr(cls, "interface", None)
     if declared != INTERFACE:
         raise ConnectorProblem(
-            f"The {name} connector implements connector interface {declared!r}; this agent build speaks "
-            f"interface {INTERFACE}. Install a {name} connector built for interface {INTERFACE}, or an agent "
+            f"The {name} connector implements connector interface {declared!r}; this build speaks "
+            f"interface {INTERFACE}. Install a {name} connector built for interface {INTERFACE}, or an instance "
             "build that speaks its interface.")
     return cls
 

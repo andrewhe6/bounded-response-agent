@@ -102,7 +102,7 @@ def evidence(events: Sequence[Mapping[str, Any]], metrics: Mapping[str, Any] | N
             else:
                 continue
             if values["host"] and values["destination"]:
-                # Only events make the flows a containment targets: a metered flow is never suspicious
+                # Only events make the flows a control targets: a metered flow is never suspicious
                 # by itself, and unapproved it is unreviewed (S4).
                 metered.append({"fields": values, "series": name, "value": value, "approved": approved,
                                 "suspicious": False})

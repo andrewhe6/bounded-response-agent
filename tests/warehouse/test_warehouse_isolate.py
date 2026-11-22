@@ -44,7 +44,7 @@ def test_isolation_while_intake_is_on_the_workstation_is_refused_everywhere(lab)
     with pytest.raises(AssertionError, match="rule C12"):
         execute(lab, ACTION)
     assert not lab.transport.sent
-    # ... and so does the Executor's own precondition, on any snapshot with intake on workstation-07.
+    # ... and so does the Execution agent's own precondition, on any snapshot with intake on workstation-07.
     snapshot = {"data": {"events": [{"event_id": "evt-000001", "source_asset": "gateway",
                                      "workstation_id": "workstation-07", "event_type": "network_connection",
                                      "outcome": "observed", "detail": {

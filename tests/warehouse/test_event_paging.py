@@ -27,7 +27,7 @@ def test_a_long_run_is_read_whole_by_the_adapter_the_watch_and_the_executor(lab)
     every = [f"evt-{i:06d}" for i in range(1, latest + 1)]
     data = read_run_events(lambda after: lab.transport.reader(events_path(after)))
     assert not data["truncated"] and [e["event_id"] for e in data["events"]] == every
-    # The watch sees the whole history, so containment stays eligible.
+    # The watch sees the whole history, so control stays eligible.
     assert Scanner().scan(lab.transport.reader)["complete"] is True
     lab.refs.write_bytes(Path("reference/warehouse_reference.json").read_bytes())
     evidence = asyncio.run(WarehouseEvidence(lab.transport.reader, ReferenceStore(lab.refs)).capture(5))

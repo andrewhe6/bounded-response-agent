@@ -1,4 +1,4 @@
-"""The lab's demo sign-in app in the agent (Q14): vendored unchanged, attached by data alone.
+"""The lab's demo sign-in app in Bounded Response (Q14): vendored unchanged, attached by data alone.
 
 The vendored `signin.py` matches its SOURCE.json; no Python under `integrations/` knows it; the
 reviewed manifest this repository ships (`manifests/signin/`) is pinned and matches what the app

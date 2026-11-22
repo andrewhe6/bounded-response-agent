@@ -1,10 +1,10 @@
-"""A system's map (S3, decision D28): the Mapper's draft, and the reviewed map a person pins.
+"""A system's map (S3, decision D28): the Mapper agent's draft, and the reviewed map a person pins.
 
-The Mapper names a flow graph (product/mapper.py); code turns that into a *draft* beside the
-system's other drafts in the private configuration folder (`drafts/<system>/map.json`, with
+The Mapper agent names a flow graph (product/mapper.py); code turns that into a *draft* beside the
+system's other drafts in the private folder (`drafts/<system>/map.json`, with
 `MAP-TODO.md`): the business functions with the flows and services each depends on, which flows
 are routine, the entity groupings (which nodes serve which function), the map the dashboard can
-draw, the functions as mission-dependency records (`DEP`), what the Mapper wasn't sure of, a TODO
+draw, the functions as mission-dependency records (`DEP`), what the Mapper agent wasn't sure of, a TODO
 list, and the differences from the pinned map and from the reviewed reference. Flows the graph
 counted as suspicious are left out of a draft, with a note: a map describes the system's own work.
 
@@ -158,7 +158,7 @@ def covers(reviewed: Mapping[str, Any] | None, edge: Mapping[str, Any]) -> bool:
 
 def review(comparison: Mapping[str, Any], graph: Mapping[str, Any] | None,
            reviewed: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """Caution before review (S4): for each option of a checked comparison, the flows it may cut
+    """Caution before review (S4): for each option of a comparison, the flows it may cut
     besides the suspicious activity it targets that neither the reviewed baseline approves nor a
     pinned map covers ("May interrupt an unreviewed flow"). Bounded autonomy refuses such an option
     (product/autonomy.py); a person may still approve it. The review sits beside the comparison
@@ -193,7 +193,7 @@ def review(comparison: Mapping[str, Any], graph: Mapping[str, Any] | None,
 def drift(graph: Mapping[str, Any] | None, reviewed: Mapping[str, Any] | None) -> dict[str, Any] | None:
     """What the run's graph shows that the pinned map lacks: its flows (the suspicious ones are the
     watch's to flag, not drift) and the nodes they reach. None without a graph; without a pinned map,
-    every such flow is new. Model-free: the Mapper never runs on a scan, it is only offered again."""
+    every such flow is new. Model-free: the Mapper agent never runs on a scan, it is only offered again."""
     if not graph:
         return None
     flows = [edge for edge in graph["edges"] if edge["kind"] == "flow" and not edge["suspicious"]]
@@ -292,7 +292,7 @@ def against_reference(proposed: Mapping[str, Any], dependencies: Sequence[Mappin
 def draft(graph: Mapping[str, Any], naming: Mapping[str, Any], *, system: str, title: str,
           known_functions: Sequence[str] = (), pinned: Mapping[str, Any] | None = None,
           dependencies: Sequence[Mapping[str, Any]] = (), now: datetime | None = None) -> dict[str, Any]:
-    """The Mapper's naming of a graph as a draft map, with its TODO list. Never pinned by this."""
+    """The Mapper agent's naming of a graph as a draft map, with its TODO list. Never pinned by this."""
     keys, source, target = list(graph["fields"]), graph["source"], graph["target"]
     by_id = {edge["id"]: edge for edge in graph["edges"]}
     nodes = {node["id"]: node for node in graph["nodes"]}
@@ -312,7 +312,7 @@ def draft(graph: Mapping[str, Any], naming: Mapping[str, Any], *, system: str, t
                           "flows": mine, "services": services[:16], "description": item["reason"][:400]})
         for flow in dropped:
             left_out.append({"id": flow, "label": by_id[flow]["label"],
-                             "reason": f"suspicious when drafted; the Mapper put it under {item['function']}"})
+                             "reason": f"suspicious when drafted; the Mapper agent put it under {item['function']}"})
     for flow in sorted(suspicious - {item["id"] for item in left_out}):
         left_out.append({"id": flow, "label": by_id[flow]["label"], "reason": "suspicious when drafted"})
     serving: dict[str, list[str]] = {}
@@ -345,15 +345,15 @@ def draft(graph: Mapping[str, Any], naming: Mapping[str, Any], *, system: str, t
         if not item["flows"]:
             todo.append(f"Function {item['function']} names no flow: add the flows it needs, or remove it.")
     for name in sorted(known - {item["function"] for item in functions}):
-        todo.append(f"The Mapper named no flow for the known function {name}: add its flows, or say why it has none.")
-    todo.append("Check each function's criticality: the Mapper judged it from the graph alone.")
+        todo.append(f"The Mapper agent named no flow for the known function {name}: add its flows, or say why it has none.")
+    todo.append("Check each function's criticality: the Mapper agent judged it from the graph alone.")
     todo.append("List the services each function needs, as the system's health names them (the draft lists only "
                 "those the container runtime showed).")
     for edge in kept:
         if edge["id"] not in routine and edge["id"] not in serving:
             todo.append(f"Say what the flow {edge['label']} is for, or leave it out of the map.")
     for item in naming["unsure"]:
-        todo.append(f"The Mapper wasn't sure: {item['note']} ({', '.join(item['ids'][:4])})")
+        todo.append(f"The Mapper agent wasn't sure: {item['note']} ({', '.join(item['ids'][:4])})")
     if left_out:
         todo.append("Suspicious flows were left out; add one back only if it is the system's own routine work.")
     todo.append("Then remove the draft-only parts (draft, drafted_at, dependencies, unsure, summary, left_out, todo, "
@@ -372,8 +372,8 @@ def draft(graph: Mapping[str, Any], naming: Mapping[str, Any], *, system: str, t
 
 TODO_HEADER = """# The {system} map: a draft
 
-The Mapper drafted this map from the flow graph of run {run}. It is untrusted: until a person
-reviews it and pins it beside the manifest, the agent only adds caution for flows no reviewed map
+The Mapper agent drafted this map from the flow graph of run {run}. It is untrusted: until a person
+reviews it and pins it beside the manifest, Bounded Response only adds caution for flows no reviewed map
 covers, and nothing here changes a comparison. To pin it, work through this list in `map.json`:
 
 """

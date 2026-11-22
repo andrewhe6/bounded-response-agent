@@ -8,7 +8,7 @@ environment) it proposes, and the person confirms:
   logging driver, set for those services in the override, sent to the adapter's UDP port on
   loopback; each line is a JSON object or matches one of the log's reviewed patterns;
 - **health URLs**: the HTTP URLs the services' own health checks use, on the project's network;
-- **admin calls**: the controls the agent may propose, each a fixed apply, lift and state call to
+- **admin calls**: the controls Bounded Response may propose, each a fixed apply, lift and state call to
   the app's admin API, with the app's admin token (asked without echo, never printed).
 
 It writes the template's adapter (`systems/<system>/adapter/`: adapter.py, the vendored contract kit
@@ -190,7 +190,7 @@ def access_log(service: str, skip: list[str] | tuple[str, ...] = ()) -> dict[str
 
     Requests for the `skip` paths are left out: the adapter's own health polls and control-state
     reads, and the service's own health checks on the same paths. Recorded, they would be routine
-    events every few seconds that the agent never needs, and the watch would wait for them to stop.
+    events every few seconds that Bounded Response never needs, and the watch would wait for them to stop.
     """
     paths = sorted({path for path in skip if re.fullmatch(r"/[A-Za-z0-9/_.~-]{0,200}", path)})
     avoid = f'(?!(?:{"|".join(re.escape(path) for path in paths)})[\\s"?])' if paths else ""
@@ -321,7 +321,7 @@ def read_guess(project: str, service: str, say: Callable[[str], None], runner=No
 
 def json_log(service: str, asker: Asker, kind_field: str | None = None) -> dict[str, Any]:
     """A service's JSON lines: the kinds the person names, each an event of its own. A kind that names
-    a standard event type (a `login`, contract 1.1.0) keeps the standard's shape, so the agent's rules
+    a standard event type (a `login`, contract 1.1.0) keeps the standard's shape, so Bounded Response's rules
     read it like every other source's: it needs a field that says how it went, and each field the
     standard names comes from a field of the line (guessed from the kept fields, and asked)."""
     kind_field = asker.text(f"json_kind_field_{service}", f"  Which field of {service}'s lines says what happened? "
@@ -437,9 +437,9 @@ def _call(asker: Asker, key: str, question: str, *, state: bool = False) -> dict
 
 
 def ask_actions(asker: Asker) -> list[dict[str, Any]]:
-    """The controls the agent may propose: each a fixed call to the app's admin API."""
+    """The controls Bounded Response may propose: each a fixed call to the app's admin API."""
     actions = []
-    while asker.yes("more_actions", "Add a control the agent may propose? (a fixed call to the app's admin API)"):
+    while asker.yes("more_actions", "Add a control Bounded Response may propose? (a fixed call to the app's admin API)"):
         name = asker.text("action_name", "  Its name", check=_name)
         kind = asker.choose("action_kind", "  What kind of control is it?", [(kind, "") for kind in KINDS])
         action: dict[str, Any] = {
@@ -540,7 +540,7 @@ def offer(location: Location, asker: Asker, say: Callable[[str], None], *, name:
     """Attach's offer for a project that serves no contract: the adapter's record, or None. A project
     whose services' labels name their log format (Q18d) gets one without the question."""
     project = location.project.name
-    say(f"No service of {project} answers the agent contract. The agent can add an adapter: one more service in "
+    say(f"No service of {project} answers the agent contract. Bounded Response can add an adapter: one more service in "
         f"{project}'s project that turns its output, health checks and admin calls into the contract, without "
         "changing any file of the app's.")
     if labeled:
@@ -579,7 +579,7 @@ def offer(location: Location, asker: Asker, say: Callable[[str], None], *, name:
                                                 "(not shown)", check=_token)
         private.write(secrets_folder(record) / ADMIN_TOKEN, admin + "\n", replace=True, mode=0o644)
     else:
-        say("No admin call: the agent will observe this system only, until a person adds controls to adapter.json "
+        say("No admin call: Bounded Response will observe this system only, until you add controls to adapter.json "
             "(or V3's container-level controls apply).")
     write(record, config)
     say(f"Wrote the adapter for {system} in {record.folder / 'adapter'}: {len(config['logs'])} log(s), "
@@ -638,7 +638,7 @@ def override_text(record: Attached) -> str:
         f"    secrets: [{', '.join(names)}]",
         f"    networks: [{', '.join(record.networks or ['default'])}]",
         "    labels:",
-        '      bounded-response.agent: "read"   # D21: the agent may read this service\'s runtime, read-only',
+        '      bounded-response.agent: "read"   # D21: Bounded Response may read this service\'s runtime, read-only',
         "    restart: unless-stopped"]
     for service in record.log_services:
         lines += [f"  {service}:",

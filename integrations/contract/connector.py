@@ -7,7 +7,7 @@ actions and their exact targets, its wording, its map, its labels. Settings name
 where it listens (`[contract]`, settings.py). A manifest that isn't pinned observes only: no grant,
 human or policy, is ever issued for it.
 
-It reads, scans, captures and analyzes a contract system, compares its containments from the
+It reads, scans, captures and analyzes a contract system, compares its controls from the
 manifest's model (O7), and executes one approved control, undo or repair, verified, with at most one
 rollback (O8, executor.py).
 """
@@ -36,10 +36,10 @@ from product.comparison import matches as scanning_matches
 from product.detection.rules import lookup
 from product.reference_store import ReferenceStore
 
-ROUTINE_REASON = ("Investigation found routine activity and asked for no Response review, and the application's own checks "
-                  "found no eligible containment that would stop observed activity, so the Response model was not "
-                  "called. Trusted code proposes continued monitoring, the least disruptive alternative; an operator "
-                  "may still choose another eligible one. Investigation's assessment: ")
+ROUTINE_REASON = ("The Investigation agent found routine activity and asked for no Response review, and trusted code's checks "
+                  "found no eligible control that would stop observed activity, so the Response agent's model was not "
+                  "called. Trusted code proposes continued monitoring, the least disruptive option; you may still "
+                  "choose another eligible one. The Investigation agent's assessment: ")
 
 
 def _records(manifest: Manifest):
@@ -85,7 +85,7 @@ class ContractConnector:
         self.repair_rules = frozenset(self.manifest.data.get("repair_rules", []))
         self.detection = Detection(self.manifest.data, self.catalog.label)
         self._references = ReferenceStore(self.manifest.reference_path, _records(self.manifest))
-        # The comparison model (O7): without one, monitoring is the only candidate.
+        # The comparison model (O7): without one, monitoring is the only option.
         spec = self.manifest.data.get("comparison")
         # A targeted action's option comes from the evidence (`targeted_candidates`), not the model.
         self.model = Model(spec, [action for action in self.manifest.actions if "target_type" not in action],
@@ -172,11 +172,11 @@ class ContractConnector:
         return scanning.own(self.manifest, agent, scan, names)
 
     def contained(self, flagged: list[dict[str, Any]], own: Mapping[str, int], view: Any) -> list[str] | None:
-        """The agent's own controls that stopped every flagged attempt (a containment echo): each flag
+        """Bounded Response's own controls that stopped every flagged attempt (an echo): each flag
         a denied or failed attempt whose unit an own control, applied before it, stops, or a companion
         of such an attempt in the same batch (the manifest's `units.companions`: its process starting,
-        say), after that control. Anything else (a completed attempt, a control changed outside the
-        agent, an unhealthy mission) is analyzed."""
+        say), after that control. Anything else (a completed attempt, a control changed outside Bounded
+        Response, an unhealthy mission) is analyzed."""
         if not flagged or not own or self.model is None or any(item.get("event") is None for item in flagged):
             return None
         used, stopped, companions = set(), [], []
@@ -271,7 +271,7 @@ class ContractConnector:
 
     def comparison(self, events: list[dict[str, Any]], baseline: Mapping[str, Any], context: Mapping[str, Any],
                    analyses: Any = None) -> dict[str, Any]:
-        """The checked comparison of every candidate, from the manifest's model (O7). Response's
+        """The comparison of every option, from the manifest's model (O7). Response's
         analyses came from the same model through the read tools, so the engine recomputes them."""
         if self.model is None:
             health = context["health"]
@@ -457,7 +457,7 @@ class ContractConnector:
 
     def restore_candidates(self, scan: Mapping[str, Any], executions: list[dict[str, Any]]) -> list[dict]:
         """What would bring the system back, most urgent first: the repair of a failed service, the
-        undo of the agent's newest control, then of controls applied outside it."""
+        undo of Bounded Response's newest control, then of controls applied outside it."""
         run, found = scan.get("run_id"), []
         if scan.get("service_down_event") and self.catalog.REPAIR:
             entry = self.catalog.REGISTRY[self.catalog.REPAIR]
@@ -475,7 +475,7 @@ class ContractConnector:
         mine = {record["action"] for record in executions}
         for name, event_id in (scan.get("outside_events") or {}).items():
             entry = self.catalog.forward(name)
-            # A targeted control applied outside the agent names its target only in its event: the
+            # A targeted control applied outside Bounded Response names its target only in its event: the
             # person lifts it where they applied it.
             if event_id and entry is not None and entry.reversal and name not in mine and not entry.targeted:
                 found.append({"key": event_id, "kind": "rollback", "origin": "outside", "action": entry.reversal,

@@ -1,10 +1,10 @@
-"""The document portal through the agent, from its reviewed manifest alone (O15e).
+"""The document portal through Bounded Response, from its reviewed manifest alone (O15e).
 
 The portal, vendored from the lab (tests/fixtures/portal/, SOURCE.json), runs in process: its
-coordinator, its sync worker and its partner, over the agent's own contract_kit. The agent reaches
+coordinator, its sync worker and its partner, over Bounded Response's own contract_kit. Bounded Response reaches
 it through the contract connector and the pinned manifest in manifests/portal/; no Python in
 integrations/ knows the portal. Each row runs on a real dashboard with fake model replies (the fake
-Response picks what the instructions ask for from the checked comparison), and its expected outcome
+Response picks what the instructions ask for from the comparison), and its expected outcome
 comes from the answer key in tests/portal_evaluation/expected.json, which only tests read.
 """
 
@@ -26,7 +26,7 @@ from dashboard import log, tick
 from portal_dashboard import REPO, ROWS
 from portal_dashboard import p  # noqa: F401 - a fixture
 
-# Which of the portal's own switches each containment sets, to see the control on the portal itself.
+# Which of the portal's own switches each control sets, to see the control on the portal itself.
 SWITCHES = {"restrict_helper_flow": "restricted", "revoke_reporting_key": "revoked",
             "block_partner_destination": "blocked", "set_read_only": "read_only"}
 
@@ -77,8 +77,8 @@ def test_ambient_work_never_stales_a_capture(tmp_path, monkeypatch):
 
 
 def test_a_process_start_is_contained_only_beside_its_own_denied_attempt(tmp_path, monkeypatch):
-    """The manifest's unit companions: a process starting counts in a containment echo only when the
-    same batch holds an attempt of its unit that the agent's own control denied, after that control."""
+    """The manifest's unit companions: a process starting counts in an echo only when the
+    same batch holds an attempt of its unit that Bounded Response's own control denied, after that control."""
     connector = start_portal(tmp_path, monkeypatch).connector
     own = {"restrict_helper_flow": 10}
 
@@ -157,7 +157,7 @@ def test_each_operator_step_gets_the_containment_its_row_expects(p, row):
     assert execution["status"] == "verified" and execution["authorized_by"] == expected["authorized_by"], execution
     assert getattr(p.portal, switch) is True
     assert p.calls == ["investigation", "response"]
-    # The same step again is refused by the agent's own control: contained, with no model call.
+    # The same step again is refused by Bounded Response's own control: contained, with no model call.
     tick(p.browser, p.app)
     p.portal.attack(expected["step"])
     tick(p.browser, p.app)

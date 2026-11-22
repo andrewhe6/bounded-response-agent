@@ -1,6 +1,6 @@
 """Offline checks of the warehouse response verification contract's reference implementation.
 
-These pin the rules an Executor port must reproduce: the route allowlist, the isolation gate (C12),
+These pin the rules an Execution agent port must reproduce: the route allowlist, the isolation gate (C12),
 the covering-change precondition for a block, fail-closed evidence completeness (C3), verdict
 precedence, reversal verdicts, the two separate
 questions of control effect and mission requirements, and the mapping onto the existing Executor
@@ -155,7 +155,7 @@ def test_only_an_explicit_reviewed_authorization_opens_the_gate(monkeypatch) -> 
 
 def test_covering_change_denies_a_block_before_sending() -> None:
     # W07: CHG-WH-001 (evt-000001) covers all 9 archive requests and receipts. Every other block
-    # precondition passes, so this check alone keeps the Executor from blocking authorized work.
+    # precondition passes, so this check alone keeps the Execution agent from blocking authorized work.
     lab = Replay("W07/01-initial")
     block, _, _ = contract.preconditions(lab, "block_one_destination", lab.run_id)
     assert block.failed() == ["no_covering_change"]
@@ -181,7 +181,7 @@ def response_covers(events: list, checkpoint: str) -> bool:
     ("destination", "other.example.test", False), ("process", "fulfillment-client", False),
     ("scope", "workstation-08", False), ("outcome", "denied", False)])
 def test_covering_change_agrees_with_response(field, value, covered) -> None:
-    # The test-only Executor reference uses the same rule Response applies, so they must not drift.
+    # The test-only Execution agent reference uses the same rule Response applies, so they must not drift.
     events = evidence("W07/01-initial", "events")
     record = events["events"][0]
     assert record["event_type"] == "change_record"

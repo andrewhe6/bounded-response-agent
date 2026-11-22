@@ -54,7 +54,7 @@ def legacy_classify(event: dict[str, Any], baseline: BaselineView | dict[str, An
     if kind == "control_denial":
         return "R4", "alert", f"{_text(source)} refused an activity: {_text(detail.get('reason'))}"
     if kind == "control_changed":
-        return "R5", "alert", (f"a control changed outside the agent: {actions.label(detail.get('action'))} "
+        return "R5", "alert", (f"a control changed outside Bounded Response: {actions.label(detail.get('action'))} "
                                f"({_text(detail.get('target'), 80)})")
     if kind == "health_condition" and detail.get("available") is False:
         return "R6", "alert", "the order service reports it is unavailable"

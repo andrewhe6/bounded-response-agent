@@ -1,4 +1,4 @@
-"""Private files: the configuration folder's settings, tokens and keys (Q1c, Q2b, Q4b).
+"""Private files: the private folder's settings, tokens and keys (Q1c, Q2b, Q4b).
 
 They live outside every repository, are readable by this user only where the system has modes
 (POSIX: folders 0700, files 0600; on Windows a profile folder is the user's own already), and their
@@ -53,5 +53,5 @@ def write(path: Path, text: str, *, replace: bool = False, mode: int = 0o600) ->
 
 
 def token() -> str:
-    """A random token for an agent identity: 43 URL-safe characters."""
+    """A random token: 43 URL-safe characters."""
     return secrets.token_urlsafe(32)
