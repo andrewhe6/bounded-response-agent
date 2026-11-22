@@ -11,11 +11,13 @@ data. Never to a real system, account, firewall or host.
 
 ## Install
 
-You need **Docker Desktop** (or Docker Engine with Compose v2). The installer brings the rest
-([uv](https://docs.astral.sh/uv/), Python 3.14 and the agent, in folders of their own) and needs
-no administrator rights.
+You need **Docker Desktop** (or Docker Engine with Compose v2). Install the agent one of two
+ways; both use the same script, which brings the rest ([uv](https://docs.astral.sh/uv/), Python
+3.14 and the agent, in folders of their own), needs no administrator rights and ends the same way.
 
-**Windows**, in PowerShell:
+### Option 1: the one-line installer
+
+Installs the latest release. **Windows**, in PowerShell:
 
 ```powershell
 irm https://github.com/andrewhe6/bounded-response-agent/releases/latest/download/install.ps1 | iex
@@ -27,9 +29,29 @@ irm https://github.com/andrewhe6/bounded-response-agent/releases/latest/download
 curl -LsSf https://github.com/andrewhe6/bounded-response-agent/releases/latest/download/install.sh | sh
 ```
 
-**From a clone** (before the release is public, or to read the script first), the same script
-builds and installs the clone: `powershell -ExecutionPolicy ByPass -File install\install.ps1`
-(or `sh install/install.sh`).
+### Option 2: from a clone
+
+Installs the code in your clone: before the release is public, or to read the code first. You
+also need git. **Windows:**
+
+```powershell
+git clone https://github.com/andrewhe6/bounded-response-agent.git
+cd bounded-response-agent
+powershell -ExecutionPolicy ByPass -File install\install.ps1
+```
+
+**macOS and Linux:**
+
+```sh
+git clone https://github.com/andrewhe6/bounded-response-agent.git
+cd bounded-response-agent
+sh install/install.sh
+```
+
+The script builds the clone with uv and installs it; to upgrade, `git pull` and run it again. If
+this terminal can't find `bounded-agent` afterwards, the script says so: open a new terminal.
+
+### What happens next
 
 ```mermaid
 flowchart LR
@@ -148,8 +170,8 @@ flowchart TD
 
 ## Upgrade and uninstall
 
-Run the installer again to upgrade; your settings are kept, and the agents it stops for the
-upgrade start again. To uninstall, detach each system (`bounded-agent detach <system>`), then
+To upgrade, run the one-line installer again, or `git pull` in your clone and run its script
+again; your settings are kept, and the agents it stops for the upgrade start again. To uninstall, detach each system (`bounded-agent detach <system>`), then
 `uv tool uninstall bounded-response-agent`; [docs/install.md](docs/install.md#uninstall) says which
 folders remain.
 
