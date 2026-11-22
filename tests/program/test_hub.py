@@ -123,5 +123,5 @@ def test_status_says_one_line_per_system(s, two, capsys):
     said = []
     agents = {"alpha": agent_for(s), "beta": None}
     assert terminal.status(said.append, connect=lambda record: agents.get(record.system)) == 0
-    assert said[0].startswith("alpha  enabled  mode bounded autonomy  0 waiting")
+    assert said[0].startswith("alpha  enabled  mode Bounded autonomy  0 waiting")
     assert said[1] == "beta  not running  no dashboard"

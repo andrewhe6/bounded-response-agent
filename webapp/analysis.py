@@ -184,11 +184,11 @@ class Analysis:
             return
         refs = {"proposals": [proposal["proposal_id"]], "events": proposal["event_ids"]}
         if proposal["action"] == self.connector.catalog.MONITORING:
-            self.incident("proposed", f"Response {proposal['proposal_id']}: continue monitoring; no control "
+            self.incident("proposed", f"the Response agent's {proposal['proposal_id']}: continue monitoring; no control "
                                       "changes", stage="proposed", refs=refs, action=proposal["action"])
             self.close_incident("monitoring", "Bounded Response keeps monitoring; nothing needed a response")
             return
-        self.incident("proposed", f"Response {proposal['proposal_id']} proposes {proposal['action']} -> "
+        self.incident("proposed", f"the Response agent proposes, in {proposal['proposal_id']}, {proposal['action']} -> "
                                   f"{proposal['target']}", stage="proposed", refs=refs, action=proposal["action"])
 
     async def request_approval(self) -> None:

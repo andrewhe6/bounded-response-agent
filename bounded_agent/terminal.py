@@ -346,11 +346,11 @@ def status(say: Callable[[str], None] = print, *, connect: Callable[[Attached], 
         state = {"watching": "enabled", "paused": "disabled"}.get(row["state"], row["state"])
         parts = [record.system, state]
         if row["mode"]:
-            parts.append(f"mode {row['mode'].replace('_', ' ')}")
+            parts.append(f"mode {row['mode'].replace('_', ' ').capitalize()}")
         if row["state"] in {"watching", "paused"}:
             parts.append(f"{len(row['waiting'])} waiting")
             if row.get("stage"):
-                parts.append(f"now {stage_words(row['stage'])}")
+                parts.append(f"stage {stage_words(row['stage'])}")
             if row.get("headless"):
                 parts.append("analyzes with no dashboard open")
         parts.append(row["link"] or "no dashboard")
@@ -405,7 +405,7 @@ def follow(system: str, asker: Asker, say: Callable[[str], None] = print, *, ask
                 was_paused = bool(data.get("paused"))
             if data.get("stage") and data.get("stage") != stage:
                 stage = data["stage"]
-                say(f"now: {stage_words(stage)}")
+                say(f"stage: {stage_words(stage)}")
             response = data.get("response") or {}
             proposal = response.get("proposal")
             if proposal and proposal.get("proposal_id") not in proposals:

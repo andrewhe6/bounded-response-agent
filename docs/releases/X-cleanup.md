@@ -61,18 +61,37 @@ The module table moved to [layout.md](../reference/layout.md), which a test keep
 
 ## Seen, and left as they are
 
-The docs follow the code. These are for a later task:
+The docs follow the code, and this section fixes no behavior. These are for a later task:
 
-1. `POL-WH-RESPONSE` says that analyses run only while the dashboard is open. That is true from a clone, and
+1. **A run longer than what the system retains can't be analyzed.** Found live: the sign-in app's run held
+   2,914 events, more than the 1,024 it keeps, so each new sign-in dropped an old one. The capture's
+   `first_retained` moved, `extends` (`integrations/contract/evidence.py`) called the evidence stale, and
+   every analysis stopped with `stale_evidence` after one model call. A new run (`signin.py reset`) ended it.
+   An instance that runs for hours on a busy system reaches this.
+2. **`bounded-agent requests` says "No instance is running."** when the only instance is disabled, after the
+   line that says it is disabled (`bounded_agent/terminal.py`, `requests`).
+3. `POL-WH-RESPONSE` says that analyses run only while the dashboard is open. That is true from a clone, and
    not for an attached system (`analyze_headless`). It is a reviewed policy's text, so only its words changed.
-2. `overrides.toml` requires `trace_directory`, which nothing reads.
-3. `product/approvals.py` and the page call the request's record `approval_request`; the glossary's word is
-   request. It is a JSON key, so it stays.
-4. The lab repository links to `docs/warehouse-integration.md` in `warehouse/README.md` (line 49). That page
+4. `overrides.toml` requires `trace_directory`, which nothing reads.
+5. The lab repository links to `docs/warehouse-integration.md` in `warehouse/README.md` (line 49). That page
    is now `docs/systems/warehouse.md`. The lab's README should follow at its next release.
 
 ## Live run
 
-Not run yet. It is planned within 25 model calls, with the wheel built from this branch, on the sign-in app:
-attach by its label, review, an automatic rate limit and its follow-up, a rejection with a re-think, an
-undo, and disable and enable.
+On 2026-11-22, on the sign-in app, with the wheel that `install/install.ps1` built from this branch: 11 of
+25 model calls (Person A's cap). The app was already attached and pinned, so the upgrade was checked, not a
+first attach.
+
+| Step | Outcome |
+| --- | --- |
+| Install over the running 4.0.0 | Passed. The installer stopped the instance, installed and started it again; the store (schema 6), the local lock's pin and the tokens were kept; `bounded-agent check signin`: every line `[ OK ]` |
+| Eight failed sign-ins from `198.51.100.7`, first try | Flagged (S1) and analyzed twice; both stopped with `stale_evidence` (finding 1 above). **2 calls** |
+| The same, after `signin.py reset` | Flagged; *needs_review*; `rate_limit_logins` on `198.51.100.7` proposed; *automatic*, all 15 checks passed; applied and verified; the follow-up found it contained, and the incident closed. **4 calls** |
+| Three more clients, seven failures each | `disable_account` on `dana` proposed and judged to need approval; the next flags moved it to the inbox and were analyzed while it waited. The Response agent's reply in that analysis was refused by its checks (a step at a target the evidence doesn't name), as designed. **5 calls** |
+| `requests`, `status`, `list` | Named the request, why it needs a person, its evidence and its expiry |
+| `disable signin`, `enable signin` | The request expired with the reason; `status` and `list` said disabled; `enable` went on and said nothing was lost |
+
+**Not checked live:** a first attach and review with the new wheel, a mapping, an approval, a rejection with
+its re-think, and an undo. The request waited for Person A, who didn't answer it in this session, so it was
+left to expire. Each is covered offline (`tests/systems/test_loop.py`, `tests/webapp/test_rethink.py`,
+`tests/program/test_mapping_attach.py`, `tests/program/test_review.py`).

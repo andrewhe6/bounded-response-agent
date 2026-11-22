@@ -63,8 +63,8 @@ function system(row) {
   const running = row.state === 'watching' || row.state === 'paused';
   return h('section', { class: 'system' },
     h('header', null, h('h2', null, row.system), h('span', { class: `state ${row.state === 'paused' ? 'paused' : ''}` },
-      row.state === 'paused' ? 'disabled' : row.state), row.mode ? h('span', { class: 'muted' }, `mode: ${row.mode.replace(/_/g, ' ')}`) : null,
-      row.stage ? h('span', { class: 'muted' }, `now: ${row.stage === 'paused' ? 'disabled' : row.stage.replace(/_/g, ' ')}`) : null,
+      row.state === 'paused' ? 'disabled' : row.state), row.mode ? h('span', { class: 'muted' }, `mode: ${(row.mode.charAt(0).toUpperCase() + row.mode.slice(1)).replace(/_/g, ' ')}`) : null,
+      row.stage ? h('span', { class: 'muted' }, `stage: ${row.stage === 'paused' ? 'disabled' : row.stage.replace(/_/g, ' ')}`) : null,
       row.link ? h('a', { href: row.link, target: '_blank', rel: 'noopener noreferrer' }, 'its dashboard') : null),
     row.problem ? h('p', { class: 'problem' }, row.problem) : null,
     running ? h('p', null, h('button', { type: 'button', class: 'ghost', onclick: () => post('/api/pause',
