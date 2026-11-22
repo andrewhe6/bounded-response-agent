@@ -168,7 +168,8 @@ REPORT_SCHEMA = {"type": "object", "additionalProperties": False,
         # The capture's anomalies in the system's counters (N5c) that the report relies on; often none.
         "anomaly_ids": {"type": "array", "maxItems": 12,
                         "items": {"type": "string", "pattern": "^ANOM-[0-9A-F]{12}$"}},
-        "response_review": {"type": "boolean"},
+        "response_review": {"type": "boolean",
+                            "description": "true when risk_level is needs_review, false when it is routine"},
     },
     "required": ["assessment", "risk_level", "confidence", "observations", "hypotheses",
                  "missing_evidence", "event_ids", "reference_ids", "anomaly_ids", "response_review"]}
@@ -335,6 +336,17 @@ class ReportCitationError(ValueError):
     """A report cites evidence outside the records available to this run."""
 
 
+class ReportRuleError(ReportCitationError):
+    """A report whose risk level and response_review disagree: corrected once, as a citation is
+    (found live, revision 12: the model reported needs_review with response_review false)."""
+
+
+# Every system's instructions end with the report's own rules, whatever the connector's text says
+# (found live, revision 12: a drafted manifest's instructions didn't state them).
+REPORT_RULES = (" Report rules: risk_level routine means response_review false; needs_review means "
+                "response_review true; insufficient_evidence may set either.")
+
+
 def _validate_report(raw: str, events: set[str], references: set[str],
                      anomalies: set[str] | frozenset[str] = frozenset(), *, follow_up: bool = False) -> dict[str, Any]:
     report = _json_object(raw, MAX_MODEL_JSON_BYTES)
@@ -372,9 +384,9 @@ def _validate_report(raw: str, events: set[str], references: set[str],
     if report["risk_level"] != "insufficient_evidence" and (not report["event_ids"] or not report["reference_ids"]):
         raise ReportCitationError("The model must cite events and opened reference records.")
     if report["risk_level"] == "routine" and report["response_review"]:
-        raise ValueError("Routine assessment cannot request Response review.")
+        raise ReportRuleError("Routine assessment cannot request Response review.")
     if report["risk_level"] == "needs_review" and not report["response_review"]:
-        raise ValueError("A needs-review assessment must request Response review.")
+        raise ReportRuleError("A needs-review assessment must request Response review.")
     return report
 
 
@@ -425,7 +437,7 @@ class InvestigationRunner:
             if type(mode) is not str or not mode:
                 return self._result("unavailable", "The Investigation reads connector captures only.")
             profile = getattr(self.mcp_client, "profile", None)
-            instructions = getattr(profile, "investigation_instructions", INSTRUCTIONS)
+            instructions = getattr(profile, "investigation_instructions", INSTRUCTIONS) + REPORT_RULES
             follow_up = FOLLOW_UP.get()
             if follow_up:
                 instructions += FOLLOW_UP_NOTE
@@ -543,7 +555,8 @@ class InvestigationRunner:
                             "allowed_event_ids": sorted(evidence_events),
                             "opened_reference_ids": sorted(reference_ids),
                             "allowed_anomaly_ids": sorted(anomaly_ids),
-                            "instruction": "Correct the citations in your own report, citing only the allowed "
+                            "instruction": "Correct your own report as the feedback says: keep risk_level and "
+                                           "response_review consistent, and cite only the allowed "
                                            "event IDs, the opened reference IDs and the allowed anomaly IDs. "
                                            "Do not invent event or reference IDs. Return a complete assessment of "
                                            "the observed activity, not a report about citation validity."})

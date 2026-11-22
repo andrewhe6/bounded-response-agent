@@ -14,6 +14,7 @@ import pytest
 from fakes import report_dict
 from integrations.warehouse.profile import PROFILE
 from product.investigation import EVENT_ID_PATTERN, INSTRUCTIONS, REPORT_SCHEMA, _validate_report, load_settings, report_schema
+from test_gate import s  # noqa: E402,F401 - the sign-in app's agent, in process
 
 
 def test_report_schema_matches_application_limits() -> None:
@@ -86,3 +87,36 @@ def test_example_settings_file_is_valid() -> None:
     example = Path(__file__).resolve().parents[1] / "config" / "overrides.example.toml"
     loaded = load_settings(example)
     assert loaded.max_api_rounds >= 8 and loaded.max_output_tokens >= 4000
+
+
+def test_the_report_rules_are_in_every_instruction_and_a_disagreeing_report_is_corrected_once(s, monkeypatch):
+    """Found live (revision 12): the model reported needs_review with response_review false, which
+    the validator rightly refuses. The rules now end every system's instructions, the schema says
+    them, and such a report gets one correction round, as a citation does."""
+    from dataclasses import replace
+
+    from fakes import FakeModel, final_report, settings
+    from product import investigation
+    from product.investigation import REPORT_RULES, InvestigationRunner
+    from test_gate import ATTACKER, analyze
+    from webapp import deps
+
+    models = []
+
+    async def run(client, run_id, minutes, progress):
+        cited = [client.evidence.data["events"][-1]["event_id"]]
+        replies = [final_report(event_ids=cited, reference_ids=["BASE-SIGNIN"], risk_level="needs_review",
+                                response_review=response_review) for response_review in (False, True)]
+        model = FakeModel(*replies)
+        models.append(model)
+        return await InvestigationRunner(model, client, investigation.capped(replace(settings(), max_api_rounds=8)),
+                                         progress).run(run_id=run_id, minutes=minutes)
+    monkeypatch.setattr(deps, "run_live_investigation", run)
+    s.system.failures(ATTACKER, 6)
+    analyze(s)
+    (model,) = models
+    first, second = model.requests
+    assert first["instructions"].endswith(REPORT_RULES)
+    assert "true when risk_level is needs_review" in json.dumps(first["text"])
+    assert "must request Response review" in second["input"] and "keep risk_level and" in second["input"]
+    assert s.calls == ["response"]  # the corrected report was accepted, and Response ran on it
