@@ -290,12 +290,17 @@ def request_undo(agent: Agent, action_id: str) -> tuple[dict[str, Any] | None, s
     """Ask one agent for the undo of the verified control an action ID applied: the waiting undo's
     row, or None and why. The undo then waits for an exact approval, like any undo."""
     try:
-        candidates = agent.get("/api/rollback").get("candidates") or []
+        state = agent.get("/api/rollback")
     except Unreachable as problem:
         return None, str(problem)
+    candidates = state.get("candidates") or []
     candidate = next((item for item in candidates if item.get("action_id") == action_id), None)
     if candidate is None:
         return None, "no control it applied with that ID can be undone now"
+    pending = state.get("proposal") if state.get("status") == "proposed" else None
+    if pending and pending.get("source_proposal_id") == candidate.get("proposal_id"):
+        # The agent proposed this undo itself after its quiet period (found live, revision 12): that one waits.
+        return waiting(agent.system, {}, {}, state)[0], ""
     status, reply = agent.call("POST", "/api/rollback/request", {key: candidate[key] for key in
                                                                 ("key", "action", "target")})
     if status != 200 or type(reply) is not dict or not reply.get("proposal"):

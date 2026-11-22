@@ -146,3 +146,18 @@ def test_disable_and_enable_with_the_agent_stopped_write_its_store(attached_sign
     assert "it starts paused" in said[0] and pausing.paused(RECORD) is True
     assert pausing.state_text(RECORD, running=False) == "paused, not running"
     assert pausing.enable("signin", said.append) == 0 and pausing.paused(RECORD) is False
+
+
+def test_disable_offers_the_undo_the_agent_already_proposed(s, attached_signin):
+    """Found live (revision 12): the watch had proposed the disabled account's undo after its quiet
+    period, so disable's own request was refused; it now offers the undo already waiting."""
+    action_id = applied_both(s)
+    dashboard = s.app.state.dashboard
+    key = next(item["key"] for item in s.browser.get("/api/rollback").json()["candidates"]
+               if item.get("action_id") == action_id)
+    status, error = s.browser.portal.call(dashboard.propose_rollback, "agent", key)
+    assert error is None and s.browser.get("/api/rollback").json()["status"] == "proposed"
+    said, replies = [], iter(["y", "y"])
+    asker = Asker(interactive=True, read=lambda question: next(replies), write=said.append)
+    assert pausing.disable("signin", asker, said.append, agent=agent_for(s), sleep=lambda seconds: time.sleep(0.05)) == 0
+    assert "Undone and verified" in "\n".join(said) and s.system.disabled == set()

@@ -192,3 +192,29 @@ def test_a_rethink_through_a_fresh_analysis_stands_down_when_it_gives_nothing(s,
     # The evidence moved on, so the old proposal's fixed-order answer would be stale: it stands down.
     assert "stands down and keeps watching" in after["message"] and s.system.disabled == set()
     assert any("the re-think's fresh analysis gave no proposal" in line for line in log(s.browser, "agent"))
+
+
+def test_a_proposal_that_left_out_an_alternative_gets_one_correction(s, monkeypatch):
+    """Found live (revision 12): a reply that didn't compare every other allowed action was refused
+    outright; it now gets one correction round with the actions to compare, as a citation does."""
+    tick(s.browser, s.app)
+    models = []
+
+    async def run(client, report, digest, progress):
+        cited = [event["event_id"] for event in client.evidence.data["events"][-6:]]
+        good = proposal(action="rate_limit_logins", target=ATTACKER, event_ids=cited,
+                        reference_ids=["BASE-SIGNIN", "POL-SIGNIN-RESPONSE"])
+        good["parameters"], good["duration_seconds"] = [], None
+        good["alternatives"] = [{"action": other, "tradeoff": f"Synthetic impact of {other}"}
+                                for other in s.env.connector.profile.actions if other != "rate_limit_logins"]
+        bad = {**good, "alternatives": good["alternatives"][:1]}
+        model = FakeModel(final(bad), final(good))
+        models.append(model)
+        return await ResponseRunner(model, client, investigation.capped(replace(settings(), max_api_rounds=8)),
+                                    progress).run(report=report, evidence_digest=digest)
+    monkeypatch.setattr(deps, "run_live_response", run)
+    s.system.failures(ATTACKER, 6)
+    analyze(s)
+    (model,) = models
+    assert len(model.requests) == 2 and "list each other allowed action once" in model.requests[1]["input"]
+    assert s.system.limits == {ATTACKER: 3}

@@ -348,6 +348,11 @@ class ResponseCitationError(ValueError):
     """Citation format or evidence needs one bounded correction."""
 
 
+class ResponseComparisonError(ResponseCitationError):
+    """A proposal that didn't compare the other allowed actions: corrected once, as a citation is
+    (found live, revision 12: a re-think's reply was refused for it twice)."""
+
+
 class ResponsePolicyError(ValueError):
     """A policy or evidence precondition denies the proposed action; do not retry."""
 
@@ -426,7 +431,8 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
             or any(set(item) != {"action", "tradeoff"} or type(item["tradeoff"]) is not str
                    or not 1 <= len(item["tradeoff"]) <= 300 for item in alternatives)
             or not set(names) - {action} - set(excused) <= compared <= set(names) - {action}):
-        raise ValueError("The proposal did not compare the other allowed actions.")
+        raise ResponseComparisonError("The proposal did not compare the other allowed actions: list each other "
+                                      f"allowed action once in alternatives ({', '.join(sorted(set(names) - {action}))}).")
     event_ids = proposal["event_ids"]
     if type(event_ids) is not list:
         raise ResponseCitationError("Response event_ids must be a list of event ID strings.")
@@ -733,10 +739,11 @@ class ResponseRunner:
                         citation_correction_used = True
                         previous_id = response.id
                         next_input = json.dumps({
-                            "task": "Return one complete proposal with corrected citations. "
+                            "task": "Return one complete proposal that corrects the error below. "
                                     "Cite only IDs actually received; do not invent evidence or change "
                                     "the action merely to satisfy citations. Select 1-12 unique, representative "
-                                    "event ID strings; do not cite every repetitive event.",
+                                    "event ID strings; do not cite every repetitive event. Compare every other "
+                                    "allowed action once in alternatives.",
                             "error": reason,
                             "observed_event_ids": citable,
                             "opened_reference_ids": sorted(references),
