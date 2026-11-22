@@ -34,7 +34,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest==9.1.1", "setuptools==84.2.1"]
+test = ["pytest==9.1.1", "setuptools==84.2.1", "ruff==0.17.6"]
 
 [project.scripts]
 bounded-agent = "bounded_agent.cli:main"
@@ -59,3 +59,20 @@ reference = ["*.json"]
 templates = ["adapter/*.json", "adapter/*.md", "adapter/*.yaml", "adapter/Dockerfile"]
 deploy = ["Dockerfile", "*.yaml"]
 config = ["*.example.toml"]
+
+# The linter, for development only: the wheel doesn't depend on it. It finds unused names and real
+# mistakes; it doesn't format. Vendored copies keep the bytes their SOURCE.json hashes.
+#     python -m ruff check .
+[tool.ruff]
+target-version = "py314"
+line-length = 120
+extend-exclude = ["tests/fixtures", "integrations/warehouse/contract"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "W"]
+# E701, E731: one-line bodies and named lambdas are this project's style.
+ignore = ["E701", "E731"]
+
+[tool.ruff.lint.per-file-ignores]
+# A pytest fixture imported by name is redefined by each test that takes it as an argument.
+"tests/**" = ["F811"]

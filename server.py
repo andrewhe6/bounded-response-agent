@@ -13,7 +13,7 @@ from typing import Sequence
 
 from webapp import create_app
 
-__all__ = ["create_app", "main", "mcp"]
+__all__ = ["create_app", "main", "mcp"]  # noqa: F822 - `mcp` comes from __getattr__ below
 
 
 def __getattr__(name: str):
