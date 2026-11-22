@@ -2,8 +2,7 @@
 
 The generic authority (product/grants.py) issues, holds and consumes one-use grants; it asks
 `WarehouseGrantChecks` whether what it is about to grant, or about to spend, still matches the lab,
-the reviewed policy and the checked comparison. `WarehouseGrantAuthority` is that authority over
-these checks. Nothing here holds Docker control authority.
+the reviewed policy and the checked comparison. Nothing here holds Docker control authority.
 """
 
 from __future__ import annotations
@@ -17,7 +16,6 @@ from integrations.warehouse.actions import grantable, policy_covers
 from integrations.warehouse.response import BASELINE_ID, POLICY_ID, comparison, mission_dependencies
 from integrations.warehouse.response import NEEDS_SUSPICIOUS_TRANSFER as NEEDS_SUSPICIOUS_TRANSFER_ACTIONS
 from integrations.warehouse.impact import BACKUP, EFFECTS
-from product.grants import GrantAuthority
 from product.timeutil import timestamp
 
 # Updating the active policy requires deliberate review and a new pinned digest.
@@ -168,10 +166,3 @@ class WarehouseGrantChecks:
                     and datetime.now(timezone.utc) < timestamp(repair["expires_at"]))
         except (KeyError, TypeError, ValueError, OSError, AttributeError):
             return False
-
-
-class WarehouseGrantAuthority(GrantAuthority):
-    """The generic grant authority over the warehouse lab's checks."""
-
-    def __init__(self) -> None:
-        super().__init__(WarehouseGrantChecks())

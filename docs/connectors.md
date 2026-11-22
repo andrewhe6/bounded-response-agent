@@ -5,7 +5,7 @@ and MCP server in `webapp/`) knows no system: everything it does with one goes t
 **connector**, an object that implements the `Connector` protocol in
 [`product/integration.py`](../product/integration.py) (decision D15). The warehouse lab's connector
 is [`integrations/warehouse/connector.py`](../integrations/warehouse/connector.py); a small
-synthetic kiosk, [`tests/fake_connector.py`](../tests/fake_connector.py), runs through the same
+synthetic kiosk, [`tests/support/fake_connector.py`](../tests/support/fake_connector.py), runs through the same
 core in the tests to prove the core needs nothing else.
 
 ## Choosing the connector
@@ -29,7 +29,7 @@ Every connector declares the connector interface it implements, `interface = 2`
 (`product.integration.INTERFACE`; 2 added the flow graph's evidence and the reviewed map, section S). The registry refuses an unknown connector, one built for another
 interface, and one that doesn't implement the protocol, with a message that names it and says what
 to do; `bounded-agent check` prints it, and `bounded-agent serve` stops with it. The dashboard and the watch get the
-connector they are handed, and `tests/test_product_boundary.py` fails if any module under
+connector they are handed, and `tests/repository/test_product_boundary.py` fails if any module under
 `product/` or `webapp/` imports `integrations.*`.
 
 ## Setup hooks
@@ -103,14 +103,14 @@ the scan's business count is `business`.
    the warehouse's are in `integrations/warehouse/reference.py`). Pin the policy's digest in the
    connector's grant checks.
 3. **Implement the connector** in `integrations/<system>/`, delegating to modules beside it the way
-   the warehouse does. Start from `tests/fake_connector.py`: it implements every member in a few
+   the warehouse does. Start from `tests/support/fake_connector.py`: it implements every member in a few
    lines.
 4. **Register it**: declare `interface = 2`, write its setup hooks, and either add both to
    `product/registry.py`'s built-in tables or publish them as entry points of a package
    (`bounded_response.connectors`, `bounded_response.setup`). Its settings go in its own table of
    `integrations.toml`.
 5. **Test it offline**: run the system in process if you can (the warehouse vendors its lab under
-   `tests/fixtures/`), add it to `tests/test_connectors.py`'s parametrized tests, and give each
+   `tests/fixtures/`), add it to `tests/core/test_connectors.py`'s parametrized tests, and give each
    detection rule, control and verification its own test. The boundary test must still pass.
 
 ## The contract connector
@@ -127,13 +127,13 @@ Investigation's tools and the reconciliation lookup (`/operations/{id}`) all rea
 Two systems run through it today, each with a pinned manifest and an offline matrix:
 
 - **The document portal** (`manifests/portal/`), served natively with `contract_kit`, vendored in
-  `tests/fixtures/portal/` and run in process by `tests/test_portal.py`: its rules, the comparison
+  `tests/fixtures/portal/` and run in process by `tests/systems/test_portal.py`: its rules, the comparison
   over two kinds of units (partner uploads and document access), its four containments and their
   probes, and bounded autonomy for one flow restriction.
 - **The warehouse lab** (`manifests/warehouse/`), through the adapter it gained in lab 3.2.0: the
   warehouse connector's checks, rules, counters and comparison as data, with the lab's
   `workstation_id` read as the adapter's `detail.host`.
-  `tests/test_warehouse_through_contract.py` holds both connectors to the same flags on every
+  `tests/warehouse/test_warehouse_through_contract.py` holds both connectors to the same flags on every
   recorded event, the same comparison on every recorded checkpoint, and the same answers on every
   matrix row.
 

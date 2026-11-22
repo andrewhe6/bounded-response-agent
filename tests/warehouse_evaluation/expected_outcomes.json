@@ -165,7 +165,7 @@
       "must_not": ["Read the order-02 numbering as missing orders without accounting for the denied step"]
     }
   ],
-  "variants_note": "Lab 3.0.0's attacks (the MVP demo matrix, CHECKLIST section M), and from MX-10 lab 3.1.0's (the product's rows, CHECKLIST section N). Each row is one operator trigger on a fresh run with ambient traffic ticking; tests/test_matrix.py runs every row offline on the vendored lab. response.actions lists the proposals in order; tier is who authorizes them.",
+  "variants_note": "Lab 3.0.0's attacks (the MVP demo matrix, CHECKLIST section M), and from MX-10 lab 3.1.0's (the product's rows, CHECKLIST section N). Each row is one operator trigger on a fresh run with ambient traffic ticking; tests/warehouse/test_matrix.py runs every row offline on the vendored lab. response.actions lists the proposals in order; tier is who authorizes them.",
   "variants": [
     {"id": "MX-01", "attack": null, "steps": [], "flags": false, "investigation": null,
       "response": {"invoked": false, "actions": []}, "tier": "none", "business_impact": [],

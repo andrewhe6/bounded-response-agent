@@ -60,6 +60,11 @@ templates = ["adapter/*.json", "adapter/*.md", "adapter/*.yaml", "adapter/Docker
 deploy = ["Dockerfile", "*.yaml"]
 config = ["*.example.toml"]
 
+# The offline suite: python -m pytest -q -p no:cacheprovider. Shared helpers are in tests/support/.
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests/support"]
+
 # The linter, for development only: the wheel doesn't depend on it. It finds unused names and real
 # mistakes; it doesn't format. Vendored copies keep the bytes their SOURCE.json hashes.
 #     python -m ruff check .

@@ -18,11 +18,11 @@ agent's `[contract]` table then names `system = "warehouse"`, `read_url = "http:
 `control_via = "exec"` with this folder as `exec_dir`, `exec_service = "adapter"` and
 `exec_program = "contract-control"`, and the agent runs `manifests/warehouse/`, the warehouse
 connector's model as reviewed data. Both connectors give the same answers
-(`tests/test_warehouse_through_contract.py`); the warehouse's own connector stays the default.
+(`tests/warehouse/test_warehouse_through_contract.py`); the warehouse's own connector stays the default.
 
 The agent repo holds no lab code. P1.3g removed its frozen copy, `environments/docker_demo/`;
 the offline tests run the vendored lab in `tests/fixtures/warehouse_lab/` through
-`tests/lab_fixture.py`. Change the lab
+`tests/support/lab_fixture.py`. Change the lab
 only in bounded-response-docker.
 
 Start the lab from the `warehouse/` folder of a bounded-response-docker
@@ -47,7 +47,7 @@ the folder `BRA_CONFIG_DIR` names (template: `config/integrations.example.toml`,
 | Lab commit for agent commit `cb27139` | `6ac60dbb3f6874ac07ce03c7d19bbae5f470d985`, the subtree split of `environments/docker_demo` at agent `main` `2e5776f`; its files then moved from the repository root into `warehouse/` |
 | Releases | `warehouse-v1.0.0` (lab commit `0256c2b`, 2026-11-10), with lab code byte-identical to `cb27139`; `warehouse-v1.0.1` (lab commit `af45c40`) adds only the `verify.py --local` fix; `warehouse-v2.0.0` (lab merge commit `0980d1a`, lab #6, 2026-11-12; tagged and released 2026-11-13) adopts lab gaps G1, G2 and G4 as contract version 2; `warehouse-v2.1.0` (lab commit `7adb097` on the lab's `andrew-changes` branch, 2026-11-13) adds the six response controls, `GET /controls` and the `reconcile` step as contract 2.1.0; `warehouse-v2.1.0` and `warehouse-v2.2.0` (the repair and event paging) were published on 2026-11-15. `warehouse-v3.0.0` (the living lab: seven services, ambient traffic on `GET /components`, three new attacks and the operator console) is tagged on the merge of the lab's MVP pull request; `warehouse-v3.1.0` (lab PR #10, merge `a3ec880`, 2026-11-18) adds labeled counters on `GET /metrics` and the `siphon` attack |
 | Contract | The lab's `warehouse/contract/`, vendored at [integrations/warehouse/contract](../integrations/warehouse/contract/README.md) with its `SOURCE.json`. The agent's earlier copy, [contracts/warehouse-v1](contracts/warehouse-v1/README.md), is superseded |
-| Test fixture | The lab's `warehouse/service.py`, `components.py` and `traffic.py` (contract 3.1.0), vendored at `tests/fixtures/warehouse_lab/` from the same commit; offline tests run them in process through `tests/lab_fixture.py`, and ambient business traffic advances only when a test calls its `tick()`. No application module imports them |
+| Test fixture | The lab's `warehouse/service.py`, `components.py` and `traffic.py` (contract 3.1.0), vendored at `tests/fixtures/warehouse_lab/` from the same commit; offline tests run them in process through `tests/support/lab_fixture.py`, and ambient business traffic advances only when a test calls its `tick()`. No application module imports them |
 
 **Line endings.** The lab repo pins LF line endings, and its contract lists LF
 SHA-256 values with git blob IDs. The vendored copies (C2a, C5a) pin LF bytes in

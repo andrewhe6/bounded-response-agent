@@ -81,7 +81,7 @@ capture.
   container, so the credential never reached the host. Before teardown, the package was compared with
   the live credential inside the container (result: `clean`). The credential volume was then deleted.
 - **No lab command names, fault-hook state or expected conclusions** in this folder. An offline test,
-  `tests/test_warehouse_evidence.py`, checks this.
+  `tests/warehouse/test_warehouse_evidence.py`, checks this.
 - **No host or laptop logs, no personal data, no host paths.** All identities and hosts are synthetic
   lab values.
 

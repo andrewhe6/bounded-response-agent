@@ -1,0 +1,119 @@
+"""The approval queue (Q12, decision D36), on a real dashboard over the sign-in test system.
+
+A request that needs approval waits on the response card; when new activity needs an analysis, it
+moves to the inbox instead of being replaced, and the agent goes on: the same client keeps failing,
+a new flag is analyzed and answered with a rate limit under bounded autonomy, and the waiting
+request, approved later, is checked again and applied. A rejected request changes nothing; a newer
+request for the same action and target replaces the older; observe-only clears the inbox.
+"""
+
+from __future__ import annotations
+
+from dashboard import tick
+from signin_dashboard import analyze, ATTACKER
+from signin_dashboard import s  # noqa: F401 - a fixture
+
+
+def waiting(s):
+    return s.browser.get("/api/inbox").json()["waiting"]
+
+
+def propose_a_disable(s):
+    tick(s.browser, s.app)
+    s.choice.update(action="disable_account", target="dana")
+    s.system.failures(ATTACKER, 6)
+    analyze(s)
+    made = s.browser.get("/api/response").json()["proposal"]
+    assert made["action"] == "disable_account" and waiting(s) == []  # it waits on the card for now
+    return made
+
+
+def keep_failing(s, **choice):
+    """The client keeps failing for another minute: a new flag, and a new analysis."""
+    s.choice.clear()
+    s.choice.update(choice)
+    s.system.failures(ATTACKER, 65)
+    return analyze(s)
+
+
+def test_a_waiting_request_lets_the_agent_go_on_and_is_approved_later(s):
+    made = propose_a_disable(s)
+    overview = keep_failing(s)  # Response now picks the rate limit, and bounded autonomy applies it
+    assert s.calls == ["investigation", "response", "investigation", "response"]
+    assert overview["execution"]["status"] == "verified" and s.system.limits == {ATTACKER: 3}
+    inbox = waiting(s)
+    assert [(item["action_id"], item["action"], item["target"]) for item in inbox] == [
+        (made["action_id"], "disable_account", "dana")]
+    assert s.system.disabled == set()
+    # Approved now: the gate and the review run again on its own capture (a limit applied to the
+    # client since bears on another target), then the Executor applies exactly it.
+    reply = s.browser.post("/api/inbox/review", json={"action_id": made["action_id"], "choice": "approve"})
+    assert reply.status_code == 200, reply.text
+    s.browser.portal.call(lambda: s.app.state.executor_task)
+    assert s.system.disabled == {"dana"} and waiting(s) == []
+    states = {item["operation"]: item["state"] for item in s.app.state.store.requests()}
+    assert states == {"disable_account": "applied", "rate_limit_logins": "applied"}
+
+
+def test_a_rejected_request_changes_nothing_and_a_newer_one_replaces_the_older(s):
+    first = propose_a_disable(s)
+    keep_failing(s, action="disable_account", target="dana")   # the first moves to the inbox
+    second = s.browser.get("/api/response").json()["proposal"]
+    keep_failing(s, action="disable_account", target="dana")   # the second replaces it there
+    inbox = waiting(s)
+    assert [item["action_id"] for item in inbox] == [second["action_id"]] != [first["action_id"]]
+    assert s.browser.post("/api/inbox/review", json={"action_id": first["action_id"], "choice": "approve"}
+                          ).status_code == 409  # the replaced one is gone
+    reply = s.browser.post("/api/inbox/review", json={"action_id": second["action_id"], "choice": "reject"})
+    assert reply.status_code == 200 and reply.json()["waiting"] == [] and s.system.disabled == set()
+    states = {item["action_id"]: item["state"] for item in s.app.state.store.requests()}
+    assert states[first["action_id"]] == "cleared" and states[second["action_id"]] == "rejected"
+
+
+def test_observe_only_clears_the_inbox(s):
+    made = propose_a_disable(s)
+    keep_failing(s, action="disable_account", target="dana")
+    assert [item["action_id"] for item in waiting(s)] == [made["action_id"]]
+    reply = s.browser.post("/api/autonomy", json={"mode": "observe_only"})
+    assert reply.status_code == 200, reply.text
+    assert waiting(s) == [] and s.system.disabled == set()
+    assert {item["action_id"]: item["state"] for item in s.app.state.store.requests()}[made["action_id"]] == "cleared"
+
+
+def test_approving_from_the_inbox_moves_the_cards_waiting_proposal_there(s):
+    """Found live (Q16): a request on the card and one in the inbox; approving the inbox's moves the
+    card's into the inbox instead of refusing as busy."""
+    made = propose_a_disable(s)
+    keep_failing(s, action="disable_account", target="dana")      # the first moves to the inbox
+    second = s.browser.get("/api/response").json()["proposal"]      # the second waits on the card
+    reply = s.browser.post("/api/inbox/review", json={"action_id": made["action_id"], "choice": "approve"})
+    assert reply.status_code == 200, reply.text
+    s.browser.portal.call(lambda: s.app.state.executor_task)
+    assert s.system.disabled == {"dana"}
+    assert [item["action_id"] for item in waiting(s)] == [second["action_id"]]
+
+
+def test_a_restart_expires_the_requests_left_waiting(s):
+    propose_a_disable(s)
+    keep_failing(s, action="disable_account", target="dana")
+    store = s.app.state.store
+    assert [item["state"] for item in store.requests(("waiting",))] == ["waiting"]
+    s.app.state.dashboard.expire_after_restart()  # what a restarted server does at startup
+    assert store.requests(("waiting",)) == [] and "restarted" in store.requests(("expired",))[0]["reason"]
+
+
+def test_a_limit_autonomy_declines_is_saved_as_waiting_for_approval_and_a_restart_expires_it(s):
+    """Found live (revision 12): the gate judged a re-thought rate limit automatic and bounded
+    autonomy declined it, so it waited for a person; its saved request still said `automatic`, and
+    the restart that ended its wait left it so."""
+    assert s.browser.post("/api/autonomy", json={"mode": "approval_only"}).status_code == 200
+    tick(s.browser, s.app)
+    s.system.failures(ATTACKER, 6)
+    analyze(s)
+    response = s.browser.get("/api/response").json()
+    assert response["proposal"]["gate"]["outcome"] == "automatic" and response["operator_choice"] is None
+    assert s.system.limits == {}
+    store = s.app.state.store
+    assert [item["state"] for item in store.requests()] == ["approval"]
+    s.app.state.dashboard.expire_after_restart()
+    assert [(item["state"], "restarted" in item["reason"]) for item in store.requests()] == [("expired", True)]

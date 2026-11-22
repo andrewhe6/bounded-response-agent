@@ -313,13 +313,13 @@ The steps attach automates, for a system you build yourself:
 - **Serve the contract natively.** A Python app imports the agent's `contract_kit`: describe your
   actions (exact target, kind, reversal, disruption), probes and counters once, and record events
   as you work. The kit answers every route and keeps controls idempotent. Vendor it with
-  `python dev/vendor_kit.py <your folder>` from a clone of the agent; `tests/notes_system.py` is a
+  `python dev/vendor_kit.py <your folder>` from a clone of the agent; `tests/support/notes_system.py` is a
   complete small example. The [agent contract](contracts/agent-contract-v1/README.md) is the
   interface.
 - **Or write an adapter.** Follow the [template](../templates/adapter/README.md).
 - **Commit a reviewed manifest to this repository** instead of pinning it locally, for a system
   every install should know: `manifests/<system>/` with its digests in `manifests/lock.json`, in a
-  pull request that runs the offline suite (`tests/test_contract_connector.py` recomputes every
+  pull request that runs the offline suite (`tests/contract/test_contract_connector.py` recomputes every
   digest).
 
 ## What the agent will and won't do

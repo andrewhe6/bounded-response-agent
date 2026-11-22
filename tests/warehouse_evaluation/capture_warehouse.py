@@ -263,7 +263,7 @@ def scan_evidence() -> None:
 
 
 def package_files() -> list[Path]:
-    roots = [REPO / "warehouse", EVAL, REPO / "tests" / "test_warehouse_evidence.py"]
+    roots = [REPO / "warehouse", EVAL, REPO / "tests" / "warehouse" / "test_warehouse_evidence.py"]
     files: list[Path] = []
     for root in roots:
         if root.is_file():

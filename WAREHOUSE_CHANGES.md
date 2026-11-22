@@ -40,8 +40,8 @@ are optional drafts.
 | `warehouse/baseline/warehouse_baseline_proposal.md` | Baseline rules, the event fields behind each one, ambiguities, and open questions |
 | `warehouse/baseline/warehouse_reference.proposed.json` | Optional schema v2 draft of the reference data. Nothing loads it. Its draft policy is superseded by the reviewed `POL-WH-RESPONSE`. |
 | `tests/warehouse_evaluation/` | Scenario map, test matrix (Markdown and JSON), capture script and command transcript. Also the response verification contract, its reference implementation and recorded lab results, and the approval and grant examples. The optional lab patch drafts (`lab_patch/`) were removed in P1.3g: lab contract version 2 adopted them in bounded-response-docker. |
-| `tests/test_warehouse_evidence.py` | Offline checks for the package |
-| `tests/test_response_contract.py` | Offline checks for the contract's reference implementation |
+| `tests/warehouse/test_warehouse_evidence.py` | Offline checks for the package |
+| `tests/core/test_response_contract.py` | Offline checks for the contract's reference implementation |
 
 Scenario names and expected conclusions appear only under `tests/warehouse_evaluation/`. They are
 kept out of `warehouse/`, which is the evidence the agent can see.

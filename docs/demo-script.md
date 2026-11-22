@@ -3,7 +3,7 @@
 A presenter's walkthrough, about 25 minutes, following the demo matrix in
 [CHECKLIST.md](../CHECKLIST.md#m-mvp) and the product's rows in [section N](../CHECKLIST.md#n-product). Each step says what to click, what the audience sees, and
 what to say. The agent's wording varies from run to run; its checks don't. The offline suite runs
-every step without Docker or a model (`tests/test_matrix.py`).
+every step without Docker or a model (`tests/warehouse/test_matrix.py`).
 
 ## Before the audience arrives
 

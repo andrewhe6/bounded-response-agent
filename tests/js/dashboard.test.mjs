@@ -1,4 +1,4 @@
-// The console's pure functions, run with `node --test tests/js/dashboard.test.mjs` (tests/test_dashboard_warehouse.py
+// The console's pure functions, run with `node --test tests/js/dashboard.test.mjs` (tests/webapp/test_dashboard_warehouse.py
 // runs it when Node is installed). No DOM: these modules only build data.
 
 import assert from 'node:assert/strict';

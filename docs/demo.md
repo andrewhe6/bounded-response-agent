@@ -125,7 +125,7 @@ signin` resumes it and says what it missed. `bounded-agent dashboard` shows both
 page. Then `bounded-agent detach signin` and `bounded-agent detach bastion` (answer yes to
 remove their folders), and `docker compose down -v` in both lab folders.
 
-The same claims run offline in the test suite (`tests/test_usbc_demo.py` names the test for each),
+The same claims run offline in the test suite (`tests/systems/test_usbc_demo.py` names the test for each),
 and the live record is in [releases/v4.md](releases/v4.md#attach-like-usb-c-q8-q16).
 
 ## What you need

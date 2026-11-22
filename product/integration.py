@@ -5,7 +5,7 @@ counters mean against the reviewed baseline, which actions exist and what each w
 to apply and verify one, and how to draw it. The core (`product/`, `webapp/`) never imports a
 connector: `product.registry` builds the configured one, and everything the core does with the
 system goes through the members below. The built-in connectors live under `integrations/`;
-`tests/fake_connector.py` is a small synthetic one that
+`tests/support/fake_connector.py` is a small synthetic one that
 shows the core needs nothing else.
 
 P0.4 drafted eight methods (describe, capture, is_current, preconditions, execute, lookup, verify,
