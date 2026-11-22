@@ -44,7 +44,7 @@ def rows() -> list[dict[str, str]]:
         agent = (f"running {state.url}" if state.running else state.detail) + (" (container)" if record.mode == "container" else "")
         if paused(record):
             agent += ", disabled"
-        found.append({"system": record.system, "where": where, "agent": agent,
+        found.append({"system": record.system, "where": where, "instance": agent,
                       "manifest": f"{record.manifest}, {pin_state(record)}"})
     return found
 

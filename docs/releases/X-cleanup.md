@@ -36,7 +36,7 @@ before it was built.
 | After tests in folders (X6) | 1,613 passed, 90 seconds |
 | After the words in the program (X2) | 1,613 passed |
 | After the docs, with two new test files (X3) | 1,874 passed: the same 1,613, and 261 new checks of the docs and the words |
-| The code's structure, before and after | Compared as syntax trees with sentences and docstrings left out: no difference in any module but the removals X4 names, the pinned policy digest, and `terminal.stage_words`, which shows a disabled instance's stage as *disabled* |
+| The code's structure, before and after | Compared as syntax trees with sentences and docstrings left out: no difference in any module but the removals X4 names, the pinned policy digest, and `terminal.stage_words`, which shows a disabled instance's stage as *disabled*, and the `list` table, whose column is now *INSTANCE* |
 | `ruff check .` | All checks passed |
 | The dashboard's JavaScript tests | 14 passed |
 | The wheel, built from a copy of the tree and installed | `tests/program/test_install.py` |

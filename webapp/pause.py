@@ -3,7 +3,7 @@
 `POST /api/agent/pause` with `{"paused": true}` disables the instance; `{"paused": false}` enables it. A
 disabled instance scans nothing, starts no analysis, Mapper run or follow-up, and its grant authority
 refuses every grant at issue and at consume, as in Observe only; disabling clears its held grants,
-and the card's proposal and the inbox expire with the reason "paused". The store keeps the setting,
+and the card's proposal and the inbox expire with that reason. The store keeps the setting,
 so an instance restarted while disabled starts disabled. Enabling lets the watch go on from its stored
 cursor; its first scan says how many events the system's retention lost meanwhile, if any.
 
@@ -51,7 +51,7 @@ class Pause:
             waiting = self.pending_response()
             if waiting is not None and self.response_state.get("operator_choice") is None:
                 self.note_request(waiting, "expired", reason="paused")
-            withdrawn = self.revoke_authority("paused")
+            withdrawn = self.revoke_authority("the instance is disabled")
             self.watch.note("agent", f"disabled{where}: nothing is scanned, analyzed or sent until you enable it"
                             + (f"; withdrawn: {', '.join(withdrawn)}" if withdrawn else ""))
         else:
