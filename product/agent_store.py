@@ -266,6 +266,8 @@ class AgentStore:
                 if any(before.get(key) != record.get(key) for key in ("operation", "target", "connector")):
                     return False
                 merged = {**before, **record}  # an answer adds its source and reason to what was saved
+                if "reason" not in record:  # a reason belongs to the state that gave it (found live, revision 12)
+                    merged.pop("reason", None)
                 db.execute("UPDATE action_requests SET state = ?, record = ?, source = ?, reason = ? WHERE action_id = ?",
                            (state, _dump({**merged, "state": state}), _short(merged.get("source")),
                             _short(merged.get("reason")), record["action_id"]))

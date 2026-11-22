@@ -89,6 +89,18 @@ def test_a_request_whose_evidence_is_stale_is_refused(s):
     assert s.system.disabled == set()
 
 
+def test_a_rejections_reason_stays_with_the_rejection(s):
+    """Found live (revision 12): a request rejected with a reason, then suggested once more by the
+    fixed order and approved, still showed the rejection's reason once applied."""
+    store = s.app.state.store
+    request = {"action_id": "OP-00000000000F", "connector": "contract/signin", "operation": "disable_account",
+               "target": "dana"}
+    assert store.save_request({**request, "source": "terminal", "reason": "Not dana."}, "rejected")
+    assert store.save_request({**request, "source": "terminal"}, "approved")
+    saved = next(item for item in store.requests() if item["action_id"] == "OP-00000000000F")
+    assert saved["state"] == "approved" and "reason" not in saved and saved["source"] == "terminal"
+
+
 def test_the_token_file_is_the_users_alone_and_a_forged_source_is_refused(s, tmp_path, monkeypatch):
     path = write_api_token(tmp_path / "runtime", "per-run-token-0123456789abcdef")
     assert path.name == API_TOKEN_FILE and path.read_text(encoding="utf-8") == "per-run-token-0123456789abcdef\n"
