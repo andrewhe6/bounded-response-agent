@@ -77,8 +77,8 @@ class Inbox:
 
     def expire_after_restart(self) -> None:
         """The inbox is this server's memory: requests a stopped server left waiting can't be approved
-        any more, and their records say so (found live, Q16)."""
-        for item in self.store.requests(("waiting",), limit=100):
+        any more, and their records say so (found live, Q16), the card's (`approval`) as the inbox's."""
+        for item in self.store.requests(("waiting", "approval"), limit=100):
             self.store.save_request({**item, "reason": "the agent restarted; a waiting request doesn't outlive it"},
                                     "expired")
 

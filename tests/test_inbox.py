@@ -99,3 +99,20 @@ def test_a_restart_expires_the_requests_left_waiting(s):
     assert [item["state"] for item in store.requests(("waiting",))] == ["waiting"]
     s.app.state.dashboard.expire_after_restart()  # what a restarted server does at startup
     assert store.requests(("waiting",)) == [] and "restarted" in store.requests(("expired",))[0]["reason"]
+
+
+def test_a_limit_autonomy_declines_is_saved_as_waiting_for_approval_and_a_restart_expires_it(s):
+    """Found live (revision 12): the gate judged a re-thought rate limit automatic and bounded
+    autonomy declined it, so it waited for a person; its saved request still said `automatic`, and
+    the restart that ended its wait left it so."""
+    assert s.browser.post("/api/autonomy", json={"mode": "approval_only"}).status_code == 200
+    tick(s.browser, s.app)
+    s.system.failures(ATTACKER, 6)
+    analyze(s)
+    response = s.browser.get("/api/response").json()
+    assert response["proposal"]["gate"]["outcome"] == "automatic" and response["operator_choice"] is None
+    assert s.system.limits == {}
+    store = s.app.state.store
+    assert [item["state"] for item in store.requests()] == ["approval"]
+    s.app.state.dashboard.expire_after_restart()
+    assert [(item["state"], "restarted" in item["reason"]) for item in store.requests()] == [("expired", True)]

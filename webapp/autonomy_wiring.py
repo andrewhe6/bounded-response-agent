@@ -505,6 +505,9 @@ class AutonomyWiring:
         """Leave the proposal for the operator, saying why autonomy declined it."""
         self.response_state["autonomy"] = {"authorized": False, "reason": result["reason"],
                                            "checks": result["checks"]}
+        # It waits for a person whatever the gate judged (found live, revision 12: a request the gate
+        # judged automatic stayed `automatic` in the store while it waited, and after it lapsed).
+        self.note_request(proposal, "approval")
         # Worth a line only when autonomy could have acted: an eligible action with the switch on.
         if proposal["action"] in autonomy.eligible_actions(policy, self.connector.catalog) and self.autonomy_on():
             self.watch.note("agent", f"bounded autonomy declined {proposal['action']}: {result['reason']}; "
