@@ -99,7 +99,7 @@ sequenceDiagram
     Gate->>You: shown, never sent
   end
   Execution->>System: one control, after the journal records it
-  Execution->>Execution: verify the effect and the mission; roll back once
+  Execution->>Execution: verify the effect and the mission, roll back once if needed
   Execution->>Investigation: follow-up
 ```
 
