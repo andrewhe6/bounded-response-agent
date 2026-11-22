@@ -469,7 +469,7 @@ def build(system: str, run_id: str | None, evidence: Any) -> dict[str, Any]:
 
 
 def from_capture(connector: Any, capture: Any, metrics: Any = None, runtime: Any = None) -> dict[str, Any]:
-    """The graph of one capture: its events (the whole run, bound by the capture's digest), with
+    """The graph of one capture: the events it holds (bound by the capture's digest), with
     the latest counters and container reads the watch saw. ValueError if the connector can't say."""
     return build(served_system(connector), capture.run_id,
                  connector.flow_evidence(capture.data["events"], metrics, runtime))

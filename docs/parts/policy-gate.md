@@ -26,6 +26,7 @@ flowchart TD
 - It judges each exact request: the action, the target, the values and the evidence behind it.
 - It caps repeats on one target, and how far a plan may go.
 - It runs again when you approve a request that waited, so an approval can't outlive its evidence.
+- It says why a request waits, in the same words on the dashboard, in the terminal and on the hub.
 
 ## How it works, step by step
 
@@ -63,7 +64,7 @@ An automatic request must pass all fifteen. One failure leaves it waiting for yo
 | `least_disruptive` | No less disruptive eligible option would, by the pinned map's ranking and the manifest's |
 | `flows_reviewed` | It cuts no flow that neither the baseline nor a pinned map covers |
 | `investigation_needs_review` | The report says *needs review* |
-| `evidence_current` | The evidence is complete and current |
+| `evidence_current` | The evidence is current and covers the [whole window](investigation.md#on-a-long-run) |
 | `mission_healthy` | The mission holds |
 | `nothing_executing` | Nothing else runs |
 | `budget`, `cooldown` | The policy's budget and cooldown allow it |

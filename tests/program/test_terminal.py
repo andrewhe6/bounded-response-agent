@@ -14,7 +14,7 @@ import os
 import time
 
 
-from bounded_agent import agents, terminal
+from bounded_agent import agents, pausing, systems, terminal
 from bounded_agent.ask import Asker
 from signin_dashboard import analyze, ATTACKER
 from signin_dashboard import s  # noqa: F401 - a fixture
@@ -100,6 +100,29 @@ def test_the_token_file_is_the_users_alone_and_a_forged_source_is_refused(s, tmp
     assert status(api) == 403               # the local API token always names its source
     assert status(page, "terminal") == 403  # the page's token speaks only for the page
     assert status("not-the-token", "terminal") == 403
+
+
+def test_requests_says_why_nothing_is_listed(s, monkeypatch):
+    """Found in section X: with its only instance disabled, `requests` also said that none was running."""
+    monkeypatch.setattr(systems, "attached", lambda: [RECORD])
+    monkeypatch.setattr(pausing, "paused", lambda record: True)
+    monkeypatch.setattr(terminal, "connect", lambda record: agent_for(s))
+    said = []
+    assert terminal.requests(None, said.append) == 0
+    assert said == ["signin: disabled, so nothing waits (bounded-agent enable signin)."]
+    said.clear()
+    assert terminal.approve("OP-0000000000A1", YES, said.append) == 1
+    assert said == ["signin: disabled, so nothing waits (bounded-agent enable signin)."]
+    monkeypatch.setattr(pausing, "paused", lambda record: False)
+    said.clear()
+    assert terminal.requests(None, said.append) == 0 and said == ["Nothing waits for you."]
+    monkeypatch.setattr(terminal, "connect", lambda record: None)
+    said.clear()
+    assert terminal.requests(None, said.append) == 0
+    assert said == ["signin: its instance isn't running here (bounded-agent start signin)."]
+    monkeypatch.setattr(systems, "attached", lambda: [])
+    said.clear()
+    assert terminal.requests(None, said.append) == 0 and said == ["No system is attached yet: bounded-agent attach."]
 
 
 def test_follow_prints_the_loop_and_answers_what_waits(s):

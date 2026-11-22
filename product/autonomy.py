@@ -23,7 +23,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from product.comparison import less_disruptive_eligible
+from product.comparison import INCOMPLETE, PART_WINDOW, WHOLE_RUN, WHOLE_WINDOW, less_disruptive_eligible
 
 # Decision D23: the kinds of action this build lets run under bounded autonomy, whatever the system:
 # restricting one exact flow (reversible, the narrowest scope, verified by readback), and since D33 a
@@ -38,6 +38,7 @@ MODES = (ON, OFF, OBSERVE)
 REACH = {OBSERVE: 0, OFF: 1, ON: 2}
 DEFAULT_MODE = ON          # a fresh store starts with bounded autonomy on (D11); the switch persists
 SETTING = "autonomy_mode"  # the store's setting that keeps the operator's switch
+PART_EVIDENCE = "the system no longer holds the whole window of evidence"  # D45: what a request then says
 CHECKS = ("mode", "policy_pinned", "review_due", "action_eligible", "within_limits", "eligible_now", "stops_activity",
           "least_disruptive", "flows_reviewed", "investigation_needs_review", "evidence_current", "mission_healthy",
           "nothing_executing", "budget", "cooldown")
@@ -183,8 +184,15 @@ def gate(*, mode: str, store_available: bool, policy: Any, policy_pinned: bool, 
     check("investigation_needs_review", report.get("risk_level") == "needs_review",
           "the Investigation agent assessed the activity as needing review",
           f"the Investigation agent assessed the activity as {report.get('risk_level') or 'unknown'}, not needs_review")
-    check("evidence_current", current and comparison.get("full_run_in_window") is True,
-          "the evidence is complete and current", "the evidence is incomplete or changed since the proposal")
+    # D45: an automatic action needs the whole window of evidence, and no approved change that could
+    # have been recorded before it. A connector that doesn't say needs the whole run in the window.
+    held = comparison.get("history") or (WHOLE_RUN if comparison.get("full_run_in_window") is True else INCOMPLETE)
+    visible = comparison.get("changes_visible", True) is True
+    check("evidence_current", current and held in (WHOLE_RUN, WHOLE_WINDOW) and visible,
+          "the evidence is complete and current",
+          PART_EVIDENCE if current and held == PART_WINDOW else
+          "an approved change may have been recorded before the window of evidence"
+          if current and held == WHOLE_WINDOW else "the evidence is incomplete or changed since the proposal")
     check("mission_healthy", (comparison.get("mission") or {}).get("mission_supported") is True,
           "the mission is healthy", "the mission is not healthy")
     in_flight = 1 if executing else 0

@@ -46,7 +46,8 @@ restart. `bounded-agent enable <system>` goes on from where it left off, and say
 1. The manifest and reference are pinned, and their bytes match.
 2. The mode allows it, and the instance isn't disabled.
 3. The Policy Gate says automatic (and every automatic check passes) or you approved the exact request.
-4. The evidence is current and complete, the mission is healthy, and the control isn't in effect.
+4. The evidence is current and has no gap, the mission is healthy, and the control isn't in effect. An
+   automatic action also needs the [whole window](investigation.md#on-a-long-run) of evidence.
 5. The instance holds the writer lease and the system lock, and nothing is unsettled.
 6. A one-use grant matches the proposal, the target, the run and both digests.
 

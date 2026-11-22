@@ -28,8 +28,9 @@ flowchart LR
 
 ## How it works, step by step
 
-1. **Capture.** The connector reads the whole run (a 60-minute window): the events, the health, the controls
-   and the reference. It reads the state again to prove that nothing moved, then computes one digest.
+1. **Capture.** The connector reads the run's events that the system still holds, the health, the controls
+   and the reference. It reads the state again to prove that nothing moved, then computes one digest. The
+   analysis looks at the capture's **window**: the last 60 minutes.
 2. **Reserve a budget.** An analysis may spend 8 model calls and 150,000 tokens, shared with the Response
    agent. Each call reserves its tokens first.
 3. **Read through tools.** Trusted code reads the evidence through read-only MCP tools bound to the capture.
@@ -43,6 +44,22 @@ flowchart LR
    would stop anything. Trusted code then records continued monitoring.
 
 In a [follow-up](follow-up.md), the same agent looks at what an action did and reports a finding.
+
+## On a long run
+
+A system holds only its newest events (1,024, with the contract kit). What the capture covers of its window
+decides what may follow:
+
+| The capture holds | What may follow |
+| --- | --- |
+| The whole run, or the whole window of a longer one | Everything the policy allows |
+| Part of the window: the system no longer holds its oldest events | A proposal that says so, and only with your approval |
+| Too little to say: a gap, an event the system couldn't record, unhealthy telemetry | No control. The analysis says the evidence is incomplete |
+
+Events that leave the system's log while a request waits don't make it stale. Events that changed, or that
+were never seen, do. When a manifest describes approved changes, a control runs automatically only on a
+whole run: a change may have been recorded before the window. The warehouse connector always needs the
+[whole run](../systems/warehouse.md#limits-of-the-lab).
 
 ## The report
 
@@ -101,7 +118,7 @@ can approve.
 | Starting an analysis | `webapp/analysis.py` |
 | Captures and tools | `integrations/contract/evidence.py`, `tools.py`; `integrations/warehouse/adapter.py`, `read_tools.py` |
 | Journals | `product/runtime_store.py` |
-| Tests | `tests/core/test_investigation.py`, `test_model_calls.py`; `tests/warehouse/test_warehouse_analysis.py` |
+| Tests | `tests/core/test_investigation.py`, `test_model_calls.py`; `tests/contract/test_long_runs.py`; `tests/warehouse/test_warehouse_analysis.py` |
 
 ## Related docs
 

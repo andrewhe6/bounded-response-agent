@@ -336,6 +336,30 @@ tier, rule or review date changed. `POL-WH-RESPONSE` is pinned again as
 `4dccd9304d20d649a2cfb305e83091f3d264974787534114f6bab15acf387cd5` in `integrations/warehouse/grant.py`
 (reference still `0.8.0-reviewed`), and the shipped manifests and references in `manifests/lock.json`.
 
+### Seventh amendment: evidence on a long run (D45)
+
+*Approved by Person A on 2026-11-22.*
+
+A system holds only its newest events, and an analysis compares the last 60 minutes. Until now the
+contract connector wanted the whole run in both, so on a run older than an hour, or longer than the
+1,024 events a system keeps, nothing could be approved or run automatically, and no control could be
+undone. For every system that speaks the agent contract:
+
+- *What counts as a gap.* Events that left the system's log are none. A missing sequence, a captured
+  event that changed, an event the system couldn't record, or unhealthy telemetry is one, and then no
+  control, undo or repair is sent.
+- *Automatic.* `evidence_current` needs the whole window: the capture reaches back 60 minutes, or to
+  the run's start. Where the manifest describes approved changes (`changes`), it needs the whole run,
+  because a change may have been recorded before the window.
+- *Approval.* With only part of the window held, a control may be proposed. The proposal, the card,
+  the inbox, the terminal and the hub say that the window isn't whole, and only the operator's exact
+  approval runs it.
+- *Undo.* When a control's own event has left the log, the system's control state must name that event
+  as the control's last change; a later change refuses the undo.
+
+No action, limit, target, tier, rule or review date changes. The warehouse connector is unchanged: it
+still needs the whole run.
+
 ## Model budget
 
 These caps cover every live model call: Analyze runs, scorecards and the monitoring loop. They are

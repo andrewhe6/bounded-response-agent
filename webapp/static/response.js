@@ -1,6 +1,6 @@
 // The proposal card: what the Response agent proposes and the operator's buttons first, then why and what it
-// costs; Investigation's assessment, the comparison with the other five actions and the cited events fold
-// away under "Evidence and all six options". Approval goes through an in-page confirmation that names the exact action
+// costs; Investigation's assessment, the comparison with every other option and the cited events fold away
+// under "Evidence and all options". Approval goes through an in-page confirmation that names the exact action
 // and target; the server then holds the one-use grant.
 
 import { byId, fill, h, show } from './dom.js';
@@ -35,6 +35,15 @@ function functions(candidate) {
 export function unreviewed(proposal, action) {
   const option = (((proposal || {}).flow_review || {}).options || {})[action];
   return option && (option.flows || []).length ? option : null;
+}
+
+// D45 (pure): what a long run's evidence leaves out, as the card says it; null when the window is whole.
+export function evidenceNotice(proposal) {
+  const held = ((proposal || {}).observed_comparison || {}).history;
+  if (held === 'part_window') {
+    return "The system no longer holds this window's oldest events, so earlier activity in it could not be compared. A control needs your approval.";
+  }
+  return held === 'incomplete' ? 'The event history is incomplete, so no control is eligible.' : null;
 }
 
 function comparisonTable(proposal, act, choosable) {
@@ -143,6 +152,7 @@ export function renderResponse(overview, act) {
     proposal.selected_by === 'operator' ? h('p', { class: 'notice' }, 'You chose this from the comparison.') : null,
     proposal.agent_note ? h('p', { class: proposal.after_rejection === 'resuggested' ? 'notice warn' : 'notice' }, proposal.agent_note) : null,
     autonomyNotice(monitoring ? null : response.autonomy, awaiting),
+    evidenceNotice(proposal) ? h('p', { class: 'notice warn' }, evidenceNotice(proposal)) : null,
     !monitoring && unreviewed(proposal, proposal.action) ? h('p', { class: 'notice warn' }, unreviewed(proposal, proposal.action).note) : null,
     proposal.plan_next ? h('p', { class: 'notice info' }, `Step 1 of 2. Once this is verified, Bounded Response analyzes again and proposes ${actionLabel(proposal.plan_next)}, which the system's own rules allow only after this step.`) : null,
     (proposal.less_disruptive_eligible || []).length ? h('p', { class: 'notice warn' },
@@ -154,9 +164,9 @@ export function renderResponse(overview, act) {
     h('h3', null, 'Why'), h('p', null, proposal.reason),
     h('h3', null, 'Impact'), h('p', null, proposal.mission_impact),
     monitoring ? null : h('p', { class: 'muted' }, `Business cost: ${functions(candidate)}.`),
-    h('details', { class: 'more' }, h('summary', null, 'Evidence and all six options'),
+    h('details', { class: 'more' }, h('summary', null, 'Evidence and all options'),
       investigationView(report),
-      h('h4', null, 'All six options'), comparisonTable(proposal, act, eligible),
+      h('h4', null, 'All options'), comparisonTable(proposal, act, eligible),
       h('h4', null, 'Cited events'),
       h('p', { class: 'cites' }, (proposal.event_ids || []).map((id) => h('button', { type: 'button', class: 'link', onclick: () => act.showEvents([id]) }, shortId(id)))),
       h('dl', { class: 'facts' },

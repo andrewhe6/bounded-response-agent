@@ -6,7 +6,7 @@ import { test } from 'node:test';
 
 import { actionLabel, countdown, localTime, preconditionLabel, rate, RULES, setLabels, shortId, zoneLabel } from '../../webapp/static/format.js';
 import { modeView, reviewDestination, stageText, writeState } from '../../webapp/static/header.js';
-import { unreviewed } from '../../webapp/static/response.js';
+import { evidenceNotice, unreviewed } from '../../webapp/static/response.js';
 import { mapModel } from '../../webapp/static/map.js';
 import { nextStep, pipelineSteps } from '../../webapp/static/pipeline.js';
 import { flowmapModel, systemModel } from '../../webapp/static/tabs/system.js';
@@ -206,6 +206,15 @@ test('an option that may cut an unreviewed flow says so, and one that cuts none 
   assert.equal(unreviewed(proposal, 'narrow'), null);
   assert.equal(unreviewed(proposal, 'broad').note, 'May interrupt an unreviewed flow: a/b > c.');
   assert.equal(unreviewed({}, 'broad'), null);
+});
+
+test('a proposal on part of its window says so, and a whole one says nothing', () => {
+  const held = (history) => evidenceNotice({ observed_comparison: { history } });
+  assert.match(held('part_window'), /no longer holds this window's oldest events/);
+  assert.match(held('incomplete'), /incomplete/);
+  assert.equal(held('whole_window'), null);
+  assert.equal(held('whole_run'), null);
+  assert.equal(evidenceNotice({ observed_comparison: {} }), null);  // a connector that judges a whole run
 });
 
 test('the system tab shows the flow graph, the pinned map, the drift and offers to map again', () => {

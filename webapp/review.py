@@ -414,7 +414,7 @@ class Review:
 
     def fixed_followup(self, proposal: dict[str, Any]) -> None:
         """The fixed answer to a rejection, with no model call: the next less disruptive eligible
-        response, the same once more, or standing down."""
+        response, the same once more, or no more proposals."""
         followup = self.after_rejection(proposal)
         audit_id = "AUD-" + secrets.token_hex(6).upper()
         if followup is not None:

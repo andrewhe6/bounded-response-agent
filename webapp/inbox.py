@@ -104,7 +104,7 @@ class Inbox:
             proposal = entry["proposal"]
             waiting.append({**{key: proposal.get(key) for key in SUMMARY_KEYS if key in proposal},
                             "label": self.connector.catalog.label(proposal["action"]),
-                            "why": (proposal.get("gate") or {}).get("reasons") or [],
+                            "why": gate.why_waiting(proposal, entry["autonomy"]),
                             "parked_at": entry["parked_at"]})
         decided = [{key: item.get(key) for key in ("action_id", "operation", "target", "state", "proposal_id")}
                    | {"reason": (item.get("gate") or {}).get("reason") or item.get("reason")}

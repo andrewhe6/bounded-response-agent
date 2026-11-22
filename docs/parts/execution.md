@@ -10,7 +10,7 @@ rolls the control back once if verification fails. It never sends a control agai
 
 ```mermaid
 flowchart TD
-    G["Grant: human or policy"] --> P["Fresh, complete read<br/>still equals the capture?"]
+    G["Grant: human or policy"] --> P["Fresh read, without a gap,<br/>still equals the capture?"]
     P -- "no" --> X["Denied: nothing sent"]
     P -- "yes" --> J["Journal: dispatched,<br/>under the writer lease"]
     J --> W["One write"]
@@ -28,8 +28,8 @@ flowchart TD
 
 ## How it works, step by step
 
-1. **Check again.** A fresh, complete read of the run must still equal the capture the proposal was made on.
-   The control isn't in effect yet, and the mission is healthy.
+1. **Check again.** A fresh read of the run, without a gap, must still equal the capture the proposal was
+   made on, as far as the system still holds it. The control isn't in effect yet, and the mission is healthy.
 2. **Use the grant.** The audit entry is written, then the grant authority consumes the grant: it checks the
    bindings (proposal, target, run, evidence digest, policy digest) and the mode one last time.
 3. **Record, then send.** The operation is written as `started`, then marked `dispatched` in the same
@@ -58,6 +58,8 @@ flowchart TD
 - **An undo** lifts one control in effect: one that the Execution agent applied and verified, or one
   applied outside Bounded Response. It is proposed after a quiet period of 30 seconds, newest first, or at
   once while the mission is down. You can ask for one (`bounded-agent undo`, or the dashboard).
+- **On a long run**, the control's own event may have left the system's log. The undo then needs the
+  system's control state to name that event as the control's last change. A later change refuses it.
 - **A repair** restarts a failed service. It is proposed at once when the service fails.
 - Both need your exact approval and their own grant, and both are verified like a control.
 

@@ -121,8 +121,10 @@ control's effect is an event of type `control_changed` whose detail names the `a
 temporary control's end is one too, naming the operation that applied it, with `"reason":
 "expired"` and `in_effect` false. `first_retained` is the oldest sequence the system
 still holds: when it is above `after + 1`, events were lost, and Bounded Response says so instead of
-guessing. `truncated` is true when more events follow this page. `dropped_events` counts events
-the system could not record.
+guessing. `truncated` is true when more events follow this page. `dropped_events` counts the run's
+events that the system no longer holds (as `contract_kit` counts them) or could not record. A count
+other than 0 and `first_retained - 1` means that some were never recorded, and Bounded Response then
+refuses every control.
 
 ### Standard events
 

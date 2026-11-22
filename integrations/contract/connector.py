@@ -31,7 +31,7 @@ from integrations.contract.runtime import RuntimeReader
 from integrations.contract.settings import ContractSettings, load_contract_settings
 from integrations.contract.executor import ContractExecutor, ContractGrantChecks, derived
 from integrations.contract.tools import ContractMcpClient, captures, register_control_tools, register_tools
-from product.comparison import Model
+from product.comparison import HISTORY_LIMITS, INCOMPLETE, Model, history_of
 from product.comparison import matches as scanning_matches
 from product.detection.rules import lookup
 from product.reference_store import ReferenceStore
@@ -273,6 +273,7 @@ class ContractConnector:
                    analyses: Any = None) -> dict[str, Any]:
         """The comparison of every option, from the manifest's model (O7). Response's
         analyses came from the same model through the read tools, so the engine recomputes them."""
+        held = history_of(events, context)
         if self.model is None:
             health = context["health"]
             # The same shape the model gives, with nothing grouped into units: Response can still
@@ -282,7 +283,8 @@ class ContractConnector:
                     "mission": {"mission_supported": health["healthy"]}, "controls": context["controls"],
                     "completed_request_ids": [], "suspicious_flows": [], "suspicious_request_ids": [],
                     "denied_or_failed_request_ids": [], "receipt_ids": [], "request_count": 0,
-                    "full_run_in_window": len(events) == context["latest_sequence"], "change_records": [],
+                    "full_run_in_window": len(events) == context["latest_sequence"], "history": held,
+                    "changes_visible": True, "change_records": [],
                     "candidates": [{"action": MONITORING, "target": "", "disruption_rank": 0,
                                     "exact_target_observed": None, "supporting_event_ids": [], "stops_flows": [],
                                     "leaves_open": [], "would_stop_observed_activity": False, "enables": None,
@@ -292,10 +294,12 @@ class ContractConnector:
                                     "mission_disruption": "No additional disruption.", "limitations": []},
                                    *self.targeted_candidates(events, baseline, context)],
                     "uncertainties": ["The manifest has no comparison model: only monitoring and the actions "
-                                      "the evidence names a target for are compared."]}
+                                      "the evidence names a target for are compared.",
+                                      *HISTORY_LIMITS.get(held, ())]}
         checked = self.model.compare(events, baseline, {
             "state": state_of(context.get("controls"), context.get("health")), "run_id": context["run_id"],
-            "latest_sequence": context["latest_sequence"], "dependencies": context.get("mission_dependencies") or [],
+            "latest_sequence": context["latest_sequence"], "history": held,
+            "dependencies": context.get("mission_dependencies") or [],
             "anomalies": context.get("anomalies"), "controls": context.get("controls"), "map": self.reviewed_map})
         checked["candidates"] = [*checked["candidates"], *self.targeted_candidates(events, baseline, context)]
         return {"baseline_id": baseline["id"], **checked}
@@ -333,6 +337,8 @@ class ContractConnector:
             support = [event["event_id"] for event in events if target and lookup(event, path) == target][-12:]
             failed = ([] if target else ["it is already in effect on every target the evidence names"] if covered
                       else ["the evidence names no target"])
+            if history_of(events, context) == INCOMPLETE:
+                failed.append("complete_run_history")
             out.append({"action": name, "target": target, "disruption_rank": action["disruption"],
                         "exact_target_observed": bool(target), "supporting_event_ids": support,
                         "stops_flows": [], "leaves_open": sorted(set(counts) - {target}),
@@ -408,7 +414,7 @@ class ContractConnector:
         if not proposal or evidence is None or proposal.get("mode") != self.id or self.model is None:
             return None
         try:
-            units = self.model.units(evidence.data["events"], self.reviewed_baseline(), evidence.anomalies)
+            units = self.model.units(evidence.window_events(), self.reviewed_baseline(), evidence.anomalies)
             predicted = self.model.simulate(proposal["action"], state_of(evidence.controls, evidence.health), units)
             if predicted.get("status") != "ok":
                 return None

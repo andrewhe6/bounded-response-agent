@@ -37,7 +37,7 @@ class Analysis:
         return found.get("map") if found.get("status") == "pinned" else None
 
     def capture_graph(self, evidence: Any) -> dict[str, Any] | None:
-        """S1: a capture's flow graph (the whole run's events), with the watch's latest counters and
+        """S1: a capture's flow graph (the events it holds), with the watch's latest counters and
         container reads; None when the connector can't give it."""
         try:
             return flowgraph.from_capture(self.connector, evidence, self.watch.last_metrics, self.watch.last_runtime)

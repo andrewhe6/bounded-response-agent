@@ -15,7 +15,9 @@ capture before any model reads it. The core reads every option through the same 
 - `affected_functions`, `mission_disruption`, `could_stop`: the business cost, in words.
 
 The comparison as a whole has `candidates`, `mission` (with `mission_supported`),
-`full_run_in_window`, `change_records` and `uncertainties`.
+`full_run_in_window`, `change_records` and `uncertainties`. The engine's also has `history` (what the
+capture covers of its window, D45) and `changes_visible` (no approved change can have been recorded
+before what the capture holds): an automatic action needs the whole window and both.
 
 **The declarative engine (`Model`).** A connector that knows its system through data (the contract
 connector, from a reviewed manifest) hands the engine:
@@ -57,6 +59,24 @@ from product.flowgraph import may_match
 
 NAME = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
 State = Mapping[str, Any]
+# What a capture covers of its window (D45): every event of the run; every event of the window, of a
+# longer run; only the window's newest events, because the system no longer holds its oldest; or
+# not enough to say.
+WHOLE_RUN, WHOLE_WINDOW, PART_WINDOW, INCOMPLETE = "whole_run", "whole_window", "part_window", "incomplete"
+HISTORY_LIMITS = {
+    WHOLE_WINDOW: ("Earlier run activity is outside the window; it isn't compared.",),
+    PART_WINDOW: ("The system no longer holds the window's oldest events, so activity there can't be compared; a "
+                  "control needs your approval.",),
+    INCOMPLETE: ("The event history is incomplete, so no control is eligible.",)}
+
+
+def history_of(events: Sequence[Mapping[str, Any]], context: Mapping[str, Any]) -> str:
+    """What the capture covers of its window, as the connector says (`context["history"]`). A
+    connector that doesn't say needs the whole run in the window."""
+    held = context.get("history")
+    if held in (WHOLE_RUN, WHOLE_WINDOW, PART_WINDOW, INCOMPLETE):
+        return held
+    return WHOLE_RUN if len(events) == context["latest_sequence"] else INCOMPLETE
 
 
 def less_disruptive_eligible(checked: Mapping[str, Any], chosen: str, rank: str = "disruption_rank") -> list[str]:
@@ -475,11 +495,11 @@ class Model:
         return records
 
     def _failed(self, action: Mapping[str, Any], prediction: Mapping[str, Any], state: State, stopped: list,
-                covered: bool, full_run: bool, supported: bool) -> list[str]:
+                covered: bool, held: str, supported: bool) -> list[str]:
         if action["name"] == self.monitoring:
             return []
         failed = []
-        if not full_run:
+        if held == INCOMPLETE:
             failed.append("complete_run_history")
         if not supported:
             failed.append("mission_healthy")
@@ -499,10 +519,11 @@ class Model:
         """The comparison of every option on one capture.
 
         `context` has the state (`state`, or None when the control state is unavailable), the run
-        (`run_id`, `latest_sequence`), the mission dependency records (`dependencies`), the frozen
-        anomalies, and the system's `controls` as read (shown as is)."""
+        (`run_id`, `latest_sequence`), what the capture covers of its window (`history`), the mission
+        dependency records (`dependencies`), the frozen anomalies, and the system's `controls` as read
+        (shown as is)."""
         state = context.get("state")
-        full_run = len(events) == context["latest_sequence"]
+        full_run, held = len(events) == context["latest_sequence"], history_of(events, context)
         units = self.units(events, baseline, context.get("anomalies"))
         requests = [e for e in events if self.requests is not None and matches(e, self.requests)]
         completed = [e for e in requests if self.completed is not None and matches(e, self.completed)]
@@ -521,7 +542,7 @@ class Model:
             outcomes = self.simulate(name, state, units).get("flows", []) if prediction["status"] == "ok" else []
             stopped = [unit for unit, item in zip(units, outcomes) if item["open_before"] and not item["open_after"]]
             scoped = [unit for unit in units if name != self.monitoring and self.stops(name, unit)]
-            failed = (self._failed(action, prediction, state, stopped, covered, full_run, supported)
+            failed = (self._failed(action, prediction, state, stopped, covered, held, supported)
                       if prediction["status"] == "ok" else ["control_state_available"])
             observed = action["target_observed"]
             candidates.append({
@@ -562,10 +583,12 @@ class Model:
                 "suspicious_request_ids": [event_id for unit in units for event_id in unit["event_ids"]],
                 "denied_or_failed_request_ids": [e["event_id"] for e in requests if e not in completed],
                 "receipt_ids": [e["event_id"] for e in receipts], "change_records": changes,
-                "request_count": len(requests), "full_run_in_window": full_run, "candidates": candidates,
+                "request_count": len(requests), "full_run_in_window": full_run, "history": held,
+                "changes_visible": full_run or self.changes is None, "candidates": candidates,
                 # A reviewed model with no uncertainties of its own still names the one every prediction has.
                 "uncertainties": [*(self.uncertainties or [self.limitation]), *([] if full_run else [
                     "Earlier run activity is outside the window; a run-wide request bound cannot be confirmed."]),
+                    *(HISTORY_LIMITS[held] if held == PART_WINDOW else ()),
                     *([] if not mapped else [
                         f"Business functions and disruption ranks follow the map a person reviewed on "
                         f"{mapped['reviewed_on']}; each option keeps the manifest's order as its manifest_rank."])]}

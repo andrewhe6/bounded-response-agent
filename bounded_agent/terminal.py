@@ -28,6 +28,7 @@ from typing import Any, Callable
 from bounded_agent import agents, systems
 from bounded_agent.ask import Asker
 from bounded_agent.systems import Attached
+from product.gate import why_waiting
 
 TOKEN_FILE = "agent.token"
 SOURCE = "terminal"
@@ -108,6 +109,8 @@ def running(system: str | None = None, say: Callable[[str], None] = print) -> li
     """The running instances of every attached system, or of one."""
     records = [systems.load(system)] if system else systems.attached()
     found = []
+    if not records:
+        say("No system is attached yet: bounded-agent attach.")
     for record in records:
         if record is None:
             say(f"{system} isn't attached (bounded-agent list).")
@@ -143,7 +146,7 @@ def waiting(system: str, response: dict[str, Any], inbox: dict[str, Any], restor
             and proposal.get("action_id")):
         rows.append({"system": system, "id": proposal["action_id"], "where": "card", "proposal": proposal,
                      "action": proposal["action"], "target": proposal["target"], "values": _values(proposal),
-                     "why": "; ".join((proposal.get("gate") or {}).get("reasons") or [])
+                     "why": "; ".join(why_waiting(proposal, response.get("autonomy")))
                      or "it needs your exact approval",
                      "events": [*proposal.get("event_ids", []), *proposal.get("anomaly_ids", [])][:5],
                      "expires_at": proposal.get("expires_at")})
@@ -184,8 +187,8 @@ def requests(system: str | None, say: Callable[[str], None] = print, *, found: l
         show(row, say)
         say(f"  answer: bounded-agent approve {row['id']}  |  bounded-agent reject {row['id']}"
             + (" [--reason TEXT]" if row["where"] != "undo" else ""))
-    if not rows:
-        say("Nothing waits for you." if found else "No instance is running.")
+    if found and not rows:
+        say("Nothing waits for you.")
     return 0
 
 
@@ -198,7 +201,8 @@ def _find(action_id: str, found: list[Agent], say: Callable[[str], None]) -> tup
             continue
         if row is not None:
             return agent, row
-    say(f"Nothing waits with the ID {action_id[:40]}: it was answered, replaced or expired (bounded-agent requests).")
+    if found:
+        say(f"Nothing waits with the ID {action_id[:40]}: it was answered, replaced or expired (bounded-agent requests).")
     return None
 
 
@@ -310,7 +314,8 @@ def request_undo(agent: Agent, action_id: str) -> tuple[dict[str, Any] | None, s
 
 def undo(action_id: str, say: Callable[[str], None] = print, *, found: list[Agent] | None = None) -> int:
     """Ask for the undo of the verified control an action ID applied; it then waits for approval."""
-    for agent in running(None, say) if found is None else found:
+    found = running(None, say) if found is None else found
+    for agent in found:
         row, error = request_undo(agent, action_id)
         if row is None:
             if not error.startswith("no control it applied"):
@@ -320,7 +325,8 @@ def undo(action_id: str, say: Callable[[str], None] = print, *, found: list[Agen
         say(f"The undo {row['id']} ({row['action']} on {row['target']}) waits for your approval: "
             f"bounded-agent approve {row['id']}")
         return 0
-    say(f"No control the instances applied with the ID {action_id[:40]} can be undone now.")
+    if found:
+        say(f"No control the instances applied with the ID {action_id[:40]} can be undone now.")
     return 1
 
 

@@ -1,8 +1,9 @@
 # Section X: clean up the repository, verification record
 
-Section X (decision D42) changes words, files and folders, not behavior. It was built on the branch
-`cleanup`, from `main` at `caee620` (section Q's merge), on 2026-11-22. The choices were Person A's, made
-before it was built.
+Section X (decision D42) changes words, files and folders. X1 to X7 change no behavior; X8 fixes the bugs that
+they and a review of every doc found, and does ([found and fixed](#found-and-fixed), decision D45). It was
+built on the branch `cleanup`, from `main` at `caee620` (section Q's merge), on 2026-11-22. The choices were
+Person A's, made before it was built.
 
 ## What changed
 
@@ -14,7 +15,7 @@ before it was built.
 | X5 | LF line endings everywhere; ruff as a development-only linter |
 | X6 | Tests in folders by area, shared helpers in `tests/support/` |
 
-## What stayed the same
+## What stayed the same in X1 to X7
 
 - **Every name code, a file, a route, a store or another repository uses.** JSON keys (`candidates`,
   `alternatives`, `paused`), stored values, routes, settings, modules, the command and the package.
@@ -59,22 +60,28 @@ differ in substance, each on purpose:
 
 The module table moved to [layout.md](../reference/layout.md), which a test keeps complete.
 
-## Seen, and left as they are
+## Found and fixed
 
-The docs follow the code, and this section fixes no behavior. These are for a later task:
+X1 to X7 listed what they found and fixed none of it, because the docs followed the code. X8 fixes it, with
+what a review of every doc against the code found after them. Gaps in functionality, which aren't bugs, are
+in the [checklist](../../CHECKLIST.md#z-reliability-and-safety-gaps).
 
-1. **A run longer than what the system retains can't be analyzed.** Found live: the sign-in app's run held
-   2,914 events, more than the 1,024 it keeps, so each new sign-in dropped an old one. The capture's
-   `first_retained` moved, `extends` (`integrations/contract/evidence.py`) called the evidence stale, and
-   every analysis stopped with `stale_evidence` after one model call. A new run (`signin.py reset`) ended it.
-   An instance that runs for hours on a busy system reaches this.
-2. **`bounded-agent requests` says "No instance is running."** when the only instance is disabled, after the
-   line that says it is disabled (`bounded_agent/terminal.py`, `requests`).
-3. `POL-WH-RESPONSE` says that analyses run only while the dashboard is open. That is true from a clone, and
-   not for an attached system (`analyze_headless`). It is a reviewed policy's text, so only its words changed.
-4. `overrides.toml` requires `trace_directory`, which nothing reads.
-5. The lab repository links to `docs/warehouse-integration.md` in `warehouse/README.md` (line 49). That page
-   is now `docs/systems/warehouse.md`. The lab's README should follow at its next release.
+**A long run (D45).** Found live: the sign-in app's run held 2,914 events, more than the 1,024 it keeps, so
+each new sign-in pushed an old one out, and every analysis stopped with `stale_evidence` after one model call.
+Reproduced offline, it was wider than that:
+
+| On a run | Before | Now |
+| --- | --- | --- |
+| Longer than the system's log | Each analysis was stale, or the Response agent refused incomplete evidence | Analyzed. With part of the window held, the request says so and needs approval |
+| Older than 60 minutes | A control was proposed, declined as automatic, and every approval refused (*evidence changed*) | Automatic within the limits, or approved |
+| Whose control event left the log | Its undo was refused (`inconclusive_evidence_incomplete`), and the control no longer counted as Bounded Response's own | Undone, when the system still names that event as the control's last change |
+| Longer than 1,100 events held | The capture held the oldest ones, and was always incomplete | The capture holds the newest ones |
+
+An event that the system couldn't record, a missing sequence or a captured event that changed still refuses
+every control. The rule is in [investigation.md](../parts/investigation.md#on-a-long-run), the decision in
+[0002](../decisions/0002-autonomy-policy.md) (seventh amendment), the threat is T45, and the tests are
+`tests/contract/test_long_runs.py`. No existing test changed. With it, a request within the automatic limits
+that a check declined says which check, in the terminal, the inbox and the hub: they gave the gate's reason.
 
 ## Live run
 

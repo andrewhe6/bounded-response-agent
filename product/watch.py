@@ -61,7 +61,7 @@ from product.integration_settings import WatchSettings
 SCAN_SECONDS = 2                           # [watch] scan_seconds (Q10c: events as they arrive)
 DASHBOARD_TIMEOUT = timedelta(seconds=15)  # the dashboard polls every second
 AUTO_ROUNDS = 2                            # model rounds per stage in an automatic analysis
-AUTO_MINUTES = 60                          # the widest window, so the whole run is reviewed
+AUTO_MINUTES = 60                          # the widest window: the run, or a long run's last hour (D45)
 LOG_LIMIT = 500  # with a SCAN line every 2 seconds: about 17 minutes of history
 RETRY_REFUSED = timedelta(seconds=30)      # a refused automatic analysis keeps its flags and retries
 # Flagged activity has settled at a scan with no new event, or, on a system whose routine traffic

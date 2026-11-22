@@ -41,6 +41,7 @@ from datetime import datetime, timedelta
 from typing import Any, Iterable, Mapping
 
 from product import autonomy
+from product.comparison import PART_WINDOW
 
 OUTCOMES = ("automatic", "approval", "denied", "recommendation")
 NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
@@ -203,6 +204,20 @@ def judge(request: Mapping[str, Any], *, catalog: Any, policy: Any, history: Ite
     if why_not:
         return _outcome("approval", why_not)
     return _outcome("automatic", [f"{operation} on {target} fits the policy's automatic limits"])
+
+
+def why_waiting(proposal: Mapping[str, Any], judged: Any = None) -> list[str]:
+    """Why a request waits for a person, as every place that lists it says: the gate's reasons or, for
+    one within the automatic limits, the automatic check that failed (`judged`); and that the system
+    no longer holds the whole window of evidence (D45), when it doesn't."""
+    result, declined = proposal.get("gate") or {}, (judged or {}).get("reason")
+    reasons = list(result.get("reasons") or [])
+    if result.get("outcome") == "automatic" and declined:
+        reasons = [f"within the automatic limits, but {declined}"]
+    if ((proposal.get("observed_comparison") or {}).get("history") == PART_WINDOW
+            and not any(autonomy.PART_EVIDENCE in line for line in reasons)):
+        reasons.append(autonomy.PART_EVIDENCE)
+    return reasons
 
 
 def request(proposal: Mapping[str, Any], connector_id: str) -> dict[str, Any]:
