@@ -70,6 +70,35 @@ def test_a_rejected_request_changes_nothing_and_a_newer_one_replaces_the_older(s
     assert states[first["action_id"]] == "cleared" and states[second["action_id"]] == "rejected"
 
 
+def state_of(s, made) -> tuple[str, str]:
+    record = next(item for item in s.app.state.store.requests() if item["action_id"] == made["action_id"])
+    return record["state"], record.get("reason")
+
+
+def test_a_request_that_lapses_on_the_card_is_recorded_as_expired(s):
+    """Found live (section X): its record still said `approval` until the instance restarted."""
+    made = propose_a_disable(s)
+    assert state_of(s, made)[0] == "approval"
+    s.app.state.dashboard.response_state["proposal"]["expires_at"] = "2000-01-01T00:00:00+00:00"
+    assert s.browser.get("/api/response").json()["stale_reason"] == "expired"
+    assert state_of(s, made) == ("expired", "it waited past its proposal's lifetime")
+
+
+def test_a_request_the_system_changed_under_is_recorded_as_expired(s):
+    made = propose_a_disable(s)
+    s.system.disabled.add("bob")  # another control, applied outside Bounded Response
+    s.system.contract.new_run()  # and a new run: nothing captured holds any more
+    assert s.browser.get("/api/response").json()["stale_reason"] == "evidence_changed"
+    assert state_of(s, made) == ("expired", "the system changed before it was answered")
+
+
+def test_a_request_withdrawn_from_the_card_is_recorded_as_cleared(s):
+    made = propose_a_disable(s)
+    assert s.browser.post("/api/autonomy", json={"mode": "observe_only"}).status_code == 200
+    state, reason = state_of(s, made)
+    assert state == "cleared" and "bserve only" in reason
+
+
 def test_observe_only_clears_the_inbox(s):
     made = propose_a_disable(s)
     keep_failing(s, action="disable_account", target="dana")

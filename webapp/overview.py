@@ -37,8 +37,13 @@ class Overview:
     def mark_stale(self, proposal: dict[str, Any]) -> None:
         """The waiting proposal no longer applies: its time ran out, or the system changed under it."""
         if self.response_state["proposal"] is proposal and self.response_state["status"] == "completed":
+            why = self.stale_reason(proposal)
+            if proposal.get("approval_required") and self.response_state.get("operator_choice") is None:
+                # Its record said that it still waited until a restart (found live, section X).
+                self.note_request(proposal, "expired", reason="it waited past its proposal's lifetime"
+                                  if why == "expired" else "the system changed before it was answered")
             self.response_state.update({"status": "stale_evidence",
-                                        "proposal": None, "stale_reason": self.stale_reason(proposal),
+                                        "proposal": None, "stale_reason": why,
                                         # Whether the operator still owed it an answer; a lapsed monitoring
                                         # recommendation needs no notice.
                                         "stale_awaiting": bool(proposal.get("approval_required")),

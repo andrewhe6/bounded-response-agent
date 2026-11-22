@@ -214,11 +214,11 @@ def asker_for(args: argparse.Namespace):
 
 
 def lines_as_they_come() -> None:
-    """Write each line as it is printed, when the output is a file or a pipe too: `follow ... > file`
-    wrote nothing until it ended."""
+    """Write each line as it is printed, when the output is a file or a pipe too (`follow ... > file`
+    wrote nothing until it ended), and escape a character the file's encoding lacks instead of stopping."""
     for stream in (sys.stdout, sys.stderr):
         try:
-            stream.reconfigure(line_buffering=True)
+            stream.reconfigure(line_buffering=True, errors="backslashreplace")
         except (AttributeError, ValueError, OSError):
             pass  # not a text stream of the interpreter's own
 

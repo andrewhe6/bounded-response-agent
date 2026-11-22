@@ -90,16 +90,17 @@ def test_the_command_prints_its_version_and_runs_the_checker_and_the_server(monk
 
 
 def test_each_line_is_written_as_it_is_printed_to_a_file_too(monkeypatch):
-    """`bounded-agent follow ... > file` wrote nothing until it ended (found in section X)."""
+    """`bounded-agent follow ... > file` wrote nothing until it ended (found in section X). A name from
+    the system's events that the file's encoding lacks (a Windows code page, say) doesn't stop it."""
     raw = io.BytesIO()
-    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(io.BufferedWriter(raw), encoding="utf-8"))
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(io.BufferedWriter(raw), encoding="cp1252"))
     cli.lines_as_they_come()
-    print("stage: watching")
-    written = raw.getvalue().decode().strip()
+    print("flagged: a login as \u5c71 was refused")
+    written = raw.getvalue().decode("cp1252").strip()
     monkeypatch.setattr(sys, "stdout", object())  # a stream that can't be changed is left as it is
     cli.lines_as_they_come()
     monkeypatch.undo()
-    assert written == "stage: watching"
+    assert written == "flagged: a login as \\u5c71 was refused"
 
 
 def test_pyproject_matches_the_pins_and_names_the_command():

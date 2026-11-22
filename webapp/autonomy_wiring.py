@@ -240,6 +240,9 @@ class AutonomyWiring:
             withdrawn.append("the approval request")
         if proposal is not None:
             withdrawn.append(proposal["proposal_id"])
+            if (proposal.get("approval_required") and self.response_state.get("operator_choice") is None
+                    and not self.paused):  # disabling records it itself
+                self.note_request(proposal, "cleared", reason=reason[:200])
             self.response_state.update({
                 "status": "stale_evidence", "proposal": None, "stale_reason": "authority_revoked",
                 "stale_awaiting": False, "approval_request": approvals.status(proposal["proposal_id"]),

@@ -43,6 +43,7 @@ Person A's, made before it was built.
 | The wheel, built from a copy of the tree and installed | `tests/program/test_install.py` |
 | After the long-run fix (X8a) | 1,895 passed: 21 new tests, none changed |
 | After the other fixes (X8b to X8d) | 1,900 passed: 5 more. One expectation changed: the setup check no longer has a line for the MCP URL |
+| After the fixes the live run found (X8e) | 1,903 passed: 3 more |
 
 ## Words that retired
 
@@ -96,8 +97,9 @@ that a check declined says which check, in the terminal, the inbox and the hub: 
 | The Proposal card said *all six options* for every system | *All options* |
 | `check` said *model calls per stage* | *per agent in an analysis* |
 | A drafted control's label kept the system's period (*disable one demo account.*) | The draft drops it |
-| `bounded-agent follow ... > file` wrote nothing until it ended | Each line is written as it is printed |
+| `bounded-agent follow ... > file` wrote nothing until it ended, and a character the file's encoding lacks would stop it | Each line is written as it is printed, such a character escaped |
 | A refusal of a plan's step didn't say which targets were possible | It names them |
+| A request on the Proposal card that expired, that the system changed under, or that was withdrawn stayed `approval` in the store until a restart (found in the live run below) | Its record says *expired* or *cleared*, and why, as the inbox's do |
 
 **Docs that didn't match the code**, corrected:
 
@@ -119,7 +121,7 @@ first attach.
 | Step | Outcome |
 | --- | --- |
 | Install over the running 4.0.0 | Passed. The installer stopped the instance, installed and started it again; the store (schema 6), the local lock's pin and the tokens were kept; `bounded-agent check signin`: every line `[ OK ]` |
-| Eight failed sign-ins from `198.51.100.7`, first try | Flagged (S1) and analyzed twice; both stopped with `stale_evidence` (finding 1 above). **2 calls** |
+| Eight failed sign-ins from `198.51.100.7`, first try | Flagged (S1) and analyzed twice; both stopped with `stale_evidence` (the long run above, fixed since). **2 calls** |
 | The same, after `signin.py reset` | Flagged; *needs_review*; `rate_limit_logins` on `198.51.100.7` proposed; *automatic*, all 15 checks passed; applied and verified; the follow-up found it contained, and the incident closed. **4 calls** |
 | Three more clients, seven failures each | `disable_account` on `dana` proposed and judged to need approval; the next flags moved it to the inbox and were analyzed while it waited. The Response agent's reply in that analysis was refused by its checks (a step at a target the evidence doesn't name), as designed. **5 calls** |
 | `requests`, `status`, `list` | Named the request, why it needs a person, its evidence and its expiry |
@@ -129,3 +131,28 @@ first attach.
 its re-think, and an undo. The request waited for Person A, who didn't answer it in this session, so it was
 left to expire. Each is covered offline (`tests/systems/test_loop.py`, `tests/webapp/test_rethink.py`,
 `tests/program/test_mapping_attach.py`, `tests/program/test_review.py`).
+
+### The fixes (X8e)
+
+The same day, on the same app and install, without resetting its run: 15 more model calls, so **26 in all. That
+is one over the cap of 25**, which Person A then raised to 30. The overrun: after an analysis whose reply the
+checks refused, the instance was disabled to stop its retry; enabled again, it went on from the flag it had
+kept, as it should, and analyzed it.
+
+| Step | Outcome |
+| --- | --- |
+| Install over the running instance, twice | Passed. The `overrides.toml` with both retired keys loads; `check signin`: every line `[ OK ]`, *per agent in an analysis* |
+| Eight failed sign-ins from `198.51.100.7`, on a run about 70 minutes old (844 events) | Flagged and analyzed, with the whole window held; *automatic*, every check passed; applied and verified; the follow-up found it contained. **4 calls** |
+| The same from `198.51.100.30`, on a run of 1,420 events, with the app's log full and each sign-in pushing one out | The first analysis stopped: the model's reply didn't compare every other option, twice. The retry wasn't stale: whole window, `rate_limit_logins` proposed, within the automatic limits, and waiting because `198.51.100.7` was still in the hour's evidence. `requests` gave that reason. **6 calls** |
+| The same from `198.51.100.31`, after a restart at event 1,789 | The first analysis stopped: the reply cited neither the policy nor the baseline, twice. The next proposed a plan of the model's own, which needs approval the first time. **5 calls** |
+| `requests` while the instance was disabled | *signin: disabled, so nothing waits*, and nothing after it |
+| `follow signin --no-ask > file` | Each line written as it came |
+| Both requests | Expired with no decision: the audit journal has no answer to either. The second's record says *expired*, and why (fixed after the first, whose record still said `approval`) |
+
+**Not checked live:** an approval and an undo on a long run (both waited for Person A, and no answer reached the
+instance), and a window only part of which is held (the app's log reached back more than an hour).
+`tests/contract/test_long_runs.py` covers each.
+
+Found, and in the checklist: a refused reply leaves no proposal (Z1a; two of these five analyses), and a
+client already limited and contained keeps the next one from being limited automatically for the rest of the
+hour (Z5f).
