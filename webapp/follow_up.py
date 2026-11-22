@@ -111,6 +111,14 @@ class FollowUp:
             investigation.FOLLOW_UP.reset(token)
         if reply.status_code != 202 or self.investigation_state["status"] == "unavailable":
             await self.decide_follow_up(due, None, "its evidence couldn't be captured")
+            return True
+        # Found live (revision 12): the follow-up is the watch's own analysis, not a manual one, and
+        # its model calls go in the ledger like any analysis's.
+        self.watch.manual_seen = True
+        budget, task = self.app.state.analysis_budget, getattr(self.app.state, "analysis_task", None)
+        if task is not None and budget is not None:
+            task.add_done_callback(lambda _task: self.watch.ledger.record(self.watch.clock(), budget.calls)
+                                   if budget.calls else None)
         return True
 
     def flagged_since(self, entry: dict[str, Any], events: list[dict[str, Any]]) -> list[str]:

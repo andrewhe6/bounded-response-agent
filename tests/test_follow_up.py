@@ -78,6 +78,9 @@ def test_an_automatic_limit_is_followed_up_as_contained_after_the_settle_period(
     assert context["parameters"] == {"per_minute": 3} and context["duration_seconds"] == 300 and context["ends_at"]
     assert "grant" not in str(context) and "OP-" not in str(context)
     assert dashboard.last_follow_up["finding"] == "contained" and dashboard.follow_ups == []
+    # Found live: the follow-up's model call is in the ledger, and it is no "manual analysis".
+    assert s.app.state.watch.ledger.used(s.app.state.watch.clock()) >= 3
+    assert not any("manual analysis" in line for line in log(s.browser, "agent"))
     assert any(line.startswith("follow-up of rate_limit_logins on 198.51.100.7: contained")
                for line in log(s.browser, "agent"))
     assert s.calls.count("response") == 1  # contained: Response isn't asked again
