@@ -352,27 +352,46 @@ class Review:
                                     f"(re-think {number} of {MAX_RETHINKS})")
         task = asyncio.create_task(self.run_rethink(proposal, rejections, number))
         self.app.state.analysis_task = task  # the watch starts no other analysis meanwhile
+        self.watch.manual_seen = True  # the agent's own analysis, not a manual one (found live)
 
     async def run_rethink(self, proposal: dict[str, Any], rejections: list[dict[str, Any]], number: int) -> None:
         """Response again, on the same capture while it is current, else after a fresh Investigation;
         then the gate, as for any proposal. A failure or a refused pick falls back to the fixed order."""
         token = response_module.REJECTIONS.set(rejections)
+        fresh = False
+        budget = self.app.state.analysis_budget
+        before = budget.calls if budget is not None else 0
         try:
             reply = await self.begin_response()
             if reply.status_code == 202:
                 await self.app.state.response_task
             elif reply.status_code == 409 and self.response_state.get("status") == "stale_evidence":
                 # The capture moved on: a fresh Investigation, then Response with the same rejections.
+                self.record_calls(budget, before)
+                fresh = True
                 settings = deps.load_settings()
                 started = await self.launch_investigation(self.investigation_state["report"]["window_minutes"],
                                                           settings, auto=True)
+                budget, before = self.app.state.analysis_budget, 0
                 if started.status_code == 202 and self.app.state.analysis_task is not None:
                     await self.app.state.analysis_task
-                    return
+                    if self.response_state.get("status") == "completed" and self.response_state.get("proposal"):
+                        return  # the fresh analysis judged its proposal and asked for approval, or applied it
         except Exception:
             self.response_state.update({"status": "unavailable", "proposal": None})
         finally:
             response_module.REJECTIONS.reset(token)
+            self.record_calls(budget, before)
+        if (fresh and self.response_state.get("status") != "completed") or (
+                fresh and self.response_state.get("proposal") is None):
+            # The evidence moved on, so the rejected proposal's fixed-order answer would be stale too.
+            why = self.response_state.get("message") or "Response couldn't think again."
+            self.watch.note("agent", f"the re-think's fresh analysis gave no proposal ({why[:160]}); the agent stands "
+                                     "down and keeps watching")
+            self.response_state["message"] = ("Rejected. Response's second look found nothing to propose, so the agent "
+                                              "stands down and keeps watching.")
+            self.close_incident("stood_down", "the re-think found nothing to propose; the agent keeps watching")
+            return
         if self.response_state.get("status") != "completed" or self.response_state.get("proposal") is None:
             why = self.response_state.get("message") or "Response couldn't think again."
             self.watch.note("agent", f"the re-think gave no proposal ({why[:160]}); the fixed order answers")
@@ -387,6 +406,11 @@ class Review:
         if await self.try_autonomy():
             return
         await self.request_approval()
+
+    def record_calls(self, budget: Any, before: int) -> None:
+        """A re-think's model calls, in the ledger like any analysis's (found live, revision 12)."""
+        if budget is not None and budget.calls > before:
+            self.watch.ledger.record(self.watch.clock(), budget.calls - before)
 
     def fixed_followup(self, proposal: dict[str, Any]) -> None:
         """The fixed answer to a rejection, with no model call: the next less disruptive eligible

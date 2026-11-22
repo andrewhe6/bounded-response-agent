@@ -360,7 +360,8 @@ def _strings(value: Any, *, minimum: int = 0, maximum: int = 12) -> bool:
 
 def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: set[str],
                        context: dict[str, Any], policy: dict[str, Any],
-                       comparison: dict[str, Any], profile: Any) -> dict[str, Any]:
+                       comparison: dict[str, Any], profile: Any,
+                       excused: frozenset[str] | set[str] = frozenset()) -> dict[str, Any]:
     proposal = _json_object(raw, MAX_MODEL_JSON_BYTES)
     if not set(FIELDS) - OPTIONAL_FIELDS <= set(proposal) <= set(FIELDS):
         raise ValueError("The Response proposal has missing or unknown fields.")
@@ -417,11 +418,14 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
         if not _strings(proposal[key]):
             raise ValueError(f"Invalid Response field: {key}.")
     alternatives = proposal["alternatives"]
-    if (type(alternatives) is not list or len(alternatives) != len(names) - 1
-            or any(type(item) is not dict or set(item) != {"action", "tradeoff"}
-                   or type(item["action"]) is not str or type(item["tradeoff"]) is not str
+    # A re-think (Q26) may leave out the actions the operator rejected (found live, revision 12:
+    # told they were out, the model left them out of its comparison too); every other is compared.
+    compared = {item["action"] for item in alternatives} if type(alternatives) is list and all(
+        type(item) is dict and type(item.get("action")) is str for item in alternatives) else None
+    if (type(alternatives) is not list or compared is None or len(compared) != len(alternatives)
+            or any(set(item) != {"action", "tradeoff"} or type(item["tradeoff"]) is not str
                    or not 1 <= len(item["tradeoff"]) <= 300 for item in alternatives)
-            or {item["action"] for item in alternatives} != set(names) - {action}):
+            or not set(names) - {action} - set(excused) <= compared <= set(names) - {action}):
         raise ValueError("The proposal did not compare the other allowed actions.")
     event_ids = proposal["event_ids"]
     if type(event_ids) is not list:
@@ -718,7 +722,8 @@ class ResponseRunner:
                 try:
                     selection = _validate_proposal(response.output_text, events=events,
                                                    references=references, context=context, policy=policy,
-                                                   comparison=comparison, profile=profile)
+                                                   comparison=comparison, profile=profile,
+                                                   excused={item["action"] for item in rejections})
                 except ResponseCitationError as error:
                     reason = str(error)
                     can_retry = (not citation_correction_used and api_rounds < self.settings.max_api_rounds

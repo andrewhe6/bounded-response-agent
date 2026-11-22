@@ -135,3 +135,60 @@ def test_a_spent_budget_uses_the_fixed_order(s, monkeypatch):
     budget.calls = budget.call_limit
     after = reject(s, made)
     assert requests == [] and (after["proposal"] or {}).get("after_rejection") is not None
+
+
+def test_a_rethink_may_leave_the_rejected_option_out_of_its_comparison(s, monkeypatch):
+    """Found live (revision 12): told the rejected option was out, the model left it out of its
+    alternatives too, and the proposal was refused. A re-think may now omit the rejected actions."""
+    made = waiting_first(s, monkeypatch)
+    requests = []
+    run = scripted(s, [{"action": "rate_limit_logins", "target": ATTACKER}], requests)
+
+    async def leave_it_out(client, report, digest, progress):
+        original = response_module.ResponseRunner.run
+
+        async def without(self, *, report, evidence_digest):
+            reply = self.model_client.queue[0]
+            data = json.loads(reply.output_text)
+            data["alternatives"] = [item for item in data["alternatives"] if item["action"] != "disable_account"]
+            reply.output_text = json.dumps(data)
+            return await original(self, report=report, evidence_digest=evidence_digest)
+        monkeypatch.setattr(response_module.ResponseRunner, "run", without)
+        try:
+            return await run(client, report, digest, progress)
+        finally:
+            monkeypatch.setattr(response_module.ResponseRunner, "run", original)
+    monkeypatch.setattr(deps, "run_live_response", leave_it_out)
+    used = s.app.state.watch.ledger.used(s.app.state.watch.clock())
+    after = reject(s, made, "Too much.")
+    assert after["proposal"]["action"] == "rate_limit_logins" and s.system.limits == {ATTACKER: 3}
+    assert s.app.state.watch.ledger.used(s.app.state.watch.clock()) == used + 1  # the re-think's call, counted
+    assert not any("manual analysis" in line for line in log(s.browser, "agent"))
+
+
+def test_a_rethink_through_a_fresh_analysis_stands_down_when_it_gives_nothing(s, monkeypatch):
+    """Found live (revision 12): when the capture had moved on, the re-think ran a fresh analysis,
+    and when that analysis's Response gave no proposal, nothing answered the rejection. Now the agent
+    says so and stands down, since the rejected proposal's evidence moved on too."""
+    from starlette.responses import JSONResponse
+
+    made = waiting_first(s, monkeypatch, action="rate_limit_logins", target=OTHER,
+                         parameters=[{"name": "per_minute", "value": 5}], client=OTHER)
+    dashboard = s.app.state.dashboard
+    original, calls = dashboard.begin_response, []
+
+    async def moved_on():
+        calls.append("begin")
+        if len(calls) == 1:  # the capture moved on since the proposal
+            dashboard.response_state.update({"status": "stale_evidence", "message": "Evidence changed."})
+            return JSONResponse({"error": "Evidence changed."}, status_code=409)
+        return await original()
+    monkeypatch.setattr(dashboard, "begin_response", moved_on)
+    requests = []
+    monkeypatch.setattr(deps, "run_live_response", scripted(s, [{"action": "disable_account", "target": "dana"}],
+                                                            requests))  # no less disruptive, no reason: refused
+    after = reject(s, made)
+    assert calls == ["begin", "begin"] and len(requests) == 1
+    # The evidence moved on, so the old proposal's fixed-order answer would be stale: it stands down.
+    assert "stands down and keeps watching" in after["message"] and s.system.disabled == set()
+    assert any("the re-think's fresh analysis gave no proposal" in line for line in log(s.browser, "agent"))
