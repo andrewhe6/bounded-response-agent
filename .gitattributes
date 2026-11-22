@@ -1,3 +1,7 @@
+# Every text file has LF line endings, in the repository and in every working copy, whatever a
+# computer's core.autocrlf says.
+* text=auto eol=lf
+
 # Vendored lab files keep the lab's LF bytes on every checkout, so their SOURCE.json
 # SHA-256 values hold on Windows with core.autocrlf=true too.
 tests/fixtures/warehouse_lab/** text eol=lf
