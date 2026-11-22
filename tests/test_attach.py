@@ -783,3 +783,16 @@ def test_detach_lists_what_its_agent_left_and_offers_each_lasting_undo_first(hom
     assert "disable one account on dana (lasts until it is undone)" in text
     assert "It stays in effect. Once detached, the agent can't undo it" in text
     assert calls == ["/api/controls"] and order == ["stop"]  # listed before it stopped; no undo was asked for
+
+
+def test_stop_waits_for_the_agents_process_to_end(home):
+    """Found live (revision 12): an upgrade right after `stop --all` couldn't replace the program's
+    files, because a stopped agent's process ended a moment after its port closed. `stop` now waits
+    for the process too."""
+    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1.5)"])
+    try:
+        assert agents.exited(process.pid, 0.2) is False  # still running
+        assert agents.exited(process.pid, 10) is True     # ended
+    finally:
+        process.wait(timeout=10)
+    assert agents.exited(process.pid, 0.5) is True        # gone

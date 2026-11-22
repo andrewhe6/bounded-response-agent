@@ -139,6 +139,29 @@ def start(record: Attached, *, port: int | None = None, wait: float = 30.0,
     return Status(False, port, f"it didn't answer within {wait:.0f} s: see {folder / LOG}")
 
 
+def exited(pid: int, seconds: float) -> bool:
+    """Wait up to `seconds` for a process to end; True once it has (or can't be found)."""
+    deadline = time.monotonic() + seconds
+    if os.name == "nt":
+        import ctypes
+
+        synchronize = 0x00100000
+        handle = ctypes.windll.kernel32.OpenProcess(synchronize, False, pid)
+        if not handle:
+            return True
+        try:
+            return ctypes.windll.kernel32.WaitForSingleObject(handle, int(seconds * 1000)) == 0
+        finally:
+            ctypes.windll.kernel32.CloseHandle(handle)
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return True
+        time.sleep(0.2)
+    return False
+
+
 def stop(record: Attached, *, wait: float = 20.0) -> Status:
     """Ask the agent to stop, and wait; end it only if the same agent still answers after the wait."""
     current = status(record)
@@ -147,11 +170,15 @@ def stop(record: Attached, *, wait: float = 20.0) -> Status:
     folder = runtime(record.system)
     (folder / STOP).write_text("stop\n", encoding="utf-8")
     deadline = time.monotonic() + wait
+    pid = _state(record.system).get("pid")
     while time.monotonic() < deadline:
         if not localhost.listening(current.port):
+            # Found live (revision 12): the port closes a moment before the process ends and releases
+            # the program's files, which an upgrade then can't replace; wait for the process too.
+            if type(pid) is int and pid > 0:
+                exited(pid, max(1.0, deadline - time.monotonic()))
             return Status(False, current.port, "stopped")
         time.sleep(0.5)
-    pid = _state(record.system).get("pid")
     if type(pid) is int and pid > 0 and answers_as(current.port, record.system):
         try:
             os.kill(pid, signal.SIGTERM)  # on Windows, TerminateProcess

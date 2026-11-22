@@ -44,7 +44,7 @@ if command -v bounded-agent >/dev/null 2>&1; then
     bounded-agent stop --all || true
 fi
 say "Installing the agent from $WHEEL ..."
-uv tool install --force --python 3.14 "$WHEEL" || fail "uv couldn't install the agent (its message is above). If a bounded-agent command still runs in another terminal (follow, dashboard, serve), stop it with Ctrl+C and run the installer again."
+uv tool install --force --python 3.14 "$WHEEL" || { sleep 5; uv tool install --force --python 3.14 "$WHEEL"; } || fail "uv couldn't install the agent (its message is above). If a bounded-agent command still runs in another terminal (follow, dashboard, serve), stop it with Ctrl+C and run the installer again."
 BIN="$(uv tool dir --bin)"
 PATH="$BIN:$PATH"
 export PATH

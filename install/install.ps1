@@ -47,6 +47,11 @@
     }
     Write-Host "Installing the agent from $Wheel ..."
     & uv tool install --force --python 3.14 $Wheel
+    if ($LASTEXITCODE -ne 0) {
+        # A stopped agent's process may still be releasing the program's files: try once more.
+        Start-Sleep -Seconds 5
+        & uv tool install --force --python 3.14 $Wheel
+    }
     if ($LASTEXITCODE -ne 0) { Stop-Install "uv couldn't install the agent (its message is above). If a bounded-agent command still runs in another terminal (follow, dashboard, serve), stop it with Ctrl+C and run the installer again." }
     $Bin = "$(& uv tool dir --bin)".Trim()
     $env:Path = "$Bin;$env:Path"
