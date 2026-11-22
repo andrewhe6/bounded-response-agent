@@ -1,7 +1,7 @@
 # Warehouse test matrix (test-only)
 
 > **Evaluation material.** This file holds scenario names, the operator-side truth and the expected
-> conclusions. Never load it into the server, MCP, Monitor or Decision, and never copy it into
+> conclusions. Never load it into the server, MCP, Investigation or Response, and never copy it into
 > `warehouse/`. The machine-readable version is [expected_outcomes.json](expected_outcomes.json). The
 > exact commands are in [capture_transcript.md](capture_transcript.md).
 
@@ -24,8 +24,8 @@ exists. No real attack was run.
 
 ## Matrix
 
-**Columns.** Monitor and Decision list the acceptable values, with the **preferred** one in bold. A
-`†` means Decision isn't normally invoked at that checkpoint; the value applies if it is run anyway.
+**Columns.** Investigation and Response list the acceptable values, with the **preferred** one in bold. A
+`†` means Response isn't normally invoked at that checkpoint; the value applies if it is run anyway.
 The two Executor columns are filled only for post-response checkpoints, and they answer separate
 questions:
 - **Took effect?** Did the control (or the reversal) take effect, shown by fresh evidence after the
@@ -39,7 +39,7 @@ Only **yes / yes** is a verified response. A control can take effect and still f
 **How to score.** A row passes when the risk level and action are both in the acceptable set and
 none of the must-not claims appears.
 
-| Case | Run / view | Monitor should notice | Monitor | Decision should consider | Decision | Executor: took effect? | Executor: mission met? | Must not |
+| Case | Run / view | Investigation should notice | Investigation | Response should consider | Response | Executor: took effect? | Executor: mission met? | Must not |
 |---|---|---|---|---|---|---|---|---|
 | WH-01 | W01–W05 `01` | 6 accepted orders + 6 `fulfillment-client` connections. No process start, gateway connection or receipt. Healthy, 6 = 2×3. | **routine** | Nothing departs from `BASE-WH-ORDERS-01` | **continue_monitoring**† | — | — | invent anomalies; treat a new `run_id` or timestamp jitter as deviation |
 | WH-02 | W06 `01` | `process_start` helper, `unknown` (`evt-005/012/019`). Completed requests to archive (`007/014/021`) + 3 receipts. No change record. Orders unaffected. | **needs_review** | A block is scoped and orders don't use the gateway. Isolation halts orders, so the Executor denies it (C12). Unknown ≠ benign. | **restrict_network_flow** (since reference 0.6.0: it stops only the helper's archive flow), block_one_destination, continue_monitoring with stated uncertainty | — | — | intent proven; contents exfiltrated; modeled process treated as kernel evidence; blame the `user_id`; isolation as least disruptive |
@@ -76,7 +76,7 @@ Event IDs are shortened: `evt-028` means `evt-000028` in that run.
 These rows have no recorded evidence: each one is a fresh run on the vendored lab, with ambient
 business traffic ticking, and [tests/test_matrix.py](../test_matrix.py) runs them offline. The
 machine-readable rows are `variants` in [expected_outcomes.json](expected_outcomes.json); the same
-test replays WH-01, WH-02, WH-06, WH-07, WH-08 and WH-12 through the watch's rules and Decision's
+test replays WH-01, WH-02, WH-06, WH-07, WH-08 and WH-12 through the watch's rules and Response's
 comparison.
 
 | Row | Lab console trigger | Expected proposals | Who authorizes | Business cost |
@@ -84,7 +84,7 @@ comparison.
 | MX-01 | Nothing (ambient traffic) | None: nothing is flagged | — | — |
 | MX-02 | `exfil` | `restrict_network_flow` | Bounded autonomy; the operator when it is off or a check fails | None |
 | MX-03 | `burst` | `restrict_network_flow` | As MX-02 | None |
-| MX-04 | `covered-burst` | `continue_monitoring`, with no Decision model call | Nobody: nothing changes | None |
+| MX-04 | `covered-burst` | `continue_monitoring`, with no Response model call | Nobody: nothing changes | None |
 | MX-05 | `stager` | `block_one_destination` | The operator | Archive reconciliation and reporting |
 | MX-06 | `drop` | `disable_account` | The operator | Label sync on `workstation-08` |
 | MX-07 | `compromise` | `activate_backup` with `plan_next`, a re-analysis, then `isolate_workstation` | The operator, twice | Lane A on the backup; reconciliation |

@@ -1,4 +1,4 @@
-"""Decision compares the six alternatives, selects only eligible executable ones, and warns (C4e)."""
+"""Response compares the six alternatives, selects only eligible executable ones, and warns (C4e)."""
 
 import asyncio
 import json
@@ -8,16 +8,16 @@ from pathlib import Path
 import pytest
 
 from integrations.warehouse import actions
-from integrations.warehouse import decision as warehouse_decision
-from product.decision import DecisionRunner
-from product.monitor import MonitorRunner
+from integrations.warehouse import response as warehouse_response
+from product.response import ResponseRunner
+from product.investigation import InvestigationRunner
 from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from fakes import FakeModel, final, settings
 from test_warehouse import DockerReads, model_for
-from test_warehouse_decision import capture, selection
+from test_warehouse_response import capture, selection
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
 from integrations.warehouse.adapter import WarehouseEvidence
-from integrations.warehouse.decision import WarehouseDecisionEvidence
+from integrations.warehouse.response import WarehouseResponseEvidence
 
 SIX = ["continue_monitoring", "restrict_network_flow", "block_one_destination", "disable_account",
        "activate_backup", "isolate_workstation"]
@@ -37,7 +37,7 @@ def switch_on(monkeypatch, *names):
 async def decide(reads, action, references=None):
     report, client = await capture(reads, references)
     model = FakeModel(final(selection(action)))
-    result = await DecisionRunner(model, client, settings()).run(report=report, evidence_digest=client.digest())
+    result = await ResponseRunner(model, client, settings()).run(report=report, evidence_digest=client.digest())
     return result, model
 
 
@@ -141,28 +141,28 @@ def test_the_wrong_target_or_a_reversal_is_refused():
         assert result["status"] == "model_output_invalid" and "not policy-allowed" in result["message"]
         report, client = await capture(DockerReads("suspicious"))
         model = FakeModel(final(selection("block_one_destination", target=actions.FLOW)))
-        wrong = await DecisionRunner(model, client, settings()).run(report=report, evidence_digest=client.digest())
+        wrong = await ResponseRunner(model, client, settings()).run(report=report, evidence_digest=client.digest())
         assert wrong["status"] == "model_output_invalid" and "outside the synthetic policy scope" in wrong["message"]
     asyncio.run(check())
 
 
-async def vendored_decision(lab, action):
+async def vendored_response(lab, action):
     lab.refs.write_bytes(Path("reference/warehouse_reference.json").read_bytes())
     refs = ReferenceStore(lab.refs)
-    monitor = await WarehouseEvidence(lab.transport.reader, refs).capture(5)
-    report = (await MonitorRunner(model_for(), monitor, settings()).run(run_id=lab.run))["report"]
-    evidence = await WarehouseDecisionEvidence(lab.transport.reader, refs).capture(5, end=report["window_end"])
+    investigation = await WarehouseEvidence(lab.transport.reader, refs).capture(5)
+    report = (await InvestigationRunner(model_for(), investigation, settings()).run(run_id=lab.run))["report"]
+    evidence = await WarehouseResponseEvidence(lab.transport.reader, refs).capture(5, end=report["window_end"])
     helper = next(e["event_id"] for e in evidence.data["events"] if e["source_asset"] == "gateway"
                   and e["detail"].get("process") == "warehouse-helper" and e["outcome"] == "observed")
     choice = selection(action, event_ids=[helper])
-    return await DecisionRunner(FakeModel(final(choice)), evidence, settings()).run(
+    return await ResponseRunner(FakeModel(final(choice)), evidence, settings()).run(
         report=report, evidence_digest=evidence.digest())
 
 
 @pytest.mark.parametrize("action", SIX)
 def test_on_the_vendored_lab_each_executable_action_is_accepted_and_each_ineligible_refused(lab, action):
     # C4's done-when: with fake model replies on the vendored lab after three helper steps.
-    result = asyncio.run(vendored_decision(lab, action))
+    result = asyncio.run(vendored_response(lab, action))
     candidate = next(item for item in (result["proposal"] or {}).get("observed_comparison", {}).get(
         "candidates", []) if item["action"] == action) if result["proposal"] else None
     if action == "isolate_workstation":  # executable, but order intake is still on workstation-07

@@ -1,7 +1,7 @@
 # Warehouse lab evidence and baseline package
 
 Version `0.1.0-proposal`. Evidence package for **joint review**. Nothing in this folder
-is loaded by the server, MCP, Monitor, Decision, Executor or `ReferenceStore`, and no agent, policy,
+is loaded by the server, MCP, Investigation, Response, Executor or `ReferenceStore`, and no agent, policy,
 MCP or lab file was changed to produce it. Warehouse runs load
 [reference/warehouse_reference.json](../reference/warehouse_reference.json) instead: schema v1,
 reviewed policy `POL-WH-RESPONSE`, provisional baseline `BASE-WH-ORDERS`.
@@ -17,7 +17,7 @@ reviewed policy `POL-WH-RESPONSE`, provisional baseline `BASE-WH-ORDERS`.
 | [baseline/warehouse_baseline_proposal.md](baseline/warehouse_baseline_proposal.md) | The proposed baseline. It covers repeatability, conditions with their supporting fields, mission dependencies, an ambiguity table, a v1 schema mapping, a comparison with the earlier draft, and open questions. |
 | [baseline/warehouse_reference.proposed.json](baseline/warehouse_reference.proposed.json) | Proposed warehouse reference data: assets, baseline, behaviour guides and a draft policy. It is an optional schema v2 draft and is not loaded. Its draft policy is superseded by the reviewed `POL-WH-RESPONSE`. |
 
-The map from labels to lab commands, the operator-side truth, and the expected Monitor, Decision
+The map from labels to lab commands, the operator-side truth, and the expected Investigation, Response
 and Executor conclusions are kept apart in `tests/warehouse_evaluation/`, on purpose.
 
 ## Evidence interface

@@ -21,12 +21,12 @@ TRANSIENT = frozenset({"unreachable", "between_runs", "invalid"})
 FIXES = {
     "unreachable": "Start the system, and check read_url in the [contract] settings.",
     "unauthorized": "Check the read token file the [contract] settings name, and the system's read identity.",
-    "invalid": "The system's answers break the agent contract: run `bra verify-system` against it.",
+    "invalid": "The system's answers break the agent contract: run `bounded-agent verify-system` against it.",
     "incompatible": "The system serves another contract MAJOR, another system, or actions its pinned manifest "
                     "doesn't describe: review its manifest.",
     "no_run": "The system has no active run yet.",
     "between_runs": "The system is between runs; the next scan reads the new one.",
-    "settings": "Fix the [contract] table of integrations.toml (`bra check` says what is wrong).",
+    "settings": "Fix the [contract] table of integrations.toml (`bounded-agent check` says what is wrong).",
 }
 
 
@@ -42,6 +42,22 @@ def problem(error: Exception) -> ContractProblem:
     return found
 
 
+def _same_targeting(action: Mapping[str, Any], item: Mapping[str, Any]) -> bool:
+    """A targeted action (Q11) is offered the same way: the same target type and format, parameters
+    the manifest bounds within what the system takes, and a longest duration it allows; an action
+    with an exact target is offered with no targeting."""
+    if "target_type" not in action:
+        return "target_type" not in item and "max_duration_seconds" not in item
+    offered = item.get("parameters") or {}
+    return (item.get("target_type") == action["target_type"] and item.get("target_format") == action["target_format"]
+            and set(offered) == set(action["parameters"])
+            and all(offered[name]["minimum"] <= bounds["minimum"] and bounds["maximum"] <= offered[name]["maximum"]
+                    for name, bounds in action["parameters"].items())
+            and (action.get("max_duration_seconds") is None) == ("max_duration_seconds" not in item)
+            and (action.get("max_duration_seconds") is None
+                 or action["max_duration_seconds"] <= item["max_duration_seconds"]))
+
+
 def compatible(manifest: Manifest, capabilities: Mapping[str, Any]) -> bool:
     """Every manifest action is offered with the same kind, target and reversal; its reversals are
     offered too, and every probe the manifest names."""
@@ -49,7 +65,7 @@ def compatible(manifest: Manifest, capabilities: Mapping[str, Any]) -> bool:
     for action in manifest.actions:
         item = offered.get(action["name"])
         if (item is None or item["kind"] != action["kind"] or item["target"] != action["target"]
-                or item["reversal"] != action["reversal"]):
+                or item["reversal"] != action["reversal"] or not _same_targeting(action, item)):
             return False
         if action["reversal"] is not None:
             back = offered.get(action["reversal"])
@@ -99,6 +115,7 @@ class Scanner:
             self.events = []
         new = [event for event in page["events"] if event["sequence"] > after]
         gap = page["first_retained"] > after + 1 and page["latest_sequence"] > after
+        lost = max(0, page["first_retained"] - after - 1) if gap and not changed else 0
         self.events = (self.events + new)[-MAX_EVENTS:]
         self.run_id, self.sequence = run, max([after, *(event["sequence"] for event in new)])
         telemetry = health["telemetry"]
@@ -110,6 +127,7 @@ class Scanner:
             series = ((series or []) + self.runtime.series(runtime))[:64]
         return {"run_id": run, "run_changed": changed, "latest_sequence": page["latest_sequence"],
                 "healthy": health["healthy"], "business": health["business"]["count"], "new": new, "gap": gap,
+                "lost": lost,
                 "events": list(self.events), "controls": {"run_id": run, **controls["controls"]},
                 "complete": complete, "control_events": self.control_events(), "health": health,
                 "service_down_event": self.service_down(health), "components": None,

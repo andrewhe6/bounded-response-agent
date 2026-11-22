@@ -1,11 +1,15 @@
-"""Check a running system against the agent contract, read-only (O12a; `bra verify-system`).
+"""Check a running system against the agent contract, read-only (O12a; `bounded-agent verify-system`).
 
 The agent's counterpart of a lab's own `verify.py`: every read route against its schema, the
 deployment and the run named the same everywhere, event paging (`after`, `limit`, `truncated`,
 the retention fields), the listener on loopback or one Compose service, the read identity enforced
-when the system says it is, no token, secret or scenario word in any answer, and the contract
-MAJOR. With the system's pinned manifest, also that the capabilities offer every action and probe
-the manifest names. It sends nothing but GETs, and prints no token.
+when the system says it is, no token, secret or scenario word in any answer, the contract MAJOR,
+the 1.1.0 rules (targeted actions name a target format; standard events keep their shape; a
+system with no actions is observed only) and the 1.2.0 one (each protected target a targeted action
+declares is in its format, and none is held: read-only, the check sees that the system never applied
+one, not a refusal it would have to provoke). With the system's pinned manifest, also that the
+capabilities offer every action and probe the manifest names. It sends nothing but GETs, and
+prints no token.
 """
 
 from __future__ import annotations
@@ -13,6 +17,10 @@ from __future__ import annotations
 import json
 import re
 from typing import Any
+
+import contract_kit
+
+from contract_kit.system import FORMATS
 
 from integrations.contract.client import ContractClient, ContractProblem
 from integrations.contract.manifest import Manifest
@@ -65,7 +73,12 @@ def verify(settings: ContractSettings, client: ContractClient | None = None, man
             results.append(Check("OK" if problem.kind == "unauthorized" else "WARN", "Read identity",
                                  "a read without the token is refused" if problem.kind == "unauthorized"
                                  else f"a read without the token failed ({problem.kind})"))
-    text = json.dumps(answers)
+    # A standard login event's `method` names how someone signed in ("password"), never a secret.
+    shown = {**answers, "/events": {**answers["/events"], "events": [
+        {**event, "detail": {key: value for key, value in event["detail"].items()
+                             if not (key == "method" and event["event_type"] in contract_kit.STANDARD_EVENTS)}}
+        for event in answers["/events"]["events"]]}} if "/events" in answers else answers
+    text = json.dumps(shown)
     tokens = [token for token in (_token(settings.read_token_file), _token(settings.control_token_file)) if token]
     leaked = any(token in text for token in tokens) or SECRET_WORDS.search(text)
     results.append(Check("FAIL" if leaked else "OK", "No secret", "an answer carries a token or a secret" if leaked
@@ -74,6 +87,15 @@ def verify(settings: ContractSettings, client: ContractClient | None = None, man
     results.append(Check("FAIL" if scenario else "OK", "No scenario", "an answer names a scenario or an attack"
                          if scenario else "no scenario or attack word in any answer",
                          "Keep scenario names and expected answers out of the reads."))
+    if "/capabilities" in answers:
+        results.append(_actions(answers["/capabilities"]["actions"]))
+        protected = _protected(answers["/capabilities"]["actions"], answers.get("/controls"))
+        if protected is not None:
+            results.append(protected)
+    if "/events" in answers:
+        standard = _standard_events(answers["/events"]["events"])
+        if standard is not None:
+            results.append(standard)
     if manifest is not None and "/capabilities" in answers:
         same = ready["system"] == manifest.system and compatible(manifest, answers["/capabilities"])
         results.append(Check("OK" if same else "FAIL", "Manifest", f"the capabilities offer every action and probe of "
@@ -87,6 +109,65 @@ def _token(path: Any) -> str | None:
         return read_token(path)
     except ValueError:
         return None
+
+
+def _actions(actions: list[dict[str, Any]]) -> Check:
+    """1.1.0: a targeted action and its reversal name a target format; a parameter's bounds are in
+    order; a system with no actions is observed only."""
+    if not actions:
+        return Check("OK", "Actions", "none: the agent observes this system only")
+    forward = {action["name"]: action for action in actions if action["kind"] != "reversal"}
+    problems = []
+    for action in actions:
+        owner = forward.get(action["reverses"]) if action["kind"] == "reversal" else action
+        targeted = owner is not None and "target_type" in owner
+        if targeted != ("target_type" in action) or ("target_type" in action) != ("target_format" in action):
+            problems.append(action["name"])
+        elif any(item["minimum"] > item["maximum"] for item in (action.get("parameters") or {}).values()):
+            problems.append(action["name"])
+    if problems:
+        return Check("FAIL", "Actions", f"{', '.join(sorted(problems)[:4])} break the 1.1.0 rules",
+                     "A targeted action and its reversal name a target type and format; a parameter's minimum is at "
+                     "most its maximum.")
+    targeted = sum(1 for action in forward.values() if "target_type" in action)
+    temporary = sum(1 for action in forward.values() if "max_duration_seconds" in action)
+    return Check("OK", "Actions", f"{len(forward)} forward action(s): {targeted} targeted, {temporary} temporary")
+
+
+def _protected(actions: list[dict[str, Any]], controls: dict[str, Any] | None) -> Check | None:
+    """1.2.0: each target a targeted action declares protected is in the action's target format, and
+    `/controls` holds none of them in effect; None when no action declares any."""
+    declared = {action["name"]: action for action in actions if action.get("protected_targets")}
+    if not declared:
+        return None
+    problems = []
+    for name, action in declared.items():
+        check = FORMATS.get(action.get("target_format", ""))
+        if check is None or not all(check(target) for target in action["protected_targets"]):
+            problems.append(f"{name} protects a target out of its format")
+            continue
+        held = ((controls or {}).get("controls") or {}).get(name) or {}
+        if any(item["in_effect"] and item["target"] in action["protected_targets"] for item in held.get("targets", [])):
+            problems.append(f"{name} holds a target it declares protected")
+    if problems:
+        return Check("FAIL", "Protected targets", "; ".join(sorted(problems)[:4]),
+                     "List only targets in the action's format that the system always refuses (contract 1.2.0).")
+    count = sum(len(action["protected_targets"]) for action in declared.values())
+    return Check("OK", "Protected targets", f"{count} declared by {len(declared)} action(s), each in its format and "
+                 "none held")
+
+
+def _standard_events(events: list[dict[str, Any]]) -> Check | None:
+    """1.1.0: the standard events a system reports keep their shape; None when it reports none."""
+    seen = [event for event in events if event["event_type"] in contract_kit.STANDARD_EVENTS]
+    if not seen:
+        return None
+    problems = [problem for problem in map(contract_kit.standard_problem, seen) if problem]
+    if problems:
+        return Check("FAIL", "Standard events", problems[0], "Keep a standard event to its shape (the contract's "
+                     "Standard events), or report it under another type.")
+    kinds = sorted({event["event_type"] for event in seen})
+    return Check("OK", "Standard events", f"{', '.join(kinds)} events keep their shape")
 
 
 def _paging(client: ContractClient, run: str | None) -> Check:

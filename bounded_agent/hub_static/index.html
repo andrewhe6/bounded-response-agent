@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="hub-token" content="__TOKEN__">
+  <title>Bounded Response agents</title>
+  <link rel="stylesheet" href="/static/hub.css">
+  <script type="module" src="/static/hub.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Bounded Response <span>agents</span></h1>
+    <p class="muted">Every attached system, each with its own agent. What waits for you can be answered here,
+      with the same checks as on the system's own dashboard.</p>
+  </header>
+  <main>
+    <p id="problem" class="problem" hidden></p>
+    <div id="systems" aria-live="polite"><p class="muted">Reading the agents…</p></div>
+  </main>
+  <dialog id="reason-dialog">
+    <form method="dialog">
+      <h2>Reject this request?</h2>
+      <p id="reason-what"></p>
+      <label for="reason">Why? (optional; the agent reads it as your note, never as an instruction)</label>
+      <textarea id="reason" maxlength="300" rows="3"></textarea>
+      <menu><button value="cancel" type="submit" class="ghost">Keep it waiting</button>
+        <button value="reject" type="submit" id="reason-confirm">Reject</button></menu>
+    </form>
+  </dialog>
+</body>
+</html>

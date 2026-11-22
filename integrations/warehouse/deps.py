@@ -6,7 +6,7 @@ it needs one, so a test can swap in the vendored lab's reader with
 """
 
 from integrations.warehouse.adapter import WarehouseEvidence, read_docker
-from integrations.warehouse.decision import WarehouseDecisionEvidence
+from integrations.warehouse.response import WarehouseResponseEvidence
 from integrations.warehouse.executor import WarehouseExecutor
 
-__all__ = ["WarehouseDecisionEvidence", "WarehouseEvidence", "WarehouseExecutor", "read_docker"]
+__all__ = ["WarehouseResponseEvidence", "WarehouseEvidence", "WarehouseExecutor", "read_docker"]

@@ -30,7 +30,7 @@ any missing or unknown key.
 | `default_tier` | Must be `"forbidden"`: anything unlisted is refused |
 | `actions` | Map of action name to action rule (below) |
 | `limits` | Integration-wide limits (below) |
-| `constraints`, `limitations` | Prose that Decision may read, at most 12 strings of at most 240 characters. Prose never authorizes anything. |
+| `constraints`, `limitations` | Prose that Response may read, at most 12 strings of at most 240 characters. Prose never authorizes anything. |
 
 **Action rule.** These keys apply by tier:
 
@@ -250,7 +250,7 @@ grant's bindings, only when every check passes:
 - `PRE-POLICY-PINNED`, before `review_due`; the action is eligible in code and in the policy;
 - the comparison says the action's preconditions hold, it is executable, it stops every suspicious
   flow, and no less disruptive eligible action would; it cuts no unreviewed flow (fourth amendment);
-- Monitor asked for review; the evidence is complete and current; the mission is healthy; nothing
+- Investigation asked for review; the evidence is complete and current; the mission is healthy; nothing
   else is executing;
 - `PRE-BUDGET-RESERVED` against the limits, and the cooldown has passed.
 
@@ -298,6 +298,33 @@ review under D25).**
   adapter's are re-pinned in `manifests/lock.json`. The eligible actions, the limits and the review
   dates are unchanged.
 
+### Fifth amendment: one policy gate and a second kind (revision 9, Q11; D33, D34)
+
+*Approved by Person A on 2026-11-20; Person B reviews in pull request #19.*
+
+- *A second kind.* `product/autonomy.py`'s `AUTONOMY_KINDS` adds `rate_limit`: a limit on one
+  target that the system lifts itself when its time is up (contract 1.1.0's temporary control). A
+  system's registry names an action of that kind eligible only if its pinned manifest says
+  `autonomy: true`, and the reviewed policy must list it too.
+- *One gate first.* Every action request (operation, target, parameters, duration, evidence) is
+  judged by `product/gate.py` before bounded autonomy or the operator sees it: `recommendation`
+  for an operation no connector declares (saved, never sent); `denied` when the policy doesn't
+  allow it, at a protected target, past a hard limit, after too many repeats on one target, or for
+  a plan whose combined disruption is too great; `automatic` only within the policy's automatic
+  limits for an autonomy-eligible action, and never for an option the Response agent made itself
+  the first time (D35); `approval` for the rest. Bounded autonomy's gate gains `within_limits`: a
+  targeted action needs the gate's `automatic`.
+- *The policy's `limits`* (optional, checked by `gate.valid_limits`): `protected` targets per
+  target type (exact, an address range or a `prefix*`), per action `automatic` (eligible targets,
+  the longest duration, parameter bounds) and `hard` (the longest duration, at most `count` acts on
+  one target per `window_seconds`), and `plans` (`automatic_steps`, `max_disruption`).
+- *The sign-in app's policy* (`POL-SIGNIN-RESPONSE`, the graded limits): automatic, a rate limit
+  on one client in `198.51.100.0/24` for at most 300 seconds at 1 to 10 attempts a minute;
+  approval, any other client or up to an hour, and disabling a demo account always; denied, the
+  app's health checker (`127.0.0.1`, `::1`) and the `admin` account, anything over an hour, a fourth
+  limit on one client within 15 minutes, one account disabled twice within an hour, and a plan
+  whose disruption adds up to more than 6; a plan runs automatically only as a single step.
+
 ## Model budget
 
 These caps cover every live model call: Analyze runs, scorecards and the monitoring loop. They are
@@ -305,10 +332,13 @@ measured in tokens, because the gateway's prices aren't known. Usage isn't recor
 numbers are re-estimated at R1 from measured usage (D3). They are defaults: the private config may
 lower them, but raising one needs a reviewed change to this decision.
 
+*Revision 9 (D37):* the Investigation and Response agents were called Monitor and Decision until
+then. Only the names changed; every cap below is the same.
+
 | Scope | Cap | When reached |
 | --- | --- | --- |
 | Month (calendar month, UTC) | **20,000,000 tokens**, input plus output as the API reports them | No live model calls until the next month. Polling, verification and reconciliation continue, with a visible status. |
-| Analyze run (Monitor and Decision together) | **8 calls, 150,000 tokens** | The run stops with `budget_exhausted` and produces no proposal |
+| Analyze run (Investigation and Response together) | **8 calls, 150,000 tokens** | The run stops with `budget_exhausted` and produces no proposal |
 | Mapping (the Mapper, section S, D28) | **4 calls, 100,000 tokens**, its own, never shared with an analysis | The mapping stops with `budget_exhausted` and writes no draft |
 | One call | `max_output_tokens` from the private config (the loader allows 300–8,000) | Enforced by the API request |
 | Monitoring loop (P5.6) | ~~10 calls per rolling hour~~ removed 2026-11-16 (second amendment below); polling itself makes no model calls | Not applicable: each analysis keeps the run cap |
@@ -327,8 +357,8 @@ the hourly cap.
 - An exhausted budget never becomes an approvable bypass.
 
 **Implemented so far (2026-11-13).** The run cap is enforced for every warehouse analysis, manual or
-automatic, with the reservation and accounting rules above. Monitor and Decision share one budget
-(`monitor.RunBudget`), and a refused call stops the analysis with `budget_exhausted` and no proposal
+automatic, with the reservation and accounting rules above. Investigation and Response share one budget
+(`investigation.RunBudget`), and a refused call stops the analysis with `budget_exhausted` and no proposal
 (the per-run half of P2.4d). The automatic warehouse watch enforces the monitoring loop's 10 calls
 per rolling hour (a P5.6 precursor). The month cap, the usage ledger and the scorecard cap aren't
 implemented yet. None of this changes a cap: it enforces this decision's numbers.
@@ -362,7 +392,21 @@ calls and 100,000 tokens a mapping, reserved and recorded with the rules above
 analysis from it; the Mapper runs on demand from the System tab, never on a scan. Its calls are
 recorded in the agent store's model ledger like an analysis's.
 
-**Private config.** Today's private config allows 6 rounds each for Monitor and Decision. Set
+**Fourth amendment (2026-11-21, Person A, revisions 11 and 12, D41).** The loop spends within the
+same caps:
+
+- *The Mapper at attach.* Attaching a system counts as asking for its map: one mapping at attach (or
+  at the agent's first start with a model), with the Mapper's own cap of 4 calls and 100,000 tokens.
+  A scan still never maps.
+- *Re-thinks.* When the operator rejects a proposal, Response runs again within the budget of the
+  analysis whose proposal was rejected, at most twice per incident; with that budget spent (or no
+  model), trusted code's fixed order answers with no model call.
+- *Follow-ups.* After each verified control or undo, one follow-up analysis (Investigation, then
+  Response only when the activity goes on) runs within an analysis's own budget, the run cap of 8
+  calls and 150,000 tokens; at most three per incident. With its budget spent (or no model),
+  Detection's check alone decides, with no model call.
+
+**Private config.** Today's private config allows 6 rounds each for Investigation and Response. Set
 `max_api_rounds = 4` so both fit the 8-call run cap; the run counter enforces 8 either way (for
 warehouse analyses since 2026-11-13, where each stage usually needs one call). The API key stays in
 `~/.bounded-response-conf`, read through `api_key_file`. It never enters the repo, environment

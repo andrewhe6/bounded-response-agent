@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "dataset_id": "signin-synthetic",
+  "version": "1.0.0-reviewed",
+  "synthetic": true,
+  "reviewed_on": "2026-11-20",
+  "organization": "Demo sign-in app (synthetic)",
+  "assets": [
+    {
+      "id": "ASSET-SIGNIN-WEB",
+      "kind": "service",
+      "name": "web"
+    }
+  ],
+  "baselines": [
+    {
+      "id": "BASE-SIGNIN",
+      "detection_rules": [
+        {
+          "standard": "repeated_failed_logins"
+        },
+        {
+          "id": "R1",
+          "kind": "info",
+          "title": "a refused sign-in",
+          "match": {
+            "event_type": "login",
+            "outcome": "denied"
+          },
+          "summary": "a sign-in as {detail.user} from {detail.address} was refused"
+        }
+      ]
+    }
+  ],
+  "behavior_guides": [
+    {
+      "id": "BEH-SIGNIN-LOGINS",
+      "signals": [
+        "many failed sign-ins from one client address in a short time",
+        "failed sign-ins across many accounts from one client"
+      ]
+    }
+  ],
+  "response_policies": [
+    {
+      "id": "POL-SIGNIN-RESPONSE",
+      "title": "Demo sign-in app response policy",
+      "allowed_actions": [
+        "continue_monitoring",
+        "rate_limit_logins",
+        "lift_login_limit",
+        "disable_account",
+        "enable_account"
+      ],
+      "approval_required_for": [
+        "rate_limit_logins",
+        "lift_login_limit",
+        "disable_account",
+        "enable_account"
+      ],
+      "constraints": [
+        "S1"
+      ],
+      "limitations": [
+        "Synthetic sign-in app: every control acts on the local demo app only.",
+        "A rate limit runs without a person only on one client in the test range, for at most five minutes; anything else waits for your approval."
+      ],
+      "autonomy": {
+        "eligible_actions": [
+          "rate_limit_logins"
+        ],
+        "max_in_flight": 1,
+        "max_per_window": 5,
+        "window_seconds": 900,
+        "cooldown_seconds": 0,
+        "review_due": "2027-05-20"
+      },
+      "limits": {
+        "protected": {
+          "client": [
+            "127.0.0.1",
+            "::1"
+          ],
+          "account": [
+            "admin"
+          ]
+        },
+        "actions": {
+          "rate_limit_logins": {
+            "automatic": {
+              "targets": [
+                "198.51.100.0/24"
+              ],
+              "max_duration_seconds": 300,
+              "parameters": {
+                "per_minute": {
+                  "minimum": 1,
+                  "maximum": 10
+                }
+              }
+            },
+            "hard": {
+              "max_duration_seconds": 3600,
+              "max_per_target": {
+                "count": 3,
+                "window_seconds": 900
+              }
+            }
+          },
+          "disable_account": {
+            "hard": {
+              "max_per_target": {
+                "count": 1,
+                "window_seconds": 3600
+              }
+            }
+          }
+        },
+        "plans": {
+          "automatic_steps": 1,
+          "max_disruption": 6
+        }
+      }
+    }
+  ],
+  "mission_dependencies": [
+    {
+      "id": "DEP-SIGNIN",
+      "function": "sign-in",
+      "criticality": "mission",
+      "depends_on": [
+        "ASSET-SIGNIN-WEB"
+      ]
+    }
+  ]
+}

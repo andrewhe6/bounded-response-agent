@@ -50,25 +50,33 @@ class State:
         self.grants = deps.grant_authority(connector)
         self.grant: str | None = None
         self.proposal_evidence = None  # the capture the waiting proposal is bound to
+        self.analysis_evidence = None  # the capture the current analysis's Investigation read (Q16)
+        self.inbox: list[dict[str, Any]] = []  # Q12: requests parked to wait for the operator
+        self.plan_progress: dict[str, Any] | None = None  # Q13: an approved plan's next step, if any
         self.analysis_anomalies: list[dict[str, Any]] = []  # frozen into the running analysis (N5c)
         self.review_lock = asyncio.Lock()
         self.stage_start_lock = asyncio.Lock()
         self.token = secrets.token_urlsafe(32)
+        # Q20a (D39): the per-run local API token the terminal and the hub send, in a file in the
+        # runtime folder for this user alone (server.py writes it at start and removes it at stop).
+        # The grant never leaves the server, whoever answers.
+        self.api_token = secrets.token_urlsafe(32)
+        app.state.api_token = self.api_token
         self.allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
         self.allowed_origins = {f"http://{host}" for host in self.allowed_hosts}
         app.state.grants = self.grants
         app.state.dashboard_token = self.token
-        self.monitor_state: dict[str, Any] = {"status": "idle",
-                                              "message": "The watch starts Monitor when it flags activity.",
+        self.investigation_state: dict[str, Any] = {"status": "idle",
+                                              "message": "The watch starts Investigation when it flags activity.",
                                               "trace": [], "report": None, "api_rounds": 0,
                                               "model_tool_calls": 0, "model": None}
-        app.state.monitor_state = self.monitor_state
-        self.decision_state: dict[str, Any] = {"status": "idle", "message": "Run Monitor before Decision.",
+        app.state.investigation_state = self.investigation_state
+        self.response_state: dict[str, Any] = {"status": "idle", "message": "Run Investigation before Response.",
                                                "trace": [], "proposal": None, "operator_choice": None,
                                                "approval_request": None,
                                                "api_rounds": 0, "model_tool_calls": 0, "model": None}
-        app.state.decision_state = self.decision_state
-        self.executor_state: dict[str, Any] = {"status": "idle", "message": "Approve a Decision proposal first.",
+        app.state.response_state = self.response_state
+        self.executor_state: dict[str, Any] = {"status": "idle", "message": "Approve a Response proposal first.",
                                                "trace": [], "result": None}
         app.state.executor_state = self.executor_state
         # Restoring the system (P2.6, extended): the operator-approved undo of a control in effect, or the
@@ -85,7 +93,7 @@ class State:
         # Controls this agent applied and verified, by forward action: the run and the agent's own control
         # event. A restored rollback removes one. The watch uses them to recognize attempts they stopped.
         self.agent_controls: dict[str, dict[str, str]] = {}
-        app.state.analysis_budget = None  # the current analysis's model budget (monitor.RunBudget)
+        app.state.analysis_budget = None  # the current analysis's model budget (investigation.RunBudget)
         # The most recently finished execution or rollback. A new analysis clears the Outcome panel but not
         # this, so the watch logs every outcome and knows when the one that just ended failed the mission.
         self.finished: dict[str, Any] = {"last": None}
@@ -106,13 +114,13 @@ class State:
         task = getattr(self.app.state, "analysis_task", None)
         return task is not None and not task.done()
 
-    def clear_decision(self, message: str) -> None:
+    def clear_response(self, message: str) -> None:
         self.grant = None
         self.grants.clear()
         approvals.clear()
-        self.executor_state.update({"status": "idle", "message": "Approve a Decision proposal first.",
+        self.executor_state.update({"status": "idle", "message": "Approve a Response proposal first.",
                                     "trace": [], "result": None})
-        self.decision_state.update({"status": "idle", "message": message, "trace": [],
+        self.response_state.update({"status": "idle", "message": message, "trace": [],
                                     "retryable": False, "stale_reason": None, "stale_awaiting": False,
                                     "proposal": None, "operator_choice": None, "approval_request": None,
                                     "autonomy": None, "api_rounds": 0, "model_tool_calls": 0, "model": None})

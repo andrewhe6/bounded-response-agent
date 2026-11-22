@@ -15,6 +15,15 @@ names the flag. One record:
   reason (it fires). Without a check, a match fires.
 - `summary` fills `{path}` from the event (cut to 60 characters, or `{path|80}`), `{reason}` from
   the check, and the connector's computed fields (`{outcome_text}` and the like).
+- `threshold`, optional (revision 9, Q10b), makes the rule count repeats: `{"count": 5, "seconds": 60,
+  "by": "detail.address"}` fires at the event that brings the matching events of one group (the
+  value at `by`) within `seconds` to `count`, and then not again for that group until the window
+  has passed. Its summary may say `{repeat_count}` and `{repeat_seconds}`. Counting goes by event ID
+  and event time, so judging an event twice (the dashboard looks again) counts nothing twice.
+
+A pack may also include a standard rule by name (`{"standard": "repeated_failed_logins"}`, with an
+optional `threshold` of its own): reviewed detection for the agent contract's standard event types
+(a `login`), the same for every source that reports them (`STANDARD_RULES`).
 
 The rule pack is data: the reviewed baseline holds the one that runs, and a connector ships the same
 pack as its default for when the reference is unavailable, so detection fails toward review. The
@@ -25,15 +34,91 @@ A match is never proof of malicious intent: a flag only asks for an analysis.
 from __future__ import annotations
 
 import re
+from collections import OrderedDict
+from datetime import datetime, timedelta
 from typing import Any, Callable, Mapping, Sequence
 
 KINDS = ("alert", "info")
 RULE_KEYS = {"id", "kind", "title", "match", "summary"}
-OPTIONAL_KEYS = {"check"}
+OPTIONAL_KEYS = {"check", "threshold"}
 ID = re.compile(r"^[A-Z][0-9]{1,2}$")
 PATH = re.compile(r"^[a-z_]{1,40}(\.[a-z_]{1,40})?$")
 PLACEHOLDER = re.compile(r"\{([a-z_]{1,40}(?:\.[a-z_]{1,40})?)(?:\|([0-9]{1,3}))?\}")
 MAX_RULES, MAX_MATCH, MAX_VALUES, MAX_TEXT = 24, 6, 8, 240
+MAX_GROUPS, MAX_KEPT = 256, 1000          # a threshold rule's groups, and the events it keeps per group
+HORIZON = timedelta(hours=1)              # how long a group keeps its events: longer than any capture's window
+REPEAT_FIELDS = ("repeat_count", "repeat_seconds")
+
+# The standard rules (revision 9, Q10b, D32): reviewed detection for the agent contract's standard
+# event types, which a pack includes by name instead of copying, so one rule reads every source that
+# reports the event. The S IDs are theirs.
+STANDARD_RULES: dict[str, dict[str, Any]] = {
+    "repeated_failed_logins": {
+        "id": "S1", "kind": "alert", "title": "repeated failed sign-ins from one address",
+        "match": {"event_type": "login", "outcome": ["denied", "failed"]},
+        "threshold": {"count": 5, "seconds": 60, "by": "detail.address"},
+        "summary": "{repeat_count} failed sign-ins from {detail.address} within {repeat_seconds} seconds on "
+                   "{source_asset}, the latest as {detail.user}"},
+}
+STANDARD_IDS = frozenset(rule["id"] for rule in STANDARD_RULES.values())
+
+
+def standard(rule: Any) -> Any:
+    """A pack entry with a standard rule's name, as the rule it names; any other entry unchanged."""
+    if type(rule) is not dict or "standard" not in rule:
+        return rule
+    if set(rule) - {"standard", "threshold"} or rule["standard"] not in STANDARD_RULES:
+        raise ValueError(f"A standard rule entry names one of {', '.join(STANDARD_RULES)}, and may set its threshold.")
+    return {**STANDARD_RULES[rule["standard"]], **({"threshold": rule["threshold"]} if "threshold" in rule else {})}
+
+
+def _moment(value: Any) -> datetime | None:
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")) if type(value) is str else None
+    except ValueError:
+        return None
+
+
+class _Repeats:
+    """One threshold rule's counts: each group's matching events, by event ID and time, at most
+    MAX_GROUPS groups (the least recently seen goes first), each kept for an hour. The answer for an
+    event depends on the events in the window that ends at its time, never on the order events
+    were judged in, and every event a group fired at fires again when judged again (a capture's
+    comparison is computed again before a grant: Q12)."""
+
+    def __init__(self, threshold: Mapping[str, Any]) -> None:
+        self.count, self.by = threshold["count"], threshold["by"]
+        self.window = timedelta(seconds=threshold["seconds"])
+        self.groups: OrderedDict[str, dict[str, datetime]] = OrderedDict()
+        self.fired: dict[str, dict[str, datetime]] = {}     # group -> the events it fired at, and when
+
+    def judge(self, event: Mapping[str, Any]) -> int | None:
+        """How many events of the group fall in the window if this event fires the rule; else None."""
+        key, moment, event_id = lookup(event, self.by), _moment(event.get("timestamp")), event.get("event_id")
+        if not _scalar(key) or moment is None or type(event_id) is not str:
+            return None  # an event that can't be grouped or placed in time is never counted
+        name = str(key)
+        group = self.groups.pop(name, {})
+        group[event_id] = moment
+        self.groups[name] = group
+        while len(self.groups) > MAX_GROUPS:
+            self.fired.pop(self.groups.popitem(last=False)[0], None)
+        newest = max(group.values())
+        horizon = max(HORIZON, 2 * self.window)
+        for old in [item for item, when in group.items() if when <= newest - horizon]:
+            del group[old]
+        while len(group) > MAX_KEPT:
+            del group[min(group, key=group.__getitem__)]
+        within = sum(1 for when in group.values() if moment - self.window < when <= moment)
+        fired = self.fired.setdefault(name, {})
+        if event_id in fired:
+            return within
+        if within < self.count or any(abs(moment - when) < self.window for when in fired.values()):
+            return None
+        fired[event_id] = moment
+        for old in [item for item, when in fired.items() if when <= newest - horizon]:
+            del fired[old]
+        return within
 
 Check = Callable[[Mapping[str, Any], Any], "str | None"]
 
@@ -68,9 +153,13 @@ class RulePack:
         self.checks, self.fields, self.field_names = dict(checks), fields, frozenset(field_names)
         if type(rules) not in (list, tuple) or not 1 <= len(rules) <= MAX_RULES:
             raise ValueError("A rule pack holds 1 to 24 rules.")
+        if any(type(rule) is dict and "standard" not in rule and rule.get("id") in STANDARD_IDS for rule in rules):
+            raise ValueError(f"Rule IDs {', '.join(sorted(STANDARD_IDS))} are the standard rules'.")
+        rules = [standard(rule) for rule in rules]
         for rule in rules:
             self._validate(rule)
         self.rules = tuple(dict(rule) for rule in rules)
+        self.repeats = tuple(_Repeats(rule["threshold"]) if "threshold" in rule else None for rule in self.rules)
 
     def _validate(self, rule: Any) -> None:
         if type(rule) is not dict or not RULE_KEYS <= set(rule) or set(rule) - RULE_KEYS - OPTIONAL_KEYS:
@@ -90,9 +179,19 @@ class RulePack:
                 raise ValueError(f"A rule's match on {path} is malformed.")
         if "check" in rule and rule["check"] not in self.checks:
             raise ValueError(f"A rule names a check the connector doesn't offer: {rule['check']}.")
+        threshold = rule.get("threshold")
+        if threshold is not None and (
+                type(threshold) is not dict or set(threshold) != {"count", "seconds", "by"}
+                or type(threshold["count"]) is not int or not 2 <= threshold["count"] <= 1000
+                or type(threshold["seconds"]) is not int or not 1 <= threshold["seconds"] <= 86400
+                or type(threshold["by"]) is not str or not PATH.fullmatch(threshold["by"])):
+            raise ValueError("A rule's threshold counts 2 to 1000 matching events of one group (an event path) "
+                             "within 1 to 86400 seconds.")
         for name, _limit in PLACEHOLDER.findall(rule["summary"]):
             if name == "reason" and "check" not in rule:
                 raise ValueError("Only a rule with a check can say its reason.")
+            if name in REPEAT_FIELDS and threshold is None:
+                raise ValueError("Only a rule with a threshold can say how many repeats it counted.")
         stripped = PLACEHOLDER.sub("", rule["summary"])
         if "{" in stripped or "}" in stripped:
             raise ValueError("A rule's summary has a malformed placeholder.")
@@ -106,8 +205,9 @@ class RulePack:
         return titles
 
     def classify(self, event: Mapping[str, Any], view: Any) -> tuple[str, str, str] | None:
-        """The rule an event matches, as (rule ID, kind, summary), or None."""
-        for rule in self.rules:
+        """The rule an event matches, as (rule ID, kind, summary), or None. A threshold rule that
+        matches but hasn't reached its count lets the next rules judge the event."""
+        for rule, repeats in zip(self.rules, self.repeats):
             if not all(any(same(lookup(event, path), value) for value in (expected if type(expected) is list
                                                                            else [expected]))
                        for path, expected in rule["match"].items()):
@@ -117,16 +217,26 @@ class RulePack:
                 reason = self.checks[rule["check"]](event, view)
                 if reason is None:
                     continue
-            return rule["id"], rule["kind"], self.render(rule["summary"], event, reason)
+            extra: dict[str, str] = {}
+            if repeats is not None:
+                counted = repeats.judge(event)
+                if counted is None:
+                    continue
+                extra = {"repeat_count": str(counted), "repeat_seconds": str(rule["threshold"]["seconds"])}
+            return rule["id"], rule["kind"], self.render(rule["summary"], event, reason, extra)
         return None
 
-    def render(self, summary: str, event: Mapping[str, Any], reason: str | None) -> str:
+    def render(self, summary: str, event: Mapping[str, Any], reason: str | None,
+               extra: Mapping[str, str] | None = None) -> str:
         computed = self.fields(event)
+        extra = extra or {}
 
         def fill(found: re.Match) -> str:
             name, limit = found[1], int(found[2] or 60)
             if name == "reason":
                 return reason or ""
+            if name in extra:
+                return extra[name]
             if name in self.field_names:
                 return computed.get(name, "")
             return text(lookup(event, name), limit)

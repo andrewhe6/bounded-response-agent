@@ -18,8 +18,8 @@ export const STEPS = [
 
 // What each last-reached step means for the operator. `wait` is the agent's own "your turn".
 const NEXT = {
-  detected: 'Next: once the activity settles, Monitor reads the evidence and Decision picks a response.',
-  assessed: 'Next: Decision picks the least disruptive response.',
+  detected: 'Next: once the activity settles, Investigation reads the evidence and Response picks a response.',
+  assessed: 'Next: Response picks the least disruptive response.',
   proposed: 'Next: the agent applies it if bounded autonomy allows; otherwise it waits for you.',
   approved: 'Next: the Executor applies the change and checks it.',
   authorized: 'Next: the Executor applies the change and checks it.',

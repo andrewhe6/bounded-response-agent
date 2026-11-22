@@ -1,0 +1,110 @@
+{
+  "manifest_version": 1,
+  "system": "signin",
+  "title": "Demo sign-in app (test system)",
+  "contract_major": 1,
+  "event_id_pattern": "^sgn-[0-9]{6}$",
+  "reference": {
+    "file": "reference.json",
+    "policy_id": "POL-SIGNIN-RESPONSE",
+    "baseline_id": "BASE-SIGNIN"
+  },
+  "business": {
+    "label": "Sign-ins per minute",
+    "unit": "sign_ins"
+  },
+  "mission": "People can sign in to the demo app.",
+  "instructions": {
+    "investigation": "You are the Investigation agent for a synthetic sign-in app. Examine the event evidence and compare routine and concerning explanations. Each login event names the account tried, the client address and how it went. A few mistyped passwords are routine; many failures from one client, or across many accounts, are worth a response. A detection flag is a reason to look, never proof of intent. Cite event IDs exactly.",
+    "response": "You are the Response agent for a synthetic sign-in app. Compare every option: continued monitoring, limiting one client's sign-in attempts for a while, and disabling one account. Prefer the least disruptive option that stops the activity. A rate limit names a client address the evidence shows and lasts the time you choose within its bounds; disabling an account locks its owner out until a person enables it. Cite event IDs exactly."
+  },
+  "actions": [
+    {
+      "name": "rate_limit_logins",
+      "kind": "rate_limit",
+      "target": "one client address, named in the request",
+      "reversal": "lift_login_limit",
+      "disruption": 1,
+      "executable": true,
+      "autonomy": true,
+      "label": "Limit one client's sign-in attempts",
+      "reversal_label": "Lift the client's sign-in limit",
+      "could_stop": "that client's sign-in attempts beyond the limit, for a while",
+      "mission_disruption": "none for other clients; that client's own sign-ins slow down",
+      "target_type": "client",
+      "target_format": "ip_address",
+      "target_from": "detail.address",
+      "parameters": {
+        "per_minute": {
+          "minimum": 1,
+          "maximum": 30,
+          "default": 3
+        }
+      },
+      "max_duration_seconds": 3600,
+      "default_duration_seconds": 300
+    },
+    {
+      "name": "disable_account",
+      "kind": "disable_account",
+      "target": "one demo account, named in the request",
+      "reversal": "enable_account",
+      "disruption": 3,
+      "executable": true,
+      "autonomy": false,
+      "label": "Disable one account",
+      "reversal_label": "Enable the account again",
+      "could_stop": "every sign-in to that account",
+      "mission_disruption": "that person can't sign in until a person enables the account",
+      "target_type": "account",
+      "target_format": "identifier",
+      "target_from": "detail.user",
+      "parameters": {}
+    }
+  ],
+  "probes": [],
+  "functions": [
+    {
+      "id": "sign-in",
+      "label": "Signing in"
+    }
+  ],
+  "labels": {
+    "rules": {
+      "S1": "Repeated failed sign-ins",
+      "R1": "Refused sign-in"
+    },
+    "preconditions": {}
+  },
+  "rules": [
+    {
+      "standard": "repeated_failed_logins"
+    },
+    {
+      "id": "R1",
+      "kind": "info",
+      "title": "a refused sign-in",
+      "match": {
+        "event_type": "login",
+        "outcome": "denied"
+      },
+      "summary": "a sign-in as {detail.user} from {detail.address} was refused"
+    }
+  ],
+  "counters": {
+    "scope": {
+      "logins": {
+        "new": false,
+        "spike_floor": 20,
+        "drop_floor": null
+      }
+    },
+    "ignore": {},
+    "describe": {
+      "logins": {
+        "text": "sign-in attempts {outcome}",
+        "unit": "attempts"
+      }
+    }
+  }
+}

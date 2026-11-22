@@ -1,0 +1,193 @@
+"""An analysis after every action (Q27, decision D41): what each verified control or undo did.
+
+After the Executor verifies a control (automatic or approved, each plan step too) or an undo, a
+follow-up is due once the system settles (`[watch] follow_up_seconds`, 30 by default). The watch
+starts it on its next scan with nothing else running, with no dashboard open too: Investigation runs
+with the action as its `follow_up` context and reports a finding (contained, continuing or a side
+effect), which trusted code checks against Detection, run again over the events since the action:
+
+- not `contained` while Detection still flags the action's target since it;
+- not `side_effect` without a unit other than the action's target and an event of the capture.
+
+A finding that fails a check becomes `continuing`, with the reason. With the analysis's budget spent
+(or no model), Detection's check alone decides, and says so. Then: contained closes the incident (a
+lasting control is offered for undo after the quiet period, as before); continuing lets Response
+propose the next step through the gate; a side effect has the undo proposed, which waits for an
+exact approval like any undo. One follow-up per action and at most three per incident; a pause
+drops a due one with a note; observe-only applies nothing, so nothing follows up.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from typing import Any
+
+from product import autonomy, investigation
+from product import watch as watch_loop
+from product.detection.rules import lookup
+from webapp import deps
+
+MAX_FOLLOW_UPS = 3
+
+
+class FollowUp:
+    def init_follow_up(self) -> None:
+        self.follow_ups: list[dict[str, Any]] = []      # due, oldest first
+        self.following: dict[str, Any] | None = None    # the follow-up running now (Q25's stage)
+        self.follow_up_counts: dict[str, int] = {}      # per incident
+        self.last_follow_up: dict[str, Any] | None = None
+
+    def follow_up_seconds(self) -> int:
+        return int(getattr(self.watch.settings, "follow_up_seconds", 30))
+
+    def schedule_follow_up(self, kind: str, action: str, target: str, values: dict[str, Any],
+                           result: dict[str, Any]) -> None:
+        """A verified control or undo: its follow-up is due once the system settles."""
+        if getattr(self, "paused", False) or self.autonomy_mode == autonomy.OBSERVE:
+            return
+        incident = (self.incidents.current or {}).get("incident_id") or "none"
+        done = self.follow_up_counts.get(incident, 0)
+        if done >= MAX_FOLLOW_UPS:
+            self.watch.note("agent", f"no follow-up of {action}: this incident had its {MAX_FOLLOW_UPS} follow-ups")
+            return
+        self.follow_up_counts = {incident: done + 1}  # the open incident's count; an older one's is done
+        now = self.watch.clock()
+        duration = values.get("duration_seconds")
+        ends = result.get("expires_at") or ((now + timedelta(seconds=duration)).isoformat()
+                                            if type(duration) is int and duration > 0 else None)
+        entry = {"kind": kind, "action": action, "target": target,
+                 "parameters": dict(values.get("parameters") or {}), "duration_seconds": values.get("duration_seconds"),
+                 "applied_at": now.isoformat(), "verification": {"status": result.get("status"),
+                                                                 "message": str(result.get("message") or "")[:240]},
+                 "ends_at": ends, "control_event_id": result.get("control_event_id"),
+                 # The events since the action: after the last scan before it (its sequence, where the
+                 # system numbers its events), else after its time.
+                 "after_sequence": (self.watch.last_scan or {}).get("sequence"),
+                 "due_at": (now + timedelta(seconds=self.follow_up_seconds())).isoformat(), "incident_id": incident,
+                 "number": done + 1}
+        self.follow_ups.append(entry)
+        self.watch.note("agent", f"a follow-up analysis of {action} on {target} runs once it has settled "
+                                 f"({self.follow_up_seconds()} s; {done + 1} of {MAX_FOLLOW_UPS} in this incident)")
+
+    def drop_follow_ups(self, why: str) -> None:
+        for entry in self.follow_ups:
+            self.watch.note("agent", f"the follow-up of {entry['action']} on {entry['target']} is dropped: {why}")
+        self.follow_ups.clear()
+
+    def follow_up_context(self, entry: dict[str, Any]) -> dict[str, Any]:
+        """What Investigation is told of the action: never a grant, token or operation ID."""
+        return {key: entry[key] for key in ("kind", "action", "target", "parameters", "duration_seconds", "applied_at",
+                                            "verification", "ends_at")}
+
+    async def watch_follow_up(self, now: datetime) -> bool:
+        """The watch's hook, each scan: start the oldest due follow-up when nothing else runs."""
+        if not self.follow_ups or getattr(self, "paused", False):
+            return False
+        due = next((item for item in self.follow_ups if now >= datetime.fromisoformat(item["due_at"])), None)
+        if (due is None or self.stage_start_lock.locked() or self.analysis_running()
+                or self.investigation_state["status"] == "running" or self.response_state["status"] == "running"
+                or self.executor_state["status"] in {"running", "ready"} or self.rollback_state["status"] == "running"):
+            return False
+        self.follow_ups.remove(due)
+        self.last_follow_up = self.following = due
+        self.incident("follow_up", f"the agent follows up {due['action']} on {due['target']}: what did it do?",
+                      stage="following_up")
+        self.watch.note("agent", f"follow-up analysis of {due['action']} on {due['target']}: Investigation looks at "
+                                 "the events since it")
+        try:
+            settings = deps.load_settings()
+        except ValueError:
+            try:
+                self.analysis_evidence = await self.connector.capture(watch_loop.AUTO_MINUTES)
+            except (ValueError, OSError, KeyError, TypeError):
+                self.analysis_evidence = None
+            await self.decide_follow_up(due, None, "no model is set up")
+            return True
+        token = investigation.FOLLOW_UP.set(self.follow_up_context(due))
+        try:
+            async with self.stage_start_lock:
+                reply = await self.launch_investigation(watch_loop.AUTO_MINUTES, settings, auto=True)
+        finally:
+            investigation.FOLLOW_UP.reset(token)
+        if reply.status_code != 202 or self.investigation_state["status"] == "unavailable":
+            await self.decide_follow_up(due, None, "its evidence couldn't be captured")
+            return True
+        # Found live (revision 12): the follow-up is the watch's own analysis, not a manual one, and
+        # its model calls go in the ledger like any analysis's.
+        self.watch.manual_seen = True
+        budget, task = self.app.state.analysis_budget, getattr(self.app.state, "analysis_task", None)
+        if task is not None and budget is not None:
+            task.add_done_callback(lambda _task: self.watch.ledger.record(self.watch.clock(), budget.calls)
+                                   if budget.calls else None)
+        return True
+
+    def flagged_since(self, entry: dict[str, Any], events: list[dict[str, Any]]) -> list[str]:
+        """Detection, run again over the events since the action: the IDs of those it still flags at
+        the action's target (any flag, for an action with an exact target)."""
+        since, after = datetime.fromisoformat(entry["applied_at"]), entry.get("after_sequence")
+        view = self.connector.baseline_view(self.watch.baseline())
+        targeting = getattr(self.connector.catalog.forward(entry["action"]), "targeting", None) or {}
+        path = targeting.get("target_from")
+        found = []
+        for event in events:
+            if type(after) is int and type(event.get("sequence")) is int:
+                if event["sequence"] <= after:
+                    continue
+            else:
+                try:
+                    when = datetime.fromisoformat(str(event.get("timestamp")).replace("Z", "+00:00"))
+                except ValueError:
+                    continue
+                if when < since:
+                    continue
+            match = self.connector.classify(event, view)
+            if match is None or match[1] != "alert":
+                continue
+            if path is None or lookup(event, path) == entry["target"]:
+                found.append(event.get("event_id"))
+        return found
+
+    async def decide_follow_up(self, entry: dict[str, Any], report: dict[str, Any] | None, alone: str | None = None
+                               ) -> bool:
+        """Check the finding, record it and act on it; True when Response should propose the next step."""
+        evidence = self.analysis_evidence
+        events = list((evidence.data.get("events") if evidence is not None else None) or [])
+        flagged = self.flagged_since(entry, events)
+        what = f"{entry['action']} on {entry['target']}"
+        if report is None or type(report.get("follow_up")) is not dict:
+            finding = "continuing" if flagged else "contained"
+            summary = (f"Detection's check alone decides ({alone or 'the analysis gave no finding'}): "
+                       + (f"it still flags {entry['target']} ({', '.join(flagged[:3])})" if flagged else
+                          "nothing is flagged since the action"))
+        else:
+            claimed = report["follow_up"]
+            finding, summary = claimed["finding"], claimed["summary"]
+            refusal = None
+            if finding == "contained" and flagged:
+                refusal = f"Detection still flags {entry['target']} since the action ({', '.join(flagged[:3])})"
+            elif finding == "side_effect":
+                captured = {event.get("event_id") for event in events}
+                if not [unit for unit in claimed["units"] if unit != entry["target"]]:
+                    refusal = "a side effect names a unit other than the action's target"
+                elif not set(claimed["evidence_ids"]) & captured:
+                    refusal = "a side effect cites an event of the capture"
+            if refusal:
+                self.watch.note("agent", f"the follow-up's finding '{finding}' was refused: {refusal}; it counts as "
+                                         "continuing")
+                finding, summary = "continuing", f"Refused '{claimed['finding']}': {refusal}. {summary}"
+        self.last_follow_up = {**entry, "finding": finding, "summary": summary[:300]}
+        self.following = None
+        self.incident("follow_up", f"follow-up of {what}: {finding.replace('_', ' ')}. {summary}"[:400],
+                      stage="followed_up")
+        self.watch.note("agent", f"follow-up of {what}: {finding.replace('_', ' ')}")
+        if finding == "contained":
+            self.close_incident("contained", f"the follow-up found {what} contained the activity")
+            return False
+        if finding == "side_effect":
+            if entry.get("control_event_id") and entry["kind"] == "control":
+                async with self.review_lock:
+                    status, error = await self.propose_rollback("agent", entry["control_event_id"])
+                self.watch.note("agent", f"the undo of {entry['action']} is proposed for your approval" if error is None
+                                else f"the undo of {entry['action']} couldn't be proposed: {error}")
+            return False
+        return True

@@ -45,7 +45,7 @@ RULES = DEFAULT_PACK.titles
 def reviewed_baseline() -> dict[str, Any] | None:
     """The reviewed baseline record the rules read, or None when the reference is unavailable."""
     from integrations.warehouse.reference import WarehouseReferenceStore
-    from integrations.warehouse.decision import BASELINE_ID
+    from integrations.warehouse.response import BASELINE_ID
 
     result = WarehouseReferenceStore().lookup("baselines", BASELINE_ID)
     return result["record"] if result.get("status") == "ok" else None
@@ -277,7 +277,7 @@ class Scanner:
         first = _sequence(events[0]["event_id"]) if events else data["latest_sequence"] + 1
         gap = first > start + 1 and data["latest_sequence"] > start
         self.run_id, self.sequence = run_id, data["latest_sequence"]
-        # The whole run is readable: what Decision needs before any containment (complete_run_history).
+        # The whole run is readable: what Response needs before any containment (complete_run_history).
         # Each forward control's latest change in the readable history: the event that applied it,
         # or None once its reversal came later. A failed order service: its latest failure event.
         changes: dict[str, str | None] = {}

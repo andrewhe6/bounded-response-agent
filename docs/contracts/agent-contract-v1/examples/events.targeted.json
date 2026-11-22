@@ -1,0 +1,53 @@
+{
+  "deployment_id": "dep-signin-1",
+  "run_id": "35f56e1ecc897493571fa1c7",
+  "latest_sequence": 3,
+  "first_retained": 1,
+  "dropped_events": 0,
+  "truncated": false,
+  "events": [
+    {
+      "event_id": "sgn-000001",
+      "sequence": 1,
+      "timestamp": "2026-11-20T12:00:00.000Z",
+      "event_type": "login",
+      "source_asset": "web",
+      "outcome": "denied",
+      "detail": {
+        "user": "dana",
+        "address": "198.51.100.7",
+        "method": "password"
+      }
+    },
+    {
+      "event_id": "sgn-000002",
+      "sequence": 2,
+      "timestamp": "2026-11-20T12:00:00.000Z",
+      "event_type": "control_changed",
+      "source_asset": "signin",
+      "outcome": "changed",
+      "detail": {
+        "action": "rate_limit_logins",
+        "target": "198.51.100.7",
+        "operation_id": "OP-1A2B3C4D5E6F",
+        "in_effect": true,
+        "expires_at": "2026-11-20T12:05:00.000Z"
+      }
+    },
+    {
+      "event_id": "sgn-000003",
+      "sequence": 3,
+      "timestamp": "2026-11-20T12:05:01.000Z",
+      "event_type": "control_changed",
+      "source_asset": "signin",
+      "outcome": "changed",
+      "detail": {
+        "action": "rate_limit_logins",
+        "target": "198.51.100.7",
+        "operation_id": "OP-1A2B3C4D5E6F",
+        "in_effect": false,
+        "reason": "expired"
+      }
+    }
+  ]
+}

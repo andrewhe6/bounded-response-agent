@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { actionLabel, countdown, localTime, preconditionLabel, rate, RULES, setLabels, shortId, zoneLabel } from '../../webapp/static/format.js';
-import { modeView, reviewDestination, writeState } from '../../webapp/static/header.js';
-import { unreviewed } from '../../webapp/static/decision.js';
+import { modeView, reviewDestination, stageText, writeState } from '../../webapp/static/header.js';
+import { unreviewed } from '../../webapp/static/response.js';
 import { mapModel } from '../../webapp/static/map.js';
 import { nextStep, pipelineSteps } from '../../webapp/static/pipeline.js';
 import { flowmapModel, systemModel } from '../../webapp/static/tabs/system.js';
@@ -98,14 +98,14 @@ test('the incident summary follows the current activity even without an open inc
 });
 
 test('the review shortcut follows the pending response, undo or repair and disappears otherwise', () => {
-  const decision = { status: 'completed', proposal: { approval_required: true }, operator_choice: null };
+  const response = { status: 'completed', proposal: { approval_required: true }, operator_choice: null };
   const restore = { status: 'proposed', proposal: { kind: 'undo' } };
-  const waiting = { activity: { kind: 'wait' }, decision, restore };
-  assert.deepEqual(reviewDestination(waiting), { id: 'decision-panel', label: 'Review response' });
-  for (const done of [{ ...decision, operator_choice: 'approve' }, { ...decision, operator_choice: 'policy' },
-    { ...decision, status: 'stale_evidence' }, { ...decision, proposal: { approval_required: false } }]) {
-    assert.deepEqual(reviewDestination({ ...waiting, decision: done }), { id: 'restore-panel', label: 'Review undo' });
-    assert.equal(reviewDestination({ ...waiting, decision: done, restore: {} }), null);
+  const waiting = { activity: { kind: 'wait' }, response, restore };
+  assert.deepEqual(reviewDestination(waiting), { id: 'response-panel', label: 'Review response' });
+  for (const done of [{ ...response, operator_choice: 'approve' }, { ...response, operator_choice: 'policy' },
+    { ...response, status: 'stale_evidence' }, { ...response, proposal: { approval_required: false } }]) {
+    assert.deepEqual(reviewDestination({ ...waiting, response: done }), { id: 'restore-panel', label: 'Review undo' });
+    assert.equal(reviewDestination({ ...waiting, response: done, restore: {} }), null);
   }
   assert.deepEqual(reviewDestination({ activity: { kind: 'wait' }, restore: {
     status: 'proposed', proposal: { kind: 'repair' } } }), { id: 'restore-panel', label: 'Review repair' });
@@ -156,6 +156,13 @@ test('the three modes show which is on, and bounded autonomy needs the store', (
   }
 });
 
+test('the header names the step of the loop', () => {
+  assert.equal(stageText('investigating'), 'Investigation analyzing');
+  assert.equal(stageText('waiting'), 'waiting for you');
+  assert.equal(stageText('following_up'), 'following up its last action');
+  assert.equal(stageText(undefined), 'Detection watching');
+});
+
 test('the system tab reads the connector, the watch, detection and the operations', () => {
   const model = systemModel({
     connector: { id: 'kiosk', title: 'Kiosk', contract: '1.x', deployment: 'abcdef0123456789', compatible: true, status: 'connected' },
@@ -169,8 +176,18 @@ test('the system tab reads the connector, the watch, detection and the operation
         verdict: 'not_applied', authorized_by: 'operator', detail: 'nothing changed', control_event_id: null }] },
   });
   assert.deepEqual(model.connector[0], ['System', 'Kiosk']);
+  assert.equal(model.paused, false);
+  assert.deepEqual(model.watch[0], ['Agent', 'running']);
+  const paused = systemModel({ paused: true });
+  assert.equal(paused.paused, true);
+  assert.match(paused.watch[0][1], /^paused: it scans, analyzes and sends nothing/);
   assert.equal(model.connector[3][1], 'run abcdef01…');
-  assert.match(model.watch[1][1], /no dashboard open/);
+  assert.equal(model.connector.length, 5);  // no manifest row for a connector without one
+  const pinned = (lock) => systemModel({ connector: { pinned: lock !== null, lock } }).connector[5];
+  assert.deepEqual(pinned('the local lock (reviewed by Ana on 2026-11-19)'),
+    ['Manifest', 'pinned in the local lock (reviewed by Ana on 2026-11-19)']);
+  assert.deepEqual(pinned(null), ['Manifest', 'not pinned: observing only, every grant refused']);
+  assert.match(model.watch[2][1], /no dashboard open/);
   assert.match(model.detection[0][1], /^learning: 40 of 120 seconds \(8 scans\)/);
   assert.equal(model.detection[2][1], 'L1: Uploads above 1 MiB a minute');
   assert.deepEqual(model.anomalies.map((item) => [item.id, item.rule]), [

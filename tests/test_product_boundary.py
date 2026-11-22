@@ -15,7 +15,7 @@ from starlette.testclient import TestClient
 
 from fake_connector import PAUSE, KioskConnector, KioskSystem
 from product import watch as watch_loop
-from product.monitor import EVENT_ID_PATTERN, _validate_report, report_schema
+from product.investigation import EVENT_ID_PATTERN, _validate_report, report_schema
 from webapp import create_app
 
 REPO = Path(__file__).resolve().parents[1]
@@ -32,7 +32,8 @@ def test_generic_code_imports_no_connector():
     files = sorted((REPO / "product").rglob("*.py")) + sorted((REPO / "webapp").rglob("*.py"))
     assert len(files) > 20
     for path in files:
-        bad = sorted(name for name in imported_modules(path) if name.split(".")[0] == "integrations")
+        # Nor the `bounded-agent` program's front end (Q1), which may import connectors.
+        bad = sorted(name for name in imported_modules(path) if name.split(".")[0] in {"integrations", "bounded_agent"})
         assert bad == [], f"{path.relative_to(REPO)} imports {bad}"
 
 
@@ -65,7 +66,7 @@ def test_the_core_and_the_page_name_no_system():
 
 
 def test_the_kiosk_cites_its_own_event_ids():
-    # O3a: a Monitor report's event IDs follow the pattern the capture's profile names; the kiosk's
+    # O3a: an Investigation report's event IDs follow the pattern the capture's profile names; the kiosk's
     # are ksk- IDs, and a report citing them is accepted.
     system = KioskSystem()
     event = system.emit("login", "till-1", user="stranger")
@@ -78,7 +79,7 @@ def test_the_kiosk_cites_its_own_event_ids():
     report = {"assessment": "An unlisted login.", "risk_level": "needs_review", "confidence": "medium",
               "observations": ["stranger logged in"], "hypotheses": [], "missing_evidence": [],
               "event_ids": [event["event_id"]], "reference_ids": ["BASE-KIOSK"], "anomaly_ids": [],
-              "decision_review": True}
+              "response_review": True}
     assert _validate_report(json.dumps(report), {event["event_id"]}, {"BASE-KIOSK"})["event_ids"] == ["ksk-00001"]
 
 
@@ -90,8 +91,8 @@ class Stages:
 
     def __call__(self):
         idle = {"status": "idle", "message": "", "api_rounds": 0}
-        return {"analysis_running": False, "generation": 0, "monitor": {**idle, "risk_level": None},
-                "decision": {**idle, "action": None, "target": None, "proposal_id": None},
+        return {"analysis_running": False, "generation": 0, "investigation": {**idle, "risk_level": None},
+                "response": {**idle, "action": None, "target": None, "proposal_id": None},
                 "executor": {**idle, "id": None}, "rollback": {**idle, "id": None, "candidates": []},
                 "agent_controls": {}, "mission_failed": False}
 

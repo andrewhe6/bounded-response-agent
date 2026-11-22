@@ -97,7 +97,7 @@ def test_byte_order_mark_is_accepted(tmp_path):
 
 def test_the_watch_table_is_optional_and_strict(tmp_path):
     base = f'[warehouse]\ncontract = "{warehouse.SUPPORTED_CONTRACT}"\n'
-    assert settings.load_watch_settings(tmp_path / "absent.toml") == settings.WatchSettings(5, 30)
+    assert settings.load_watch_settings(tmp_path / "absent.toml") == settings.WatchSettings(2, 30)
     assert settings.load_watch_settings(write(tmp_path, base)) == settings.WatchSettings()
     path = write(tmp_path, base + "[watch]\nscan_seconds = 2\nundo_quiet_seconds = 600\n")
     assert settings.load_watch_settings(path) == settings.WatchSettings(2, 600)

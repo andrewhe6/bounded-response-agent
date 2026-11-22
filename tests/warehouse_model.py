@@ -1,7 +1,7 @@
 """The warehouse lab's comparison as reviewed data (O7), for the declarative engine's equivalence tests.
 
 `ACTIONS` and `COMPARISON` describe, with no code, what integrations/warehouse/impact.py and
-integrations/warehouse/decision.py compute: the flows (units) a completed gateway upload makes,
+integrations/warehouse/response.py compute: the flows (units) a completed gateway upload makes,
 what each control stops, the mission and the business functions, rule C12 and the two-step plan,
 and the approved change that covers a burst. `generic_comparison` runs them through
 product/comparison.py on a warehouse capture, translating the lab's /controls and /health into the
@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from integrations.warehouse import actions
-from integrations.warehouse.decision import DESCRIPTIONS, POLICY_ID
+from integrations.warehouse.response import DESCRIPTIONS, POLICY_ID
 from product.comparison import Model
 
 WORKSTATION, BACKUP, HELPER = "workstation-07", "backup-station-01", "warehouse-helper"
@@ -83,13 +83,13 @@ COMPARISON = {
         "bound": {"path": "detail.max_requests", "max": 36, "of": ["requests", "receipts"]},
         "limitation": "Recorded purpose is not independently verified; approval authenticity and payload remain unknown."},
     "names": {"suspicious": "suspicious_transfer_observed", "covered": "no_covering_change"},
-    # The warehouse comparison's own (integrations/warehouse/decision.py), the window's added by the engine.
+    # The warehouse comparison's own (integrations/warehouse/response.py), the window's added by the engine.
     "uncertainties": ["The warehouse baseline remains provisional pending operator/team review.",
                       "Modeled processes and completed requests do not establish intent, payload safety or a clean host.",
                       "Change purpose and approval authenticity are recorded claims, not independently verified.",
                       "Predicted control effects come from the lab contract; the Executor verifies them with fresh probes."],
 }
-MODEL = Model(COMPARISON, ACTIONS, monitor=actions.MONITOR, policy_id=POLICY_ID)
+MODEL = Model(COMPARISON, ACTIONS, monitoring=actions.MONITORING, policy_id=POLICY_ID)
 
 
 def state(context: Mapping[str, Any]) -> dict[str, Any] | None:

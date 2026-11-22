@@ -15,7 +15,7 @@ from fakes import settings
 from test_warehouse import DockerReads
 from test_warehouse_executor import lab  # noqa: F401 - the vendored lab in process
 from integrations.warehouse.adapter import WarehouseEvidence
-from integrations.warehouse.decision import WarehouseDecisionEvidence
+from integrations.warehouse.response import WarehouseResponseEvidence
 from warehouse_e2e import approve, sent_controls
 from webapp import deps
 from integrations.warehouse import deps as warehouse_deps
@@ -49,11 +49,11 @@ def test_every_tool_the_description_names_is_registered():
     assert "restart_service" in control_tools.TOOL_NAMES
 
 
-def test_no_control_tool_is_offered_to_monitor_or_decision():
+def test_no_control_tool_is_offered_to_investigation_or_response():
     async def check():
         async with Client(server.mcp) as session:
             reads = DockerReads("suspicious")
-            for kind in (WarehouseEvidence, WarehouseDecisionEvidence):
+            for kind in (WarehouseEvidence, WarehouseResponseEvidence):
                 capture = warehouse_mcp.captures.register(await kind(reads).capture(5))
                 offered = {tool.name for tool in (await warehouse_mcp.WarehouseMcpClient(
                     session, capture).list_tools()).tools}
@@ -63,9 +63,9 @@ def test_no_control_tool_is_offered_to_monitor_or_decision():
                         await warehouse_mcp.WarehouseMcpClient(session, capture).call_tool(name, {})
     asyncio.run(check())
     assert not CONTROLS & set(warehouse_mcp.TOOL_MAP) and not CONTROLS & set(warehouse_mcp.TOOL_MAP.values())
-    from product import decision
-    from product import monitor
-    assert not CONTROLS & set(decision.DECISION_TOOLS) and not CONTROLS & set(monitor.MONITOR_TOOLS)
+    from product import response
+    from product import investigation
+    assert not CONTROLS & set(response.RESPONSE_TOOLS) and not CONTROLS & set(investigation.INVESTIGATION_TOOLS)
 
 
 def test_calls_without_the_held_grant_are_denied_and_validated():
@@ -103,14 +103,14 @@ def dashboard(lab, monkeypatch, action="block_one_destination"):
     monkeypatch.setattr(deps, "grant_authority", lambda connector: executor.grants)
     monkeypatch.setattr(warehouse_deps, "WarehouseExecutor", lambda *a, **k: executor)
     monkeypatch.setattr(deps, "RuntimeJournal", lambda: lab.journal)
-    monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence", lambda: evidence)
+    monkeypatch.setattr(warehouse_deps, "WarehouseResponseEvidence", lambda: evidence)
     monkeypatch.setattr(deps, "load_settings", settings)
-    async def decision(*_):
+    async def response(*_):
         return {"status": "completed", "message": "Reviewed", "proposal": proposal, "trace": [],
                 "api_rounds": 1, "model_tool_calls": 0, "model": "test"}
-    monkeypatch.setattr(deps, "run_live_decision", decision)
+    monkeypatch.setattr(deps, "run_live_response", response)
     app = server.create_app()
-    app.state.monitor_state.update(status="completed", mode="warehouse", report=report)
+    app.state.investigation_state.update(status="completed", mode="warehouse", report=report)
     calls = []
     for kind in ("execute", "rollback"):
         handler = getattr(control_tools.desk, kind)
@@ -122,10 +122,10 @@ def dashboard(lab, monkeypatch, action="block_one_destination"):
 
 
 def approve_and_execute(browser, app, proposal):
-    assert browser.portal.call(app.state.decision_only).status_code == 202
-    browser.portal.call(lambda: app.state.decision_task)
+    assert browser.portal.call(app.state.response_only).status_code == 202
+    browser.portal.call(lambda: app.state.response_task)
     exact = {k: proposal[k] for k in ("proposal_id", "action", "target")}
-    assert browser.post("/api/decision/review", json={**exact, "choice": "approve", "execute": True}).status_code == 200
+    assert browser.post("/api/response/review", json={**exact, "choice": "approve", "execute": True}).status_code == 200
     browser.portal.call(lambda: app.state.executor_task)
     return exact, browser.get("/api/executor").json()
 

@@ -37,8 +37,8 @@ class Restore:
 
     def rollback_busy(self) -> bool:
         return (self.rollback_state["status"] == "running" or self.executor_state["status"] == "running"
-                or self.analysis_running() or self.monitor_state["status"] == "running"
-                or self.decision_state["status"] == "running")
+                or self.analysis_running() or self.investigation_state["status"] == "running"
+                or self.response_state["status"] == "running")
 
     def restore_candidates(self) -> list[dict[str, Any]]:
         """What would bring the system back to normal, most urgent first; trusted code, no model.
@@ -60,6 +60,11 @@ class Restore:
     def sync_restore(self) -> None:
         """Refresh what the dashboard and the watch see could be restored."""
         found = self.restore_candidates()
+        # Q20b: each undo names the action ID of the control it undoes, so the terminal can ask for it.
+        applied = {item.get("proposal_id"): item.get("action_id") for item in self.store.requests(("applied",), limit=200)}
+        for item in found:
+            if item.get("proposal_id") in applied:
+                item["action_id"] = applied[item["proposal_id"]]
         self.rollback_state["candidates"] = found
         self.rollback_state["available"] = bool(found) and self.rollback_state["status"] not in {"proposed", "running"}
         self.rollback_state["source"] = found[0] if self.rollback_state["available"] else None
@@ -170,12 +175,13 @@ class Restore:
         self.note_restore_outcome("undo", result)
         if result["status"] in {"restored", "path_restored_mission_not_restored"}:
             self.agent_controls.pop(rollback["reverses"], None)  # the path is restored: no longer in effect
+            self.schedule_follow_up("undo", rollback["action"], rollback["target"], {}, result)  # Q27
         if result["status"] != "denied":
             # Undone, or in an unknown state: either way the record no longer describes the system.
             self.executions[:] = [record for record in self.executions
                                   if record["control_event_id"] != rollback.get("control_event_id")]
-            self.monitor_state.update({"status": "stale_evidence",
-                                       "message": "Rollback ended. Rerun Monitor."})
+            self.investigation_state.update({"status": "stale_evidence",
+                                       "message": "Rollback ended. Rerun Investigation."})
         self.persist_controls()
         self.sync_restore()
 
@@ -194,8 +200,8 @@ class Restore:
         self.record_finished("rollback", self.rollback_state, self.control_runs["rollback"])
         self.note_restore_outcome("repair", result)
         if result["status"] != "denied":
-            self.monitor_state.update({"status": "stale_evidence",
-                                       "message": "Repair ended. Rerun Monitor."})
+            self.investigation_state.update({"status": "stale_evidence",
+                                       "message": "Repair ended. Rerun Investigation."})
         self.sync_restore()
 
     async def rollback_review(self, request: Request) -> Any:
@@ -216,6 +222,7 @@ class Restore:
                     or any(data[key] != rollback[key] for key in ("rollback_id", "action", "target"))):
                 return JSONResponse({"error": "No matching rollback proposal is pending."}, status_code=409)
             repair = rollback["kind"] == "repair"
+            source = self.source_of(request)
             refusal = self.write_refusal() if data["choice"] == "approve" else None
             if refusal is not None:
                 return JSONResponse({"error": refusal}, status_code=409)
@@ -223,7 +230,7 @@ class Restore:
                 try:
                     self.audit_rollback(f"{self.connector.id}_repair_rejected" if repair
                                         else f"{self.connector.id}_rollback_rejected",
-                                        rollback, grant_issued=False)
+                                        rollback, grant_issued=False, source=source)
                 except (OSError, ValueError):
                     return JSONResponse({"error": "Rollback review could not be recorded."}, status_code=503)
                 self.rollback_state.update({"status": "rejected", "proposal": None,
@@ -248,7 +255,7 @@ class Restore:
                 return JSONResponse({"error": "Rollback proposal expired or policy changed."}, status_code=409)
             try:
                 self.audit_rollback(f"{self.connector.id}_rollback_approved", rollback, grant_issued=True,
-                                    grant_expires_at=self.grants.expiry(grant))
+                                    grant_expires_at=self.grants.expiry(grant), source=source)
             except (OSError, ValueError):
                 self.grants.clear()
                 return JSONResponse({"error": "Rollback review could not be recorded."}, status_code=503)
@@ -260,7 +267,7 @@ class Restore:
                                      f"{rollback['action']}; Executor started")
             self.incident("undo_approved", f"the operator approved {rollback['action']}; the Executor is applying "
                                            "and verifying it", stage="approved",
-                          refs={"proposals": [rollback["rollback_id"]]})
+                          refs={"proposals": [rollback["rollback_id"]]}, source=source)
             self.app.state.rollback_task = asyncio.create_task(
                 (self.run_repair if repair else self.run_rollback)(grant, deepcopy(rollback)))
             self.sync_restore()

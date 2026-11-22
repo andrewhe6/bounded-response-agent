@@ -37,8 +37,8 @@ class Execution:
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
         if self.executor_state["status"] == "ready" and self.grant is not None:
             checked = self.grant
-            available = await self.grants.available(checked, self.decision_state["proposal"],
-                                                              self.monitor_state["report"],
+            available = await self.grants.available(checked, self.response_state["proposal"],
+                                                              self.investigation_state["report"],
                                                               self.proposal_evidence)
             if not available and self.grant == checked and self.executor_state["status"] == "ready":
                 self.grant = None
@@ -63,7 +63,8 @@ class Execution:
         return await self.journaled("control", proposal["proposal_id"], proposal["action"], proposal["target"],
                                     proposal.get("run_id"), self.executor_state.get("authorized_by") or "operator",
                                     lambda executor: executor.execute(grant_id, proposal, context["report"],
-                                                                      context["evidence"]))
+                                                                      context["evidence"]),
+                                    operation_id=proposal.get("action_id"))
 
     async def rollback_held(self, grant_id: str, rollback_id: str, target: str) -> dict[str, Any]:
         context = self.held["rollback"]
@@ -90,12 +91,12 @@ class Execution:
                                     lambda executor: executor.repair(grant_id, repair))
 
     async def journaled(self, kind: str, subject_id: str, action: str, target: str, run_id: Any,
-                        authorized_by: str, run: Any) -> dict[str, Any]:
+                        authorized_by: str, run: Any, operation_id: str | None = None) -> dict[str, Any]:
         """Run one executor call as a journaled operation (N7): written before anything is sent,
         each write marked dispatched under the lease immediately before it goes, settled as it ends.
         If it raises, the operation stays unsettled and is reconciled through the connector."""
         operation = self.operations.begin(kind=kind, subject_id=subject_id, action=action, target=target,
-                                          run_id=run_id, authorized_by=authorized_by)
+                                          run_id=run_id, authorized_by=authorized_by, operation_id=operation_id)
         if operation is None:
             return denied(NOT_RECORDED)
         executor = self.connector.executor(self.grants, deps.RuntimeJournal(),
@@ -164,6 +165,8 @@ class Execution:
             await self.reconcile_operations()
         except Exception:
             self.watch.note("warn", "reconciling an earlier operation failed; the next scan tries again")
+        self.expire_after_restart()
+        self.map_at_start()  # Q24a: attach's mapping, once a model is set up
         if self.watch_loop:
             self.start_watch_loop()
 
@@ -192,8 +195,11 @@ class Execution:
                 entry = self.connector.catalog.forward(result["action"])
                 self.agent_controls[entry.name] = {"run_id": result["run_id"],
                                                    "control_event_id": result["control_event_id"]}
+                # A targeted control's record keeps the target it was applied to, so its undo names it
+                # (found by Q21b: an undo naming the action's description was refused).
+                applied_to = proposal["target"] if getattr(entry, "targeted", False) else entry.target
                 self.executions.append({"proposal_id": result["proposal_id"], "run_id": result["run_id"],
-                                        "action": entry.name, "target": entry.target, "reversal": entry.reversal,
+                                        "action": entry.name, "target": applied_to, "reversal": entry.reversal,
                                         "control_event_id": result["control_event_id"],
                                         "references": evidence.references})
                 self.persist_controls()
@@ -207,17 +213,19 @@ class Execution:
         finally:
             self.held["execution"] = None
             self.grants.clear()
-            self.monitor_state.update({"status": "stale_evidence",
-                                       "message": "Execution ended. Rerun Monitor."})
+            self.investigation_state.update({"status": "stale_evidence",
+                                       "message": "Execution ended. Rerun Investigation."})
             self.record_finished("executor", self.executor_state, self.control_runs["execution"])
             self.note_execution_outcome(proposal)
             self.note_autonomy_outcome(proposal)
             if self.executor_state["status"] == "verified" and proposal.get("plan_next"):
                 self.continue_plan(proposal)
+            elif self.executor_state["status"] == "verified" and len(proposal.get("steps") or []) > 1:
+                self.continue_own_plan(proposal)  # Q13: a plan's next step, from fresh evidence
 
     def continue_plan(self, proposal: dict[str, Any]) -> None:
         """The verified first step of a two-step plan (M3e): audit `plan_continued`, then let the watch
-        analyze the run once more, so Decision can propose the enabled step from fresh evidence.
+        analyze the run once more, so Response can propose the enabled step from fresh evidence.
 
         Nothing is approved or run here: the next step is a new proposal for the operator. When the
         audit can't be recorded, the plan stops here, unrecorded steps being never taken.
@@ -246,9 +254,11 @@ class Execution:
                 "events": [result["control_event_id"]] if result.get("control_event_id") else []}
         effect = {True: "took effect", False: "did not take effect"}.get(result.get("control_took_effect"), "unknown")
         mission = {True: "met", False: "not met"}.get(result.get("mission_requirements_met"), "unknown")
+        self.note_request(proposal, "applied" if status == "verified" else "failed")
         if status == "verified":
             self.incident("verified", f"{proposal['action']} verified: the control {effect}; the mission "
                                       f"requirement is {mission}", stage="verified", refs=refs)
+            self.schedule_follow_up("control", proposal["action"], proposal["target"], proposal, result)  # Q27
         elif status == "rolled_back":
             self.incident("rolled_back", f"{proposal['action']} was rolled back ({result.get('reason') or 'failed'}): "
                                          f"the control {effect}; the mission requirement is {mission}",
@@ -271,22 +281,22 @@ class Execution:
                                    "verifying it", stage="executing", refs={"proposals": [proposal["proposal_id"]]})
         self.control_runs["execution"] += 1
         self.app.state.executor_task = asyncio.create_task(self.run_executor(
-            grant, deepcopy(proposal), deepcopy(self.monitor_state["report"]), self.proposal_evidence))
+            grant, deepcopy(proposal), deepcopy(self.investigation_state["report"]), self.proposal_evidence))
 
     async def executor_start_checked(self, request: Request) -> Any:
         async with self.review_lock:
             if (self.executor_state["status"] != "ready" or self.grant is None
                     or self.rollback_state["status"] == "running"
-                    or self.monitor_state.get("mode") != self.connector.id
-                    or self.decision_state["status"] != "reviewed"
-                    or self.decision_state["operator_choice"] != "approve"):
+                    or self.investigation_state.get("mode") != self.connector.id
+                    or self.response_state["status"] != "reviewed"
+                    or self.response_state["operator_choice"] != "approve"):
                 return JSONResponse({"error": f"No matching unspent {self.connector.id} approval exists."}, status_code=409)
             body = bytearray()
             async for chunk in request.stream():
                 if len(body) + len(chunk) > 512:
                     return JSONResponse({"error": "Request too large."}, status_code=413)
                 body.extend(chunk)
-            proposal = self.decision_state["proposal"]
+            proposal = self.response_state["proposal"]
             try:
                 data = json.loads(body)
                 if (type(data) is not dict or set(data) != {"proposal_id", "action", "target"}

@@ -3,9 +3,10 @@
 
 import { get, post } from './api.js';
 import { byId, h, show } from './dom.js';
-import { approvalBody, renderDecision } from './decision.js';
+import { approvalBody, renderResponse } from './response.js';
 import { confirmDialog } from './dialog.js';
 import { setupExplain } from './explain.js';
+import { renderInbox, requestWords } from './inbox.js';
 import { actionLabel, countdown, setLabels, zoneLabel } from './format.js';
 import { MODES, renderHeader } from './header.js';
 import { renderMap } from './map.js';
@@ -17,6 +18,17 @@ import { highlight, loadEvidence } from './tabs/evidence.js';
 import { loadIncidents } from './tabs/incidents.js';
 import { loadModelUse } from './tabs/model.js';
 import { loadSystem } from './tabs/system.js';
+
+// Q26a: a rejection may carry the operator's reason, at most 300 characters; the agent hands it to
+// Response as the operator's note, data and never an instruction.
+function reasonBox() {
+  const box = h('textarea', { id: 'reject-reason', maxlength: '300', rows: '3' });
+  return {
+    parts: [h('label', { for: 'reject-reason' }, 'Why? (optional; Response reads it as your note, never as an instruction)'),
+      box],
+    value: () => (box.value.trim() ? { reason: box.value.trim().slice(0, 300) } : {}),
+  };
+}
 
 const POLL_MS = 1000;
 const TAB_REFRESH_MS = 5000;
@@ -49,19 +61,32 @@ const actions = {
     const ok = await confirmDialog({ title: 'Approve and execute?', body: approvalBody(proposal),
       confirm: `Approve: ${actionLabel(proposal.action)}` });
     if (!ok) return;
-    await post('/api/decision/review', { proposal_id: proposal.proposal_id, action: proposal.action,
+    await post('/api/response/review', { proposal_id: proposal.proposal_id, action: proposal.action,
       target: proposal.target, choice: 'approve', execute: true });
   }),
   reject: (proposal) => act(async () => {
+    const note = reasonBox();
     const ok = await confirmDialog({ title: 'Reject this proposal?', danger: true, confirm: 'Reject',
-      body: [h('p', null, `Nothing changes in the system. The agent may offer the next less disruptive response, or stand down.`),
-        h('p', { class: 'lead' }, actionLabel(proposal.action))] });
+      body: [h('p', null, 'Nothing changes in the system. Response thinks again without this option, or the agent '
+        + 'offers the next less disruptive response, or stands down.'),
+        h('p', { class: 'lead' }, actionLabel(proposal.action)), ...note.parts] });
     if (!ok) return;
-    await post('/api/decision/review', { proposal_id: proposal.proposal_id, action: proposal.action,
-      target: proposal.target, choice: 'reject' });
+    await post('/api/response/review', { proposal_id: proposal.proposal_id, action: proposal.action,
+      target: proposal.target, choice: 'reject', ...note.value() });
+  }),
+  inbox: (item, choice) => act(async () => {
+    const approve = choice === 'approve';
+    const note = reasonBox();
+    const ok = await confirmDialog({ title: approve ? 'Approve and execute?' : 'Reject this request?', danger: !approve,
+      confirm: approve ? 'Approve' : 'Reject',
+      body: [h('p', { class: 'lead' }, requestWords(item)), h('p', { class: 'muted' }, approve
+        ? 'The agent checks it again first; the Executor then applies exactly this, once.' : 'Nothing changes in the system.'),
+        ...(approve ? [] : note.parts)] });
+    if (!ok) return;
+    await post('/api/inbox/review', { action_id: item.action_id, choice, ...(approve ? {} : note.value()) });
   }),
   choose: (proposal, candidate) => act(async () => {
-    await post('/api/decision/choose', { proposal_id: proposal.proposal_id, action: candidate.action, target: candidate.target });
+    await post('/api/response/choose', { proposal_id: proposal.proposal_id, action: candidate.action, target: candidate.target });
   }),
   restore: (proposal, choice) => act(async () => {
     const approve = choice === 'approve';
@@ -86,6 +111,16 @@ const actions = {
         + 'Until it is ready, only the reviewed limits and the rules flag. This is recorded in the audit.')] });
     if (!ok) return;
     await post('/api/detection', { relearn: true });
+  }),
+  pause: (paused) => act(async () => {
+    const ok = await confirmDialog({ title: paused ? 'Pause this agent?' : 'Resume this agent?',
+      confirm: paused ? 'Pause' : 'Resume',
+      body: [h('p', null, paused
+        ? 'The agent stops scanning, starts no analysis and sends nothing; its held grants are cleared and what '
+          + 'waits for you expires. Controls already in effect stay. It stays paused across a restart.'
+        : 'The agent goes on watching from where it left off, and says what it missed.')] });
+    if (!ok) return;
+    await post('/api/agent/pause', { paused });
   }),
   mapSystem: () => act(async () => {
     const ok = await confirmDialog({ title: 'Map this system?', confirm: 'Map',
@@ -132,15 +167,16 @@ function render() {
   renderHeader(overview);
   once('pipeline', [overview.incident, overview.activity],
     () => renderPipeline(overview.incident, overview.activity));
-  const decision = overview.decision || {};
+  const response = overview.response || {};
   const previewable = Boolean(overview.map && overview.map.after);
   show(byId('effect-toggle-label'), previewable);
   const preview = previewable && byId('effect-toggle').checked;
   once('map', [overview.map, preview], () => renderMap(overview, preview));
-  once('decision', [decision, overview.analysis && overview.analysis.monitor && overview.analysis.monitor.report],
-    () => renderDecision(overview, actions));
+  once('response', [response, overview.analysis && overview.analysis.investigation && overview.analysis.investigation.report],
+    () => renderResponse(overview, actions));
   once('outcome', overview.execution, () => renderOutcome(overview));
   once('restore', overview.restore, () => renderRestore(overview, actions));
+  once('inbox', overview.inbox, () => renderInbox(overview, actions));
   tickCountdowns();
   addLog(overview);
 }

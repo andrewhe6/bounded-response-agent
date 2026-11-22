@@ -8,7 +8,7 @@ capture (`Evidence`); `preconditions` run inside the grant checks and the execut
 `verify` and `reversal` are the executor's; and `lookup` reconciles an operation a stopped server
 left unsettled, read-only (N7). The rest of this page is the original draft, kept for the orders
 platform's later implementation. Draft text: P4.1 implements this as Python protocols in
-`product/integration.py`. With it, the core (Monitor, Decision, the policy gate, the execution
+`product/integration.py`. With it, the core (Investigation, Response, the policy gate, the execution
 coordinator and verification bookkeeping) never branches on which application it is looking at.
 Each integration implements it in-process during development, or behind the adapter service in
 deployment (P4.5). The warehouse lab is the first implementation and the orders platform the second.

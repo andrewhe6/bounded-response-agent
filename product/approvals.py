@@ -62,6 +62,17 @@ class ApprovalRequests:
         with self._lock:
             self._current = None
 
+    def take(self) -> dict[str, Any] | None:
+        """The current request, removed: a proposal parked in the approval queue (Q12) takes it along."""
+        with self._lock:
+            current, self._current = self._current, None
+            return current
+
+    def restore(self, current: dict[str, Any] | None) -> None:
+        """A parked proposal back in the slot brings its request back."""
+        with self._lock:
+            self._current = current
+
     def withdraw(self, reason: str) -> bool:
         """Expire the current request at once, saying why (N6: pending authority revoked). True if
         a request that could still be approved was withdrawn."""

@@ -1,7 +1,7 @@
 """P2.1a: the setup checker, offline. Synthetic settings in a temporary folder, a fake lab reader,
 fake Docker and pip answers; nothing private is read and no key is printed."""
 
-import importlib.util
+import importlib
 import subprocess
 import sys
 from pathlib import Path
@@ -11,7 +11,7 @@ import pytest
 from integrations.warehouse import settings as warehouse_settings
 from integrations.warehouse import setup as warehouse_setup
 from product import integration_settings, localhost, registry
-from product import monitor
+from product import agent_store, investigation
 from integrations.warehouse import adapter as warehouse_adapter
 from test_warehouse import LAB_PEERS, DockerReads
 
@@ -20,10 +20,9 @@ KEY = "synthetic-key-never-printed-7f3a"
 
 
 def load_checker():
-    spec = importlib.util.spec_from_file_location("check_setup", REPO / "tools" / "check_setup.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    """A fresh copy of the checker, so its import-time hints follow this test's settings."""
+    from bounded_agent import check_setup
+    return importlib.reload(check_setup)
 
 
 @pytest.fixture
@@ -43,8 +42,10 @@ def setup(tmp_path, monkeypatch):
     (conf / "integrations.toml").write_text(
         f"[warehouse]\nread_url = \"http://127.0.0.1:8765\"\nlab_dir = '{lab}'\n"
         f"contract = \"{warehouse_settings.SUPPORTED_CONTRACT}\"\n", encoding="utf-8")
-    monkeypatch.setattr(monitor, "CONFIG_PATH", conf / "overrides.toml")
+    monkeypatch.setattr(investigation, "CONFIG_PATH", conf / "overrides.toml")
     monkeypatch.setattr(integration_settings, "INTEGRATIONS_PATH", conf / "integrations.toml")
+    # The store's runtime folder is this test's, never the clone's runtime/ (whichever agent made it).
+    monkeypatch.setattr(agent_store, "DEFAULT_PATH", tmp_path / "runtime" / "agent.sqlite3")
     reads = DockerReads("suspicious")
     monkeypatch.setattr(warehouse_adapter, "read_docker", reads)
     commands = []
@@ -82,9 +83,14 @@ def test_missing_private_files_fail_with_a_fix(setup, capsys):
     (conf / "integrations.toml").unlink()
     assert checker.main(["--no-lab"]) == 1
     output = capsys.readouterr().out
-    assert "[FAIL] Model settings: overrides.toml: Monitor configuration unavailable" in output
+    # No model yet is allowed (Q7): the agent watches and flags, and the checker says how to add one.
+    assert "[WARN] Model settings: no model is set up" in output and "Fix: To add one: bounded-agent setup" in output
     assert "[FAIL] Lab settings: integrations.toml: lab_dir is not set" in output
-    assert output.count("Fix:") >= 2 and "2 check(s) failed" in output
+    assert output.count("Fix:") >= 2 and "1 check(s) failed" in output
+    # A file that is there but wrong still fails.
+    (conf / "overrides.toml").write_text('model = "m"\n', encoding="utf-8")
+    assert checker.main(["--no-lab"]) == 1
+    assert "[FAIL] Model settings: overrides.toml: Investigation configuration has missing" in capsys.readouterr().out
 
 
 def test_a_bad_key_file_fails_without_echoing_it(setup, capsys):
@@ -137,19 +143,24 @@ def test_requirements_are_compared_with_the_pins(setup, monkeypatch):
     assert result.status == "FAIL" and "mcp" in result.detail and "not-installed-package is missing" in result.detail
     assert "pip install -r requirements.txt" in result.fix
     assert set(load_checker().pinned_requirements()) >= {"mcp", "openai", "starlette", "uvicorn", "pytest"}
+    # Installed with pipx, the environment has no pip of its own: the pins alone are checked.
+    import importlib.util
+    monkeypatch.setattr(checker, "pinned_requirements", lambda: {"mcp": "2.2.0"})
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: None if name == "pip" else object())
+    assert checker.check_requirements() == checker.Result("OK", "Requirements", "1 pinned packages installed")
 
 
 def test_the_watch_limits_are_checked_and_shown(setup, capsys):
     checker, conf, _, _ = setup
     path = conf / "integrations.toml"
     assert checker.main(["--no-lab"]) == 0
-    assert ("[ OK ] Watch settings: scan every 5 s; undo proposed after 30 quiet s; analyses wait for an open "
+    assert ("[ OK ] Watch settings: scan every 2 s; undo proposed after 30 quiet s; analyses wait for an open "
             "dashboard") in capsys.readouterr().out
     # The retired hourly cap is ignored, with a hint to remove it.
     path.write_text(path.read_text(encoding="utf-8") + "[watch]\nhourly_model_calls = 2\nanalyze_headless = true\n",
                     encoding="utf-8")
     assert checker.main(["--no-lab"]) == 0
-    assert ("[WARN] Watch settings: scan every 5 s; undo proposed after 30 quiet s; analyses run with no dashboard "
+    assert ("[WARN] Watch settings: scan every 2 s; undo proposed after 30 quiet s; analyzes with no dashboard "
             "open (analyze_headless); [watch] hourly_model_calls is no longer used") in capsys.readouterr().out
     path.write_text(path.read_text(encoding="utf-8").replace("hourly_model_calls = 2", "scan_seconds = 99"),
                     encoding="utf-8")

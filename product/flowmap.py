@@ -162,7 +162,7 @@ def review(comparison: Mapping[str, Any], graph: Mapping[str, Any] | None,
     besides the suspicious activity it targets that neither the reviewed baseline approves nor a
     pinned map covers ("May interrupt an unreviewed flow"). Bounded autonomy refuses such an option
     (product/autonomy.py); a person may still approve it. The review sits beside the comparison
-    (Decision's prompt and proposal carry both) and changes nothing in it, so the connector's own
+    (Response's prompt and proposal carry both) and changes nothing in it, so the connector's own
     recomputation of the comparison still matches. Only caution comes from it. Without a graph it
     says so, and the gate fails closed."""
     if graph is None:

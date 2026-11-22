@@ -24,7 +24,7 @@ AUDIT_LIMIT = 100      # audit entries `/api/audit` reads
 LOG_DEFAULT = 200      # log lines in an overview without log_after
 EVIDENCE_LIMIT = 1024  # a run's retained events, at most
 REPORT_FIELDS = ("report_id", "created_at", "run_id", "risk_level", "confidence", "assessment", "observations",
-                 "hypotheses", "missing_evidence", "event_ids", "reference_ids", "anomaly_ids", "decision_review",
+                 "hypotheses", "missing_evidence", "event_ids", "reference_ids", "anomaly_ids", "response_review",
                  "limitations", "window_start", "window_end", "event_sequence", "model")
 
 
@@ -36,8 +36,8 @@ class Overview:
 
     def mark_stale(self, proposal: dict[str, Any]) -> None:
         """The waiting proposal no longer applies: its time ran out, or the system changed under it."""
-        if self.decision_state["proposal"] is proposal and self.decision_state["status"] == "completed":
-            self.decision_state.update({"status": "stale_evidence",
+        if self.response_state["proposal"] is proposal and self.response_state["status"] == "completed":
+            self.response_state.update({"status": "stale_evidence",
                                         "proposal": None, "stale_reason": self.stale_reason(proposal),
                                         # Whether the operator still owed it an answer; a lapsed monitoring
                                         # recommendation needs no notice.
@@ -47,8 +47,8 @@ class Overview:
 
     async def proposal_currency(self) -> bool | None:
         """Whether the waiting proposal is still current, checked at most once per watch scan."""
-        proposal = self.decision_state.get("proposal")
-        if self.decision_state["status"] != "completed" or proposal is None:
+        proposal = self.response_state.get("proposal")
+        if self.response_state["status"] != "completed" or proposal is None:
             return None
         key = (proposal["proposal_id"], (self.watch.last_scan or {}).get("time"))
         if self._currency is not None and self._currency[0] == key:
@@ -76,13 +76,15 @@ class Overview:
         current = await self.proposal_currency()
         snap = self.watch_stages()
         watch, now = self.watch, self.watch.clock()
-        report = self.monitor_state.get("report") or None
+        report = self.investigation_state.get("report") or None
         budget = self.app.state.analysis_budget
         log = [entry for entry in watch.log if log_after is None or entry["seq"] > log_after]
         if log_after is None:
             log = log[-LOG_DEFAULT:]
         return JSONResponse({
             "server_time": now.isoformat(),
+            "paused": getattr(self, "paused", False),
+            "stage": self.loop_stage(),
             "system": {"status": watch.status, "message": watch.message, "problem": watch.problem,
                        "last_scan": deepcopy(watch.last_scan),
                        "components": deepcopy((watch.components or {}).get("components")),
@@ -96,23 +98,23 @@ class Overview:
             "budgets": {"analysis": budget.view() if budget is not None else None},
             "incident": deepcopy(self.incidents.current),
             "analysis": {"running": self.analysis_running(),
-                         "monitor": {"status": self.monitor_state["status"],
-                                     "message": self.monitor_state.get("message", ""),
-                                     "api_rounds": self.monitor_state.get("api_rounds", 0),
+                         "investigation": {"status": self.investigation_state["status"],
+                                     "message": self.investigation_state.get("message", ""),
+                                     "api_rounds": self.investigation_state.get("api_rounds", 0),
                                      "report": {key: report.get(key) for key in REPORT_FIELDS} if report else None}},
-            "decision": {"status": self.decision_state["status"], "message": self.decision_state.get("message", ""),
-                         "proposal": deepcopy(self.decision_state.get("proposal")),
-                         "current": current, "stale_reason": self.decision_state.get("stale_reason"),
-                         "stale_awaiting": self.decision_state.get("stale_awaiting", False),
-                         "operator_choice": self.decision_state.get("operator_choice"),
-                         "autonomy": deepcopy(self.decision_state.get("autonomy")),
-                         "approval_request": deepcopy(self.decision_state.get("approval_request")),
+            "response": {"status": self.response_state["status"], "message": self.response_state.get("message", ""),
+                         "proposal": deepcopy(self.response_state.get("proposal")),
+                         "current": current, "stale_reason": self.response_state.get("stale_reason"),
+                         "stale_awaiting": self.response_state.get("stale_awaiting", False),
+                         "operator_choice": self.response_state.get("operator_choice"),
+                         "autonomy": deepcopy(self.response_state.get("autonomy")),
+                         "approval_request": deepcopy(self.response_state.get("approval_request")),
                          "effect": self.proposal_effect(),
-                         "api_rounds": self.decision_state.get("api_rounds", 0)},
+                         "api_rounds": self.response_state.get("api_rounds", 0)},
             "execution": {"status": self.executor_state["status"], "message": self.executor_state.get("message", ""),
                           "authorized_by": self.executor_state.get("authorized_by"),
                           "result": deepcopy(self.executor_state.get("result"))},
-            "restore": deepcopy(self.rollback_state),
+            "restore": deepcopy(self.rollback_state), "inbox": {**self.inbox_view(), "plan": self.plan_view()},
             "autonomy": self.autonomy_view(),
             "detection": self.detection_view(),
             "map": self.map_model(),
@@ -122,15 +124,36 @@ class Overview:
             "log": deepcopy(log), "log_next": watch.log_seq,
         }, headers=NO_STORE)
 
+    def loop_stage(self) -> str:
+        """Q25 (D41): where the agent is in its loop now, from its state."""
+        if getattr(self, "paused", False):
+            return "paused"
+        if self.executor_state["status"] == "running" or self.rollback_state["status"] == "running":
+            return "acting"
+        if getattr(self, "following", None) is not None:
+            return "following_up"
+        if self.investigation_state["status"] == "running":
+            return "investigating"
+        if self.response_state["status"] == "running" or self.analysis_running():
+            return "responding" if self.investigation_state["status"] == "completed" else "investigating"
+        if self.mapping_running():
+            return "mapping"
+        waiting = (self.response_state["status"] == "completed" and self.response_state.get("operator_choice") is None
+                   and (self.response_state.get("proposal") or {}).get("approval_required")
+                   and (self.response_state.get("proposal") or {}).get("action") != self.connector.catalog.MONITORING)
+        if waiting or self.inbox or self.rollback_state["status"] == "proposed":
+            return "waiting"
+        return "watching"
+
     def map_model(self) -> dict[str, Any] | None:
         """The connector's map (N9): its topology, its state now, and its state after approving the
-        waiting proposal, from the same simulation Decision compared. It changes nothing."""
-        watch, decision = self.watch, self.decision_state
-        waiting = decision["status"] == "completed" and decision.get("operator_choice") is None
+        waiting proposal, from the same simulation Response compared. It changes nothing."""
+        watch, response = self.watch, self.response_state
+        waiting = response["status"] == "completed" and response.get("operator_choice") is None
         try:
             view = self.connector.map_view(
                 scan=watch.last_scan, components=(watch.components or {}).get("components"),
-                flagged=self.flagged(), proposal=decision.get("proposal"),
+                flagged=self.flagged(), proposal=response.get("proposal"),
                 effect=self.proposal_effect() if waiting else None, business_per_minute=watch.rate_per_minute())
             return {"topology": self.connector.topology(), **view}
         except (KeyError, TypeError, ValueError, AttributeError):
@@ -142,9 +165,9 @@ class Overview:
         return self.connector.flagged_rows((self.watch.analyzed + self.watch.pending)[-20:])
 
     def proposal_effect(self) -> dict[str, Any] | None:
-        """What approving the waiting proposal would change, from the same pure simulation Decision
+        """What approving the waiting proposal would change, from the same pure simulation Response
         compared, on the proposal's own capture (the connector's `proposal_effect`). It changes nothing."""
-        proposal, evidence = self.decision_state.get("proposal"), self.proposal_evidence
+        proposal, evidence = self.response_state.get("proposal"), self.proposal_evidence
         if not proposal or evidence is None or proposal.get("mode") != self.connector.id:
             return None
         key = (proposal.get("proposal_id"), id(evidence))
@@ -205,9 +228,9 @@ class Overview:
             "last_hour": {"used": used, "window_minutes": int(watch.ledger.window.total_seconds() // 60),
                           "entries": [{"at": at.isoformat(), "calls": calls} for at, calls in watch.ledger.entries]},
             "analysis": {"usage": budget.view() if budget is not None else None,
-                         "monitor_rounds": self.monitor_state.get("api_rounds", 0),
-                         "decision_rounds": self.decision_state.get("api_rounds", 0),
-                         "model": self.decision_state.get("model") or self.monitor_state.get("model")},
+                         "investigation_rounds": self.investigation_state.get("api_rounds", 0),
+                         "response_rounds": self.response_state.get("api_rounds", 0),
+                         "model": self.response_state.get("model") or self.investigation_state.get("model")},
             "autonomy": {**self.autonomy_view(),
                          "ledger": self.store.autonomy_since(now - timedelta(days=1))[-100:]},
         }, headers=NO_STORE)
@@ -219,8 +242,8 @@ class Overview:
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
         scan = self.watch.last_scan or {}
         events = list(self.watch.last_events)[-EVIDENCE_LIMIT:]
-        report = self.monitor_state.get("report") or {}
-        proposal = self.decision_state.get("proposal") or {}
+        report = self.investigation_state.get("report") or {}
+        proposal = self.response_state.get("proposal") or {}
         cited = {"report": set(report.get("event_ids") or []), "proposal": set(proposal.get("event_ids") or [])}
         cited_anomalies = {"report": set(report.get("anomaly_ids") or []),
                            "proposal": set(proposal.get("anomaly_ids") or [])}

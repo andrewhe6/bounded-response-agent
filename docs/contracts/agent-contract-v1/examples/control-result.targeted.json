@@ -1,0 +1,14 @@
+{
+  "operation_id": "OP-1A2B3C4D5E6F",
+  "action": "rate_limit_logins",
+  "target": "198.51.100.7",
+  "run_id": "35f56e1ecc897493571fa1c7",
+  "control_event_id": "sgn-000002",
+  "parameters": {
+    "per_minute": 3
+  },
+  "status": "applied",
+  "reason": "applied",
+  "in_effect": true,
+  "expires_at": "2026-11-20T12:05:00.000Z"
+}

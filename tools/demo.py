@@ -71,7 +71,7 @@ def system_launcher():
         raise SystemExit(str(error)) from None
     if launcher is None:
         raise SystemExit(f"The {name} connector has no launcher: start and stop that system with its own tools, "
-                         "and the dashboard with: bra serve")
+                         "and the dashboard with: bounded-agent serve")
     return launcher
 
 

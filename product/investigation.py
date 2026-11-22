@@ -1,4 +1,4 @@
-"""Bounded Monitor LLM workflow over a connector's read-only evidence, read through MCP."""
+"""Bounded Investigation LLM workflow over a connector's read-only evidence, read through MCP."""
 
 from __future__ import annotations
 
@@ -42,12 +42,12 @@ def model_refused(response: Any) -> bool:
 ROUND_CAP: ContextVar[int | None] = ContextVar("round_cap", default=None)
 
 
-def capped(settings: "MonitorSettings") -> "MonitorSettings":
+def capped(settings: "InvestigationSettings") -> "InvestigationSettings":
     cap = ROUND_CAP.get()
     return settings if cap is None else replace(settings, max_api_rounds=min(settings.max_api_rounds, cap))
 
 
-# Decision 0002's model budget for one analysis run, Monitor and Decision together (plan task P2.4d).
+# Decision 0002's model budget for one analysis run, Investigation and Response together (plan task P2.4d).
 RUN_CALLS, RUN_TOKENS = 8, 150_000
 FIRST_CALL_ESTIMATE = 20_000  # 0002: the reservation for a run's first call
 UNKNOWN_USAGE = 25_000        # 0002: a call without usage data counts this much, as an accounting gap
@@ -95,11 +95,28 @@ class RunBudget:
 
 # The budget of the analysis run this task belongs to; None outside an analysis.
 RUN_BUDGET: ContextVar[RunBudget | None] = ContextVar("run_budget", default=None)
+# Q27 (D41): the action a follow-up analysis looks at, set by the server around that analysis: its
+# action, target and values, when it was applied, its verification and when it ends.
+FOLLOW_UP: ContextVar[dict[str, Any] | None] = ContextVar("follow_up", default=None)
+FINDINGS = ("contained", "continuing", "side_effect")
+FOLLOW_UP_SCHEMA = {
+    "type": "object", "additionalProperties": False,
+    "properties": {"finding": {"type": "string", "enum": list(FINDINGS)},
+                   "units": {"type": "array", "maxItems": 12, "items": {"type": "string", "minLength": 1,
+                                                                        "maxLength": 120}},
+                   "evidence_ids": {"type": "array", "maxItems": 12,
+                                    "items": {"type": "string", "minLength": 1, "maxLength": 300}},
+                   "summary": {"type": "string", "minLength": 1, "maxLength": 500}},
+    "required": ["finding", "units", "evidence_ids", "summary"]}
+FOLLOW_UP_NOTE = (" This is a follow-up: the input's follow_up names a control or undo the agent applied. In "
+                  "follow_up, say whether the activity it answered is contained, continuing, or whether the action "
+                  "had a side effect on another unit; name the units and cite the event IDs that show it. Trusted "
+                  "code checks your finding against the events.")
 
 
-# The read tools a Monitor or Decision run uses. A connector's evidence client answers each
+# The read tools an Investigation or Response run uses. A connector's evidence client answers each
 # name with the matching capture-bound MCP tool; a model is offered none of them.
-MONITOR_TOOL_NAMES = (
+INVESTIGATION_TOOL_NAMES = (
     "get_it_environment", "get_it_recent_events", "get_reference_catalog",
     "get_reference_asset", "get_reference_baseline", "get_behavior_guide",
 )
@@ -117,7 +134,7 @@ def _tool(name: str, description: str, properties: dict[str, Any]) -> dict[str, 
 
 
 ID_SCHEMA = {"type": "string", "description": "An ID returned by the reference catalog."}
-MONITOR_TOOLS = {
+INVESTIGATION_TOOLS = {
     "get_it_environment": _tool("get_it_environment", "Read current synthetic state and service dependencies.", {}),
     "get_it_recent_events": _tool("get_it_recent_events", "Read a bounded window of synthetic events.", {
         "minutes": {"type": "integer", "description": "Replay minutes, 1 through 60."},
@@ -151,14 +168,16 @@ REPORT_SCHEMA = {"type": "object", "additionalProperties": False,
         # The capture's anomalies in the system's counters (N5c) that the report relies on; often none.
         "anomaly_ids": {"type": "array", "maxItems": 12,
                         "items": {"type": "string", "pattern": "^ANOM-[0-9A-F]{12}$"}},
-        "decision_review": {"type": "boolean"},
+        "response_review": {"type": "boolean",
+                            "description": "true when risk_level is needs_review, false when it is routine"},
     },
     "required": ["assessment", "risk_level", "confidence", "observations", "hypotheses",
-                 "missing_evidence", "event_ids", "reference_ids", "anomaly_ids", "decision_review"]}
+                 "missing_evidence", "event_ids", "reference_ids", "anomaly_ids", "response_review"]}
 
-def report_schema(event_id_pattern: Any = None) -> dict[str, Any]:
+def report_schema(event_id_pattern: Any = None, *, follow_up: bool = False) -> dict[str, Any]:
     """The report schema, with the event IDs the capture's system uses (a short regular expression
-    from its analysis profile); the generic pattern when it names none or a malformed one."""
+    from its analysis profile); the generic pattern when it names none or a malformed one. A
+    follow-up's report also says what the action did (Q27b)."""
     pattern = EVENT_ID_PATTERN
     if type(event_id_pattern) is str and 0 < len(event_id_pattern) <= 200:
         try:
@@ -168,13 +187,16 @@ def report_schema(event_id_pattern: Any = None) -> dict[str, Any]:
             pass
     schema = copy.deepcopy(REPORT_SCHEMA)
     schema["properties"]["event_ids"]["items"]["pattern"] = pattern
+    if follow_up:
+        schema["properties"]["follow_up"] = copy.deepcopy(FOLLOW_UP_SCHEMA)
+        schema["required"].append("follow_up")
     return schema
 
 
-# The default instructions. A connector's capture usually brings its own (`profile.monitor_instructions`),
+# The default instructions. A connector's capture usually brings its own (`profile.investigation_instructions`),
 # which names the system; these name none.
 INSTRUCTIONS = (
-    "You are the Monitor for a synthetic exercise. "
+    "You are the Investigation agent for a synthetic exercise. "
     "Examine the event evidence and independently compare plausible routine and concerning explanations. "
     "The application already read the evidence through read-only MCP tools: the events, "
     "the environment and every reviewed reference record are already included as opened "
@@ -187,15 +209,15 @@ INSTRUCTIONS = (
     "cite every repetitive event. The environment may list anomalies in the system's counters, measured "
     "deviations from learned rates or reviewed limits: cite one in anomaly_ids only when it is listed and "
     "bears on the assessment. An anomaly is a measurement, not proof of intent. "
-    "Use decision_review for a case warranting Decision Agent review. "
-    "This is investigation only. Decision proposes; only an operator approval, or bounded autonomy's "
+    "Use response_review for a case warranting Response Agent review. "
+    "This is investigation only. Response proposes; only an operator approval, or bounded autonomy's "
     "deterministic checks for the one eligible action, lets the deterministic Executor apply a control. "
     "The captured review window cannot be widened; use its fixed end."
 )
 
 
 @dataclass(frozen=True)
-class MonitorSettings:
+class InvestigationSettings:
     model: str
     base_url: str
     api_key_file: Path
@@ -223,23 +245,35 @@ def _url(value: Any, *, loopback_only: bool = False) -> str:
     return value
 
 
-def load_settings(path: Path | None = None) -> MonitorSettings:
+def model_configured(path: Path | None = None) -> bool:
+    """Whether a model is set up (overrides.toml present and valid); the key is checked when a run starts."""
+    try:
+        load_settings(path)
+    except ValueError:
+        return False
+    return True
+
+
+def load_settings(path: Path | None = None) -> InvestigationSettings:
     """Read private metadata only; the key is loaded later when a run starts. The default is the
     configuration folder's overrides.toml, looked up at the call."""
     path = Path(path or CONFIG_PATH)
+    if not path.exists():
+        raise ValueError("No model is set up: run bounded-agent setup to add one. Until then the agent watches and "
+                         "flags, but analyzes nothing.")
     try:
         with path.open("rb") as source:
             raw = source.read(64 * 1024 + 1)
         if len(raw) > 64 * 1024:
-            raise ValueError("Monitor configuration exceeds its size limit.")
+            raise ValueError("Investigation configuration exceeds its size limit.")
         # utf-8-sig: Windows PowerShell 5.1 and some editors write a byte-order mark.
         data = tomllib.loads(raw.decode("utf-8-sig"))
     except (OSError, UnicodeError, tomllib.TOMLDecodeError) as error:
-        raise ValueError(f"Monitor configuration unavailable ({type(error).__name__}).") from None
+        raise ValueError(f"Investigation configuration unavailable ({type(error).__name__}).") from None
     expected = {"model", "base_url", "api_key_file", "mcp_server_url",
                 "trace_directory", "max_tool_calls", "max_api_rounds", "max_output_tokens"}
     if type(data) is not dict or set(data) != expected:
-        raise ValueError("Monitor configuration has missing or unknown fields.")
+        raise ValueError("Investigation configuration has missing or unknown fields.")
     model = data["model"]
     if type(model) is not str or not 1 <= len(model) <= 120:
         raise ValueError("A model name is required.")
@@ -253,10 +287,10 @@ def load_settings(path: Path | None = None) -> MonitorSettings:
                                    ("max_output_tokens", 300, 8000)):
         value = data[name]
         if type(value) is not int or not minimum <= value <= maximum:
-            raise ValueError(f"Invalid Monitor limit: {name}.")
+            raise ValueError(f"Invalid Investigation limit: {name}.")
     if type(data["trace_directory"]) is not str:
         raise ValueError("Invalid trace directory setting.")
-    return MonitorSettings(model=model, base_url=_url(data["base_url"]), api_key_file=key_path,
+    return InvestigationSettings(model=model, base_url=_url(data["base_url"]), api_key_file=key_path,
                            mcp_server_url=_url(data["mcp_server_url"], loopback_only=True),
                            max_tool_calls=data["max_tool_calls"], max_api_rounds=data["max_api_rounds"],
                            max_output_tokens=data["max_output_tokens"])
@@ -302,16 +336,36 @@ class ReportCitationError(ValueError):
     """A report cites evidence outside the records available to this run."""
 
 
+class ReportRuleError(ReportCitationError):
+    """A report whose risk level and response_review disagree: corrected once, as a citation is
+    (found live, revision 12: the model reported needs_review with response_review false)."""
+
+
+# Every system's instructions end with the report's own rules, whatever the connector's text says
+# (found live, revision 12: a drafted manifest's instructions didn't state them).
+REPORT_RULES = (" Report rules: risk_level routine means response_review false; needs_review means "
+                "response_review true; insufficient_evidence may set either.")
+
+
 def _validate_report(raw: str, events: set[str], references: set[str],
-                     anomalies: set[str] | frozenset[str] = frozenset()) -> dict[str, Any]:
+                     anomalies: set[str] | frozenset[str] = frozenset(), *, follow_up: bool = False) -> dict[str, Any]:
     report = _json_object(raw, MAX_MODEL_JSON_BYTES)
-    if set(report) != set(REPORT_SCHEMA["properties"]):
+    if set(report) != set(REPORT_SCHEMA["properties"]) | ({"follow_up"} if follow_up else set()):
         raise ValueError("The model report has missing or unknown fields.")
+    if follow_up:
+        found = report["follow_up"]
+        if (type(found) is not dict or set(found) != set(FOLLOW_UP_SCHEMA["properties"])
+                or found["finding"] not in FINDINGS or type(found["summary"]) is not str
+                or not 1 <= len(found["summary"]) <= 500
+                or any(type(found[key]) is not list or len(found[key]) > 12
+                       or any(type(item) is not str or not 1 <= len(item) <= 300 for item in found[key])
+                       for key in ("units", "evidence_ids"))):
+            raise ValueError("Invalid follow_up: a finding, its units, its evidence IDs and a summary.")
     if (type(report["risk_level"]) is not str
             or report["risk_level"] not in {"routine", "needs_review", "insufficient_evidence"}):
         raise ValueError("Invalid risk level.")
     if (type(report["confidence"]) is not str or report["confidence"] not in {"low", "medium", "high"}
-            or type(report["decision_review"]) is not bool):
+            or type(report["response_review"]) is not bool):
         raise ValueError("Invalid confidence or review value.")
     if type(report["assessment"]) is not str or not 1 <= len(report["assessment"]) <= 500:
         raise ValueError("Invalid assessment.")
@@ -329,15 +383,15 @@ def _validate_report(raw: str, events: set[str], references: set[str],
         raise ReportCitationError("The model cited anomaly IDs the capture does not hold.")
     if report["risk_level"] != "insufficient_evidence" and (not report["event_ids"] or not report["reference_ids"]):
         raise ReportCitationError("The model must cite events and opened reference records.")
-    if report["risk_level"] == "routine" and report["decision_review"]:
-        raise ValueError("Routine assessment cannot request Decision review.")
-    if report["risk_level"] == "needs_review" and not report["decision_review"]:
-        raise ValueError("A needs-review assessment must request Decision review.")
+    if report["risk_level"] == "routine" and report["response_review"]:
+        raise ReportRuleError("Routine assessment cannot request Response review.")
+    if report["risk_level"] == "needs_review" and not report["response_review"]:
+        raise ReportRuleError("A needs-review assessment must request Response review.")
     return report
 
 
-class MonitorRunner:
-    def __init__(self, model_client: Any, mcp_client: Any, settings: MonitorSettings,
+class InvestigationRunner:
+    def __init__(self, model_client: Any, mcp_client: Any, settings: InvestigationSettings,
                  progress: Callable[[dict[str, Any]], None] | None = None) -> None:
         self.model_client = model_client
         self.mcp_client = mcp_client
@@ -361,38 +415,41 @@ class MonitorRunner:
     async def _call(self, name: str, args: dict[str, Any], selected_by: str) -> dict[str, Any]:
         response = await asyncio.wait_for(self.mcp_client.call_tool(name, args), TOOL_TIMEOUT_SECONDS)
         if response.is_error or type(response.structured_content) is not dict:
-            raise ValueError("A Monitor evidence tool returned an error.")
+            raise ValueError("An Investigation evidence tool returned an error.")
         result = response.structured_content
         if name == "get_reference_catalog" and result.get("status") == "ok":
             result = {**result, "ids": {key: result["ids"][key]
                                          for key in ("assets", "baselines", "behavior_guides")}}
         if len(json.dumps(result, ensure_ascii=False).encode("utf-8")) > MAX_TOOL_RESULT_BYTES:
-            raise ValueError("A Monitor evidence result exceeded its size limit.")
+            raise ValueError("An Investigation evidence result exceeded its size limit.")
         self._record({"stage": "tool_result", "selected_by": selected_by,
                       "tool": name, "arguments": args, "result": result})
         return result
 
     async def run(self, *, run_id: str, minutes: int = 5) -> dict[str, Any]:
         if type(minutes) is not int or not 1 <= minutes <= 60:
-            raise ValueError("Monitor window must be 1-60 minutes.")
+            raise ValueError("Investigation window must be 1-60 minutes.")
         api_rounds = 0
         model_tool_calls = 0
         try:
             # The capture names its connector (`mode`), and may bring that system's instructions.
             mode = getattr(self.mcp_client, "mode", None)
             if type(mode) is not str or not mode:
-                return self._result("unavailable", "The Monitor reads connector captures only.")
+                return self._result("unavailable", "The Investigation reads connector captures only.")
             profile = getattr(self.mcp_client, "profile", None)
-            instructions = getattr(profile, "monitor_instructions", INSTRUCTIONS)
-            schema = report_schema(getattr(profile, "event_id_pattern", None))
+            instructions = getattr(profile, "investigation_instructions", INSTRUCTIONS) + REPORT_RULES
+            follow_up = FOLLOW_UP.get()
+            if follow_up:
+                instructions += FOLLOW_UP_NOTE
+            schema = report_schema(getattr(profile, "event_id_pattern", None), follow_up=bool(follow_up))
             listing = await asyncio.wait_for(self.mcp_client.list_tools(), TOOL_TIMEOUT_SECONDS)
-            available = {item.name: item for item in listing.tools if item.name in MONITOR_TOOL_NAMES}
-            if set(available) != set(MONITOR_TOOL_NAMES) or any(
+            available = {item.name: item for item in listing.tools if item.name in INVESTIGATION_TOOL_NAMES}
+            if set(available) != set(INVESTIGATION_TOOL_NAMES) or any(
                     item.annotations is None or item.annotations.read_only_hint is not True
                     for item in available.values()):
-                return self._result("unavailable", "The Monitor read-only tool set is unavailable.")
-            events_result = await self._call("get_it_recent_events", {"minutes": minutes, "limit": 100}, "monitor_preflight")
-            catalog = await self._call("get_reference_catalog", {}, "monitor_preflight")
+                return self._result("unavailable", "The Investigation read-only tool set is unavailable.")
+            events_result = await self._call("get_it_recent_events", {"minutes": minutes, "limit": 100}, "investigation_preflight")
+            catalog = await self._call("get_reference_catalog", {}, "investigation_preflight")
             if events_result.get("run_id") != run_id:
                 return self._result("stale_run", "The simulation changed before monitoring began.")
             if events_result.get("status") != "ok" or catalog.get("status") != "ok":
@@ -408,17 +465,20 @@ class MonitorRunner:
             window_args = {"minutes": minutes, "limit": 100}
             # Every reviewed reference record and the environment are read up front, without a model
             # round, so the model can usually report in its first call.
-            context: dict[str, Any] = {"task": "Assess this synthetic replay without a scenario answer key.",
-                                       "run_id": run_id, "events": events_result, "reference_catalog": catalog}
+            context: dict[str, Any] = {"task": "Assess this synthetic replay without a scenario answer key."
+                                               + (" Then say what the action under follow_up did." if follow_up
+                                                  else ""),
+                                       "run_id": run_id, "events": events_result, "reference_catalog": catalog,
+                                       **({"follow_up": follow_up} if follow_up else {})}
             records = []
             for name, category in REFERENCE_TOOL_CATEGORIES.items():
-                argument = next(iter(MONITOR_TOOLS[name]["parameters"]["properties"]))
+                argument = next(iter(INVESTIGATION_TOOLS[name]["parameters"]["properties"]))
                 for identifier in catalog["ids"].get(category, [])[:20]:
-                    record = await self._call(name, {argument: identifier}, "monitor_preflight")
+                    record = await self._call(name, {argument: identifier}, "investigation_preflight")
                     if record.get("status") == "ok" and type(record.get("record")) is dict:
                         records.append(record["record"])
                         reference_ids.add(record["record"]["id"])
-            environment = await self._call("get_it_environment", {}, "monitor_preflight")
+            environment = await self._call("get_it_environment", {}, "investigation_preflight")
             if environment.get("run_id") not in {None, run_id}:
                 return self._result("stale_run", "The simulation changed before monitoring began.")
             context.update({"reference_records": records, "environment": environment})
@@ -434,7 +494,7 @@ class MonitorRunner:
                 # read would only repeat it and cost a model call: no tool is offered.
                 request: dict[str, Any] = {"model": self.settings.model, "instructions": instructions,
                     "input": next_input, "max_output_tokens": self.settings.max_output_tokens,
-                    "text": {"format": {"type": "json_schema", "name": "monitor_report",
+                    "text": {"format": {"type": "json_schema", "name": "investigation_report",
                                         "schema": schema, "strict": True}}}
                 if previous_id is not None:
                     request["previous_response_id"] = previous_id
@@ -467,20 +527,21 @@ class MonitorRunner:
                 calls = [item for item in response.output if getattr(item, "type", None) == "function_call"]
                 if calls:
                     if len(calls) != 1 or model_tool_calls >= self.settings.max_tool_calls:
-                        return self._result("tool_limit_reached", "The model exceeded the Monitor tool boundary.",
+                        return self._result("tool_limit_reached", "The model exceeded the Investigation tool boundary.",
                                             api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                     call = calls[0]
                     if (type(call.call_id) is not str or not call.call_id or call.call_id in seen_call_ids
                             or type(response.id) is not str or not response.id):
                         return self._result("model_output_invalid", "The model returned an invalid tool call.",
                                             api_rounds=api_rounds, model_tool_calls=model_tool_calls)
-                    # No tool was offered, so any tool call is outside the Monitor role.
+                    # No tool was offered, so any tool call is outside the Investigation role.
                     self._record({"stage": "tool_rejected", "tool": getattr(call, "name", "unknown"),
                                   "reason": "ValueError"})
                     return self._result("model_output_invalid", "A model-selected tool call was rejected.",
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                 try:
-                    report = _validate_report(response.output_text, evidence_events, reference_ids, anomaly_ids)
+                    report = _validate_report(response.output_text, evidence_events, reference_ids, anomaly_ids,
+                                              follow_up=bool(follow_up))
                 except ReportCitationError as error:
                     reason = str(error)
                     can_retry = (citation_retries == 0 and api_rounds < self.settings.max_api_rounds
@@ -494,7 +555,8 @@ class MonitorRunner:
                             "allowed_event_ids": sorted(evidence_events),
                             "opened_reference_ids": sorted(reference_ids),
                             "allowed_anomaly_ids": sorted(anomaly_ids),
-                            "instruction": "Correct the citations in your own report, citing only the allowed "
+                            "instruction": "Correct your own report as the feedback says: keep risk_level and "
+                                           "response_review consistent, and cite only the allowed "
                                            "event IDs, the opened reference IDs and the allowed anomaly IDs. "
                                            "Do not invent event or reference IDs. Return a complete assessment of "
                                            "the observed activity, not a report about citation validity."})
@@ -508,8 +570,8 @@ class MonitorRunner:
                     return self._result("model_output_invalid", f"The model report was rejected: {reason}",
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                 current = await self._call("get_it_recent_events", window_args,
-                                           "monitor_verification")
-                latest_catalog = await self._call("get_reference_catalog", {}, "monitor_verification")
+                                           "investigation_verification")
+                latest_catalog = await self._call("get_reference_catalog", {}, "investigation_verification")
                 if (current.get("status") != "ok" or current.get("run_id") != run_id
                         or current.get("events") != window.get("events")
                         or latest_catalog.get("sha256") != source_sha):
@@ -526,21 +588,21 @@ class MonitorRunner:
                             "evidence_digest": self.mcp_client.digest()}
                 self._record({"stage": "report_accepted", "report_id": accepted["report_id"],
                               "risk_level": accepted["risk_level"],
-                              "decision_review": accepted["decision_review"]})
-                return self._result("completed", "Monitor report accepted for review.", report=accepted,
+                              "response_review": accepted["response_review"]})
+                return self._result("completed", "Investigation report accepted for review.", report=accepted,
                                     api_rounds=api_rounds, model_tool_calls=model_tool_calls)
-            return self._result("api_round_limit_reached", "The Monitor reached its model-round limit.",
+            return self._result("api_round_limit_reached", "The Investigation reached its model-round limit.",
                                 api_rounds=api_rounds, model_tool_calls=model_tool_calls)
         except (ValueError, TimeoutError, OSError, KeyError, TypeError, AttributeError):
-            return self._result("unavailable", "Monitor evidence or tool discovery was unavailable.",
+            return self._result("unavailable", "Investigation evidence or tool discovery was unavailable.",
                                 api_rounds=api_rounds, model_tool_calls=model_tool_calls)
 
 
-async def run_live_monitor(mcp_client: Any, run_id: str, minutes: int,
+async def run_live_investigation(mcp_client: Any, run_id: str, minutes: int,
                            progress: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
     settings = capped(load_settings())
     key = load_api_key(settings.api_key_file)
     async with AsyncOpenAI(api_key=key, base_url=settings.base_url, max_retries=0,
                            timeout=MODEL_TIMEOUT_SECONDS) as model_client:
-        return await MonitorRunner(model_client, mcp_client, settings, progress).run(
+        return await InvestigationRunner(model_client, mcp_client, settings, progress).run(
             run_id=run_id, minutes=minutes)

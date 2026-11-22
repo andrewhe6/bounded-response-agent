@@ -18,7 +18,9 @@ from starlette.testclient import TestClient
 import server
 from fake_connector import KioskConnector, KioskSystem
 from integrations.warehouse.connector import WarehouseConnector
-from product import cli, paths
+from bounded_agent import check_setup as checker
+from bounded_agent import cli
+from product import paths
 from product.agent_store import AgentStore
 from product.operations import Lease, SystemLock, lease_name
 from webapp import deps
@@ -67,10 +69,6 @@ def test_a_runtime_folder_serves_one_connector(monkeypatch, tmp_path):
     assert store.bind_connector("kiosk") and store.available
     assert not store.bind_connector("warehouse") and not store.available
     # The setup checker says so too, reading the store without changing it.
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("check_setup", REPO / "tools" / "check_setup.py")
-    checker = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(checker)
     before = (folder / "agent.sqlite3").read_bytes()
     result = checker.check_store(folder / "agent.sqlite3", connector="warehouse")
     assert result.status == "FAIL" and "belongs to the kiosk connector's agent" in result.detail
@@ -113,7 +111,7 @@ def test_the_runtime_folder_follows_bra_runtime_dir(tmp_path, monkeypatch):
     assert shown.stdout.splitlines() == [str(tmp_path / "rt" / "agent.sqlite3"), str(tmp_path / "rt")]
 
 
-def test_bra_serve_takes_both_folders_and_the_port(tmp_path, monkeypatch):
+def test_serve_takes_both_folders_and_the_port(tmp_path, monkeypatch):
     monkeypatch.delenv(paths.ENV, raising=False)
     monkeypatch.delenv(paths.RUNTIME_ENV, raising=False)
     served = []

@@ -1,4 +1,4 @@
-"""The Mapper (S2, decision D28): a third model role beside Monitor and Decision. It names a flow graph.
+"""The Mapper (S2, decision D28): a third model role beside Investigation and Response. It names a flow graph.
 
 Code builds the graph (product/flowgraph.py); one bounded model run names what it shows: which nodes
 and flows form each business function, what each function depends on, which flows look routine, and
@@ -29,7 +29,7 @@ from openai import AsyncOpenAI, OpenAIError
 from pydantic import Field
 
 from product.flowgraph import EDGE_ID, NODE_ID
-from product.monitor import (MAX_MODEL_JSON_BYTES, MAX_TOOL_RESULT_BYTES, MODEL_TIMEOUT_SECONDS, TOOL_TIMEOUT_SECONDS,
+from product.investigation import (MAX_MODEL_JSON_BYTES, MAX_TOOL_RESULT_BYTES, MODEL_TIMEOUT_SECONDS, TOOL_TIMEOUT_SECONDS,
                              RunBudget, _json_object, load_api_key, load_settings, model_error_retryable,
                              model_refused)
 

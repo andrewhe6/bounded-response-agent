@@ -24,6 +24,14 @@ class ContractSetup:
     def settings(self, table: Mapping[str, Any], base: Path) -> contract_settings.ContractSettings:
         return contract_settings.validate(table, base)
 
+    def served(self) -> str:
+        """What the agent's runtime folder is bound to (product.integration.served_system): the connector and
+        the system its settings name."""
+        try:
+            return f"{self.id}/{contract_settings.load_contract_settings().system}"
+        except ValueError:
+            return self.id
+
     def checks(self, *, live: bool) -> list[Check]:
         hint = paths.config_hint()
         try:
@@ -34,14 +42,21 @@ class ContractSetup:
         results = [Check("OK", "Contract settings", f"system {settings.system}; reads {settings.read_url}; "
                                                     f"controls {settings.control_url}")]
         try:
-            manifest = load(settings.system)
+            manifest = load(settings.system, local=settings.manifest == "local")
         except ValueError as error:
-            return results + [Check("FAIL", "Manifest", str(error),
-                                    "Add the system's reviewed manifest and reference under manifests/ and pin them "
-                                    "in manifests/lock.json.")]
-        results.append(Check("OK", "Manifest", f"{manifest.data['title']}: {len(manifest.actions)} actions, pinned")
+            fix = (f"Draft it: bounded-agent draft {settings.system}, then review it: bounded-agent review "
+                   f"{settings.system}." if settings.manifest == "local" else
+                   "Add the system's reviewed manifest and reference under manifests/ and pin them in "
+                   "manifests/lock.json.")
+            return results + [Check("FAIL", "Manifest", str(error), fix)]
+        results.append(Check("OK", "Manifest", f"{manifest.data['title']}: {len(manifest.actions)} actions, "
+                                               f"pinned in {manifest.lock_name}")
                        if manifest.pinned else
-                       Check("WARN", "Manifest", f"{manifest.data['title']} isn't pinned: the agent observes only",
+                       Check("WARN", "Manifest", f"{manifest.data['title']}: watching; not yet allowed to act"
+                                                 + (f" (bounded-agent review {settings.system})"
+                                                    if settings.manifest == "local" else ""),
+                             f"Review it and pin it: bounded-agent review {settings.system}."
+                             if settings.manifest == "local" else
                              "Have the manifest and its reference reviewed, then pin their digests in "
                              "manifests/lock.json."))
         for name, path in (("Read token", settings.read_token_file), ("Control token", settings.control_token_file)):

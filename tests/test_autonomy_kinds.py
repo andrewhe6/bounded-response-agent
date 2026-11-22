@@ -24,8 +24,9 @@ def policy_naming(*names):
                          "window_seconds": 600, "cooldown_seconds": 30, "review_due": "2099-01-01"}}
 
 
-def test_the_code_allows_one_kind_and_the_warehouse_keeps_its_one_action():
-    assert autonomy.AUTONOMY_KINDS == {"restrict_flow"}
+def test_the_code_allows_two_kinds_and_the_warehouse_keeps_its_one_action():
+    # D23, and D33 (revision 9): a rate limit on one target, within the policy's automatic limits.
+    assert autonomy.AUTONOMY_KINDS == {"restrict_flow", "rate_limit"}
     assert actions.AUTONOMY_ELIGIBLE == {"restrict_network_flow"}
     assert {name for name, kind in actions.KINDS.items() if kind in autonomy.AUTONOMY_KINDS} == {"restrict_network_flow"}
 
@@ -55,5 +56,5 @@ def test_a_contract_action_needs_its_kind_its_manifest_and_its_policy(tmp_path):
 def test_a_manifest_may_not_claim_autonomy_for_another_kind(kind):
     data = json.loads((MANIFESTS / "notes" / "manifest.json").read_text(encoding="utf-8"))
     data["actions"][1].update(kind=kind, autonomy=True)
-    with pytest.raises(ValueError, match="only the restrict_flow kind"):
+    with pytest.raises(ValueError, match="only the rate_limit and restrict_flow kinds"):
         validate(data)

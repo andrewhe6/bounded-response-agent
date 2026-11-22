@@ -119,7 +119,7 @@ def test_simulation_predicts_the_vendored_lab(tmp_path, monkeypatch, action, pre
                                      "target": actions.REGISTRY[SETUP[action]].target})
     prediction = simulate_response(action, state_of(read))
     assert prediction["status"] == "ok"
-    if action != actions.MONITOR:
+    if action != actions.MONITORING:
         orders.operator("/control", {"run_id": run, "action": action, "target": prediction["target"]})
     after = state_of(read)
     assert {part: after["controls"][part] for part in prediction["controls_after"]} == prediction["controls_after"]
@@ -140,7 +140,7 @@ def test_flow_predictions_match_the_vendored_lab(tmp_path, monkeypatch, action, 
     orders.operator("/operator/step", {"run_id": run, "activity": activity})
     flows = suspicious_flows(read("http://orders:8000/events?limit=100")["events"], BASELINE)
     prediction = simulate_response(action, state_of(read), flows=flows)
-    if action != actions.MONITOR:
+    if action != actions.MONITORING:
         orders.operator("/control", {"run_id": run, "action": action, "target": prediction["target"]})
     step = orders.operator("/operator/step", {"run_id": run, "activity": activity})["event_sequence"]
     later = [e for e in read(f"http://orders:8000/events?limit=100&after={step['after']}")["events"]

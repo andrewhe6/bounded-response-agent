@@ -34,7 +34,7 @@ from typing import Any
 from product import paths
 
 DEFAULT_PATH = paths.runtime_dir() / "agent.sqlite3"  # BRA_RUNTIME_DIR, else the clone's runtime/ (O2a)
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 6
 MAX_GRAPHS = 4                 # the newest runs' flow graphs kept
 MAX_INCIDENTS = 200            # newest kept; older ones and their timelines are pruned
 MAX_INCIDENT_EVENTS = 200      # per incident
@@ -82,11 +82,30 @@ MIGRATIONS = {
     4: [
         """CREATE TABLE flow_graphs (run_id TEXT PRIMARY KEY, saved_at TEXT NOT NULL, graph TEXT NOT NULL)""",
     ],
+    # Q11: every action request and the policy gate's outcome, saved before anything is decided;
+    # Q12's inbox and Q13's recommendations read them.
+    5: [
+        """CREATE TABLE action_requests (action_id TEXT PRIMARY KEY, created_at TEXT NOT NULL,
+                                         state TEXT NOT NULL, record TEXT NOT NULL)""",
+        "CREATE INDEX action_requests_by_state ON action_requests (state, created_at)",
+    ],
+    # Q20a, Q26a: who answered a request (the dashboard, the terminal or the hub) and a rejection's reason.
+    6: [
+        "ALTER TABLE action_requests ADD COLUMN source TEXT",
+        "ALTER TABLE action_requests ADD COLUMN reason TEXT",
+    ],
 }
+MAX_ACTION_REQUESTS = 500      # kept, newest first
+REQUEST_STATES = ("requested", "automatic", "approval", "denied", "recommendation", "waiting", "approved",
+                  "rejected", "expired", "applied", "failed", "cleared")
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _short(value: Any) -> str | None:
+    return value[:300] if type(value) is str else None
 
 
 def _dump(value: Any) -> str:
@@ -226,10 +245,54 @@ class AgentStore:
             return True
         self.close()
         self.problem = (f"This runtime folder belongs to the {owner} connector's agent. Give the {connector} "
-                        "agent its own runtime folder (BRA_RUNTIME_DIR, or bra serve --runtime-dir).")
+                        "agent its own runtime folder (BRA_RUNTIME_DIR, or bounded-agent serve --runtime-dir).")
         return False
 
     # ----- the flow graph (S1) -----
+
+    # ----- action requests (Q11) -----
+
+    def save_request(self, record: dict[str, Any], state: str) -> bool:
+        """Save a new action request, or its new state; an action ID is never reused for another
+        request (False)."""
+        if state not in REQUEST_STATES or type(record.get("action_id")) is not str:
+            return False
+
+        def work(db: sqlite3.Connection) -> bool:
+            found = db.execute("SELECT record FROM action_requests WHERE action_id = ?",
+                               (record["action_id"],)).fetchone()
+            if found is not None:
+                before = _load(found[0], {})
+                if any(before.get(key) != record.get(key) for key in ("operation", "target", "connector")):
+                    return False
+                merged = {**before, **record}  # an answer adds its source and reason to what was saved
+                if "reason" not in record:  # a reason belongs to the state that gave it (found live, revision 12)
+                    merged.pop("reason", None)
+                db.execute("UPDATE action_requests SET state = ?, record = ?, source = ?, reason = ? WHERE action_id = ?",
+                           (state, _dump({**merged, "state": state}), _short(merged.get("source")),
+                            _short(merged.get("reason")), record["action_id"]))
+            else:
+                db.execute("INSERT INTO action_requests (action_id, created_at, state, record, source, reason) "
+                           "VALUES (?, ?, ?, ?, ?, ?)",
+                           (record["action_id"], _now(), state, _dump({**record, "state": state}),
+                            _short(record.get("source")), _short(record.get("reason"))))
+            db.execute("DELETE FROM action_requests WHERE action_id NOT IN (SELECT action_id FROM action_requests "
+                       "ORDER BY created_at DESC LIMIT ?)", (MAX_ACTION_REQUESTS,))
+            return True
+        return self._run(False, work) is True
+
+    def requests(self, states: tuple[str, ...] | None = None, limit: int = 50) -> list[dict[str, Any]]:
+        """Saved action requests, newest first, in any of `states`."""
+        def work(db: sqlite3.Connection) -> list[dict[str, Any]]:
+            if states:
+                marks = ",".join("?" * len(states))
+                rows = db.execute(f"SELECT record FROM action_requests WHERE state IN ({marks}) "
+                                  "ORDER BY created_at DESC LIMIT ?", (*states, limit)).fetchall()
+            else:
+                rows = db.execute("SELECT record FROM action_requests ORDER BY created_at DESC LIMIT ?",
+                                  (limit,)).fetchall()
+            return [_load(row[0], {}) for row in rows]
+        return self._run([], work)
 
     def save_graph(self, graph: dict[str, Any]) -> bool:
         """Keep one run's flow graph snapshot (product/flowgraph.py), and only the newest runs'."""
@@ -299,9 +362,13 @@ class AgentStore:
 
     def begin_operation(self, record: dict[str, Any]) -> str | None:
         """Write an operation before anything is dispatched. Refused (None) while another operation
-        is unsettled: nothing new goes out until an earlier one is accounted for."""
+        is unsettled: nothing new goes out until an earlier one is accounted for. An operation ID the
+        journal already holds (an action request's, Q11) is refused too: the same request never goes
+        out twice."""
         def work(db):
             if db.execute("SELECT 1 FROM operations WHERE state IN (?, ?) LIMIT 1", UNSETTLED).fetchone():
+                return None
+            if db.execute("SELECT 1 FROM operations WHERE operation_id = ?", (record["operation_id"],)).fetchone():
                 return None
             db.execute("INSERT INTO operations (operation_id, created_at, state, record) VALUES (?, ?, ?, ?)",
                        (record["operation_id"], record["created_at"], "started", _dump({**record, "state": "started"})))

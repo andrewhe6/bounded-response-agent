@@ -38,7 +38,7 @@ def test_the_page_is_the_console_shell_with_a_strict_csp(review):
                    'id="now-line"', 'id="analyze-now"', 'id="tab-system"', 'id="system"', 'id="map-legend"',
                    'id="evidence-anomalies"',
                    'id="review-action"', 'id="incident-steps"',
-                   'id="pipeline"', 'id="map"', 'id="map-summary"', 'id="effect-toggle"', 'id="decision-body"',
+                   'id="pipeline"', 'id="map"', 'id="map-summary"', 'id="effect-toggle"', 'id="response-body"',
                    'id="outcome-body"', 'id="restore-body"', 'id="tab-activity"', 'id="tab-incidents"',
                    'id="tab-evidence"', 'id="tab-audit"', 'id="tab-model"', 'id="confirm-dialog"',
                    'id="glossary-dialog"', 'class="explain"'):
@@ -53,10 +53,10 @@ def test_static_files_come_from_an_allowlist_with_the_same_headers(review):
     browser, *_ = review
     for path in [*MODULES, STATIC / "app.css"]:
         name = path.relative_to(STATIC).as_posix()
-        response = browser.get(f"/static/{name}")
-        assert response.status_code == 200, name
-        assert response.headers["content-type"].startswith("text/javascript" if name.endswith(".js") else "text/css")
-        assert response.headers["content-security-policy"] == CSP and response.content == path.read_bytes()
+        reply = browser.get(f"/static/{name}")
+        assert reply.status_code == 200, name
+        assert reply.headers["content-type"].startswith("text/javascript" if name.endswith(".js") else "text/css")
+        assert reply.headers["content-security-policy"] == CSP and reply.content == path.read_bytes()
     for bad in ("/static/package.json", "/static/index.html", "/static/../routes.py", "/static/%2e%2e/routes.py",
                 "/static/missing.js", "/static/tabs/../../state.py"):
         assert browser.get(bad).status_code == 404, bad
@@ -79,17 +79,17 @@ def test_the_console_loads_nothing_external_and_never_handles_a_grant():
 
 def test_the_console_uses_the_routes_it_needs_and_no_removed_one():
     script = "\n".join(path.read_text(encoding="utf-8") for path in MODULES)
-    for route in ("/api/overview", "/api/decision/review", "/api/decision/choose", "/api/rollback/request",
+    for route in ("/api/overview", "/api/response/review", "/api/response/choose", "/api/rollback/request",
                   "/api/rollback/review", "/api/analysis/start", "/api/autonomy", "/api/incidents", "/api/evidence",
                   "/api/audit", "/api/model-use", "/api/detection", "log_after="):
         assert route in script, route
-    for gone in ("/api/command", "/api/lab", "/api/state", "/api/monitor/start", "post('/api/watch'",
+    for gone in ("/api/command", "/api/lab", "/api/state", "/api/investigation/start", "post('/api/watch'",
                  "demo.py attack", "8767", "console-token", "autonomy-switch", "mode: 'warehouse'"):
         assert gone not in script, gone
     # An approval names the exact proposal, action and target, after an in-page confirmation.
-    decision = (STATIC / "decision.js").read_text(encoding="utf-8")
+    response = (STATIC / "response.js").read_text(encoding="utf-8")
     app = (STATIC / "app.js").read_text(encoding="utf-8")
-    assert "Approve and execute: " in decision and "confirmDialog" in app and "execute: true" in app
+    assert "Approve and execute: " in response and "confirmDialog" in app and "execute: true" in app
     assert "proposal_id: proposal.proposal_id, action: proposal.action" in app
 
 
@@ -112,7 +112,7 @@ def test_executor_status_lists_the_newest_audit_entries(review):
     browser, app, reads, ref, journal = review
     for number in range(20):
         journal.append("audit", {"audit_id": f"AUD-{number:04d}", "created_at": "2026-11-13T00:00:00+00:00",
-                                 "event_type": "decision_proposed", "subject_id": "DEC-1", "details": "x"})
+                                 "event_type": "response_proposed", "subject_id": "DEC-1", "details": "x"})
     entries = browser.get("/api/executor").json()["recent_audit"]
     assert len(entries) == 15 and entries[0]["audit_id"] == "AUD-0019"
 
@@ -136,14 +136,14 @@ def test_model_use_reports_the_analysis_the_last_hour_and_autonomy(review):
     data = browser.get("/api/model-use").json()
     assert set(data) == {"last_hour", "analysis", "autonomy"}
     assert set(data["last_hour"]) == {"used", "window_minutes", "entries"}  # a record: no limit
-    assert data["analysis"]["monitor_rounds"] == 1 and data["autonomy"]["mode"] == "bounded_autonomy"
+    assert data["analysis"]["investigation_rounds"] == 1 and data["autonomy"]["mode"] == "bounded_autonomy"
     assert data["autonomy"]["ledger"] == [] and "grant" not in json.dumps(data)
 
 
 def test_proposal_json_carries_what_the_table_shows(review):
     browser, app, *_ = review
     propose(review, "block_one_destination")
-    proposal = browser.get("/api/decision").json()["proposal"]
+    proposal = browser.get("/api/response").json()["proposal"]
     assert proposal["less_disruptive_eligible"] == ["restrict_network_flow"]
     candidates = proposal["observed_comparison"]["candidates"]
     assert [c["action"] for c in candidates] == ["continue_monitoring", "restrict_network_flow",
@@ -155,7 +155,7 @@ def test_proposal_json_carries_what_the_table_shows(review):
     assert json.dumps(proposal).count("grant") == 0
     # The map's "effect of approval" overlay: the same simulation, on the proposal's own capture.
     overview = browser.get("/api/overview").json()
-    effect = overview["decision"]["effect"]
+    effect = overview["response"]["effect"]
     assert effect["action"] == "block_one_destination" and effect["controls_after"]["destination"]["blocked"] is True
     assert effect["controls_before"]["destination"]["blocked"] is False and effect["flows"]
     # The connector draws the map; the page only joins its topology and its state (N9).

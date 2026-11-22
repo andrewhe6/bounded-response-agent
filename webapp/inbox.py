@@ -1,0 +1,214 @@
+"""The approval queue (revision 9, Q12, decision D36): requests wait in an inbox while the agent goes on.
+
+A proposal that waits for the operator's exact approval stays on the response card until new
+activity needs an analysis. Then, instead of being replaced, it is parked here with everything its
+approval needs (the proposal, Investigation's state and report, the capture it is bound to and its
+approval request), the slot is cleared, and the analysis goes on; within the limits, bounded
+autonomy answers the new activity as before.
+
+- At most `MAX_WAITING` requests wait; a newer request for the same action and target replaces the
+  older, and the oldest goes when the inbox is full. Each expires with its proposal.
+- Approving one puts it back in the slot, runs the policy gate again (the policy, the target, the
+  limits and the repeats so far), and goes through the same review as any proposal: the evidence
+  must still be current, and the grant binds the exact request. Rejecting one drops it.
+- Observe-only and a change of the reviewed reference clear the inbox, as they clear held grants
+  (D17); nothing in it can run after that.
+
+Every move is saved on the request's record (`waiting`, `approved`, `rejected`, `expired`,
+`cleared`).
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from typing import Any
+
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+
+from product import autonomy, gate
+from product.approvals import approvals
+from product.integration import served_system
+from product.timeutil import timestamp
+from webapp.review import clean_reason
+
+MAX_WAITING = 5
+SUMMARY_KEYS = ("action_id", "proposal_id", "action", "target", "parameters", "duration_seconds", "expires_at",
+                "event_ids", "reason")
+
+
+class Inbox:
+    def waiting_now(self) -> bool:
+        """The slot holds a proposal that waits for the operator."""
+        proposal = self.response_state.get("proposal")
+        return bool(proposal and self.response_state["status"] == "completed" and proposal.get("approval_required")
+                    and self.response_state.get("operator_choice") is None
+                    and proposal.get("action") != self.connector.catalog.MONITORING)
+
+    def park_waiting(self) -> None:
+        """Move a proposal that waits for approval out of the slot and into the inbox, so the agent
+        goes on. In observe-only a proposal is kept for the record and nothing waits."""
+        if not self.waiting_now() or self.autonomy_mode == autonomy.OBSERVE:
+            return
+        proposal = self.response_state["proposal"]
+        entry = {"proposal": proposal, "report": self.investigation_state.get("report"),
+                 "investigation": dict(self.investigation_state),
+                 "evidence": self.proposal_evidence, "approval": approvals.take(),
+                 "approval_request": self.response_state.get("approval_request"),
+                 "autonomy": self.response_state.get("autonomy"),
+                 "parked_at": datetime.now(timezone.utc).isoformat()}
+        for old in [item for item in self.inbox if (item["proposal"]["action"], item["proposal"]["target"])
+                    == (proposal["action"], proposal["target"])]:
+            self.inbox.remove(old)
+            self.note_request(old["proposal"], "cleared", reason="a newer request for the same action and target")
+        self.inbox.append(entry)
+        while len(self.inbox) > MAX_WAITING:
+            old = self.inbox.pop(0)
+            self.note_request(old["proposal"], "cleared", reason=f"the inbox holds {MAX_WAITING} requests")
+        self.note_request(proposal, "waiting")
+        self.proposal_evidence = None
+        self.clear_response(f"{len(self.inbox)} request(s) wait for your approval in the inbox; the agent goes on "
+                            "watching and answering new activity.")
+        self.watch.note("agent", f"{proposal['action']} -> {proposal['target']} waits for your approval in the inbox; "
+                                 "the agent goes on")
+        self.incident("waiting", f"{proposal['action']} -> {proposal['target']} waits for your approval in the inbox",
+                      refs={"proposals": [proposal["proposal_id"]]})
+
+    def expire_after_restart(self) -> None:
+        """The inbox is this server's memory: requests a stopped server left waiting can't be approved
+        any more, and their records say so (found live, Q16), the card's (`approval`) as the inbox's."""
+        for item in self.store.requests(("waiting", "approval"), limit=100):
+            self.store.save_request({**item, "reason": "the agent restarted; a waiting request doesn't outlive it"},
+                                    "expired")
+
+    def expire_inbox(self) -> None:
+        now = datetime.now(timezone.utc)
+        for entry in list(self.inbox):
+            if now >= timestamp(entry["proposal"]["expires_at"]):
+                self.inbox.remove(entry)
+                self.note_request(entry["proposal"], "expired", reason="it waited past its proposal's lifetime")
+
+    def clear_inbox(self, reason: str) -> int:
+        """Withdraw every waiting request (observe-only, or the reviewed reference changed)."""
+        count = len(self.inbox)
+        for entry in self.inbox:
+            self.note_request(entry["proposal"], "cleared", reason=reason[:200])
+        self.inbox.clear()
+        return count
+
+    def inbox_view(self) -> dict[str, Any]:
+        self.expire_inbox()
+        waiting = []
+        for entry in self.inbox:
+            proposal = entry["proposal"]
+            waiting.append({**{key: proposal.get(key) for key in SUMMARY_KEYS if key in proposal},
+                            "label": self.connector.catalog.label(proposal["action"]),
+                            "why": (proposal.get("gate") or {}).get("reasons") or [],
+                            "parked_at": entry["parked_at"]})
+        decided = [{key: item.get(key) for key in ("action_id", "operation", "target", "state", "proposal_id")}
+                   | {"reason": (item.get("gate") or {}).get("reason") or item.get("reason")}
+                   for item in self.store.requests(("denied", "recommendation"), limit=10)]
+        return {"waiting": waiting, "limit": MAX_WAITING, "decided": decided}
+
+    async def inbox_status(self, request: Request) -> Any:
+        if not self.authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        return JSONResponse(self.inbox_view(), headers={"Cache-Control": "no-store"})
+
+    async def rethink_from_inbox(self, entry: dict[str, Any], reason: str | None, source: str) -> bool:
+        """Q26: a waiting request rejected while its evidence is current is answered as the card's
+        would be, Response thinking again; one whose evidence is no longer current closes with no
+        re-think (False)."""
+        evidence = entry["evidence"]
+        if (evidence is None or not self.can_rethink() or self.analysis_running()
+                or self.executor_state["status"] in {"running", "ready"} or self.rollback_state["status"] == "running"):
+            return False  # dropped, as before: with no re-think possible, a waiting request has no fixed answer
+        try:
+            current = await evidence.is_current()
+        except Exception:
+            current = False
+        if not current:
+            return False
+        proposal = entry["proposal"]
+        self.inbox.remove(entry)
+        self.note_request(proposal, "rejected", source=source, reason=reason or "the operator rejected it")
+        if self.waiting_now():
+            self.park_waiting()
+        self.response_state.update({"status": "reviewed", "proposal": proposal, "operator_choice": "reject",
+                                    "approval_request": entry["approval_request"], "autonomy": entry["autonomy"]})
+        self.investigation_state.update(entry["investigation"])
+        self.proposal_evidence = self.analysis_evidence = evidence
+        where = "" if source == "dashboard" else f" from the {source}"
+        noted = f" (their reason, as they wrote it: \"{reason}\")" if reason else ""
+        self.incident("rejected", f"the operator rejected the waiting {proposal['action']} -> {proposal['target']}"
+                                  f"{where}{noted}", refs={"proposals": [proposal["proposal_id"]]}, source=source)
+        async with self.review_lock:
+            self.answer_rejection(proposal, reason)
+        return True
+
+    async def inbox_review(self, request: Request) -> Any:
+        """The operator's answer to one waiting request: approve it (it runs the gate and the review
+        again, then the Executor) or reject it (nothing changes)."""
+        if not self.authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        body = await request.body()
+        try:
+            data = json.loads(body) if len(body) <= 2048 else None
+            if (type(data) is not dict or not {"action_id", "choice"} <= set(data)
+                    or set(data) - {"action_id", "choice", "reason"} or type(data["action_id"]) is not str
+                    or data["choice"] not in {"approve", "reject"} or ("reason" in data and data["choice"] != "reject")):
+                raise ValueError
+            reason = clean_reason(data.get("reason"))
+        except (ValueError, TypeError, UnicodeError):
+            return JSONResponse({"error": "Supply the waiting request's action_id and a choice."}, status_code=400)
+        source = self.source_of(request)
+        where = "" if source == "dashboard" else f" from the {source}"
+        self.expire_inbox()
+        entry = next((item for item in self.inbox if item["proposal"].get("action_id") == data["action_id"]), None)
+        if entry is None:
+            return JSONResponse({"error": "No waiting request has that ID: it was answered, replaced or expired."},
+                                status_code=409)
+        proposal = entry["proposal"]
+        if data["choice"] == "reject" and await self.rethink_from_inbox(entry, reason, source):
+            return JSONResponse(self.inbox_view(), headers={"Cache-Control": "no-store"})
+        if data["choice"] == "reject":
+            self.inbox.remove(entry)
+            self.note_request(proposal, "rejected", source=source, reason=reason or "the operator rejected it")
+            self.watch.note("agent", f"operator rejected the waiting {proposal['action']} -> {proposal['target']}{where}")
+            noted = f" (their reason, as they wrote it: \"{reason}\")" if reason else ""
+            self.incident("rejected", f"the operator rejected the waiting {proposal['action']} -> {proposal['target']}"
+                                      f"{where}{noted}", refs={"proposals": [proposal["proposal_id"]]}, source=source)
+            return JSONResponse(self.inbox_view(), headers={"Cache-Control": "no-store"})
+        if (self.analysis_running() or self.executor_state["status"] in {"running", "ready"}
+                or self.rollback_state["status"] == "running"):
+            return JSONResponse({"error": "The agent is busy with another stage; approve it again in a moment."},
+                                status_code=409)
+        self.inbox.remove(entry)  # out of the inbox first: the card's proposal may be the same request
+        if self.waiting_now():
+            self.park_waiting()  # the card's waiting proposal joins the inbox (found live, Q16)
+        evidence = entry["evidence"]
+        policy = self.connector.pinned_policy(evidence.references) if evidence is not None else None
+        result = gate.judge(gate.request(proposal, served_system(self.connector)), catalog=self.connector.catalog,
+                            policy=policy, history=self.applied_requests(), now=datetime.now(timezone.utc),
+                            **gate.plan_context(proposal))
+        if result["outcome"] not in {"automatic", "approval"}:
+            self.note_request({**proposal, "gate": result}, result["outcome"])
+            return JSONResponse({"error": f"The policy gate refuses it now: {result['reason']}."}, status_code=409)
+        # Back into the slot, as it was when it waited; the review checks the evidence and binds the grant.
+        self.response_state.update({"status": "completed", "proposal": proposal, "operator_choice": None,
+                                    "approval_request": entry["approval_request"], "autonomy": entry["autonomy"],
+                                    "message": "Approved from the inbox: checking it again before the grant."})
+        self.investigation_state.update(entry["investigation"])  # its report, as Investigation left it
+        self.proposal_evidence = evidence
+        approvals.restore(entry["approval"])
+        reply = await self.review_decision({"proposal_id": proposal["proposal_id"], "action": proposal["action"],
+                                            "target": proposal["target"], "choice": "approve", "execute": True},
+                                           source=source)
+        if reply.status_code == 200:
+            self.note_request(proposal, "approved", source=source)
+        else:
+            self.note_request(proposal, "expired", reason=json.loads(reply.body).get("error", "")[:200])
+            if self.response_state.get("proposal") is proposal and self.response_state["status"] == "completed":
+                self.clear_response("The waiting request no longer applies.")
+        return reply

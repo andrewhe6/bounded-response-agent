@@ -51,7 +51,7 @@ def test_unmet_preconditions_send_nothing(lab, state):
     if state == "restricted":
         lab.labs["gateway"].restricted = True
         with pytest.raises(AssertionError, match="rejected"):
-            execute(lab, ACTION)  # Decision already refuses: the flow is restricted
+            execute(lab, ACTION)  # Response already refuses: the flow is restricted
     else:
         lab.run = lab.orders.reset()["run_id"]
         lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "orders"})

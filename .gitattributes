@@ -1,6 +1,7 @@
 # Vendored lab files keep the lab's LF bytes on every checkout, so their SOURCE.json
 # SHA-256 values hold on Windows with core.autocrlf=true too.
 tests/fixtures/warehouse_lab/** text eol=lf
+tests/fixtures/signin/** text eol=lf
 integrations/warehouse/contract/** text eol=lf
 # The agent contract and its kit keep LF bytes everywhere: systems vendor them with SOURCE.json
 # SHA-256 values, and the kit's schemas must equal the canonical ones byte for byte.
@@ -11,3 +12,5 @@ manifests/** text eol=lf
 tests/fixtures/manifests/** text eol=lf
 tests/fixtures/portal/** text eol=lf
 tests/fixtures/warehouse_adapter/** text eol=lf
+# The installers are release assets: sh needs LF, and both stay byte-identical on every checkout.
+install/** text eol=lf

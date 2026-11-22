@@ -1,0 +1,25 @@
+{
+  "deployment_id": "dep-signin-1",
+  "run_id": "35f56e1ecc897493571fa1c7",
+  "controls": {
+    "rate_limit_logins": {
+      "target": "one client address, named in the request",
+      "in_effect": true,
+      "changed_event": "sgn-000002",
+      "targets": [
+        {
+          "target": "198.51.100.7",
+          "in_effect": true,
+          "changed_event": "sgn-000002",
+          "expires_at": "2026-11-20T12:05:00.000Z"
+        }
+      ]
+    },
+    "disable_account": {
+      "target": "one demo account, named in the request",
+      "in_effect": false,
+      "changed_event": null,
+      "targets": []
+    }
+  }
+}

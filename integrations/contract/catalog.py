@@ -2,8 +2,9 @@
 
 The same checks the warehouse registry offers (product.integration's `catalog`), over the
 manifest's actions: monitoring, each forward control with its exact target and disruption rank,
-its reversal, and a repair. An action's tier comes from the reviewed policy; a manifest that isn't
-pinned makes nothing grantable.
+its reversal, and a repair. A targeted action (Q11, contract 1.1.0) has no exact target: it takes
+one in its format, from the evidence (`target_ok`), with its bounded parameters. An action's tier
+comes from the reviewed policy; a manifest that isn't pinned makes nothing grantable.
 """
 
 from __future__ import annotations
@@ -11,7 +12,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from integrations.contract.manifest import AUTONOMY_KINDS, MONITOR, Manifest
+from contract_kit.system import FORMATS
+from integrations.contract.manifest import AUTONOMY_KINDS, MONITORING, Manifest
 
 
 @dataclass(frozen=True)
@@ -24,27 +26,41 @@ class Entry:
     rank: int | None          # disruption rank among forward actions, least disruptive first
     executable: bool
     repair: bool = False
-    kind: str = "monitor"
+    kind: str = "monitoring"
+    # A targeted action and its reversal (Q11): the target's type, format and event path, the
+    # parameters' bounds and usual values, and a temporary control's longest and usual durations.
+    targeting: dict[str, Any] | None = None
+
+    @property
+    def targeted(self) -> bool:
+        return self.targeting is not None
+
+    @property
+    def temporary(self) -> bool:
+        return self.targeting is not None and self.targeting.get("max_duration_seconds") is not None
 
 
 class Catalog:
     """The registry of one manifest."""
 
-    MONITOR = MONITOR
+    MONITORING = MONITORING
 
     def __init__(self, manifest: Manifest) -> None:
         self.pinned = manifest.pinned
-        entries = [Entry(MONITOR, "", None, None, None, 0, True)]
-        self._labels = {MONITOR: "keep monitoring"}
+        entries = [Entry(MONITORING, "", None, None, None, 0, True)]
+        self._labels = {MONITORING: "keep monitoring"}
         for action in manifest.actions:
             repair = action["kind"] == "repair"
+            targeting = ({key: action[key] for key in ("target_type", "target_format", "target_from", "parameters",
+                                                       "max_duration_seconds", "default_duration_seconds")
+                          if key in action} if "target_type" in action else None)
             entries.append(Entry(action["name"], action["target"], action["name"], action["reversal"], None,
                                  None if repair else action["disruption"], action["executable"], repair,
-                                 action["kind"]))
+                                 action["kind"], targeting))
             self._labels[action["name"]] = action["label"][0].lower() + action["label"][1:]
             if action["reversal"]:
                 entries.append(Entry(action["reversal"], action["target"], action["reversal"], None, action["name"],
-                                     None, action["executable"], False, "reversal"))
+                                     None, action["executable"], False, "reversal", targeting))
                 label = action["reversal_label"]
                 self._labels[action["reversal"]] = label[0].lower() + label[1:]
         self.REGISTRY: dict[str, Entry] = {entry.name: entry for entry in entries}
@@ -80,9 +96,9 @@ class Catalog:
         allowed, approval = policy.get("allowed_actions"), policy.get("approval_required_for")
         if type(allowed) is not list or type(approval) is not list:
             return False
-        if not set(allowed) <= set(self.REGISTRY) or MONITOR not in allowed:
+        if not set(allowed) <= set(self.REGISTRY) or MONITORING not in allowed:
             return False
-        if set(allowed) - {MONITOR} != set(approval) - {MONITOR} or MONITOR in approval:
+        if set(allowed) - {MONITORING} != set(approval) - {MONITORING} or MONITORING in approval:
             return False
         for name in allowed:
             entry = self.REGISTRY[name]
@@ -95,14 +111,25 @@ class Catalog:
         entry = self.forward(name)
         if entry is None or type(policy) is not dict or name not in (policy.get("allowed_actions") or []):
             return "The recommended action is not policy-allowed."
-        if name != MONITOR and name not in (policy.get("approval_required_for") or []):
+        if name != MONITORING and name not in (policy.get("approval_required_for") or []):
             return "Containment lacks an approval requirement in policy."
         if not entry.executable:
             return "The recommended action is not executable in this build."
         return None
 
+    def target_ok(self, name: Any, target: Any) -> bool:
+        """Whether `target` is one `name` may take: its exact target, or for a targeted action any
+        target in its format (the reviewed policy's limits and the system's own check come after)."""
+        entry = self.REGISTRY.get(name) if type(name) is str else None
+        if entry is None or type(target) is not str:
+            return False
+        if entry.targeting is None:
+            return target == entry.target
+        return 0 < len(target) <= 200 and FORMATS[entry.targeting["target_format"]](target)
+
     def grantable(self, name: Any, target: Any, policy: Any) -> bool:
         entry = self.forward(name)
-        return (self.pinned and entry is not None and name != MONITOR and entry.executable and target == entry.target
+        return (self.pinned and entry is not None and name != MONITORING and entry.executable
+                and self.target_ok(name, target)
                 and self.policy_covers(policy) and name in policy["allowed_actions"]
                 and name in policy["approval_required_for"])

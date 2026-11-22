@@ -58,7 +58,7 @@ def served_system(connector: Any) -> str:
 
 
 class Check(NamedTuple):
-    """One setup check's answer, as `bra check` prints it. Never a secret in any field."""
+    """One setup check's answer, as `bounded-agent check` prints it. Never a secret in any field."""
     status: str      # "OK", "WARN" or "FAIL"
     name: str
     detail: str
@@ -158,7 +158,7 @@ class Connector(Protocol):
     title: str                 # what the dashboard calls the system
     policy_id: str             # the reviewed response policy this connector's actions answer to
     baseline_id: str           # the reviewed baseline its detection rules read
-    catalog: Any               # the action registry: MONITOR, REPAIR, REGISTRY, forward(), label(), ...
+    catalog: Any               # the action registry: MONITORING, REPAIR, REGISTRY, forward(), label(), ...
 
     def describe(self, scan: Mapping[str, Any] | None = None, problem: str | None = None) -> dict[str, Any]:
         """The connector's status for the dashboard, from the watch's latest scan and problem: id,
@@ -245,10 +245,10 @@ class Connector(Protocol):
         """One consistent capture. `anomalies`, the watch's alert anomalies when the analysis starts,
         are frozen into it and bound by its digest (N5c)."""
 
-    async def decision_capture(self, minutes: int, *, end: Any, anomalies: Any = None) -> Evidence: ...
+    async def response_capture(self, minutes: int, *, end: Any, anomalies: Any = None) -> Evidence: ...
     def references(self) -> Any: ...
     def evidence_client(self, session: Any, evidence: Evidence) -> Any:
-        """Monitor's or Decision's capture-bound view of `evidence`, read through MCP tools."""
+        """Investigation's or Response's capture-bound view of `evidence`, read through MCP tools."""
 
     async def proposal_current(self, proposal: dict, report: dict, evidence: Evidence) -> bool:
         """Whether a waiting proposal still describes the system: its bindings and a fresh read."""
@@ -257,7 +257,7 @@ class Connector(Protocol):
         """The reviewed response policy if it is the one this build pins, else None."""
 
     def proposal_effect(self, proposal: dict, evidence: Evidence) -> dict | None:
-        """What approving `proposal` would change, from the same pure simulation Decision compared."""
+        """What approving `proposal` would change, from the same pure simulation Response compared."""
 
     # ----- authority and execution
     def grant_checks(self) -> GrantChecks: ...

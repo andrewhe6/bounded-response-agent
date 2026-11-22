@@ -1,0 +1,22 @@
+:root { --ink: #1d232b; --muted: #5d6773; --line: #d6dbe1; --paper: #fbfcfd; --accent: #1f5fae; --warn: #8a4b00; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 system-ui, sans-serif; color: var(--ink); background: var(--paper); }
+header, main { max-width: 64rem; margin: 0 auto; padding: 1rem 1.25rem; }
+h1 { margin: 0.5rem 0; font-size: 1.4rem; }
+h1 span { font-weight: 400; color: var(--muted); }
+h2 { margin: 0 0 0.25rem; font-size: 1.1rem; }
+.muted { color: var(--muted); }
+.problem { color: var(--warn); }
+.system { border: 1px solid var(--line); border-radius: 6px; padding: 0.75rem 1rem; margin: 0 0 1rem; background: #fff; }
+.system header { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: baseline; padding: 0; max-width: none; }
+.state { font-weight: 600; }
+.state.paused { color: var(--warn); }
+.request { border-top: 1px solid var(--line); padding: 0.5rem 0; }
+.request .what { font-weight: 600; }
+.mono { font-family: ui-monospace, monospace; font-size: 0.9em; }
+button { font: inherit; padding: 0.3rem 0.8rem; border-radius: 4px; border: 1px solid var(--accent);
+  background: var(--accent); color: #fff; cursor: pointer; margin-right: 0.4rem; }
+button.ghost { background: #fff; color: var(--accent); }
+dialog { max-width: 32rem; border: 1px solid var(--line); border-radius: 6px; }
+textarea { width: 100%; font: inherit; }
+menu { display: flex; justify-content: flex-end; gap: 0.5rem; padding: 0; }

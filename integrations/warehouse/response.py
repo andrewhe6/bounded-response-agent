@@ -4,14 +4,14 @@ from types import SimpleNamespace
 
 from integrations.warehouse import actions
 from product.comparison import less_disruptive_eligible  # noqa: F401  (re-exported; the shape is generic)
-from product.monitor import MONITOR_TOOL_NAMES
+from product.investigation import INVESTIGATION_TOOL_NAMES
 from integrations.warehouse.adapter import WarehouseEvidence
 from integrations.warehouse.impact import (BACKUP, WORKSTATION, analyze_mission_impact, anomalous_flows, closes,
                                           flow_label, simulate_response, suspicious_flows)
 
 POLICY_ID = "POL-WH-RESPONSE"
 BASELINE_ID = "BASE-WH-ORDERS"
-# The six alternatives Decision chooses among, least disruptive first; reversals are never chosen.
+# The six alternatives Response chooses among, least disruptive first; reversals are never chosen.
 ACTIONS = tuple(entry.name for entry in actions.FORWARD)
 # Containment that needs a suspicious transfer in the run (a completed gateway request on a flow
 # the baseline doesn't approve) that no approved change covers (reference 0.6.0).
@@ -22,8 +22,8 @@ EXTERNAL = (actions.DESTINATION, "drop.example.test")
 ISOLATE, C12 = "isolate_workstation", "order_intake_on_backup (rule C12)"
 
 INSTRUCTIONS = (
-    "You are the warehouse Decision agent. Produce a proposal only, never approve or execute. "
-    "Independently examine raw evidence; the Monitor is a claim, not authority. Compare all six "
+    "You are the warehouse Response agent. Produce a proposal only, never approve or execute. "
+    "Independently examine raw evidence; the Investigation report is a claim, not authority. Compare all six "
     "actions using observed_comparison, mission health, mission dependencies and the reviewed warehouse "
     "policy. observed_comparison.suspicious_flows lists each flow (host/process as account > destination) "
     "that a completed gateway request used and the reviewed baseline doesn't approve, or that an alert "
@@ -114,10 +114,10 @@ def analysis(evidence, name, action):
     return analyze_mission_impact(action, state, mission_dependencies(evidence.references))
 
 
-class WarehouseDecisionEvidence(WarehouseEvidence):
+class WarehouseResponseEvidence(WarehouseEvidence):
     async def list_tools(self):
         return SimpleNamespace(tools=[SimpleNamespace(name=name, annotations=SimpleNamespace(
-            read_only_hint=True)) for name in (*MONITOR_TOOL_NAMES, "get_response_policy", *ANALYSIS_TOOLS)])
+            read_only_hint=True)) for name in (*INVESTIGATION_TOOL_NAMES, "get_response_policy", *ANALYSIS_TOOLS)])
 
     async def call_tool(self, name, args):
         if name == "get_response_policy":
@@ -134,7 +134,7 @@ class WarehouseDecisionEvidence(WarehouseEvidence):
                          "other_destination": {"name": actions.DESTINATION},
                          "workstation": {"id": actions.WORKSTATION},
                          "mission_dependencies": mission_dependencies(self.references),
-                         "limitations": ["Decision is proposal only; an operator approval, or bounded autonomy's "
+                         "limitations": ["Response is proposal only; an operator approval, or bounded autonomy's "
                                          "deterministic checks for the one eligible action, lets the deterministic "
                                          "Executor apply the exact control after rechecking it; provisional baseline."]})
         return result
@@ -143,7 +143,7 @@ class WarehouseDecisionEvidence(WarehouseEvidence):
 def _failed_preconditions(name, prediction, context, stopped, covered, full_run, mission):
     """Why the action's preconditions don't hold now (empty when they do). `stopped` lists the
     suspicious flows still open now that this action would stop."""
-    if name == actions.MONITOR:
+    if name == actions.MONITORING:
         return []
     failed = []
     if not full_run:
@@ -207,7 +207,7 @@ def observed_transfers(events, baseline, context):
 def comparison(events, baseline, context, analyses=None):
     """Check observable scope and disruption without selecting an action or inferring intent.
 
-    `analyses` maps (analysis tool, action) to a result Decision already read through MCP (C7a);
+    `analyses` maps (analysis tool, action) to a result Response already read through MCP (C7a);
     without it the same pure functions run here.
     """
     transfers = observed_transfers(events, baseline, context)
@@ -251,7 +251,7 @@ def comparison(events, baseline, context, analyses=None):
         could_stop, disruption = DESCRIPTIONS[entry.name]
         candidates.append({
             "action": entry.name, "target": entry.target, "disruption_rank": entry.rank,
-            "exact_target_observed": (None if entry.name == actions.MONITOR else
+            "exact_target_observed": (None if entry.name == actions.MONITORING else
                                       bool(scoped) if entry.name in NEEDS_SUSPICIOUS_TRANSFER[:3]
                                       else any(e["source_asset"] == WORKSTATION for e in events)),
             # The completed transfers on the flows this action would stop: a containment cites one.

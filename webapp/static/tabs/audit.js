@@ -7,7 +7,7 @@ import { humanize, localTime } from '../format.js';
 export async function loadAudit(overview) {
   const filter = document.querySelector('input[name="audit-filter"]:checked').value;
   const incident = overview.incident && overview.incident.incident_id;
-  const proposal = overview.decision && overview.decision.proposal && overview.decision.proposal.proposal_id;
+  const proposal = overview.response && overview.response.proposal && overview.response.proposal.proposal_id;
   const query = filter === 'incident' && incident ? `?incident=${encodeURIComponent(incident)}`
     : filter === 'proposal' && proposal ? `?proposal=${encodeURIComponent(proposal)}` : '';
   const table = byId('audit-table');

@@ -18,17 +18,17 @@ from integrations.warehouse import deps as warehouse_deps
 
 
 def choose(browser, proposal, action):
-    return browser.post("/api/decision/choose", json={"proposal_id": proposal["proposal_id"], "action": action,
+    return browser.post("/api/response/choose", json={"proposal_id": proposal["proposal_id"], "action": action,
                                                       "target": actions.REGISTRY[action].target})
 
 
 def test_operator_choice_builds_a_proposal_from_the_same_evidence(review):
     browser, app, reads, ref, journal = review
     propose(review, "block_one_destination")
-    model = app.state.decision_state["proposal"]
-    response = choose(browser, model, "restrict_network_flow")
-    assert response.status_code == 200, response.text
-    chosen = response.json()["proposal"]
+    model = app.state.response_state["proposal"]
+    reply = choose(browser, model, "restrict_network_flow")
+    assert reply.status_code == 200, reply.text
+    chosen = reply.json()["proposal"]
     assert chosen["proposal_id"] != model["proposal_id"] and chosen["replaces_proposal_id"] == model["proposal_id"]
     assert chosen["replaces_selected_by"] == "model"
     assert chosen["action"] == "restrict_network_flow" and chosen["target"] == actions.FLOW
@@ -46,9 +46,9 @@ def test_operator_choice_builds_a_proposal_from_the_same_evidence(review):
     assert json.loads(record["details"])["selected_by"] == "operator"
     # Nothing is approved yet; the old proposal is gone, and the new one needs the normal approval.
     assert app.state.grants._grants == {}
-    assert browser.post("/api/decision/review", json={"proposal_id": model["proposal_id"], "action": model["action"],
+    assert browser.post("/api/response/review", json={"proposal_id": model["proposal_id"], "action": model["action"],
                                                       "target": model["target"], "choice": "approve"}).status_code == 409
-    approved = browser.post("/api/decision/review", json={"proposal_id": chosen["proposal_id"],
+    approved = browser.post("/api/response/review", json={"proposal_id": chosen["proposal_id"],
         "action": chosen["action"], "target": chosen["target"], "choice": "approve"})
     assert approved.status_code == 200, approved.text
     assert len(app.state.grants._grants) == 1
@@ -65,34 +65,34 @@ def test_operator_choice_builds_a_proposal_from_the_same_evidence(review):
 def test_ineligible_choices_are_refused(review, action, why):
     browser, app, *_ = review
     propose(review, "block_one_destination")
-    model = app.state.decision_state["proposal"]
+    model = app.state.response_state["proposal"]
     target = actions.REGISTRY[action].target if action in actions.REGISTRY else "x"
-    response = browser.post("/api/decision/choose", json={"proposal_id": model["proposal_id"], "action": action,
+    reply = browser.post("/api/response/choose", json={"proposal_id": model["proposal_id"], "action": action,
                                                            "target": target})
-    assert response.status_code == 409, why
-    assert app.state.decision_state["proposal"] is model
+    assert reply.status_code == 409, why
+    assert app.state.response_state["proposal"] is model
 
 
 def test_choice_needs_the_exact_target_and_a_current_unreviewed_proposal(review):
     browser, app, reads, *_ = review
     propose(review, "block_one_destination")
-    model = app.state.decision_state["proposal"]
-    wrong = browser.post("/api/decision/choose", json={"proposal_id": model["proposal_id"],
+    model = app.state.response_state["proposal"]
+    wrong = browser.post("/api/response/choose", json={"proposal_id": model["proposal_id"],
                                                        "action": "disable_account", "target": "root"})
     assert wrong.status_code == 409
-    assert browser.post("/api/decision/choose", json={"proposal_id": model["proposal_id"]}).status_code == 400
+    assert browser.post("/api/response/choose", json={"proposal_id": model["proposal_id"]}).status_code == 400
     reads.rules["blocked"] = True  # the evidence changed
     assert choose(browser, model, "disable_account").status_code == 409
-    assert app.state.decision_state["proposal"] is model
+    assert app.state.response_state["proposal"] is model
 
 
 def test_choice_after_monitoring_and_after_a_review(review):
     browser, app, *_ = review
     exact = propose(review, "continue_monitoring")
-    model = app.state.decision_state["proposal"]
+    model = app.state.response_state["proposal"]
     assert choose(browser, model, "disable_account").status_code == 200  # the model proposed monitoring
-    chosen = app.state.decision_state["proposal"]
-    assert browser.post("/api/decision/review", json={"proposal_id": chosen["proposal_id"], "action": chosen["action"],
+    chosen = app.state.response_state["proposal"]
+    assert browser.post("/api/response/review", json={"proposal_id": chosen["proposal_id"], "action": chosen["action"],
         "target": chosen["target"], "choice": "reject"}).status_code == 200
     assert choose(browser, chosen, "restrict_network_flow").status_code == 409  # already reviewed
     assert app.state.grants._grants == {}
@@ -110,22 +110,22 @@ def test_an_operator_chosen_backup_then_isolation_runs_on_the_vendored_lab(lab, 
         monkeypatch.setattr(deps, "grant_authority", lambda connector: grants)
         monkeypatch.setattr(warehouse_deps, "WarehouseExecutor", lambda *a, **k: executor)
         monkeypatch.setattr(deps, "RuntimeJournal", lambda: lab.journal)
-        monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence", lambda: evidence)
+        monkeypatch.setattr(warehouse_deps, "WarehouseResponseEvidence", lambda: evidence)
         monkeypatch.setattr(deps, "load_settings", settings)
-        async def decision(*_):
+        async def response(*_):
             return {"status": "completed", "message": "Reviewed", "proposal": proposal, "trace": [],
                     "api_rounds": 1, "model_tool_calls": 0, "model": "test"}
-        monkeypatch.setattr(deps, "run_live_decision", decision)
+        monkeypatch.setattr(deps, "run_live_response", response)
         app = server.create_app()
-        app.state.monitor_state.update(status="completed", mode="warehouse", report=report)
+        app.state.investigation_state.update(status="completed", mode="warehouse", report=report)
         with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
             browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
-            assert browser.portal.call(app.state.decision_only).status_code == 202
-            browser.portal.call(lambda: app.state.decision_task)
+            assert browser.portal.call(app.state.response_only).status_code == 202
+            browser.portal.call(lambda: app.state.response_task)
             chosen = choose(browser, proposal, action)
             assert chosen.status_code == 200, chosen.text
             p = chosen.json()["proposal"]
-            assert browser.post("/api/decision/review", json={"proposal_id": p["proposal_id"], "action": p["action"],
+            assert browser.post("/api/response/review", json={"proposal_id": p["proposal_id"], "action": p["action"],
                 "target": p["target"], "choice": "approve", "execute": True}).status_code == 200
             browser.portal.call(lambda: app.state.executor_task)
             return browser.get("/api/executor").json()

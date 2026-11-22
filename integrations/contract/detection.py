@@ -18,8 +18,10 @@ product/detection/predicates.py:
 A check is `{"cases": [{"when": <predicate>, "reason": "..."}, ...]}`: the first case that holds
 gives the reason the rule fires; none holding means the baseline expects the event. Without a
 baseline nothing is in it, so detection fails toward review. Paths into an event and into the
-baseline are dotted. What a stateful check would add (a value first seen, a count in a window) is
-the anomaly detector's job over the system's counters (A1, A2), configured here too.
+baseline are dotted. A count of matching events in a window is a rule's `threshold`, and the
+standard rules (repeated failed sign-ins) are included by name (product/detection/rules.py, Q10b);
+a learned rate or a reviewed limit over the system's counters is the anomaly detector's job (A1,
+A2), configured here too.
 
 Computed summary fields: `{"map": {"path", "values", "default"}}`, `{"format": {"path", "text",
 "default"}}` (`{value}` in `text`) and `{"label": {"path"}}` (an action's label).

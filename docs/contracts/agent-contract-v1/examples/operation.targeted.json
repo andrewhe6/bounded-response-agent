@@ -1,0 +1,11 @@
+{
+  "deployment_id": "dep-signin-1",
+  "run_id": "35f56e1ecc897493571fa1c7",
+  "operation_id": "OP-1A2B3C4D5E6F",
+  "state": "applied",
+  "action": "rate_limit_logins",
+  "target": "198.51.100.7",
+  "control_event_id": "sgn-000002",
+  "in_effect": true,
+  "expires_at": "2026-11-20T12:05:00.000Z"
+}

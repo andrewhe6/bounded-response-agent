@@ -10,12 +10,13 @@ from __future__ import annotations
 import json
 import urllib.error
 import urllib.request
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 import contract_kit
 from contract_kit.listener import serve
-from contract_kit.system import Action, ContractSystem, Health
+from contract_kit.system import Action, ContractSystem, Health, TargetedAction
 from notes_system import CONTROL_TOKEN, DESTINATION, FLOW, READ_TOKEN, NotesSystem
 
 READ = {"Authorization": f"Bearer {READ_TOKEN}"}
@@ -198,3 +199,128 @@ def test_the_listener_serves_http_on_loopback_with_a_host_check():
     finally:
         server.shutdown()
         server.server_close()
+
+
+# ----- 1.1.0 (Q9, D32): targeted, temporary controls, and systems with no actions -----
+
+class SignIn:
+    """A small sign-in system on the kit: a rate limit on one client (temporary, at most 300
+    seconds) and an account disable, each with a target the request names; the test moves the clock."""
+
+    def __init__(self) -> None:
+        self.now = datetime(2026, 11, 20, 12, 0, tzinfo=timezone.utc)
+        self.limited: dict[str, int] = {}
+        self.disabled: set[str] = set()
+        self.contract = ContractSystem("signin", "sgn", "dep-signin-1", "sign_ins",
+                                       lambda: Health(True, "People can sign in.", {"web": True}, 0),
+                                       control_token=CONTROL_TOKEN, read_token=READ_TOKEN, event_types=["login"],
+                                       clock=lambda: self.now)
+        self.contract.add_action(TargetedAction(
+            "rate_limit_logins", "rate_limit", "client", "ip_address", "one client address", "Limit one client's sign-ins.",
+            1, self.limit, lambda target: target in self.limited, eligible=lambda target: target.startswith("198.51.100."),
+            parameters={"per_minute": (1, 30, "Attempts allowed per minute")}, max_duration_seconds=300,
+            reversal="lift_login_limit"))
+        self.contract.add_action(TargetedAction(
+            "disable_account", "disable_account", "account", "identifier", "one demo account", "Disable one account.",
+            3, self.disable, lambda target: target in self.disabled, eligible=lambda target: target != "admin",
+            reversal="enable_account"))
+        self.contract.new_run()
+
+    def limit(self, on: bool, target: str, parameters: dict[str, int]) -> None:
+        if on:
+            self.limited[target] = parameters["per_minute"]
+        else:
+            self.limited.pop(target, None)
+
+    def disable(self, on: bool, target: str, parameters: dict[str, int]) -> None:
+        if on:
+            self.disabled.add(target)
+        else:
+            self.disabled.discard(target)
+
+    def control(self, action, target, operation="OP-000000000001", **extra):
+        body = {"operation_id": operation, "target": target, "run_id": self.contract.run_id, **extra}
+        return self.contract.handle("POST", f"/controls/{action}", CONTROL, json.dumps(body).encode())
+
+    def get(self, path):
+        return self.contract.handle("GET", path, READ)[1]
+
+
+LIMIT = {"parameters": {"per_minute": 3}, "duration_seconds": 300}
+
+
+def test_a_targeted_control_takes_only_an_eligible_target_and_its_bounded_parameters():
+    s = SignIn()
+    refusals = [("rate_limit_logins", "not-an-address", LIMIT, "invalid_target"),
+                ("rate_limit_logins", "203.0.113.9", LIMIT, "invalid_target"),        # not eligible
+                ("disable_account", "admin", {}, "invalid_target"),                   # protected
+                ("disable_account", "bad name!", {}, "invalid_target"),
+                ("rate_limit_logins", "198.51.100.7", {"duration_seconds": 300}, "invalid_parameters"),
+                ("rate_limit_logins", "198.51.100.7", {**LIMIT, "parameters": {"per_minute": 31}}, "invalid_parameters"),
+                ("rate_limit_logins", "198.51.100.7", {**LIMIT, "parameters": {"per_minute": 3, "burst": 1}},
+                 "invalid_parameters"),
+                ("rate_limit_logins", "198.51.100.7", {"parameters": {"per_minute": 3}}, "invalid_parameters"),
+                ("rate_limit_logins", "198.51.100.7", {**LIMIT, "duration_seconds": 301}, "invalid_parameters"),
+                ("disable_account", "demo-bob", {"duration_seconds": 60}, "invalid_parameters")]
+    for action, target, extra, error in refusals:
+        status, answer = s.control(action, target, **extra)
+        assert (status, answer["error"]) == (422, error), (action, target, extra)
+    assert s.limited == {} and s.disabled == set() and s.get("/events")["events"] == []
+    status, result = s.control("rate_limit_logins", "198.51.100.7", **LIMIT)
+    assert status == 200 and result["status"] == "applied" and result["expires_at"] == "2026-11-20T12:05:00.000Z"
+    assert result["parameters"] == {"per_minute": 3} and s.limited == {"198.51.100.7": 3}
+    event = s.get("/events")["events"][-1]
+    assert event["detail"] == {"action": "rate_limit_logins", "target": "198.51.100.7", "operation_id": "OP-000000000001",
+                               "in_effect": True, "expires_at": "2026-11-20T12:05:00.000Z"}
+    # The same request answers the same; the same ID for another target is refused and changes nothing.
+    assert s.control("rate_limit_logins", "198.51.100.7", **LIMIT)[1] == result
+    assert s.control("rate_limit_logins", "198.51.100.8", **LIMIT)[1]["error"] == "operation_conflict"
+    assert s.control("rate_limit_logins", "198.51.100.8", "OP-000000000002", **LIMIT)[1]["status"] == "applied"
+    held = s.get("/controls")["controls"]["rate_limit_logins"]
+    assert [item["target"] for item in held["targets"]] == ["198.51.100.7", "198.51.100.8"] and held["in_effect"]
+    # A reversal names the target and nothing else, and releases only that target.
+    assert s.control("lift_login_limit", "198.51.100.7", "OP-000000000003", **LIMIT)[1]["error"] == "invalid_parameters"
+    lifted = s.control("lift_login_limit", "198.51.100.7", "OP-000000000004")[1]
+    assert lifted["status"] == "applied" and lifted["in_effect"] is False and lifted["expires_at"] is None
+    assert s.limited == {"198.51.100.8": 3}
+    # A fixed action takes no parameters.
+    notes = NotesSystem()
+    answer = post(notes, "/controls/revoke_key", {"operation_id": "OP-000000000001", "target": "key-ops",
+                                                  "run_id": notes.contract.run_id, "parameters": {"x": 1}})[1]
+    assert answer["error"] == "invalid_parameters" and get(notes, "/events")[1]["events"] == []
+
+
+def test_a_temporary_control_ends_by_itself_with_no_agent():
+    s = SignIn()
+    s.control("rate_limit_logins", "198.51.100.7", **{**LIMIT, "duration_seconds": 60})
+    s.now += timedelta(seconds=59)
+    assert s.contract.sweep() == [] and s.limited == {"198.51.100.7": 3}
+    s.now += timedelta(seconds=2)
+    # No request reaches the system: its own clock calls sweep, and the limit is lifted.
+    expired = s.contract.sweep()
+    assert s.limited == {} and len(expired) == 1
+    assert expired[0]["detail"] == {"action": "rate_limit_logins", "target": "198.51.100.7",
+                                    "operation_id": "OP-000000000001", "in_effect": False, "reason": "expired"}
+    operation = s.get("/operations/OP-000000000001")
+    assert operation["state"] == "applied" and operation["in_effect"] is False and operation["expires_at"] is None
+    assert s.get("/controls")["controls"]["rate_limit_logins"]["targets"][0]["in_effect"] is False
+    # Every request sweeps first, so a reader never sees a control past its end.
+    s.control("rate_limit_logins", "198.51.100.9", "OP-000000000002", **{**LIMIT, "duration_seconds": 30})
+    s.now += timedelta(seconds=31)
+    assert s.get("/controls")["controls"]["rate_limit_logins"]["in_effect"] is False and s.limited == {}
+    # A new run forgets every target and every end.
+    s.control("rate_limit_logins", "198.51.100.9", "OP-000000000003", **LIMIT)
+    s.limited.clear()  # the system lifts its own controls before a reset
+    s.contract.new_run()
+    assert s.get("/controls")["controls"]["rate_limit_logins"]["targets"] == [] and s.contract.sweep() == []
+
+
+def test_an_observe_only_system_declares_no_actions():
+    contract = ContractSystem("authlog", "aut", "dep-auth-1", "logins", lambda: Health(True, "Logs arrive.", {"log": True}),
+                              control_token=CONTROL_TOKEN, event_types=["login"])
+    contract.new_run()
+    capabilities = contract.handle("GET", "/capabilities", {})[1]
+    assert capabilities["actions"] == [] and contract.handle("GET", "/controls", {})[1]["controls"] == {}
+    body = json.dumps({"operation_id": "OP-000000000001", "target": "x", "run_id": contract.run_id}).encode()
+    assert contract.handle("POST", "/controls/anything", CONTROL, body)[1]["error"] == "unknown_action"
+    assert contract.handle("GET", "/ready", {})[1]["contract_version"] == "1.2.0"

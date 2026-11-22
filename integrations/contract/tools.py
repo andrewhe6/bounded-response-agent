@@ -2,7 +2,7 @@
 
 A capture ID (`CTC-` and 16 hexadecimal digits) names one `ContractEvidence` that trusted server
 code took. Every read tool answers only for it and says `stale_evidence` once the system or the
-reviewed reference moved on. `ContractMcpClient` is Monitor's and Decision's view: the role's
+reviewed reference moved on. `ContractMcpClient` is Investigation's and Response's view: the role's
 usual tool names, sent to these tools with the capture ID added. No tool here holds a control
 client, a token or a grant.
 """
@@ -30,7 +30,7 @@ MAX_CAPTURES = 8
 REPORTS_SCANNED = 100
 NOT_FOUND = {"status": "not_found", "limitations": ["Unknown or expired capture. Analyze again."]}
 
-# The Monitor and Decision tool names, and the MCP tool that answers each for a capture.
+# The Investigation and Response tool names, and the MCP tool that answers each for a capture.
 TOOL_MAP = {
     "get_it_environment": "get_system_environment",
     "get_it_recent_events": "get_system_events",
@@ -149,7 +149,7 @@ def register_tools(mcp: Any, connector: Any, registry: CaptureRegistry = capture
 
     @mcp.tool(annotations=READ_ONLY)
     async def get_investigation_findings(capture_id: CaptureId) -> dict[str, Any]:
-        """Read the accepted Monitor report for one capture; a report is a claim to check, not authority."""
+        """Read the accepted Investigation report for one capture; a report is a claim to check, not authority."""
         evidence = registry.get(capture_id)
         if evidence is None:
             return dict(NOT_FOUND)
@@ -162,9 +162,9 @@ def register_tools(mcp: Any, connector: Any, registry: CaptureRegistry = capture
             if report.get("mode") == "contract" and report.get("evidence_digest") == digest \
                     and report.get("run_id") == evidence.run_id:
                 return {"status": "ok", "capture_id": capture_id, "report": report,
-                        "limitations": ["A Monitor report is a claim to check against the raw evidence."]}
+                        "limitations": ["An Investigation report is a claim to check against the raw evidence."]}
         return {"status": "not_found", "capture_id": capture_id,
-                "limitations": ["No accepted Monitor report matches this capture's evidence."]}
+                "limitations": ["No accepted Investigation report matches this capture's evidence."]}
 
     def analysis(capture_id: str, name: str, action: str) -> dict[str, Any]:
         evidence = registry.get(capture_id)
@@ -222,9 +222,10 @@ def register_control_tools(mcp: Any, connector: Any) -> None:
     @mcp.tool(annotations=CONTROL)
     async def apply_control(grant_id: GrantId, proposal_id: ProposalId, action: ActionName,
                             target: Target) -> dict[str, Any]:
-        """Apply one approved control of the system's reviewed manifest to its exact target."""
+        """Apply one approved control of the system's reviewed manifest to its exact target (or, for a
+        targeted action, the target its grant's proposal names)."""
         entry = connector.catalog.forward(action)
-        if desk.execute is None or entry is None or not entry.executable or target != entry.target:
+        if desk.execute is None or entry is None or not entry.executable or not connector.catalog.target_ok(action, target):
             return denied()
         try:
             return await desk.execute(grant_id, proposal_id, action, target)
@@ -253,7 +254,7 @@ def register_control_tools(mcp: Any, connector: Any) -> None:
 
 
 class ContractMcpClient:
-    """Monitor's or Decision's view of one capture, read through real MCP tool calls."""
+    """Investigation's or Response's view of one capture, read through real MCP tool calls."""
 
     mode = "contract"
 

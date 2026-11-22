@@ -35,9 +35,9 @@ const TAGS = { scan: 'WATCHING', busy: 'WORKING', wait: 'YOUR TURN', down: 'SYST
 // Navigation only: approval still happens in the exact proposal's confirmation dialog.
 export function reviewDestination(overview) {
   if (overview.activity?.kind !== 'wait') return null;
-  const decision = overview.decision || {};
-  if (decision.status === 'completed' && decision.proposal?.approval_required && !decision.operator_choice) {
-    return { id: 'decision-panel', label: 'Review response' };
+  const response = overview.response || {};
+  if (response.status === 'completed' && response.proposal?.approval_required && !response.operator_choice) {
+    return { id: 'response-panel', label: 'Review response' };
   }
   const restore = overview.restore || {};
   if (restore.status === 'proposed' && restore.proposal) {
@@ -46,7 +46,20 @@ export function reviewDestination(overview) {
   return null;
 }
 
+// Q25: the agent's step in its loop, as the overview names it.
+const STAGES = {
+  watching: 'Detection watching', mapping: 'the Mapper mapping', investigating: 'Investigation analyzing',
+  responding: 'Response comparing options', waiting: 'waiting for you', acting: 'the Executor acting',
+  following_up: 'following up its last action', paused: 'paused',
+};
+
+export function stageText(stage) {
+  return STAGES[stage] || 'Detection watching';
+}
+
 export function renderHeader(overview, now = new Date()) {
+  const step = byId('loop-stage');
+  if (step) step.textContent = stageText(overview.stage);
   const system = overview.system || {};
   const connector = overview.connector || {};
   const scan = system.last_scan;
@@ -85,7 +98,7 @@ export function renderHeader(overview, now = new Date()) {
     link.href = `#${destination.id}`;
     link.textContent = destination.label;
   }
-  for (const id of ['decision-panel', 'restore-panel']) {
+  for (const id of ['response-panel', 'restore-panel']) {
     byId(id).classList.toggle('needs-attention', destination?.id === id);
   }
   const watch = overview.watch || {};

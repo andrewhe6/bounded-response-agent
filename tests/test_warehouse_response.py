@@ -1,4 +1,4 @@
-"""Independent warehouse Decision capture, scope, freshness and disabled authority."""
+"""Independent warehouse Response capture, scope, freshness and disabled authority."""
 
 import asyncio
 import json
@@ -10,13 +10,13 @@ import pytest
 from starlette.testclient import TestClient
 
 import server
-from product.decision import DecisionRunner
-from product.monitor import MonitorRunner
+from product.response import ResponseRunner
+from product.investigation import InvestigationRunner
 from integrations.warehouse.reference import WarehouseReferenceStore as ReferenceStore
 from fakes import FakeModel, final, proposal, settings
 from test_warehouse import DockerReads, RUN, model_for
 from integrations.warehouse.adapter import WarehouseEvidence
-from integrations.warehouse.decision import WarehouseDecisionEvidence
+from integrations.warehouse.response import WarehouseResponseEvidence
 from webapp import deps
 from integrations.warehouse import deps as warehouse_deps
 from pathlib import Path
@@ -37,7 +37,7 @@ def test_large_run_citation_list_gets_one_correction(kind, count, action):
         bad, good = selection(action), selection(action)
         bad["event_ids"] = [e["event_id"] for e in reads.events["events"]]
         model = FakeModel(final(bad), final(good))
-        result = await DecisionRunner(model, client, settings()).run(report=report, evidence_digest=client.digest())
+        result = await ResponseRunner(model, client, settings()).run(report=report, evidence_digest=client.digest())
         assert result["status"] == "completed" and result["api_rounds"] == 2
         assert result["proposal"]["action"] == action
         assert result["proposal"]["event_ids"] == good["event_ids"]
@@ -59,7 +59,7 @@ def test_event_citation_format_can_be_corrected(ids, message):
         bad = selection()
         bad["event_ids"] = ids
         model = FakeModel(final(bad), final(selection()))
-        result = await DecisionRunner(model, client, settings()).run(report=report, evidence_digest=client.digest())
+        result = await ResponseRunner(model, client, settings()).run(report=report, evidence_digest=client.digest())
         assert result["status"] == "completed" and len(model.requests) == 2
         rejection = next(e for e in result["trace"] if e["stage"] == "proposal_rejected")
         assert message in rejection["reason"]
@@ -73,7 +73,7 @@ def test_bad_citations_stop_after_one_retry_or_round_budget(rounds, expected_cal
         bad = selection()
         bad["event_ids"] *= 2
         model = FakeModel(final(bad), final(bad))
-        result = await DecisionRunner(model, client, replace(settings(), max_api_rounds=rounds)).run(
+        result = await ResponseRunner(model, client, replace(settings(), max_api_rounds=rounds)).run(
             report=report, evidence_digest=client.digest())
         assert result["status"] == "model_output_invalid" and result["proposal"] is None
         assert len(model.requests) == expected_calls
@@ -88,7 +88,7 @@ def test_citation_error_does_not_retry_invalid_target():
         bad = selection("block_one_destination")
         bad.update(target="other.test", event_ids=["evt-000003"] * 13)
         model = FakeModel(final(bad))
-        result = await DecisionRunner(model, client, settings()).run(report=report, evidence_digest=client.digest())
+        result = await ResponseRunner(model, client, settings()).run(report=report, evidence_digest=client.digest())
         assert result["status"] == "model_output_invalid" and len(model.requests) == 1
         assert "outside the synthetic policy scope" in result["message"]
     asyncio.run(check())
@@ -97,25 +97,25 @@ def test_citation_error_does_not_retry_invalid_target():
 def selection(action="continue_monitoring", **changes):
     """A fake model proposal for warehouse mode: one of the six, with the other five compared."""
     from integrations.warehouse import actions as warehouse_actions
-    from integrations.warehouse import decision as warehouse_decision
+    from integrations.warehouse import response as warehouse_response
     entry = warehouse_actions.REGISTRY.get(action)
     data = proposal(action=action, target=entry.target if entry else "",
-        event_ids=["evt-000003"] if action in warehouse_decision.NEEDS_SUSPICIOUS_TRANSFER else ["evt-000001"],
+        event_ids=["evt-000003"] if action in warehouse_response.NEEDS_SUSPICIOUS_TRANSFER else ["evt-000001"],
         reference_ids=["BASE-WH-ORDERS", "POL-WH-RESPONSE"])
     data["alternatives"] = [{"action": other, "tradeoff": f"Synthetic impact of {other}"}
-                            for other in warehouse_decision.ACTIONS if other != action]
+                            for other in warehouse_response.ACTIONS if other != action]
     data.update(changes)
     return data
 
 
 async def capture(reads, references=None):
-    monitor = await WarehouseEvidence(reads, references).capture(5)
-    result = await MonitorRunner(model_for(), monitor, settings()).run(run_id=RUN)
+    investigation = await WarehouseEvidence(reads, references).capture(5)
+    result = await InvestigationRunner(model_for(), investigation, settings()).run(run_id=RUN)
     assert result["status"] == "completed"
     report = result["report"]
-    decision = await WarehouseDecisionEvidence(reads, references).capture(5, end=report["window_end"])
-    assert decision is not monitor and decision.digest() == report["evidence_digest"]
-    return report, decision
+    response = await WarehouseResponseEvidence(reads, references).capture(5, end=report["window_end"])
+    assert response is not investigation and response.digest() == report["evidence_digest"]
+    return report, response
 
 
 @pytest.mark.parametrize("kind,action", [("normal", "continue_monitoring"),
@@ -125,7 +125,7 @@ def test_independent_proposal_and_mission_comparison(kind, action):
         reads = DockerReads(kind)
         report, client = await capture(reads)
         model = FakeModel(final(selection(action)))
-        result = await DecisionRunner(model, client, settings()).run(report=report, evidence_digest=client.digest())
+        result = await ResponseRunner(model, client, settings()).run(report=report, evidence_digest=client.digest())
         assert result["status"] == "completed", result
         p = result["proposal"]
         assert p["mode"] == "warehouse" and p["proposal_only"] is True
@@ -152,7 +152,7 @@ def test_independent_proposal_and_mission_comparison(kind, action):
 def test_warehouse_isolation_is_compared_but_denied():
     async def check():
         report, client = await capture(DockerReads("suspicious"))
-        result = await DecisionRunner(FakeModel(final(selection("isolate_workstation"))),
+        result = await ResponseRunner(FakeModel(final(selection("isolate_workstation"))),
             client, settings()).run(report=report, evidence_digest=client.digest())
         assert result["status"] == "model_output_invalid" and result["proposal"] is None
         # Order intake is on workstation-07, so isolation is refused under rule C12 (C4e).
@@ -163,7 +163,7 @@ def test_warehouse_isolation_is_compared_but_denied():
 def test_matching_change_record_prevents_warehouse_block():
     async def check():
         report, client = await capture(DockerReads("benign"))
-        result = await DecisionRunner(FakeModel(final(selection("block_one_destination"))),
+        result = await ResponseRunner(FakeModel(final(selection("block_one_destination"))),
             client, settings()).run(report=report, evidence_digest=client.digest())
         assert result["status"] == "model_output_invalid" and result["proposal"] is None
         assert "uncovered suspicious-transfer evidence" in result["message"]
@@ -179,7 +179,7 @@ def test_warehouse_block_requires_complete_run_and_healthy_mission(fault):
         else:
             reads.health["workstation"]["healthy"] = False
         report, client = await capture(reads)
-        result = await DecisionRunner(FakeModel(final(selection("block_one_destination"))),
+        result = await ResponseRunner(FakeModel(final(selection("block_one_destination"))),
             client, settings()).run(report=report, evidence_digest=client.digest())
         assert result["status"] == "model_output_invalid" and result["proposal"] is None
         assert "complete, healthy" in result["message"]
@@ -194,7 +194,7 @@ def test_scoped_change_must_match_every_dimension(field, value):
         reads = DockerReads("benign")
         reads.events["events"][-1]["detail"][field] = value
         report, client = await capture(reads)
-        result = await DecisionRunner(FakeModel(final(selection())), client, settings()).run(
+        result = await ResponseRunner(FakeModel(final(selection())), client, settings()).run(
             report=report, evidence_digest=client.digest())
         assert result["status"] == "completed"
         assert result["proposal"]["observed_comparison"]["change_records"][0]["scope_supported"] is False
@@ -209,14 +209,14 @@ def test_attempt_does_not_support_completed_block(outcome, connection):
         reads.events["events"][2]["outcome"] = outcome
         reads.events["events"][2]["detail"]["connection"] = connection
         report, client = await capture(reads)
-        result = await DecisionRunner(FakeModel(final(selection("block_one_destination"))), client, settings()).run(
+        result = await ResponseRunner(FakeModel(final(selection("block_one_destination"))), client, settings()).run(
             report=report, evidence_digest=client.digest())
         assert result["status"] == "model_output_invalid" and result["proposal"] is None
     asyncio.run(check())
 
 
 @pytest.mark.parametrize("change", ["reset", "events", "health", "rules", "references"])
-def test_changes_during_decision_invalidate_proposal(change, tmp_path):
+def test_changes_during_response_invalidate_proposal(change, tmp_path):
     async def check():
         ref = tmp_path / "warehouse.json"
         ref.write_bytes(Path("reference/warehouse_reference.json").read_bytes())
@@ -230,7 +230,7 @@ def test_changes_during_decision_invalidate_proposal(change, tmp_path):
                 elif change == "rules": reads.rules["blocked"] = True
                 else: ref.write_text(ref.read_text().replace('0.6.0-reviewed', '9.9.9-test'))
                 return await super().create(**request)
-        result = await DecisionRunner(ChangingModel(final(selection())), client, settings()).run(
+        result = await ResponseRunner(ChangingModel(final(selection())), client, settings()).run(
             report=report, evidence_digest=client.digest())
         assert result["status"] != "completed" and result["proposal"] is None
     asyncio.run(check())
@@ -251,7 +251,7 @@ def test_missing_or_stale_evidence_prevents_model(fault, tmp_path):
         if fault == "mode": report["mode"] = "reporting"
         if fault == "missing_policy": client.references = ReferenceStore(tmp_path / "missing.json")
         model = FakeModel()
-        result = await DecisionRunner(model, client, settings()).run(report=report, evidence_digest=client.digest())
+        result = await ResponseRunner(model, client, settings()).run(report=report, evidence_digest=client.digest())
         assert result["status"] != "completed" and not model.requests
     asyncio.run(check())
 
@@ -269,18 +269,18 @@ def test_warehouse_policy_requires_only_monitoring_and_approved_block(tmp_path):
             ref.write_text(json.dumps(data))
             report, client = await capture(DockerReads(), ReferenceStore(ref))
             model = FakeModel()
-            result = await DecisionRunner(model, client, settings()).run(report=report, evidence_digest=client.digest())
+            result = await ResponseRunner(model, client, settings()).run(report=report, evidence_digest=client.digest())
             assert result["status"] == "insufficient_evidence" and not model.requests
     asyncio.run(check())
 
 
-def test_decision_refuses_a_client_without_a_warehouse_capture():
+def test_response_refuses_a_client_without_a_warehouse_capture():
     from mcp import Client
     async def check():
         report, _ = await capture(DockerReads())
         model = FakeModel()
         async with Client(server.mcp) as client:
-            result = await DecisionRunner(model, client, settings()).run(report=report, evidence_digest="wrong-mode")
+            result = await ResponseRunner(model, client, settings()).run(report=report, evidence_digest="wrong-mode")
         assert result["status"] == "stale_evidence" and not model.requests
     asyncio.run(check())
 
@@ -295,7 +295,7 @@ def test_contract_rejects_invalid_scope_citations_and_explanations(changes):
         data = selection()
         data.update(changes)
         model = FakeModel(final(data), final(data))
-        result = await DecisionRunner(model, client, settings()).run(report=report, evidence_digest=client.digest())
+        result = await ResponseRunner(model, client, settings()).run(report=report, evidence_digest=client.digest())
         assert result["status"] == "model_output_invalid" and result["proposal"] is None
     asyncio.run(check())
 
@@ -307,26 +307,26 @@ def test_dashboard_warehouse_handoff_display_freshness_and_disabled_authority(ch
     ref.write_bytes(Path("reference/warehouse_reference.json").read_bytes())
     refs = ReferenceStore(ref)
     monkeypatch.setattr(warehouse_deps, "WarehouseEvidence", lambda: WarehouseEvidence(reads, refs))
-    monkeypatch.setattr(warehouse_deps, "WarehouseDecisionEvidence", lambda: WarehouseDecisionEvidence(reads, refs))
+    monkeypatch.setattr(warehouse_deps, "WarehouseResponseEvidence", lambda: WarehouseResponseEvidence(reads, refs))
     monkeypatch.setattr(deps, "load_settings", settings)
     monkeypatch.setattr(deps.RuntimeJournal, "append", lambda *args: None)
-    async def monitor(client, run_id, minutes, progress):
-        return await MonitorRunner(model_for(), client, settings(), progress).run(run_id=run_id, minutes=minutes)
-    async def decision(client, report, digest, progress):
-        return await DecisionRunner(FakeModel(final(selection("block_one_destination"))), client, settings(), progress).run(
+    async def investigation(client, run_id, minutes, progress):
+        return await InvestigationRunner(model_for(), client, settings(), progress).run(run_id=run_id, minutes=minutes)
+    async def response(client, report, digest, progress):
+        return await ResponseRunner(FakeModel(final(selection("block_one_destination"))), client, settings(), progress).run(
             report=report, evidence_digest=digest)
-    monkeypatch.setattr(deps, "run_live_monitor", monitor)
-    monkeypatch.setattr(deps, "run_live_decision", decision)
+    monkeypatch.setattr(deps, "run_live_investigation", investigation)
+    monkeypatch.setattr(deps, "run_live_response", response)
     app = server.create_app()
     with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
         browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
         assert browser.post("/api/analysis/start", json={"minutes": 5, "mode": "warehouse"}).status_code == 202
         browser.portal.call(lambda: app.state.analysis_task)
-        state = browser.get("/api/decision").json()
+        state = browser.get("/api/response").json()
         assert state["status"] == "completed", state
         p = state["proposal"]
         assert p["proposal_only"] is True
-        assert browser.post("/api/decision/review", json={}).status_code == 400
+        assert browser.post("/api/response/review", json={}).status_code == 400
         assert browser.post("/api/executor/start", json={}).status_code == 409
         assert app.state.grants._grants == {}
         if change == "reset": reads.events.update(run_id="b" * 24, events=[], latest_sequence=0)
@@ -335,10 +335,10 @@ def test_dashboard_warehouse_handoff_display_freshness_and_disabled_authority(ch
         elif change == "rules": reads.rules["blocked"] = True
         elif change == "references": ref.write_text(ref.read_text() + " ")
         else: return
-        state = browser.get("/api/decision").json()
+        state = browser.get("/api/response").json()
         assert state["status"] == "stale_evidence" and state["proposal"] is None
         stale = {key: p[key] for key in ("proposal_id", "action", "target")}
-        assert browser.post("/api/decision/review", json={**stale, "choice": "approve"}).status_code == 409
+        assert browser.post("/api/response/review", json={**stale, "choice": "approve"}).status_code == 409
 
 
 def test_run_wide_change_bound_not_confirmed_from_partial_window():
@@ -347,7 +347,7 @@ def test_run_wide_change_bound_not_confirmed_from_partial_window():
         reads.events["events"][1]["timestamp"] = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
         report, client = await capture(reads)
         data = selection()
-        result = await DecisionRunner(FakeModel(final(data)), client, settings()).run(report=report, evidence_digest=client.digest())
+        result = await ResponseRunner(FakeModel(final(data)), client, settings()).run(report=report, evidence_digest=client.digest())
         c = result["proposal"]["observed_comparison"]
         assert c["full_run_in_window"] is False
         assert c["change_records"][0]["checks"]["request_bound"] is False

@@ -2,9 +2,11 @@
 
 What the agent knows about a system that serves the agent contract is reviewed data, never code:
 `manifests/<system>/manifest.json` and the system's reviewed reference beside it. Their SHA-256
-digests are pinned in `manifests/lock.json`, which a test recomputes. A manifest that isn't pinned,
-or whose bytes changed since, still loads (the agent watches and analyzes) but `pinned` is false:
-the connector then refuses every grant, human or policy, and says why.
+digests are pinned in `manifests/lock.json`, which a test recomputes. A system `bounded-agent
+attach` connected has its manifest in its own folder of the private configuration instead
+(`systems/<system>/`, Q2), pinned only by the local lock a person's review writes (D27). A manifest
+that isn't pinned, or whose bytes changed since, still loads (the agent watches and analyzes) but
+`pinned` is false: the connector then refuses every grant, human or policy, and says why.
 
 The manifest, strictly validated here (unknown keys are refused, so is any scenario name):
 
@@ -12,7 +14,7 @@ The manifest, strictly validated here (unknown keys are refused, so is any scena
   it, the agent contract MAJOR it serves, and the event IDs a report may cite.
 - `reference`: the reviewed reference's file beside the manifest, and its policy and baseline IDs.
 - `business`, `mission`: the business count's name and unit, and the mission in one sentence.
-- `instructions`: Monitor's and Decision's instructions for this system.
+- `instructions`: Investigation's and Response's instructions for this system.
 - `actions`: the forward controls the agent may compare, each with its kind, exact target, reversal,
   disruption rank, labels, whether this build may run it, and whether the manifest lists it for
   bounded autonomy (decision D23: only `restrict_flow` may be; the pinned policy must agree).
@@ -40,12 +42,16 @@ from typing import Any
 MANIFESTS = Path(__file__).resolve().parents[2] / "manifests"
 MAX_BYTES = 128 * 1024
 MAP_FILE, MAX_MAP_BYTES = "map.json", 256 * 1024  # S3: the reviewed map beside the manifest
+OPTIONS_FILE, MAX_OPTIONS = "options.json", 10     # Q13d: the reviewed saved options beside the manifest
 NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 SYSTEM = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 FUNCTION = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 FORWARD_KINDS = frozenset({"restrict_flow", "block_destination", "revoke_credential", "disable_account",
-                           "isolate_host", "failover", "degrade", "repair"})
+                           "isolate_host", "rate_limit", "failover", "degrade", "repair"})
 from product.autonomy import AUTONOMY_KINDS  # noqa: E402 - decision D23: the kinds the code allows
+from product import paths  # noqa: E402
+from product.detection.rules import PATH  # noqa: E402
+from contract_kit.system import FORMATS  # noqa: E402 - a targeted action's target formats (contract 1.1.0)
 TOP_KEYS = {"manifest_version", "system", "title", "contract_major", "event_id_pattern", "reference", "business",
             "mission", "instructions", "actions", "probes", "functions", "labels", "map"}
 # Optional sections: detection (O6).
@@ -54,8 +60,13 @@ ACTION_KEYS = {"name", "kind", "target", "reversal", "disruption", "executable",
                "reversal_label", "could_stop", "mission_disruption"}
 # An action's effect for the comparison (O7, product/comparison.py): optional, with `comparison`.
 EFFECT_KEYS = {"stops", "needs_suspicious", "requires", "target_observed", "verify"}
+# A targeted action (Q11, contract 1.1.0): it takes its target from the evidence (`target_from`, an
+# event path), in one format, with bounded parameters and, if temporary, a longest and a usual
+# duration; its `target` then describes what it may take.
+TARGETED_KEYS = {"target_type", "target_format", "target_from", "parameters", "max_duration_seconds",
+                 "default_duration_seconds"}
 OUTCOMES = {"allowed", "denied", "failed"}
-MONITOR = "continue_monitoring"
+MONITORING = "continue_monitoring"
 # Words a reviewed manifest never holds: what the lab's operators call their attacks and scenarios.
 SCENARIO_WORDS = re.compile(r"\b(scenarios?|attacks?|answer[_ ]key|expected[_ ]answers?)\b", re.IGNORECASE)
 
@@ -69,6 +80,8 @@ class Manifest:
     reference_digest: str
     pinned: bool
     problem: str | None = None
+    lock_entry: dict[str, Any] | None = None  # the entry that pins it, when one does
+    lock_name: str = "manifests/lock.json"    # which lock that is, as messages name it
 
     @property
     def system(self) -> str:
@@ -130,9 +143,14 @@ def validate(data: Any) -> None:
         raise ValueError("business.unit is a short lowercase name.")
     _text(data["mission"], 200, "mission")
     instructions = data["instructions"]
-    if type(instructions) is not dict or set(instructions) != {"monitor", "decision"}:
-        raise ValueError("instructions has monitor and decision.")
-    for key in ("monitor", "decision"):
+    if type(instructions) is dict and set(instructions) == {"monitor", "decision"}:
+        # A manifest written before revision 9, when Investigation and Response were Monitor and
+        # Decision (D37): read under the new names; its digest covers its bytes, unchanged.
+        instructions = data["instructions"] = {"investigation": instructions["monitor"],
+                                               "response": instructions["decision"]}
+    if type(instructions) is not dict or set(instructions) != {"investigation", "response"}:
+        raise ValueError("instructions has investigation and response.")
+    for key in ("investigation", "response"):
         _text(instructions[key], 4000, f"instructions.{key}")
     _actions(data["actions"])
     probes = data["probes"]
@@ -167,23 +185,53 @@ def validate(data: Any) -> None:
             raise ValueError(f"Action {action['name']!r} is verified by a probe the manifest doesn't list.")
     if "comparison" in data:
         from product.comparison import Model
-        Model(data["comparison"], [action for action in data["actions"]], monitor=MONITOR,
-              policy_id=data["reference"]["policy_id"])
+        Model(data["comparison"], [action for action in data["actions"] if "target_type" not in action],
+              monitoring=MONITORING, policy_id=data["reference"]["policy_id"])
     elif any(set(action) & (EFFECT_KEYS - {"verify"}) for action in data["actions"]):
         raise ValueError("An action's effect needs the manifest's comparison.")
     if SCENARIO_WORDS.search(json.dumps(data)):
         raise ValueError("A manifest names no scenario, attack or expected answer.")
 
 
+def _targeted(action: dict[str, Any]) -> None:
+    """A targeted action's own fields: its target's type, format and the event path it comes from;
+    its parameters, each with bounds and a usual value; and, if temporary, its durations. It has no
+    effect for the comparison model: its option comes from the evidence (Q11)."""
+    name = action.get("name")
+    if not {"target_type", "target_format", "target_from", "parameters"} <= set(action):
+        raise ValueError(f"Targeted action {name!r} names its target_type, target_format, target_from and parameters.")
+    if (type(action["target_type"]) is not str or not NAME.fullmatch(action["target_type"])
+            or action["target_format"] not in FORMATS or action["kind"] == "repair"
+            or type(action["target_from"]) is not str or not PATH.fullmatch(action["target_from"])
+            or set(action) & (EFFECT_KEYS - {"verify"})):
+        raise ValueError(f"Targeted action {name!r} has a short target type, a contract target format and an event "
+                         "path, and no comparison effect.")
+    parameters = action["parameters"]
+    if type(parameters) is not dict or len(parameters) > 4 or not all(
+            NAME.fullmatch(key) and type(value) is dict and set(value) == {"minimum", "maximum", "default"}
+            and all(type(value[bound]) is int for bound in value)
+            and 0 <= value["minimum"] <= value["default"] <= value["maximum"] <= 1000000
+            for key, value in parameters.items()):
+        raise ValueError(f"Targeted action {name!r}'s parameters each have integer minimum <= default <= maximum.")
+    longest, usual = action.get("max_duration_seconds"), action.get("default_duration_seconds")
+    if (longest is None) != (usual is None) or (longest is not None and (
+            type(longest) is not int or type(usual) is not int or not 1 <= usual <= longest <= 86400)):
+        raise ValueError(f"Targeted action {name!r} names both a longest and a usual duration, 1 to 86400 seconds, "
+                         "or neither.")
+
+
 def _actions(actions: Any) -> None:
-    if type(actions) is not list or not 1 <= len(actions) <= 16:
-        raise ValueError("actions lists 1 to 16 forward controls.")
+    if type(actions) is not list or not 0 <= len(actions) <= 16:
+        raise ValueError("actions lists 0 to 16 forward controls (none: the system is observed only).")
     names: set[str] = set()
     for action in actions:
-        if type(action) is not dict or not ACTION_KEYS <= set(action) or set(action) - ACTION_KEYS - EFFECT_KEYS:
+        if (type(action) is not dict or not ACTION_KEYS <= set(action)
+                or set(action) - ACTION_KEYS - EFFECT_KEYS - TARGETED_KEYS):
             raise ValueError("An action has missing or unknown fields.")
+        if set(action) & TARGETED_KEYS:
+            _targeted(action)
         name, reversal = action["name"], action["reversal"]
-        if (type(name) is not str or not NAME.fullmatch(name) or name == MONITOR
+        if (type(name) is not str or not NAME.fullmatch(name) or name == MONITORING
                 or action["kind"] not in FORWARD_KINDS
                 or (reversal is not None and (type(reversal) is not str or not NAME.fullmatch(reversal)))
                 or (action["kind"] == "repair") != (reversal is None)
@@ -197,7 +245,8 @@ def _actions(actions: Any) -> None:
             raise ValueError(f"Action {name!r}'s verify names a probe and the outcome expected once applied and "
                              "once lifted.")
         if action["autonomy"] and action["kind"] not in AUTONOMY_KINDS:
-            raise ValueError(f"Action {name!r} claims bounded autonomy, which only the restrict_flow kind may have.")
+            raise ValueError(f"Action {name!r} claims bounded autonomy, which only the "
+                             f"{' and '.join(sorted(AUTONOMY_KINDS))} kinds may have.")
         _text(action["target"], 200, f"{name}.target")
         for key in ("label", "could_stop", "mission_disruption"):
             _text(action[key], 200, f"{name}.{key}")
@@ -252,13 +301,59 @@ def load_map(manifest: Manifest, folder: Path | None = None) -> dict[str, Any]:
     except (UnicodeError, ValueError) as error:
         return {"status": "invalid", **absent, "detail": f"The {manifest.system} map is refused: {str(error)[:200]}"}
     digest = hashlib.sha256(raw).hexdigest()
-    entry = lock(Path(folder or manifest.folder.parent)).get(manifest.system) or {}
+    entry = (manifest.lock_entry if folder is None else lock(Path(folder)).get(manifest.system)) or {}
     if not manifest.pinned or entry.get("map") != digest:
         return {"status": "unpinned", **absent,
-                "detail": f"The {manifest.system} map isn't pinned in lock.json (or changed since): it only adds "
-                          "caution, like no map."}
+                "detail": f"The {manifest.system} map isn't pinned in {manifest.lock_name} (or changed since): it "
+                          "only adds caution, like no map."}
     return {"status": "pinned", "map": data, "digest": digest,
-            "detail": f"The {manifest.system} map reviewed on {data['reviewed_on']}, pinned in lock.json."}
+            "detail": f"The {manifest.system} map reviewed on {data['reviewed_on']}, pinned in {manifest.lock_name}."}
+
+
+def validate_options(data: Any, manifest: Manifest) -> list[dict[str, Any]]:
+    """Saved options (Q13d): each a name, a reason and 1 to 4 steps of the manifest's forward
+    operations (the first now; each later one after an earlier step, or if the activity goes on
+    within 30 to 3600 seconds), with values but never a target: each run's evidence names it."""
+    forward = {action["name"] for action in manifest.actions if action["kind"] != "repair"}
+    if (type(data) is not dict or set(data) != {"system", "reviewed_on", "options"} or data["system"] != manifest.system
+            or type(data["options"]) is not list or not 0 < len(data["options"]) <= MAX_OPTIONS):
+        raise ValueError(f"Saved options name their system, their review date and 1 to {MAX_OPTIONS} options.")
+    for option in data["options"]:
+        steps = option.get("steps") if type(option) is dict else None
+        if (type(option) is not dict or set(option) != {"name", "reason", "steps"}
+                or type(option["name"]) is not str or not re.fullmatch(r"[a-z][a-z0-9-]{0,39}", option["name"])
+                or type(option["reason"]) is not str or len(option["reason"]) > 300
+                or type(steps) is not list or not 1 <= len(steps) <= 4):
+            raise ValueError("A saved option has a name, a reason and 1 to 4 steps.")
+        for index, step in enumerate(steps):
+            if (type(step) is not dict
+                    or set(step) != {"operation", "parameters", "duration_seconds", "when", "within_seconds"}
+                    or step["operation"] not in forward or type(step["parameters"]) is not dict
+                    or step["when"] != ("now" if index == 0 else step["when"])
+                    or step["when"] not in (("now",) if index == 0 else ("after", "if_continues"))
+                    or (step["when"] == "if_continues") != (type(step["within_seconds"]) is int
+                                                           and 30 <= step["within_seconds"] <= 3600)):
+                raise ValueError(f"Step {index + 1} of saved option {option['name']!r} is malformed.")
+    return data["options"]
+
+
+def load_options(manifest: Manifest) -> dict[str, Any]:
+    """The system's saved options beside its manifest (Q13d): listed only when the manifest is pinned
+    and its lock's `options` digest is exactly the file's; an option the Response agent made counts
+    only once a person reviewed and pinned it."""
+    path = manifest.folder / OPTIONS_FILE
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return {"status": "none", "options": []}
+    try:
+        options = validate_options(json.loads(raw.decode("utf-8")), manifest)
+    except (UnicodeError, ValueError) as error:
+        return {"status": "invalid", "options": [], "detail": str(error)[:200]}
+    entry = manifest.lock_entry or {}
+    if not manifest.pinned or entry.get("options") != hashlib.sha256(raw).hexdigest():
+        return {"status": "unpinned", "options": []}
+    return {"status": "pinned", "options": options}
 
 
 def lock(folder: Path = MANIFESTS) -> dict[str, Any]:
@@ -273,10 +368,25 @@ def lock(folder: Path = MANIFESTS) -> dict[str, Any]:
     return data["systems"]
 
 
-def load(system: str, folder: Path | None = None) -> Manifest:
+def local_entries() -> tuple[dict[str, Any], dict[str, str]]:
+    """The local lock's entries that verify (D27, local_lock.py), and why each other one doesn't."""
+    from integrations.contract import local_lock
+
+    return local_lock.entries(paths.config_dir())
+
+
+def _local_name(entry: dict[str, Any] | None) -> str:
+    if not entry:
+        return "the local lock"
+    return f"the local lock (reviewed by {entry['reviewer']} on {str(entry['reviewed_at'])[:10]})"
+
+
+def load(system: str, folder: Path | None = None, *, local: bool = False) -> Manifest:
     """The system's manifest, validated, with whether the lock pins it; ValueError when it is
-    missing or malformed (the connector then can't describe the system at all)."""
-    folder = Path(folder or MANIFESTS)
+    missing or malformed (the connector then can't describe the system at all). `local` reads an
+    attached system's own manifest from the private configuration folder (Q2), which only the
+    local lock pins."""
+    folder = Path(folder or (paths.systems_dir() if local else MANIFESTS))
     if not SYSTEM.fullmatch(system or ""):
         raise ValueError("A manifest is named by a short lowercase system name.")
     path = folder / system / "manifest.json"
@@ -299,9 +409,24 @@ def load(system: str, folder: Path | None = None) -> Manifest:
     except OSError:
         raise ValueError("The manifest's reviewed reference is missing.") from None
     digest = hashlib.sha256(raw).hexdigest()
-    entry = lock(folder).get(system)
-    pinned = (type(entry) is dict and set(entry) <= {"manifest", "reference", "map"}
+    refused: dict[str, str] = {}
+    if local:
+        entries, refused = local_entries()
+        lock_name = _local_name(entries.get(system))
+    else:
+        entries, lock_name = lock(folder), f"{folder.name}/lock.json"
+    entry = entries.get(system)
+    pinned = (type(entry) is dict and {"manifest", "reference"} <= set(entry)
+              and (local or set(entry) <= {"manifest", "reference", "map", "options"})
               and entry.get("manifest") == digest and entry.get("reference") == reference_digest)
-    return Manifest(data, path.parent, digest, reference_digest, pinned,
-                    None if pinned else f"The {system} manifest or its reference isn't pinned in "
-                                        f"{folder.name}/lock.json: the agent observes only.")
+    if pinned:
+        problem = None
+    elif system in refused:  # T24: an entry edited outside the review, or copied from elsewhere
+        problem = f"The {system} manifest isn't pinned: {refused[system]}. The agent observes only."
+    elif local and entry:
+        problem = (f"The {system} manifest or its reference changed since {lock_name}: the agent observes only "
+                   f"until it is reviewed again (bounded-agent review {system}).")
+    else:
+        problem = (f"The {system} manifest or its reference isn't pinned in {lock_name}: the agent observes only."
+                   + (f" Review it to pin it: bounded-agent review {system}." if local else ""))
+    return Manifest(data, path.parent, digest, reference_digest, pinned, problem, entry if pinned else None, lock_name)

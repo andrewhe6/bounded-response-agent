@@ -150,7 +150,7 @@ class ContractClient:
             return 200, answer
         code = answer.get("error") if type(answer) is dict else None
         return {"stale_run": 409, "operation_conflict": 409, "invalid_target": 422, "unknown_action": 422,
-                "forbidden": 403, "unauthorized": 401}.get(code, 503), answer
+                "invalid_parameters": 422, "forbidden": 403, "unauthorized": 401}.get(code, 503), answer
 
     @staticmethod
     def _failure(status: int, answer: Any) -> ContractProblem:

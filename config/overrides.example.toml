@@ -13,7 +13,7 @@ api_key_file = "llm_gateway_key.txt"
 mcp_server_url = "http://127.0.0.1:8000/mcp"
 trace_directory = "runtime/traces"
 
-# Limits for each stage (Monitor, then Decision). Monitor often reads several reference
+# Limits for each stage (Investigation, then Response). Investigation often reads several reference
 # records, one per round, so fewer than 8 rounds can stop it before it writes a report.
 max_tool_calls = 12
 max_api_rounds = 8

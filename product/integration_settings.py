@@ -1,7 +1,8 @@
 """Strict loader for the private integration settings; no secrets live in this file.
 
 `integrations.toml`, in the private configuration folder (`BRA_CONFIG_DIR`, else
-`~/.bounded-response-conf`; product/paths.py), holds exactly one connector table, named for the
+`~/.bounded-response-conf`; product/paths.py), or in an attached system's folder of it
+(`systems/<system>/`, when `BRA_SYSTEM` names one), holds exactly one connector table, named for the
 connector it configures (O1a), an optional `[watch]` table (the automatic watch's limits, and
 whether it may start an analysis with no dashboard open) and an optional `[detection]` table (the
 anomaly detector's warm-up and thresholds, N5c). The core reads only its own two tables and which
@@ -22,12 +23,14 @@ from typing import Any, Mapping
 from product import paths
 from product.detection.anomaly import DetectionSettings
 
-INTEGRATIONS_PATH = paths.config_dir() / "integrations.toml"
+INTEGRATIONS_PATH = paths.settings_dir() / "integrations.toml"  # an attached system's own folder (Q2)
 # The core's own tables; every other table names a connector.
 CORE_TABLES = frozenset({"watch", "detection"})
 CONNECTOR_NAME = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 # The watch's limits: (default, lowest, highest).
-WATCH_LIMITS = {"scan_seconds": (5, 2, 30), "undo_quiet_seconds": (30, 10, 600)}
+WATCH_LIMITS = {"scan_seconds": (2, 2, 30), "undo_quiet_seconds": (30, 10, 600),
+                # Q27a: how long a verified control or undo settles before its follow-up analysis.
+                "follow_up_seconds": (30, 10, 600)}
 # The watch's switches, with their defaults (N8): an analysis may start with no dashboard open.
 WATCH_FLAGS = {"analyze_headless": False}
 # Keys an older template had, accepted and ignored so an existing file keeps working: the hourly
@@ -57,6 +60,7 @@ class WatchSettings:
     runs either way). `retired` names the ignored keys the file still holds."""
     scan_seconds: int = WATCH_LIMITS["scan_seconds"][0]
     undo_quiet_seconds: int = WATCH_LIMITS["undo_quiet_seconds"][0]
+    follow_up_seconds: int = WATCH_LIMITS["follow_up_seconds"][0]
     retired: tuple[str, ...] = ()
     analyze_headless: bool = WATCH_FLAGS["analyze_headless"]
 

@@ -1,219 +1,213 @@
 # Bounded Response Agent
 
-An educational bounded response agent. It connects to a system through a **connector**, watches
-it every few seconds without a model, and flags unusual activity: events that match reviewed
-detection rules, and **anomalies** in the system's counters. Flagged activity gets one analysis
-(Monitor, then Decision), which proposes the least disruptive response; the agent applies and
-verifies it only after your approval, except the one action **bounded autonomy** may take by
-itself. The first connector is the Docker warehouse lab ([bounded-response-docker](https://github.com/andrewhe6/bounded-response-docker)):
-you trigger attacks from its **lab console** and answer them in the **agent dashboard**.
-Everything is synthetic: nothing here touches a real system.
+An educational security agent for Docker Compose systems. It watches a system every few seconds,
+flags unusual activity (events that match reviewed detection rules, and anomalies in the system's
+counters), has a model analyze what it flagged, and proposes the least disruptive response. It
+applies a response only after you approve it, except the one kind of action **bounded autonomy**
+may take by itself, and only where the policy you reviewed allows it.
 
-Other Docker systems connect through the **agent contract**, a small HTTP interface the agent pulls,
-and a reviewed **manifest** of the system's actions, rules and model, with no Python of their own: the
-lab repository's **document portal** is the second system, and the warehouse lab can be reached that
-way too, through its adapter. [Connect another system](#connect-another-system) below.
+Attach it to your own Docker lab, another team's lab, or an off-the-shelf app with synthetic
+data. Never to a real system, account, firewall or host.
 
-## What you need
+## Install
 
-- **Python 3.14**, **Git** and **Docker Desktop** (running).
-- Ports **8765** and **8766** free for the lab's read and control interfaces. The dashboard and
-  lab console choose free loopback ports automatically.
-- For the agent's analysis: an **OpenAI-compatible model gateway** (Responses API) and its API
-  key. Without it the lab, the dashboard and detection still work, but nothing is analyzed.
+You need **Docker Desktop** (or Docker Engine with Compose v2). Install the agent one of two
+ways; both use the same script, which brings the rest ([uv](https://docs.astral.sh/uv/), Python
+3.14 and the agent, in folders of their own), needs no administrator rights and ends the same way.
 
-## First time only
+### Option 1: the one-line installer
 
-Commands are for PowerShell; the bash equivalent is noted where it differs.
+Installs the latest release. **Windows**, in PowerShell:
 
-**1. Clone both repositories into the same folder.**
+```powershell
+irm https://github.com/andrewhe6/bounded-response-agent/releases/latest/download/install.ps1 | iex
+```
+
+**macOS and Linux:**
+
+```sh
+curl -LsSf https://github.com/andrewhe6/bounded-response-agent/releases/latest/download/install.sh | sh
+```
+
+### Option 2: from a clone
+
+Installs the code in your clone: before the release is public, or to read the code first. You
+also need git. **Windows:**
 
 ```powershell
 git clone https://github.com/andrewhe6/bounded-response-agent.git
-git clone --branch warehouse-v3.2.0 https://github.com/andrewhe6/bounded-response-docker.git
 cd bounded-response-agent
+powershell -ExecutionPolicy ByPass -File install\install.ps1
 ```
 
-The lab is pinned here: **`warehouse-v3.2.0`**, the one release this agent works with (Git
-reports a detached HEAD, which is expected).
+**macOS and Linux:**
 
-**2. Set up.** This creates `.venv`, installs the packages, and creates your private settings
-in `~/.bounded-response-conf/` (it never overwrites existing files). To keep them elsewhere,
-set `BRA_CONFIG_DIR` to a folder outside every repository first.
-
-```powershell
-py -3.14 tools\demo.py setup
+```sh
+git clone https://github.com/andrewhe6/bounded-response-agent.git
+cd bounded-response-agent
+sh install/install.sh
 ```
 
-bash: `python3.14 tools/demo.py setup`
+The script builds the clone with uv and installs it; to upgrade, `git pull` and run it again. If
+this terminal can't find `bounded-agent` afterwards, the script says so: open a new terminal.
 
-**3. Fill in the settings it created**, in that folder:
+### What happens next
 
-- `integrations.toml`: set `lab_dir` to the full path of the lab's `warehouse` folder, for
-  example `C:/Users/you/projects/bounded-response-docker/warehouse`.
-- `overrides.toml`: set `model` and `base_url` to your gateway's values.
-- `llm_gateway_key.txt` (create it beside them): the API key, alone on one line.
-
-Comments in each file explain the other keys; the defaults are fine.
-
-**Optional: the `bra` command.** `.venv\Scripts\python.exe -m pip install -e .` installs it into
-the virtual environment: `bra serve` starts the agent alone, `bra check` runs the setup checker
-and `bra version` prints the version and the settings folder.
-
-## Start the dashboard and the lab console
-
-Start Docker Desktop, then from the `bounded-response-agent` folder:
-
-```powershell
-.venv\Scripts\python.exe tools\demo.py up
+```mermaid
+flowchart LR
+    A["Run the installer"] --> B["uv installs Python 3.14<br/>and bounded-agent"]
+    B --> C["setup: choose a model,<br/>paste its key"]
+    C --> D["attach: the agent<br/>watches your system"]
+    D --> E["review: one yes<br/>lets it act"]
 ```
 
-bash: `.venv/bin/python tools/demo.py up`
+Setup asks which model the agent's analyses use: **OpenAI** (you paste an API key), **another
+OpenAI-compatible gateway** that serves the Responses API (its URL and key), or **none for now**
+(the agent watches and flags but analyzes nothing; run `bounded-agent setup` again to add one).
+The key is never shown or printed. On a first install, when a Compose project is running, setup
+offers to go straight on to attach.
 
-This starts the lab and the agent, and opens two browser tabs:
+**Success looks like** `bounded-response-agent 4.0.0`, every check `[ OK ]` (a warning about the
+model is fine if you chose none), and `Setup OK.`. [docs/install.md](docs/install.md) has the
+details: a wheel you were given, uv or pipx by hand, and where the files go.
 
-- **Agent dashboard:** prefers <http://127.0.0.1:8000>; the launcher prints and opens the actual URL.
-- **Lab console:** opened from a link that carries the lab's access token; it works until the
-  lab restarts. To open it again, run this from the lab's `bounded-response-docker\warehouse` folder and open the
-  link it prints:
+## Attach it to your system
 
-  ```powershell
-  docker compose exec orders python demo.py console
-  ```
+Start your system as you always do (`docker compose up -d` in its folder), then:
 
-The dashboard tries 8000–8099 and the console tries 8767–8799, skipping occupied ports. If those
-ranges are full, the OS chooses a free port. Running `up` again reuses the running demo;
-`tools\demo.py status` shows its dashboard URL and recorded console port.
+```
+bounded-agent attach --yes                 # every project that says how it attaches, watching at once
+bounded-agent attach my-project --yes      # or one project by name
+bounded-agent review <system>              # one confirmation lets the agent act
+```
 
-To require an exact port, use `up --port 8001` for the dashboard or set
-`$env:LAB_CONSOLE_PORT = "8768"` (bash: `export LAB_CONSOLE_PORT=8768`) for the console. An occupied
-explicit port produces an error with instructions to return to automatic selection.
+Without `--yes`, attach asks each question with its default (press Enter to take it). It:
 
-## Try it
+1. **Finds how to read the system.** A system that serves the
+   [agent contract](docs/contracts/agent-contract-v1/README.md) is used as it is. For any other
+   app, attach writes an **adapter**, one extra container that reads the services' output (web
+   access, JSON or Linux authentication lines; it proposes the format from the last 50 lines) and
+   health checks. A Compose label can say it for you: `bounded-response.attach: "contract:<port>"`
+   or `"logs:access"` (`json`, `auth`).
+2. **Watches at once.** A system whose reads are open on loopback is watched with no change to
+   your project. One that needs the adapter or a token restarts once with the agent's override:
+   attach prints the `docker compose ... up -d` command and runs it when you say yes. Your app's
+   own files are never changed.
+3. **Drafts what the agent knows about it**: detection rules, counters, each control's wording,
+   targets and limits, and the targets it never acts on. The Mapper drafts the system's map.
+4. **Starts the system's agent** in the background (and, if you say yes, at each login), and
+   prints its dashboard's link.
 
-In the **lab console**, click an attack under **Attacks**. Within a few seconds the dashboard
-flags it, and after about 20 seconds the agent responds. Read the dashboard from the top:
+Until you review the draft, the agent only watches and refuses every control. `bounded-agent
+review <system>` shows every part at once, offers the protected targets and a five-minute rate
+limit the agent may apply on its own, and asks one question: **Let the agent act?** On a yes it
+pins the files, gives the agent its tokens (restarting your project once, after your yes) and
+restarts the agent. [docs/connect-a-system.md](docs/connect-a-system.md) walks through each step.
 
-1. **The agent now**: one line saying what the agent is doing. **YOUR TURN** means it needs you;
-   the **Review response**, **Review undo** or **Review repair** shortcut takes you to the right card.
-2. **Current incident**: what happens next. Expand **Incident steps and times** for the full timeline.
-3. **Proposed response**, **Result**, **Undo and repair**: review the exact target and impact, then
-   approve or reject. **Evidence and all six options** opens the assessment, comparisons and citations.
-4. **Map**: the system as its connector draws it; the sentence above it says what is flagged and
-   which controls are active.
-5. **Activity**, **Incidents**, **Evidence**, **Audit**, **Model use** and **System**: the last
-   shows the connector, anomaly detection and every control the agent sent.
+## Every day
 
-What each attack gets:
-
-| Attack | The agent's response |
+| Command | What it does |
 | --- | --- |
-| `exfil` or `burst` | Restricts that one network flow **by itself**, then offers to undo it |
-| `stager` | Proposes blocking the archive destination: click **Approve and execute** |
-| `drop` | Proposes disabling the helper's account |
-| `compromise` | Proposes moving order intake to the backup, then isolating the workstation |
-| `tamper` | Offers to lift a block applied outside the agent |
-| `covered-burst` | Nothing to do: the activity is covered by an approved change |
-| `siphon` | No rule matches (an approved process on an approved flow); the volume is an anomaly, and the agent proposes blocking the archive |
+| `bounded-agent status`, `list` | One line per attached system: enabled, paused or not running, its mode, what waits, the loop's step |
+| `bounded-agent requests`, `approve <id>`, `reject <id> [--reason TEXT]` | Answer what waits for you, with the same checks as the dashboard |
+| `bounded-agent follow <system>` | Watch one agent's loop as it goes, and answer what starts waiting |
+| `bounded-agent dashboard` | One page for every attached system: what waits, Pause and Resume, each one's dashboard |
+| `bounded-agent undo <id>` | Ask for the undo of a control the agent applied; it then waits for your approval |
+| `bounded-agent disable <system>`, `enable <system>` | Pause an agent in place (it offers to undo what it left), or resume it |
+| `bounded-agent start <system>`, `stop <system>`, `autostart on\|off <system>` | Start or stop one agent; whether it starts when you log in |
+| `bounded-agent check <system>` | Check that agent's setup; it says how to fix each problem and prints no secret |
+| `bounded-agent detach <system>` | Stop its agent (after offering to undo what it left) and, after asking, remove its settings |
 
-**Detection.** The rules (R1–R6, I1) are reviewed data in `reference/`. The anomaly detector
-learns each counter's normal rate during a two-minute warm-up of ordinary traffic, then flags a
-flow it never saw, a spike far above its rate, or a reviewed limit exceeded; the limit applies
-from the start. A flag only asks for an analysis: it is never proof of intent.
+In the dashboard, **Now** names the loop's step, **The agent now** says what it is doing and
+**YOUR TURN** marks what needs you.
+The header's **Mode** is **Bounded autonomy**, **Approval only** or **Observe only**; switch at
+any time.
 
-**Modes.** The header's **Mode** is **Bounded autonomy** (the default: the flow restriction may
-run by itself, within its budget and cooldown), **Approval only** (everything waits for you) or
-**Observe only** (the agent watches, analyzes and proposes, and nothing runs). Expand **Scope and
-limits** for the budget. **Writes** says whether this agent may change the lab: every control is
-recorded before it is sent, one agent instance writes at a time, and after a restart an
-unfinished control is checked against the lab and never sent again. Turn on **Explain** in the
-header for a description of every panel. [docs/demo-script.md](docs/demo-script.md) walks through
-every attack.
+## How it works: one loop
 
-## Stop
+Each attached system gets its own agent, which runs one loop. Detection, the policy gate and the
+Executor are trusted code with no model; the Mapper, Investigation and Response are model roles
+with read-only tools.
 
-```powershell
-.venv\Scripts\python.exe tools\demo.py down
+```mermaid
+flowchart TD
+    S[("Your Compose system")] -- "events, health, counters" --> D["Detect: rules and anomalies"]
+    D --> I["Investigate: what happened, to what"]
+    I --> R["Respond: the least disruptive option"]
+    R --> G{"Policy gate"}
+    G -- "within the automatic limits" --> X["Act: apply and verify"]
+    G -- "needs your approval" --> P["You approve or reject"]
+    P -- "approve" --> X
+    P -- "reject, with a reason" --> R
+    X -- "one control" --> S
+    X --> F["Follow up: did it work?"]
+    F --> D
 ```
 
-`down --volumes` also deletes the lab's state. `tools\demo.py status` says what is running.
+- **Map.** At attach, the Mapper drafts the system's map; your review pins it. Until then a map
+  only adds caution.
+- **Detect.** A flag asks for an analysis; it is never proof.
+- **Respond.** The policy gate judges each proposal: automatic, approval, denied, or a
+  recommendation that is never sent. After a rejection, Response thinks again (at most twice;
+  your reason is a note it weighs, never an instruction).
+- **Act and follow up.** Every control is journaled before it is sent and verified after; then
+  Investigation checks what it did (contained, continuing or a side effect) and the loop goes on.
 
-## Connect another system
+`bounded-agent status`, `follow` and the dashboards say which step it is at.
 
-A system makes itself reachable by serving the [agent contract](docs/contracts/agent-contract-v1/README.md):
-natively, with the agent's `contract_kit` (the document portal does), or through an adapter
-container from [templates/adapter/](templates/adapter/README.md) (the warehouse lab's 3.2.0 adapter
-does). The agent then needs only a reviewed manifest and reference in `manifests/<system>/`, pinned
-in `manifests/lock.json`, and one `[contract]` table in a private configuration folder of its own.
-For the portal, from the lab repository's `portal/` folder, with Docker Desktop running:
+## What the agent will and won't do
 
-```powershell
-docker compose up -d --build --wait --wait-timeout 120
-```
+- It proposes; you approve. One exact flow restriction, or a rate limit on one client for a few
+  minutes that the system lifts itself, may run without you, and only when both the manifest and
+  the policy you pinned allow it, within the policy's limits. It never acts on a protected target.
+- It applies one control at a time, verifies it, rolls it back once if that fails, and never
+  resends a control whose outcome it lost.
+- It never runs a free-form command, never reads beyond what the contract's routes answer, and
+  never changes your app's files. Beyond reading your projects' Docker configuration, attach
+  runs only the `docker compose up` it printed, after your yes.
+- Everything stays on your computer: the agent's dashboard and the system's contract are on
+  `127.0.0.1`, and your settings, key and tokens stay in `~/.bounded-response-conf`.
 
-and in a second configuration folder (say `~/.bounded-response-conf-portal/`), `integrations.toml`:
+## Upgrade and uninstall
 
-```toml
-[contract]
-system = "portal"
-read_url = "http://127.0.0.1:8775"
-control_via = "exec"
-exec_dir = "C:/path/to/bounded-response-docker/portal"
-exec_service = "portal-api"
-exec_program = "contract-control"
-```
-
-then, with `model.key` and `overrides.toml` copied there too:
-
-```powershell
-.venv\Scripts\python.exe -m pip install -e .
-bra check --config-dir $HOME\.bounded-response-conf-portal
-bra serve --port 8001 --config-dir $HOME\.bounded-response-conf-portal --runtime-dir runtime\portal
-```
-
-Each system gets its own agent, folders and port, so the warehouse's agent can keep running beside
-it. `bra verify-system --read-url http://127.0.0.1:8775` checks a running system against the
-contract, read-only, and `bra connect` drafts a manifest for a new one that observes only until it is
-reviewed and pinned. [docs/connect-a-system.md](docs/connect-a-system.md) has the whole path.
+To upgrade, run the one-line installer again, or `git pull` in your clone and run its script
+again; your settings are kept, and the agents it stops for the upgrade start again. To uninstall, detach each system (`bounded-agent detach <system>`), then
+`uv tool uninstall bounded-response-agent`; [docs/install.md](docs/install.md#uninstall) says which
+folders remain.
 
 ## If something goes wrong
 
-Run the setup checker. Every problem it finds comes with a fix, and it never prints your key:
+- **`bounded-agent` isn't found:** open a new terminal, or run it by the full path the installer
+  printed.
+- **The installer stops with "Access is denied":** a `bounded-agent` command still runs in another
+  terminal (`follow`, `dashboard`); stop it with Ctrl+C and run the installer again.
+- **Attach finds no project:** start the system first (`docker compose up -d`), or give its folder:
+  `bounded-agent attach C:\path\to\project`.
+- **The check fails:** `bounded-agent check <system>` says what to fix; then run
+  `bounded-agent attach <system>` again. It continues where it stopped.
+- **Nothing is analyzed:** no model is set up; `bounded-agent setup` adds one.
+- **The agent proposes only monitoring:** its manifest has no comparison yet, which tells it what
+  each control stops and costs. See [docs/connect-a-system.md](docs/connect-a-system.md#4-review-and-pin).
 
-```powershell
-.venv\Scripts\python.exe tools\check_setup.py
-```
+## The demo labs and development
 
-- **`up` says the lab didn't start:** check Docker Desktop and ports 8765/8766. If you set
-  `LAB_CONSOLE_PORT`, make sure that exact port is free, or unset it to choose automatically.
-- **The log says the analysis was refused or Monitor stopped:** fix `overrides.toml` or the key
-  file.
-- **Flagged activity waits for a dashboard:** the agent scans all the time but starts an analysis
-  only while the dashboard is open. To analyze without it, set `analyze_headless = true` under
-  `[watch]` in `integrations.toml`; bounded autonomy can then act with no one watching.
-- **Writes says another instance writes:** a second agent is running on the same settings; stop it,
-  or wait 30 seconds after it stopped.
-- **The setup checker warns that `hourly_model_calls` is no longer used:** delete that line from
-  `integrations.toml`; there is no hourly cap any more.
-- **An explicit dashboard port is taken:** omit `--port`; plain `tools\demo.py up` selects a free one.
-
-## Run the tests
-
-```powershell
-.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
-```
-
-They run offline: no model, no Docker, no lab and no private settings.
+The course demo runs the agent from a clone next to the
+[bounded-response-docker](https://github.com/andrewhe6/bounded-response-docker) labs: you trigger
+attacks from the warehouse lab's console and answer them in the dashboard. [docs/demo.md](docs/demo.md)
+has its setup, the attacks and what each one gets. The offline tests run from a clone with
+`.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider`: no model, no Docker, no private
+settings.
 
 ## More documentation
 
-- [docs/demo-script.md](docs/demo-script.md): a presenter's walkthrough.
+- [docs/install.md](docs/install.md) and [docs/connect-a-system.md](docs/connect-a-system.md): install the agent, and attach it to a system.
+- [docs/demo.md](docs/demo.md) and [docs/demo-script.md](docs/demo-script.md): the warehouse demo, and a presenter's walkthrough.
 - [docs/architecture.md](docs/architecture.md): how the parts fit together, and the trust boundaries.
-- [docs/connectors.md](docs/connectors.md): the connector interface, and how to add a system.
-- [docs/connect-a-system.md](docs/connect-a-system.md) and [the agent contract](docs/contracts/agent-contract-v1/README.md): connecting a Docker system with no Python of its own.
+- [docs/connectors.md](docs/connectors.md) and [the agent contract](docs/contracts/agent-contract-v1/README.md): the connector interface, and the HTTP interface a system serves.
+- [templates/adapter/README.md](templates/adapter/README.md): the adapter, for writing one by hand.
 - [docs/design.md](docs/design.md): detailed behavior, settings and limits.
-- [docs/warehouse-integration.md](docs/warehouse-integration.md): how the agent connects to the lab.
+- [docs/warehouse-integration.md](docs/warehouse-integration.md): how the agent connects to the warehouse lab.
 - [docs/action-catalog.md](docs/action-catalog.md) and [docs/threat-model.md](docs/threat-model.md): actions, tiers and threats.
 - [docs/decisions/0003-product.md](docs/decisions/0003-product.md) and [0004-connectable-systems.md](docs/decisions/0004-connectable-systems.md): why the agent is built this way.
-- [docs/releases/v2.md](docs/releases/v2.md) and [docs/releases/MVP.md](docs/releases/MVP.md): the live verification records.
+- [docs/releases/v4.md](docs/releases/v4.md), [docs/releases/v2.md](docs/releases/v2.md) and [docs/releases/MVP.md](docs/releases/MVP.md): the live verification records.
 - [CHECKLIST.md](CHECKLIST.md) and [AGENTS.md](AGENTS.md): the plan, and the rules for agents and reviewers.

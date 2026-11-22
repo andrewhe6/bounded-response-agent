@@ -24,7 +24,7 @@ are optional drafts.
    - `verification_failure`, then block, unblock and fault clear
    - the README isolation sequence
 3. **Proposed a warehouse baseline** and draft reference data based on those captures.
-4. **Wrote a test matrix** of what Monitor, Decision and Executor should conclude for each run.
+4. **Wrote a test matrix** of what Investigation, Response and Executor should conclude for each run.
 5. **Added a test** that checks the package: file hashes match, the 5 normal runs are identical, no
    scenario names leak into the evidence, and no credential appears anywhere.
 6. **Wrote a response verification contract** for the Executor. It comes with a test-only reference

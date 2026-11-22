@@ -10,7 +10,7 @@
   <script type="module" src="/static/app.js"></script>
 </head>
 <body>
-  <a class="skip" href="#decision-panel">Skip to the proposed response</a>
+  <a class="skip" href="#response-panel">Skip to the proposed response</a>
   <header class="topbar">
     <div class="brand">
       <h1>Bounded Response <span>agent dashboard</span></h1>
@@ -20,6 +20,7 @@
       <div class="stat" id="stat-system"><dt>System</dt><dd id="system-health">Connecting…</dd></div>
       <div class="stat"><dt id="business-label">Business work per minute</dt><dd id="business-rate">–</dd></div>
       <div class="stat"><dt>Active controls</dt><dd id="system-controls">–</dd></div>
+      <div class="stat"><dt>Now</dt><dd id="loop-stage">–</dd></div>
       <div class="stat stat-autonomy">
         <dt>Mode</dt>
         <dd><div class="modes" id="mode-group" role="group" aria-label="Agent mode">
@@ -41,7 +42,7 @@
       <span class="now-label">The agent now</span>
       <span class="now-tag" id="now-tag">…</span>
       <p id="now-line" aria-live="polite">Waiting for the first health check.</p>
-      <a class="button-link" id="review-action" href="#decision-panel" hidden>Review response</a>
+      <a class="button-link" id="review-action" href="#response-panel" hidden>Review response</a>
       <button type="button" id="analyze-now" hidden>Analyze now</button>
     </div>
     <p class="banner" id="system-banner" role="alert" hidden></p>
@@ -66,17 +67,23 @@
     </section>
 
     <div class="columns">
-      <section class="panel" id="decision-panel" aria-labelledby="decision-title" tabindex="-1">
+      <section class="panel" id="response-panel" aria-labelledby="response-title" tabindex="-1">
         <div class="panel-head">
-          <h2 id="decision-title">Proposed response</h2>
-          <span class="chip" id="decision-chip" hidden></span>
+          <h2 id="response-title">Proposed response</h2>
+          <span class="chip" id="response-chip" hidden></span>
         </div>
-        <div id="decision-body"><p class="muted">No proposal yet.</p></div>
-        <p class="explain">Decision compares six possible responses and proposes the least disruptive one that stops
+        <div id="response-body"><p class="muted">No proposal yet.</p></div>
+        <p class="explain">Response compares six possible responses and proposes the least disruptive one that stops
           the activity. Approving lets the Executor apply exactly that, once.</p>
       </section>
 
       <div class="stack">
+      <section class="panel" id="inbox-panel" aria-labelledby="inbox-title">
+        <div class="panel-head"><h2 id="inbox-title">Waiting for you</h2><span class="chip warn" id="inbox-chip" hidden></span></div>
+        <div id="inbox-body"><p class="muted">Nothing waits for you.</p></div>
+        <p class="explain">A request that needs your approval waits here while the agent goes on watching. Approving
+          one checks it again, then the Executor applies exactly that, once.</p>
+      </section>
       <section class="panel" id="outcome-panel" aria-labelledby="outcome-title">
         <div class="panel-head"><h2 id="outcome-title">Result</h2><span class="chip" id="outcome-chip" hidden></span></div>
         <div id="outcome-body"><p class="muted">Nothing has run yet.</p></div>

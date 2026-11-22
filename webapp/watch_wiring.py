@@ -44,36 +44,36 @@ class WatchWiring:
                                       start_analysis=self.watch_start_analysis,
                                       propose_undo=self.watch_propose_undo, incidents=self.incidents,
                                       store=self.store, settings=settings, detection=detection,
-                                      prepare=self.reconcile_operations)
+                                      prepare=self.reconcile_operations, follow_up=self.watch_follow_up)
         self.app.state.watch = self.watch
         self.app.state.watch_task = None
 
     def watch_stages(self) -> dict[str, Any]:
         self.check_authority()  # N6: a reference change revokes pending authority before anything reads it
-        report = self.monitor_state.get("report") or {}
-        proposal = self.decision_state.get("proposal") or {}
+        report = self.investigation_state.get("report") or {}
+        proposal = self.response_state.get("proposal") or {}
         self.sync_restore()
         undo = self.rollback_state.get("proposal") or {}
         return {"analysis_running": self.analysis_running(),
                 "generation": self.control_runs["execution"] + self.control_runs["rollback"],
-                "monitor": {"status": self.monitor_state["status"], "message": self.monitor_state.get("message", ""),
+                "investigation": {"status": self.investigation_state["status"], "message": self.investigation_state.get("message", ""),
                             "risk_level": report.get("risk_level"),
-                            "api_rounds": self.monitor_state.get("api_rounds", 0),
-                            "retryable": bool(self.monitor_state.get("retryable"))},
-                "decision": {"status": self.decision_state["status"], "message": self.decision_state.get("message", ""),
+                            "api_rounds": self.investigation_state.get("api_rounds", 0),
+                            "retryable": bool(self.investigation_state.get("retryable"))},
+                "response": {"status": self.response_state["status"], "message": self.response_state.get("message", ""),
                              "action": proposal.get("action"), "target": proposal.get("target"),
                              "proposal_id": proposal.get("proposal_id"),
-                             "api_rounds": self.decision_state.get("api_rounds", 0),
-                             "retryable": bool(self.decision_state.get("retryable")),
-                             "stale_reason": self.decision_state.get("stale_reason"),
+                             "api_rounds": self.response_state.get("api_rounds", 0),
+                             "retryable": bool(self.response_state.get("retryable")),
+                             "stale_reason": self.response_state.get("stale_reason"),
                              "expires_at": proposal.get("expires_at"),
                              # Bounded autonomy (D11) authorized it: no operator decision is awaited.
-                             "authorized_by_policy": self.decision_state.get("operator_choice") == "policy",
+                             "authorized_by_policy": self.response_state.get("operator_choice") == "policy",
                              # Observe-only (D17): a waiting proposal is kept for the record; nothing runs.
                              "observe_only": self.autonomy_mode == autonomy.OBSERVE,
                              # A control the operator has not decided on yet.
-                             "awaiting": (self.decision_state["status"] == "completed"
-                                          and self.decision_state["operator_choice"] is None
+                             "awaiting": (self.response_state["status"] == "completed"
+                                          and self.response_state["operator_choice"] is None
                                           and proposal.get("mode") == self.connector.id
                                           and proposal.get("approval_required") is True)},
                 "executor": {"status": self.executor_state["status"], "message": self.executor_state.get("message", ""),
@@ -97,20 +97,20 @@ class WatchWiring:
         if self.stage_start_lock.locked():
             return False
         async with self.stage_start_lock:
-            if (self.analysis_running() or self.monitor_state["status"] == "running"
-                    or self.decision_state["status"] == "running" or self.executor_state["status"] == "running"
+            if (self.analysis_running() or self.investigation_state["status"] == "running"
+                    or self.response_state["status"] == "running" or self.executor_state["status"] == "running"
                     or self.rollback_state["status"] == "running"):
                 return False
             try:
                 settings = deps.load_settings()
             except ValueError as error:
                 return str(error)
-            response = await self.launch_monitor(watch_loop.AUTO_MINUTES, settings, auto=True)
+            response = await self.launch_investigation(watch_loop.AUTO_MINUTES, settings, auto=True)
             if response.status_code != 202:
                 return json.loads(response.body).get("error", "Refused.")
-            if self.monitor_state["status"] == "unavailable":
+            if self.investigation_state["status"] == "unavailable":
                 # The evidence capture failed, so nothing started: the watch keeps the flags and retries.
-                # A fixed message; the capture's own error stays in the Monitor panel.
+                # A fixed message; the capture's own error stays in the Investigation panel.
                 return f"the {self.connector.id} evidence could not be captured; the flagged activity is kept"
             # The watch logs the outcome and counts the calls when the analysis ends, before an
             # approval or another analysis can change what the stages report.
@@ -141,6 +141,8 @@ class WatchWiring:
                 raise ValueError
         except (ValueError, TypeError, UnicodeError):
             return JSONResponse({"error": "Supply exactly {\"enabled\": true|false}."}, status_code=400)
+        if data["enabled"] and getattr(self, "paused", False):
+            return JSONResponse({"error": "The agent is paused: resume it to watch."}, status_code=409)
         self.watch.set_enabled(data["enabled"])
         return JSONResponse(self.watch.view(), headers={"Cache-Control": "no-store"})
 

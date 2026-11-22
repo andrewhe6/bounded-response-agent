@@ -159,8 +159,8 @@ def test_an_approved_control_is_journaled_from_dispatch_to_its_outcome(lab, rest
     browser, app = start()
     tick(browser, app)
     tick(browser, app)  # the helper steps, analyzed: the restriction waits for approval
-    proposal = browser.get("/api/decision").json()["proposal"]
-    assert browser.post("/api/decision/review", json={**exact(proposal), "choice": "approve", "execute": True}).status_code == 200
+    proposal = browser.get("/api/response").json()["proposal"]
+    assert browser.post("/api/response/review", json={**exact(proposal), "choice": "approve", "execute": True}).status_code == 200
     browser.portal.call(lambda: app.state.executor_task)
     recent = browser.get("/api/overview").json()["operations"]["recent"]
     assert len(recent) == 1 and recent[0]["state"] == "finished" and recent[0]["outcome"] == "verified"
@@ -230,8 +230,8 @@ def test_until_it_is_reconciled_nothing_new_runs(lab, restartable, monkeypatch):
     overview = browser.get("/api/overview").json()
     assert overview["operations"]["reconcile_pending"] is True
     assert "not reconciled yet" in overview["autonomy"]["write_refusal"]
-    proposal = overview["decision"]["proposal"]
-    refused = browser.post("/api/decision/review", json={**exact(proposal), "choice": "approve"})
+    proposal = overview["response"]["proposal"]
+    refused = browser.post("/api/response/review", json={**exact(proposal), "choice": "approve"})
     assert refused.status_code == 409 and "not reconciled yet" in refused.json()["error"]
     monkeypatch.setattr(connector, "lookup", readable)  # the lab answers again: the next scan settles it
     tick(browser, app)

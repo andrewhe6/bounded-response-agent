@@ -1,7 +1,7 @@
 """Declarative comparison over a contract system (O7): the notes service, from its manifest alone.
 
 The manifest says what each control stops, what it costs and what the mission needs; the engine
-(product/comparison.py) compares every candidate on a capture, and Decision runs over it with its
+(product/comparison.py) compares every candidate on a capture, and Response runs over it with its
 usual tools: the least disruptive control that stops every suspicious unit is the one compared
 eligible, a two-step requirement refuses its second step, and a proposal stays current until the
 system moves.
@@ -14,14 +14,14 @@ import asyncio
 from contract_fixture import connected
 from fakes import FakeModel, final, final_report, proposal, settings
 from notes_system import FLOW
-from product.decision import DecisionRunner
-from product.monitor import MonitorRunner
+from product.response import ResponseRunner
+from product.investigation import InvestigationRunner
 
-MONITOR = "continue_monitoring"
+MONITORING = "continue_monitoring"
 
 
 def compared(env):
-    evidence = asyncio.run(env.connector.decision_capture(5, end=None))
+    evidence = asyncio.run(env.connector.response_capture(5, end=None))
     context = asyncio.run(evidence.call_tool("get_it_environment", {})).structured_content
     context["latest_sequence"] = evidence.data["latest_sequence"]
     checked = env.connector.comparison(evidence.data["events"], env.connector.reviewed_baseline(), context)
@@ -29,9 +29,9 @@ def compared(env):
 
 
 def least(candidates):
-    stopping = [item for name, item in candidates.items() if name != MONITOR and item["preconditions_hold"]
+    stopping = [item for name, item in candidates.items() if name != MONITORING and item["preconditions_hold"]
                 and item["executable"] and item["would_stop_observed_activity"]]
-    return min(stopping, key=lambda item: item["disruption_rank"])["action"] if stopping else MONITOR
+    return min(stopping, key=lambda item: item["disruption_rank"])["action"] if stopping else MONITORING
 
 
 def test_routine_exports_leave_nothing_to_stop(tmp_path):
@@ -39,10 +39,10 @@ def test_routine_exports_leave_nothing_to_stop(tmp_path):
     env.notes.export(1024)
     env.notes.read("key-staff")
     _, checked, candidates = compared(env)
-    assert checked["suspicious_flows"] == [] and least(candidates) == MONITOR
+    assert checked["suspicious_flows"] == [] and least(candidates) == MONITORING
     assert candidates["restrict_export_flow"]["failed_preconditions"] == ["suspicious_transfer_observed"]
     assert [item["action"] for item in checked["candidates"]] == [
-        MONITOR, "restrict_export_flow", "revoke_key", "block_export_destination", "set_read_only"]
+        MONITORING, "restrict_export_flow", "revoke_key", "block_export_destination", "set_read_only"]
 
 
 def test_each_shape_of_activity_has_its_least_disruptive_control(tmp_path):
@@ -66,7 +66,7 @@ def test_each_shape_of_activity_has_its_least_disruptive_control(tmp_path):
 def test_an_approved_flow_an_anomaly_flags_is_suspicious(tmp_path):
     env = connected(tmp_path)
     env.notes.export(8 * 1024 * 1024)
-    evidence = asyncio.run(env.connector.decision_capture(5, end=None))
+    evidence = asyncio.run(env.connector.response_capture(5, end=None))
     evidence.anomalies = [{"kind": "alert", "series": "bytes_out", "labels": {
         "source": "exporter", "destination": "export.example.test", "outcome": "allowed"}}]
     context = asyncio.run(evidence.call_tool("get_it_environment", {})).structured_content
@@ -93,15 +93,15 @@ def test_already_in_effect_and_an_unhealthy_mission_refuse(tmp_path):
     assert "mission_healthy" in candidates["set_read_only"]["failed_preconditions"]
 
 
-def test_decision_runs_over_a_contract_capture_with_its_usual_tools(tmp_path):
+def test_response_runs_over_a_contract_capture_with_its_usual_tools(tmp_path):
     env = connected(tmp_path)
     env.notes.export(4096, process="sync-script", account="key-ops", destination="elsewhere.example.test")
 
     async def run():
-        monitor = await env.connector.capture(5)
-        report = (await MonitorRunner(FakeModel(final_report(event_ids=["nts-000001"], reference_ids=["BASE-NOTES"])),
-                                      monitor, settings()).run(run_id=monitor.run_id))["report"]
-        client = await env.connector.decision_capture(5, end=report["window_end"])
+        investigation = await env.connector.capture(5)
+        report = (await InvestigationRunner(FakeModel(final_report(event_ids=["nts-000001"], reference_ids=["BASE-NOTES"])),
+                                      investigation, settings()).run(run_id=investigation.run_id))["report"]
+        client = await env.connector.response_capture(5, end=report["window_end"])
         assert client.digest() == report["evidence_digest"]
         tools = {item.name for item in (await client.list_tools()).tools}
         assert {"simulate_response", "analyze_mission_impact", "get_response_policy"} <= tools
@@ -111,7 +111,7 @@ def test_decision_runs_over_a_contract_capture_with_its_usual_tools(tmp_path):
                           reference_ids=["BASE-NOTES", "POL-NOTES-RESPONSE"])
         chosen["alternatives"] = [{"action": other, "tradeoff": f"Synthetic impact of {other}"}
                                   for other in env.connector.profile.actions if other != "revoke_key"]
-        result = await DecisionRunner(FakeModel(final(chosen)), client, settings()).run(
+        result = await ResponseRunner(FakeModel(final(chosen)), client, settings()).run(
             report=report, evidence_digest=client.digest())
         return report, client, result
 
@@ -122,7 +122,9 @@ def test_decision_runs_over_a_contract_capture_with_its_usual_tools(tmp_path):
     assert asyncio.run(env.connector.proposal_current(made, report, client)) is True
     effect = env.connector.proposal_effect(made, client)
     assert effect["controls_after"]["revoke_key"] is True and effect["mission_requirement_met"] is True
-    env.notes.read("key-staff")
+    env.notes.read("key-staff")  # a new event: monitoring goes on, and the proposal still holds (Q12)
+    assert asyncio.run(env.connector.proposal_current(made, report, client)) is True
+    env.notes.restricted = True  # a control changed outside the agent: now it doesn't
     assert asyncio.run(env.connector.proposal_current(made, report, client)) is False
 
 

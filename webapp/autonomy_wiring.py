@@ -1,6 +1,6 @@
 """Bounded autonomy in the server (decision D11): the operator's switch, the gate and the policy grant.
 
-Autonomy acts only inside an analysis, right after Decision proposes. Analyses run while a
+Autonomy acts only inside an analysis, right after Response proposes. Analyses run while a
 dashboard is open, so an operator is watching, unless the operator set `[watch] analyze_headless`
 (N8), which lets them run, and autonomy act, with no one watching; approval-only prevents that. When
 every check of `autonomy.gate`
@@ -21,17 +21,21 @@ proposal or undo no longer applies, and the dashboard, the log and the audit say
 
 from __future__ import annotations
 
+import hashlib
 import json
 import secrets
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from product import autonomy
+from product import autonomy, gate
 from product.approvals import approvals
+from product.integration import served_system
 from webapp import deps
+from webapp.pause import PAUSE_REFUSAL
 
 NO_STORE = {"Cache-Control": "no-store"}
 LEDGER_VIEW = timedelta(days=1)  # the ledger entries `GET /api/autonomy` lists
@@ -46,7 +50,7 @@ MODE_NOTES = {
 
 
 class AutonomyWiring:
-    """`/api/autonomy`, the overview's autonomy view, and the gate after each Decision."""
+    """`/api/autonomy`, the overview's autonomy view, and the gate after each Response."""
 
     def init_autonomy(self) -> None:
         self.autonomy_mode = autonomy.stored_mode(self.store)
@@ -65,6 +69,8 @@ class AutonomyWiring:
         """Why this instance may not write now, as (code, sentence), or None: observe-only, no store
         to record a write before it is sent, another instance holding the writer lease, or an
         operation from before a restart not reconciled yet."""
+        if getattr(self, "paused", False):  # Q21a: paused in place, as observe-only refuses
+            return "paused", PAUSE_REFUSAL
         if self.autonomy_mode == autonomy.OBSERVE:
             return "observe_only", OBSERVE_REFUSAL
         if not self.store.available:
@@ -107,7 +113,7 @@ class AutonomyWiring:
                 "eligible_actions": autonomy.eligible_actions(policy, self.connector.catalog), "policy_pinned": policy is not None,
                 "review_due": due.isoformat() if due else None,
                 **autonomy.usage(policy, self.autonomy_ledger(now, policy), now),
-                "last_gate": self.decision_state.get("autonomy")}
+                "last_gate": self.response_state.get("autonomy")}
 
     async def autonomy_status(self, request: Request) -> Any:
         if not self.authorized(request):
@@ -184,26 +190,32 @@ class AutonomyWiring:
             return "the reviewed reference changed"
         return None
 
-    def pending_decision(self) -> dict[str, Any] | None:
+    def pending_response(self) -> dict[str, Any] | None:
         """The control proposal that still holds authority: awaiting the operator, or approved with
         its grant held and not yet spent."""
-        proposal = self.decision_state.get("proposal")
+        proposal = self.response_state.get("proposal")
         if proposal is None or proposal.get("approval_required") is not True:
             return None
-        waiting = self.decision_state["status"] == "completed" and self.decision_state["operator_choice"] is None
-        approved = (self.decision_state["status"] == "reviewed" and self.decision_state["operator_choice"] == "approve"
+        waiting = self.response_state["status"] == "completed" and self.response_state["operator_choice"] is None
+        approved = (self.response_state["status"] == "reviewed" and self.response_state["operator_choice"] == "approve"
                     and self.executor_state["status"] == "ready")
         return proposal if waiting or approved else None
 
     def check_authority(self) -> None:
         """Revoke pending authority if the reviewed reference changed under it. Cheap when nothing
         is pending; called whenever the stages are read (each scan and each dashboard poll)."""
-        proposal, undo = self.pending_decision(), self.rollback_state.get("proposal")
+        proposal, undo = self.pending_response(), self.rollback_state.get("proposal")
         reason = None
         if proposal is not None:
             references = (self.proposal_evidence.references if self.proposal_evidence is not None
                           else self.connector.references())
             reason = self.reference_refusal(references, proposal.get("policy_sha256"))
+        # Q12: a request waiting in the inbox loses its authority the same way.
+        for entry in [] if reason is not None else self.inbox:
+            if entry["evidence"] is not None:
+                reason = self.reference_refusal(entry["evidence"].references, entry["proposal"].get("policy_sha256"))
+                if reason is not None:
+                    break
         if reason is None and undo is not None and self.rollback_state["status"] == "proposed":
             record = next((item for item in self.executions
                            if item["control_event_id"] == undo.get("control_event_id")), None)
@@ -216,8 +228,10 @@ class AutonomyWiring:
         request expires, and a waiting or approved proposal and a waiting undo or repair no longer
         apply. A control already dispatched is not stopped: it ends and is verified as usual.
         Returns what was withdrawn."""
-        proposal, undo = self.pending_decision(), self.rollback_state.get("proposal")
+        proposal, undo = self.pending_response(), self.rollback_state.get("proposal")
         withdrawn: list[str] = []
+        if self.clear_inbox(reason):
+            withdrawn.append("the waiting requests")
         if self.grant is not None:
             withdrawn.append("the held grant")
         self.grant = None
@@ -226,7 +240,7 @@ class AutonomyWiring:
             withdrawn.append("the approval request")
         if proposal is not None:
             withdrawn.append(proposal["proposal_id"])
-            self.decision_state.update({
+            self.response_state.update({
                 "status": "stale_evidence", "proposal": None, "stale_reason": "authority_revoked",
                 "stale_awaiting": False, "approval_request": approvals.status(proposal["proposal_id"]),
                 "message": f"Withdrawn: {reason}. This proposal no longer applies; analyze again to propose "
@@ -256,21 +270,176 @@ class AutonomyWiring:
                       refs={"audits": [audit_id]} if audit_id else None)
         return withdrawn
 
+    # ----- the policy gate (Q11, D34) -----
+
+    def applied_requests(self) -> list[dict[str, Any]]:
+        """The action requests that took effect, for the gate's limit on repeats."""
+        return [{"operation": item.get("operation"), "target": item.get("target"), "at": item.get("at")}
+                for item in self.store.requests(("applied",), limit=200)]
+
+    def note_request(self, proposal: dict[str, Any], state: str, **fields: Any) -> None:
+        """Move a proposal's action request to its next state; an applied one keeps when it applied."""
+        if not proposal or not proposal.get("action_id") or proposal.get("action") == self.connector.catalog.MONITORING:
+            return
+        record = {**gate.request(proposal, served_system(self.connector)), "gate": proposal.get("gate"), **fields}
+        if state == "applied":
+            record["at"] = datetime.now(timezone.utc).isoformat()
+        self.store.save_request(record, state)
+
+    def judge_proposal(self) -> bool:
+        """One policy gate for the Response proposal: its action request is saved first, then judged.
+        A denied request or a recommendation goes no further (False): it is recorded, shown and
+        never sent. An automatic one goes on to bounded autonomy's gate; anything else waits for an
+        exact approval."""
+        proposal = self.response_state.get("proposal")
+        if self.response_state["status"] != "completed" or proposal is None or proposal.get("mode") != self.connector.id:
+            return True
+        self.save_recommendations(proposal)
+        if proposal["action"] == self.connector.catalog.MONITORING:
+            return True
+        if not proposal.get("action_id"):
+            proposal["action_id"] = "OP-" + secrets.token_hex(6).upper()
+        self.join_plan(proposal)
+        evidence = self.proposal_evidence
+        policy = self.connector.pinned_policy(evidence.references) if evidence is not None else None
+        request = gate.request(proposal, served_system(self.connector))
+        self.store.save_request(request, "requested")
+        result = gate.judge(request, catalog=self.connector.catalog, policy=policy, history=self.applied_requests(),
+                            now=datetime.now(timezone.utc), **gate.plan_context(proposal))
+        proposal["gate"] = result
+        if proposal.get("option") == "own":
+            self.save_draft_option(proposal)
+        self.note_request(proposal, result["outcome"])
+        if result["outcome"] in {"automatic", "approval"}:
+            return True
+        denied = result["outcome"] == "denied"
+        words = (f"the policy gate denied {proposal['action']} -> {proposal['target']}: {result['reason']}" if denied
+                 else f"{proposal['action']} is saved as a recommendation for review: {result['reason']}")
+        self.response_state.update({"status": "denied" if denied else "recommended", "gate": result,
+                                    "message": words[0].upper() + words[1:] + "."})
+        self.watch.note("agent", words)
+        self.incident("denied" if denied else "recommended", words, refs={"proposals": [proposal["proposal_id"]]})
+        self.close_incident("denied" if denied else "recommended", words)
+        return False
+
+    # ----- the Response agent's own options and plans (Q13, D35) -----
+
+    def save_recommendations(self, proposal: dict[str, Any]) -> None:
+        """Each operation the Response agent recommends that no connector declares: saved for a person
+        to review, through the gate (which calls it a recommendation), and never sent."""
+        for item in proposal.get("recommendations") or []:
+            request = {**gate.request(proposal, served_system(self.connector)),
+                       "action_id": "OP-" + secrets.token_hex(6).upper(), "operation": item["operation"],
+                       "target": item["target"], "parameters": {}, "duration_seconds": None, "why": item["why"]}
+            result = gate.judge(request, catalog=self.connector.catalog, policy=None, now=datetime.now(timezone.utc))
+            self.store.save_request({**request, "gate": result}, "recommendation")
+            words = f"{item['operation']} -> {item['target'] or 'no target'} is saved as a recommendation for review"
+            self.watch.note("agent", words)
+            self.incident("recommended", words, refs={"proposals": [proposal["proposal_id"]]})
+
+    def draft_options_path(self) -> Any:
+        path = getattr(self.store, "path", None)
+        return None if path in (None, ":memory:") else Path(path).parent / "options.draft.json"
+
+    def save_draft_option(self, proposal: dict[str, Any]) -> None:
+        """An option the Response agent made is saved as a draft (D35), approved or not: its steps'
+        operations, timing and values, never its targets (each run's evidence names them). A person
+        reviews and pins a draft to make it a listed option (`bounded-agent review`)."""
+        path = self.draft_options_path()
+        if path is None:
+            return
+        steps = [{key: step[key] for key in ("operation", "parameters", "duration_seconds", "when", "within_seconds")}
+                 for step in proposal.get("steps") or []]
+        name = "opt-" + hashlib.sha256(json.dumps(steps, sort_keys=True).encode()).hexdigest()[:10]
+        now = datetime.now(timezone.utc).isoformat()
+        try:
+            drafts = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"options": []}
+            options = [item for item in drafts.get("options") or [] if type(item) is dict]
+        except (OSError, ValueError):
+            options = []
+        found = next((item for item in options if item.get("name") == name), None)
+        if found is None:
+            options.append({"name": name, "system": served_system(self.connector), "steps": steps,
+                            "reason": str(proposal.get("reason") or "")[:300], "first_seen": now, "last_seen": now,
+                            "times": 1})
+        else:
+            found.update(last_seen=now, times=int(found.get("times") or 0) + 1)
+        try:
+            path.write_text(json.dumps({"options": options[-20:]}, indent=2) + "\n", encoding="utf-8")
+        except OSError:
+            self.watch.note("warn", "the Response agent's option could not be saved as a draft")
+
+    def plan_view(self) -> dict[str, Any] | None:
+        self.expire_plan()
+        plan = self.plan_progress
+        if plan is None:
+            return None
+        step = plan["steps"][plan["next"] - 1]
+        return {"plan_id": plan["plan_id"], "step": f"{plan['next']} of {len(plan['steps'])}",
+                **{key: step[key] for key in ("operation", "target", "parameters", "duration_seconds", "when",
+                                              "within_seconds")},
+                "deadline": plan["deadline"]}
+
+    def expire_plan(self) -> None:
+        plan = self.plan_progress
+        if plan is not None and plan["deadline"] and datetime.now(timezone.utc) >= datetime.fromisoformat(plan["deadline"]):
+            self.plan_progress = None
+            self.watch.note("agent", f"the activity didn't continue within the plan's time, so its step "
+                                     f"{plan['next']} isn't proposed and the plan ends")
+
+    def join_plan(self, proposal: dict[str, Any]) -> None:
+        """A proposal that is the approved plan's next step (the same operation and target) carries the
+        plan: its place in it, its steps for the gate, and, for an option the Response agent made, the
+        approval it still needs."""
+        self.expire_plan()
+        plan = self.plan_progress
+        if plan is None or proposal.get("option") == "own":
+            return
+        step = plan["steps"][plan["next"] - 1]
+        if (proposal["action"], proposal["target"]) == (step["operation"], step["target"]):
+            proposal.update(plan_id=plan["plan_id"], step=plan["next"], steps=plan["steps"], plan_own=plan["own"])
+
+    def continue_own_plan(self, proposal: dict[str, Any]) -> None:
+        """After a plan's step is verified: its next step waits for the next analysis, from fresh
+        evidence. `after` asks for that analysis now; `if_continues` waits for new flagged activity
+        within its time and then ends. Nothing is approved or run here."""
+        steps, done = proposal.get("steps") or [], int(proposal.get("step") or 1)
+        if done >= len(steps):
+            if len(steps) > 1:
+                self.watch.note("agent", f"the plan's last step ({proposal['action']}) is verified; the plan is done")
+            self.plan_progress = None
+            return
+        following = steps[done]
+        now = datetime.now(timezone.utc)
+        self.plan_progress = {
+            "plan_id": proposal.get("plan_id") or proposal["action_id"], "steps": steps, "next": done + 1,
+            "own": proposal.get("option") == "own" or proposal.get("plan_own") is True,
+            "deadline": (now + timedelta(seconds=following["within_seconds"])).isoformat()
+            if following["when"] == "if_continues" else None}
+        words = (f"step {done} of {len(steps)} is verified; step {done + 1} ({following['operation']} -> "
+                 f"{following['target']}) is proposed "
+                 + ("from fresh evidence now" if following["when"] == "after" else
+                    f"only if the activity goes on within {following['within_seconds']} seconds"))
+        self.watch.note("agent", words)
+        self.incident("plan_continued", words, refs={"proposals": [proposal["proposal_id"]]})
+        if following["when"] == "after":
+            self.watch.continue_plan(proposal["proposal_id"], following["operation"])
+
     async def try_autonomy(self) -> bool:
-        """After Decision: run the proposal under a policy grant if every gate check passes.
+        """After Response: run the proposal under a policy grant if every gate check passes.
 
         Returns True when the Executor started. Otherwise the proposal waits for the operator, and
-        the decision state says why autonomy declined.
+        the response state says why autonomy declined.
         """
-        proposal = self.decision_state.get("proposal")
-        if (self.decision_state["status"] != "completed" or proposal is None or proposal.get("mode") != self.connector.id
-                or proposal["action"] == self.connector.catalog.MONITOR or proposal.get("approval_required") is not True):
+        proposal = self.response_state.get("proposal")
+        if (self.response_state["status"] != "completed" or proposal is None or proposal.get("mode") != self.connector.id
+                or proposal["action"] == self.connector.catalog.MONITORING or proposal.get("approval_required") is not True):
             return False
         async with self.review_lock:
-            if self.decision_state.get("proposal") is not proposal or self.decision_state["operator_choice"] is not None:
+            if self.response_state.get("proposal") is not proposal or self.response_state["operator_choice"] is not None:
                 return False
             now = datetime.now(timezone.utc)
-            evidence, report = self.proposal_evidence, self.monitor_state.get("report") or {}
+            evidence, report = self.proposal_evidence, self.investigation_state.get("report") or {}
             policy = self.connector.pinned_policy(evidence.references) if evidence is not None else None
             current = await self.proposal_is_current()
             result = autonomy.gate(
@@ -318,7 +487,7 @@ class AutonomyWiring:
                 return False
             self.grant = grant
             approvals.resolve(proposal["proposal_id"], "policy")
-            self.decision_state.update({
+            self.response_state.update({
                 "status": "reviewed", "operator_choice": "policy",
                 "autonomy": {"authorized": True, "reason": None, "checks": result["checks"], "audit_id": audit_id},
                 "message": (f"Authorized by policy (bounded autonomy): {proposal['action']} passed all "
@@ -334,8 +503,11 @@ class AutonomyWiring:
 
     def decline_autonomy(self, proposal: dict[str, Any], result: dict[str, Any], policy: Any) -> None:
         """Leave the proposal for the operator, saying why autonomy declined it."""
-        self.decision_state["autonomy"] = {"authorized": False, "reason": result["reason"],
+        self.response_state["autonomy"] = {"authorized": False, "reason": result["reason"],
                                            "checks": result["checks"]}
+        # It waits for a person whatever the gate judged (found live, revision 12: a request the gate
+        # judged automatic stayed `automatic` in the store while it waited, and after it lapsed).
+        self.note_request(proposal, "approval")
         # Worth a line only when autonomy could have acted: an eligible action with the switch on.
         if proposal["action"] in autonomy.eligible_actions(policy, self.connector.catalog) and self.autonomy_on():
             self.watch.note("agent", f"bounded autonomy declined {proposal['action']}: {result['reason']}; "

@@ -1,0 +1,9 @@
+{
+  "operation_id": "OP-1A2B3C4D5E6F",
+  "target": "198.51.100.7",
+  "run_id": "35f56e1ecc897493571fa1c7",
+  "parameters": {
+    "per_minute": 3
+  },
+  "duration_seconds": 300
+}

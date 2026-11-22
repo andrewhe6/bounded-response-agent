@@ -20,7 +20,7 @@ export async function loadModelUse() {
     h('div', { class: 'card' }, h('h3', null, 'This analysis'),
       usage ? [h('p', null, `${usage.calls} of ${usage.call_limit} model calls · ${usage.tokens} of ${usage.token_limit} tokens`),
         meter(usage.calls, usage.call_limit),
-        h('p', { class: 'muted' }, `Monitor ${data.analysis.monitor_rounds} round(s), Decision ${data.analysis.decision_rounds} round(s)`
+        h('p', { class: 'muted' }, `Investigation ${data.analysis.investigation_rounds} round(s), Response ${data.analysis.response_rounds} round(s)`
           + (data.analysis.model ? ` · ${data.analysis.model}` : ''))]
         : h('p', { class: 'muted' }, 'No analysis has run since the server started.')),
     h('div', { class: 'card' }, h('h3', null, 'Last hour'),

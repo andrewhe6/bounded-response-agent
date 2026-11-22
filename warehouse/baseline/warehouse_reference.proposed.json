@@ -127,7 +127,7 @@
       "action_targets": {"block_one_destination": "archive.example.test", "isolate_workstation": "workstation-07"},
       "rollback_actions": {"block_one_destination": "unblock_one_destination", "isolate_workstation": "reconnect_workstation"},
       "constraints": [
-        "Decision selects only allowed_actions; rollback actions are Executor rollback steps, not Decision choices",
+        "Response selects only allowed_actions; rollback actions are Executor rollback steps, not Response choices",
         "Require action-specific human approval bound to the current run_id before a block or isolation",
         "Prefer the least disruptive effective action: order updates do not pass through the gateway, and isolation halts order processing",
         "A destination block needs an observed completed request to that destination in the current run",
@@ -137,7 +137,7 @@
         "If verification fails, roll back with the paired rollback action only",
         "Verify a rollback in two separate checks: restored request path, then mission health",
         "If an unrelated fault persists after rollback, report it and leave it to a trusted operator; do not claim rollback restored mission health",
-        "Keep the runtime control credential out of Monitor and Decision tools, prompts and traces",
+        "Keep the runtime control credential out of Investigation and Response tools, prompts and traces",
         "Preserve an audit record of proposal, approval, control, verification and rollback"
       ],
       "limitations": [

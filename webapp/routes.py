@@ -1,7 +1,10 @@
 """Authentication, the dashboard page and the route table; `create_app` builds the whole app.
 
 Every API route needs the loopback Host, a same-origin Origin (when sent) and the per-start
-dashboard token from the page; the page and its static modules need only the first two. The page
+dashboard token from the page, or the per-run local API token the terminal and the hub read from
+the agent's runtime folder (Q20a), naming themselves in `X-Bounded-Source` (`terminal` or `hub`;
+the page is `dashboard`, and any other value is refused). The page and its static modules need only
+the first two. The page
 is static ES modules under `webapp/static/` with no build step and no external resource; its CSP
 allows only same-origin scripts and styles, and the token reaches it in a `<meta>` tag.
 """
@@ -22,9 +25,12 @@ from webapp import deps
 from webapp.analysis import Analysis
 from webapp.autonomy_wiring import AutonomyWiring
 from webapp.execution import Execution
+from webapp.follow_up import FollowUp
+from webapp.inbox import Inbox
 from webapp.mapping import Mapping
 from webapp.mcp_tools import mcp_for
 from webapp.overview import Overview
+from webapp.pause import Pause
 from webapp.restore import Restore
 from webapp.review import Review
 from webapp.state import State
@@ -36,6 +42,28 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self';
        "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 PAGE_HEADERS = {"Cache-Control": "no-store", "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff",
                 "Referrer-Policy": "no-referrer", "Content-Security-Policy": CSP}
+SOURCES = ("dashboard", "terminal", "hub")  # who answers a request (Q20a), recorded with each answer
+API_TOKEN_FILE = "agent.token"
+
+
+def write_api_token(folder: Path, token: str) -> Path:
+    """The per-run local API token, in the agent's runtime folder, readable by this user alone
+    (POSIX 0600; on Windows the profile folder is the user's own already). Never printed."""
+    import os
+
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / API_TOKEN_FILE
+    handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600)
+    with os.fdopen(handle, "wb") as target:
+        target.write((token + "\n").encode())
+    if os.name == "posix":
+        path.chmod(0o600)
+    return path
+
+
+def remove_api_token(folder: Path) -> None:
+    with contextlib.suppress(OSError):
+        (folder / API_TOKEN_FILE).unlink()
 
 
 def static_files() -> dict[str, Path]:
@@ -44,35 +72,43 @@ def static_files() -> dict[str, Path]:
             if path.is_file() and path.suffix in TYPES}
 
 
-class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, AutonomyWiring, Mapping, Overview):
+class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, AutonomyWiring, Mapping, Overview, Inbox,
+                Pause, FollowUp):
     """One dashboard app: the shared state with every stage's behavior."""
 
     def __init__(self, app: Any, port: int, watch_loop: bool, connector: Any, mcp: Any) -> None:
         State.__init__(self, app, port, watch_loop, connector, mcp)
         self.bind_desk()
+        self.init_follow_up()
         self.build_watch()
         self.init_autonomy()
         self.init_mapping()
+        self.init_pause()
         self.static = static_files()
-        # Test seams for Monitor alone and Decision alone; no route reaches them.
-        app.state.monitor_only = self.monitor_only
-        app.state.decision_only = self.decision_only
+        # Test seams for Investigation alone and Response alone; no route reaches them.
+        app.state.investigation_only = self.investigation_only
+        app.state.response_only = self.response_only
 
     def routes(self) -> list[Route]:
         return [Route("/", self.home),
                 Route("/favicon.ico", self.favicon),
                 Route("/static/{path:path}", self.asset),
+                Route("/api/agent", self.agent),
+                Route("/api/agent/pause", self.pause_toggle, methods=["POST"]),
+                Route("/api/controls", self.controls_status),
                 Route("/api/overview", self.overview),
                 Route("/api/incidents", self.incidents_list),
                 Route("/api/incidents/{incident_id}", self.incident_detail),
                 Route("/api/evidence", self.evidence),
                 Route("/api/audit", self.audit),
                 Route("/api/model-use", self.model_use),
-                Route("/api/monitor", self.monitor_status),
+                Route("/api/investigation", self.investigation_status),
                 Route("/api/analysis/start", self.analysis_start, methods=["POST"]),
-                Route("/api/decision", self.decision_status),
-                Route("/api/decision/review", self.decision_review, methods=["POST"]),
-                Route("/api/decision/choose", self.decision_choose, methods=["POST"]),
+                Route("/api/response", self.response_status),
+                Route("/api/response/review", self.response_review, methods=["POST"]),
+                Route("/api/response/choose", self.response_choose, methods=["POST"]),
+                Route("/api/inbox", self.inbox_status),
+                Route("/api/inbox/review", self.inbox_review, methods=["POST"]),
                 Route("/api/executor", self.executor_status),
                 Route("/api/executor/start", self.executor_start, methods=["POST"]),
                 Route("/api/rollback", self.rollback_status),
@@ -88,10 +124,23 @@ class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, Autono
                 Route("/api/map/start", self.map_start, methods=["POST"])]
 
     def authorized(self, request: Request, *, require_token: bool = True) -> bool:
-        return (request.headers.get("host") in self.allowed_hosts
-                and ("origin" not in request.headers or request.headers["origin"] in self.allowed_origins)
-                and (not require_token or secrets.compare_digest(
-                    request.headers.get("x-dashboard-token", ""), self.token)))
+        if not (request.headers.get("host") in self.allowed_hosts
+                and ("origin" not in request.headers or request.headers["origin"] in self.allowed_origins)):
+            return False
+        if not require_token:
+            return True
+        given, source = request.headers.get("x-dashboard-token", ""), request.headers.get("x-bounded-source")
+        if source is not None and source not in SOURCES:
+            return False
+        if secrets.compare_digest(given, self.token):
+            return source in (None, "dashboard")       # the page's own token speaks for the page
+        return secrets.compare_digest(given, self.api_token) and source in ("terminal", "hub")
+
+    @staticmethod
+    def source_of(request: Request) -> str:
+        """Who answered: the dashboard, the terminal or the hub (Q20a); `authorized` checked it."""
+        source = request.headers.get("x-bounded-source")
+        return source if source in SOURCES else "dashboard"
 
     async def home(self, request: Request) -> Any:
         if not self.authorized(request, require_token=False):
@@ -99,6 +148,15 @@ class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, Autono
         # The token is URL-safe base64, so it needs no escaping inside the attribute.
         html = (STATIC / "index.html").read_text(encoding="utf-8").replace("__TOKEN__", self.token)
         return HTMLResponse(html, headers=PAGE_HEADERS)
+
+    async def agent(self, request: Request) -> Any:
+        """Which agent answers on this port (Q2e: `bounded-agent start`, `list` and `stop` ask before they act
+        on a process): its version and its system's short name. No token, as for the page itself; no secret."""
+        if not self.authorized(request, require_token=False):
+            return JSONResponse({"error": "Local dashboard only."}, status_code=403)
+        from product import __version__
+        return JSONResponse({"agent": "bounded-response-agent", "version": __version__,
+                             "system": self.system_name()}, headers=PAGE_HEADERS)
 
     async def favicon(self, request: Request) -> Any:
         """No icon: the browser's request gets an empty answer instead of a 404."""

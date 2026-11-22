@@ -1,4 +1,4 @@
-"""Append-only local JSONL records for a future Monitor/Decision workflow."""
+"""Append-only local JSONL records for a future Investigation/Response workflow."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ SCHEMAS = {
     "reports": ({"report_id", "created_at", "run_id", "window_minutes", "window_start",
                  "window_end", "reference_version", "reference_sha256", "model",
                  "assessment", "risk_level", "confidence", "observations", "hypotheses",
-                 "missing_evidence", "event_ids", "reference_ids", "decision_review",
+                 "missing_evidence", "event_ids", "reference_ids", "response_review",
                  "limitations"}, "RPT"),
     "audit": ({"audit_id", "created_at", "event_type", "subject_id", "details"}, "AUD"),
 }
@@ -33,7 +33,8 @@ class RuntimeJournal:
         if kind not in SCHEMAS:
             raise ValueError("Unknown journal kind.")
         fields, prefix = SCHEMAS[kind]
-        optional = {"mode", "event_sequence", "evidence_digest", "anomaly_ids"} if kind == "reports" else set()
+        optional = ({"mode", "event_sequence", "evidence_digest", "anomaly_ids", "follow_up"}  # Q27b: a follow-up's finding
+                    if kind == "reports" else set())
         if type(record) is not dict or not fields <= set(record) or set(record) - fields - optional:
             raise ValueError("Invalid journal record fields.")
         identifier = record["report_id" if kind == "reports" else "audit_id"]
@@ -48,9 +49,12 @@ class RuntimeJournal:
             elif key == "window_minutes":
                 if type(value) is not int or not 1 <= value <= 60:
                     raise ValueError("Invalid journal window.")
-            elif key == "decision_review":
+            elif key == "response_review":
                 if type(value) is not bool:
                     raise ValueError("Invalid journal review flag.")
+            elif key == "follow_up":  # Q27b: checked by the report's own validation first
+                if type(value) is not dict or len(json.dumps(value)) > 8000:
+                    raise ValueError("Invalid journal follow-up.")
             elif type(value) is not str or len(value) > (MAX_DETAILS_CHARS if key == "details" else 500):
                 raise ValueError(f"Invalid journal field: {key}.")
         encoded = json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode("utf-8")

@@ -1,8 +1,13 @@
 """The operator's review of a proposal: approve, reject, or choose another checked alternative.
 
-Approval issues the one-use grant; a rejected containment is answered by trusted code with the
-next less disruptive eligible response, then once more, then the agent stands down. No model is
-called here.
+Approval issues the one-use grant. A rejection makes Response think again (Q26, D41): when a model
+is set up and the analysis's budget allows, Response runs once more on the same capture while it is
+current (else after a fresh Investigation), with the incident's rejected options (and the operator's
+reasons, as data) in its input; trusted code refuses a pick that repeats a rejected option or that is
+no less disruptive without saying why, and the new proposal passes the policy gate like any other. At
+most two re-thinks per incident: a third rejection stands the agent down. Without a model, with the
+budget spent, or when the re-think fails, trusted code answers in a fixed order instead: the next
+less disruptive eligible response, then the same once more, then the agent stands down.
 """
 
 from __future__ import annotations
@@ -16,19 +21,35 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+import asyncio
+
+from product import response as response_module
 from product.approvals import approvals
 from product.comparison import less_disruptive_eligible
 from webapp import deps
 
 FOLLOW_UP_FIELDS = ("selected_by", "replaces_selected_by", "after_rejection", "agent_note", "rejected_actions")
+MAX_REASON = 300  # a rejection's reason (Q26a): the operator's note, data, never an instruction
+MAX_RETHINKS = 2  # Q26c: re-thought proposals per incident; a third rejection stands the agent down
+
+
+def clean_reason(value: Any) -> str | None:
+    """A rejection's reason as it is kept: control characters removed, at most 300 characters;
+    None for none. ValueError for a value that isn't text."""
+    if value is None:
+        return None
+    if type(value) is not str:
+        raise ValueError("A reason is text.")
+    text = " ".join("".join(character if character.isprintable() else " " for character in value).split())
+    return text[:MAX_REASON] or None
 
 
 class Review:
-    """`/api/decision/review` and `/api/decision/choose`."""
+    """`/api/response/review` and `/api/response/choose`."""
 
-    async def decision_review(self, request: Request) -> Any:
+    async def response_review(self, request: Request) -> Any:
         async with self.review_lock:
-            return await self.record_decision_review(request)
+            return await self.record_response_review(request)
 
     def alternative_proposal(self, proposal: dict[str, Any], candidate: dict[str, Any], reason: str,
                              **fields: Any) -> dict[str, Any]:
@@ -69,7 +90,7 @@ class Review:
         there is none, the agent's own recommendation once more; rejecting that ends it. An action
         the operator chose themselves is never suggested back to them. No model is called.
         """
-        if (proposal.get("mode") != self.connector.id or proposal["action"] == self.connector.catalog.MONITOR
+        if (proposal.get("mode") != self.connector.id or proposal["action"] == self.connector.catalog.MONITORING
                 or proposal.get("after_rejection") == "resuggested" or self.proposal_evidence is None):
             return None
         comparison = proposal["observed_comparison"]
@@ -100,7 +121,7 @@ class Review:
                               "that would stop the observed activity, so the agent suggests it once more. "
                               "Rejecting it again ends this response; monitoring continues."}
 
-    async def decision_choose(self, request: Request) -> Any:
+    async def response_choose(self, request: Request) -> Any:
         """C6c: the operator picks another checked candidate; trusted code builds its proposal.
 
         The new proposal keeps the model proposal's evidence, digest, policy, comparison and
@@ -117,9 +138,9 @@ class Review:
                     raise ValueError
             except (ValueError, TypeError, UnicodeError):
                 return JSONResponse({"error": "Invalid operator selection."}, status_code=400)
-            proposal = self.decision_state["proposal"]
-            if (self.decision_state["status"] != "completed" or proposal is None or proposal.get("mode") != self.connector.id
-                    or self.decision_state["operator_choice"] is not None or self.executor_state["status"] == "running"
+            proposal = self.response_state["proposal"]
+            if (self.response_state["status"] != "completed" or proposal is None or proposal.get("mode") != self.connector.id
+                    or self.response_state["operator_choice"] is not None or self.executor_state["status"] == "running"
                     or self.rollback_state["status"] == "running"
                     or data["proposal_id"] != proposal["proposal_id"]):
                 return JSONResponse({"error": f"No pending {self.connector.id} proposal to choose from."}, status_code=409)
@@ -127,7 +148,7 @@ class Review:
             candidate = next((item for item in comparison["candidates"] if item["action"] == data["action"]), None)
             policy = self.proposal_evidence.references.lookup("response_policies", self.connector.policy_id) \
                 if self.proposal_evidence is not None else {}
-            if (candidate is None or data["action"] in {proposal["action"], self.connector.catalog.MONITOR}
+            if (candidate is None or data["action"] in {proposal["action"], self.connector.catalog.MONITORING}
                     or data["target"] != candidate["target"] or not candidate["preconditions_hold"]
                     or not candidate["executable"] or policy.get("status") != "ok"
                     or self.connector.catalog.selectable(data["action"], policy["record"]) is not None):
@@ -141,7 +162,7 @@ class Review:
                 f"{candidate['could_stop']}",
                 selected_by="operator",
                 # What the operator chose instead of: a model's proposal, or the application's
-                # monitoring when Monitor found routine activity.
+                # monitoring when Investigation found routine activity.
                 replaces_selected_by=proposal.get("selected_by") or "model",
                 **({"rejected_actions": proposal["rejected_actions"]} if proposal.get("rejected_actions") else {}))
             try:
@@ -158,62 +179,68 @@ class Review:
             except (OSError, ValueError):
                 return JSONResponse({"error": "Operator selection could not be recorded."}, status_code=503)
             approvals.offer(chosen, deps.RuntimeJournal())
-            self.decision_state.update({"proposal": chosen, "approval_request": None,
+            self.response_state.update({"proposal": chosen, "approval_request": None,
                                         "message": f"Operator selected {chosen['action']}. Approve it to execute, "
                                               "or reject it."})
             self.watch.note("agent", f"operator chose {chosen['action']} instead of {proposal['action']}: "
                                      "awaiting your approval")
             self.incident("operator_chose", f"the operator chose {chosen['action']} instead of {proposal['action']}",
                           stage="proposed", refs={"proposals": [chosen["proposal_id"]]}, action=chosen["action"])
-            return JSONResponse(deepcopy(self.decision_state), headers={"Cache-Control": "no-store"})
+            return JSONResponse(deepcopy(self.response_state), headers={"Cache-Control": "no-store"})
 
-    async def record_decision_review(self, request: Request) -> Any:
+    async def record_response_review(self, request: Request) -> Any:
         if not self.authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
         if self.executor_state["status"] == "running" or self.rollback_state["status"] == "running":
             return JSONResponse({"error": "Wait for Executor to finish."}, status_code=409)
         body = bytearray()
         async for chunk in request.stream():
-            if len(body) + len(chunk) > 512:
+            if len(body) + len(chunk) > 2048:
                 return JSONResponse({"error": "Request too large."}, status_code=413)
             body.extend(chunk)
         try:
             data = json.loads(body)
-            if (type(data) is not dict or set(data) not in (
-                    {"proposal_id", "action", "target", "choice"},
-                    {"proposal_id", "action", "target", "choice", "execute"})
+            if (type(data) is not dict or not {"proposal_id", "action", "target", "choice"} <= set(data)
+                    or set(data) - {"proposal_id", "action", "target", "choice", "execute", "reason"}
                     or data["choice"] not in {"approve", "reject"}
                     or type(data.get("execute", False)) is not bool
+                    or ("reason" in data and data["choice"] != "reject")
                     or any(type(data[key]) is not str for key in ("proposal_id", "action", "target", "choice"))):
                 raise ValueError("Supply the displayed proposal, action, target, and choice.")
+            data["reason"] = clean_reason(data.get("reason"))
         except (ValueError, TypeError, UnicodeError):
             return JSONResponse({"error": "Invalid operator decision."}, status_code=400)
-        proposal = self.decision_state["proposal"]
-        if (self.decision_state["status"] != "completed" or proposal is None
-                or self.decision_state["operator_choice"] is not None):
-            return JSONResponse({"error": "No pending Decision proposal exists."}, status_code=409)
+        return await self.review_decision(data, source=self.source_of(request))
+
+    async def review_decision(self, data: dict[str, Any], *, source: str = "dashboard") -> Any:
+        """The operator's checked decision on the proposal in the slot (also reached from the inbox, Q12),
+        from the dashboard, the terminal or the hub (Q20a): the same checks, and the source recorded."""
+        proposal = self.response_state["proposal"]
+        if (self.response_state["status"] != "completed" or proposal is None
+                or self.response_state["operator_choice"] is not None):
+            return JSONResponse({"error": "No pending Response proposal exists."}, status_code=409)
         if any(data[key] != proposal[key] for key in ("proposal_id", "action", "target")):
             return JSONResponse({"error": "Operator decision does not match this proposal."}, status_code=409)
         if not await self.proposal_is_current():
-            if self.decision_state["proposal"] is proposal:
-                self.decision_state.update({"status": "stale_evidence", "stale_reason": self.stale_reason(proposal),
+            if self.response_state["proposal"] is proposal:
+                self.response_state.update({"status": "stale_evidence", "stale_reason": self.stale_reason(proposal),
                                             "message": "Proposal expired or evidence changed."})
             return JSONResponse({"error": "Proposal expired or evidence changed."}, status_code=409)
         choice = data["choice"]
         # Only a registered control gets a grant; monitoring is acknowledged without one.
-        control_approval = choice == "approve" and proposal["action"] != self.connector.catalog.MONITOR
+        control_approval = choice == "approve" and proposal["action"] != self.connector.catalog.MONITORING
         refusal = self.write_refusal() if control_approval else None
         if refusal is not None:
             return JSONResponse({"error": refusal}, status_code=409)
         if control_approval:
-            self.grant = await self.grants.issue(proposal, self.monitor_state["report"],
+            self.grant = await self.grants.issue(proposal, self.investigation_state["report"],
                                                             self.proposal_evidence)
             if self.grant is None or not await self.proposal_is_current():
                 self.grant = None
                 self.grants.clear()
                 return JSONResponse({"error": "Reviewed policy, proposal, or evidence changed."}, status_code=409)
-        event_type = f"{self.connector.id}_" + ("decision_rejected" if choice == "reject" else
-                                     "decision_approved" if proposal["approval_required"] else "decision_acknowledged")
+        event_type = f"{self.connector.id}_" + ("response_rejected" if choice == "reject" else
+                                     "response_approved" if proposal["approval_required"] else "response_acknowledged")
         details = json.dumps({"choice": choice,
             "run": proposal["run_id"], "report": proposal["report_id"],
             "action": proposal["action"], "target": proposal["target"],
@@ -222,6 +249,7 @@ class Review:
             "sha256": proposal["policy_sha256"], "policy_reviewed": True,
             "grant_issued": control_approval,
             "grant_expires_at": self.grants.expiry(self.grant) if control_approval else None,
+            "source": source, **({"reason": data["reason"]} if data.get("reason") else {}),
             **({"selected_by": "operator"} if proposal.get("selected_by") == "operator" else {})},
             separators=(",", ":"))
         audit_id = "AUD-" + secrets.token_hex(6).upper()
@@ -238,16 +266,23 @@ class Review:
             return JSONResponse({"error": "Operator decision could not be recorded."}, status_code=503)
         approvals.resolve(proposal["proposal_id"], choice)
         refs = {"proposals": [proposal["proposal_id"]], "audits": [audit_id]}
+        where = "" if source == "dashboard" else f" from the {source}"
+        self.note_request(proposal, "approved" if choice == "approve" else "rejected", source=source,
+                          **({"reason": data["reason"]} if data.get("reason") else {}))
         if control_approval:
-            self.incident("approved", f"the operator approved {proposal['action']} -> {proposal['target']}; "
-                                      "a one-use grant is held by the server", stage="approved", refs=refs)
+            self.incident("approved", f"the operator approved {proposal['action']} -> {proposal['target']}{where}; "
+                                      "a one-use grant is held by the server", stage="approved", refs=refs,
+                          source=source)
         elif choice == "approve":
-            self.incident("acknowledged", "the operator acknowledged continued monitoring", refs=refs)
+            self.incident("acknowledged", f"the operator acknowledged continued monitoring{where}", refs=refs,
+                          source=source)
         else:
-            self.incident("rejected", f"the operator rejected {proposal['action']}", refs=refs)
-        if self.decision_state.get("approval_request"):
-            self.decision_state["approval_request"] = approvals.status(proposal["proposal_id"])
-        self.decision_state.update({"status": "reviewed", "operator_choice": choice,
+            reason = f" (their reason, as they wrote it: \"{data['reason']}\")" if data.get("reason") else ""
+            self.incident("rejected", f"the operator rejected {proposal['action']}{where}{reason}", refs=refs,
+                          source=source)
+        if self.response_state.get("approval_request"):
+            self.response_state["approval_request"] = approvals.status(proposal["proposal_id"])
+        self.response_state.update({"status": "reviewed", "operator_choice": choice,
                                     "message": (f"Exact {self.connector.id} {proposal['action']} approved; a one-use grant is "
                                                 "held by the server. Run Executor to apply and verify it."
                                                 if control_approval else
@@ -258,18 +293,128 @@ class Review:
                                     "trace": [], "result": None})
         if control_approval and data.get("execute", False):
             self.start_execution(proposal)
-            self.decision_state["message"] = (
+            self.response_state["message"] = (
                 f"Exact {self.connector.id} {proposal['action']} approved and Executor started. "
                 "See Outcome for its checks and result.")
             self.watch.note("agent", f"operator approved {proposal['action']}; Executor started")
         elif choice == "reject":
-            self.answer_rejection(proposal)
-        return JSONResponse(deepcopy(self.decision_state), headers={"Cache-Control": "no-store"})
+            self.answer_rejection(proposal, data.get("reason"))
+        return JSONResponse(deepcopy(self.response_state), headers={"Cache-Control": "no-store"})
 
-    def answer_rejection(self, proposal: dict[str, Any]) -> None:
-        """Offer the agent's follow-up to a rejected proposal, under review_lock."""
-        if proposal["action"] == self.connector.catalog.MONITOR:
+    # ----- thinking again after a rejection (Q26) -----
+
+    def incident_rejections(self) -> dict[str, Any]:
+        """The open incident's rejected options, oldest first, and how many re-thinks it has had."""
+        incident = (self.incidents.current or {}).get("incident_id") or "none"
+        store = self.__dict__.setdefault("rejected_options", {})
+        if list(store) != [incident]:
+            store.clear()
+        return store.setdefault(incident, {"rejections": [], "rethinks": 0})
+
+    def can_rethink(self) -> bool:
+        """A model is set up, the analysis's budget has a call left, and Investigation's report is held."""
+        budget = self.app.state.analysis_budget
+        return (deps.model_configured() and budget is not None and budget.calls < budget.call_limit
+                and self.investigation_state.get("report") is not None and not getattr(self, "paused", False))
+
+    def answer_rejection(self, proposal: dict[str, Any], reason: str | None = None) -> None:
+        """Answer a rejected proposal, under review_lock: think again, stand down, or the fixed order."""
+        if proposal["action"] == self.connector.catalog.MONITORING:
             return  # nothing was proposed to change, so there is nothing to step down from
+        held = self.incident_rejections()
+        rejections = held["rejections"]
+        rejections.append({"action": proposal["action"], "target": proposal["target"],
+                           "parameters": dict(proposal.get("parameters") or {}),
+                           "duration_seconds": proposal.get("duration_seconds"),
+                           "disruption_rank": response_module.rank_of(proposal.get("observed_comparison") or {},
+                                                                      proposal["action"]),
+                           "reason": reason})
+        if held["rethinks"] >= MAX_RETHINKS:
+            self.response_state["message"] = (f"Rejected. You rejected {len(rejections)} proposals in this incident, "
+                                              f"{MAX_RETHINKS} of them re-thought, so the agent stands down; it goes "
+                                              "on watching and proposes again only if new activity needs it.")
+            self.watch.note("agent", f"operator rejected {proposal['action']}; after {len(rejections)} rejections the "
+                                     "agent stands down and keeps watching")
+            self.close_incident("rejected", f"the operator rejected {len(rejections)} proposals; the agent stands "
+                                            "down and keeps watching")
+            return
+        if self.can_rethink():
+            held["rethinks"] += 1
+            self.start_rethink(proposal, [dict(item) for item in rejections], held["rethinks"])
+            return
+        self.fixed_followup(proposal)
+
+    def start_rethink(self, proposal: dict[str, Any], rejections: list[dict[str, Any]], number: int) -> None:
+        self.response_state["message"] = "Rejected. Response thinks again, without the options you rejected."
+        self.watch.note("agent", f"operator rejected {proposal['action']}; Response thinks again "
+                                 f"({number} of {MAX_RETHINKS} re-thinks in this incident)")
+        self.incident("rethinking", f"Response thinks again after the rejection of {proposal['action']} "
+                                    f"(re-think {number} of {MAX_RETHINKS})")
+        task = asyncio.create_task(self.run_rethink(proposal, rejections, number))
+        self.app.state.analysis_task = task  # the watch starts no other analysis meanwhile
+        self.watch.manual_seen = True  # the agent's own analysis, not a manual one (found live)
+
+    async def run_rethink(self, proposal: dict[str, Any], rejections: list[dict[str, Any]], number: int) -> None:
+        """Response again, on the same capture while it is current, else after a fresh Investigation;
+        then the gate, as for any proposal. A failure or a refused pick falls back to the fixed order."""
+        token = response_module.REJECTIONS.set(rejections)
+        fresh = False
+        budget = self.app.state.analysis_budget
+        before = budget.calls if budget is not None else 0
+        try:
+            reply = await self.begin_response()
+            if reply.status_code == 202:
+                await self.app.state.response_task
+            elif reply.status_code == 409 and self.response_state.get("status") == "stale_evidence":
+                # The capture moved on: a fresh Investigation, then Response with the same rejections.
+                self.record_calls(budget, before)
+                fresh = True
+                settings = deps.load_settings()
+                started = await self.launch_investigation(self.investigation_state["report"]["window_minutes"],
+                                                          settings, auto=True)
+                budget, before = self.app.state.analysis_budget, 0
+                if started.status_code == 202 and self.app.state.analysis_task is not None:
+                    await self.app.state.analysis_task
+                    if self.response_state.get("status") == "completed" and self.response_state.get("proposal"):
+                        return  # the fresh analysis judged its proposal and asked for approval, or applied it
+        except Exception:
+            self.response_state.update({"status": "unavailable", "proposal": None})
+        finally:
+            response_module.REJECTIONS.reset(token)
+            self.record_calls(budget, before)
+        if (fresh and self.response_state.get("status") != "completed") or (
+                fresh and self.response_state.get("proposal") is None):
+            # The evidence moved on, so the rejected proposal's fixed-order answer would be stale too.
+            why = self.response_state.get("message") or "Response couldn't think again."
+            self.watch.note("agent", f"the re-think's fresh analysis gave no proposal ({why[:160]}); the agent stands "
+                                     "down and keeps watching")
+            self.response_state["message"] = ("Rejected. Response's second look found nothing to propose, so the agent "
+                                              "stands down and keeps watching.")
+            self.close_incident("stood_down", "the re-think found nothing to propose; the agent keeps watching")
+            return
+        if self.response_state.get("status") != "completed" or self.response_state.get("proposal") is None:
+            why = self.response_state.get("message") or "Response couldn't think again."
+            self.watch.note("agent", f"the re-think gave no proposal ({why[:160]}); the fixed order answers")
+            self.response_state.update({"status": "reviewed", "operator_choice": "reject", "proposal": proposal})
+            async with self.review_lock:
+                self.fixed_followup(proposal)
+            return
+        self.response_state["proposal"]["rethink"] = number
+        self.note_response_outcome()
+        if not self.judge_proposal():
+            return
+        if await self.try_autonomy():
+            return
+        await self.request_approval()
+
+    def record_calls(self, budget: Any, before: int) -> None:
+        """A re-think's model calls, in the ledger like any analysis's (found live, revision 12)."""
+        if budget is not None and budget.calls > before:
+            self.watch.ledger.record(self.watch.clock(), budget.calls - before)
+
+    def fixed_followup(self, proposal: dict[str, Any]) -> None:
+        """The fixed answer to a rejection, with no model call: the next less disruptive eligible
+        response, the same once more, or standing down."""
         followup = self.after_rejection(proposal)
         audit_id = "AUD-" + secrets.token_hex(6).upper()
         if followup is not None:
@@ -288,16 +433,16 @@ class Review:
             except (OSError, ValueError):
                 followup = None  # unrecorded, so not offered: the rejection stands as final
         if followup is None:
-            self.decision_state["message"] = ("Rejected. No control changed. The agent stands down and keeps "
+            self.response_state["message"] = ("Rejected. No control changed. The agent stands down and keeps "
                                               "monitoring; it proposes again only if new suspicious activity appears.")
             self.watch.note("agent", f"operator rejected {proposal['action']}; the agent stands down and "
                                      "keeps monitoring")
             self.close_incident("stood_down", "the agent stands down and keeps monitoring")
             return
         approvals.offer(followup, deps.RuntimeJournal())
-        self.decision_state.update({"status": "completed", "operator_choice": None, "proposal": followup,
+        self.response_state.update({"status": "completed", "operator_choice": None, "proposal": followup,
                                     "approval_request": None, "message": followup["agent_note"]})
-        self.executor_state.update({"status": "idle", "message": "Approve a Decision proposal first.",
+        self.executor_state.update({"status": "idle", "message": "Approve a Response proposal first.",
                                     "trace": [], "result": None})
         self.watch.note("agent", f"operator rejected {proposal['action']}; " + (
             f"nothing less disruptive would stop the activity, so the agent suggests {followup['action']} "

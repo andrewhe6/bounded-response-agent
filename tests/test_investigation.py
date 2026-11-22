@@ -1,6 +1,6 @@
-"""Monitor report limits and private settings, without API calls.
+"""Investigation report limits and private settings, without API calls.
 
-The Monitor's behavior on warehouse captures is covered in test_warehouse.py,
+The Investigation's behavior on warehouse captures is covered in test_warehouse.py,
 test_warehouse_slim_analysis.py and test_model_calls.py.
 """
 
@@ -13,7 +13,8 @@ import pytest
 
 from fakes import report_dict
 from integrations.warehouse.profile import PROFILE
-from product.monitor import EVENT_ID_PATTERN, INSTRUCTIONS, REPORT_SCHEMA, _validate_report, load_settings, report_schema
+from product.investigation import EVENT_ID_PATTERN, INSTRUCTIONS, REPORT_SCHEMA, _validate_report, load_settings, report_schema
+from test_gate import s  # noqa: E402,F401 - the sign-in app's agent, in process
 
 
 def test_report_schema_matches_application_limits() -> None:
@@ -32,8 +33,8 @@ def test_report_schema_matches_application_limits() -> None:
     assert "representative event IDs" in INSTRUCTIONS
     # The default names no system; the warehouse connector brings its own, which names the lab.
     assert "warehouse" not in INSTRUCTIONS and "reporting" not in INSTRUCTIONS
-    assert "representative event IDs" in PROFILE.monitor_instructions
-    assert "warehouse" in PROFILE.monitor_instructions and "reporting" not in PROFILE.monitor_instructions
+    assert "representative event IDs" in PROFILE.investigation_instructions
+    assert "warehouse" in PROFILE.investigation_instructions and "reporting" not in PROFILE.investigation_instructions
 
 
 def test_report_validator_accepts_boundaries_and_rejects_excess() -> None:
@@ -67,7 +68,7 @@ def test_private_settings_validate_without_reading_key(tmp_path) -> None:
 
 def test_private_files_may_carry_a_byte_order_mark(tmp_path) -> None:
     # Windows PowerShell 5.1's Set-Content -Encoding utf8 writes one; the loaders accept it.
-    from product.monitor import load_api_key
+    from product.investigation import load_api_key
     config = tmp_path / "overrides.toml"
     config.write_text('\n'.join([
         'model = "synthetic-test-model"', 'base_url = "https://gateway.example.test/v1"',
@@ -86,3 +87,36 @@ def test_example_settings_file_is_valid() -> None:
     example = Path(__file__).resolve().parents[1] / "config" / "overrides.example.toml"
     loaded = load_settings(example)
     assert loaded.max_api_rounds >= 8 and loaded.max_output_tokens >= 4000
+
+
+def test_the_report_rules_are_in_every_instruction_and_a_disagreeing_report_is_corrected_once(s, monkeypatch):
+    """Found live (revision 12): the model reported needs_review with response_review false, which
+    the validator rightly refuses. The rules now end every system's instructions, the schema says
+    them, and such a report gets one correction round, as a citation does."""
+    from dataclasses import replace
+
+    from fakes import FakeModel, final_report, settings
+    from product import investigation
+    from product.investigation import REPORT_RULES, InvestigationRunner
+    from test_gate import ATTACKER, analyze
+    from webapp import deps
+
+    models = []
+
+    async def run(client, run_id, minutes, progress):
+        cited = [client.evidence.data["events"][-1]["event_id"]]
+        replies = [final_report(event_ids=cited, reference_ids=["BASE-SIGNIN"], risk_level="needs_review",
+                                response_review=response_review) for response_review in (False, True)]
+        model = FakeModel(*replies)
+        models.append(model)
+        return await InvestigationRunner(model, client, investigation.capped(replace(settings(), max_api_rounds=8)),
+                                         progress).run(run_id=run_id, minutes=minutes)
+    monkeypatch.setattr(deps, "run_live_investigation", run)
+    s.system.failures(ATTACKER, 6)
+    analyze(s)
+    (model,) = models
+    first, second = model.requests
+    assert first["instructions"].endswith(REPORT_RULES)
+    assert "true when risk_level is needs_review" in json.dumps(first["text"])
+    assert "must request Response review" in second["input"] and "keep risk_level and" in second["input"]
+    assert s.calls == ["response"]  # the corrected report was accepted, and Response ran on it

@@ -1,7 +1,7 @@
-"""Check a running system against the agent contract, read-only (O12a). `bra verify-system` runs it.
+"""Check a running system against the agent contract, read-only (O12a, Q2c).
 
-    .venv\\Scripts\\python.exe tools\\verify_system.py                  # the system the [contract] settings name
-    .venv\\Scripts\\python.exe tools\\verify_system.py --read-url http://127.0.0.1:8775 [--read-token-file F]
+    bounded-agent verify-system                  # the system the [contract] settings name
+    bounded-agent verify-system --read-url http://127.0.0.1:8775 [--read-token-file F]
 
 Every read route against its schema, the deployment and run binding, paging, the listener, the
 read identity, and no token, secret or scenario word in any answer; with the system's pinned
@@ -14,10 +14,6 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -40,7 +36,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[FAIL] Settings: {error}")
         return 1
     try:
-        manifest = load(args.system or settings.system) if (args.system or not args.read_url) else None
+        manifest = (load(args.system or settings.system, local=settings.manifest == "local")
+                    if (args.system or not args.read_url) else None)
     except ValueError:
         manifest = None
     results = verify(settings, manifest=manifest)

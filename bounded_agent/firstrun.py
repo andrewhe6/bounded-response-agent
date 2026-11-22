@@ -1,0 +1,172 @@
+"""`bounded-agent setup`: the agent's first run on this computer (Q1c).
+
+It creates the private configuration folder (`BRA_CONFIG_DIR`, else ~/.bounded-response-conf)
+outside every repository and asks which model the agent's analyses use (Q7): OpenAI's API, another
+OpenAI-compatible gateway that serves the Responses API, or none for now. For a model it writes
+`overrides.toml` from the shipped template and takes the key without echoing it (or copies it from
+a file) into the key file that `overrides.toml` names. With none, the agent still watches, detects
+and flags, but analyzes nothing; running setup again adds a model. Then it makes the local lock's
+key and runs the setup checker's first checks. Run again, it keeps every file that exists and
+changes nothing; to change one, edit it or remove it and run setup again. It never prints the
+key and never calls a model. It attaches no system by itself: on a first install the installer
+passes `--offer-attach`, and setup then offers, at a terminal and when a Compose project runs, to
+go on to the guided `bounded-agent attach`.
+"""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from pathlib import Path
+from typing import Callable
+
+from bounded_agent import private
+from bounded_agent.ask import Asker, NeedsAnswer
+from product import paths
+
+TEMPLATE = "config/overrides.example.toml"
+DEFAULT_MODEL = "gpt-4.1-nano"
+MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,119}$")
+OPENAI = "https://api.openai.com/v1"
+PROVIDERS = [("openai", f"OpenAI's API ({OPENAI}): you need an OpenAI API key"),
+             ("gateway", "another OpenAI-compatible gateway that serves the Responses API: you give its URL"),
+             ("none", "none for now: the agent watches and flags but analyzes nothing; run setup again to add one")]
+
+
+def gateway(value: str) -> str:
+    """The gateway's base URL, as the Investigation agent will load it: HTTPS unless on loopback, no credentials."""
+    from product.investigation import _url
+
+    if not value or any(character in value for character in '"\\\n'):
+        raise ValueError("Type the gateway's base URL, such as https://gateway.example/v1.")
+    return _url(value)
+
+
+def model_name(value: str) -> str:
+    if not MODEL.fullmatch(value):
+        raise ValueError("A model name is letters, digits and . _ : / @ - (up to 120).")
+    return value
+
+
+def api_key(value: str) -> str:
+    if not value or len(value) > 4096 or any(character.isspace() for character in value):
+        raise ValueError("The key is one line with no spaces.")
+    return value
+
+
+def render(template: str, base_url: str, model: str) -> str:
+    """The template with the person's gateway and model, and a header saying where it came from."""
+    lines = template.splitlines()
+    if lines and lines[0].startswith("# Copy this file"):
+        lines[0] = "# Written by bounded-agent setup; edit it freely. Every key is required."
+    text = "\n".join(lines) + "\n"
+    text = re.sub(r'(?m)^model = ".*"$', f'model = "{model}"', text, count=1)
+    return re.sub(r'(?m)^base_url = ".*"$', f'base_url = "{base_url}"', text, count=1)
+
+
+def key_path(overrides: Path, text: str | None = None) -> Path:
+    """The key file `overrides.toml` (or the text about to be written there) names, beside it unless absolute."""
+    try:
+        name = tomllib.loads(text if text is not None else overrides.read_text(encoding="utf-8-sig")).get("api_key_file")
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError):
+        raise ValueError("overrides.toml can't be read; fix it or remove it and run setup again.") from None
+    if type(name) is not str or not 1 <= len(name) <= 500:
+        raise ValueError("overrides.toml names no api_key_file.")
+    path = Path(name).expanduser()
+    return path if path.is_absolute() else overrides.parent / path
+
+
+def setup(asker: Asker, *, say: Callable[[str], None] = print) -> int:
+    """The folder and its two files; 1 when something can't be made (and says what to do)."""
+    folder = paths.config_dir()
+    hint = paths.config_hint()
+    repository = private.repository_of(folder)
+    if repository is not None:
+        say(f"{hint} is inside the git repository {repository}: private settings stay outside every "
+            "repository. Set BRA_CONFIG_DIR to another folder, or use --config-dir.")
+        return 1
+    say(f"{'Created' if private.folder(folder) else 'Kept'} the configuration folder {hint}.")
+    overrides = folder / "overrides.toml"
+    if overrides.exists():
+        say("Kept overrides.toml (never overwritten).")
+        key = key_path(overrides)
+        if key.exists():
+            say(f"Kept the key file {key.name} (never shown or overwritten).")
+        else:
+            value = asker.secret("api_key", "The model's API key (not shown)", check=api_key)
+            private.write(key, value + "\n")
+            say(f"Wrote the key file {key.name} (not shown).")
+    else:
+        provider = "gateway" if asker.has("base_url") else asker.choose(
+            "model_provider", "Which model should the agent use for its analyses?", PROVIDERS,
+            default="openai" if asker.interactive else None)
+        if provider == "none":
+            say("No model for now: the agent watches, detects and flags, but analyzes nothing. To add one later, "
+                "run bounded-agent setup again.")
+        else:
+            base_url = OPENAI if provider == "openai" else asker.text(
+                "base_url", "The gateway's base URL (an OpenAI-compatible Responses API)", check=gateway)
+            model = asker.text("model", "The model name", default=DEFAULT_MODEL, check=model_name)
+            text = render(paths.shipped(TEMPLATE).read_text(encoding="utf-8"), base_url, model)
+            key = key_path(overrides, text)
+            # Every answer first, the key included: a setup stopped half way writes nothing.
+            value = None if key.exists() else asker.secret("api_key", "The model's API key (not shown)", check=api_key)
+            private.write(overrides, text)
+            say(f"Wrote overrides.toml: model {model} at {base_url}.")
+            if value is None:
+                say(f"Kept the key file {key.name} (never shown or overwritten).")
+            else:
+                private.write(key, value + "\n")
+                say(f"Wrote the key file {key.name} (not shown).")
+    from bounded_agent import review
+    from integrations.contract import local_lock
+
+    made = not (folder / local_lock.KEY).exists()
+    review.key(folder)  # the local lock's signing key (Q4b, D27)
+    say("Made the local lock's key (it signs the manifests you review and pin)." if made else
+        "Kept the local lock's key.")
+    return 0
+
+
+NEXT = "Next: start your system in Docker (docker compose up -d), then run: bounded-agent attach"
+
+
+def running_project(projects=None) -> bool:
+    """Whether Docker runs a Compose project on this computer (the fixed, read-only `docker compose ls`)."""
+    from bounded_agent import compose
+
+    try:
+        found = projects() if projects else compose.projects()
+    except (compose.DockerUnavailable, OSError, ValueError):
+        return False
+    return any(project.status.startswith("running") for project in found)
+
+
+def main(*, base_url: str | None = None, model: str | None = None, key_file: Path | None = None,
+         no_model: bool = False, asker: Asker | None = None, check: bool = True, offer_attach: bool = False,
+         projects=None, attach=None) -> int:
+    given = {"base_url": base_url, "model": model, "api_key_file": str(key_file) if key_file else None,
+             "model_provider": "none" if no_model else None}
+    asker = asker or Asker({key: value for key, value in given.items() if value})
+    try:
+        status = setup(asker)
+    except (NeedsAnswer, ValueError) as error:
+        print(f"Setup stopped: {error}")
+        return 1
+    if status or not check:
+        return status
+    from bounded_agent import check_setup
+
+    print("Checking this computer ...")
+    status = check_setup.report(check_setup.base_checks())
+    if status:
+        return status
+    # A first install goes on to attach when a person is there to answer and a project runs.
+    if offer_attach and asker.interactive and running_project(projects) and asker.yes(
+            "attach_now", "A Compose project runs on this computer. Attach the agent to it now?", default=True):
+        if attach is None:
+            from bounded_agent.attach import attach
+        return attach(None, Asker())
+    from bounded_agent import systems
+    print("Next: bounded-agent status shows your attached systems." if systems.attached() else NEXT)
+    return 0
