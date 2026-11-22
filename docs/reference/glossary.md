@@ -1,0 +1,210 @@
+# Glossary
+
+One word for each thing. The docs, the README, the `bounded-agent` command, the dashboard, the
+hub, the model's instructions and the code's comments use these words.
+
+- **Use** the word in the first column, written the way it's shown.
+- **Retired words** are listed [at the end](#retired-words). A test
+  (`tests/repository/test_terms.py`) fails when one comes back.
+- **History keeps its words.** The release records (`docs/releases/`), the decisions
+  (`docs/decisions/`) and the checklist's decisions use the words of their time.
+- **Names stay.** A name that code, a file, a route or another repository uses doesn't change when
+  a word does. [Names that stay](#names-that-stay) lists them.
+
+## The program
+
+| Term | Meaning |
+| --- | --- |
+| **Bounded Response** | The whole program in this repository. After the first mention: "it" or "the program". |
+| **instance** | One running copy of Bounded Response, for one system. Each attached system has its own instance, with its own settings, store, port and dashboard. |
+| **agent** | One of the five parts that do the work, never the whole program. |
+| **Mapper agent** | Names the parts and flows of a system, and drafts its map. Uses a model. |
+| **Detection agent** | Judges what each scan reads, with rules and anomaly checks, and raises flags. Trusted code: no model. |
+| **Investigation agent** | Reads a capture and reports what happened and to what. Uses a model. |
+| **Response agent** | Compares the options and proposes one. Uses a model. |
+| **Execution agent** | Applies one control, verifies it, and rolls it back once if verification fails. Trusted code: no model. |
+| **Policy Gate** | The check that every action request passes. It is trusted code, not an agent. |
+| **trusted code** | Deterministic code in this repository, with no model, that checks and decides. |
+| **model** | The language model that three agents call, through an API you choose. |
+| **operator** | The person who runs Bounded Response and answers its requests. Guides, commands and the dashboard say "you". |
+| **lab operator** | The person who runs a lab system and starts its attacks. Never Bounded Response. |
+
+In a sentence, an agent's name comes with the word *agent*: "the Detection agent raises a flag".
+Headings, tables, diagrams and labels use the bare name: "Detection".
+
+## The loop
+
+An instance runs one loop. Each part of it is a **stage**.
+
+| Stage | Who | What happens | Read more |
+| --- | --- | --- | --- |
+| **Attach** | The `attach` command | You connect a system; its instance starts to watch it. | [attach](../parts/attach.md) |
+| **Map** | Mapper agent | The system's flows become a draft map. | [mapping](../parts/mapping.md) |
+| **Detect** | Detection agent | Unusual activity becomes a flag. | [detection](../parts/detection.md) |
+| **Investigate** | Investigation agent | Flags become a report. | [investigation](../parts/investigation.md) |
+| **Respond** | Response agent | A report becomes a proposal. | [response](../parts/response.md) |
+| **Judge** | Policy Gate | A proposal runs automatically, waits for you, or is refused. | [policy gate](../parts/policy-gate.md) |
+| **Act** | Execution agent | A control is applied and verified, and rolled back if it fails. | [execution](../parts/execution.md) |
+| **Follow up** | Investigation agent | The action's effect becomes a finding, and the loop goes on. | [follow-up](../parts/follow-up.md) |
+
+## Systems
+
+| Term | Meaning |
+| --- | --- |
+| **system** | Anything attached, or that could be. |
+| **lab system** | One of ours, in the `bounded-response-docker` repository: the **warehouse lab**, the **document portal**, the **sign-in app** and the **SSH host**. |
+| **Compose project** | A system as Docker Compose names it. Used only when talking to Docker. |
+| **app** | A program that doesn't serve the agent contract. |
+| **agent contract** | The HTTP interface a system serves so that Bounded Response can read and control it. |
+| **adapter** | A container that serves the agent contract for an app, from its output, health checks and admin calls. |
+| **connector** | The code that knows one kind of system: the contract connector (any system that serves the agent contract) and the warehouse connector. |
+| **override** | The Compose file Bounded Response adds to a project. The project's own files never change. |
+| **run** | One life of a system, named by its run ID. A reset starts a new run. |
+| **lab console** | The warehouse lab's own page, for the lab operator. Bounded Response never reads it. |
+| **target** | What an action acts on: one flow, one client, one account, one host. |
+| **unit** | One piece of activity a control can stop. For the warehouse lab: a flow of host, process, account and destination. |
+
+## Detection
+
+| Term | Meaning |
+| --- | --- |
+| **watch** | The loop that keeps reading the system while its instance runs. |
+| **scan** | One pass of the watch, every 2 seconds. |
+| **event** | One thing the system says happened, in the common event format. |
+| **counter** | A number the system counts up, such as requests or bytes. |
+| **rule** | Reviewed data that says which events to flag. |
+| **anomaly** | A counter outside its learned rate or its reviewed limit. |
+| **flag** | What the Detection agent raises. It asks for an analysis; it is never proof. |
+| **unusual activity** | What the Detection agent looks for, in guides. |
+| **suspicious flow** | The comparison's exact term for a flow the baseline doesn't approve. Never "malicious". |
+| **quiet period** | The 30 seconds without a flag before an undo is proposed. |
+| **settled** | Said of flagged activity that has stopped changing, so an analysis can start. |
+| **echo** | Activity that a control has already stopped. It needs no analysis. |
+| **incident** | One case, from its first flag to its close. Its **status** goes from Flagged to Undone. |
+
+## Analysis
+
+| Term | Meaning |
+| --- | --- |
+| **analysis** | One pass of the Investigation and Response agents over one capture. |
+| **capture** | The frozen set of reads an analysis uses, named by a digest. |
+| **evidence** | What a capture holds and an agent cites: events, counters and records. |
+| **report** | What the Investigation agent writes. |
+| **comparison** | Trusted code's account of every option: what it would stop, and what it would cost. |
+| **option** | One choice in the comparison. |
+| **proposal** | The option the Response agent picks. |
+| **recommendation** | An option no connector can send. It is saved for you, and never sent. |
+| **plan**, **step** | Two or more options applied in order; each one is a step. |
+| **saved option** | An option the Response agent made, kept as a draft until you review and pin it. |
+| **re-think** | A new proposal after you reject one. At most two in an incident; then Bounded Response **stops proposing** and keeps watching. |
+| **flow graph** | The system's services and flows, built by trusted code. |
+| **map** | The flow graph with names: which flows serve which business function. A draft, or pinned. |
+| **mission** | What the system must keep doing. |
+| **business function** | One named part of the mission, in a map or a manifest. |
+| **business impact** | What an option would interrupt. |
+
+## Authority
+
+| Term | Meaning |
+| --- | --- |
+| **action** | Something a system declares it can do. |
+| **action request** | One exact action, target and values, as the Policy Gate judges it. |
+| **request** | An action request, an undo or a repair that waits for you. |
+| **inbox** | Where requests wait. |
+| **approve**, **reject** | Your answer to a request. |
+| **automatic** | Run without your approval, within the policy's limits. |
+| **grant** | One-use permission for one exact action. Trusted code issues and uses it; a model or a browser never sees it. A **human grant** follows your approval; a **policy grant** follows the automatic checks. |
+| **tier** | Who must authorize an action. It comes from the policy, never from a model. |
+| **mode** | How far Bounded Response may go: **Bounded autonomy**, **Approval only** or **Observe only**. Capitalized, and bold in the docs. |
+| **mode check** | The last look at the mode, just before a control is sent. |
+| **disabled**, **enabled** | An instance that does nothing until you enable it, and one that works. |
+| **protected target** | A target no action may ever touch. |
+
+## Acting
+
+| Term | Meaning |
+| --- | --- |
+| **control** | An action in effect on a target. |
+| **operation** | One attempt to send an action, named by its operation ID. |
+| **operations journal** | Where every operation is written before it's sent. |
+| **verification** | The check, from fresh reads, that a control took effect and that the mission still holds. |
+| **rollback** | The Execution agent's own reversal, when verification fails. |
+| **undo** | A reversal you approve later. |
+| **reversal** | The opposite action that an action declares. |
+| **repair** | Restarting a failed service, after your approval. |
+| **finding** | The follow-up's result, and only that: contained, continuing, or a side effect. |
+| **writer lease** | What lets one instance, and no other, send operations to a system. |
+
+## Reviewed data
+
+| Term | Meaning |
+| --- | --- |
+| **manifest** | What Bounded Response knows about a system: its actions, rules, counters and wording. |
+| **reference** | The reviewed records beside it: the baseline, the policy and the assets. |
+| **baseline** | What is normal for the system. |
+| **policy** | Which actions are allowed, which need approval, and the automatic limits. |
+| **draft** | Not reviewed yet. It never counts. |
+| **review** | You read a draft. |
+| **pin** | Your yes records the digest of what you reviewed in a **lock**. A pinned file counts. An edited one no longer matches, and doesn't. |
+| **committed lock**, **local lock** | The lock in this repository, and the one on your computer. |
+
+## Where you see and answer it
+
+| Term | Meaning |
+| --- | --- |
+| **dashboard** | One system's page. |
+| **hub** | The page for every attached system: `bounded-agent dashboard`. |
+| **terminal** | The `bounded-agent` command. |
+| **sign in**, **log in** | You sign in to an app; you log in to your computer. |
+| **private folder** | `~/.bounded-response-conf`: settings, keys and tokens. |
+| **runtime folder** | `~/.bounded-response-runtime/<system>`: the store, the journals and the log. |
+| **store** | An instance's SQLite database, in its runtime folder. |
+| **token** | A read token or a control token, for one system. |
+| **setup check** | `bounded-agent check`: this computer. |
+| **system check** | `bounded-agent verify-system`: a system against the agent contract. |
+
+## Names that stay
+
+These are exact names. Text uses them only as names, in `code` type or as a title.
+
+| Name | Why it stays |
+| --- | --- |
+| `bounded-agent`, `bounded-response-agent` | The command, the package and the repository. |
+| *agent contract*, `agent-contract-v1` | The interface's title; the lab systems hold copies of it. |
+| `integrations/`, `integrations.toml`, `integration.py` | The package of connectors, and the settings file. |
+| `/api/agent`, `agent.log`, `agent.token` | Routes and files. |
+| `executor`, `/api/executor` | The Execution agent in code, routes and stored records. |
+| `candidates`, `alternatives` | JSON keys of the comparison and of a proposal. |
+| `paused`, `/api/agent/pause` | The stored state of a disabled instance, and its route. |
+| `restore`, `rollback` | JSON keys and routes of undo and repair. |
+| `alert` | A rule's kind in a manifest or a reference: it asks for an analysis. `info` doesn't. |
+| `operator`, `autonomous` | Contract fields, and a tier's value. |
+| `monitoring`, `topology` | Values and module names. |
+
+## Retired words
+
+Each row names a word that doesn't come back in text, and what to use. Code type and the names
+above are exempt.
+
+| Retired | Use instead |
+| --- | --- |
+| the agent (the whole program) | Bounded Response, or the instance |
+| the Executor | the Execution agent |
+| model role | agent that uses a model |
+| integration | connector |
+| candidate, alternative | option |
+| alert | flag |
+| approval queue | inbox |
+| kill switch | mode check |
+| containment | action, or control |
+| snapshot | capture |
+| tick | scan |
+| stands down, stood down | stops proposing |
+| thinks again | re-thinks |
+| paused, resumes (an instance) | disabled, enabled |
+| approval-only, observe-only, bounded-autonomy | Approval only, Observe only, Bounded autonomy |
+| autonomous, autonomously | automatic, automatically |
+| checked comparison | comparison |
+| agent store | store |
+| the application (trusted code) | trusted code |
+| reporting demo, warehouse mode | nothing: both are gone |
