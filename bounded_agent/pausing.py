@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 import time
 from typing import Callable
 
@@ -32,7 +33,9 @@ def paused(record: Attached) -> bool:
     if not path.is_file():
         return False
     try:
-        with sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, timeout=2) as db:
+        # closing(): a connection's own `with` only ends a transaction, and on Windows an open one keeps
+        # the file locked (found live, revision 12: the hub held a detached system's store open).
+        with closing(sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, timeout=2)) as db:
             row = db.execute("SELECT value FROM settings WHERE key = ?", (SETTING,)).fetchone()
     except sqlite3.Error:
         return False

@@ -180,3 +180,15 @@ def test_what_happened_while_paused_is_read_even_right_after_an_undo(s, attached
     lines = log(s.browser)
     assert any("the 6 event(s) since the pause are read" in line for line in lines), lines[-6:]
     assert any(line.startswith("flagged: 5 failed sign-ins from 198.51.100.40") for line in lines)
+
+
+def test_reading_whether_an_agent_is_paused_leaves_its_store_free(attached_signin, monkeypatch, tmp_path):
+    """Found live (revision 12): the hub, reading whether each agent was paused, kept every store open,
+    so `detach` couldn't remove a detached system's runtime folder on Windows."""
+    import shutil
+
+    from bounded_agent import agents
+    monkeypatch.setattr(agents, "runtime", lambda system: tmp_path / "runtime" / system)
+    assert pausing.store_paused(RECORD, True) and pausing.paused(RECORD) is True
+    shutil.rmtree(tmp_path / "runtime" / "signin")  # nothing holds the store open
+    assert not (tmp_path / "runtime" / "signin").exists()

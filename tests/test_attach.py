@@ -796,3 +796,25 @@ def test_stop_waits_for_the_agents_process_to_end(home):
     finally:
         process.wait(timeout=10)
     assert agents.exited(process.pid, 0.5) is True        # gone
+
+
+def test_detach_goes_on_past_a_file_still_in_use(home, monkeypatch):
+    """Found live (revision 12): a runtime folder whose store another command held open stopped detach
+    half way, with a traceback; it now removes what it can, finishes, and says what is left."""
+    import shutil as shutil_module
+
+    record = record_for(home)
+    (home / "runtime" / "notes").mkdir(parents=True)
+    monkeypatch.setattr(agents, "stop", lambda record: agents.Status(False, None, "stopped"))
+    monkeypatch.setattr("bounded_agent.terminal.connect", lambda record, **options: None)
+    real = shutil_module.rmtree
+
+    def rmtree(path, *args, **kwargs):
+        if "runtime" in str(path):
+            raise PermissionError("in use")
+        return real(path, *args, **kwargs)
+    monkeypatch.setattr(detach.shutil, "rmtree", rmtree)
+    said = []
+    assert detach.detach("notes", Asker({"remove": True}, interactive=False), said.append) == 0
+    assert not record.folder.exists() and (home / "runtime" / "notes").exists()
+    assert "couldn't be removed: a file there is still in use" in said[-1]

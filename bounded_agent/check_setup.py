@@ -21,6 +21,7 @@ import argparse
 import json
 import re
 import sqlite3
+from contextlib import closing
 import subprocess
 import sys
 import tempfile
@@ -235,7 +236,7 @@ def check_store(path: Path | None = None, connector: str | None = None) -> Resul
     if not path.exists():
         return Result("OK", "Agent store", f"{folder.name}/{path.name} will be created at the first start")
     try:
-        with sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, timeout=2) as db:
+        with closing(sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, timeout=2)) as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             row = db.execute("SELECT value FROM settings WHERE key = 'connector'").fetchone() if version else None
     except sqlite3.Error as error:

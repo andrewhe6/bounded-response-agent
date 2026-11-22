@@ -95,13 +95,19 @@ def detach(system: str, asker: Asker, say: Callable[[str], None] = print, *, age
     if not asker.yes("remove", f"Remove {system}'s folders?", default=False):
         say("Kept them.")
         return 0
+    left = []
     for path, root in ((folder, paths.systems_dir()), (runtime, paths.runtime_root())):
         if path.exists() and _inside(path, root):
-            shutil.rmtree(path)
+            try:
+                shutil.rmtree(path)
+            except OSError:  # a file still in use (found live, revision 12): the rest of the detach goes on
+                left.append(path)
     from bounded_agent import autostart, review
     review.unpin(system)
     autostart.sync(say)  # the login entry goes with the last system that wants it (Q21c)
-    say(f"Detached {system}.")
+    say(f"Detached {system}." if not left else
+        f"Detached {system}, but {' and '.join(map(str, left))} couldn't be removed: a file there is still in use. "
+        "Stop any bounded-agent command still running (dashboard, follow, serve), then remove it.")
     if applied and record.project:
         say(f"If you started {record.project} with the agent's override, it stays in force until you start it "
             f"without it: docker compose {' '.join(record.compose_args())} up -d --remove-orphans")
