@@ -1,25 +1,44 @@
 # Install the bounded response agent on Windows (plan task Q7, decision D26).
 #
-#   powershell -ExecutionPolicy ByPass -c "irm https://github.com/andrewhe6/bounded-response-agent/releases/latest/download/install.ps1 | iex"
+# In PowerShell; it runs in your own session, so `bounded-agent` works in it at once:
 #
-# Or, with this file and a wheel you were given:
+#   irm https://github.com/andrewhe6/bounded-response-agent/releases/latest/download/install.ps1 | iex
+#
+# From a clone of the repository, with no argument, it builds and installs that clone:
+#
+#   powershell -ExecutionPolicy ByPass -File install\install.ps1
+#
+# Or with a wheel you were given (BRA_WHEEL names one too, a file or a URL):
 #
 #   powershell -ExecutionPolicy ByPass -File install.ps1 .\bounded_response_agent-4.0.0-py3-none-any.whl
 #
 # It installs uv if this computer has none (pinned below, from astral.sh), and uv installs Python
 # 3.14 if needed and the agent in a folder of its own, with the `bounded-agent` command on your PATH.
-# Then it checks for Docker and runs `bounded-agent setup`. It needs no administrator rights and
-# changes nothing outside your user's folders. BRA_WHEEL names another wheel (a file or a URL);
-# BRA_NO_SETUP=1 skips the setup. Run it again to upgrade or repair: your settings are kept, and the
-# running agents are stopped first (`bounded-agent stop --all`); start each again afterwards.
-# Everything runs inside the block below, so nothing is left behind in your PowerShell session.
+# Then it checks for Docker and runs `bounded-agent setup`; on a first install, setup offers to
+# attach a Compose project that is running. It needs no administrator rights and changes nothing
+# outside your user's folders (a clone keeps the build's own output, which git ignores).
+# BRA_NO_SETUP=1 skips the setup. Run it again to upgrade or repair: your settings are kept, and
+# the agents it stops for the upgrade start again afterwards. Everything runs inside the block
+# below, so nothing is left behind in your PowerShell session but the PATH that finds the agent.
 
 & {
     $Version = "4.0.0"
     $UvVersion = "0.13.7"
     $Repository = "https://github.com/andrewhe6/bounded-response-agent"
     $Wheel = "$Repository/releases/download/v$Version/bounded_response_agent-$Version-py3-none-any.whl"
-    if ($args.Count -gt 0) { $Wheel = $args[0] } elseif ($env:BRA_WHEEL) { $Wheel = $env:BRA_WHEEL }
+    $Clone = $null
+    if ($args.Count -gt 0) {
+        $Wheel = $args[0]
+    } elseif ($env:BRA_WHEEL) {
+        $Wheel = $env:BRA_WHEEL
+    } elseif ($PSScriptRoot) {
+        # Run as a file from a clone's install folder: install that clone.
+        $Project = Join-Path $PSScriptRoot "..\pyproject.toml"
+        if ((Test-Path $Project) -and (Select-String -Path $Project -Pattern '^name = "bounded-response-agent"$' -Quiet)) {
+            $Clone = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+        }
+    }
+    $PathBefore = $env:Path
 
     function Stop-Install([string]$Why) {
         Write-Host "Install stopped: $Why" -ForegroundColor Red
@@ -40,24 +59,40 @@
         }
     }
 
-    if (Get-Command bounded-agent -ErrorAction SilentlyContinue) {
-        # An upgrade: a running agent holds its files open, and Windows won't replace them.
+    $Upgrade = [bool](Get-Command bounded-agent -ErrorAction SilentlyContinue)
+    if ($Upgrade) {
+        # A running agent holds its files open, and Windows won't replace them. `stop --all`
+        # remembers which it stopped, and `start --again` starts those again after the install.
         Write-Host "Stopping the running agents for the upgrade ..."
         & bounded-agent stop --all
     }
-    Write-Host "Installing the agent from $Wheel ..."
-    & uv tool install --force --python 3.14 $Wheel
-    if ($LASTEXITCODE -ne 0) {
-        # A stopped agent's process may still be releasing the program's files: try once more.
-        Start-Sleep -Seconds 5
+    $Out = $null
+    try {
+        if ($Clone) {
+            $Out = Join-Path ([System.IO.Path]::GetTempPath()) ("bounded-agent-build-" + [guid]::NewGuid().ToString("N"))
+            Write-Host "Building the agent from the clone $Clone ..."
+            & uv build --quiet --python 3.14 --out-dir $Out $Clone
+            $Built = Get-ChildItem -Path $Out -Filter *.whl -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($LASTEXITCODE -ne 0 -or -not $Built) { Stop-Install "uv couldn't build the agent from the clone (its message is above)." }
+            $Wheel = $Built.FullName
+        }
+        Write-Host "Installing the agent from $Wheel ..."
         & uv tool install --force --python 3.14 $Wheel
+        if ($LASTEXITCODE -ne 0) {
+            # A stopped agent's process may still be releasing the program's files: try once more.
+            Start-Sleep -Seconds 5
+            & uv tool install --force --python 3.14 $Wheel
+        }
+        if ($LASTEXITCODE -ne 0) { Stop-Install "uv couldn't install the agent (its message is above). If a bounded-agent command still runs in another terminal (follow, dashboard, serve), stop it with Ctrl+C and run the installer again." }
+    } finally {
+        if ($Out) { Remove-Item -Recurse -Force $Out -ErrorAction SilentlyContinue }
     }
-    if ($LASTEXITCODE -ne 0) { Stop-Install "uv couldn't install the agent (its message is above). If a bounded-agent command still runs in another terminal (follow, dashboard, serve), stop it with Ctrl+C and run the installer again." }
     $Bin = "$(& uv tool dir --bin)".Trim()
     $env:Path = "$Bin;$env:Path"
     & uv tool update-shell | Out-Null
     & bounded-agent version
     if ($LASTEXITCODE -ne 0) { Stop-Install "bounded-agent doesn't run (its message is above)." }
+    if ($Upgrade) { & bounded-agent start --again }
 
     $DockerFound = $false
     if (Get-Command docker -ErrorAction SilentlyContinue) {
@@ -70,10 +105,16 @@
 
     if ($env:BRA_NO_SETUP) {
         Write-Host "Next: bounded-agent setup, then bounded-agent attach."
-    } else {
+    } elseif ($Upgrade) {
         & bounded-agent setup
+    } else {
+        & bounded-agent setup --offer-attach
     }
-    Write-Host ""
-    Write-Host "Next: start your system in Docker, then run: bounded-agent attach"
-    Write-Host "(In a new terminal, if bounded-agent isn't found in this one.)"
+
+    # Run as a file, this is a child of your terminal, which keeps the PATH it had.
+    $Known = @($PathBefore -split ';' | Where-Object { $_ -and ($_.TrimEnd('\') -ieq $Bin.TrimEnd('\')) })
+    if ($PSScriptRoot -and $Known.Count -eq 0) {
+        Write-Host ""
+        Write-Host "This terminal can't find bounded-agent yet: open a new terminal, or run it here as $Bin\bounded-agent.exe"
+    }
 } @args

@@ -231,8 +231,17 @@ def test_the_installers_install_this_version_with_uv_and_nothing_else():
                 and f"/releases/download/v${version}/bounded_response_agent-${version}-py3-none-any.whl" in text
                 and '"https://github.com/andrewhe6/bounded-response-agent"' in text)
         assert "uv tool install --force --python 3.14" in text and "bounded-agent setup" in text
-        # An upgrade stops the running agents first (found live: Windows won't replace files in use).
-        assert -1 < text.index("bounded-agent stop --all") < text.index("uv tool install --force")
+        # An upgrade stops the running agents first (found live: Windows won't replace files in use),
+        # and starts the same ones again after the install (found live, revision 12).
+        assert (-1 < text.index("bounded-agent stop --all") < text.index("uv tool install --force")
+                < text.index("bounded-agent start --again") < text.index("bounded-agent setup --offer-attach"))
+        # A first install offers to go on to attach; an upgrade doesn't.
+        assert "bounded-agent setup --offer-attach" in text
+        # From a clone, with no wheel named: built by uv into a temporary folder, from the clone's
+        # pyproject.toml, never the clone's own build folder (which keeps deleted modules).
+        assert 'uv build --quiet --python 3.14 --out-dir' in text and '^name = "bounded-response-agent"$' in text
+        # Run as a file, the script says when the terminal it came from can't find the command yet.
+        assert "This terminal can't find bounded-agent yet" in text
         assert "BRA_WHEEL" in text and "BRA_NO_SETUP" in text
         assert re.search(r"https://astral\.sh/uv/\$(UV_VERSION|UvVersion)/install\.(sh|ps1)", text)
         code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
@@ -269,4 +278,37 @@ def test_setup_runs_the_first_checks_and_says_what_comes_next(tmp_path, monkeypa
     (tmp_path / "key.txt").write_text(KEY, encoding="utf-8")
     assert firstrun.main(asker=Asker(answers, interactive=False)) == 0
     out = capsys.readouterr().out
-    assert "[ OK ] Python: 3.14" in out and "Next: bounded-agent attach" in out
+    assert "[ OK ] Python: 3.14" in out and firstrun.NEXT in out and "bounded-agent attach" in firstrun.NEXT
+
+
+def first_install(tmp_path, monkeypatch, reply="", projects=("running(2)",), interactive=True):
+    """`bounded-agent setup --offer-attach` as the installer runs it on a first install."""
+    from bounded_agent import check_setup, compose
+    from product.integration import Check
+
+    monkeypatch.setenv(paths.ENV, str(tmp_path / "conf"))
+    monkeypatch.setattr(check_setup, "base_checks", lambda: [Check("OK", "Python", "3.14")])
+    asked, attached = [], []
+    asker = Asker({"model_provider": "none"}, interactive=interactive,
+                  read=lambda prompt: asked.append(prompt) or reply)
+    found = [compose.Project(f"shop{index}", status, (tmp_path / "compose.yaml",))
+             for index, status in enumerate(projects)]
+    status = firstrun.main(asker=asker, offer_attach=True, projects=lambda: found,
+                           attach=lambda location, asker: attached.append(location) or 0)
+    return status, asked, attached
+
+
+def test_a_first_install_offers_to_attach_a_running_project(tmp_path, monkeypatch, capsys):
+    status, asked, attached = first_install(tmp_path, monkeypatch)
+    assert status == 0 and attached == [None]  # Enter takes yes: the guided attach, which asks which project
+    assert asked == ["A Compose project runs on this computer. Attach the agent to it now? [Y/n]: "]
+    assert firstrun.NEXT not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("case", ["no", "nothing runs", "no terminal"])
+def test_no_attach_offer_without_a_running_project_a_terminal_or_a_yes(tmp_path, monkeypatch, capsys, case):
+    status, asked, attached = first_install(
+        tmp_path, monkeypatch, reply="n" if case == "no" else "",
+        projects=("exited(1)",) if case == "nothing runs" else ("running(1)",), interactive=case != "no terminal")
+    assert status == 0 and attached == [] and len(asked) == (1 if case == "no" else 0)
+    assert firstrun.NEXT in capsys.readouterr().out

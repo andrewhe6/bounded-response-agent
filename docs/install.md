@@ -20,10 +20,10 @@ brings Python 3.14.
 
 ## 2. Install
 
-**Windows** (PowerShell):
+**Windows**, in PowerShell (it runs in your own session, so `bounded-agent` works there at once):
 
 ```powershell
-powershell -ExecutionPolicy ByPass -c "irm https://github.com/andrewhe6/bounded-response-agent/releases/latest/download/install.ps1 | iex"
+irm https://github.com/andrewhe6/bounded-response-agent/releases/latest/download/install.ps1 | iex
 ```
 
 **macOS and Linux:**
@@ -39,7 +39,8 @@ The installer:
 2. has uv install the agent's wheel from the release, with Python 3.14 if this computer has
    none, in a folder of its own, and put `bounded-agent` on your PATH;
 3. checks that Docker with Compose v2 is there, and says so if it isn't;
-4. runs `bounded-agent setup` (step 3 below).
+4. runs `bounded-agent setup` (step 3 below); on a first install, when a Compose project is
+   running, setup then offers to go straight on to `bounded-agent attach`.
 
 It needs no administrator rights or sudo, and changes nothing outside your user's folders.
 
@@ -51,10 +52,23 @@ configuration folder: ~/.bounded-response-conf
 runtime folder: C:\Users\<you>\.bounded-response-runtime\default
 ```
 
-If `bounded-agent` isn't found afterwards, open a new terminal: the installer added its folder to
-your PATH for new terminals.
+Run as a file (below), the script can't change the PATH of the terminal that ran it: when that
+terminal can't find `bounded-agent` yet, it says so and prints the command's full path. A new
+terminal finds it.
 
-**From files you were given, or read first.** Download `install.ps1` or `install.sh` and the
+**From a clone.** Before the release is public, or to read the script first, run it from a clone of
+this repository with no argument: it builds the clone with uv (into a temporary folder; the clone
+keeps the build's own `*.egg-info`, which git ignores) and installs that.
+
+```powershell
+powershell -ExecutionPolicy ByPass -File install\install.ps1
+```
+
+```sh
+sh install/install.sh
+```
+
+**From files you were given.** Download `install.ps1` or `install.sh` and the
 wheel (`bounded_response_agent-4.0.0-py3-none-any.whl`) from the
 [release](https://github.com/andrewhe6/bounded-response-agent/releases/latest), read the script,
 then give it the wheel:
@@ -99,8 +113,11 @@ check printed as `[ OK ]` (or `[WARN]` for no model) and `Setup OK.`, then the n
 again, it keeps every file that exists and changes nothing; to change your model, edit or remove
 `overrides.toml` in the configuration folder and run setup again.
 
-`bounded-agent attach` runs setup itself on a computer where it hasn't run, so after a manual
-install you can also go straight to attaching.
+On a first install the installer runs `bounded-agent setup --offer-attach`: at a terminal, when
+Docker runs a Compose project (the read-only `docker compose ls`), it asks "Attach the agent to it
+now? [Y/n]" and a yes goes on to the guided `bounded-agent attach`. `bounded-agent attach` also runs
+setup itself on a computer where it hasn't run, so after a manual install you can go straight to
+attaching.
 
 Without a terminal (a script), give the answers as options: `bounded-agent setup --base-url <url>
 --model <name> --key-file <a file holding the key>`, or `bounded-agent setup --no-model`. The key
@@ -121,18 +138,17 @@ Next: [attach the agent to a system](connect-a-system.md): `bounded-agent attach
 
 ## Upgrade
 
-Run the installer again (the one-line command, or the script with the new wheel); your folders
-are kept. It first stops every running agent (`bounded-agent stop --all`): on Windows a running
-agent holds its files open, and the upgrade couldn't replace them. Then start each system's agent
-again and check that its settings still pass:
+Run the installer again (the one-line command, the script in an updated clone, or the script with
+the new wheel); your folders are kept. It first stops every running agent (`bounded-agent stop
+--all`, which remembers which it stopped): on Windows a running agent holds its files open, and the
+upgrade couldn't replace them. After the install it starts those agents again (`bounded-agent
+start --again`). Then check that each system's settings still pass: `bounded-agent check <system>`.
 
-```
-bounded-agent version
-bounded-agent start <system>
-bounded-agent check <system>
-```
+If it stops with "Access is denied", a `bounded-agent` command still runs in another terminal
+(`follow`, `dashboard`, `serve`): stop it with Ctrl+C and run the installer again.
 
-Upgrading with uv or pipx by hand, stop the agents yourself first: `bounded-agent stop --all`.
+Upgrading with uv or pipx by hand, stop the agents yourself first (`bounded-agent stop --all`),
+and start them again afterwards (`bounded-agent start --again`).
 
 ## Uninstall
 

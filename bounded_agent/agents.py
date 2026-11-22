@@ -188,3 +188,49 @@ def stop(record: Attached, *, wait: float = 20.0) -> Status:
     stopped = not localhost.listening(current.port)
     return Status(not stopped, current.port, "stopped (ended after the wait)" if stopped else
                   f"still running on port {current.port}: stop it from its terminal or task manager")
+
+
+# `stop --all` remembers what it stopped, so `start --again` (the installer, after an upgrade)
+# starts exactly those agents again and no other (found live, revision 12: every upgrade left the
+# agents stopped). The record is used once, and only for a day.
+STOPPED = "stopped.json"
+AGAIN_WITHIN = 24 * 3600
+
+
+def stop_all(say: Callable[[str], None] = print, *, stop_one=None) -> int:
+    """`bounded-agent stop --all`: stop every running agent, and remember which."""
+    from bounded_agent import private
+
+    stop_one = stop_one or stop
+    stopped = [record.system for record in systems.attached()
+               if status(record).running and not stop_one(record).running]
+    private.write(paths.runtime_root() / STOPPED, json.dumps(
+        {"stopped": stopped, "at": datetime.now(timezone.utc).isoformat()}) + "\n", replace=True)
+    say(f"Stopped {', '.join(stopped)}; bounded-agent start --again starts them again." if stopped
+        else "No agent was running.")
+    return 0
+
+
+def start_again(say: Callable[[str], None] = print, *, start_one=None, now: datetime | None = None) -> int:
+    """`bounded-agent start --again`: start the agents the last `stop --all` stopped, within a day."""
+    start_one = start_one or start
+    path = paths.runtime_root() / STOPPED
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+        path.unlink()
+        names = record["stopped"]
+        age = ((now or datetime.now(timezone.utc)) - datetime.fromisoformat(record["at"])).total_seconds()
+    except (OSError, ValueError, KeyError, TypeError):
+        names, age = [], 0.0
+    if type(names) is not list or not 0 <= age <= AGAIN_WITHIN:
+        names = []
+    attached = {record.system: record for record in systems.attached()}
+    failed = 0
+    for name in names:
+        if name in attached:
+            state = start_one(attached[name])
+            say(f"Started {name} again: {state.url if state.running else state.detail}")
+            failed += 0 if state.running else 1
+    if not any(name in attached for name in names):
+        say("No agent to start again.")
+    return 1 if failed else 0

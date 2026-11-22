@@ -818,3 +818,32 @@ def test_detach_goes_on_past_a_file_still_in_use(home, monkeypatch):
     assert detach.detach("notes", Asker({"remove": True}, interactive=False), said.append) == 0
     assert not record.folder.exists() and (home / "runtime" / "notes").exists()
     assert "couldn't be removed: a file there is still in use" in said[-1]
+
+
+def test_an_upgrade_starts_again_exactly_the_agents_it_stopped(home, monkeypatch):
+    """Found live (revision 12): every upgrade left the agents stopped. `stop --all` remembers which
+    it stopped, and `start --again` (the installer, after the install) starts those once."""
+    from datetime import datetime, timedelta, timezone
+
+    for name in ("notes", "portal", "shop"):
+        systems.save(record_for(home, name))
+    running = {"notes", "portal"}
+    monkeypatch.setattr(agents, "status", lambda record: agents.Status(record.system in running, 8001, ""))
+    said = []
+    assert agents.stop_all(said.append, stop_one=lambda record: agents.Status(False, 8001, "stopped")) == 0
+    assert said == ["Stopped notes, portal; bounded-agent start --again starts them again."]
+    started = []
+    start = lambda record: started.append(record.system) or agents.Status(True, 8002, "running")  # noqa: E731
+    assert agents.start_again(said.append, start_one=start) == 0
+    assert started == ["notes", "portal"] and said[-1] == "Started portal again: http://127.0.0.1:8002"
+    # Used once: a second call starts nothing.
+    assert agents.start_again(said.append, start_one=start) == 0 and started == ["notes", "portal"]
+    assert said[-1] == "No agent to start again."
+    # A record older than a day is ignored, and a `stop --all` that stopped nothing starts nothing.
+    agents.stop_all(said.append, stop_one=lambda record: agents.Status(False, 8001, "stopped"))
+    later = datetime.now(timezone.utc) + timedelta(days=2)
+    assert agents.start_again(said.append, start_one=start, now=later) == 0 and started == ["notes", "portal"]
+    running.clear()
+    agents.stop_all(said.append)
+    assert said[-1] == "No agent was running."
+    assert agents.start_again(said.append, start_one=start) == 0 and started == ["notes", "portal"]

@@ -6,7 +6,8 @@
                                                 LOCATION, the projects whose labels say how they attach
     bounded-agent list                          the attached systems, their agents and their pin state
     bounded-agent start SYSTEM | stop SYSTEM    one system's agent, in the background
-    bounded-agent stop --all                    every running agent (the installer does, before an upgrade)
+    bounded-agent stop --all | start --again    every running agent, then the same ones again (the installer
+                                                does, around an upgrade)
     bounded-agent detach SYSTEM                 stop it and, after asking, remove its folders
     bounded-agent disable SYSTEM | enable SYSTEM pause its agent in place, or resume it (Q21)
     bounded-agent autostart on|off SYSTEM       whether its agent starts when you log in
@@ -91,6 +92,9 @@ def parser() -> argparse.ArgumentParser:
                             help="copy the model key from this file instead of asking for it (never printed)")
     setting_up.add_argument("--no-model", action="store_true",
                             help="no model for now: the agent watches and flags but analyzes nothing")
+    setting_up.add_argument("--offer-attach", action="store_true",
+                            help="then offer to attach a running Compose project (the installer does, on a "
+                                 "first install)")
     folder_options(setting_up, runtime=False)
 
     attaching = commands.add_parser("attach", help="attach the agent to a system: a Compose project, its folder, or "
@@ -116,11 +120,15 @@ def parser() -> argparse.ArgumentParser:
         command.add_argument("system", nargs="?" if verb in {"stop", "start"} else None)
         if verb == "stop":
             command.add_argument("--all", action="store_true",
-                                 help="stop every attached system's running agent (the installer does, before an upgrade)")
+                                 help="stop every attached system's running agent, and remember which (the installer does, "
+                                      "before an upgrade)")
         if verb == "start":
             command.add_argument("--port", type=int)
             command.add_argument("--at-login", action="store_true",
                                  help="start each agent that starts at login (what the login entry runs)")
+            command.add_argument("--again", action="store_true",
+                                 help="start again the agents the last `stop --all` stopped (the installer does, "
+                                      "after an upgrade)")
         if verb in {"detach", "review"}:
             answers_option(command)
         if verb == "review":
@@ -217,7 +225,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if command == "setup":
         from bounded_agent import firstrun
         return firstrun.main(base_url=args.base_url, model=args.model, key_file=args.key_file,
-                             no_model=args.no_model)
+                             no_model=args.no_model, offer_attach=args.offer_attach)
     if command == "attach":
         from bounded_agent import attach
         return attach.attach(args.location, asker_for(args), name=args.name, port=args.port, container=args.container)
@@ -225,12 +233,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         from bounded_agent import detach
         return detach.show()
     if command == "stop" and args.all:
-        from bounded_agent import agents, systems
-        stopped = [record.system for record in systems.attached()
-                   if agents.status(record).running and not agents.stop(record).running]
-        print(f"Stopped {', '.join(stopped)}: start each again with bounded-agent start <system>." if stopped
-              else "No agent was running.")
-        return 0
+        from bounded_agent import agents
+        return agents.stop_all()
+    if command == "start" and args.again:
+        from bounded_agent import agents
+        return agents.start_again()
     if command == "start" and args.at_login:
         from bounded_agent import autostart
         return autostart.start_all()

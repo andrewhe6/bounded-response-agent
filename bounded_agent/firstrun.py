@@ -8,7 +8,9 @@ a file) into the key file that `overrides.toml` names. With none, the agent stil
 and flags, but analyzes nothing; running setup again adds a model. Then it makes the local lock's
 key and runs the setup checker's first checks. Run again, it keeps every file that exists and
 changes nothing; to change one, edit it or remove it and run setup again. It never prints the
-key, never calls a model and attaches no system: that is `bounded-agent attach`.
+key and never calls a model. It attaches no system by itself: on a first install the installer
+passes `--offer-attach`, and setup then offers, at a terminal and when a Compose project runs, to
+go on to the guided `bounded-agent attach`.
 """
 
 from __future__ import annotations
@@ -126,8 +128,23 @@ def setup(asker: Asker, *, say: Callable[[str], None] = print) -> int:
     return 0
 
 
+NEXT = "Next: start your system in Docker (docker compose up -d), then run: bounded-agent attach"
+
+
+def running_project(projects=None) -> bool:
+    """Whether Docker runs a Compose project on this computer (the fixed, read-only `docker compose ls`)."""
+    from bounded_agent import compose
+
+    try:
+        found = projects() if projects else compose.projects()
+    except (compose.DockerUnavailable, OSError, ValueError):
+        return False
+    return any(project.status.startswith("running") for project in found)
+
+
 def main(*, base_url: str | None = None, model: str | None = None, key_file: Path | None = None,
-         no_model: bool = False, asker: Asker | None = None, check: bool = True) -> int:
+         no_model: bool = False, asker: Asker | None = None, check: bool = True, offer_attach: bool = False,
+         projects=None, attach=None) -> int:
     given = {"base_url": base_url, "model": model, "api_key_file": str(key_file) if key_file else None,
              "model_provider": "none" if no_model else None}
     asker = asker or Asker({key: value for key, value in given.items() if value})
@@ -142,6 +159,14 @@ def main(*, base_url: str | None = None, model: str | None = None, key_file: Pat
 
     print("Checking this computer ...")
     status = check_setup.report(check_setup.base_checks())
-    if not status:
-        print("Next: bounded-agent attach, to attach the agent to a system (docs/install.md).")
-    return status
+    if status:
+        return status
+    # A first install goes on to attach when a person is there to answer and a project runs.
+    if offer_attach and asker.interactive and running_project(projects) and asker.yes(
+            "attach_now", "A Compose project runs on this computer. Attach the agent to it now?", default=True):
+        if attach is None:
+            from bounded_agent.attach import attach
+        return attach(None, Asker())
+    from bounded_agent import systems
+    print("Next: bounded-agent status shows your attached systems." if systems.attached() else NEXT)
+    return 0

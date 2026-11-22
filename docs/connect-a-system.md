@@ -211,7 +211,7 @@ runtime folder and port.
 | `bounded-agent dashboard` | One page for every attached system: what waits, Pause and Resume, a link to each one's dashboard |
 | `bounded-agent disable <system>`, `enable <system>` | Pause an agent in place (no scan, analysis or control; it first offers to undo each lasting control it left), or resume it from where it left off |
 | `bounded-agent autostart on\|off <system>` | Whether its agent starts when you log in (attach asks; yes by default) |
-| `bounded-agent start <system>`, `stop <system>` | One system's agent in the background. `stop --all` stops every one, as the installer does before an upgrade |
+| `bounded-agent start <system>`, `stop <system>` | One system's agent in the background. `stop --all` stops every one and `start --again` starts the same ones again, as the installer does around an upgrade |
 | `bounded-agent check <system>` | That agent's setup; it prints no secret |
 | `bounded-agent serve <system>` | The same agent in this terminal, until Ctrl+C |
 

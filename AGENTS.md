@@ -50,7 +50,7 @@ request to implement, run, or deploy anything.
 | `contract_kit/` | The agent contract 1.2.0 (`docs/contracts/agent-contract-v1/`, decisions D19, D32 and D44): a copy of its JSON Schemas, kept identical by a test, and the strict validator for the subset they use (`validate.py`); the helper a Python system serves the contract with (`system.py`: its actions, probes, events, counters, identities and idempotent operations; `listener.py`: loopback HTTP with a Host check). Standard library only. A system vendors it with `SOURCE.json` (`tools/vendor_kit.py`) |
 | `templates/adapter/` | The adapter container template (O13b): a config-driven adapter that serves the agent contract for an app from its logs (a file, or a service's own output through Docker's GELF driver, with reviewed line patterns), health URLs and fixed admin calls; `bounded-agent attach` generates one from a project's config (Q3); its Dockerfile and hardened Compose override; a starter manifest and reference |
 | `deploy/` | The agent's own image and the Compose override that attaches it to one system's network (O13d): built locally, never pushed, no socket, dashboard on loopback; `bounded-agent attach --container` writes the same from an installed agent (Q2e) |
-| `install/` | The one-line installers attached to each release (Q7): `install.ps1` for Windows, `install.sh` for macOS and Linux. They install uv if it's missing (pinned), and uv installs Python 3.14 and this version's wheel; then `bounded-agent setup`. No administrator rights |
+| `install/` | The one-line installers attached to each release (Q7): `install.ps1` for Windows, `install.sh` for macOS and Linux. They install uv if it's missing (pinned), and uv installs Python 3.14 and this version's wheel (run from a clone with no wheel named, the clone, built by uv into a temporary folder); then `bounded-agent setup`, which on a first install offers to attach a running Compose project. An upgrade starts again the agents it stopped. No administrator rights |
 | `reference/` | The reviewed warehouse reference and policy (digest pinned in code) |
 | `integrations/warehouse/contract/`, `tests/fixtures/warehouse_lab/` | The lab's contract and its `service.py`, `components.py` and `traffic.py`, vendored at the pinned lab tag with `SOURCE.json`; `tests/lab_fixture.py` runs them in process. The lab itself lives in the `bounded-response-docker` repo's `warehouse/` folder |
 | `tests/fixtures/portal/` | The document portal's `portal.py`, `worker.py` and `net.py`, vendored from the lab with `SOURCE.json`; `tests/portal_fixture.py` runs them in process behind the contract connector and `manifests/portal/`. The portal itself lives in the `bounded-response-docker` repo's `portal/` folder |
@@ -185,8 +185,9 @@ the `legacy-main` tag.
   resources.
 - `bounded-agent attach` (D26) runs only the fixed, read-only `docker compose
   ls`, `docker compose config` and, to propose a log format, `docker compose
-  logs --no-color --tail 50 <service>` (D38), on this computer's engine and
-  never from a container, and keeps only a project's services, loopback ports,
+  logs --no-color --tail 50 <service>` (D38); setup's offer to attach, on a
+  first install, runs only `docker compose ls`. They run on this computer's
+  engine, never from a container, and attach keeps only a project's services, loopback ports,
   health checks, networks and labels, never its environment, and of the logs
   only a count of the lines a format reads. A Compose label
   (`bounded-response.attach`) says only how a service attaches: it never adds
