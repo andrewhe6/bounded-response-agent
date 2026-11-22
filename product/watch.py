@@ -116,6 +116,14 @@ class CallLedger:
                 self.store.record_calls(now, calls)
 
 
+def _after(event: dict[str, Any], moment: datetime) -> bool:
+    """Whether an event happened after a moment, by its own timestamp."""
+    try:
+        return datetime.fromisoformat(str(event.get("timestamp")).replace("Z", "+00:00")) > moment
+    except ValueError:
+        return False
+
+
 class Watch:
     """The tick logic over one connector. The server supplies the stage snapshot and the starters."""
 
@@ -149,6 +157,7 @@ class Watch:
         self.ledger = CallLedger(store=store, now=clock())
         self.enabled = True
         self.resume_note = False             # Q21a: the first scan after a resume says what was lost
+        self.paused_at: datetime | None = None  # when the agent paused: later events are never skipped
         self.last_seen: datetime | None = None
         self.status, self.message = "starting", "Waiting for the first scan."
         self.last_scan: dict[str, Any] | None = None
@@ -602,10 +611,16 @@ class Watch:
         elif self.resync:
             self.resync = False
             self.quiet_since = now  # a control just changed: the quiet period starts over
+            # Found live (revision 12): a control that ended just before a pause left this skip for the
+            # first scan after the resume, which then skipped what happened while the agent was
+            # paused. The Executor's probe events are older than the pause; anything later is read.
+            paused_at, self.paused_at = self.paused_at, None
+            later = [event for event in new if paused_at is not None and _after(event, paused_at)]
             self.note("info", f"resumed at event {scan['latest_sequence']}; the Executor's own probe events "
-                              "were not scanned")
-            self.skipped.update(event["event_id"] for event in new)  # the evidence view says so
-            new = []
+                              "were not scanned" + (f"; the {len(later)} event(s) since the pause are read" if later
+                                                     else ""))
+            self.skipped.update(event["event_id"] for event in new if event not in later)  # the evidence view says so
+            new = later
             self.detector.rebaseline(scan["run_id"], scan.get("metrics"), now)
             rebased = True
             if scan["healthy"] is False and snap.get("mission_failed"):
@@ -615,7 +630,7 @@ class Watch:
                                        "reported; nothing is analyzed while it is down (0 model calls)")
                 self.healthy = False
         if self.resume_note:
-            self.resume_note = False
+            self.resume_note, self.paused_at = False, None
             lost = scan.get("lost") or 0
             self.note("info", f"resumed at event {scan['latest_sequence']}: "
                       + (f"{lost} event(s) left the system's retained log while the agent was paused, unread"

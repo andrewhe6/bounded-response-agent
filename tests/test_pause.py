@@ -161,3 +161,22 @@ def test_disable_offers_the_undo_the_agent_already_proposed(s, attached_signin):
     asker = Asker(interactive=True, read=lambda question: next(replies), write=said.append)
     assert pausing.disable("signin", asker, said.append, agent=agent_for(s), sleep=lambda seconds: time.sleep(0.05)) == 0
     assert "Undone and verified" in "\n".join(said) and s.system.disabled == set()
+
+
+def test_what_happened_while_paused_is_read_even_right_after_an_undo(s, attached_signin):
+    """Found live (revision 12): an undo that ended just before the pause left the watch's skip of
+    the Executor's own events for the first scan after the resume, which then skipped the failed
+    sign-ins made while the agent was paused. Events after the pause are now always read."""
+    s.app.state.watch.clock = lambda: s.system.now  # the app's and the agent's clocks agree, as on one computer
+    applied_both(s)
+    said, replies = [], iter(["y", "y"])
+    asker = Asker(interactive=True, read=lambda question: next(replies), write=said.append)
+    assert pausing.disable("signin", asker, said.append, agent=agent_for(s), sleep=lambda seconds: time.sleep(0.05)) == 0
+    assert "Undone and verified" in "\n".join(said) and s.system.disabled == set()
+    s.system.tick(61)
+    s.system.failures("198.51.100.40", 6)  # while the agent is paused
+    assert s.browser.post("/api/agent/pause", json={"paused": False}).status_code == 200
+    tick(s.browser, s.app)
+    lines = log(s.browser)
+    assert any("the 6 event(s) since the pause are read" in line for line in lines), lines[-6:]
+    assert any(line.startswith("flagged: 5 failed sign-ins from 198.51.100.40") for line in lines)
