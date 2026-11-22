@@ -19,7 +19,7 @@ from integrations.warehouse.impact import BACKUP, EFFECTS
 from product.timeutil import timestamp
 
 # Updating the active policy requires deliberate review and a new pinned digest.
-REVIEWED_POLICY_SHA256 = "4dccd9304d20d649a2cfb305e83091f3d264974787534114f6bab15acf387cd5"
+REVIEWED_POLICY_SHA256 = "0ebca5cc8719bc2b58a9041ed591c3b124fcd9e42e1cd6cf4bafb6cfe2c2acc7"
 REVIEWED_REFERENCE_VERSION = "0.8.0-reviewed"
 # Containment that needs a suspicious transfer the action stops, cited by the proposal, that no
 # approved change covers (reference 0.6.0).

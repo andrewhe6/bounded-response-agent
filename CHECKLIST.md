@@ -58,9 +58,9 @@ The app folders share no code. Each has its own Compose project, contract,
 
 1. [O. Finish connectable systems](#o-finish-connectable-systems): the lab release, the live checks and the
    tags.
-2. [Q's release](#q-attach-to-any-system), `v4.0.0`, on agent pull request #19's merge commit `caee620`.
-3. [X. Clean up the repository](#x-clean-up-the-repository), on the branch `cleanup` from `main`, before the
-   other sections' branches (or they rebase onto it), so that they build on its words.
+2. [X. Clean up the repository](#x-clean-up-the-repository), on the branch `cleanup` from `main`, before the
+   other sections' branches (or they rebase onto it), so that they build on its words and its fixes.
+3. [Q's release](#q-attach-to-any-system), `v4.0.0`, on the merge commit of section X's pull request.
 4. Then any section, each on its own branch. The links between sections are soft: U1 records T2's tags, and
    V3 gives the systems that attach through an adapter something to apply. A suggested order: T first (the
    others build on it), then U, then V and W, which need lab releases. Y builds on X's words. Z's tasks stand
@@ -75,7 +75,7 @@ Section O's code merged in agent pull request #16 (squash commit `053760a`,
 controls) moves to [V3](#v-more-options), and O13's last box (someone else
 connects an app) to [Q's done-when](#q-attach-to-any-system).
 
-- [ ] **O15d, O16a Lab release.** Repo bounded-response-docker. Lab pull request #11 merges once `verify.py` passes in Docker, with `--local` and with `--in-process`, for `portal/` and `warehouse/`; `portal-v1.0.0` and `warehouse-v3.2.0` are tagged and released on its merge commit. Then, in this repository, the vendored fixtures' `SOURCE.json` files name the published tags.
+- [ ] **O15d, O16a Lab release.** Repo bounded-response-docker. Lab pull request #11 merges once `verify.py` passes in Docker, with `--local` and with `--in-process`, for `portal/` and `warehouse/`; `portal-v1.0.0` and `warehouse-v3.2.0` are tagged and released on its merge commit. Then, in this repository, the vendored fixtures' `SOURCE.json` files name the published tags. *Until then the demo guides, which name `warehouse-v3.2.0`, `portal/`, `signin/` and `authlog/`, work only from the lab's branches. The lab's `warehouse/README.md` line 49 then links to `docs/systems/warehouse.md`, and `docs/warehouse-integration.md` is removed here.*
 - [ ] **O19 Live checks.** Within 60 model calls (D18), recorded in `docs/releases/v3.md`: the portal's rows, the warehouse's rows through its adapter, two agents side by side, and a restart reconciled.
 - [ ] **Tags.** `v3.0.0`, once the record is on `main`. `v2.0.0` was never tagged: tag it on pull request #15's merge commit `06acdc9`.
 - **Done when:**
@@ -92,7 +92,8 @@ Decisions D26, D27, D32–D41 and D44. Built: agent pull request #19, squash com
 pull request #12. Every task and its evidence is in [the checklist it merged with][q-full], and the live
 record in [v4.md](docs/releases/v4.md). What is left:
 
-- [ ] **Q1b, Q6 Release.** `v4.0.0` tagged on `caee620` and released with its wheel and the two installers, recorded in [docs/releases/v4.md](docs/releases/v4.md). Nothing is published to a registry (D24).
+- [ ] **Q1b, Q6 Release.** `v4.0.0` tagged on the merge commit of section X's pull request, whose X8 has the long-run fix, and released with its wheel and the two installers, recorded in [docs/releases/v4.md](docs/releases/v4.md). Nothing is published to a registry (D24). *Changed on 2026-11-22 (Person A): it was to be `caee620`, where an instance stops acting after an hour.*
+- [ ] **Not checked live with this build.** A first attach and its review, a mapping, an approval, a rejection with its re-think and an undo (each is tested offline, and each ran live in an earlier build: [v4.md](docs/releases/v4.md)); the installers on macOS; `install.ps1` where uv isn't installed yet.
 - **Done when:**
   - [ ] Someone outside the team installs it from the release and, following only the guides, attaches it to an off-the-shelf Compose app and to another team's Docker lab, with no edit to `product/`, `webapp/` or `integrations/` (O13's last box). *A person's check after the release.*
   - [ ] The sign-in demo runs end to end, offline and live: repeated failed sign-ins are detected, a rate limit is applied automatically and recorded, a higher-impact action waits for approval while new events are processed, an unsupported proposal is saved for review and a protected target is denied (Q16). *Offline in full; live, all but an approval (left to a person), a recommendation and a protected target, which the model didn't produce in these runs ([v4.md](docs/releases/v4.md#attach-like-usb-c-q8-q16)).*
@@ -219,6 +220,10 @@ README follow at each lab app's next release.
 - [ ] **X7 Verify.** The offline suite before and after each task, with the counts in the commit messages; the wheel built and installed from a copy of the tree; and one live run of the installed wheel through the loop on the sign-in app, within 25 model calls, recorded in [docs/releases/X-cleanup.md](docs/releases/X-cleanup.md). *Offline done. Live, 11 of 25 calls: the upgrade, the loop from a flag to a contained follow-up with an automatic limit, a request that waited while the loop went on, and disable and enable. Left for a person: a first attach and review, a mapping, an approval, a rejection with its re-think, and an undo.*
 - [ ] **X8 Fix what was found.** The findings are in [X-cleanup.md](docs/releases/X-cleanup.md#found-and-fixed); gaps in functionality are in the sections they fit and in [Z](#z-reliability-and-safety-gaps).
   - [x] **X8a Long runs (D45).** On a run older than 60 minutes, or longer than the events its system keeps, nothing could be analyzed, approved, run automatically or undone. Events that only left the log are no longer a gap; automatic actions need the whole window, part of one needs approval and says so, and an undo works once its control's event has left the log. Contract systems only. Evidence: `tests/contract/test_long_runs.py`, [long runs](docs/parts/investigation.md#on-a-long-run).
+  - [x] **X8b Small fixes.** `requests` and `approve` with a disabled instance; the retired keys of `overrides.toml`; *all options* on the Proposal card; `check`'s wording; a drafted label's period; `follow` into a file; a refused step that names the possible targets.
+  - [x] **X8c The policy's sentence.** `POL-WH-RESPONSE` no longer says that an operator is always watching; pinned again, wording only (0002, eighth amendment).
+  - [x] **X8d Docs.** Every doc read against the code: `response.md`, the attach guide, the agent contract's `dropped_events` and `warehouse.md` corrected; a page for the lab's old link; section Z.
+  - [ ] **X8e Live.** The fixes on the sign-in app within the 14 calls left of X7's 25, recorded in [X-cleanup.md](docs/releases/X-cleanup.md#live-run).
 - **Done when:**
   - [x] Every doc, page, message and model instruction uses the glossary's words, and a test keeps the retired ones out.
   - [ ] Nothing behaves differently for X1 to X7: the same tests pass (less the dead code's own, each named), and the installed wheel attaches and runs the loop live.

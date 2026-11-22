@@ -264,10 +264,11 @@ def _own_option(proposal: dict[str, Any], comparison: dict[str, Any], profile: A
         if entry is None or getattr(entry, "repair", False) or operation == profile.monitoring_action:
             raise ResponsePolicyError(f"{operation} isn't an operation this system declares: put it in "
                                       "recommendations for the operator, never in a step.")
-        if not _target_ok(profile.catalog, operation, step["target"]) or (
-                getattr(entry, "targeting", None) is not None
-                and step["target"] not in ((candidates.get(operation) or {}).get("targets") or [])):
-            raise ResponsePolicyError(f"Step {index + 1}'s target must be one the evidence names for {operation}.")
+        targeted = getattr(entry, "targeting", None) is not None
+        named = ((candidates.get(operation) or {}).get("targets") or []) if targeted else [entry.target]
+        if not _target_ok(profile.catalog, operation, step["target"]) or (targeted and step["target"] not in named):
+            raise ResponsePolicyError(f"Step {index + 1}'s target must be one the evidence names for {operation}: "
+                                      + (", ".join(named) or "none"))
         holder = {"action": operation, "target": step["target"], "parameters": step["parameters"],
                   "duration_seconds": step["duration_seconds"]}
         _targeting(holder, {"targets": [step["target"]]}, profile)

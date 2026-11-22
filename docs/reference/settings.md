@@ -27,11 +27,12 @@ Every key is required.
 | `model` | The model's name | 1–120 characters |
 | `base_url` | The gateway's base URL | HTTPS, or HTTP on loopback |
 | `api_key_file` | The file that holds the key; relative paths resolve beside this file | — |
-| `mcp_server_url` | The instance's own MCP endpoint | A loopback `/mcp` URL |
-| `trace_directory` | Unused today; kept so that older files still load | A string |
 | `max_tool_calls` | Tool calls per agent | 1–32 |
 | `max_api_rounds` | Model rounds per agent | 2–16 |
 | `max_output_tokens` | Output tokens per call | 300–8,000 |
+
+`mcp_server_url` and `trace_directory` are retired: an old file that still has them loads, and nothing reads
+them.
 
 ## `integrations.toml`
 

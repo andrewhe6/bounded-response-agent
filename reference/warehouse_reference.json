@@ -262,7 +262,7 @@
       "limitations": [
         "Reviewed for this synthetic lab only. Controls change only the local Docker warehouse lab, never a real system.",
         "Modeled process telemetry and change records do not prove intent or payload safety. A blocked destination, a restricted flow or a disabled account does not prove a clean host.",
-        "An automatic action runs only inside an analysis, and analyses run only while the dashboard is open, so an operator is always watching and can switch it off.",
+        "An automatic action runs only inside an analysis, which starts only while a dashboard is open, unless the operator set analyze_headless: then, within the same limits, with no one watching. The operator can switch it off at any time.",
         "An option never runs automatically if it may cut a flow, besides the activity it targets, that neither the reviewed baseline approves nor a pinned map covers (D28). Only a pinned map counts."
       ]
     }

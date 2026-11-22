@@ -87,6 +87,25 @@ def test_example_settings_file_is_valid() -> None:
     example = Path(__file__).resolve().parents[2] / "config" / "overrides.example.toml"
     loaded = load_settings(example)
     assert loaded.max_api_rounds >= 8 and loaded.max_output_tokens >= 4000
+    text = example.read_text(encoding="utf-8")
+    assert "mcp_server_url" not in text and "trace_directory" not in text  # retired: nothing reads them
+
+
+def test_an_older_settings_file_loads_with_its_retired_keys_and_no_others(tmp_path) -> None:
+    config = tmp_path / "overrides.toml"
+    lines = ['model = "synthetic-test-model"', 'base_url = "https://gateway.example.test/v1"', 'api_key_file = "key.txt"',
+             'max_tool_calls = 3', 'max_api_rounds = 4', 'max_output_tokens = 4000']
+    config.write_text("\n".join(lines), encoding="utf-8")
+    plain = load_settings(config)
+    config.write_text("\n".join([*lines, 'mcp_server_url = "anything"', "trace_directory = 7"]), encoding="utf-8")
+    assert load_settings(config) == plain
+    for extra in ('unknown = "x"', 'trace_dir = "runtime"'):
+        config.write_text("\n".join([*lines, extra]), encoding="utf-8")
+        with pytest.raises(ValueError, match="missing or unknown fields"):
+            load_settings(config)
+    config.write_text("\n".join([*lines[1:], 'mcp_server_url = "x"']), encoding="utf-8")
+    with pytest.raises(ValueError, match="missing or unknown fields"):  # a retired key replaces none
+        load_settings(config)
 
 
 def test_the_report_rules_are_in_every_instruction_and_a_disagreeing_report_is_corrected_once(s, monkeypatch):

@@ -213,7 +213,18 @@ def asker_for(args: argparse.Namespace):
         raise SystemExit(f"{PROG}: {error}") from None
 
 
+def lines_as_they_come() -> None:
+    """Write each line as it is printed, when the output is a file or a pipe too: `follow ... > file`
+    wrote nothing until it ended."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(line_buffering=True)
+        except (AttributeError, ValueError, OSError):
+            pass  # not a text stream of the interpreter's own
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    lines_as_they_come()
     args = parser().parse_args(argv)
     if args.command == "version":
         print(f"bounded-response-agent {__version__}")

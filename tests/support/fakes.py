@@ -12,13 +12,13 @@ from product.investigation import InvestigationSettings
 def settings() -> InvestigationSettings:
     """Response and analysis tests: 3 tool calls, 5 model rounds, 800 output tokens."""
     return InvestigationSettings("synthetic-test-model", "https://gateway.example.test/v1",
-                           Path("unused.key"), "http://127.0.0.1:8000/mcp", 3, 5, 800)
+                           Path("unused.key"), 3, 5, 800)
 
 
 def investigation_settings() -> InvestigationSettings:
     """Investigation tests: 3 tool calls, 4 model rounds, 800 output tokens."""
     return InvestigationSettings("synthetic-test-model", "https://gateway.example.test/v1",
-                           Path("unused.key"), "http://127.0.0.1:8000/mcp", 3, 4, 800)
+                           Path("unused.key"), 3, 4, 800)
 
 
 class FakeModel:

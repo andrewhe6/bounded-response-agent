@@ -4,6 +4,7 @@ or a real lab."""
 
 from __future__ import annotations
 
+import io
 import subprocess
 import sys
 import tomllib
@@ -86,6 +87,19 @@ def test_the_command_prints_its_version_and_runs_the_checker_and_the_server(monk
         cli.main(["connect", "--read-url", "http://127.0.0.1:8775"])  # `bra connect` became `draft`
     # The clone keeps a script for the checker, which the launcher runs.
     assert (REPO / "dev" / "check_setup.py").is_file()
+
+
+def test_each_line_is_written_as_it_is_printed_to_a_file_too(monkeypatch):
+    """`bounded-agent follow ... > file` wrote nothing until it ended (found in section X)."""
+    raw = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(io.BufferedWriter(raw), encoding="utf-8"))
+    cli.lines_as_they_come()
+    print("stage: watching")
+    written = raw.getvalue().decode().strip()
+    monkeypatch.setattr(sys, "stdout", object())  # a stream that can't be changed is left as it is
+    cli.lines_as_they_come()
+    monkeypatch.undo()
+    assert written == "stage: watching"
 
 
 def test_pyproject_matches_the_pins_and_names_the_command():

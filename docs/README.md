@@ -69,3 +69,4 @@ Live records: what ran, what happened, and what was found. Each keeps the words 
   [v4](releases/v4.md), [X: the cleanup](releases/X-cleanup.md)
 - Draft contracts that aren't built: [orders platform](contracts/orders-v1/README.md), and the superseded
   [warehouse v1](contracts/warehouse-v1/README.md)
+- [A page that moved](warehouse-integration.md), which the lab's README still links to

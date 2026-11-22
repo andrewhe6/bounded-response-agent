@@ -360,6 +360,23 @@ undone. For every system that speaks the agent contract:
 No action, limit, target, tier, rule or review date changes. The warehouse connector is unchanged: it
 still needs the whole run.
 
+### Eighth amendment: wording only (the headless sentence)
+
+*Approved by Person A on 2026-11-22.*
+
+One limitation of `POL-WH-RESPONSE` said that analyses run only while the dashboard is open, so an operator
+is always watching. That stopped being true with `[watch] analyze_headless` (third amendment), which attach
+sets for every system it attaches (D39). It now says:
+
+> An automatic action runs only inside an analysis, which starts only while a dashboard is open, unless the
+> operator set analyze_headless: then, within the same limits, with no one watching. The operator can switch
+> it off at any time.
+
+No action, limit, target, tier, rule or review date changed. `POL-WH-RESPONSE` is pinned again as
+`0ebca5cc8719bc2b58a9041ed591c3b124fcd9e42e1cd6cf4bafb6cfe2c2acc7` in
+`integrations/warehouse/grant.py` (reference still `0.8.0-reviewed`), and the warehouse adapter's copy in
+`manifests/lock.json`.
+
 ## Model budget
 
 These caps cover every live model call: Analyze runs, scorecards and the monitoring loop. They are

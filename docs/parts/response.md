@@ -14,7 +14,8 @@ flowchart LR
     C --> M["Model picks one option<br/>and explains it"]
     M --> V{"Trusted code<br/>checks the pick"}
     V -- "valid" --> P["Proposal"]
-    V -- "one correction" --> M
+    V -- "a citation: one correction" --> M
+    V -- "refused" --> X["Nothing proposed"]
     P --> G["Policy Gate"]
     G -- "you reject it" --> T["Re-think, at most twice"] --> M
 ```
@@ -41,9 +42,9 @@ Trusted code computes it from one capture, before any model reads it. Each optio
 | `enables` | The next step of a plan, if it makes one possible |
 | `supporting_event_ids` | The events a proposal must cite |
 
-A contract system's comparison comes from its manifest's `comparison` model. With none, continued monitoring
-is the only option. A [pinned map](mapping.md) can change the business functions and the ranks, and an
-unreviewed flow adds caution.
+A contract system's comparison comes from its manifest's `comparison` model. With none, the options are
+continued monitoring and the targeted controls whose target the evidence names. A [pinned map](mapping.md) can
+change the business functions and the ranks, and an unreviewed flow adds caution.
 
 ## How it works, step by step
 
@@ -51,7 +52,9 @@ unreviewed flow adds caution.
 2. **Ask the model**, within the analysis's budget, with the report, the comparison, the policy, the saved
    options and, after a rejection, your reason as quoted data.
 3. **Check the pick.** The action and its exact target, its values within their bounds, the citations, the
-   comparison of every other option, and the plan's next step. One invalid reply gets one correction.
+   comparison of every other option, and the plan's next step. An invalid citation gets one correction. A pick
+   that the checks refuse isn't tried again, and nothing is proposed. A reply in the wrong shape is analyzed
+   once more after 30 seconds.
 4. **Make the proposal**, bound to the run, the capture's digest, the policy's digest and the report. It
    expires after 15 minutes, or when the system changes under it.
 5. **Hand it on** to the Policy Gate.

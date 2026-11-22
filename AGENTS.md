@@ -24,7 +24,7 @@ run or deploy anything.
   included: the MVP (section M, decision D8), the product (section N, D14) and connectable systems (section
   O, D18), each on one branch per repository, one commit per task, one pull request per repository; section
   Q's simplest connection and its loop (Q17–Q28), on the branch `attach`, safety boundary changes included;
-  and the cleanup (section X), its glossary included, on the branch `cleanup`.
+  and the cleanup (section X), its glossary and its fixes (X8, D45) included, on the branch `cleanup`.
 - When a plan task's work merges, tick its boxes in [CHECKLIST.md](CHECKLIST.md) in the same pull request.
 - After editing, summarize what changed, why, and how to verify it.
 

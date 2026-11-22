@@ -120,8 +120,7 @@ def check_model_settings() -> list[Result]:
         return [Result("FAIL", "Model settings", f"overrides.toml: {error}",
                        "Run bounded-agent setup, or fix the file: config/overrides.example.toml shows every key.")]
     results = [Result("OK", "Model settings", f"overrides.toml is valid; model {settings.model}, "
-                      f"up to {settings.max_api_rounds} model calls per stage"),
-               Result("OK", "MCP URL", "mcp_server_url is a loopback /mcp URL")]
+                      f"up to {settings.max_api_rounds} model calls per agent in an analysis")]
     try:
         investigation.load_api_key(settings.api_key_file)
         results.append(Result("OK", "API key", f"{settings.api_key_file.name} holds one key (not shown)"))

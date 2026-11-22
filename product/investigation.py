@@ -221,13 +221,12 @@ class InvestigationSettings:
     model: str
     base_url: str
     api_key_file: Path
-    mcp_server_url: str
     max_tool_calls: int
     max_api_rounds: int
     max_output_tokens: int
 
 
-def _url(value: Any, *, loopback_only: bool = False) -> str:
+def _url(value: Any) -> str:
     if type(value) is not str or not 1 <= len(value) <= 2048:
         raise ValueError("A configured URL is missing or invalid.")
     parsed = urlparse(value)
@@ -238,9 +237,7 @@ def _url(value: Any, *, loopback_only: bool = False) -> str:
     if (parsed.scheme not in {"http", "https"} or not parsed.hostname or port == 0
             or parsed.username or parsed.password or parsed.query or parsed.fragment):
         raise ValueError("A configured URL is invalid or contains credentials.")
-    if loopback_only and (parsed.hostname not in {"127.0.0.1", "localhost"} or parsed.path != "/mcp"):
-        raise ValueError("The configured MCP URL must be the local /mcp endpoint.")
-    if not loopback_only and parsed.scheme == "http" and parsed.hostname not in {"127.0.0.1", "localhost"}:
+    if parsed.scheme == "http" and parsed.hostname not in {"127.0.0.1", "localhost"}:
         raise ValueError("A remote model gateway must use HTTPS.")
     return value
 
@@ -252,6 +249,10 @@ def model_configured(path: Path | None = None) -> bool:
     except ValueError:
         return False
     return True
+
+
+# Required until section X, and read by nothing: an older file that still has them loads.
+RETIRED_KEYS = {"mcp_server_url", "trace_directory"}
 
 
 def load_settings(path: Path | None = None) -> InvestigationSettings:
@@ -270,9 +271,8 @@ def load_settings(path: Path | None = None) -> InvestigationSettings:
         data = tomllib.loads(raw.decode("utf-8-sig"))
     except (OSError, UnicodeError, tomllib.TOMLDecodeError) as error:
         raise ValueError(f"Investigation configuration unavailable ({type(error).__name__}).") from None
-    expected = {"model", "base_url", "api_key_file", "mcp_server_url",
-                "trace_directory", "max_tool_calls", "max_api_rounds", "max_output_tokens"}
-    if type(data) is not dict or set(data) != expected:
+    expected = {"model", "base_url", "api_key_file", "max_tool_calls", "max_api_rounds", "max_output_tokens"}
+    if type(data) is not dict or set(data) - RETIRED_KEYS != expected:
         raise ValueError("Investigation configuration has missing or unknown fields.")
     model = data["model"]
     if type(model) is not str or not 1 <= len(model) <= 120:
@@ -288,10 +288,7 @@ def load_settings(path: Path | None = None) -> InvestigationSettings:
         value = data[name]
         if type(value) is not int or not minimum <= value <= maximum:
             raise ValueError(f"Invalid Investigation limit: {name}.")
-    if type(data["trace_directory"]) is not str:
-        raise ValueError("Invalid trace directory setting.")
     return InvestigationSettings(model=model, base_url=_url(data["base_url"]), api_key_file=key_path,
-                           mcp_server_url=_url(data["mcp_server_url"], loopback_only=True),
                            max_tool_calls=data["max_tool_calls"], max_api_rounds=data["max_api_rounds"],
                            max_output_tokens=data["max_output_tokens"])
 

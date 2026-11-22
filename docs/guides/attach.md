@@ -128,7 +128,8 @@ would flag ordinary work, and fix any wording.
 
 **The comparison is the one part the draft leaves to you.** It says what activity groups into units,
 what each control stops and what the mission needs. Without it, Bounded Response still flags and
-analyzes, but proposes only continued monitoring. `templates/adapter/manifest.example.json` is a
+analyzes, but proposes only continued monitoring and the targeted controls whose target the evidence
+names. A control with one exact target needs it. `templates/adapter/manifest.example.json` is a
 complete example.
 
 Before the question, the review asks what a drafted policy lacks:
@@ -254,6 +255,7 @@ only, and reads no container counters.
 - **Attach finds no project.** Start the system first (`docker compose up -d`), or give its folder.
 - **The check fails.** `bounded-agent check <system>` says what to fix. Run
   `bounded-agent attach <system>` again; it continues where it stopped.
-- **Only monitoring is proposed.** The manifest has no comparison yet (step 4).
+- **Only monitoring is proposed.** The manifest has no comparison yet, and no targeted control fits
+  what was flagged (step 4).
 - **The instance observes only.** The manifest isn't pinned, or a pinned file changed. Review it
   again. `bounded-agent status` and the System tab say which.

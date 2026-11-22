@@ -115,6 +115,11 @@ def _words(name: str) -> str:
     return name.replace("_", " ")
 
 
+def _label(description: str) -> str:
+    """An action's description as a label: a phrase inside other sentences, so with no period at its end."""
+    return (description.strip().rstrip(".").rstrip() or description)[:200]
+
+
 def starter_detection(system: str, capabilities: dict[str, Any]) -> dict[str, Any]:
     """The draft's rules, their labels and its counters, from what the system says it reports."""
     letter = system[0].upper() if system[0].upper() != "S" else "R"  # S IDs are the standard rules'
@@ -226,8 +231,8 @@ def draft(client: Any, *, ask_target: Callable[[dict[str, Any]], str] | None = N
             words = {"target": item["target"]}
         action = {"name": item["name"], "kind": item["kind"], "target": item["target"],
                   "reversal": item["reversal"], "disruption": max(1, item["disruption"]), "executable": True,
-                  "autonomy": False, "label": item["description"][:200],
-                  "reversal_label": (back["description"] if back else "Lift the control.")[:200]
+                  "autonomy": False, "label": _label(item["description"]),
+                  "reversal_label": _label(back["description"] if back else "Lift the control")
                   if item["reversal"] else None,
                   "could_stop": stops.format(**words)[:200],
                   "mission_disruption": costs.format(**words)[:200]}

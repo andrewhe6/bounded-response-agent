@@ -67,7 +67,7 @@ def test_a_complete_setup_passes_without_printing_the_key(setup, capsys):
     assert checker.main([]) == 0
     output = capsys.readouterr().out
     assert "Setup OK." in output and "[FAIL]" not in output and KEY not in output
-    for name in ("Python", "Requirements", "Model settings", "MCP URL", "API key", "Connector: warehouse (Warehouse lab), "
+    for name in ("Python", "Requirements", "Model settings", "model calls per agent", "API key", "Connector: warehouse (Warehouse lab), "
                  "connector interface 2; [warehouse] is valid", "Lab settings", "Docker", "Lab:", "Port 8000",
                  "Ports 8765, 8766"):
         assert name in output, name

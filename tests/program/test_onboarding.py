@@ -182,6 +182,9 @@ def test_the_sign_in_app_drafts_whole_with_no_manifest_written_by_hand(tmp_path,
         assert all(bounds["default"] == bounds["minimum"] for bounds in mine["parameters"].values())
         assert mine["reversal"] == action["reversal"] and mine["autonomy"] is False
     assert drafted["rate_limit_logins"]["could_stop"] == "what the client it names does beyond the limit, for a while"
+    # A label is a phrase inside other sentences: the system's period goes (read oddly in the log, live).
+    assert all(label and not label.endswith(".") for action in manifest["actions"]
+               for label in (action["label"], action["reversal_label"]))
     policy = reference["response_policies"][0]
     assert "autonomy" not in policy and policy["approval_required_for"] == policy["allowed_actions"][1:]
     assert policy["limits"] == {"protected": {"client": ["127.0.0.1", "::1"], "account": ["admin"]}}

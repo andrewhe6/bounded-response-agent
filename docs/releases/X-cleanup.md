@@ -41,6 +41,8 @@ Person A's, made before it was built.
 | `ruff check .` | All checks passed |
 | The dashboard's JavaScript tests | 14 passed |
 | The wheel, built from a copy of the tree and installed | `tests/program/test_install.py` |
+| After the long-run fix (X8a) | 1,895 passed: 21 new tests, none changed |
+| After the other fixes (X8b to X8d) | 1,900 passed: 5 more. One expectation changed: the setup check no longer has a line for the MCP URL |
 
 ## Words that retired
 
@@ -82,6 +84,31 @@ every control. The rule is in [investigation.md](../parts/investigation.md#on-a-
 [0002](../decisions/0002-autonomy-policy.md) (seventh amendment), the threat is T45, and the tests are
 `tests/contract/test_long_runs.py`. No existing test changed. With it, a request within the automatic limits
 that a check declined says which check, in the terminal, the inbox and the hub: they gave the gate's reason.
+
+**The rest.**
+
+| Found | Fixed |
+| --- | --- |
+| `requests` said *No instance is running.* when the only instance was disabled, and `approve` said its ID was answered, replaced or expired | Each names the instance's state, and nothing after it |
+| `POL-WH-RESPONSE` said that analyses run only while a dashboard is open, so an operator is always watching | The sentence says what `analyze_headless` changes. Pinned again ([0002](../decisions/0002-autonomy-policy.md), eighth amendment) |
+| `overrides.toml` had to hold `trace_directory` and `mcp_server_url`, which nothing used | Both are retired: an old file that has them loads, and setup no longer writes them |
+| The lab's `warehouse/README.md` (line 49) links to `docs/warehouse-integration.md`, which moved | A short page there leads to `docs/systems/warehouse.md`, until the lab's README follows |
+| The Proposal card said *all six options* for every system | *All options* |
+| `check` said *model calls per stage* | *per agent in an analysis* |
+| A drafted control's label kept the system's period (*disable one demo account.*) | The draft drops it |
+| `bounded-agent follow ... > file` wrote nothing until it ended | Each line is written as it is printed |
+| A refusal of a plan's step didn't say which targets were possible | It names them |
+
+**Docs that didn't match the code**, corrected:
+
+- *Response*: a pick that the checks refuse gets no correction (only a citation does), and a manifest with no
+  comparison still offers targeted controls. The *attach guide* said the same.
+- *Agent contract*: `dropped_events` counts events that the system no longer holds too, as `contract_kit`
+  reports it. The text said only those it could not record. No schema changed.
+- *Warehouse lab*: the connector's whole-run limit wasn't written down.
+
+Every other guide, part doc, reference page, system page and README was read against the code and stands.
+`docs/guides/demo.md` names the lab's `warehouse-v3.2.0` tag, which the lab's open release (O15d) will publish.
 
 ## Live run
 

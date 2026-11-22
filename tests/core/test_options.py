@@ -103,6 +103,17 @@ def test_a_malformed_own_option_is_refused(s, steps, recommendations):
     assert s.browser.get("/api/response").json()["status"] != "completed" and s.system.limits == {}
 
 
+def test_a_refused_step_names_the_targets_the_evidence_does(s):
+    """Seen live twice: the refusal of a step's target didn't say which targets were possible."""
+    tick(s.browser, s.app)
+    s.choice.update(option="own", steps=[STEP_ONE, {**STEP_TWO, "target": "erin"}])
+    s.system.failures(ATTACKER, 6)
+    analyze(s)
+    response = s.browser.get("/api/response").json()
+    assert response["status"] == "model_output_invalid"
+    assert "Step 2's target must be one the evidence names for disable_account: dana" in response["message"]
+
+
 def test_a_pinned_saved_option_is_listed_and_an_unpinned_one_never_is(tmp_path):
     folder = tmp_path / "manifests"
     shutil.copytree(MANIFESTS, folder)
