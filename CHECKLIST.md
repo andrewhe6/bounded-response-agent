@@ -204,12 +204,12 @@ isn't built again. Revision 3's P3–P7 are condensed into these tasks.
 
 ## X. Clean up the repository
 
-Decision D42. Repo agent, branch `cleanup`, from `main` after section Q merged. X1 to X7 change nothing that
-Bounded Response does, no policy, tier, contract or grant: every commit passes the offline suite with the same
-tests, and data a digest pins is pinned again when its wording changes. X8 fixes the bugs that they and a
-review of every doc found, and does change behavior (decision D45). Person A chose the words, the scope and
-the fixes on 2026-11-22, and approves the glossary and this section alone. The lab's copies of the contract's
-README follow at each lab app's next release.
+Decision D42. Repo agent, branch `cleanup`, from `main` after section Q merged; agent pull request #20. X1 to X7
+change nothing that Bounded Response does, no policy, tier, contract or grant: every commit passes the offline
+suite with the same tests, and data a digest pins is pinned again when its wording changes. X8 fixes the bugs
+that they and a review of every doc found, and does change behavior (decision D45). Person A chose the words, the
+scope and the fixes on 2026-11-22, and approves the glossary and this section alone. The lab's copies of the
+contract's README follow at each lab app's next release.
 
 - [x] **X1 One set of terms.** [docs/reference/glossary.md](docs/reference/glossary.md): one word for each thing, what it means, the names that stay, and the words that retire. *The program is Bounded Response, each attached system has an instance, and an agent is one of five parts (Mapper, Detection, Investigation, Response, Execution). The Policy Gate is a check.*
 - [x] **X2 The terms in use.** In the docs, this checklist's open sections, the command's help and messages, the dashboard, the hub, the installers, the model's instructions and schema descriptions, log lines, and comments. *No internal or public name changed: JSON keys, stored values, routes, files, modules and settings keep theirs. The shipped manifests, references and the warehouse policy were reworded and pinned again, with no rule, limit or tier changed.* Evidence: `tests/repository/test_terms.py`, [manifests/lock.json](manifests/lock.json).
