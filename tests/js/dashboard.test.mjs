@@ -12,7 +12,7 @@ import { pageTitle, waitingCount } from '../../webapp/static/inbox.js';
 import { mapModel } from '../../webapp/static/map.js';
 import { nextStep, pipelineSteps } from '../../webapp/static/pipeline.js';
 import { decisionModel } from '../../webapp/static/tabs/history.js';
-import { flowmapModel, systemModel } from '../../webapp/static/tabs/system.js';
+import { flowmapModel, historyModel, systemModel } from '../../webapp/static/tabs/system.js';
 
 // A connector's map as the overview carries it (N9): the topology, and the state now and after.
 const TOPOLOGY = {
@@ -252,6 +252,15 @@ test('a cautioned option is listed after the others, and its rank stays', () => 
   assert.equal(past(proposal, 'block'), null);
   assert.deepEqual(listed({ observed_comparison: { candidates: [{ action: 'limit' }] } }).map((item) => item.action), ['limit']);
   assert.deepEqual(listed(null), []);
+});
+
+test('the system tab shows what a person could consider changing, and never as done', () => {
+  const model = historyModel({ available: true, suggestions: [{ action: 'limit', label: 'Limit one client', verified: 5, incidents: 3,
+    needs_decision: true, change: 'needs a decision', precedents: ['DEC-1'] }] });
+  assert.equal(model.suggestions[0].decision, true);
+  assert.match(model.suggestions[0].words, /5 times in 3 incidents/);
+  assert.deepEqual(historyModel({ available: false, problem: 'disk full' }).rows, [['Decision history', 'not kept: disk full; nothing runs automatically']]);
+  assert.deepEqual(historyModel().suggestions, []);
 });
 
 test('a decision reads as what it was and what came of it', () => {

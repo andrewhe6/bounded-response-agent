@@ -68,6 +68,16 @@ export function flowmapModel(flowmap = {}) {
   };
 }
 
+// Pure (U4): the decision history's state, and the policy changes it suggests a person consider.
+export function historyModel(history = {}) {
+  return {
+    rows: [['Decision history', history.available ? 'kept' : `not kept: ${history.problem || 'the store is unavailable'}; nothing runs automatically`]],
+    suggestions: (history.suggestions || []).map((item) => ({
+      label: item.label || item.action, words: `approved and verified ${item.verified} times in ${item.incidents} incidents, with nothing against it in 30 days`,
+      change: item.change, decision: Boolean(item.needs_decision), precedents: item.precedents || [] })),
+  };
+}
+
 // Pure: the tab's sections.
 export function systemModel(overview) {
   const connector = overview.connector || {};
@@ -100,6 +110,7 @@ export function systemModel(overview) {
     anomalies: (detection.recent || []).slice().reverse().map((item) => ({
       id: item.anomaly_id, rule: `${item.rule} ${RULE_NAMES[item.rule] || ''}`.trim(), summary: item.summary })),
     flowmap: flowmapModel(overview.flowmap || {}),
+    history: historyModel(overview.history || {}),
     lease: leaseText(operations.lease),
     reconciling: Boolean(operations.reconcile_pending),
     operations: (operations.recent || []).map((item) => ({
@@ -142,6 +153,13 @@ export function loadSystem(overview, actions) {
           + 'reviews it and pins it beside the manifest.')] : null,
       h('p', null, h('button', { type: 'button', class: 'ghost', disabled: model.flowmap.running,
         onclick: () => actions.mapSystem() }, model.flowmap.running ? 'Mapping…' : model.flowmap.label))),
+    h('section', { class: 'system-part' }, h('h3', null, 'Policy suggestions'), rows(model.history.rows),
+      model.history.suggestions.length ? [
+        table(['Action', 'What came of it', 'A change to consider', 'Decisions'], model.history.suggestions,
+          (item) => [item.label, item.words, item.decision ? `Needs a decision: ${item.change}` : item.change,
+            item.precedents.map((id) => h('button', { type: 'button', class: 'link mono', onclick: () => actions.showDecision(id) }, id))]),
+        h('p', { class: 'muted' }, 'A suggestion changes nothing: a person edits the policy, reviews it and pins it.')]
+        : h('p', { class: 'muted' }, 'None. One appears once people have approved the same action at least five times in three incidents, each verified.')),
     h('section', { class: 'system-part' }, h('h3', null, 'Operations and the writer lease'),
       rows([['Writer lease', model.lease], ['Reconciliation', model.reconciling
         ? 'an operation a stopped server left is not settled yet: nothing new is sent until it is' : 'nothing unsettled']]),

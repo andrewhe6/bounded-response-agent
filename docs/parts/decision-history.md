@@ -59,12 +59,20 @@ comparison's ranks don't change, so a cautioned option still counts as the less 
 option never runs automatically in its place. It is listed after the others, and trusted code's own pick takes
 it last.
 
+## Policy suggestions
+
+When people approved the same action at least five times, in at least three incidents, and each was verified, with
+nothing against it in 30 days, the System tab suggests a policy change: listing it as eligible to run
+automatically, with the decisions it rests on. An action whose kind the code doesn't let run automatically (D23) is
+shown as needing a decision. Only a person's approval counts, so activity alone can't build a suggestion, and
+nothing changes until a person edits the policy, reviews it and pins it.
+
 ## What it reads and what it produces
 
 | It reads | It produces |
 | --- | --- |
 | Proposals, gate results, answers, outcomes, findings and undos, as trusted code has them | One record per decision, in the store |
-| The records, and the current comparison | Precedents for the Response agent and for you; the `history_clear` check |
+| The records, and the current comparison | Precedents for the Response agent and for you; the `history_clear` check; policy suggestions |
 
 ## Settings and limits
 
@@ -87,7 +95,7 @@ it last.
 ## Where to see it
 
 - The Proposal card, the inbox, `bounded-agent requests` and the hub: what came of it before.
-- The dashboard's **History** tab: every decision and its record.
+- The dashboard's **History** tab: every decision and its record. The **System** tab: policy suggestions.
 - `bounded-agent history <system>`, and `--export FILE` for JSONL.
 
 ## Code and tests

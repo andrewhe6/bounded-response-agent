@@ -247,3 +247,19 @@ def test_trusted_codes_own_pick_puts_a_cautioned_option_last(s):
                          for item in made["observed_comparison"]["candidates"] if item["action"] == plain
                          for target in [item["target"], *(item.get("targets") or [])]]}
     assert fixed_pick(made["observed_comparison"], policy, connector.profile, shown)["candidate"]["action"] != plain
+
+
+# ----- U4: suggestions -----
+
+def test_a_suggestion_is_shown_and_changes_nothing(s):
+    from decision_records import record
+    store, catalog = s.app.state.store, s.env.connector.catalog
+    for index in range(5):
+        item = record(f"DEC-{index}", action="disable_account", target="dana", answer="approved", outcome="verified",
+                      incident=f"INC-{index % 3}", units=())
+        assert store.save_decision({**item, "created_at": datetime.now(timezone.utc).isoformat()})
+    policy = s.env.connector.pinned_policy(s.env.connector.references())
+    (found,) = s.browser.get("/api/overview").json()["history"]["suggestions"]
+    assert found["action"] == "disable_account" and found["needs_decision"] is True and len(found["precedents"]) == 5
+    assert s.env.connector.pinned_policy(s.env.connector.references()) == policy
+    assert "disable_account" not in autonomy.eligible_actions(policy, catalog)
