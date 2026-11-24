@@ -64,8 +64,8 @@ Events that leave the system's log while a request waits don't make it stale. Ev
 were never seen, do. When a manifest describes approved changes, the watch keeps the run's changes and
 its counts of requests and receipts, so a change older than the window still covers its activity. If the
 watch didn't see every event of the run, a change may be unseen, and a control runs automatically only on a
-whole run. The warehouse connector always needs the
-[whole run](../systems/warehouse.md#limits-of-the-lab).
+whole run. The [warehouse lab](../systems/warehouse.md#limits-of-the-lab) has
+one limit of its own.
 
 ## When an analysis fails
 

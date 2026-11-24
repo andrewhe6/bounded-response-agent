@@ -183,7 +183,7 @@ def test_a_failed_capture_keeps_the_flags_and_retries(lab, watched, monkeypatch)
     captures = []
 
     class FailingCapture:
-        async def capture(self, minutes):
+        async def capture(self, minutes, **options):
             captures.append(minutes)
             raise ValueError("Warehouse evidence changed while capturing; rerun Investigation.")
     monkeypatch.setattr(warehouse_deps, "WarehouseEvidence", FailingCapture)

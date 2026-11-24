@@ -16,9 +16,9 @@ import pytest
 
 from comparison_cases import CASES
 from dashboard import log, tick
-from integrations.contract.evidence import frozen_carried
 from integrations.warehouse.reference import WarehouseReferenceStore
 from product import autonomy, comparison
+from product.carried import frozen as frozen_carried, MAX_CHANGES
 from signin_dashboard import analyze, ATTACKER
 from signin_dashboard import s  # noqa: F401 - a fixture
 from warehouse_model import MODEL, state
@@ -232,7 +232,7 @@ def test_a_run_not_wholly_seen_is_not_carried_over(lose):
     else:
         change = next(event for event in events if event["event_type"] == "change_record")
         notes = MODEL.carry(None, scan([{**change, "sequence": number} for number in range(1, 40)], run))
-        assert len(notes["changes"]) == comparison.MAX_CHANGES
+        assert len(notes["changes"]) == MAX_CHANGES
     assert notes["complete"] is False
     notes = MODEL.carry(notes, scan([], run))
     assert notes["complete"] is False and frozen_carried({"run": notes}, run)["run"] is None  # lost for good

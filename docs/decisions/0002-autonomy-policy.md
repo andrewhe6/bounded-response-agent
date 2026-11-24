@@ -392,6 +392,30 @@ No action, limit, target, tier, rule or review date changed. `POL-WH-RESPONSE` i
 
 No action, limit, target, tier, rule or review date changes.
 
+### Tenth amendment: the rest of a long run (D48)
+
+*Approved by Person A on 2026-11-23. It amends the seventh.*
+
+- *The warehouse connector* judges the window as the contract connector does: events that only left the lab's
+  log are no gap, an automatic action needs the whole window, and on part of it a control needs approval. Its
+  undo still needs the control's own event in the log.
+- *The window* is `[watch] window_minutes`, 5 to 60 minutes, 60 by default. `evidence_current` also needs an
+  analysis that compared at least that much: one asked for over fewer minutes never acts by itself.
+- *Approved changes.* Where they are described, `evidence_current` needs the whole run or the watch's own
+  complete record of it: the run's approved changes and its counts of requests and receipts, from every event
+  seen once and in order. An older change then covers activity in its scope, within its bound by the run's
+  whole count. An event unseen, unrecorded or lost to a gap, or unhealthy telemetry, ends the record for the
+  run, and the seventh amendment's rule holds.
+- *Answered activity.* `stops_activity` and `least_disruptive` leave out a unit whose flagged events all came
+  before a verified control that stopped it, when its follow-up found it contained and nothing has flagged it
+  since. What is left out is frozen into the capture, bound by its digest, computed again by the grant checks,
+  and shown.
+- *Caution.* `flows_reviewed` reads the flows of the whole run, from the watch's own graph, beside the capture's.
+- *Order.* A capture that holds an event dated before its window but recorded after one in it is incomplete.
+
+No action, limit, target, tier, rule or review date changes. The shipped manifests' event IDs take six to twelve
+digits, as the agent contract does; they are pinned again in `manifests/lock.json`.
+
 ## Model budget
 
 These caps cover every live model call: Analyze runs, scorecards and the monitoring loop. They are

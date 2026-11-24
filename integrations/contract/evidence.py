@@ -26,6 +26,7 @@ from typing import Any, Mapping
 
 from integrations.contract.client import ContractClient, ContractProblem, unrecorded
 from integrations.contract.manifest import Manifest
+from product.carried import frozen
 from product.comparison import INCOMPLETE, PART_WINDOW, WHOLE_RUN, WHOLE_WINDOW
 from product.investigation import INVESTIGATION_TOOL_NAMES
 from product.reference_store import ReferenceStore
@@ -47,27 +48,6 @@ def frozen_anomalies(anomalies: Any, run_id: str) -> list[dict[str, Any]]:
                 and type(item["summary"]) is str and len(item["summary"]) <= 240):
             kept.append(json.loads(json.dumps(item)))
     return kept[-MAX_ANOMALIES:]
-
-
-EVENT_ID = re.compile(r"^[a-z][a-z0-9]{1,7}-[0-9]{6,12}$")  # the agent contract's
-MAX_ANSWERED = 64
-
-
-def frozen_carried(carried: Any, run_id: str) -> dict[str, Any]:
-    """What the server carried over from earlier in this run (D48), of the right shape, as plain data: the
-    verified controls whose follow-up found their unit contained (`answered`, Z5f), and the watch's own
-    record of the run's approved changes and counts (`run`, Z5c; None when it isn't complete)."""
-    carried = carried if type(carried) is dict else {}
-    answered = [{"action": item["action"], "target": item["target"], "control_event_id": item["control_event_id"],
-                 "sequence": int(item["control_event_id"].rsplit("-", 1)[1])}
-                for item in carried.get("answered") or () if type(item) is dict and item.get("run_id") == run_id
-                and all(type(item.get(key)) is str for key in ("action", "target", "control_event_id"))
-                and EVENT_ID.fullmatch(item["control_event_id"])]
-    run = carried.get("run")
-    whole = (type(run) is dict and run.get("run_id") == run_id and run.get("complete") is True
-             and all(type(run.get(key)) is int for key in ("through", "requests", "receipts"))
-             and type(run.get("changes")) is list)
-    return {"answered": answered[-MAX_ANSWERED:], "run": json.loads(json.dumps(run)) if whole else None}
 
 
 ANALYSIS_TOOLS = ("analyze_mission_impact", "simulate_response")
@@ -118,11 +98,15 @@ def history(captured: Mapping[str, Any], start: datetime, end: datetime) -> str:
     """What a capture without a gap covers of its window (D45; product/comparison.py names the
     values): the whole run, the whole window (the run has older events), or part of the window (the
     system no longer holds its oldest events). An event dated after the capture's end leaves the
-    window incomplete, because it can't be trusted to hold everything."""
+    window incomplete, because it can't be trusted to hold everything; so does one dated before the window but
+    recorded after one that is in it."""
     events = captured["events"]
     if any(timestamp(event["timestamp"]) > end for event in events):
         return INCOMPLETE
-    if len(in_window(events, start, end)) == captured["latest_sequence"]:
+    inside = in_window(events, start, end)
+    if inside and len(inside) != captured["latest_sequence"] - inside[0]["sequence"] + 1:
+        return INCOMPLETE
+    if len(inside) == captured["latest_sequence"]:
         return WHOLE_RUN
     reaches = bool(events) and (events[0]["sequence"] == 1 or timestamp(events[0]["timestamp"]) <= start)
     return WHOLE_WINDOW if reaches else PART_WINDOW
@@ -198,7 +182,7 @@ class ContractEvidence:
             raise ValueError("A capture's window cannot end in the future.")
         self.minutes = minutes
         self.anomalies = frozen_anomalies(anomalies, self.run_id)
-        self.carried = frozen_carried(carried, self.run_id)
+        self.carried = frozen(carried, self.run_id)
         self.health = await asyncio.to_thread(self._read, "/health")
         self.controls = await asyncio.to_thread(self._read, "/controls")
         self.catalog = self.references.catalog()

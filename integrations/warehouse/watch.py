@@ -19,7 +19,7 @@ from typing import Any, Callable
 from urllib.error import HTTPError
 
 from integrations.warehouse import actions
-from integrations.warehouse.adapter import (events_path, read_docker, read_run_events, validate_components,
+from integrations.warehouse.adapter import (events_path, gapless, read_docker, read_run_events, validate_components,
                                            validate_controls, validate_metrics)
 from integrations.warehouse.impact import EFFECTS, BaselineView, closes
 from integrations.warehouse.rules import DEFAULT_PACK, pack_for
@@ -274,7 +274,6 @@ class Scanner:
         first = _sequence(events[0]["event_id"]) if events else data["latest_sequence"] + 1
         gap = first > start + 1 and data["latest_sequence"] > start
         self.run_id, self.sequence = run_id, data["latest_sequence"]
-        # The whole run is readable: what Response needs before any control (complete_run_history).
         # Each forward control's latest change in the readable history: the event that applied it,
         # or None once its reversal came later. A failed order service: its latest failure event.
         changes: dict[str, str | None] = {}
@@ -290,8 +289,10 @@ class Scanner:
             elif event["event_type"] == "health_condition" and event["detail"].get("available") is False:
                 down = event["event_id"]
         available = health["order_service"].get("available") is not False
-        complete = (not data["truncated"] and data["dropped_events"] == 0
-                    and health["telemetry"].get("dropped_events") == 0 and len(events) == data["latest_sequence"])
+        # Every event the lab still holds is readable, and none was lost since the last scan: what Response
+        # needs before any control (complete_run_history). Events that only left a long run's log are no
+        # loss (D48).
+        complete = gapless(data) and not gap and health["telemetry"].get("healthy") is True
         return {"run_id": run_id, "run_changed": changed, "latest_sequence": data["latest_sequence"],
                 "healthy": health["healthy"], "business": health["order_service"].get("processed_orders"),
                 "new": new, "gap": gap, "events": events, "controls": controls, "complete": complete,

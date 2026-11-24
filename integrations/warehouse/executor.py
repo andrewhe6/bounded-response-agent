@@ -20,7 +20,7 @@ from integrations.warehouse import actions
 from product.runtime_store import RuntimeJournal
 from product.timeutil import timestamp
 from integrations.warehouse.response import reviewed_baseline
-from integrations.warehouse.adapter import read_run_events, validate_controls, validate_state
+from integrations.warehouse.adapter import gapless, read_run_events, validate_controls, validate_state
 from integrations.warehouse.control import DESTINATION, WarehouseControl, probe_operation, valid_run
 from integrations.warehouse.impact import BACKUP, EFFECTS, WORKSTATION, anomalous_flows, closes, suspicious_flows
 
@@ -120,11 +120,14 @@ def orders_from(result, station):
 
 
 def since(before, after):
+    # On a long run each new event may push the oldest out of the lab's log (D48): what both hold is equal.
     old, new = before["data"], after["data"]
-    cursor = old["latest_sequence"]
-    if new["latest_sequence"] < cursor or new["events"][:cursor] != old["events"]:
+    cursor, gone = old["latest_sequence"], new["dropped_events"]
+    if (new["latest_sequence"] < cursor or gone < old["dropped_events"]
+            or [e for e in new["events"] if int(e["event_id"][4:]) <= cursor]
+            != [e for e in old["events"] if int(e["event_id"][4:]) > gone]):
         raise Stopped("inconclusive_evidence_incomplete")
-    return new["events"][cursor:]
+    return [e for e in new["events"] if int(e["event_id"][4:]) > cursor]
 
 
 def produced(reply, before, after):
@@ -304,13 +307,11 @@ class WarehouseExecutor:
         except (ValueError, KeyError, TypeError):
             raise Stopped("inconclusive_evidence_incomplete") from None
         for view in (data, after):
-            if (view["truncated"] or view["dropped_events"]
-                    or len(view["events"]) != view["latest_sequence"]
-                    or any(e["event_id"] != f"evt-{i:06d}" for i, e in enumerate(view["events"], 1))):
+            if not gapless(view):
                 raise Stopped("inconclusive_evidence_incomplete")
         if data != after:
             raise Stopped("inconclusive_evidence_changed")
-        if (not health["telemetry"]["healthy"] or health["telemetry"]["dropped_events"]
+        if (not health["telemetry"]["healthy"] or health["telemetry"]["dropped_events"] != data["dropped_events"]
                 or health["telemetry"]["retained_events"] != len(data["events"])
                 or rules["blocked"] is not controls["destination"]["blocked"]):
             raise Stopped("inconclusive_evidence_incomplete")

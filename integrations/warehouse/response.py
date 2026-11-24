@@ -3,6 +3,8 @@
 from types import SimpleNamespace
 
 from integrations.warehouse import actions
+from product import carried
+from product.comparison import ANSWERED, EARLIER_KEPT, EARLIER_UNSEEN, HISTORY_LIMITS, INCOMPLETE, PART_WINDOW, history_of
 from product.investigation import INVESTIGATION_TOOL_NAMES
 from integrations.warehouse.adapter import WarehouseEvidence
 from integrations.warehouse.impact import (BACKUP, WORKSTATION, analyze_mission_impact, anomalous_flows, closes,
@@ -107,7 +109,7 @@ def analysis(evidence, name, action):
     state = {"controls": evidence.controls,
              "order_service_available": evidence.health["order_service"]["available"]}
     if name == "simulate_response":
-        flows = suspicious_flows(evidence.data["events"], reviewed_baseline(evidence.references),
+        flows = suspicious_flows(evidence.window_events(), reviewed_baseline(evidence.references),
                                  flagged=anomalous_flows(getattr(evidence, "anomalies", None)))
         return simulate_response(action, state, flows=flows)
     return analyze_mission_impact(action, state, mission_dependencies(evidence.references))
@@ -139,13 +141,13 @@ class WarehouseResponseEvidence(WarehouseEvidence):
         return result
 
 
-def _failed_preconditions(name, prediction, context, stopped, covered, full_run, mission):
+def _failed_preconditions(name, prediction, context, stopped, covered, held, mission):
     """Why the action's preconditions don't hold now (empty when they do). `stopped` lists the
     suspicious flows still open now that this action would stop."""
     if name == actions.MONITORING:
         return []
     failed = []
-    if not full_run:
+    if held == INCOMPLETE:
         failed.append("complete_run_history")
     if not mission:
         failed.append("mission_healthy")
@@ -162,6 +164,10 @@ def _failed_preconditions(name, prediction, context, stopped, covered, full_run,
     return failed
 
 
+def number(event):
+    return int(event["event_id"][4:])
+
+
 def observed_transfers(events, baseline, context):
     """The run's gateway requests to external destinations, its receipts, the approved changes
     checked against the requests, and the suspicious flows (reference 0.6.0)."""
@@ -171,10 +177,15 @@ def observed_transfers(events, baseline, context):
                  and e["detail"].get("connection") == "completed"]
     receipts = [e for e in events if e["event_type"] == "destination_received"
                 and e["source_asset"] == "external" and e["outcome"] == "observed"]
-    # The full run must fit in the captured window before checking a run-wide bound.
+    # The full run must fit in the captured window before checking a run-wide bound, or the watch must
+    # have kept everything before it (Z5c).
     full_run = len(events) == context["latest_sequence"]
+    kept = None if full_run else carried.before((context.get("carried") or {}).get("run"), events, number)
+    totals = {"requests": len(requests), "receipts": len(receipts)} if kept is None else carried.counted(
+        kept, requests, receipts, number)
+    older = [] if kept is None else [e for e in kept["changes"] if number(e) < number(events[0])]
     changes = []
-    for event in events:
+    for event in [*older, *events]:
         if event["event_type"] != "change_record":
             continue
         record = event["detail"]
@@ -191,16 +202,41 @@ def observed_transfers(events, baseline, context):
                 and e["detail"].get("process") == record.get("process")
                 and e["detail"].get("destination") == record.get("destination")
                 and e["run_id"] == record.get("run_id") for e in requests),
-            "request_bound": full_run and type(record.get("max_requests")) is int
+            "request_bound": (full_run or kept is not None) and type(record.get("max_requests")) is int
                 and 0 < record["max_requests"] <= 36
-                and max(len(requests), len(receipts)) <= record["max_requests"],
+                and max(totals.values()) <= record["max_requests"],
         }
         changes.append({"event_id": event["event_id"], "record": record, "checks": checks,
                         "scope_supported": all(checks.values()),
                         "limitation": "Recorded purpose is not independently verified; approval authenticity and payload remain unknown."})
+    flows, answered = _answered(suspicious_flows(events, baseline, flagged=anomalous_flows(context.get("anomalies"))),
+                                context)
     return {"requests": requests, "completed": completed, "receipts": receipts, "changes": changes,
-            "full_run": full_run,
-            "flows": suspicious_flows(events, baseline, flagged=anomalous_flows(context.get("anomalies")))}
+            "full_run": full_run, "kept": kept is not None, "flows": flows, "answered": answered}
+
+
+def _answered(flows, context):
+    """Z5f: the flows still to answer, and those left out: every request of theirs came before a verified
+    control that closes them, whose follow-up found them contained."""
+    records, left, out = (context.get("carried") or {}).get("answered") or [], [], []
+    for flow in flows:
+        record = next((item for item in records if closes(item["action"], flow)
+                       and all(int(event_id[4:]) < item["sequence"] for event_id in flow["event_ids"])), None)
+        if record is None:
+            left.append(flow)
+        else:
+            out.append({"action": record["action"], "target": record["target"], "unit": flow_label(flow),
+                        "control_event_id": record["control_event_id"], "event_ids": list(flow["event_ids"][:12])})
+    return left, out
+
+
+def carry(notes, scan):
+    """Z5c: what the watch keeps of a run from each scan's new events (product/carried.py)."""
+    return carried.add(notes, scan, number=number, change=lambda e: e["event_type"] == "change_record",
+                       request=lambda e: (e["event_type"] == "network_connection" and e["source_asset"] == "gateway"
+                                          and e["detail"].get("destination") in EXTERNAL),
+                       receipt=lambda e: (e["event_type"] == "destination_received" and e["source_asset"] == "external"
+                                          and e["outcome"] == "observed"))
 
 
 def comparison(events, baseline, context, analyses=None):
@@ -212,6 +248,7 @@ def comparison(events, baseline, context, analyses=None):
     transfers = observed_transfers(events, baseline, context)
     requests, completed, receipts = transfers["requests"], transfers["completed"], transfers["receipts"]
     changes, full_run, flows = transfers["changes"], transfers["full_run"], transfers["flows"]
+    held, answered = history_of(events, context), transfers["answered"]
     health, rules, controls = context["health"], context["rules"], context["controls"]
     intake = controls["order_intake"]["active"]
     mission = {"order_service_available": health["order_service"]["available"],
@@ -244,7 +281,7 @@ def comparison(events, baseline, context, analyses=None):
         stopped = [flow for flow, item in zip(flows, outcomes) if item["open_before"] and not item["open_after"]]
         # A flow within the control's own scope, whatever else is in effect now.
         scoped = [flow for flow in flows if closes(entry.name, flow)]
-        failed = (_failed_preconditions(entry.name, prediction, context, stopped, covered, full_run,
+        failed = (_failed_preconditions(entry.name, prediction, context, stopped, covered, held,
                                         mission["mission_supported"])
                   if prediction["status"] == "ok" else ["control_state_available"])
         could_stop, disruption = DESCRIPTIONS[entry.name]
@@ -287,7 +324,8 @@ def comparison(events, baseline, context, analyses=None):
         "suspicious_request_ids": [event_id for flow in flows for event_id in flow["event_ids"]],
         "denied_or_failed_request_ids": [e["event_id"] for e in requests if e not in completed],
         "receipt_ids": [e["event_id"] for e in receipts], "change_records": changes,
-        "request_count": len(requests), "full_run_in_window": full_run,
+        "request_count": len(requests), "full_run_in_window": full_run, "history": held,
+        "changes_visible": full_run or transfers["kept"], "answered": answered,
         "processes_with_unknown_approval": [{"event_id": e["event_id"], "process": e["detail"].get("process")}
             for e in events if e["event_type"] == "process_start" and e["detail"].get("approved_status") == "unknown"],
         "candidates": candidates,
@@ -295,4 +333,5 @@ def comparison(events, baseline, context, analyses=None):
             "Modeled processes and completed requests do not establish intent, payload safety or a clean host.",
             "Change purpose and approval authenticity are recorded claims, not independently verified.",
             "Predicted control effects come from the lab contract; the Execution agent verifies them with fresh probes.",
-            *([] if full_run else ["Earlier run activity is outside the window; a run-wide request bound cannot be confirmed."])]}
+            *([] if full_run else [EARLIER_KEPT if transfers["kept"] else EARLIER_UNSEEN]),
+            *([ANSWERED] if answered else []), *(HISTORY_LIMITS[held] if held == PART_WINDOW else ())]}

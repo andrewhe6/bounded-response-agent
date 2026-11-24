@@ -46,6 +46,7 @@ missing. Two rules shape the layout:
 | `flowmap.py` | Drafts, the pinned map, caution and drift |
 | `mapper.py` | The Mapper agent |
 | `investigation.py` | The Investigation agent, and an analysis's budget |
+| `carried.py` | What is carried over from earlier in a run: answered units, approved changes |
 | `comparison.py` | The comparison, and the engine that computes it from a manifest |
 | `response.py` | The Response agent |
 | `gate.py` | The Policy Gate |
