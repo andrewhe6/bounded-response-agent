@@ -65,7 +65,7 @@ class FollowUp:
                  # system numbers its events), else after its time.
                  "after_sequence": (self.watch.last_scan or {}).get("sequence"),
                  "due_at": (now + timedelta(seconds=self.follow_up_seconds())).isoformat(), "incident_id": incident,
-                 "number": done + 1}
+                 "number": done + 1, "decision_id": values.get("proposal_id")}
         self.follow_ups.append(entry)
         self.watch.note("agent", f"a follow-up analysis of {action} on {target} runs once it has settled "
                                  f"({self.follow_up_seconds()} s; {done + 1} of {MAX_FOLLOW_UPS} in this incident)")
@@ -205,6 +205,7 @@ class FollowUp:
         self.incident("follow_up", f"follow-up of {what}: {finding.replace('_', ' ')}. {summary}"[:400],
                       stage="followed_up")
         self.watch.note("agent", f"follow-up of {what}: {finding.replace('_', ' ')}")
+        self.history_follow_up(entry, finding, flagged)
         if finding == "contained":
             self.note_answered(entry)
             self.close_incident("contained", f"the follow-up found {what} contained the activity")

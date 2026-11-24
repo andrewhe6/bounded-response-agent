@@ -46,6 +46,8 @@ missing. Two rules shape the layout:
 | `flowmap.py` | Drafts, the pinned map, caution and drift |
 | `mapper.py` | The Mapper agent |
 | `investigation.py` | The Investigation agent, and an analysis's budget |
+| `decision_history.py` | The decision history: its records, precedents, cautions and policy suggestions |
+| `precedents.py` | The Response agent's read-only tool over one comparison's precedents |
 | `carried.py` | What is carried over from earlier in a run: answered units, approved changes |
 | `comparison.py` | The comparison, and the engine that computes it from a manifest |
 | `response.py` | The Response agent |
@@ -76,6 +78,7 @@ missing. Two rules shape the layout:
 | `mapping.py` | Mapping on request and at attach |
 | `pause.py` | Disable and enable; what is still in effect |
 | `watch_wiring.py` | What the watch may read and ask for |
+| `history.py` | The decision history's records, and its read routes |
 | `overview.py` | The page's read routes |
 | `mcp_tools.py` | The MCP server |
 
@@ -96,6 +99,7 @@ missing. Two rules shape the layout:
 | `verify_system.py` | `verify-system` |
 | `agents.py` | Instances in the background |
 | `autostart.py` | Starting when you log in |
+| `history.py` | `history`: a system's decisions, and their export |
 | `detach.py` | `list` and `detach` |
 | `container.py` | An instance in a container |
 | `pausing.py` | `disable` and `enable` |

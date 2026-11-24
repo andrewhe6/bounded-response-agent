@@ -325,9 +325,10 @@ def reject(action_id: str, asker: Asker, say: Callable[[str], None] = print, *, 
     return answer(agent, row, "reject", say, reason=reason)
 
 
-def request_undo(agent: Agent, action_id: str) -> tuple[dict[str, Any] | None, str]:
+def request_undo(agent: Agent, action_id: str, *, cleanup: bool = False) -> tuple[dict[str, Any] | None, str]:
     """Ask one instance for the undo of the verified control an action ID applied: the waiting undo's
-    row, or None and why. The undo then waits for an exact approval, like any undo."""
+    row, or None and why. The undo then waits for an exact approval, like any undo. `cleanup` says that it is
+    part of disabling or detaching, so the decision history doesn't count it against the control (U3)."""
     try:
         state = agent.get("/api/rollback")
     except Unreachable as problem:
@@ -340,8 +341,8 @@ def request_undo(agent: Agent, action_id: str) -> tuple[dict[str, Any] | None, s
     if pending and pending.get("source_proposal_id") == candidate.get("proposal_id"):
         # Bounded Response proposed this undo itself after its quiet period (found live, revision 12): that one waits.
         return waiting(agent.system, {}, {}, state)[0], ""
-    status, reply = agent.call("POST", "/api/rollback/request", {key: candidate[key] for key in
-                                                                ("key", "action", "target")})
+    status, reply = agent.call("POST", "/api/rollback/request", {
+        **{key: candidate[key] for key in ("key", "action", "target")}, **({"cleanup": True} if cleanup else {})})
     if status != 200 or type(reply) is not dict or not reply.get("proposal"):
         return None, (reply or {}).get("error", "no undo could be proposed") if type(reply) is dict else "no answer"
     return waiting(agent.system, {}, {}, reply)[0], ""

@@ -127,6 +127,7 @@ class Overview:
             "map": self.map_model(),
             "flowmap": self.flowmap_view(),
             "operations": self.operations_view(),
+            "history": self.history_view(),
             "store": self.store.status(),
             "log": deepcopy(log), "log_next": watch.log_seq,
         }, headers=NO_STORE)

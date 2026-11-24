@@ -50,6 +50,8 @@ def frozen_anomalies(anomalies: Any, run_id: str) -> list[dict[str, Any]]:
     return kept[-MAX_ANOMALIES:]
 
 
+# What a capture froze, besides its window's end and the digests of the manifest and the reference.
+CAPTURED = ("run_id", "data", "minutes", "anomalies", "carried", "health", "controls")
 ANALYSIS_TOOLS = ("analyze_mission_impact", "simulate_response")
 
 
@@ -224,6 +226,12 @@ class ContractEvidence:
             "events": self.data, "health": self.health, "controls": self.controls,
             "window_end": self.end.isoformat(), "minutes": self.minutes, "references": self.catalog["sha256"],
             "anomalies": self.anomalies, "carried": self.carried}, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+    def export(self) -> dict[str, Any]:
+        """The capture as plain data, for the decision history (U1): what `digest` binds, and nothing else."""
+        return deepcopy({"mode": self.mode, "system": self.manifest.system, "manifest": self.manifest.digest,
+                         "references": self.catalog["sha256"], "window_end": self.end.isoformat(),
+                         **{name: getattr(self, name) for name in CAPTURED}})
 
     # ----- Investigation's view: the role's usual tools, over this capture -----
 

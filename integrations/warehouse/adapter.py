@@ -298,6 +298,10 @@ def frozen_anomalies(anomalies, run_id):
     return kept[-MAX_ANOMALIES:]
 
 
+# What a capture froze, besides its window's end and the reference's digest.
+CAPTURED = ("run_id", "data", "minutes", "anomalies", "carried", "health", "rules", "controls")
+
+
 class WarehouseEvidence:
     mode = "warehouse"
 
@@ -377,6 +381,11 @@ class WarehouseEvidence:
             "minutes": self.minutes, "references": self.catalog["sha256"],
             "anomalies": getattr(self, "anomalies", []), "carried": getattr(self, "carried", NOTHING)},
             sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+    def export(self):
+        """The capture as plain data, for the decision history (U1): what `digest` binds, and nothing else."""
+        return deepcopy({"mode": self.mode, "references": self.catalog["sha256"], "window_end": self.end.isoformat(),
+                         **{name: getattr(self, name) for name in CAPTURED}})
 
     async def list_tools(self):
         return SimpleNamespace(tools=[SimpleNamespace(name=name, annotations=SimpleNamespace(

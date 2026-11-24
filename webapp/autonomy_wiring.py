@@ -291,6 +291,8 @@ class AutonomyWiring:
         if state == "expired":  # Z1d: listed until a person dismisses it, at most a day
             record["ended_at"] = datetime.now(timezone.utc).isoformat()
         self.store.save_request(record, state)
+        if state not in ("applied", "failed"):  # an outcome is recorded as the Execution agent reported it
+            self.history_request(proposal, state, fields)
 
     def judge_now(self, proposal: dict[str, Any], evidence: Any = None) -> dict[str, Any]:
         """The Policy Gate's outcome for one proposal now, on its capture's references: nothing is saved."""
@@ -305,6 +307,7 @@ class AutonomyWiring:
         the option the operator chose and the fixed order's answer all come here (Z1a)."""
         if not proposal.get("action_id"):
             proposal["action_id"] = "OP-" + secrets.token_hex(6).upper()
+        self.record_decision(proposal)  # U1: every decision has a record before it is judged
         self.store.save_request(gate.request(proposal, served_system(self.connector)), "requested")
         proposal["gate"] = self.judge_now(proposal)
         self.note_request(proposal, proposal["gate"]["outcome"])
@@ -320,6 +323,7 @@ class AutonomyWiring:
             return True
         self.save_recommendations(proposal)
         if proposal["action"] == self.connector.catalog.MONITORING:
+            self.record_decision(proposal)
             return True
         self.join_plan(proposal)
         result = self.judge_request(proposal)
@@ -502,6 +506,7 @@ class AutonomyWiring:
                                                  "reason": "the authorization could not be recorded"}, policy)
                 return False
             self.grant = grant
+            self.history_automatic(proposal, result)
             approvals.resolve(proposal["proposal_id"], "policy")
             self.response_state.update({
                 "status": "reviewed", "operator_choice": "policy",
@@ -524,6 +529,7 @@ class AutonomyWiring:
         # It waits for a person whatever the gate judged (found live, revision 12: a request the gate
         # judged automatic stayed `automatic` in the store while it waited, and after it lapsed).
         self.note_request(proposal, "approval")
+        self.history_automatic(proposal, result)
         # Worth a line only when autonomy could have acted: an eligible action with the switch on.
         if proposal["action"] in autonomy.eligible_actions(policy, self.connector.catalog) and self.autonomy_on():
             self.watch.note("agent", f"not automatic: {proposal['action']}: {result['reason']}; "

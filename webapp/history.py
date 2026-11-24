@@ -1,0 +1,333 @@
+"""The decision history's wiring (section U): each decision's record, its precedents, its cautions and the read API.
+
+Every proposal that reaches the Policy Gate, and every recorded continued monitoring, gets one record in the
+store, and each later step (the answer, the outcome, the follow-up's finding, an undo) settles it. Recording
+never stops a step; but when a record can't be written, nothing runs automatically on it (the
+automatic checks fail closed), because the next decision couldn't know of it.
+"""
+
+from __future__ import annotations
+
+from copy import deepcopy
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+
+from product import autonomy, decision_history
+from product.detection.rules import lookup
+from product.integration import served_system
+from product.precedents import TOOL, views
+
+NO_STORE = {"Cache-Control": "no-store"}
+LISTED = 50  # decisions `/api/history` lists at most at once
+# An action request's later states, as a decision's answer.
+ANSWERS = {"approved": "approved", "rejected": decision_history.REJECTED}
+
+
+class DecisionHistory:
+    """`/api/history`; the records, precedents and cautions the stages use."""
+
+    def init_history(self) -> None:
+        self.history_problem: str | None = None  # why a record couldn't be kept, for the rest of this run
+        self._suggested: tuple[Any, list[dict[str, Any]]] | None = None
+        self._history_version = 0
+
+    # ----- writing -----
+
+    def history_lost(self, what: str) -> None:
+        """A record couldn't be written: no automatic action until a restart, and the log says so once."""
+        if self.history_problem is None:
+            self.history_problem = what
+            self.watch.note("warn", f"the decision history couldn't record {what}; nothing runs automatically until this "
+                                    "instance is restarted")
+
+    def flagged_in(self, evidence: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+        """What Detection flags in a capture: the rules with their counts, the alert anomalies, and the
+        flagged events."""
+        if evidence is None:
+            return [], [], []
+        view, rules, events = self.connector.baseline_view(self.watch.baseline()), {}, []
+        for event in evidence.data.get("events") or []:
+            match = self.connector.classify(event, view)
+            if match is not None and match[1] == "alert":
+                rules[match[0]] = rules.get(match[0], 0) + 1
+                events.append(event)
+        anomalies = [item for item in getattr(evidence, "anomalies", None) or () if type(item) is dict]
+        return [{"rule": rule, "count": count} for rule, count in sorted(rules.items())], anomalies, events
+
+    def record_decision(self, proposal: dict[str, Any], evidence: Any = None) -> bool:
+        """One decision's record, before anything is decided on it; and whether a past control's unit came
+        back, which this capture may show."""
+        if not proposal.get("proposal_id"):
+            return False
+        try:
+            evidence = evidence if evidence is not None else self.proposal_evidence
+            flags, anomalies, flagged = self.flagged_in(evidence)
+            now = datetime.now(timezone.utc)
+            record = decision_history.record(
+                proposal, system=served_system(self.connector), report=self.investigation_state.get("report"),
+                incident_id=(self.incidents.current or {}).get("incident_id"), flags=flags, anomalies=anomalies, now=now)
+            monitoring = proposal.get("action") == self.connector.catalog.MONITORING
+            if monitoring:
+                record["state"] = "monitoring"
+            self.note_returned(proposal, evidence, flagged, now)
+            if not self.store.save_decision(record):
+                if self.store.available:
+                    self.history_lost(f"the decision {proposal['proposal_id']}")
+                return False
+            self._history_version += 1
+            if not (monitoring and proposal.get("selected_by") == "application"):
+                self.keep_capture(proposal["proposal_id"], evidence)
+            return True
+        except Exception:  # noqa: BLE001 - recording describes a decision; it never stops one
+            self.history_lost(f"the decision {proposal.get('proposal_id')}")
+            return False
+
+    def keep_capture(self, decision_id: str, evidence: Any) -> None:
+        """The decision's capture, for a replay (U5), where its connector can give it."""
+        export = getattr(evidence, "export", None)
+        if callable(export):
+            self.store.save_capture(decision_id, evidence.digest(), export())
+
+    def note_returned(self, proposal: dict[str, Any], evidence: Any, flagged: list[dict[str, Any]],
+                      now: datetime) -> None:
+        """Whether the unit of an earlier verified control shows up again in this capture."""
+        records = self.store.decisions(limit=200) or []
+        comparison = proposal.get("observed_comparison") or {}
+        flows = decision_history.flows_of(comparison, flagged, self.connector.catalog, lookup)
+        for decision_id in decision_history.returned(records, decision_history.units_of(comparison),
+                                                     (evidence.data.get("events") or []) if evidence is not None else [],
+                                                     flows):
+            self.settle_decision(decision_id, {"came_back": {"at": now.isoformat(), "seen_by": proposal["proposal_id"]}})
+
+    def settle_decision(self, decision_id: Any, change: dict[str, Any], proposal: dict[str, Any] | None = None) -> None:
+        """A decision's later step. One that counts against its option must be kept: a missing record is
+        written first (from its proposal), and a write that fails stops automatic actions."""
+        if type(decision_id) is not str or not self.store.available:
+            return
+        try:
+            done = self.store.settle_decision(decision_id, change)
+            if not done and proposal is not None and self.store.decision(decision_id) is None:
+                self.record_decision(proposal)
+                done = self.store.settle_decision(decision_id, change)
+            if done:
+                self._history_version += 1
+            elif change.get("caution") and proposal is not None:
+                self.history_lost(f"the outcome of {decision_id}")
+        except Exception:  # noqa: BLE001
+            self.history_lost(f"the outcome of {decision_id}")
+
+    def history_request(self, proposal: dict[str, Any], state: str, fields: dict[str, Any]) -> None:
+        """An action request's new state (webapp/autonomy_wiring.py `note_request`), on its decision."""
+        now = datetime.now(timezone.utc).isoformat()
+        change: dict[str, Any] = {"state": state}
+        gate = proposal.get("gate") or {}
+        if state in ("automatic", "approval", "denied", "recommendation") and gate.get("outcome"):
+            change["gate"] = {"outcome": gate["outcome"], "reason": decision_history.text(gate.get("reason"), 240)}
+        if state in ANSWERS:
+            change["answer"] = {"choice": ANSWERS[state], "by": "person", "at": now,
+                                "source": fields.get("source") or "dashboard",
+                                "reason": decision_history.text(fields.get("reason"), 300)}
+        elif state in ("expired", "cleared"):
+            change["ended"] = decision_history.text(fields.get("reason"), 240)
+        if state == "rejected":
+            change["caution"] = {"kind": decision_history.REJECTED, "at": now}
+        self.settle_decision(proposal.get("proposal_id"), change, proposal)
+
+    def history_automatic(self, proposal: dict[str, Any], result: dict[str, Any]) -> None:
+        """What the automatic checks said; an authorization is the decision's answer."""
+        now = datetime.now(timezone.utc).isoformat()
+        change: dict[str, Any] = {"automatic": {
+            "authorized": result["authorized"], "reason": decision_history.text(result.get("reason"), 240),
+            "failed": [item["check"] for item in result.get("checks") or [] if not item["passed"]]}}
+        if result["authorized"]:
+            change["answer"] = {"choice": "automatic", "by": "policy", "at": now, "source": None, "reason": None}
+        self.settle_decision(proposal.get("proposal_id"), change, proposal)
+
+    def history_outcome(self, proposal: dict[str, Any], status: str, result: dict[str, Any]) -> None:
+        """What the Execution agent reported of the decision's control. One that a failed run left to
+        reconcile stays pending: nothing else is sent before it is settled."""
+        now = datetime.now(timezone.utc)
+        reason = result.get("reason")
+        if status == "verified":
+            found = decision_history.VERIFIED
+        elif status == "rolled_back":
+            found = decision_history.ROLLED_BACK
+        elif status == "denied":
+            found = decision_history.NOT_SENT
+        elif not result or str(reason).startswith("inconclusive"):
+            found = decision_history.PENDING if self.reconcile_pending else decision_history.UNKNOWN
+        else:
+            found = decision_history.FAILED
+        duration = proposal.get("duration_seconds")
+        ends = result.get("expires_at") or ((now + timedelta(seconds=duration)).isoformat()
+                                            if type(duration) is int and duration > 0 else None)
+        change: dict[str, Any] = {"state": "applied" if found == decision_history.VERIFIED else "failed", "outcome": {
+            "status": found, "reason": decision_history.text(reason, 120), "at": now.isoformat(), "ends_at": ends,
+            "control_took_effect": result.get("control_took_effect"),
+            "mission_requirements_met": result.get("mission_requirements_met"),
+            "control_event_id": decision_history.text(result.get("control_event_id"), 40)}}
+        if found in (decision_history.FAILED, decision_history.ROLLED_BACK, decision_history.UNKNOWN):
+            change["caution"] = {"kind": found, "at": now.isoformat()}
+        self.settle_decision(proposal.get("proposal_id"), change, proposal)
+
+    def history_reconciled(self, operation: dict[str, Any], verdict: str) -> None:
+        """What reconciliation found of an operation a stopped server left unsettled."""
+        now = datetime.now(timezone.utc).isoformat()
+        if operation.get("kind") == "control":
+            found = {"applied": decision_history.APPLIED, "reversed": decision_history.ROLLED_BACK,
+                     "unknown": decision_history.UNKNOWN}.get(verdict, decision_history.NOT_SENT)
+            change: dict[str, Any] = {"outcome": {"status": found, "reason": "reconciled", "at": now, "ends_at": None}}
+            if found in (decision_history.ROLLED_BACK, decision_history.UNKNOWN):
+                change["caution"] = {"kind": found, "at": now}
+            self.settle_decision(operation.get("subject_id"), change)
+        elif operation.get("kind") == "rollback":
+            decision = next((item for item in self.store.decisions(limit=200) or []
+                             if (item.get("undo") or {}).get("rollback_id") == operation.get("subject_id")), None)
+            if decision is not None:
+                self.settle_decision(decision["decision_id"], {"undo": {
+                    **decision["undo"], "status": "restored" if verdict == "applied" else verdict}})
+
+    def history_follow_up(self, entry: dict[str, Any], finding: str, flagged: list[str]) -> None:
+        """The follow-up's finding of a decision's control; activity that Detection still flags at its target
+        is activity that came back."""
+        if entry.get("kind") != "control":
+            return
+        now = datetime.now(timezone.utc).isoformat()
+        change: dict[str, Any] = {"follow_up": {"finding": finding, "at": now}}
+        if flagged:
+            change["came_back"] = {"at": now, "seen_by": "follow_up"}
+        self.settle_decision(entry.get("decision_id"), change)
+
+    def history_undo_approved(self, rollback: dict[str, Any], source: str) -> None:
+        """An approved undo, on the decision whose control it undoes. It counts against the option when it
+        answers a side effect, or when the operator asked for it before Bounded Response proposed it; an
+        undo made while disabling or detaching is cleanup, and doesn't."""
+        decision = self.store.decision(rollback["source_proposal_id"]) if rollback.get("source_proposal_id") else None
+        if decision is None:
+            return
+        now = datetime.now(timezone.utc).isoformat()
+        asked, cleanup = rollback.get("proposed_by") == "operator", rollback.get("cleanup") is True
+        early = asked and not cleanup and rollback.get("control_event_id") not in self.watch.offered
+        kind = (decision_history.SIDE_EFFECT if (decision.get("follow_up") or {}).get("finding") == "side_effect" else
+                decision_history.OPERATOR_UNDO if early else None)
+        change: dict[str, Any] = {"undo": {"rollback_id": rollback["rollback_id"], "at": now, "source": source,
+                                           "asked_by": "operator" if asked else "bounded_response",
+                                           "early": early, "cleanup": cleanup, "status": "approved"}}
+        if kind is not None:
+            change["caution"] = {"kind": kind, "at": now}
+        self.settle_decision(decision["decision_id"], change, {"proposal_id": decision["decision_id"]})
+
+    def history_undo_outcome(self, rollback: dict[str, Any], status: str) -> None:
+        decision = self.store.decision(rollback["source_proposal_id"]) if rollback.get("source_proposal_id") else None
+        if decision is not None and (decision.get("undo") or {}).get("rollback_id") == rollback["rollback_id"]:
+            self.settle_decision(decision["decision_id"], {"undo": {
+                **decision["undo"], "status": "restored" if status in (
+                    "restored", "path_restored_mission_not_restored") else status}})
+
+    # ----- reading -----
+
+    def history_policy(self, evidence: Any) -> dict[str, Any] | None:
+        return self.connector.pinned_policy(evidence.references) if evidence is not None else None
+
+    def history_check(self, proposal: dict[str, Any], policy: Any) -> dict[str, Any]:
+        """What the automatic checks need of the history: whether this decision is on record, and whether
+        its option is cautious on its unit now. Anything unreadable fails closed."""
+        if self.history_problem is not None:
+            return {"recorded": False, "problem": f"the decision history couldn't record {self.history_problem}"}
+        records = self.store.decisions(action=proposal.get("action"))
+        if records is None:
+            return {"recorded": False, "problem": "the decision history can't be read"}
+        if not any(item.get("decision_id") == proposal.get("proposal_id") for item in records):
+            return {"recorded": False, "problem": "this decision couldn't be recorded"}
+        comparison = proposal.get("observed_comparison") or {}
+        return {"recorded": True, "problem": None, "caution": decision_history.caution_for(
+            records, action=proposal.get("action"), target=proposal.get("target"),
+            units=decision_history.acts_on(comparison, proposal.get("action"), proposal.get("target")),
+            now=datetime.now(timezone.utc), seconds=decision_history.caution_seconds(policy))}
+
+    def precedents_view(self, comparison: dict[str, Any], evidence: Any) -> dict[str, Any] | None:
+        records = self.store.decisions()
+        if records is None:
+            return None
+        flags, anomalies, _ = self.flagged_in(evidence)
+        return decision_history.view(records, {"observed_comparison": comparison}, flags=flags, anomalies=anomalies,
+                                     policy=self.history_policy(evidence), now=datetime.now(timezone.utc))
+
+    def precedents_reader(self, session: Any, evidence: Any) -> Any:
+        """What a Response run reads of the history (product/response.py PRECEDENTS): trusted code's view of
+        its comparison, and the bounded part of it, read through the read-only MCP tool."""
+        async def read(comparison: dict[str, Any]) -> dict[str, Any] | None:
+            shown = self.precedents_view(comparison, evidence)
+            bounded = decision_history.for_model(shown) if shown else None
+            if bounded is None:
+                return None if shown is None else {"shown": shown, "read": None}
+            reply = await session.call_tool(TOOL, {"precedents_id": views.add(bounded)})
+            content = reply.structured_content
+            if reply.is_error or type(content) is not dict or content.get("status") != "ok":
+                raise ValueError("The precedents are unavailable.")
+            return {"shown": shown, "read": content}
+        return read
+
+    def history_suggestions(self) -> list[dict[str, Any]]:
+        """The policy changes a person could consider (U4), recomputed only when a decision changed."""
+        try:
+            policy = self.connector.pinned_policy(self.connector.references())
+        except (ValueError, OSError, KeyError, TypeError, AttributeError):
+            policy = None
+        now = datetime.now(timezone.utc)
+        key = (self._history_version, now.strftime("%Y-%m-%d %H"), str((policy or {}).get("autonomy")))
+        if self._suggested is None or self._suggested[0] != key:
+            self._suggested = (key, decision_history.suggestions(
+                self.store.decisions() or [], catalog=self.connector.catalog, policy=policy,
+                eligible=autonomy.eligible_actions(policy, self.connector.catalog), now=now))
+        return deepcopy(self._suggested[1])
+
+    def history_view(self) -> dict[str, Any]:
+        """The history's state, in the overview."""
+        return {"available": self.store.available and self.history_problem is None,
+                "problem": self.history_problem or self.store.problem, "suggestions": self.history_suggestions()}
+
+    def history_row(self, item: dict[str, Any], now: datetime) -> dict[str, Any]:
+        return {**{key: item.get(key) for key in ("decision_id", "created_at", "incident_id", "action", "target", "state",
+                                                  "selected_by", "caution", "acts_on")},
+                "label": self.connector.catalog.label(item.get("action")),
+                "result": decision_history.outcome_words(item, now), "came_back": decision_history.came_back(item, now)}
+
+    async def history_list(self, request: Request) -> Any:
+        """`?before=ID&action=NAME&limit=N`: the decisions, newest first."""
+        if not self.authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        query = request.query_params
+        try:
+            limit = int(query.get("limit", LISTED))
+            if not 1 <= limit <= LISTED:
+                raise ValueError
+        except ValueError:
+            return JSONResponse({"error": f"limit is 1-{LISTED}."}, status_code=400)
+        records = self.store.decisions()
+        if records is None:
+            return JSONResponse({"status": "unavailable", "decisions": [], "actions": [],
+                                 "problem": self.store.problem or "The decision history can't be read."}, headers=NO_STORE)
+        actions = sorted({str(item.get("action")) for item in records})
+        chosen = [item for item in records if query.get("action") in (None, "", item.get("action"))]
+        if query.get("before"):
+            place = next((index for index, item in enumerate(chosen) if item["decision_id"] == query["before"]), None)
+            chosen = chosen[place + 1:] if place is not None else []
+        now = datetime.now(timezone.utc)
+        return JSONResponse({"status": "ok", "total": len(records), "actions": [
+            {"action": name, "label": self.connector.catalog.label(name)} for name in actions],
+            "decisions": [self.history_row(item, now) for item in chosen[:limit]], "more": len(chosen) > limit},
+            headers=NO_STORE)
+
+    async def history_detail(self, request: Request) -> Any:
+        if not self.authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        found = self.store.decision(str(request.path_params.get("decision_id"))[:60])
+        if found is None:
+            return JSONResponse({"error": "No such decision."}, status_code=404)
+        return JSONResponse({**found, **{key: value for key, value in self.history_row(
+            found, datetime.now(timezone.utc)).items() if key in ("label", "result", "came_back")},
+            "has_capture": self.store.capture(found["decision_id"]) is not None}, headers=NO_STORE)

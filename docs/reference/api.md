@@ -23,6 +23,7 @@ names every route.
 | `POST /api/agent/pause` | Disables (`{"paused": true}`) or enables the instance |
 | `GET /api/overview` | One picture of everything the page shows: the stage, the mode, the proposal, the inbox, the log |
 | `GET /api/controls` | The controls this instance applied that are still in effect |
+| `GET /api/history`, `/api/history/{decision_id}` | The decisions, newest first (`?action=`, `?before=ID`, `?limit=`, at most 50), and one with its whole record |
 | `GET /api/incidents`, `/api/incidents/{incident_id}` | The incidents, and one with its timeline |
 | `GET /api/evidence` | The run's events with their rules, and the anomalies |
 | `GET /api/audit` | The audit journal |

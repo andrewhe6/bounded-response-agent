@@ -11,6 +11,7 @@ start the project without it, and detach prints that command.
 from __future__ import annotations
 
 import shutil
+from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
@@ -69,6 +70,27 @@ def _inside(path: Path, root: Path) -> bool:
     return path.resolve() != root.resolve()
 
 
+def offer_export(system: str, runtime: Path, asker: Asker, say: Callable[[str], None]) -> None:
+    """U1: the decision history goes with the runtime folder, so offer to keep a copy first."""
+    from bounded_agent import history
+
+    try:
+        found = history.records(runtime / history.STORE)
+    except (history.Unreadable, ValueError):
+        return
+    if not found:
+        return
+    destination = paths.runtime_root() / "history-exports" / f"{system}-{datetime.now():%Y%m%d-%H%M%S}.jsonl"
+    if not asker.yes("export", f"Keep a copy of its {len(found)} decision(s) in {destination}?", default=True):
+        return
+    try:
+        history.export(runtime / history.STORE, destination, kept=found)
+    except (OSError, ValueError) as error:
+        say(f"The copy couldn't be written ({type(error).__name__}).")
+        return
+    say(f"Kept {len(found)} decision(s) in {destination}.")
+
+
 def detach(system: str, asker: Asker, say: Callable[[str], None] = print, *, agent=None) -> int:
     record = systems.load(system)
     if record is None:
@@ -95,6 +117,7 @@ def detach(system: str, asker: Asker, say: Callable[[str], None] = print, *, age
     if not asker.yes("remove", f"Remove {system}'s folders?", default=False):
         say("Kept them.")
         return 0
+    offer_export(system, runtime, asker, say)
     left = []
     for path, root in ((folder, paths.systems_dir()), (runtime, paths.runtime_root())):
         if path.exists() and _inside(path, root):

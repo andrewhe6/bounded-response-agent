@@ -130,7 +130,7 @@ authority: on its own it can only make Bounded Response more careful, and it can
 suggest a policy change for a person to review. Each system's history stays in
 its own instance's store (D22).
 
-- [ ] **U1 Decision record.** A store table written by trusted code for every decision: the incident, the evidence digest, the units and their entity attributes, the flags and anomalies (and technique tags, if T2 has merged), the options with their checked fields, the proposal and who chose it (the model, the operator or the policy), the operator's verdict and reason, the execution's outcome (verified, rolled back, failed or unknown), any undo, and whether the same activity came back within a set time. It survives a restart, is pruned within bounds, and exports as JSONL with no secret or scenario label.
+- [x] **U1 Decision record.** A store table written by trusted code for every decision: the incident, the evidence digest, the units and their entity attributes, the flags and anomalies (and technique tags, if T2 has merged), the options with their checked fields, the proposal and who chose it (the model, the operator or the policy), the operator's verdict and reason, the execution's outcome (verified, rolled back, failed or unknown), any undo, and whether the same activity came back within a set time. It survives a restart, is pruned within bounds, and exports as JSONL with no secret or scenario label. *Built: `product/decision_history.py`, [storage](docs/parts/storage.md#the-decision-history). Technique tags wait for T2; a record whose option still counts (U3) is never pruned.*
 - [ ] **U2 Precedents.** Depends on U1. A deterministic lookup finds the closest past records (the same units' attributes, flags and options). The Proposal card shows them ("approved and verified twice; rejected once: …"), and Response gets them as bounded, summarized data through a read-only MCP tool; its instructions say a precedent isn't authority. An operator's reason is shown and passed on as data, never as an instruction.
 - [ ] **U3 Cautious gates.** Depends on U1. When the same action on the same unit was rejected, failed verification or was rolled back within a reviewed window, the comparison ranks that option lower and it never runs automatically (a new check), with the record as the reason. No record makes an option more eligible. The policy names the window and what counts, and its digest is pinned again.
 - [ ] **U4 Policy suggestions.** Depends on U1. When the same kind of proposal is approved and verified a set number of times with no rollback, the System tab suggests a policy change (for example, listing an action as eligible to run automatically) with its precedents. It changes nothing until a person edits, reviews and pins the policy, and a kind the code doesn't allow (D23) is shown as needing a decision.
@@ -262,7 +262,7 @@ The decisions in force, one line each. Their full text is in
 [revision 7's checklist][rev7-decisions] (D1–D24), decision
 [0003](docs/decisions/0003-product.md) (D14–D17), decision
 [0004](docs/decisions/0004-connectable-systems.md) (D18–D24) and decision
-[0005](docs/decisions/0005-revisions-8-to-12.md) (D25–D48).
+[0005](docs/decisions/0005-revisions-8-to-12.md) (D25–D49).
 
 Revisions 1–7 (2026-11-09 to 2026-11-18):
 
@@ -291,10 +291,10 @@ Revisions 1–7 (2026-11-09 to 2026-11-18):
 - [x] **D23.** Bounded autonomy by kind: today one kind, restricting one exact flow, when the system's pinned manifest and policy both list it.
 - [x] **D24.** A second system, the document portal; no image or package is published to a registry.
 
-Revisions 8 to 12, and sections X and Z (2026-11-19 to 2026-11-23). Their full text is decision
+Revisions 8 to 12, and sections X, Z and U (2026-11-19 to 2026-11-24). Their full text is decision
 [0005](docs/decisions/0005-revisions-8-to-12.md):
 
-- [x] **D25. Change control.** Each section on its own branch, one commit per task, one pull request per repository. Person A approves sections Q17–Q28, X and Z alone; otherwise [AGENTS.md](AGENTS.md#change-control)'s rules apply. Live checks stay within a cap that Person A sets first.
+- [x] **D25. Change control.** Each section on its own branch, one commit per task, one pull request per repository. Person A approves sections Q17–Q28, X, Z and U alone; otherwise [AGENTS.md](AGENTS.md#change-control)'s rules apply. Live checks stay within a cap that Person A sets first.
 - [x] **D26. Install and attach.** Installed like a program, from its release; `bounded-agent attach` does the rest, with fixed read-only Compose commands, for local Docker Compose projects with synthetic data whose owners agreed.
 - [x] **D27. Local pinning.** A person's review pins an attached system's manifest and reference in a local lock.
 - [x] **D28. The Mapper agent.** A pinned map changes the comparison; an unreviewed one only adds caution.
@@ -318,6 +318,7 @@ Revisions 8 to 12, and sections X and Z (2026-11-19 to 2026-11-23). Their full t
 - [x] **D46. Every flag has an answer.** Trusted code answers a reply that can't be used, for approval; a model that can't be reached is tried again until the flags leave the window; with no model, nothing is proposed.
 - [x] **D47. Undo what is in effect, from every place.** Each control in effect can be undone; what a dashboard does works from the terminal; `/mcp` needs the local API token.
 - [x] **D48. The rest of a long run.** The warehouse connector and the window as a setting; approved changes and answered activity carried over; options reviewed against the run's flows.
+- [x] **D49. How the history counts.** Six things make an option wait for a person for at least 24 hours; nothing in the history makes one more permissive (section U).
 - [ ] Person B confirms D25–D37 (by approving the pull requests that built them, or with a dated note here), and D42 and D43.
 
 ---

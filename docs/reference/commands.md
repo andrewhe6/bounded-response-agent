@@ -20,7 +20,7 @@ Every command but `list` and `version` takes `--config-dir DIR` (the private fol
 | --- | --- |
 | `attach [<location>]` | Attaches a system: a Compose project, its folder, a loopback contract URL, or an attached system to go on with. With no location, every labeled project. Options: `--yes`, `--name NAME`, `--port N`, `--container`, `--answers FILE` |
 | `review <system>` | Reviews the draft, pins it and lets Bounded Response act, with one confirmation. Options: `--parts` (confirm each part), `--answers FILE` |
-| `detach <system>` | Stops its instance and, after asking, removes its folders. Option: `--answers FILE` |
+| `detach <system>` | Stops its instance and, after asking, removes its folders; first it offers to keep a copy of its decision history. Option: `--answers FILE` |
 
 Attach's steps, each a command of its own:
 
@@ -35,6 +35,7 @@ Attach's steps, each a command of its own:
 | Command | What it does |
 | --- | --- |
 | `list` | The attached systems, their instances and their pin state |
+| `history <system> [<DEC-ID>]` | Its decisions and what came of each, newest first; with an ID, that decision's whole record. Reads the store, whether or not the instance runs. Options: `--limit N`, `--export FILE` (every record as JSONL), `--captures` (with `--export`: the kept captures too, which hold the system's own events) |
 | `status` | One line for each attached system: enabled, disabled or not running, its mode, what waits, what expired unanswered, and its stage; and when a failed analysis is tried again |
 | `start <system>`, `stop <system>` | Starts or stops one instance in the background. `start --port N`; `stop --all` stops every one; `start --again` starts the same ones again; `start --at-login` starts those that start when you log in |
 | `serve [<system>]` | Runs an instance in this terminal. Options: `--port N`, `--runtime-dir DIR` |

@@ -26,6 +26,7 @@ from webapp.analysis import Analysis
 from webapp.autonomy_wiring import AutonomyWiring
 from webapp.execution import Execution
 from webapp.follow_up import FollowUp
+from webapp.history import DecisionHistory
 from webapp.inbox import Inbox
 from webapp.mapping import Mapping
 from webapp.mcp_tools import mcp_for
@@ -74,13 +75,14 @@ def static_files() -> dict[str, Path]:
 
 
 class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, AutonomyWiring, Mapping, Overview, Inbox,
-                Pause, FollowUp):
+                Pause, FollowUp, DecisionHistory):
     """One dashboard app: the shared state with every stage's behavior."""
 
     def __init__(self, app: Any, port: int, watch_loop: bool, connector: Any, mcp: Any) -> None:
         State.__init__(self, app, port, watch_loop, connector, mcp)
         self.bind_desk()
         self.init_follow_up()
+        self.init_history()
         self.build_watch()
         self.init_autonomy()
         self.init_mapping()
@@ -100,6 +102,8 @@ class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, Autono
                 Route("/api/overview", self.overview),
                 Route("/api/incidents", self.incidents_list),
                 Route("/api/incidents/{incident_id}", self.incident_detail),
+                Route("/api/history", self.history_list),
+                Route("/api/history/{decision_id}", self.history_detail),
                 Route("/api/evidence", self.evidence),
                 Route("/api/audit", self.audit),
                 Route("/api/model-use", self.model_use),
