@@ -46,9 +46,10 @@ class Restore:
         """What would bring the system back to normal, most urgent first; trusted code, no model.
 
         From the watch's latest scan and Bounded Response's verified controls, as the connector reads them:
-        the repair of a failed service, then the undo of Bounded Response's newest verified control, then
-        the undo of each control applied outside Bounded Response. Each has a stable key: the event it
-        answers. Proposing one still rechecks it against a fresh read of the system.
+        the repair of a failed service, then the undo of each lasting control in effect, Bounded Response's
+        own newest first and then those applied outside it, then of each temporary one (Z4; only when a
+        person asks). Each has a stable key: the event it answers. Proposing one still rechecks it against
+        a fresh read of the system.
         """
         scan = self.watch.last_scan or {}
         # A record stops counting once a scan shows its control gone (an undo outside Bounded Response, or
@@ -72,6 +73,7 @@ class Restore:
                                  "operation": undo["action"], "target": undo["target"], "parameters": {},
                                  "duration_seconds": None, "reason": "it waited past its proposal's lifetime",
                                  "ended_at": now.isoformat()}, "expired")
+        self.watch.quiet_since = self.watch.clock()
         self.watch.note("info", f"the proposed {undo['action']} expired without an answer; nothing changed")
         self.incident("expired", f"{undo['rollback_id']} ({undo['action']}) expired without an answer",
                       refs={"proposals": [undo["rollback_id"]]})
@@ -87,7 +89,9 @@ class Restore:
                 item["action_id"] = applied[item["proposal_id"]]
         self.rollback_state["candidates"] = found
         self.rollback_state["available"] = bool(found) and self.rollback_state["status"] not in {"proposed", "running"}
-        self.rollback_state["source"] = found[0] if self.rollback_state["available"] else None
+        # The first that nothing stands in the way of; none of them, the first.
+        ready = next((item for item in found if not item.get("needed_by")), found[0] if found else None)
+        self.rollback_state["source"] = ready if self.rollback_state["available"] else None
         if self.rollback_state["status"] in {"idle", "available"}:
             self.rollback_state["status"] = "available" if self.rollback_state["available"] else "idle"
 
@@ -119,6 +123,14 @@ class Restore:
             self.sync_restore()
             return JSONResponse(deepcopy(self.rollback_state), headers={"Cache-Control": "no-store"})
 
+    def why_needed(self, candidate: dict[str, Any]) -> str:
+        """Why an undo can't be proposed yet, in words."""
+        labels = [self.connector.catalog.label(name) for name in candidate["needed_by"] if name != "mission"]
+        parts = ([f"\"{'\", \"'.join(labels)}\" came after it and needs it, or hides it: undo that first"] if labels else [])
+        if "mission" in candidate["needed_by"]:
+            parts.append("the mission needs it now")
+        return f"{candidate['reverses']} can't be undone yet: {'; '.join(parts)}."
+
     async def propose_rollback(self, proposed_by: str, key: str | None = None) -> tuple[int, str | None]:
         """Build the proposal for one possible undo or repair, under review_lock; no model.
 
@@ -127,9 +139,12 @@ class Restore:
         """
         if self.rollback_busy() or self.rollback_state["status"] in {"proposed", "running"}:
             return 409, "Another undo or repair is pending or running."
-        candidate = next((item for item in self.restore_candidates() if key is None or item["key"] == key), None)
+        candidate = next((item for item in self.restore_candidates()
+                          if (key is None and not item.get("needed_by")) or item["key"] == key), None)
         if candidate is None:
             return 409, "Nothing matching can be undone or repaired now."
+        if candidate.get("needed_by"):  # Z4a: a later control, or the mission, needs it
+            return 409, self.why_needed(candidate)
         created = datetime.now(timezone.utc)
         common = {"mode": self.connector.id, "kind": candidate["kind"], "action": candidate["action"],
                   "target": candidate["target"], "run_id": candidate["run_id"], "origin": candidate["origin"],
@@ -194,7 +209,11 @@ class Restore:
         self.record_finished("rollback", self.rollback_state, self.control_runs["rollback"])
         self.note_restore_outcome("undo", result)
         if result["status"] in {"restored", "path_restored_mission_not_restored"}:
-            self.agent_controls.pop(rollback["reverses"], None)  # the path is restored: no longer in effect
+            # The path is restored: no longer in effect, on this target for a targeted control (Z4).
+            record = self.agent_controls.get(rollback["reverses"]) or {}
+            (record.get("targets") or {}).pop(rollback["target"], None)
+            if not record.get("targets"):
+                self.agent_controls.pop(rollback["reverses"], None)
             self.schedule_follow_up("undo", rollback["action"], rollback["target"], {}, result)  # Q27
         if result["status"] != "denied":
             # Undone, or in an unknown state: either way the record no longer describes the system.
@@ -256,6 +275,7 @@ class Restore:
                 self.rollback_state.update({"status": "rejected", "proposal": None,
                                             "message": "Operator rejected the repair. Nothing changed." if repair else
                                                   "Operator rejected the rollback. No control changed."})
+                self.watch.quiet_since = self.watch.clock()  # the next one is proposed after the next quiet period (Z4a)
                 self.watch.note("agent", f"operator rejected the repair; {self.connector.wording.repair_refused}" if repair else
                                 f"operator rejected the undo; {rollback['reverses']} stays in effect")
                 self.close_incident("repair_rejected" if repair else "undo_rejected",

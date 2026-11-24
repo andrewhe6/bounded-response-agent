@@ -72,6 +72,14 @@ def start_portal(tmp_path: Path, monkeypatch, *, manifests: Path | None = None) 
                            connector=connector)
 
 
+def apply_outside(env: SimpleNamespace, action: str, target: str, operation: str) -> None:
+    """A control applied outside Bounded Response, with the portal's control token."""
+    run = env.connector.client.read("/ready")["run_id"]
+    reply = env.transport("POST", f"{CONTROL_URL}/controls/{action}", {"Authorization": f"Bearer {CONTROL_TOKEN}"},
+                          json.dumps({"operation_id": operation, "target": target, "run_id": run}).encode())
+    assert reply[0] == 200, reply[1]
+
+
 def tick(env: SimpleNamespace, count: int = 1) -> None:
     """Ambient ticks on the current run, as the portal's own schedule would run them."""
     for _ in range(count):

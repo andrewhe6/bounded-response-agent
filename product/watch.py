@@ -16,8 +16,8 @@ changes until the operator approves it:
 - While the mission is unhealthy, flagged activity waits (no control is eligible then), and
   the watch at once asks for the repair of a failed service, or the undo of the control that broke
   the mission.
-- When nothing has been flagged for a quiet period, it asks for the undo of Bounded Response's newest
-  verified control, then of each control applied outside Bounded Response.
+- When nothing has been flagged for a quiet period, it asks for the undo of each lasting control in
+  effect, one at a time: Bounded Response's own, newest first, then those applied outside it (Z4).
 
 Each of those is proposed automatically once.
 
@@ -182,7 +182,7 @@ class Watch:
         self.pending: list[dict[str, Any]] = []
         self.unflagged_scans = 0              # scans in a row with no new flag (SETTLE_SCANS)
         self.analyzed: list[dict[str, Any]] = []  # the flags the running analysis covers, for the map
-        self.agent_controls: dict[str, dict[str, str]] = {}  # from the server: its verified controls
+        self.agent_controls: dict[str, dict[str, Any]] = {}  # from the server: its verified controls
         self.handed: list[dict[str, Any]] = []  # every flag the latest analysis covers, to keep if it fails (Z1b)
         self.tries = 0                        # tries in a row that couldn't reach the model
         self.retried = 0                      # how many flags the analysis that is tried once more covered
@@ -904,7 +904,10 @@ class Watch:
         if (self.propose_undo is None or rollback["status"] in {"proposed", "running"}
                 or snap["response"].get("awaiting")):
             return
-        candidate = next((item for item in rollback.get("candidates") or [] if item["key"] not in self.offered), None)
+        # Z4a: each lasting control's undo once, newest first, one at a time; one that a later control needs
+        # waits for that, and a temporary one is never proposed by itself.
+        candidate = next((item for item in rollback.get("candidates") or []
+                          if item["key"] not in self.offered and item.get("auto", True)), None)
         if candidate is None:
             return
         quiet = int((now - self.quiet_since).total_seconds()) if self.quiet_since else 0

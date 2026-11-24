@@ -15,7 +15,9 @@ from integrations.warehouse import (actions, control_tools, deps, flows, labels,
                                     topology, watch)
 from integrations.warehouse.response import BASELINE_ID, POLICY_ID, reviewed_baseline
 from integrations.warehouse.grant import WarehouseGrantChecks, pinned_policy
+from integrations.warehouse.executor import needed_by
 from integrations.warehouse.impact import BaselineView, anomalous_flows, simulate_response, suspicious_flows
+from integrations.warehouse.watch import _sequence as sequence
 from integrations.warehouse.settings import SUPPORTED_CONTRACT, load_warehouse_settings
 
 
@@ -233,18 +235,22 @@ class WarehouseConnector:
             found.append({"key": scan["service_down_event"], "kind": "repair", "origin": "agent",
                           "action": entry.name, "target": entry.target, "reverses": None,
                           "run_id": run, "proposal_id": None})
-        if executions:
-            top = executions[-1]
-            found.append({"key": top["control_event_id"], "kind": "rollback", "origin": "agent",
-                          "action": top["reversal"], "target": top["target"], "reverses": top["action"],
-                          "run_id": top["run_id"], "proposal_id": top["proposal_id"]})
+        applied = {name: sequence(event_id) for name, event_id in (
+            *((scan.get("outside_events") or {}).items()),
+            *((record["action"], record["control_event_id"]) for record in executions)) if event_id}
+        for record in reversed(executions):  # Z4a: each of Bounded Response's own, newest first
+            found.append({"key": record["control_event_id"], "kind": "rollback", "origin": "agent",
+                          "action": record["reversal"], "target": record["target"], "reverses": record["action"],
+                          "run_id": record["run_id"], "proposal_id": record["proposal_id"],
+                          "auto": True, "ends_at": None, "needed_by": needed_by(record["action"], applied)})
         mine = {record["action"] for record in executions}
         for name, event_id in (scan.get("outside_events") or {}).items():
             entry = actions.forward(name)
             if event_id and entry is not None and name not in mine:
                 found.append({"key": event_id, "kind": "rollback", "origin": "outside",
                               "action": entry.reversal, "target": entry.target, "reverses": name,
-                              "run_id": run, "proposal_id": None})
+                              "run_id": run, "proposal_id": None, "auto": True, "ends_at": None,
+                              "needed_by": needed_by(name, applied)})
         return found
 
     # ----- presentation

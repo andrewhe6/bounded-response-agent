@@ -51,6 +51,15 @@ export function renderOutcome(overview) {
           : result.audit_persisted === false ? 'not recorded' : 'unknown'))));
 }
 
+// Z4 (pure): one control in effect that could be undone, or a repair, in words, with what stands in the way now.
+export function candidateWords(source) {
+  if (source.kind === 'repair') return 'A service has failed.';
+  const ends = source.ends_at ? `, and ends by itself at ${localTime(source.ends_at)}` : '';
+  const needed = (source.needed_by || []).map((name) => (name === 'mission' ? 'the mission' : actionLabel(name)));
+  return `${actionLabel(source.reverses)} on ${source.target} is in effect${source.origin === 'outside' ? ', applied outside Bounded Response' : ''}${ends}.`
+    + (needed.length ? ` Undo first what needs it: ${needed.join(', ')}.` : '');
+}
+
 export function renderRestore(overview, act) {
   const restore = overview.restore || {};
   const proposal = restore.proposal;
@@ -79,17 +88,16 @@ export function renderRestore(overview, act) {
     fill(body, h('p', null, restore.message || 'The Execution agent is applying it.'));
     return;
   }
-  const source = restore.source;
+  const candidates = restore.candidates || [];
   const result = restore.result;
   fill(body,
     result ? h('div', null, h('p', { class: 'lead' }, humanize(result.status)), h('p', null, result.message),
       h('dl', { class: 'facts' },
         h('dt', null, 'Path restored'), h('dd', null, answer(result.path_restored, 'yes', 'no')),
         h('dt', null, 'Mission still holds'), h('dd', null, answer(result.mission_requirements_met, 'yes', 'no')))) : null,
-    !result && !source ? h('p', { class: 'muted' }, restore.message || 'Nothing to undo or repair.') : null,
-    source ? h('div', null,
-      h('p', null, source.kind === 'repair' ? 'A service has failed.'
-        : `${actionLabel(source.reverses)} is in effect${source.origin === 'outside' ? ', applied outside Bounded Response' : ''}.`),
-      h('div', { class: 'actions' }, h('button', { type: 'button', class: 'ghost', id: 'restore-request', onclick: () => act.requestRestore(source) },
-        `Propose: ${actionLabel(source.action)}`))) : null);
+    !result && !candidates.length ? h('p', { class: 'muted' }, restore.message || 'Nothing to undo or repair.') : null,
+    candidates.map((source) => h('div', { class: 'candidate' },
+      h('p', null, candidateWords(source)),
+      h('div', { class: 'actions' }, h('button', { type: 'button', class: 'ghost', disabled: (source.needed_by || []).length > 0,
+        onclick: () => act.requestRestore(source) }, `Propose: ${actionLabel(source.action)}`)))));
 }

@@ -56,8 +56,15 @@ flowchart TD
 ## Undo and repair
 
 - **An undo** lifts one control in effect: one that the Execution agent applied and verified, or one
-  applied outside Bounded Response. It is proposed after a quiet period of 30 seconds, newest first, or at
-  once while the mission is down. You can ask for one (`bounded-agent undo`, or the dashboard).
+  applied outside Bounded Response (for a targeted control, target by target). Every one is listed, and you
+  can ask for any (`bounded-agent undo`, or the dashboard).
+- **By itself**, Bounded Response proposes the undo of each lasting control once, newest first, one at a time,
+  after a quiet period of 30 seconds, or at once while the mission is down. If you keep one, the next older
+  one follows after the next quiet period.
+- **What comes first.** An undo is refused while a later control in effect needs the control (an isolation
+  needs the move to the backup), or stops everything it stops (so the undo could not be verified), or while
+  the mission needs it. That is checked when it is proposed and again before the write.
+- **A temporary control** ends by itself, so its undo is never proposed. You can ask to lift it early.
 - **On a long run**, the control's own event may have left the system's log. The undo then needs the
   system's control state to name that event as the control's last change. A later change refuses it.
 - **A repair** restarts a failed service. It is proposed at once when the service fails.
@@ -112,7 +119,7 @@ The operations journal makes a crash safe.
 | Running it, undo and repair | `webapp/execution.py`, `webapp/restore.py` |
 | Journal, lease, system lock | `product/operations.py` |
 | Grants | `product/grants.py` |
-| Tests | `tests/contract/test_contract_executor.py`, `tests/warehouse/test_warehouse_executor.py`, `tests/core/test_operations.py`, `tests/webapp/test_restart.py` |
+| Tests | `tests/contract/test_contract_executor.py`, `tests/warehouse/test_warehouse_executor.py`, `tests/core/test_operations.py`, `tests/webapp/test_restart.py`, `test_undo.py` |
 
 ## Related docs
 

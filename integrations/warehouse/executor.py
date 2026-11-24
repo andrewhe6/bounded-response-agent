@@ -223,6 +223,25 @@ CHECKS: dict[str, Check] = {
 }
 
 
+# What one request of each control's whole scope looks like: a control that stops it, applied later, hides
+# whether lifting the first one changed anything (Z4a).
+SCOPES = {"restrict_network_flow": {"host": WORKSTATION, "process": "warehouse-helper", "account": actions.ACCOUNT,
+                                    "destination": DESTINATION},
+          "block_one_destination": {"host": None, "process": None, "account": None, "destination": DESTINATION},
+          "disable_account": {"host": None, "process": None, "account": actions.ACCOUNT, "destination": None},
+          "isolate_workstation": {"host": WORKSTATION, "process": None, "account": None, "destination": None}}
+
+
+def needed_by(action, applied):
+    """Z4a: the controls in effect (`applied`, each with its event's number) that stand in the way of undoing
+    this one: the isolation needs order intake on the backup, and a later control that stops everything it
+    stops would hide the undo from its probe."""
+    found = ["isolate_workstation"] if action == "activate_backup" and "isolate_workstation" in applied else []
+    scope = SCOPES.get(action)
+    return found + [other for other, number in applied.items() if scope is not None and other != action
+                    and other in SCOPES and closes(other, scope) and number > applied.get(action, 0)]
+
+
 class WarehouseExecutor:
     def __init__(self, grants, transport=None, journal=None):
         self.grants = grants
@@ -506,8 +525,14 @@ class WarehouseExecutor:
             return "denied_foreign_control"
         if not in_effect(forward.name, snapshot["controls"]):
             return "denied_not_in_effect"
-        if reversal.name == "restore_primary" and not snapshot["controls"]["workstation"]["connected"]:
-            return "denied_precondition"  # the lab refuses primary intake on an isolated workstation
+        # The lab refuses primary intake on an isolated workstation, and a later control that stops all it stops
+        # would hide the undo (Z4a).
+        numbers = {e["detail"].get("action"): int(e["event_id"][4:]) for e in events
+                   if e["event_type"] == "control_changed" and type(e["detail"].get("action")) is str}
+        applied = {name: numbers.get(name, 0) for name in (*SCOPES, "activate_backup")
+                   if in_effect(name, snapshot["controls"])}
+        if needed_by(forward.name, applied):
+            return "denied_needed_by_later"
         if snapshot["health"]["workstation"]["completed_steps"] + len(reversal.probes) > MAX_STEPS:
             return "denied_precondition"
         return None

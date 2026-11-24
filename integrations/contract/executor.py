@@ -29,7 +29,7 @@ from typing import Any, Mapping
 
 from integrations.contract.client import ContractProblem
 from integrations.contract.evidence import (EVENT_KEYS, dependencies, extends, focused, history_complete, same_health,
-                                            steady)
+                                            state_of, steady)
 from integrations.contract.scan import sequence
 from product.comparison import INCOMPLETE
 from product.runtime_store import RuntimeJournal
@@ -338,6 +338,11 @@ class ContractExecutor:
             return "denied_foreign_control"
         if not self.in_effect(forward.name, snapshot, target):
             return "denied_not_in_effect"
+        # Z4a: an older control that a later one, or the mission, needs is undone after it.
+        state = state_of(snapshot["controls"], snapshot["health"])
+        changed = {name: entry.get("changed_event") for name, entry in snapshot["controls"]["controls"].items()}
+        if state is not None and not forward.targeted and self.connector.needed_by(forward.name, state, changed):
+            return "denied_needed_by_later"
         return None
 
     @staticmethod

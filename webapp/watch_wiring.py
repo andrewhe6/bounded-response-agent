@@ -88,7 +88,8 @@ class WatchWiring:
                              "action": undo.get("action"), "kind": undo.get("kind"),
                              "reverses": undo.get("reverses"), "expires_at": undo.get("expires_at"),
                              # What could be proposed next, most urgent first (see restore_candidates).
-                             "candidates": [{key: item[key] for key in ("key", "kind", "origin", "action", "reverses")}
+                             "candidates": [{**{key: item[key] for key in ("key", "kind", "origin", "action", "reverses")},
+                                             "auto": item.get("auto", True) and not item.get("needed_by")}
                                             for item in self.rollback_state["candidates"]]},
                 # The execution or rollback that finished last reported the mission requirement unmet.
                 "mission_failed": bool((self.finished["last"] or {}).get("mission_failed")),

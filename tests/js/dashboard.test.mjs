@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { actionLabel, countdown, localTime, preconditionLabel, rate, RULES, setLabels, shortId, zoneLabel } from '../../webapp/static/format.js';
 import { modeView, reviewDestination, stageText, writeState } from '../../webapp/static/header.js';
 import { choices, evidenceNotice, unreviewed } from '../../webapp/static/response.js';
+import { candidateWords } from '../../webapp/static/outcome.js';
 import { pageTitle, waitingCount } from '../../webapp/static/inbox.js';
 import { mapModel } from '../../webapp/static/map.js';
 import { nextStep, pipelineSteps } from '../../webapp/static/pipeline.js';
@@ -207,6 +208,14 @@ test('an option that may cut an unreviewed flow says so, and one that cuts none 
   assert.equal(unreviewed(proposal, 'narrow'), null);
   assert.equal(unreviewed(proposal, 'broad').note, 'May interrupt an unreviewed flow: a/b > c.');
   assert.equal(unreviewed({}, 'broad'), null);
+});
+
+test('what could be undone says what stands in the way, when it ends and who applied it', () => {
+  assert.equal(candidateWords({ kind: 'repair' }), 'A service has failed.');
+  assert.equal(candidateWords({ kind: 'rollback', reverses: 'limit', target: 'x', origin: 'outside', needed_by: ['mission'] }),
+    'Limit on x is in effect, applied outside Bounded Response. Undo first what needs it: the mission.');
+  assert.match(candidateWords({ kind: 'rollback', reverses: 'limit', target: 'x', origin: 'agent', ends_at: '2026-11-24T10:00:00Z' }),
+    /is in effect, and ends by itself at /);
 });
 
 test('the page title counts what waits for a person', () => {
