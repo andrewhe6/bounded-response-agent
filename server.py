@@ -40,7 +40,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         raise SystemExit(f"The dashboard can't start: {error} Run `bounded-agent check` for the fix.") from None
     import uvicorn
     print(f"{app.state.connector.title} dashboard: http://127.0.0.1:{args.port}", flush=True)
-    print(f"MCP endpoint: http://127.0.0.1:{args.port}/mcp", flush=True)
+    print(f"MCP endpoint: http://127.0.0.1:{args.port}/mcp (it needs the local API token)", flush=True)
     server = uvicorn.Server(uvicorn.Config(app, host=host, port=args.port, access_log=False))
     watch_stop_request(server)
     # Q20a: the per-run local API token the terminal and the hub send, for this user alone; removed

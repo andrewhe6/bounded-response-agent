@@ -44,6 +44,7 @@ PAGE_HEADERS = {"Cache-Control": "no-store", "X-Frame-Options": "DENY", "X-Conte
                 "Referrer-Policy": "no-referrer", "Content-Security-Policy": CSP}
 SOURCES = ("dashboard", "terminal", "hub")  # who answers a request (Q20a), recorded with each answer
 API_TOKEN_FILE = "agent.token"
+MCP_PATH = "/mcp"
 
 
 def write_api_token(folder: Path, token: str) -> Path:
@@ -136,6 +137,15 @@ class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, Autono
             return source in (None, "dashboard")       # the page's own token speaks for the page
         return secrets.compare_digest(given, self.api_token) and source in ("terminal", "hub")
 
+    def mcp_authorized(self, request: Request) -> bool:
+        """Whether a request may reach `/mcp` (Z3): the loopback Host, a same-origin Origin and the
+        per-run local API token, as a bearer token or in `X-Dashboard-Token`. The page's token doesn't
+        open it: the page never calls it, and any local program can load the page."""
+        scheme, _, bearer = request.headers.get("authorization", "").partition(" ")
+        given = bearer.strip() if scheme.lower() == "bearer" else request.headers.get("x-dashboard-token", "")
+        return (self.authorized(request, require_token=False)
+                and secrets.compare_digest(given.encode(), self.api_token.encode()))
+
     @staticmethod
     def source_of(request: Request) -> str:
         """Who answered: the dashboard, the terminal or the hub (Q20a); `authorized` checked it."""
@@ -180,6 +190,18 @@ class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, Autono
         return json.loads(body)
 
 
+def behind_token(endpoint: Any, dashboard: Dashboard) -> Any:
+    """The MCP endpoint, answering only a request that `mcp_authorized` lets through (Z3)."""
+    async def guarded(scope: Any, receive: Any, send: Any) -> None:
+        if not dashboard.mcp_authorized(Request(scope)):
+            refused = JSONResponse({"error": "Local API token required (agent.token in the runtime folder)."},
+                                   status_code=403, headers=PAGE_HEADERS)
+            await refused(scope, receive, send)
+            return
+        await endpoint(scope, receive, send)
+    return guarded
+
+
 def create_app(*, port: int = 8000, watch_loop: bool = True, connector: Any = None) -> Any:
     """Add a token-protected local UI to the same HTTP server as MCP.
 
@@ -192,10 +214,13 @@ def create_app(*, port: int = 8000, watch_loop: bool = True, connector: Any = No
         raise ValueError("port must be 1-65535")
     connector = connector or deps.connector()
     server = mcp_for(connector)
-    app = server.streamable_http_app(streamable_http_path="/mcp", stateless_http=True,
+    app = server.streamable_http_app(streamable_http_path=MCP_PATH, stateless_http=True,
                                      json_response=True, host="127.0.0.1")
     dashboard = Dashboard(app, port, watch_loop, connector, server)
     app.state.dashboard = dashboard
+    for route in app.router.routes:
+        if route.path == MCP_PATH:
+            route.app = behind_token(route.app, dashboard)
     app.router.routes.extend(dashboard.routes())
     original = app.router.lifespan_context
 

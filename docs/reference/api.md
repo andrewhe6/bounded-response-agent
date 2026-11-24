@@ -9,6 +9,8 @@ names every route.
 - Every request needs the loopback Host and, when the browser sends one, a same-origin Origin.
 - Every `/api/` route but `GET /api/agent` needs a token in `X-Dashboard-Token`: the page's own (a new one
   at each start), or the runtime folder's `agent.token` with `X-Bounded-Source: terminal` or `hub`.
+- `/mcp` needs `agent.token` too, as `Authorization: Bearer ...` or in `X-Dashboard-Token`. The page's token
+  doesn't open it. The agents call MCP in process and never use this route.
 - A state change is a `POST` with a small JSON body. Every answer runs the Policy Gate and the review again.
 - The page loads nothing from outside: its policy is `script-src 'self'`.
 
@@ -34,7 +36,7 @@ names every route.
 | `GET /api/autonomy`, `POST /api/autonomy` | The mode, the budget and the cooldown; change the mode |
 | `GET /api/detection`, `POST /api/detection` | The anomaly detector; learn the rates again |
 | `GET /api/map`, `POST /api/map/start` | The flow graph, the pinned map and the drift; map again |
-| `/mcp` | The MCP server, on loopback |
+| `/mcp` | The MCP server, on loopback, with the local API token |
 
 ## Routes of the hub
 
