@@ -361,6 +361,8 @@ def status(say: Callable[[str], None] = print, *, connect: Callable[[Attached], 
                 parts.append("analyzes with no dashboard open")
         parts.append(row["link"] or "no dashboard")
         say("  ".join(parts))
+        if row["notice"]:
+            say(f"  {row['notice']}")
     return 0
 
 

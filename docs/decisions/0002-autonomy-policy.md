@@ -377,6 +377,21 @@ No action, limit, target, tier, rule or review date changed. `POL-WH-RESPONSE` i
 `integrations/warehouse/grant.py` (reference still `0.8.0-reviewed`), and the warehouse adapter's copy in
 `manifests/lock.json`.
 
+### Ninth amendment: every flag has an answer (D46, D47)
+
+*Approved by Person A on 2026-11-23.*
+
+- *One gate.* The option an operator chooses, and the fixed order after a rejection, pass the Policy Gate
+  as a model's proposal does, each as its own request; an approval on the card runs the gate again. Until
+  now only the model's proposal and an approval from the inbox did.
+- *Trusted code's own pick.* When the Response agent's reply is refused, invalid or over the analysis's
+  budget, trusted code proposes the least disruptive eligible option that stops the activity or, when none
+  stops all of it, the least disruptive one that stops part of it. It is never aimed at a protected target
+  and never runs automatically, whatever its limits: it waits for the operator's exact approval.
+- *No model, no proposal.* An instance with no model, or whose model can't be reached, proposes nothing.
+
+No action, limit, target, tier, rule or review date changes.
+
 ## Model budget
 
 These caps cover every live model call: Analyze runs, scorecards and the monitoring loop. They are
@@ -457,6 +472,19 @@ same caps:
   Response only when the activity goes on) runs within an analysis's own budget, the run cap of 8
   calls and 150,000 tokens; at most three per incident. With its budget spent (or no model),
   Detection's check alone decides, with no model call.
+
+**Fifth amendment (2026-11-23, Person A, section Z, D46).** An analysis that failed was tried once more, never
+in a loop. Now:
+
+- *A model that can't be reached* keeps the flags, and is tried again after 30 seconds, then 1, 2, 4, 8 and
+  15 minutes (then every 15), until the flagged events leave the evidence window: about eight tries an hour.
+  A request that gets no answer costs no tokens, and each try keeps the run cap.
+- *A model that answers badly* (a refused or invalid report, or a spent run cap) is tried once more after 30
+  seconds, as a failed analysis was. Then a line says that the flags aren't tried again.
+- *With the run cap spent* after the Investigation agent's report, trusted code's fixed order answers with no
+  model call, for approval. The cap itself is unchanged, and spending past it still can't be approved.
+
+The daily budget (D43, Y5) will bound all of these together.
 
 **Private config.** Today's private config allows 6 rounds each for Investigation and Response. Set
 `max_api_rounds = 4` so both fit the 8-call run cap; the run counter enforces 8 either way (for

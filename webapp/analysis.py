@@ -137,6 +137,7 @@ class Analysis:
             self.no_retry(self.investigation_state)
             self.response_state["message"] = "Analysis stopped at Investigation. See its status."
             if following is not None:  # Q27b: Detection's check alone decides, and says so
+                self.watch.follow_up_failed(self.investigation_state)  # Z1b: the flags it covered wait again
                 await self.decide_follow_up(following, None, "the analysis's model budget was spent"
                                             if self.investigation_state["status"] == "budget_exhausted"
                                             else f"the Investigation agent ended {self.investigation_state['status']}")

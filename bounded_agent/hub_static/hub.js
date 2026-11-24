@@ -67,6 +67,7 @@ function system(row) {
       row.stage ? h('span', { class: 'muted' }, `stage: ${row.stage === 'paused' ? 'disabled' : row.stage.replace(/_/g, ' ')}`) : null,
       row.link ? h('a', { href: row.link, target: '_blank', rel: 'noopener noreferrer' }, 'its dashboard') : null),
     row.problem ? h('p', { class: 'problem' }, row.problem) : null,
+    row.notice ? h('p', { class: 'problem' }, row.notice) : null,
     running ? h('p', null, h('button', { type: 'button', class: 'ghost', onclick: () => post('/api/pause',
       { system: row.system, paused: row.state !== 'paused' }) }, row.state === 'paused' ? 'Enable' : 'Disable')) : null,
     row.waiting.length ? row.waiting.map((item) => request(row.system, item))

@@ -61,6 +61,22 @@ were never seen, do. When a manifest describes approved changes, a control runs 
 whole run: a change may have been recorded before the window. The warehouse connector always needs the
 [whole run](../systems/warehouse.md#limits-of-the-lab).
 
+## When an analysis fails
+
+Every flag ends in an analysis, a proposal, or a line that says why there is none.
+
+| What failed | What happens |
+| --- | --- |
+| The model can't be reached | The flags are kept. It is tried again after 30 seconds, then 1, 2, 4, 8 and 15 minutes, until the flags leave the evidence window |
+| The model answered badly, or its budget was spent | One more analysis, after 30 seconds |
+| The system changed meanwhile | One more analysis, after 30 seconds |
+| No model is set up, or the capture failed | Tried every 30 seconds, until the flags leave the window |
+
+`status`, the hub and the dashboard say how many flags are kept and when the next try is. When Bounded
+Response stops trying, they say so, and *Analyze now* or `bounded-agent analyze` starts one. A follow-up that
+fails gives the flags it covered back. A reply of the Response agent that can't be used is another case:
+[trusted code answers](response.md#when-the-reply-cant-be-used).
+
 ## The report
 
 | Field | Meaning |
@@ -92,7 +108,6 @@ reported as missing.
 | Rounds per agent in an automatic analysis | 2 |
 | Capture window | 60 minutes |
 | Size limits | 64 KiB per tool result, 12 KiB per model reply |
-| Retry | One more analysis, after 30 seconds, if a model error or a moving system cut it short |
 
 A spent budget stops the analysis (`budget_exhausted`) with no proposal, and never becomes something you
 can approve.
@@ -118,7 +133,7 @@ can approve.
 | Starting an analysis | `webapp/analysis.py` |
 | Captures and tools | `integrations/contract/evidence.py`, `tools.py`; `integrations/warehouse/adapter.py`, `read_tools.py` |
 | Journals | `product/runtime_store.py` |
-| Tests | `tests/core/test_investigation.py`, `test_model_calls.py`; `tests/contract/test_long_runs.py`; `tests/warehouse/test_warehouse_analysis.py` |
+| Tests | `tests/core/test_investigation.py`, `test_model_calls.py`; `tests/contract/test_long_runs.py`; `tests/webapp/test_model_down.py`; `tests/warehouse/test_warehouse_analysis.py` |
 
 ## Related docs
 

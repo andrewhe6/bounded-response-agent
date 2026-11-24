@@ -46,7 +46,8 @@ SOURCES = ("dashboard", "terminal", "hub")
 ROLE_OF = {
     **dict.fromkeys(("flagged", "echo", "mission_unhealthy", "contained", "lapsed", "run_changed", "expired",
                      "closed"), "detection"),
-    **dict.fromkeys(("analysis_started", "assessed", "investigation_stopped", "follow_up"), "investigation"),
+    **dict.fromkeys(("analysis_started", "assessed", "investigation_stopped", "follow_up", "analysis_kept",
+                     "not_analyzed"), "investigation"),
     **dict.fromkeys(("proposed", "followup", "rethinking", "response_stopped", "recommended", "monitoring",
                      "plan_continued", "undo_proposed", "stood_down"), "response"),
     **dict.fromkeys(("denied", "authorized", "autonomy_declined", "waiting", "revoked", "observed_only"), "gate"),

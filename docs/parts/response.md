@@ -82,7 +82,7 @@ activity, with its usual values. When none stops all of it, the least disruptive
 saying what it leaves open. A protected target is never picked. The proposal says that trusted code chose it
 and why, passes the Policy Gate, and always needs your approval. With nothing eligible, nothing is proposed,
 and the card says so. A model that can't be reached is another case: the flags wait for
-[the next try](investigation.md#settings-and-limits).
+[the next try](investigation.md#when-an-analysis-fails).
 
 ## After you reject a proposal
 

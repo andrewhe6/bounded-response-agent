@@ -79,8 +79,10 @@ class FollowUp:
         return {key: entry[key] for key in ("kind", "action", "target", "parameters", "duration_seconds", "applied_at",
                                             "verification", "ends_at")}
 
-    async def watch_follow_up(self, now: datetime) -> bool:
-        """The watch's hook, each scan: start the oldest due follow-up when nothing else runs."""
+    async def watch_follow_up(self, now: datetime) -> bool | str:
+        """The watch's hook, each scan: start the oldest due follow-up when nothing else runs. True when
+        its analysis started (it covers what was flagged since), "decided" when Detection's check alone
+        decided it."""
         if not self.follow_ups or getattr(self, "paused", False):
             return False
         due = next((item for item in self.follow_ups if now >= datetime.fromisoformat(item["due_at"])), None)
@@ -102,7 +104,7 @@ class FollowUp:
             except (ValueError, OSError, KeyError, TypeError):
                 self.analysis_evidence = None
             await self.decide_follow_up(due, None, "no model is set up")
-            return True
+            return "decided"
         token = investigation.FOLLOW_UP.set(self.follow_up_context(due))
         try:
             async with self.stage_start_lock:
@@ -111,7 +113,7 @@ class FollowUp:
             investigation.FOLLOW_UP.reset(token)
         if reply.status_code != 202 or self.investigation_state["status"] == "unavailable":
             await self.decide_follow_up(due, None, "its evidence couldn't be captured")
-            return True
+            return "decided"
         # Found live (revision 12): the follow-up is the watch's own analysis, not a manual one, and
         # its model calls go in the ledger like any analysis's.
         self.watch.manual_seen = True

@@ -30,12 +30,22 @@ HEADERS = {"Cache-Control": "no-store", "X-Frame-Options": "DENY", "X-Content-Ty
 PORTS = range(8100, 8200)
 
 
+def notice(watch: dict[str, Any]) -> str | None:
+    """Flags that wait for a try, or that got no analysis (Z1b), in one line; None for neither."""
+    retry, gave_up = watch.get("retry"), watch.get("gave_up")
+    if retry:
+        return f"{retry['why']}: {retry['kept']} flagged event(s) kept, tried again at {retry['at'][11:19]} UTC"
+    if gave_up:
+        return f"{gave_up['count']} flagged event(s) got no {gave_up['what']}: {gave_up['why']}"
+    return None
+
+
 def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str, Any]:
     """One system as the page shows it: never a token."""
     from bounded_agent.pausing import paused
 
     row: dict[str, Any] = {"system": record.system, "state": "not running", "mode": None, "waiting": [],
-                           "link": None, "problem": None}
+                           "link": None, "problem": None, "notice": None}
     if agent is None:
         row["state"] = "disabled, not running" if paused(record) else "not running"
         return row
@@ -48,6 +58,7 @@ def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str
     row["mode"] = (overview.get("autonomy") or {}).get("mode")
     row["headless"] = bool((overview.get("watch") or {}).get("analyze_headless"))
     row["stage"] = overview.get("stage")
+    row["notice"] = notice(overview.get("watch") or {})
     row["link"] = f"http://127.0.0.1:{record.port}" if record.port else None
     waiting = terminal.waiting(record.system, overview.get("response") or {}, overview.get("inbox") or {},
                                overview.get("restore") or {})

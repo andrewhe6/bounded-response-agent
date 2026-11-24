@@ -91,7 +91,8 @@ Denied and failed outcomes are a control's own effect and are never judged.
 | `[detection] spike_sigma` | 4.0 | 2–10 |
 | `[detection] spike_ratio` | 3.0 | 1.5–20 |
 
-A refused analysis is retried every 30 seconds. The detector keeps at most 512 series and 40 recent
+A refused analysis is retried every 30 seconds, and one that failed as
+[Investigation](investigation.md#when-an-analysis-fails) says. The detector keeps at most 512 series and 40 recent
 anomalies.
 
 ## What it never does
