@@ -287,6 +287,8 @@ class AutonomyWiring:
         record = {**gate.request(proposal, served_system(self.connector)), "gate": proposal.get("gate"), **fields}
         if state == "applied":
             record["at"] = datetime.now(timezone.utc).isoformat()
+        if state == "expired":  # Z1d: listed until a person dismisses it, at most a day
+            record["ended_at"] = datetime.now(timezone.utc).isoformat()
         self.store.save_request(record, state)
 
     def judge_now(self, proposal: dict[str, Any], evidence: Any = None) -> dict[str, Any]:

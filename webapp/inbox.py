@@ -15,13 +15,15 @@ autonomy answers the new activity as before.
   (D17); nothing in it can run after that.
 
 Every move is saved on the request's record (`waiting`, `approved`, `rejected`, `expired`,
-`cleared`).
+`cleared`). A request or an undo that expired unanswered is listed (Z1d) until a person dismisses it,
+at most 24 hours; the list is in the store, so it survives a restart.
 """
 
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+import secrets
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from starlette.requests import Request
@@ -30,9 +32,12 @@ from starlette.responses import JSONResponse
 from product import autonomy, gate
 from product.approvals import approvals
 from product.timeutil import timestamp
+from webapp import deps
 from webapp.review import clean_reason
 
 MAX_WAITING = 5
+EXPIRED_FOR = timedelta(hours=24)  # Z1d: how long an undismissed expired request is listed
+BY_A_PERSON = {"paused"}           # expired because a person disabled the instance: they know
 SUMMARY_KEYS = ("action_id", "proposal_id", "action", "target", "parameters", "duration_seconds", "expires_at",
                 "event_ids", "reason")
 
@@ -78,8 +83,8 @@ class Inbox:
         """The inbox is this server's memory: requests a stopped server left waiting can't be approved
         any more, and their records say so (found live, Q16), the card's (`approval`) as the inbox's."""
         for item in self.store.requests(("waiting", "approval"), limit=100):
-            self.store.save_request({**item, "reason": "the instance restarted; a waiting request doesn't outlive it"},
-                                    "expired")
+            self.store.save_request({**item, "reason": "the instance restarted; a waiting request doesn't outlive it",
+                                     "ended_at": datetime.now(timezone.utc).isoformat()}, "expired")
 
     def expire_inbox(self) -> None:
         now = datetime.now(timezone.utc)
@@ -108,7 +113,51 @@ class Inbox:
         decided = [{key: item.get(key) for key in ("action_id", "operation", "target", "state", "proposal_id")}
                    | {"reason": (item.get("gate") or {}).get("reason") or item.get("reason")}
                    for item in self.store.requests(("denied", "recommendation"), limit=10)]
-        return {"waiting": waiting, "limit": MAX_WAITING, "decided": decided}
+        return {"waiting": waiting, "limit": MAX_WAITING, "decided": decided, "expired": self.expired_view()}
+
+    def expired_view(self) -> list[dict[str, Any]]:
+        """Z1d: what expired unanswered in the last day and nobody dismissed yet, newest first."""
+        since, found = datetime.now(timezone.utc) - EXPIRED_FOR, []
+        for item in self.store.requests(("expired",), limit=100):
+            ended = item.get("ended_at")
+            if (type(ended) is not str or item.get("dismissed_at") or item.get("reason") in BY_A_PERSON
+                    or timestamp(ended) < since):
+                continue
+            found.append({"action_id": item.get("action_id"), "action": item.get("operation"),
+                          "target": item.get("target"), "parameters": item.get("parameters") or {},
+                          "duration_seconds": item.get("duration_seconds"), "ended_at": ended,
+                          "reason": item.get("reason") or "it expired",
+                          "label": self.connector.catalog.label(item.get("operation"))})
+        return found
+
+    async def inbox_dismiss(self, request: Request) -> Any:
+        """Z1d: a person has seen an expired request (`{"action_id": ID}`, or `all`): it leaves the list.
+        Nothing else changes; the dismissal is audited."""
+        if not self.authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        try:
+            data = await self.read_body(request, 128)
+            if type(data) is not dict or set(data) != {"action_id"} or type(data["action_id"]) is not str:
+                raise ValueError
+        except (ValueError, TypeError, UnicodeError):
+            return JSONResponse({"error": "Supply the expired request's action_id, or all."}, status_code=400)
+        listed = {item["action_id"] for item in self.expired_view()}
+        chosen = listed if data["action_id"] == "all" else listed & {data["action_id"]}
+        if not chosen and data["action_id"] != "all":
+            return JSONResponse({"error": "No expired request has that ID."}, status_code=409)
+        now = datetime.now(timezone.utc).isoformat()
+        try:
+            for action_id in sorted(chosen):
+                deps.RuntimeJournal().append("audit", {
+                    "audit_id": "AUD-" + secrets.token_hex(6).upper(), "created_at": now,
+                    "event_type": "expired_dismissed", "subject_id": action_id,
+                    "details": json.dumps({"source": self.source_of(request)})})
+        except (OSError, ValueError):
+            return JSONResponse({"error": "The dismissal could not be recorded."}, status_code=503)
+        for item in self.store.requests(("expired",), limit=100):
+            if item.get("action_id") in chosen:
+                self.store.save_request({**item, "dismissed_at": now}, "expired")
+        return JSONResponse(self.inbox_view(), headers={"Cache-Control": "no-store"})
 
     async def inbox_status(self, request: Request) -> Any:
         if not self.authorized(request):
@@ -204,7 +253,8 @@ class Inbox:
         if reply.status_code == 200:
             self.note_request(proposal, "approved", source=source)
         else:
-            self.note_request(proposal, "expired", reason=json.loads(reply.body).get("error", "")[:200])
+            self.note_request(proposal, "expired", reason=json.loads(reply.body).get("error", "")[:200],
+                              dismissed_at=datetime.now(timezone.utc).isoformat())  # a person just saw it
             if self.response_state.get("proposal") is proposal and self.response_state["status"] == "completed":
                 self.clear_response("The waiting request no longer applies.")
         return reply

@@ -35,7 +35,7 @@ Attach's steps, each a command of its own:
 | Command | What it does |
 | --- | --- |
 | `list` | The attached systems, their instances and their pin state |
-| `status` | One line for each attached system: enabled, disabled or not running, its mode, what waits, and its stage |
+| `status` | One line for each attached system: enabled, disabled or not running, its mode, what waits, what expired unanswered, and its stage; and when a failed analysis is tried again |
 | `start <system>`, `stop <system>` | Starts or stops one instance in the background. `start --port N`; `stop --all` stops every one; `start --again` starts the same ones again; `start --at-login` starts those that start when you log in |
 | `serve [<system>]` | Runs an instance in this terminal. Options: `--port N`, `--runtime-dir DIR` |
 | `disable <system>`, `enable <system>` | Disables an instance in place (offering to undo what it left), or enables it. Option of `disable`: `--answers FILE` |
@@ -46,7 +46,7 @@ Attach's steps, each a command of its own:
 
 | Command | What it does |
 | --- | --- |
-| `requests [<system>]` | What waits for you |
+| `requests [<system>]` | What waits for you, and what expired unanswered. `--dismiss ID` takes one expired request off the list, or `all` of them |
 | `approve <id>` | Approves one request exactly, and waits for its real outcome. Options: `--yes`, `--answers FILE` |
 | `reject <id>` | Rejects one. Options: `--reason TEXT` (at most 300 characters), `--yes`, `--answers FILE` |
 | `undo <id>` | Asks for the undo of a verified control; it then waits for your approval |

@@ -110,6 +110,7 @@ class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, Autono
                 Route("/api/response/choose", self.response_choose, methods=["POST"]),
                 Route("/api/inbox", self.inbox_status),
                 Route("/api/inbox/review", self.inbox_review, methods=["POST"]),
+                Route("/api/inbox/dismiss", self.inbox_dismiss, methods=["POST"]),
                 Route("/api/executor", self.executor_status),
                 Route("/api/executor/start", self.executor_start, methods=["POST"]),
                 Route("/api/rollback", self.rollback_status),

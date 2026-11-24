@@ -1,5 +1,5 @@
 // The hub (Q22a): every attached system's instance on one page. It reads /api/systems every two seconds and
-// sends only Approve, Reject (with an optional reason) and Disable or Enable; the hub reaches each instance
+// sends only Approve, Reject (with an optional reason), Dismiss and Disable or Enable; the hub reaches each instance
 // with that instance's own token, which never comes to this page.
 
 const TOKEN = document.querySelector('meta[name="hub-token"]').content;
@@ -59,6 +59,16 @@ function request(system, item) {
       } }, 'Reject')));
 }
 
+// Z1d: what expired unanswered, until it is dismissed (at most a day).
+function expired(system, item) {
+  return h('div', { class: 'request' },
+    h('p', null, h('span', { class: 'what' }, `${item.action} → ${item.target}`), ' expired unanswered ',
+      h('span', { class: 'mono' }, item.action_id)),
+    h('p', { class: 'muted' }, `${new Date(item.ended_at).toLocaleString()}: ${item.reason}.`),
+    h('p', null, h('button', { type: 'button', class: 'ghost',
+      onclick: () => post('/api/dismiss', { system, id: item.action_id }) }, 'Dismiss')));
+}
+
 function system(row) {
   const running = row.state === 'watching' || row.state === 'paused';
   return h('section', { class: 'system' },
@@ -71,13 +81,16 @@ function system(row) {
     running ? h('p', null, h('button', { type: 'button', class: 'ghost', onclick: () => post('/api/pause',
       { system: row.system, paused: row.state !== 'paused' }) }, row.state === 'paused' ? 'Enable' : 'Disable')) : null,
     row.waiting.length ? row.waiting.map((item) => request(row.system, item))
-      : h('p', { class: 'muted' }, running ? 'Nothing waits for you.' : `Start it: bounded-agent start ${row.system}`));
+      : h('p', { class: 'muted' }, running ? 'Nothing waits for you.' : `Start it: bounded-agent start ${row.system}`),
+    (row.expired || []).map((item) => expired(row.system, item)));
 }
 
 async function refresh() {
   try {
     const reply = await fetch('/api/systems', { headers: HEADERS });
     const data = await reply.json();
+    const waiting = data.systems.reduce((total, row) => total + row.waiting.length, 0);
+    document.title = `${waiting ? `(${waiting}) ` : ''}Bounded Response: all systems`;  // Z1d
     const list = document.getElementById('systems');
     list.replaceChildren(...(data.systems.length ? data.systems.map(system)
       : [h('p', { class: 'muted' }, 'No system is attached yet: bounded-agent attach.')]));

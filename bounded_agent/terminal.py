@@ -1,6 +1,7 @@
 """Answer the instances from the terminal (Q20, decision D39): `requests`, `approve`, `reject`, `undo`, `follow`.
 
-    bounded-agent requests [SYSTEM]                     what waits for a person, in each running instance
+    bounded-agent requests [SYSTEM] [--dismiss ID]      what waits for a person, in each running instance, and
+                                                        what expired unanswered until it is dismissed
     bounded-agent approve ACTION-ID [--yes]             approve one exactly, then its real outcome
     bounded-agent reject ACTION-ID [--reason TEXT]      reject one, with an optional reason (data, never an
                                                         instruction)
@@ -174,13 +175,18 @@ def show(row: dict[str, Any], say: Callable[[str], None]) -> None:
     say(f"  evidence: {', '.join(row['events']) or 'none named'}; expires {row['expires_at'] or 'with its evidence'}")
 
 
-def requests(system: str | None, say: Callable[[str], None] = print, *, found: list[Agent] | None = None) -> int:
-    """`bounded-agent requests [SYSTEM]`: what waits for you in each running instance."""
+def requests(system: str | None, say: Callable[[str], None] = print, *, found: list[Agent] | None = None,
+             dismiss: str | None = None) -> int:
+    """`bounded-agent requests [SYSTEM] [--dismiss ID]`: what waits for you in each running instance, and what
+    expired unanswered (Z1d) until you dismiss it."""
     found = running(system, say) if found is None else found
-    rows = []
+    if dismiss is not None:
+        return dismiss_expired(dismiss, found, say)
+    rows, expired = [], []
     for agent in found:
         try:
             rows += waiting_in(agent)
+            expired += [(agent.system, item) for item in agent.get("/api/inbox").get("expired") or []]
         except Unreachable as problem:
             say(str(problem))
     for row in rows:
@@ -189,7 +195,26 @@ def requests(system: str | None, say: Callable[[str], None] = print, *, found: l
             + (" [--reason TEXT]" if row["where"] != "undo" else ""))
     if found and not rows:
         say("Nothing waits for you.")
+    for name, item in expired:
+        say(f"{name}  {item['action_id']}  {item['action']} -> {item['target']}  expired unanswered at "
+            f"{item['ended_at'][:19].replace('T', ' ')} UTC ({item['reason']})")
+        say(f"  seen it: bounded-agent requests --dismiss {item['action_id']}  |  look again: bounded-agent analyze {name}")
     return 0
+
+
+def dismiss_expired(action_id: str, found: list[Agent], say: Callable[[str], None]) -> int:
+    """You have seen an expired request (or `all` of them): it leaves the list, and nothing else changes."""
+    done = False
+    for agent in found:
+        status, reply = agent.call("POST", "/api/inbox/dismiss", {"action_id": action_id})
+        if status == 200:
+            done = True
+            say(f"{agent.system}: dismissed; {len((reply or {}).get('expired') or [])} expired request(s) still listed.")
+        elif status != 409:
+            say(f"{agent.system}: {(reply or {}).get('error', 'refused') if type(reply) is dict else 'no answer'}")
+    if found and not done:
+        say(f"No expired request has the ID {action_id[:40]}.")
+    return 0 if done else 1
 
 
 def _find(action_id: str, found: list[Agent], say: Callable[[str], None]) -> tuple[Agent, dict[str, Any]] | None:
@@ -355,6 +380,8 @@ def status(say: Callable[[str], None] = print, *, connect: Callable[[Attached], 
             parts.append(f"mode {row['mode'].replace('_', ' ').capitalize()}")
         if row["state"] in {"watching", "paused"}:
             parts.append(f"{len(row['waiting'])} waiting")
+            if row["expired"]:
+                parts.append(f"{len(row['expired'])} expired unanswered")
             if row.get("stage"):
                 parts.append(f"stage {stage_words(row['stage'])}")
             if row.get("headless"):

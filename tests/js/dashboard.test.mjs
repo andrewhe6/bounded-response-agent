@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { actionLabel, countdown, localTime, preconditionLabel, rate, RULES, setLabels, shortId, zoneLabel } from '../../webapp/static/format.js';
 import { modeView, reviewDestination, stageText, writeState } from '../../webapp/static/header.js';
 import { choices, evidenceNotice, unreviewed } from '../../webapp/static/response.js';
+import { pageTitle, waitingCount } from '../../webapp/static/inbox.js';
 import { mapModel } from '../../webapp/static/map.js';
 import { nextStep, pipelineSteps } from '../../webapp/static/pipeline.js';
 import { flowmapModel, systemModel } from '../../webapp/static/tabs/system.js';
@@ -206,6 +207,15 @@ test('an option that may cut an unreviewed flow says so, and one that cuts none 
   assert.equal(unreviewed(proposal, 'narrow'), null);
   assert.equal(unreviewed(proposal, 'broad').note, 'May interrupt an unreviewed flow: a/b > c.');
   assert.equal(unreviewed({}, 'broad'), null);
+});
+
+test('the page title counts what waits for a person', () => {
+  const waits = { response: { status: 'completed', proposal: { approval_required: true } },
+    inbox: { waiting: [{}, {}] }, restore: { status: 'proposed' } };
+  assert.equal(waitingCount(waits), 4);
+  assert.equal(pageTitle(waits), '(4) Bounded Response dashboard');
+  assert.equal(pageTitle({ response: { status: 'completed', proposal: { approval_required: true }, operator_choice: 'policy' } }),
+    'Bounded Response dashboard');
 });
 
 test('an option may be chosen for any target the evidence names but the one proposed', () => {

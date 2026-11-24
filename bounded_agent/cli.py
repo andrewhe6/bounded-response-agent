@@ -15,7 +15,8 @@
     bounded-agent verify-system [SYSTEM]        attach's step: the system against the agent contract, read-only
     bounded-agent draft SYSTEM                  attach's step: a draft manifest from the system; never pinned
     bounded-agent review SYSTEM [--parts]       let it act: review the draft, pin it locally, give it its tokens
-    bounded-agent requests [SYSTEM]             what waits for you in each running instance (Q20)
+    bounded-agent requests [SYSTEM] [--dismiss ID]  what waits for you in each running instance (Q20), and what
+                                                expired unanswered
     bounded-agent approve ID [--yes]            approve one waiting request exactly, then its outcome
     bounded-agent reject ID [--reason TEXT]     reject one, with an optional reason
     bounded-agent undo ID                       ask for the undo of a verified control (then approve it)
@@ -149,6 +150,7 @@ def parser() -> argparse.ArgumentParser:
     folder_options(starting, runtime=False)
     asking = commands.add_parser("requests", help="what waits for you in each running instance")
     asking.add_argument("system", nargs="?")
+    asking.add_argument("--dismiss", metavar="ID", help="take one expired request off the list, or all of them")
     folder_options(asking, runtime=False)
     for verb, text in (("approve", "approve one waiting request exactly, then wait for its real outcome"),
                        ("reject", "reject one waiting request"),
@@ -285,7 +287,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if command in {"requests", "approve", "reject", "undo", "follow"}:
         from bounded_agent import terminal
         if command == "requests":
-            return terminal.requests(args.system)
+            return terminal.requests(args.system, dismiss=args.dismiss)
         if command == "approve":
             return terminal.approve(args.action_id, asker_for(args))
         if command == "reject":

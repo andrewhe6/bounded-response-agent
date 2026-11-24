@@ -29,7 +29,7 @@ names every route.
 | `GET /api/model-use` | The model ledger, and the ledger of automatic actions |
 | `GET /api/investigation`, `POST /api/analysis/start` | The Investigation agent's state; start an analysis |
 | `GET /api/response`, `POST /api/response/review`, `/api/response/choose` | The proposal; approve or reject it; choose another option |
-| `GET /api/inbox`, `POST /api/inbox/review` | The inbox; answer a request in it |
+| `GET /api/inbox`, `POST /api/inbox/review`, `/api/inbox/dismiss` | The inbox, and what expired unanswered; answer a request in it; take an expired one off the list |
 | `GET /api/executor`, `POST /api/executor/start` | The Execution agent's state; run an approved control |
 | `GET /api/rollback`, `POST /api/rollback/request`, `/api/rollback/review` | Undo and repair: what could be proposed; ask for it; answer it |
 | `GET /api/watch`, `POST /api/watch` | The watch's state; switch it on or off |
@@ -45,6 +45,7 @@ names every route.
 | `GET /`, `/static/{name}` | The page |
 | `GET /api/systems` | Every attached system: its state, mode, stage and what waits |
 | `POST /api/answer` | Approve or reject one request |
+| `POST /api/dismiss` | Take one expired request off its list |
 | `POST /api/pause` | Disable or enable one instance |
 
 The hub has its own token, and reaches each instance with that instance's token, which never comes to the

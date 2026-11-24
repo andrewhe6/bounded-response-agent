@@ -45,7 +45,7 @@ def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str
     from bounded_agent.pausing import paused
 
     row: dict[str, Any] = {"system": record.system, "state": "not running", "mode": None, "waiting": [],
-                           "link": None, "problem": None, "notice": None}
+                           "link": None, "problem": None, "notice": None, "expired": []}
     if agent is None:
         row["state"] = "disabled, not running" if paused(record) else "not running"
         return row
@@ -59,6 +59,7 @@ def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str
     row["headless"] = bool((overview.get("watch") or {}).get("analyze_headless"))
     row["stage"] = overview.get("stage")
     row["notice"] = notice(overview.get("watch") or {})
+    row["expired"] = list((overview.get("inbox") or {}).get("expired") or [])
     row["link"] = f"http://127.0.0.1:{record.port}" if record.port else None
     waiting = terminal.waiting(record.system, overview.get("response") or {}, overview.get("inbox") or {},
                                overview.get("restore") or {})
@@ -119,17 +120,28 @@ class Hub:
                      "message": "Approved: Bounded Response applies and verifies it." if data["choice"] == "approve"
                      else "Rejected: nothing changes."}
 
+    def dismiss(self, data: Any) -> tuple[int, dict[str, Any]]:
+        """Z1d: one expired request of one listed system has been seen."""
+        if (type(data) is not dict or set(data) != {"system", "id"}
+                or any(type(data[key]) is not str for key in data)):
+            return 400, {"error": "Name a listed system and an expired request's ID."}
+        return self.send(data["system"], "/api/inbox/dismiss", {"action_id": data["id"]})
+
+    def send(self, system: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        """One fixed request to one listed system's running instance, and its answer."""
+        found = self.agents().get(system)
+        if found is None or found[1] is None:
+            return 404, {"error": "No running instance of that name is listed."}
+        status, reply = found[1].call("POST", path, body)
+        return (200, reply) if status in (200, 202) and type(reply) is dict else (
+            409, {"error": (reply or {}).get("error", "Bounded Response refused it.") if type(reply) is dict
+                  else "Bounded Response didn't answer."})
+
     def pause(self, data: Any) -> tuple[int, dict[str, Any]]:
         if (type(data) is not dict or set(data) != {"system", "paused"} or type(data["system"]) is not str
                 or type(data["paused"]) is not bool):
             return 400, {"error": "Name a listed system and whether to disable it."}
-        found = self.agents().get(data["system"])
-        if found is None or found[1] is None:
-            return 404, {"error": "No running instance of that name is listed."}
-        status, reply = found[1].call("POST", "/api/agent/pause", {"paused": data["paused"]})
-        return (200, reply) if status == 200 and type(reply) is dict else (
-            409, {"error": (reply or {}).get("error", "Bounded Response refused it.") if type(reply) is dict
-                  else "Bounded Response didn't answer."})
+        return self.send(data["system"], "/api/agent/pause", {"paused": data["paused"]})
 
 
 def create_app(hub: Hub) -> Any:
@@ -166,27 +178,21 @@ def create_app(hub: Hub) -> Any:
             return refused
         return JSONResponse({"systems": hub.systems_view()}, headers=HEADERS)
 
-    async def answered(request: Request) -> Any:
-        if not hub.authorized(request.headers):
-            return refused
-        try:
-            status, reply = hub.answer(await body(request))
-        except (ValueError, UnicodeError):
-            status, reply = 400, {"error": "The body is JSON."}
-        return JSONResponse(reply, status_code=status, headers=HEADERS)
-
-    async def paused(request: Request) -> Any:
-        if not hub.authorized(request.headers):
-            return refused
-        try:
-            status, reply = hub.pause(await body(request))
-        except (ValueError, UnicodeError):
-            status, reply = 400, {"error": "The body is JSON."}
-        return JSONResponse(reply, status_code=status, headers=HEADERS)
+    def posted(work: Callable[[Any], tuple[int, dict[str, Any]]]) -> Any:
+        async def endpoint(request: Request) -> Any:
+            if not hub.authorized(request.headers):
+                return refused
+            try:
+                status, reply = work(await body(request))
+            except (ValueError, UnicodeError):
+                status, reply = 400, {"error": "The body is JSON."}
+            return JSONResponse(reply, status_code=status, headers=HEADERS)
+        return endpoint
 
     return Starlette(routes=[Route("/", page), Route("/static/{name}", asset), Route("/api/systems", listed),
-                             Route("/api/answer", answered, methods=["POST"]),
-                             Route("/api/pause", paused, methods=["POST"])])
+                             Route("/api/answer", posted(hub.answer), methods=["POST"]),
+                             Route("/api/dismiss", posted(hub.dismiss), methods=["POST"]),
+                             Route("/api/pause", posted(hub.pause), methods=["POST"])])
 
 
 def free_port() -> int:

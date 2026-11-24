@@ -16,6 +16,8 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from product.integration import served_system
+from product.timeutil import timestamp
 from webapp import deps
 
 
@@ -57,8 +59,26 @@ class Restore:
             self.persist_controls()
         return self.connector.restore_candidates(scan, self.executions)
 
+    def expire_restore(self) -> None:
+        """Z1d: a proposed undo or repair that nobody answered in time is listed as expired; it can be
+        asked for again."""
+        undo = self.rollback_state.get("proposal")
+        now = datetime.now(timezone.utc)
+        if self.rollback_state["status"] != "proposed" or not undo or now < timestamp(undo["expires_at"]):
+            return
+        self.rollback_state.update({"status": "idle", "proposal": None,
+                                    "message": f"The proposed {undo['action']} expired unanswered; you can ask for it again."})
+        self.store.save_request({"action_id": undo["rollback_id"], "connector": served_system(self.connector),
+                                 "operation": undo["action"], "target": undo["target"], "parameters": {},
+                                 "duration_seconds": None, "reason": "it waited past its proposal's lifetime",
+                                 "ended_at": now.isoformat()}, "expired")
+        self.watch.note("info", f"the proposed {undo['action']} expired without an answer; nothing changed")
+        self.incident("expired", f"{undo['rollback_id']} ({undo['action']}) expired without an answer",
+                      refs={"proposals": [undo["rollback_id"]]})
+
     def sync_restore(self) -> None:
         """Refresh what the dashboard and the watch see could be restored."""
+        self.expire_restore()
         found = self.restore_candidates()
         # Q20b: each undo names the action ID of the control it undoes, so the terminal can ask for it.
         applied = {item.get("proposal_id"): item.get("action_id") for item in self.store.requests(("applied",), limit=200)}

@@ -119,6 +119,28 @@ def test_pause_reaches_the_right_agent_and_what_isnt_listed_is_refused(s, two):
     assert not any("http" in page.get(path).text for path in ("/static/hub.js", "/static/hub.css"))  # nothing external
 
 
+def test_an_expired_request_is_listed_and_dismissed_on_the_hub(s, two):
+    page, the_hub, stand_in = two
+    tick(s.browser, s.app)
+    s.choice.update(action="disable_account", target="dana")
+    s.system.failures(ATTACKER, 6)
+    analyze(s)
+    s.app.state.dashboard.response_state["proposal"]["expires_at"] = "2000-01-01T00:00:00+00:00"
+    s.browser.get("/api/response")  # it lapses
+    listed = {row["system"]: row for row in page.get("/api/systems").json()["systems"]}
+    (item,) = listed["alpha"]["expired"]
+    assert item["action"] == "disable_account" and listed["beta"]["expired"] == []
+    assert page.post("/api/dismiss", json={"system": "alpha"}).status_code == 400
+    assert page.post("/api/dismiss", json={"system": "alpha", "id": "OP-NOTTHERE0000"}).status_code == 409
+    assert page.post("/api/dismiss", json={"system": "gamma", "id": item["action_id"]}).status_code == 404
+    assert page.post("/api/dismiss", json={"system": "alpha", "id": item["action_id"]}).status_code == 200
+    listed = {row["system"]: row for row in page.get("/api/systems").json()["systems"]}
+    assert listed["alpha"]["expired"] == []
+    said = []
+    terminal.status(said.append, connect=lambda record: {"alpha": agent_for(s)}.get(record.system))
+    assert "expired unanswered" not in said[0]
+
+
 def test_status_says_one_line_per_system(s, two, capsys):
     said = []
     agents = {"alpha": agent_for(s), "beta": None}
