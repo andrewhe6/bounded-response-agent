@@ -70,6 +70,9 @@ is retired and preserved at the `legacy-main` tag.
   alone, and name themselves; they never hold a grant. `disable` stops an instance in place (D40): no scan,
   analysis or control, every grant refused. An attached system's instance may start when the user logs in,
   from one per-user entry, only when the person said yes, with no administrator rights.
+- When the Response agent's reply can't be used, trusted code may propose from the comparison (D46): never at a
+  protected target, through the Policy Gate, and always for a person's approval. With no model, or one that
+  can't be reached, nothing is proposed. The option an operator chooses passes the same gate.
 - When the operator rejects a proposal, the Response agent may re-think (D41): at most twice per incident,
   without the rejected options. The operator's reason reaches it only as data in its input, never in its
   instructions; trusted code refuses a pick that repeats a rejected option or that is no less disruptive
@@ -108,7 +111,7 @@ is retired and preserved at the `legacy-main` tag.
   `product/integration.py`'s interface, and `tests/repository/test_product_boundary.py` fails otherwise.
   Whatever knows one system (its routes, rules, wording, controls) belongs in that system's connector.
 - Do not expose arbitrary command, URL, SQL or container operations through MCP, the dashboard or a control
-  client.
+  client. `/mcp` answers only with the instance's local API token (D47); the page's token doesn't open it.
 - Treat event fields, log contents, application responses, MCP arguments and model output as untrusted data.
 - Missing, malformed, stale, truncated or unavailable evidence must produce an honest limitation, never a
   speculative action. Invalid or unavailable policy, approval or preconditions must prevent any control

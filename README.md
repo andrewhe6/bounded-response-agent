@@ -92,7 +92,8 @@ The [attach guide](docs/guides/attach.md) walks through each step.
 | `bounded-agent requests`, `approve <id>`, `reject <id> [--reason TEXT]` | Answer what waits for you, with the same checks as the dashboard |
 | `bounded-agent follow <system>` | Watch one instance's loop as it goes, and answer what starts to wait |
 | `bounded-agent dashboard` | The hub: one page for every attached system |
-| `bounded-agent undo <id>` | Ask for the undo of a control; it then waits for your approval |
+| `bounded-agent undo <id>`, `choose <system>` | Ask for the undo of a control, or choose another option; each then waits for your approval |
+| `bounded-agent mode <system>`, `analyze <system>`, `map <system>` | Its mode, an analysis now, a new map: what the dashboard's buttons do |
 | `bounded-agent disable <system>`, `enable <system>` | Disable an instance in place (it offers to undo what it left), or enable it |
 | `bounded-agent start <system>`, `stop <system>`, `autostart on\|off <system>` | Start or stop one instance; whether it starts when you log in |
 | `bounded-agent check <system>` | Check its setup; it says how to fix each problem and prints no secret |

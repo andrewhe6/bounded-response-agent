@@ -19,10 +19,11 @@ from dashboard import log, tick
 from integrations.warehouse.reference import WarehouseReferenceStore
 from product import autonomy, comparison
 from product.carried import frozen as frozen_carried, MAX_CHANGES
-from signin_dashboard import analyze, ATTACKER
+from signin_dashboard import analyze, ATTACKER, follow_investigation
 from signin_dashboard import s  # noqa: F401 - a fixture
 from warehouse_model import MODEL, state
 from warehouse_reads import default_controls
+from webapp import deps
 
 SECOND = "198.51.100.44"
 BASELINE = WarehouseReferenceStore().lookup("baselines", "BASE-WH-ORDERS")["record"]
@@ -145,6 +146,41 @@ def test_it_is_bound_by_the_captures_digest(limited):
     assert plain.carried == {"answered": [], "run": None} and with_it.digest() != plain.digest()
     again = s.browser.portal.call(lambda: connector.response_capture(60, end=plain.end.isoformat(), base=with_it))
     assert again.carried == with_it.carried and again.digest() == with_it.digest()
+
+
+@pytest.mark.parametrize("reported", [True, False])
+def test_a_client_flagged_before_the_follow_up_gets_its_own_analysis(limited, monkeypatch, reported):
+    """Found in section Z: the follow-up covered it, its finding was about the first client alone, and the
+    second got no proposal."""
+    s = limited
+    working = deps.run_live_investigation
+    if reported:  # the Investigation agent's own finding; else its reply is invalid and Detection's check decides
+        monkeypatch.setattr(deps, "run_live_investigation", follow_investigation([{"finding": "contained"}], []))
+    tick(s.browser, s.app)  # past the Execution agent's own events
+    s.choice.update(action="rate_limit_logins", target=SECOND)
+    s.system.failures(SECOND, 6, user="bob")
+    assert follow_up(s) == "contained"
+    assert any("wait for an analysis of their own" in line for line in log(s.browser, "agent"))
+    monkeypatch.setattr(deps, "run_live_investigation", working)
+    s.clock[0] += timedelta(seconds=31)  # past the pause after a follow-up that failed
+    for _ in range(3):
+        tick(s.browser, s.app)
+    task = getattr(s.app.state, "executor_task", None)
+    if task is not None and not task.done():
+        s.browser.portal.call(lambda: task)
+    assert s.system.limits == {ATTACKER: 3, SECOND: 3}
+
+
+def test_a_follow_up_without_evidence_is_unchecked_never_contained(limited, monkeypatch):
+    """Found in section Z: with no capture there were no events, so nothing was flagged, so it was `contained`."""
+    s = limited
+
+    async def fails(*args, **options):
+        raise ValueError("The system changed while it was captured; analyze again.")
+    monkeypatch.setattr(s.env.connector, "capture", fails)
+    assert follow_up(s) == "unchecked" and s.app.state.dashboard.answered == []
+    assert s.app.state.incidents.current is not None  # the incident stays open
+    assert any("couldn't be checked" in line for line in log(s.browser, "warn"))
 
 
 def test_an_undo_answers_nothing(s):

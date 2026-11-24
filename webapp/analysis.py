@@ -153,7 +153,11 @@ class Analysis:
                                             else f"the Investigation agent ended {self.investigation_state['status']}")
             return
         if following is not None and not await self.decide_follow_up(following, self.investigation_state["report"]):
-            return  # contained, or a side effect answered by the undo's proposal
+            # Contained, or a side effect answered by the undo's proposal. A contained finding is about the
+            # action's target alone, so what was flagged elsewhere gets an analysis of its own (Z1).
+            if (self.last_follow_up or {}).get("finding") == "contained":
+                self.watch.give_back(lambda item: self.flagged_elsewhere(following, item))
+            return
         try:
             reply = await self.begin_response()
             if reply.status_code == 202:

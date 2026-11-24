@@ -113,6 +113,7 @@ class FollowUp:
         finally:
             investigation.FOLLOW_UP.reset(token)
         if reply.status_code != 202 or self.investigation_state["status"] == "unavailable":
+            self.analysis_evidence = None  # an older capture says nothing of what the action did
             await self.decide_follow_up(due, None, "its evidence couldn't be captured")
             return "decided"
         # Found live (revision 12): the follow-up is the watch's own analysis, not a manual one, and
@@ -132,6 +133,12 @@ class FollowUp:
         record = {key: entry[key] for key in ("run_id", "action", "target", "control_event_id")}
         self.answered = [item for item in self.answered if item.get("run_id") == entry["run_id"]][-63:] + [record]
         self.store.set_setting(ANSWERED_SETTING, self.answered)
+
+    def flagged_elsewhere(self, entry: dict[str, Any], item: dict[str, Any]) -> bool:
+        """Whether a flag the follow-up covered isn't at the action's target, so its finding says nothing of it."""
+        targeting = getattr(self.connector.catalog.forward(entry["action"]), "targeting", None) or {}
+        path, event = targeting.get("target_from"), item.get("event")
+        return event is None or (path is not None and lookup(event, path) != entry["target"])
 
     def flagged_since(self, entry: dict[str, Any], events: list[dict[str, Any]]) -> list[str]:
         """Detection, run again over the events since the action: the IDs of those it still flags at
@@ -163,9 +170,15 @@ class FollowUp:
                                ) -> bool:
         """Check the finding, record it and act on it; True when Response should propose the next step."""
         evidence = self.analysis_evidence
-        events = list((evidence.data.get("events") if evidence is not None else None) or [])
-        flagged = self.flagged_since(entry, events)
         what = f"{entry['action']} on {entry['target']}"
+        if evidence is None:  # found in section Z: no events, so nothing was flagged, so it was `contained`
+            self.last_follow_up = {**entry, "finding": "unchecked", "summary": "its evidence couldn't be captured"}
+            self.following = None
+            self.incident("follow_up", f"the follow-up of {what} couldn't be checked: its evidence couldn't be captured")
+            self.watch.note("warn", f"the follow-up of {what} couldn't be checked: its evidence couldn't be captured")
+            return False
+        events = list(evidence.data.get("events") or [])
+        flagged = self.flagged_since(entry, events)
         if report is None or type(report.get("follow_up")) is not dict:
             finding = "continuing" if flagged else "contained"
             summary = (f"the Detection agent's check alone decides ({alone or 'the analysis gave no finding'}): "

@@ -369,11 +369,21 @@ class Watch:
         if stopped.get("status") == UNREACHABLE:
             self._keep(self.clock())
             return
-        held = {item["id"] for item in self.pending}
-        self.pending[:0] = [item for item in self.handed if item["id"] not in held]
-        self.handed = []
+        self.give_back(lambda item: True)
         if self.pending:
             self.retry_at = self.clock() + RETRY_REFUSED
+
+    def give_back(self, which: Callable[[dict[str, Any]], bool]) -> None:
+        """Flags a follow-up covered and did not answer wait for an analysis of their own."""
+        held = {item["id"] for item in self.pending}
+        back = [item for item in self.handed if item["id"] not in held and which(item)]
+        self.pending[:0] = back
+        self.handed, self.analyzed = [], []
+        if back:
+            self.note("agent", f"{len(back)} flagged event(s) the follow-up doesn't answer wait for an analysis of their own")
+            self._incident("flagged", f"{len(back)} flagged event(s) wait for an analysis of their own", stage="detected",
+                           open_as="activity", title="Flagged during a follow-up",
+                           refs={"events": [item["id"] for item in back if item.get("event") is not None]})
 
     def mark_resync(self) -> None:
         """Bounded Response is about to write to the system: its probe events are its own, even across a restart."""

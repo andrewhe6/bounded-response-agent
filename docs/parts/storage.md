@@ -38,9 +38,9 @@ flowchart LR
 
 | File | What is in it |
 | --- | --- |
-| `agent.sqlite3` | The mode and settings, the watch's cursor, what was offered for undo, verified controls, model and automatic-action ledgers, incidents and timelines, learned counter rates, the operations journal, the writer lease, flow graphs, and action requests |
+| `agent.sqlite3` | The mode and settings, the watch's cursor, what was offered for undo, verified controls, model and automatic-action ledgers, incidents and timelines, learned counter rates, the operations journal, the writer lease, flow graphs, action requests, and what is carried over from earlier in the run (answered units, approved changes and counts) |
 | `reports.jsonl` | Accepted Investigation reports, one a line |
-| `audit.jsonl` | Proposals, approvals, authorizations, execution steps, mode changes, revocations, reconciliations |
+| `audit.jsonl` | Proposals, approvals, authorizations, execution steps, mode and watch switches, dismissals, revocations, reconciliations |
 | `agent.json`, `agent.token`, `agent.log` | The instance's process, its local API token (removed at stop), and its output |
 
 | Reviewed data | Where |

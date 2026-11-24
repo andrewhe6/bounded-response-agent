@@ -46,9 +46,11 @@ flowchart LR
 | **contained** | The incident closes. A lasting control is offered for undo after the quiet period. What was flagged there before the control is [answered](response.md#activity-already-answered) |
 | **continuing** | The Response agent proposes the next step, through the Policy Gate |
 | **side effect** | The undo is proposed, and waits for your approval |
+| **unchecked** | Its evidence couldn't be captured, so nothing is said of the action. The incident stays open |
 
 Without a model, or with the budget spent, the Detection agent's check alone decides, and the record says
-so.
+so. A contained finding is about the action's target alone: what was flagged elsewhere meanwhile gets an
+analysis of its own, and so does all of it when the follow-up gave no report.
 
 ## What it reads and what it produces
 
