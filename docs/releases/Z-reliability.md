@@ -2,7 +2,7 @@
 
 Section Z closes the gaps that section X's review of every doc against the code found. It was built on the branch
 `reliability`, from `main` at `a1bfabd` (section X's merge), on 2026-11-23 and 2026-11-24. Person A made the choices
-before it was built (decisions D46 to D48).
+before it was built (decisions D46 to D48). Agent pull request #21.
 
 ## What changed
 

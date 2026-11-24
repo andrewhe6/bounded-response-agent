@@ -391,8 +391,8 @@ that need a person are [above](#left-for-a-person). Record: [docs/releases/X-cle
 Decisions D46 to D48: every flag ends in an analysis, a proposal or a line that says why; trusted code answers a reply
 that can't be used, for approval, and every request passes one Policy Gate; a model that can't be reached is tried
 again; what expired unseen is listed; everything a dashboard does works from the terminal, and asking from the hub;
-`/mcp` needs a token; each control in effect can be undone; and the rest of a long run. The tasks are in [the checklist
-at its last task][z-full]. Record: [docs/releases/Z-reliability.md](docs/releases/Z-reliability.md).
+`/mcp` needs a token; each control in effect can be undone; and the rest of a long run. Agent pull request #21. The
+tasks are in [the checklist at its last task][z-full]. Record: [docs/releases/Z-reliability.md](docs/releases/Z-reliability.md).
 
 [rev7]: https://github.com/andrewhe6/bounded-response-agent/blob/053760a535d6e67d204eb9e0458b2e7701b3d830/CHECKLIST.md
 [rev7-coverage]: https://github.com/andrewhe6/bounded-response-agent/blob/053760a535d6e67d204eb9e0458b2e7701b3d830/CHECKLIST.md#course-description-coverage
