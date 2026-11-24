@@ -92,6 +92,29 @@ def test_the_review_never_changes_the_comparison():
     assert after == before
 
 
+EARLIER = {"fields": {"till": "till-9", "destination": FEED}, "count": 2, "approved": False, "suspicious": False}
+
+
+def test_a_flow_seen_hours_ago_adds_caution_too():
+    """Z5d: the capture holds the window's flows; the watch's graph holds the run's."""
+    capture, run = kiosk_graph(), kiosk_graph(EARLIER)
+    alone = flowmap.review(comparison(PAUSE), capture)
+    assert alone["options"][PAUSE]["flows"] == [] and alone["whole_run"] is False
+    both = flowmap.review(comparison(PAUSE), capture, None, run)
+    assert both["options"][PAUSE]["flows"] == ["till-9 > sales-feed"] and both["whole_run"] is True
+    covered = {"reviewed_on": "2026-11-20", "flows": [{"id": flowgraph.flow_id(EARLIER["fields"])}]}
+    assert flowmap.review(comparison(PAUSE), capture, covered, run)["options"][PAUSE]["flows"] == []
+
+
+def test_another_runs_graph_says_nothing_and_the_capture_decides_the_flows_it_holds():
+    other = {**kiosk_graph(EARLIER), "run_id": "run-0"}
+    assert flowmap.review(comparison(PAUSE), kiosk_graph(), None, other)["whole_run"] is False
+    assert flowmap.review(comparison(PAUSE), kiosk_graph(), None, other)["options"][PAUSE]["flows"] == []
+    approved = kiosk_graph({**EARLIER, "approved": True})  # the capture's newer baseline approves it now
+    assert flowmap.review(comparison(PAUSE), approved, None, kiosk_graph(EARLIER))["options"][PAUSE]["flows"] == []
+    assert flowmap.review(comparison(PAUSE), None, None, kiosk_graph(EARLIER))["status"] == "unavailable"
+
+
 # ----- through the portal's dashboard: the gate refuses, a person may approve, a pinned map lifts it -----
 
 def collateral(env, monkeypatch, account="svc-mirror"):
@@ -125,6 +148,28 @@ def test_an_unreviewed_flow_makes_the_restriction_wait_for_a_person(p, monkeypat
                for line in log(p.browser, "agent")), log(p.browser)
     execution = approve(p)  # a person may still approve it
     assert execution["status"] == "verified" and execution["authorized_by"] == "operator"
+
+
+def test_an_unreviewed_flow_of_an_hour_ago_makes_it_wait_too(p, monkeypatch):
+    real, seen = p.env.connector.flow_evidence, {"earlier": True}
+
+    def evidence(*args):
+        found = real(*args)
+        if seen["earlier"]:  # an upload as another account, in events the capture no longer holds
+            found["flows"] = [*found["flows"], {
+                "fields": {"host": "sync-worker", "process": "share-helper", "account": "svc-mirror",
+                           "destination": "partner.example.test"},
+                "count": 1, "event_ids": [], "first": None, "last": None, "approved": False, "suspicious": False}]
+        return found
+    monkeypatch.setattr(p.env.connector, "flow_evidence", evidence)
+    portal_tick(p.env, 3)
+    analyze(p)  # the watch's graph sees the flow
+    seen["earlier"] = False
+    p.portal.attack(ROWS["PRT-03"]["step"])
+    overview = analyze(p)
+    assert overview["response"]["proposal"]["flow_review"]["options"][HELPER]["flows"] == [
+        "sync-worker/share-helper/svc-mirror > partner.example.test"]
+    assert overview["execution"]["status"] != "verified" and p.portal.restricted is False
 
 
 def test_a_pinned_map_that_covers_the_flow_lets_autonomy_act(p, monkeypatch):

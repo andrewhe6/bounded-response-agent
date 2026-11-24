@@ -45,9 +45,10 @@ class Analysis:
             return None
 
     def flow_review(self, evidence: Any):
-        """S4: what Response's comparison is reviewed against: the capture's graph and the pinned map."""
-        graph, reviewed = self.capture_graph(evidence), self.reviewed_map()
-        return lambda comparison: flowmap.review(comparison, graph, reviewed)
+        """S4: what Response's comparison is reviewed against: the capture's graph, the watch's own graph of
+        the run, so that a flow seen hours ago adds caution too (Z5d), and the pinned map."""
+        graph, run, reviewed = self.capture_graph(evidence), self.run_graph(), self.reviewed_map()
+        return lambda comparison: flowmap.review(comparison, graph, reviewed, run)
 
     async def proposal_is_current(self) -> bool:
         proposal = self.response_state["proposal"]
