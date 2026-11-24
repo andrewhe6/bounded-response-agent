@@ -53,6 +53,12 @@ out a unit's flagged events when they all came before a verified control that st
 found it contained, and nothing has flagged it since. The card, the model's input and the record name what
 is left out, and the capture's digest binds it. One new flag, and the unit counts again.
 
+### What came before
+
+Beside the comparison, trusted code finds at most five past decisions with the same units' attributes, flags and
+options, and what came of each option on the same unit. The Response agent reads them as bounded data, never as
+authority, and a person sees them in words on the card, in the inbox, in the terminal and on the hub.
+
 ## How it works, step by step
 
 1. **Compare.** Trusted code builds the comparison, and simulates each option's effect on the mission.
@@ -70,7 +76,7 @@ is left out, and the capture's digest binds it. One new flag, and the unit count
 
 | It reads | It produces |
 | --- | --- |
-| The capture, the report, the comparison, the policy, the saved options, the rejections | One proposal (`DEC-...`), an action request, and the incident's *Proposed* status |
+| The capture, the report, the comparison, the precedents, the policy, the saved options, the rejections | One proposal (`DEC-...`), an action request, and the incident's *Proposed* status |
 | Nothing else: no live system, no grant | Saved options and recommendations, as drafts |
 
 ## Own options, plans and recommendations
@@ -135,7 +141,8 @@ target the evidence names. The Policy Gate judges it like any request, and it wa
 | The Response agent and its checks | `product/response.py` |
 | The comparison | `product/comparison.py`; `integrations/warehouse/response.py`, `impact.py` |
 | Re-thinks and choosing another option | `webapp/review.py` |
-| Tests | `tests/core/test_comparison_engine.py`, `test_options.py`; `tests/webapp/test_rethink.py`, `test_fixed_order.py`; `tests/warehouse/test_warehouse_response*.py` |
+| Precedents | `product/decision_history.py`, `product/precedents.py`, `webapp/history.py` |
+| Tests | `tests/core/test_comparison_engine.py`, `test_options.py`; `tests/webapp/test_rethink.py`, `test_fixed_order.py`, `test_precedents.py`; `tests/warehouse/test_warehouse_response*.py` |
 
 ## Related docs
 

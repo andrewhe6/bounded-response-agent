@@ -24,6 +24,8 @@ flowchart LR
 - A request stays on the Proposal card until new activity needs an analysis. Then it moves to the inbox, and
   the loop goes on.
 - Every answer records where it came from: the dashboard, the terminal or the hub.
+- A request says what came of the same option on the same unit before ("approved twice, verified twice; rejected
+  once"), with the reasons people gave. The dashboard's History tab has every decision.
 
 ## How it works, step by step
 

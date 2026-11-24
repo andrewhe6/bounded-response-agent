@@ -49,6 +49,7 @@ function request(system, item) {
       h('span', { class: 'mono' }, item.id)),
     h('p', { class: 'muted' }, `Why a person: ${item.why}. Evidence: ${(item.events || []).join(', ') || 'none named'}. `
       + `Expires ${item.expires_at || 'with its evidence'}.`),
+    (item.past || []).length ? h('ul', { class: 'muted' }, item.past.map((line) => h('li', null, line))) : null,
     h('p', null,
       h('button', { type: 'button', onclick: () => post('/api/answer', { system, id: item.id, choice: 'approve' }) },
         'Approve'),

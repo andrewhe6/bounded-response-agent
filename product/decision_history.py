@@ -240,20 +240,26 @@ def came_back(item: Mapping[str, Any], now: datetime) -> str:
 
 def returned(records: Iterable[Mapping[str, Any]], units: Sequence[Mapping[str, Any]],
              events: Sequence[Mapping[str, Any]], flows: Sequence[Mapping[str, Any]]) -> list[str]:
-    """The records whose control's unit shows up again in this capture, in an event after the control's
-    verification and within its time. `flows` are the comparison's units with their event IDs."""
+    """The records whose control's unit shows up again in this capture, in an event after the control and
+    within its time. `flows` are the comparison's units with their event IDs. Where the capture holds the
+    control's own event, the system's order and clock decide; otherwise this computer's."""
     times = {event.get("event_id"): when(event.get("timestamp")) for event in events}
+    order = {event.get("event_id"): index for index, event in enumerate(events)}
     found = []
     for item in records:
-        window = span(item)
+        window, control = span(item), (item.get("outcome") or {}).get("control_event_id")
         if window is None or item.get("came_back") is not None:
             continue
+        after = order.get(control, -1) if control else -1
+        if after >= 0 and times.get(control) is not None:
+            window = (times[control], times[control] + (window[1] - window[0]))
         for unit in flows:
             fields = {key: _plain(value) for key, value in unit.items() if key != "event_ids"}
             if not any(same_unit(fields, mine) for mine in item.get("acts_on") or []):
                 continue
-            seen = [times.get(event_id) for event_id in unit.get("event_ids") or []]
-            if any(at is not None and window[0] < at <= window[1] for at in seen):
+            seen = [(order.get(event_id, -1), times.get(event_id)) for event_id in unit.get("event_ids") or []]
+            if any(at is not None and place > after and (after >= 0 or at > window[0]) and at <= window[1]
+                   for place, at in seen):
                 found.append(item["decision_id"])
                 break
     return found
@@ -390,6 +396,27 @@ def cautioned(shown: Any, action: Any, target: Any = None) -> dict[str, Any] | N
         if item.get("action") == action and (target is None or item.get("target") == target) and item.get("caution"):
             return item["caution"]
     return None
+
+
+def card_lines(shown: Any, action: Any, target: Any) -> list[str]:
+    """What came of this option before, in words, for a person who answers it: on the card, in the inbox, in
+    the terminal and on the hub."""
+    if type(shown) is not dict or not shown.get("considered"):
+        return []
+    lines = []
+    entry = next((item for item in shown.get("options") or [] if item.get("action") == action
+                  and item.get("target") == target), None)
+    if entry is not None:
+        lines.append(f"Before, for the same unit: {entry['summary']}.")
+        if entry.get("caution"):
+            caution = entry["caution"]
+            lines.append(f"{caution['text'][0].upper()}{caution['text'][1:]}; it never runs automatically until "
+                         f"{caution['until'][:16].replace('T', ' ')} UTC.")
+    elif shown.get("closest"):
+        lines.append(f"Not proposed for this unit before; {len(shown['closest'])} similar decision(s) are in the history.")
+    for item in [entry for entry in shown.get("closest") or [] if entry.get("reason")][:2]:
+        lines.append(f"A note on {item['decision_id']} ({item['action']}, {item['result']}): \"{item['reason']}\"")
+    return lines
 
 
 def _clean(value: Any) -> Any:

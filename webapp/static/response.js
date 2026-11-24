@@ -64,6 +64,19 @@ export function answeredNotice(proposal) {
   return answered.length ? `Already answered, so left out: ${answered.map((item) => `${item.unit} (${actionLabel(item.action)})`).join('; ')}. Its follow-up found it contained, and nothing has flagged it since.` : null;
 }
 
+// U2 (pure): what the decision history says of one option of the comparison; null when it has nothing.
+export function past(proposal, action) {
+  return (((proposal || {}).precedents || {}).options || []).find((item) => item.action === action) || null;
+}
+
+// U3 (pure): the options as listed, a cautioned one after the others; the disruption ranks stay the comparison's.
+export function listed(proposal) {
+  const order = ((proposal || {}).precedents || {}).order || [];
+  const place = (item) => { const at = order.indexOf(item.action); return at < 0 ? order.length : at; };
+  const found = (((proposal || {}).observed_comparison || {}).candidates || []).slice();
+  return order.length ? found.sort((one, other) => place(one) - place(other)) : found;
+}
+
 // Z1a (pure): the targets an option may be chosen for, the proposal's own left out; one with an exact target has one.
 export function choices(item, proposal) {
   const named = (item.targets || []).length ? item.targets : [item.target];
@@ -71,12 +84,14 @@ export function choices(item, proposal) {
 }
 
 function comparisonTable(proposal, act, choosable) {
-  const rows = (proposal.observed_comparison.candidates || []).map((item) => h('tr', {
+  const rows = listed(proposal).map((item) => h('tr', {
     class: item.action === proposal.action ? 'chosen' : null,
   },
   h('td', null, h('strong', null, actionLabel(item.action)), h('br'), h('small', { class: 'muted mono' }, item.target || 'no target'),
     unreviewed(proposal, item.action) ? [h('br'), h('small', { class: 'caution', title: unreviewed(proposal, item.action).flows.join('; ') },
-      'May interrupt an unreviewed flow')] : null),
+      'May interrupt an unreviewed flow')] : null,
+    past(proposal, item.action) ? [h('br'), h('small', { class: past(proposal, item.action).caution ? 'caution' : 'muted' },
+      `Before: ${past(proposal, item.action).summary}`)] : null),
   h('td', { class: item.would_stop_observed_activity ? 'yes' : 'no' },
     item.would_stop_observed_activity ? 'Stops every flow' : (item.stops_flows || []).length ? 'Partly' : 'No'),
   h('td', null, (item.leaves_open || []).length
@@ -117,6 +132,20 @@ function autonomyNotice(autonomy, awaiting) {
     : 'This did not run automatically.',
     h('details', null, h('summary', null, 'Why it did not run automatically'), h('p', null, humanize(autonomy.reason)),
       h('ul', { class: 'checks' }, (autonomy.checks || []).map((item) => h('li', { class: item.passed ? 'pass' : 'fail' }, item.detail)))));
+}
+
+// U2: what came of this option before, in the server's words, and the closest past decisions.
+function pastNotice(lines, proposal, act) {
+  const closest = ((proposal.precedents || {}).closest) || [];
+  if (!(lines || []).length && !closest.length) return null;
+  const caution = past(proposal, proposal.action);
+  return h('div', { class: caution && caution.caution ? 'notice warn' : 'notice' },
+    (lines || []).map((line) => h('p', null, line)),
+    closest.length ? h('details', null, h('summary', null, `Similar decisions (${closest.length})`),
+      h('ul', null, closest.map((item) => h('li', null,
+        h('button', { type: 'button', class: 'link', onclick: () => act.showDecision(item.decision_id) }, item.decision_id),
+        ` ${localTime(item.at)}: ${actionLabel(item.action)} ${item.target || ''}, ${item.result}`)))) : null,
+    h('p', { class: 'muted' }, 'Past decisions are records to weigh, never an approval.'));
 }
 
 function investigationView(report) {
@@ -178,6 +207,7 @@ export function renderResponse(overview, act) {
     proposal.agent_note ? h('p', { class: proposal.after_rejection === 'resuggested' ? 'notice warn' : 'notice' }, proposal.agent_note) : null,
     autonomyNotice(monitoring ? null : response.autonomy, awaiting),
     evidenceNotice(proposal) ? h('p', { class: 'notice warn' }, evidenceNotice(proposal)) : null,
+    pastNotice(response.past, proposal, act),
     answeredNotice(proposal) ? h('p', { class: 'notice' }, answeredNotice(proposal)) : null,
     !monitoring && unreviewed(proposal, proposal.action) ? h('p', { class: 'notice warn' }, unreviewed(proposal, proposal.action).note) : null,
     proposal.plan_next ? h('p', { class: 'notice info' }, `Step 1 of 2. Once this is verified, Bounded Response analyzes again and proposes ${actionLabel(proposal.plan_next)}, which the system's own rules allow only after this step.`) : null,

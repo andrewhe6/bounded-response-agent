@@ -37,6 +37,7 @@ from typing import Any, Callable
 from bounded_agent import agents, systems
 from bounded_agent.ask import Asker
 from bounded_agent.systems import Attached
+from product.decision_history import card_lines
 from product.gate import why_waiting
 from product.paths import SYSTEM_NAME
 
@@ -159,18 +160,20 @@ def waiting(system: str, response: dict[str, Any], inbox: dict[str, Any], restor
                      "action": proposal["action"], "target": proposal["target"], "values": _values(proposal),
                      "why": "; ".join(why_waiting(proposal, response.get("autonomy")))
                      or "it needs your exact approval",
+                     "past": card_lines(proposal.get("precedents"), proposal["action"], proposal["target"]),
                      "events": [*proposal.get("event_ids", []), *proposal.get("anomaly_ids", [])][:5],
                      "expires_at": proposal.get("expires_at")})
     for item in inbox.get("waiting") or []:
         rows.append({"system": system, "id": item["action_id"], "where": "inbox", "proposal": item,
                      "action": item["action"], "target": item["target"], "values": _values(item),
                      "why": "; ".join(item.get("why") or []) or "it needs your exact approval",
+                     "past": list(item.get("past") or []),
                      "events": list(item.get("event_ids") or [])[:5], "expires_at": item.get("expires_at")})
     undo = restore.get("proposal")
     if restore.get("status") == "proposed" and undo:
         rows.append({"system": system, "id": undo["rollback_id"], "where": "undo", "proposal": undo,
                      "action": undo["action"], "target": undo["target"], "values": "no values",
-                     "why": "every undo needs your exact approval", "events": [],
+                     "why": "every undo needs your exact approval", "past": [], "events": [],
                      "expires_at": undo.get("expires_at")})
     return rows
 
@@ -182,6 +185,8 @@ def waiting_in(agent: Agent) -> list[dict[str, Any]]:
 def show(row: dict[str, Any], say: Callable[[str], None]) -> None:
     say(f"{row['system']}  {row['id']}  {row['action']} -> {row['target']}  ({row['values']})")
     say(f"  why you: {row['why']}")
+    for line in row.get("past") or []:  # U2: what came of it before
+        say(f"  {line}")
     say(f"  evidence: {', '.join(row['events']) or 'none named'}; expires {row['expires_at'] or 'with its evidence'}")
 
 

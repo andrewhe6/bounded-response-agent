@@ -6,11 +6,12 @@ import { test } from 'node:test';
 
 import { actionLabel, countdown, localTime, preconditionLabel, rate, RULES, setLabels, shortId, zoneLabel } from '../../webapp/static/format.js';
 import { modeView, reviewDestination, stageText, writeState } from '../../webapp/static/header.js';
-import { answeredNotice, choices, evidenceNotice, unreviewed, windowNotice } from '../../webapp/static/response.js';
+import { answeredNotice, choices, evidenceNotice, listed, past, unreviewed, windowNotice } from '../../webapp/static/response.js';
 import { candidateWords } from '../../webapp/static/outcome.js';
 import { pageTitle, waitingCount } from '../../webapp/static/inbox.js';
 import { mapModel } from '../../webapp/static/map.js';
 import { nextStep, pipelineSteps } from '../../webapp/static/pipeline.js';
+import { decisionModel } from '../../webapp/static/tabs/history.js';
 import { flowmapModel, systemModel } from '../../webapp/static/tabs/system.js';
 
 // A connector's map as the overview carries it (N9): the topology, and the state now and after.
@@ -240,6 +241,31 @@ test('activity already answered is named on the card', () => {
   assert.equal(answeredNotice({ observed_comparison: { answered: [] } }), null);
   assert.match(answeredNotice({ observed_comparison: { answered: [{ unit: 'client 198.51.100.7', action: 'limit' }] } }),
     /^Already answered, so left out: client 198\.51\.100\.7 \(Limit\)\./);
+});
+
+test('a cautioned option is listed after the others, and its rank stays', () => {
+  const proposal = { observed_comparison: { candidates: [{ action: 'watch', disruption_rank: 0 }, { action: 'limit', disruption_rank: 1 },
+    { action: 'block', disruption_rank: 2 }] }, precedents: { order: ['watch', 'block', 'limit'],
+    options: [{ action: 'limit', summary: 'rejected once', caution: { kind: 'rejected' } }] } };
+  assert.deepEqual(listed(proposal).map((item) => [item.action, item.disruption_rank]), [['watch', 0], ['block', 2], ['limit', 1]]);
+  assert.equal(past(proposal, 'limit').summary, 'rejected once');
+  assert.equal(past(proposal, 'block'), null);
+  assert.deepEqual(listed({ observed_comparison: { candidates: [{ action: 'limit' }] } }).map((item) => item.action), ['limit']);
+  assert.deepEqual(listed(null), []);
+});
+
+test('a decision reads as what it was and what came of it', () => {
+  const rows = Object.fromEntries(decisionModel({ created_at: '2026-11-24T12:00:00+00:00', selected_by: 'trusted_code', action: 'limit',
+    target: '198.51.100.7', acts_on: [{ client: '198.51.100.7', process: null }], flags: [{ rule: 'S1', count: 6 }], anomalies: [],
+    gate: { outcome: 'approval', reason: 'always needs you' }, automatic: { authorized: false, reason: 'off' },
+    answer: { choice: 'rejected', source: 'terminal', reason: 'Not now' }, state: 'rejected', caution: { kind: 'rejected', at: '2026-11-24T12:01:00+00:00' },
+    came_back: 'not_applicable' }));
+  assert.match(rows.Decided, /by trusted code$/);
+  assert.equal(rows.For, '198.51.100.7 / ?');
+  assert.equal(rows.Flags, 'S1 (6)');
+  assert.match(rows.Answer, /from the terminal: "Not now"/);
+  assert.match(rows['Counts against it'], /^you rejected it/);
+  assert.equal(rows.Outcome, '–');
 });
 
 test('an option may be chosen for any target the evidence names but the one proposed', () => {

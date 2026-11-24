@@ -117,6 +117,7 @@ class Overview:
                          "autonomy": deepcopy(self.response_state.get("autonomy")),
                          "approval_request": deepcopy(self.response_state.get("approval_request")),
                          "effect": self.proposal_effect(),
+                         "past": self.past_lines(self.response_state.get("proposal")),
                          "api_rounds": self.response_state.get("api_rounds", 0)},
             "execution": {"status": self.executor_state["status"], "message": self.executor_state.get("message", ""),
                           "authorized_by": self.executor_state.get("authorized_by"),

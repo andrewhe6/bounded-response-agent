@@ -118,6 +118,7 @@
       <div class="tabs" role="tablist" aria-label="Details">
         <button type="button" role="tab" id="tab-activity" aria-controls="pane-activity" aria-selected="true">Activity</button>
         <button type="button" role="tab" id="tab-incidents" aria-controls="pane-incidents" aria-selected="false" tabindex="-1">Incidents</button>
+        <button type="button" role="tab" id="tab-history" aria-controls="pane-history" aria-selected="false" tabindex="-1">History</button>
         <button type="button" role="tab" id="tab-evidence" aria-controls="pane-evidence" aria-selected="false" tabindex="-1">Evidence</button>
         <button type="button" role="tab" id="tab-audit" aria-controls="pane-audit" aria-selected="false" tabindex="-1">Audit</button>
         <button type="button" role="tab" id="tab-model" aria-controls="pane-model" aria-selected="false" tabindex="-1">Model use</button>
@@ -136,6 +137,17 @@
         </div>
         <p class="explain">Each incident keeps its timeline and the records it came from: events, reports, proposals
           and audit entries.</p>
+      </div>
+      <div class="pane" role="tabpanel" id="pane-history" aria-labelledby="tab-history" hidden>
+        <div class="filters"><label>Action <select id="history-action"></select></label>
+          <span class="muted" id="history-note"></span></div>
+        <div class="split">
+          <div><ol class="list" id="history-list"></ol>
+            <p><button type="button" class="ghost" id="history-more" hidden>Older decisions</button></p></div>
+          <div id="history-detail"><p class="muted">Choose a decision to see its record.</p></div>
+        </div>
+        <p class="explain">Every decision and what came of it. It is evidence for the next one, never an approval: an
+          option that was rejected, failed or was undone as wrong for the same unit waits for you.</p>
       </div>
       <div class="pane" role="tabpanel" id="pane-evidence" aria-labelledby="tab-evidence" hidden>
         <div class="filters">

@@ -271,6 +271,12 @@ class DecisionHistory:
             return {"shown": shown, "read": content}
         return read
 
+    @staticmethod
+    def past_lines(proposal: dict[str, Any] | None) -> list[str]:
+        """What came of a waiting option before, in words (U2)."""
+        return decision_history.card_lines((proposal or {}).get("precedents"), (proposal or {}).get("action"),
+                                           (proposal or {}).get("target"))
+
     def history_suggestions(self) -> list[dict[str, Any]]:
         """The policy changes a person could consider (U4), recomputed only when a decision changed."""
         try:

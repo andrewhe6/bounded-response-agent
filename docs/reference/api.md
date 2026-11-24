@@ -65,6 +65,7 @@ The MCP server offers the agents' read tools, and the control tools that only tr
 | `get_system_capture`, `get_system_events`, `get_system_environment`, `get_system_reference_catalog`, `get_system_reference_asset`, `get_system_reference_baseline`, `get_system_behavior_guide` | Reading one capture (contract systems; the warehouse's are named `get_warehouse_*`) |
 | `get_response_policy`, `get_investigation_findings`, `get_mission_dependencies`, `verify_system_state`, `analyze_mission_impact`, `simulate_response`, `get_audit_log` | The policy, the report, the mission and the comparison |
 | `get_map_context`, `get_flow_graph`, `get_flow_item` | The Mapper agent's capture |
+| `get_decision_precedents` | The past decisions closest to one comparison, from a view trusted code made for the Response agent |
 | `request_operator_approval` | Records that a proposal awaits you; it never grants anything |
 | `apply_control`, `rollback_action`, `restart_service` (contract systems); `block_network_flow`, `disable_account`, `isolate_endpoint`, `activate_backup_system`, `rollback_action`, `restart_service` (warehouse) | Controls. Each needs a grant that only the server holds; without it a call is denied |
 

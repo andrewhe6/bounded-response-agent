@@ -74,7 +74,7 @@ def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str
     row["mapping"] = bool(((overview.get("flowmap") or {}).get("mapper") or {}).get("running"))
     waiting = terminal.waiting(record.system, overview.get("response") or {}, overview.get("inbox") or {},
                                overview.get("restore") or {})
-    row["waiting"] = [{key: item[key] for key in ("id", "where", "action", "target", "values", "why", "events",
+    row["waiting"] = [{key: item[key] for key in ("id", "where", "action", "target", "values", "why", "past", "events",
                                                   "expires_at")} for item in waiting]
     return row
 
