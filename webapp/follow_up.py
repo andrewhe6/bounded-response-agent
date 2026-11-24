@@ -23,7 +23,6 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from product import autonomy, investigation
-from product import watch as watch_loop
 from product.detection.rules import lookup
 from webapp import deps
 
@@ -100,7 +99,7 @@ class FollowUp:
             settings = deps.load_settings()
         except ValueError:
             try:
-                self.analysis_evidence = await self.connector.capture(watch_loop.AUTO_MINUTES)
+                self.analysis_evidence = await self.connector.capture(self.watch.settings.window_minutes)
             except (ValueError, OSError, KeyError, TypeError):
                 self.analysis_evidence = None
             await self.decide_follow_up(due, None, "no model is set up")
@@ -108,7 +107,7 @@ class FollowUp:
         token = investigation.FOLLOW_UP.set(self.follow_up_context(due))
         try:
             async with self.stage_start_lock:
-                reply = await self.launch_investigation(watch_loop.AUTO_MINUTES, settings, auto=True)
+                reply = await self.launch_investigation(self.watch.settings.window_minutes, settings, auto=True)
         finally:
             investigation.FOLLOW_UP.reset(token)
         if reply.status_code != 202 or self.investigation_state["status"] == "unavailable":

@@ -30,7 +30,8 @@ flowchart LR
 
 1. **Capture.** The connector reads the run's events that the system still holds, the health, the controls
    and the reference. It reads the state again to prove that nothing moved, then computes one digest. The
-   analysis looks at the capture's **window**: the last 60 minutes.
+   analysis looks at the capture's **window**: the last 60 minutes, or fewer if you set
+   `[watch] window_minutes`.
 2. **Reserve a budget.** An analysis may spend 8 model calls and 150,000 tokens, shared with the Response
    agent. Each call reserves its tokens first.
 3. **Read through tools.** Trusted code reads the evidence through read-only MCP tools bound to the capture.
@@ -55,6 +56,9 @@ decides what may follow:
 | The whole run, or the whole window of a longer one | Everything the policy allows |
 | Part of the window: the system no longer holds its oldest events | A proposal that says so, and only with your approval |
 | Too little to say: a gap, an event the system couldn't record, unhealthy telemetry | No control. The analysis says the evidence is incomplete |
+
+An analysis that compared less than the window you set never acts by itself. A busy system whose log holds
+less than an hour can act on a shorter window, which the card, `status` and the hub then name.
 
 Events that leave the system's log while a request waits don't make it stale. Events that changed, or that
 were never seen, do. When a manifest describes approved changes, a control runs automatically only on a
@@ -106,7 +110,7 @@ reported as missing.
 | First call's reservation | 20,000 tokens; a call without usage data counts as 25,000 |
 | Output tokens per call | `max_output_tokens` in `overrides.toml`, 300–8,000 |
 | Rounds per agent in an automatic analysis | 2 |
-| Capture window | 60 minutes |
+| Capture window | `[watch] window_minutes`: 60 minutes (5–60) |
 | Size limits | 64 KiB per tool result, 12 KiB per model reply |
 
 A spent budget stops the analysis (`budget_exhausted`) with no proposal, and never becomes something you

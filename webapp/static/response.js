@@ -39,6 +39,18 @@ export function unreviewed(proposal, action) {
 
 // D45 (pure): what a long run's evidence leaves out, as the card says it; null when the window is whole.
 export function evidenceNotice(proposal) {
+  const short = windowNotice(proposal);
+  const held = heldNotice(proposal);
+  return held && short ? `${held} ${short}` : held || short;
+}
+
+// Z5b (pure): the window the analysis compared, when the operator set a shorter one than an hour; else null.
+export function windowNotice(proposal) {
+  const minutes = Math.round((Date.parse((proposal || {}).window_end) - Date.parse((proposal || {}).window_start)) / 60000);
+  return minutes > 0 && minutes < 60 ? `It compared the last ${minutes} minutes of the run.` : null;
+}
+
+function heldNotice(proposal) {
   const held = ((proposal || {}).observed_comparison || {}).history;
   if (held === 'part_window') {
     return "The system no longer holds this window's oldest events, so earlier activity in it could not be compared. A control needs your approval.";

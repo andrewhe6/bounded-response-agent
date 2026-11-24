@@ -62,7 +62,7 @@ from product.integration_settings import WatchSettings
 SCAN_SECONDS = 2                           # [watch] scan_seconds (Q10c: events as they arrive)
 DASHBOARD_TIMEOUT = timedelta(seconds=15)  # the dashboard polls every second
 AUTO_ROUNDS = 2                            # model rounds per stage in an automatic analysis
-AUTO_MINUTES = 60                          # the widest window: the run, or a long run's last hour (D45)
+AUTO_MINUTES = 60                          # the widest window ([watch] window_minutes may shorten it, Z5b)
 LOG_LIMIT = 500  # with a SCAN line every 2 seconds: about 17 minutes of history
 RETRY_REFUSED = timedelta(seconds=30)      # a refused automatic analysis keeps its flags and retries
 # Z1b (D46): a model that can't be reached keeps the flags and is tried again after a growing pause, until
@@ -322,7 +322,7 @@ class Watch:
         """Flags that were tried without success and have left the evidence window: no analysis can see them."""
         if not self.tries and self.refusal is None:
             return
-        window = timedelta(minutes=AUTO_MINUTES)
+        window = timedelta(minutes=self.settings.window_minutes)
         gone = [item for item in self.pending
                 if type(item.get("at")) is str and now - datetime.fromisoformat(item["at"]) >= window]
         if not gone:
@@ -400,6 +400,7 @@ class Watch:
                 "activity": self.activity(self.stages()),
                 "interval_seconds": self.scan_seconds, "last_scan": self.last_scan,
                 "undo_quiet_seconds": int(self.undo_quiet.total_seconds()),
+                "window_minutes": self.settings.window_minutes,
                 "pending_alerts": len(self.pending), "log": list(self.log),
                 "retry": self.retry_view(), "gave_up": self.gave_up,
                 "model_calls": {"used": self.ledger.used(now),

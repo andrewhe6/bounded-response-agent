@@ -6,7 +6,7 @@ import { test } from 'node:test';
 
 import { actionLabel, countdown, localTime, preconditionLabel, rate, RULES, setLabels, shortId, zoneLabel } from '../../webapp/static/format.js';
 import { modeView, reviewDestination, stageText, writeState } from '../../webapp/static/header.js';
-import { choices, evidenceNotice, unreviewed } from '../../webapp/static/response.js';
+import { choices, evidenceNotice, unreviewed, windowNotice } from '../../webapp/static/response.js';
 import { candidateWords } from '../../webapp/static/outcome.js';
 import { pageTitle, waitingCount } from '../../webapp/static/inbox.js';
 import { mapModel } from '../../webapp/static/map.js';
@@ -225,6 +225,15 @@ test('the page title counts what waits for a person', () => {
   assert.equal(pageTitle(waits), '(4) Bounded Response dashboard');
   assert.equal(pageTitle({ response: { status: 'completed', proposal: { approval_required: true }, operator_choice: 'policy' } }),
     'Bounded Response dashboard');
+});
+
+test('a proposal on a shorter window says how much it compared', () => {
+  const made = (minutes) => ({ window_start: '2026-11-24T10:00:00Z', window_end: new Date(Date.parse('2026-11-24T10:00:00Z') + minutes * 60000).toISOString() });
+  assert.equal(windowNotice(made(15)), 'It compared the last 15 minutes of the run.');
+  assert.equal(windowNotice(made(60)), null);
+  assert.equal(windowNotice({}), null);
+  assert.equal(evidenceNotice({ ...made(15), observed_comparison: { history: 'incomplete' } }),
+    'The event history is incomplete, so no control is eligible. It compared the last 15 minutes of the run.');
 });
 
 test('an option may be chosen for any target the evidence names but the one proposed', () => {

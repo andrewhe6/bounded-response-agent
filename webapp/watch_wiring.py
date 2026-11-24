@@ -108,7 +108,7 @@ class WatchWiring:
                 settings = deps.load_settings()
             except ValueError as error:
                 return str(error)
-            response = await self.launch_investigation(watch_loop.AUTO_MINUTES, settings, auto=True)
+            response = await self.launch_investigation(self.watch.settings.window_minutes, settings, auto=True)
             if response.status_code != 202:
                 return json.loads(response.body).get("error", "Refused.")
             if self.investigation_state["status"] == "unavailable":

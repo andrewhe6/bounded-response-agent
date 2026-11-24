@@ -258,7 +258,7 @@ function setupHeader() {
   });
 
   byId('analyze-now').addEventListener('click', () => act(async () => {
-    await post('/api/analysis/start', { minutes: 60, mode: (overview && overview.connector && overview.connector.id) || '' });
+    await post('/api/analysis/start', { minutes: ((overview && overview.watch) || {}).window_minutes || 60, mode: (overview && overview.connector && overview.connector.id) || '' });
   }));
   for (const item of MODES) {
     const button = document.querySelector(`#mode-group [data-mode="${item.mode}"]`);

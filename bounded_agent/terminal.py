@@ -652,6 +652,8 @@ def status(say: Callable[[str], None] = print, *, connect: Callable[[Attached], 
                 parts.append(f"stage {stage_words(row['stage'])}")
             if row.get("headless"):
                 parts.append("analyzes with no dashboard open")
+            if row.get("window", 60) != 60:
+                parts.append(f"compares {row['window']} minutes")
         parts.append(row["link"] or "no dashboard")
         say("  ".join(parts))
         if row["notice"]:

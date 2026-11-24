@@ -65,6 +65,7 @@ It holds exactly one connector table, and two optional tables of the core.
 | `scan_seconds` | Seconds between scans | 2 | 2–30 |
 | `undo_quiet_seconds` | The quiet period before an undo is proposed | 30 | 10–600 |
 | `follow_up_seconds` | How long a control settles before its follow-up | 30 | 10–600 |
+| `window_minutes` | How much of a run an analysis compares, and an automatic action needs whole | 60 | 5–60 |
 | `analyze_headless` | Analyses with no dashboard open | `false`; `true` for an attached system | `true`, `false` |
 
 `hourly_model_calls` is retired: an old file that still has it loads, with a warning.

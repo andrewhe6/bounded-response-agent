@@ -59,6 +59,7 @@ def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str
     row["state"] = "paused" if overview.get("paused") else "watching"
     row["mode"] = (overview.get("autonomy") or {}).get("mode")
     row["headless"] = bool((overview.get("watch") or {}).get("analyze_headless"))
+    row["window"] = (overview.get("watch") or {}).get("window_minutes", 60)
     row["stage"] = overview.get("stage")
     row["notice"] = notice(overview.get("watch") or {})
     row["expired"] = list((overview.get("inbox") or {}).get("expired") or [])
