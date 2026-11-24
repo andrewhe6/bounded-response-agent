@@ -29,7 +29,6 @@ from starlette.responses import JSONResponse
 
 from product import autonomy, gate
 from product.approvals import approvals
-from product.integration import served_system
 from product.timeutil import timestamp
 from webapp.review import clean_reason
 
@@ -188,10 +187,7 @@ class Inbox:
         if self.waiting_now():
             self.park_waiting()  # the card's waiting proposal joins the inbox (found live, Q16)
         evidence = entry["evidence"]
-        policy = self.connector.pinned_policy(evidence.references) if evidence is not None else None
-        result = gate.judge(gate.request(proposal, served_system(self.connector)), catalog=self.connector.catalog,
-                            policy=policy, history=self.applied_requests(), now=datetime.now(timezone.utc),
-                            **gate.plan_context(proposal))
+        result = self.judge_now(proposal, evidence)
         if result["outcome"] not in {"automatic", "approval"}:
             self.note_request({**proposal, "gate": result}, result["outcome"])
             return JSONResponse({"error": f"The policy gate refuses it now: {result['reason']}."}, status_code=409)

@@ -289,6 +289,24 @@ class AutonomyWiring:
             record["at"] = datetime.now(timezone.utc).isoformat()
         self.store.save_request(record, state)
 
+    def judge_now(self, proposal: dict[str, Any], evidence: Any = None) -> dict[str, Any]:
+        """The Policy Gate's outcome for one proposal now, on its capture's references: nothing is saved."""
+        evidence = evidence if evidence is not None else self.proposal_evidence
+        policy = self.connector.pinned_policy(evidence.references) if evidence is not None else None
+        return gate.judge(gate.request(proposal, served_system(self.connector)), catalog=self.connector.catalog,
+                          policy=policy, history=self.applied_requests(), now=datetime.now(timezone.utc),
+                          **gate.plan_context(proposal))
+
+    def judge_request(self, proposal: dict[str, Any]) -> dict[str, Any]:
+        """One proposal's action request, saved first and then judged (Q11): the Response agent's proposal,
+        the option the operator chose and the fixed order's answer all come here (Z1a)."""
+        if not proposal.get("action_id"):
+            proposal["action_id"] = "OP-" + secrets.token_hex(6).upper()
+        self.store.save_request(gate.request(proposal, served_system(self.connector)), "requested")
+        proposal["gate"] = self.judge_now(proposal)
+        self.note_request(proposal, proposal["gate"]["outcome"])
+        return proposal["gate"]
+
     def judge_proposal(self) -> bool:
         """One policy gate for the Response proposal: its action request is saved first, then judged.
         A denied request or a recommendation goes no further (False): it is recorded, shown and
@@ -300,19 +318,10 @@ class AutonomyWiring:
         self.save_recommendations(proposal)
         if proposal["action"] == self.connector.catalog.MONITORING:
             return True
-        if not proposal.get("action_id"):
-            proposal["action_id"] = "OP-" + secrets.token_hex(6).upper()
         self.join_plan(proposal)
-        evidence = self.proposal_evidence
-        policy = self.connector.pinned_policy(evidence.references) if evidence is not None else None
-        request = gate.request(proposal, served_system(self.connector))
-        self.store.save_request(request, "requested")
-        result = gate.judge(request, catalog=self.connector.catalog, policy=policy, history=self.applied_requests(),
-                            now=datetime.now(timezone.utc), **gate.plan_context(proposal))
-        proposal["gate"] = result
+        result = self.judge_request(proposal)
         if proposal.get("option") == "own":
             self.save_draft_option(proposal)
-        self.note_request(proposal, result["outcome"])
         if result["outcome"] in {"automatic", "approval"}:
             return True
         denied = result["outcome"] == "denied"

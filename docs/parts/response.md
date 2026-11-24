@@ -15,7 +15,7 @@ flowchart LR
     M --> V{"Trusted code<br/>checks the pick"}
     V -- "valid" --> P["Proposal"]
     V -- "a citation: one correction" --> M
-    V -- "refused" --> X["Nothing proposed"]
+    V -- "refused" --> X["Trusted code picks,<br/>for your approval"] --> P
     P --> G["Policy Gate"]
     G -- "you reject it" --> T["Re-think, at most twice"] --> M
 ```
@@ -52,9 +52,9 @@ change the business functions and the ranks, and an unreviewed flow adds caution
 2. **Ask the model**, within the analysis's budget, with the report, the comparison, the policy, the saved
    options and, after a rejection, your reason as quoted data.
 3. **Check the pick.** The action and its exact target, its values within their bounds, the citations, the
-   comparison of every other option, and the plan's next step. An invalid citation gets one correction. A pick
-   that the checks refuse isn't tried again, and nothing is proposed. A reply in the wrong shape is analyzed
-   once more after 30 seconds.
+   comparison of every other option, and the plan's next step. An invalid citation gets one correction. Any
+   other reply that can't be used (a refused pick, the wrong shape, a spent budget) is answered by trusted
+   code instead ([below](#when-the-reply-cant-be-used)).
 4. **Make the proposal**, bound to the run, the capture's digest, the policy's digest and the report. It
    expires after 15 minutes, or when the system changes under it.
 5. **Hand it on** to the Policy Gate.
@@ -75,6 +75,15 @@ change the business functions and the ranks, and an unreviewed flow adds caution
   through the Policy Gate again.
 - **A recommendation** names an operation no connector offers. It is shown and saved, and never sent.
 
+## When the reply can't be used
+
+Trusted code proposes, from the same comparison: the least disruptive eligible option that stops the
+activity, with its usual values. When none stops all of it, the least disruptive one that stops part of it,
+saying what it leaves open. A protected target is never picked. The proposal says that trusted code chose it
+and why, passes the Policy Gate, and always needs your approval. With nothing eligible, nothing is proposed,
+and the card says so. A model that can't be reached is another case: the flags wait for
+[the next try](investigation.md#settings-and-limits).
+
 ## After you reject a proposal
 
 1. The Response agent re-thinks on the same capture if it is current, or after a fresh analysis.
@@ -86,6 +95,9 @@ change the business functions and the ranks, and an unreviewed flow adds caution
 
 Without a model, or with the budget spent, trusted code answers instead, in a fixed order: the next less
 disruptive eligible option, then the same one once more, then it stops proposing.
+
+You can also choose another option of the comparison, with its usual values and, for a targeted one, any
+target the evidence names. The Policy Gate judges it like any request, and it waits for your approval.
 
 ## Settings and limits
 
@@ -116,7 +128,7 @@ disruptive eligible option, then the same one once more, then it stops proposing
 | The Response agent and its checks | `product/response.py` |
 | The comparison | `product/comparison.py`; `integrations/warehouse/response.py`, `impact.py` |
 | Re-thinks and choosing another option | `webapp/review.py` |
-| Tests | `tests/core/test_comparison_engine.py`, `test_options.py`; `tests/webapp/test_rethink.py`; `tests/warehouse/test_warehouse_response*.py` |
+| Tests | `tests/core/test_comparison_engine.py`, `test_options.py`; `tests/webapp/test_rethink.py`, `test_fixed_order.py`; `tests/warehouse/test_warehouse_response*.py` |
 
 ## Related docs
 

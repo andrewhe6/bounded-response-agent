@@ -6,7 +6,7 @@ import { test } from 'node:test';
 
 import { actionLabel, countdown, localTime, preconditionLabel, rate, RULES, setLabels, shortId, zoneLabel } from '../../webapp/static/format.js';
 import { modeView, reviewDestination, stageText, writeState } from '../../webapp/static/header.js';
-import { evidenceNotice, unreviewed } from '../../webapp/static/response.js';
+import { choices, evidenceNotice, unreviewed } from '../../webapp/static/response.js';
 import { mapModel } from '../../webapp/static/map.js';
 import { nextStep, pipelineSteps } from '../../webapp/static/pipeline.js';
 import { flowmapModel, systemModel } from '../../webapp/static/tabs/system.js';
@@ -206,6 +206,14 @@ test('an option that may cut an unreviewed flow says so, and one that cuts none 
   assert.equal(unreviewed(proposal, 'narrow'), null);
   assert.equal(unreviewed(proposal, 'broad').note, 'May interrupt an unreviewed flow: a/b > c.');
   assert.equal(unreviewed({}, 'broad'), null);
+});
+
+test('an option may be chosen for any target the evidence names but the one proposed', () => {
+  const proposal = { action: 'limit', target: 'a' };
+  assert.deepEqual(choices({ action: 'limit', target: 'a', targets: ['a', 'b'] }, proposal), ['b']);
+  assert.deepEqual(choices({ action: 'disable', target: 'x', targets: ['x', 'y'] }, proposal), ['x', 'y']);
+  assert.deepEqual(choices({ action: 'limit', target: 'a' }, proposal), []);
+  assert.deepEqual(choices({ action: 'block', target: 'z' }, proposal), ['z']);
 });
 
 test('a proposal on part of its window says so, and a whole one says nothing', () => {

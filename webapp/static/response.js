@@ -46,6 +46,12 @@ export function evidenceNotice(proposal) {
   return held === 'incomplete' ? 'The event history is incomplete, so no control is eligible.' : null;
 }
 
+// Z1a (pure): the targets an option may be chosen for, the proposal's own left out; one with an exact target has one.
+export function choices(item, proposal) {
+  const named = (item.targets || []).length ? item.targets : [item.target];
+  return named.filter((target) => item.action !== proposal.action || target !== proposal.target).slice(0, 6);
+}
+
 function comparisonTable(proposal, act, choosable) {
   const rows = (proposal.observed_comparison.candidates || []).map((item) => h('tr', {
     class: item.action === proposal.action ? 'chosen' : null,
@@ -60,7 +66,8 @@ function comparisonTable(proposal, act, choosable) {
   h('td', { class: item.preconditions_hold ? 'yes' : 'no' },
     item.preconditions_hold ? 'Yes' : (item.failed_preconditions || []).map(preconditionLabel).join('; ')),
   h('td', null, functions(item)),
-  h('td', null, choosable(item) ? h('button', { type: 'button', class: 'ghost', onclick: () => act.choose(proposal, item) }, 'Choose') : '')));
+  h('td', null, choosable(item) ? choices(item, proposal).map((target) => h('button', { type: 'button', class: 'ghost',
+    onclick: () => act.choose(proposal, { ...item, target }) }, (item.targets || []).length > 1 ? `Choose ${target}` : 'Choose')) : '')));
   return h('div', { class: 'table-wrap' }, h('table', { class: 'table' },
     h('thead', null, h('tr', null, ['Action', 'Stops the activity', 'Leaves open', 'Eligible now', 'Business cost', '']
       .map((name) => h('th', { scope: 'col' }, name)))),
@@ -132,7 +139,7 @@ export function renderResponse(overview, act) {
   else if (response.status === 'denied') chip('Denied', 'bad');
   else if (response.status === 'recommended') chip('Recommendation', 'info');
   else chip(monitoring ? 'Monitoring' : humanize(response.status), null);
-  const eligible = (item) => item.action !== proposal.action && item.action !== 'continue_monitoring' && item.preconditions_hold
+  const eligible = (item) => choices(item, proposal).length > 0 && item.action !== 'continue_monitoring' && item.preconditions_hold
     && item.executable && response.status === 'completed' && !response.operator_choice;
   fill(body,
     h('p', { class: 'lead' }, actionLabel(proposal.action)),
@@ -148,7 +155,7 @@ export function renderResponse(overview, act) {
         step.when === 'after' ? ' — after the step before is verified' : step.when === 'if_continues' ? ` — only if the activity goes on within ${step.within_seconds} s` : '')))) : null,
     (proposal.recommendations || []).length ? h('div', { class: 'notice' }, 'Recommended for a person (no connector here can do these):',
       h('ul', null, proposal.recommendations.map((item) => h('li', null, `${item.operation} ${item.target}: ${item.why}`)))) : null,
-    proposal.selected_by === 'application' ? h('p', { class: 'notice' }, "No model call: the Investigation agent found routine activity, and trusted code's checks agree.") : null,
+    proposal.selected_by === 'application' && monitoring ? h('p', { class: 'notice' }, "No model call: the Investigation agent found routine activity, and trusted code's checks agree.") : null,
     proposal.selected_by === 'operator' ? h('p', { class: 'notice' }, 'You chose this from the comparison.') : null,
     proposal.agent_note ? h('p', { class: proposal.after_rejection === 'resuggested' ? 'notice warn' : 'notice' }, proposal.agent_note) : null,
     autonomyNotice(monitoring ? null : response.autonomy, awaiting),

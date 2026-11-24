@@ -63,6 +63,8 @@ class WatchWiring:
                 "response": {"status": self.response_state["status"], "message": self.response_state.get("message", ""),
                              "action": proposal.get("action"), "target": proposal.get("target"),
                              "proposal_id": proposal.get("proposal_id"),
+                             # Z1a: trusted code's own pick, after a reply it couldn't use.
+                             "fixed_order": (proposal.get("fixed_order") or {}).get("why"),
                              "api_rounds": self.response_state.get("api_rounds", 0),
                              "retryable": bool(self.response_state.get("retryable")),
                              "stale_reason": self.response_state.get("stale_reason"),

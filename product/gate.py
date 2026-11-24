@@ -47,6 +47,9 @@ OUTCOMES = ("automatic", "approval", "denied", "recommendation")
 NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 PATTERN = re.compile(r"^[A-Za-z0-9:][A-Za-z0-9._@:/*-]{0,63}$")
 MAX_PATTERNS = 32
+# D46: a request that isn't the Response agent's own pick waits for a person whatever its limits.
+CHOSEN = {"trusted_code": "trusted code chose it, so it needs your approval",
+          "operator": "you chose it, so it waits for your approval"}
 
 
 def _patterns(value: Any) -> bool:
@@ -117,14 +120,15 @@ def _outcome(outcome: str, reasons: list[str], **fields: Any) -> dict[str, Any]:
 
 
 def judge(request: Mapping[str, Any], *, catalog: Any, policy: Any, history: Iterable[Mapping[str, Any]] = (),
-          now: datetime, steps: int = 1, plan_disruption: int | None = None, own_option: bool = False
-          ) -> dict[str, Any]:
+          now: datetime, steps: int = 1, plan_disruption: int | None = None, own_option: bool = False,
+          chosen_by: str | None = None) -> dict[str, Any]:
     """The gate's outcome for one request: {"outcome", "reason", "reasons"}.
 
     `history` holds the requests already applied, each {"operation", "target", "at"} (ISO time);
     `steps` and `plan_disruption` describe the plan the request belongs to; `own_option` marks a
     request from an option the Response agent made itself, which never runs without a person the
-    first time (D35).
+    first time (D35); `chosen_by` marks one that isn't the Response agent's own pick (`trusted_code`,
+    D46, or the `operator`), which never runs without a person at all.
     """
     operation, target = request.get("operation"), request.get("target")
     entry = catalog.forward(operation) if type(operation) is str else None
@@ -189,6 +193,8 @@ def judge(request: Mapping[str, Any], *, catalog: Any, policy: Any, history: Ite
         why_not.append(f"{operation} always needs your approval")
     if own_option:
         why_not.append("an option the Response agent made itself needs your approval the first time")
+    if chosen_by in CHOSEN:
+        why_not.append(CHOSEN[chosen_by])
     if steps > plans.get("automatic_steps", 1):
         why_not.append(f"a plan of {steps} steps needs your approval")
     if targeting is not None:
@@ -204,6 +210,14 @@ def judge(request: Mapping[str, Any], *, catalog: Any, policy: Any, history: Ite
     if why_not:
         return _outcome("approval", why_not)
     return _outcome("automatic", [f"{operation} on {target} fits the policy's automatic limits"])
+
+
+def protected(policy: Any, entry: Any, target: str) -> bool:
+    """Whether the policy protects this target of a targeted action: the gate denies it."""
+    targeting = getattr(entry, "targeting", None)
+    limits = policy.get("limits") if type(policy) is dict and type(policy.get("limits")) is dict else {}
+    return targeting is not None and matches(target, (limits.get("protected") or {}).get(targeting["target_type"]) or [],
+                                             targeting["target_format"])
 
 
 def why_waiting(proposal: Mapping[str, Any], judged: Any = None) -> list[str]:
@@ -234,9 +248,11 @@ def request(proposal: Mapping[str, Any], connector_id: str) -> dict[str, Any]:
 
 def plan_context(proposal: Mapping[str, Any]) -> dict[str, Any]:
     """What the gate needs to know of the plan a proposal belongs to (Q13): how many steps, their
-    combined disruption, and whether the Response agent made the option itself (its own plan's later
-    steps too, until a person pins it as a listed option)."""
+    combined disruption, whether the Response agent made the option itself (its own plan's later
+    steps too, until a person pins it as a listed option), and who chose it when the Response agent
+    didn't (D46)."""
     steps = proposal.get("steps") if type(proposal.get("steps")) is list else []
     return {"steps": max(1, len(steps)),
             "plan_disruption": sum(int(step.get("disruption") or 0) for step in steps) if steps else None,
-            "own_option": proposal.get("option") == "own" or proposal.get("plan_own") is True}
+            "own_option": proposal.get("option") == "own" or proposal.get("plan_own") is True,
+            "chosen_by": {"application": "trusted_code", "operator": "operator"}.get(proposal.get("selected_by"))}

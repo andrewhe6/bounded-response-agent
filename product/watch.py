@@ -501,7 +501,9 @@ class Watch:
                 self.note("alert", f"the Response agent proposes to {self.label(response['action'])}: kept for the record, "
                                    f"since Bounded Response observes only · {response['proposal_id']}, {calls} model calls")
             else:
-                self.note("alert", f"the Response agent proposes to {self.label(response['action'])}: awaiting your "
+                who = (f"the Response agent's reply couldn't be used ({response['fixed_order']}), so trusted code"
+                       if response.get("fixed_order") else "the Response agent")
+                self.note("alert", f"{who} proposes to {self.label(response['action'])}: awaiting your "
                                    f"approval · {response['proposal_id']}, {calls} model calls")
                 self.awaiting = response["proposal_id"]  # known at once, should it lapse before a tick
         else:

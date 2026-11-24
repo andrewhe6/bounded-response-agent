@@ -188,7 +188,10 @@ class Analysis:
                                       "changes", stage="proposed", refs=refs, action=proposal["action"])
             self.close_incident("monitoring", "Bounded Response keeps monitoring; nothing needed a response")
             return
-        self.incident("proposed", f"the Response agent proposes, in {proposal['proposal_id']}, {proposal['action']} -> "
+        fixed = proposal.get("fixed_order")  # Z1a: trusted code's own pick, after a reply it couldn't use
+        who = (f"the Response agent's reply couldn't be used ({fixed['why']}), so trusted code" if fixed
+               else "the Response agent")
+        self.incident("proposed", f"{who} proposes, in {proposal['proposal_id']}, {proposal['action']} -> "
                                   f"{proposal['target']}", stage="proposed", refs=refs, action=proposal["action"])
 
     async def request_approval(self) -> None:
@@ -350,6 +353,9 @@ class Analysis:
             finally:
                 response.APPROVED_PLAN.reset(plan)
                 response.FLOW_REVIEW.reset(review)
+            if result.get("fixed"):  # Z1a: its reply couldn't be used, so trusted code's pick is offered
+                result = {**result, "status": "completed", "proposal": result["fixed"], "retryable": False,
+                          "message": result["fixed"]["agent_note"]}
             if result["status"] == "completed":
                 catalog = evidence.references.catalog()
                 stale = (not await evidence.is_current() or evidence.digest() != digest

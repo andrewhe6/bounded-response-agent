@@ -21,6 +21,7 @@ from product.investigation import (BUDGET_MESSAGE, MAX_MODEL_JSON_BYTES, MAX_TOO
                      INVESTIGATION_TOOLS, RUN_BUDGET, TOOL_TIMEOUT_SECONDS, InvestigationSettings,
                      _json_object, _tool, capped, load_api_key, load_settings, model_error_retryable,
                      model_refused)
+from product import gate
 from product.comparison import less_disruptive_eligible
 from product.timeutil import in_window, timestamp
 
@@ -172,6 +173,63 @@ def routine_selection(report: dict[str, Any], comparison: dict[str, Any],
             "anomaly_ids": list(report.get("anomaly_ids") or [])[:12],
             "plan_next": None, "parameters": [], "duration_seconds": None, "option": "listed", "steps": [],
             "recommendations": []}
+
+
+def fixed_pick(comparison: dict[str, Any], policy: dict[str, Any], profile: Any) -> dict[str, Any] | None:
+    """Trusted code's own pick (Z1a, D46), when the Response agent's reply was refused: the least disruptive
+    eligible option that stops the observed activity; when none stops all of it, the least disruptive one
+    that stops part of it; else a step that enables the one that would (the two-step plan). A targeted
+    option is aimed at the most flagged target the policy doesn't protect. None when nothing is eligible.
+    {"candidate", "target", "stops", "leaves_open"}."""
+    found = []
+    for item in comparison["candidates"]:
+        name = item["action"]
+        if (name == profile.monitoring_action or not item["preconditions_hold"] or not item["executable"]
+                or name not in profile.actions or profile.catalog.selectable(name, policy) is not None
+                or profile.refuse_action(name, comparison)):
+            continue
+        entry = profile.catalog.REGISTRY[name]
+        targets = [item["target"], *(other for other in item.get("targets") or [] if other != item["target"])]
+        target = next((value for value in targets if not gate.protected(policy, entry, value)), None)
+        if target is None:
+            continue
+        open_ = [other for other in targets if other != target] if item.get("targets") else list(item["leaves_open"])
+        stops = bool(item["would_stop_observed_activity"])
+        partly = bool(item.get("targets") or item.get("stops_flows"))
+        if stops or partly or item.get("enables"):
+            found.append((0 if stops else 1 if partly else 2, item["disruption_rank"], name, {
+                "candidate": item, "target": target, "stops": stops, "leaves_open": open_}))
+    return min(found, key=lambda row: row[:3])[3] if found else None
+
+
+def fixed_selection(pick: dict[str, Any], why: str, report: dict[str, Any], comparison: dict[str, Any],
+                    profile: Any) -> dict[str, Any]:
+    """The proposal for trusted code's pick, with its option's usual values; the same fields, and the same
+    checks after, as a model's reply."""
+    item, target = pick["candidate"], pick["target"]
+    affected = "; ".join(f"{hit['function']}: {hit['effect']}" for hit in item["affected_functions"])
+    events = item["supporting_event_ids"][-12:] if target == item["target"] else []
+    left = f" It leaves open: {', '.join(pick['leaves_open'][:6])}." if pick["leaves_open"] else ""
+    reason = (f"The Response agent's reply couldn't be used ({why}). Trusted code proposes {item['action']}, the least "
+              "disruptive eligible option that stops "
+              + ("the observed activity." if pick["stops"] else "part of the observed activity: none stops all of it."
+                 if item.get("targets") or item.get("stops_flows") else
+                 f"nothing alone but enables {item.get('enables')}, which would.")
+              + f"{left} {item['could_stop']}")
+    return {"action": item["action"], "target": target, "reason": reason[:REASON_MAX_CHARS],
+            "alternatives": [{"action": other["action"], "tradeoff": other["mission_disruption"][:300]}
+                             for other in comparison["candidates"]
+                             if other["action"] != item["action"] and other["action"] in profile.actions],
+            "mission_impact": f"{item['mission_disruption']} Affected functions: {affected or 'none'}."
+            [:MISSION_IMPACT_MAX_CHARS],
+            "uncertainties": list(dict.fromkeys([*comparison["uncertainties"],
+                                                 "No model weighed this option: trusted code chose it."]))[:12],
+            "preconditions": ["The fresh system state still equals the approved capture.",
+                              "An operator approves this exact action and target."],
+            "event_ids": events or list(report["event_ids"][:12]),
+            "reference_ids": sorted({profile.policy_id, profile.baseline_id}), "anomaly_ids": [],
+            "plan_next": item.get("enables"), "parameters": [], "duration_seconds": None, "option": "listed",
+            "steps": [], "recommendations": [], "why_more_disruptive": None}
 
 
 def _target_ok(catalog: Any, action: str, target: str) -> bool:
@@ -587,8 +645,9 @@ class ResponseRunner:
                     or baseline_result["record"]["id"] != baseline_id):
                 return self._result("insufficient_evidence", "The response policy does not cover this demonstration.")
 
-            async def finish(selection: dict[str, Any]) -> dict[str, Any]:
-                """Recheck the evidence after the selection, then record the proposal."""
+            async def finish(selection: dict[str, Any], fixed: dict[str, Any] | None = None) -> dict[str, Any]:
+                """Recheck the evidence after the selection, then record the proposal. `fixed` marks trusted
+                code's own pick (Z1a): why, and what it leaves open."""
                 current = await self._call("get_it_recent_events", {"minutes": minutes, "limit": 100},
                                            "response_verification")
                 latest = await self._call("get_reference_catalog", {}, "response_verification")
@@ -617,16 +676,48 @@ class ResponseRunner:
                             "event_sequence": str(events_result["latest_sequence"]),
                             "window_start": events_result["window_start"],
                             "window_end": events_result["window_end"]}
-                if application:
+                if application or fixed:
                     proposal["selected_by"] = "application"
-                self._record({"stage": "proposal_accepted", "proposal_id": proposal["proposal_id"],
+                if fixed:
+                    proposal["fixed_order"] = fixed
+                    proposal["agent_note"] = (
+                        f"The Response agent's reply couldn't be used ({fixed['why']}), so trusted code chose this, the "
+                        "least disruptive eligible option that "
+                        + ("stops the activity." if fixed["stops"] else "answers it at all.")
+                        + (f" It leaves open: {', '.join(fixed['leaves_open'])}." if fixed["leaves_open"] else "")
+                        + " It needs your approval.")
+                self._record({"stage": "fixed_order_proposal" if fixed else "proposal_accepted", "proposal_id": proposal["proposal_id"],
                               "action": proposal["action"], "target": proposal["target"],
-                              **({"selected_by": "application"} if application else {})})
+                              **({"selected_by": "application"} if application or fixed else {})})
                 return self._result("completed", "Monitoring recorded: the Investigation agent found nothing for the "
                                     "Response agent to review, so no model was called." if application else
                                     "The proposal is ready for your review.",
                                     proposal=proposal, api_rounds=api_rounds,
                                     model_tool_calls=model_tool_calls)
+
+            async def answer_alone(status: str, why: str, *, message: str, retryable: bool | None = None) -> dict[str, Any]:
+                """Z1a (D46): the Response agent's reply can't be used. The result says so, and `fixed` holds
+                trusted code's own pick as a proposal, for the server to offer for a person's approval. A
+                re-think has its own fixed order (webapp/review.py); with nothing eligible there is none."""
+                failed = self._result(status, message, retryable=retryable, api_rounds=api_rounds,
+                                      model_tool_calls=model_tool_calls)
+                if REJECTIONS.get():
+                    return failed
+                pick = fixed_pick(comparison, policy, profile)
+                if pick is None:
+                    return {**failed, "message": f"{message} Trusted code found no eligible option to propose instead."}
+                why = why[:240]
+                try:
+                    selection = _validate_proposal(
+                        json.dumps(fixed_selection(pick, why, report, comparison, profile)), events=events,
+                        references=references, context=context, policy=policy, comparison=comparison, profile=profile)
+                except ValueError:
+                    return failed
+                self._record({"stage": "fixed_order", "reason": why, "action": selection["action"],
+                              "target": selection["target"]})
+                made = await finish(selection, {"why": why, "stops": pick["stops"],
+                                                "leaves_open": pick["leaves_open"][:6]})
+                return {**failed, "fixed": made["proposal"]} if made["status"] == "completed" else made
 
             if application:
                 disputed = contested(comparison, profile.monitoring_action)
@@ -691,8 +782,8 @@ class ResponseRunner:
                 budget = RUN_BUDGET.get()
                 if budget is not None and not budget.reserve(self.settings.max_output_tokens):
                     self._record({"stage": "budget_exhausted", **budget.view()})
-                    return self._result("budget_exhausted", BUDGET_MESSAGE, retryable=False,
-                                        api_rounds=api_rounds, model_tool_calls=model_tool_calls)
+                    return await answer_alone("budget_exhausted", "the analysis's model budget was spent",
+                                              message=BUDGET_MESSAGE, retryable=False)
                 api_rounds += 1
                 self._record({"stage": "model_request", "round": api_rounds, "model": self.settings.model})
                 response = None
@@ -707,25 +798,25 @@ class ResponseRunner:
                     if budget is not None:
                         budget.record(response)
                 if model_refused(response):
-                    return self._result("model_refused", "The Response model refused the review.",
-                                        api_rounds=api_rounds, model_tool_calls=model_tool_calls)
+                    return await answer_alone("model_refused", "the model refused the review",
+                                              message="The Response model refused the review.")
                 if getattr(response, "status", None) != "completed":
-                    return self._result("model_output_invalid", "The Response model response was incomplete.",
-                                        api_rounds=api_rounds, model_tool_calls=model_tool_calls)
+                    return await answer_alone("model_output_invalid", "its reply was incomplete",
+                                              message="The Response model response was incomplete.")
                 calls = [item for item in response.output if getattr(item, "type", None) == "function_call"]
                 if calls:
                     if len(calls) != 1 or model_tool_calls >= self.settings.max_tool_calls:
-                        return self._result("tool_limit_reached", "The Response tool-call limit was reached.",
-                                            api_rounds=api_rounds, model_tool_calls=model_tool_calls)
+                        return await answer_alone("tool_limit_reached", "it asked for tools it wasn't offered",
+                                                  message="The Response tool-call limit was reached.")
                     call = calls[0]
                     if (type(call.call_id) is not str or not call.call_id or call.call_id in seen_call_ids
                             or type(response.id) is not str or not response.id):
-                        return self._result("model_output_invalid", "The Response model returned an invalid tool call.",
-                                            api_rounds=api_rounds, model_tool_calls=model_tool_calls)
+                        return await answer_alone("model_output_invalid", "it made an invalid tool call",
+                                                  message="The Response model returned an invalid tool call.")
                     # No tool was offered, so any tool call is outside the Response role.
                     self._record({"stage": "tool_rejected", "tool": getattr(call, "name", "unknown")})
-                    return self._result("model_output_invalid", "A Response tool call was rejected.",
-                                        api_rounds=api_rounds, model_tool_calls=model_tool_calls)
+                    return await answer_alone("model_output_invalid", "it asked for a tool it wasn't offered",
+                                              message="A Response tool call was rejected.")
                 try:
                     selection = _validate_proposal(response.output_text, events=events,
                                                    references=references, context=context, policy=policy,
@@ -751,22 +842,22 @@ class ResponseRunner:
                             "captured_anomaly_ids": sorted(captured_anomalies(context)),
                         }, ensure_ascii=False)
                         continue
-                    return self._result("model_output_invalid", f"Response proposal rejected: {reason}",
-                                        api_rounds=api_rounds, model_tool_calls=model_tool_calls)
+                    return await answer_alone("model_output_invalid", reason.rstrip("."),
+                                              message=f"Response proposal rejected: {reason}")
                 except (ValueError, json.JSONDecodeError) as error:
                     reason = "Invalid JSON." if isinstance(error, json.JSONDecodeError) else str(error)
                     self._record({"stage": "proposal_rejected", "reason": reason})
-                    return self._result("model_output_invalid", f"Response proposal rejected: {reason}",
-                                        retryable=not isinstance(error, ResponsePolicyError),
-                                        api_rounds=api_rounds, model_tool_calls=model_tool_calls)
+                    return await answer_alone("model_output_invalid", reason.rstrip("."),
+                                              message=f"Response proposal rejected: {reason}",
+                                              retryable=not isinstance(error, ResponsePolicyError))
                 refused = rethink_refusal(selection, rejections, comparison) if rejections else None
                 if refused:
                     self._record({"stage": "rethink_refused", "reason": refused})
                     return self._result("rethink_refused", f"The re-thought proposal was refused: {refused}.",
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                 return await finish(selection)
-            return self._result("api_round_limit_reached", "The Response model-round limit was reached.",
-                                api_rounds=api_rounds, model_tool_calls=model_tool_calls)
+            return await answer_alone("api_round_limit_reached", "its model rounds ran out",
+                                      message="The Response model-round limit was reached.")
         except (ValueError, TimeoutError, OSError, KeyError, TypeError, AttributeError):
             return self._result("unavailable", "Response evidence or tool discovery was unavailable.",
                                 api_rounds=api_rounds, model_tool_calls=model_tool_calls)

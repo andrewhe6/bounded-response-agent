@@ -156,10 +156,12 @@ def test_a_disabled_account_waits_for_approval_and_a_protected_one_is_denied(s):
 
 
 def test_an_unknown_target_is_refused_before_the_gate(s):
-    """A target the evidence doesn't name never becomes a proposal (Response's own checks)."""
+    """A target the evidence doesn't name never becomes a proposal (Response's own checks): trusted code
+    answers instead, for approval (Z1a)."""
     tick(s.browser, s.app)
     s.choice.update(action="rate_limit_logins", target=OTHER)
     s.system.failures(ATTACKER, 6)
     analyze(s)
-    assert s.browser.get("/api/response").json()["status"] != "completed"
-    assert s.system.limits == {}
+    held = s.browser.get("/api/response").json()
+    assert held["proposal"]["target"] == ATTACKER and held["proposal"]["selected_by"] == "application"
+    assert held["operator_choice"] is None and s.system.limits == {}
