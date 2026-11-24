@@ -103,6 +103,7 @@ An instance runs one loop. Each part of it is a **stage**.
 | **decision** | One proposal and what came of it. Continued monitoring is one too. |
 | **decision history** | The records of every decision of one system. Evidence, never authority. |
 | **precedent** | A past decision close to this one, shown to you and given to the Response agent as data. |
+| **cautioned** | Said of an option that was rejected, failed or was undone as wrong for the same unit: it never runs automatically until its window ends. |
 | **mission** | What the system must keep doing. |
 | **business function** | One named part of the mission, in a map or a manifest. |
 | **business impact** | What an option would interrupt. |

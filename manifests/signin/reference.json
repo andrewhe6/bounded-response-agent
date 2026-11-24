@@ -75,6 +75,17 @@
         "cooldown_seconds": 0,
         "review_due": "2027-05-20"
       },
+      "history": {
+        "caution_seconds": 86400,
+        "counts": [
+          "rejected",
+          "failed",
+          "rolled_back",
+          "unknown",
+          "side_effect",
+          "operator_undo"
+        ]
+      },
       "limits": {
         "protected": {
           "client": [

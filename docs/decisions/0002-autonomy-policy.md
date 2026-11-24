@@ -416,6 +416,31 @@ No action, limit, target, tier, rule or review date changes.
 No action, limit, target, tier, rule or review date changes. The shipped manifests' event IDs take six to twelve
 digits, as the agent contract does; they are pinned again in `manifests/lock.json`.
 
+### Eleventh amendment: the decision history (D30, D49)
+
+*Approved by Person A on 2026-11-24.*
+
+- *A new check.* The gate gains `history_clear`, right after `flows_reviewed`: the decision is on record, and
+  nothing in the history counts against the same action on the same unit within the window. Six things count: a
+  rejection, a failed verification, the Execution agent's rollback, an outcome that couldn't be confirmed even
+  after reconciliation, an undo that answers a side effect, and an undo the operator asked for before Bounded
+  Response proposed one. The undo that Bounded Response proposes after its quiet period, and one made while
+  disabling or detaching, don't. An unreadable history, or a decision that couldn't be recorded, fails the check.
+- *The window.* The policy's new `history` names it (`caution_seconds`) and lists all six kinds (`counts`). It is at
+  least 24 hours and at most 30 days; a policy with no `history` gets 24 hours and all six. A later approval or
+  success doesn't end it.
+- *The same unit.* A targeted action's exact target; for an action with one exact target, the suspicious units its
+  own supporting events belong to. A field that one of two units lacks doesn't tell them apart, and a decision
+  that names no unit is taken to concern any.
+- *Ranking.* The comparison and its disruption ranks don't change, so `least_disruptive` still counts a cautioned
+  option as the less disruptive one, and a heavier option never becomes automatic in its place. The card, the
+  Response agent's data and trusted code's own pick list a cautioned option after the others.
+
+Nothing in the history makes a check pass. `POL-WH-RESPONSE` is pinned again as
+`f1615528e2eca093cd4784b57f74b39ab3a4c971c1e5cae8b74051b5d54a9f02` in `integrations/warehouse/grant.py` (reference
+still `0.8.0-reviewed`), and the three shipped references, with the same `history`, in `manifests/lock.json`. No
+action, limit, target, tier, rule or review date changes.
+
 ## Model budget
 
 These caps cover every live model call: Analyze runs, scorecards and the monitoring loop. They are

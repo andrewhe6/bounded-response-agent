@@ -71,7 +71,7 @@ follow-up's finding, an undo, and whether the same activity came back within an 
 a restart. A value that looks like a secret is never kept.
 
 `bounded-agent history <system>` lists them, and `--export FILE` writes them as JSONL. `detach` offers a copy
-before it removes the runtime folder.
+before it removes the runtime folder. [Decision history](decision-history.md) says what they are used for.
 
 ## One writer
 

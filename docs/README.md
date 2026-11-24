@@ -28,6 +28,7 @@ Start with the [README](../README.md). Every word used here is in the
 | [Follow-up](parts/follow-up.md) | Did it work? |
 | [Answering requests](parts/answering-requests.md) | How do you approve, reject and undo? |
 | [Modes and safety](parts/modes-and-safety.md) | How far may it go? |
+| [Decision history](parts/decision-history.md) | What came of it before? |
 | [Storage](parts/storage.md) | What does it remember? |
 
 ## Reference

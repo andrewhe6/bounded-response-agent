@@ -6,6 +6,7 @@ import json
 import random
 import sqlite3
 from datetime import timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -13,7 +14,9 @@ import pytest
 from decision_records import FLOW, NOW, option, proposal, record
 from product import agent_store, decision_history
 from product.agent_store import AgentStore
+from product.reference_store import ReferenceStore
 
+REPO = Path(__file__).resolve().parents[2]
 DAY = 24 * 3600
 
 
@@ -186,6 +189,27 @@ def test_a_policy_may_lengthen_the_window_and_never_shorten_it_or_leave_a_kind_o
     for broken in ({**good, "caution_seconds": 3600}, {**good, "counts": ["rejected"]}, {"caution_seconds": DAY},
                    {**good, "extra": 1}, {**good, "caution_seconds": True}, {**good, "counts": "all"}):
         assert not decision_history.valid_policy(broken)
+
+
+SHIPPED = [REPO / "reference" / "warehouse_reference.json", *sorted((REPO / "manifests").glob("*/reference.json"))]
+
+
+@pytest.mark.parametrize("path", SHIPPED, ids=lambda path: f"{path.parent.name}/{path.name}")
+def test_every_shipped_policy_names_the_window_and_every_kind(path):
+    data = json.loads(path.read_text(encoding="utf-8"))
+    for policy in data["response_policies"]:
+        assert decision_history.valid_policy(policy["history"])
+        assert decision_history.caution_seconds(policy) == DAY
+
+
+@pytest.mark.parametrize("change", [{"caution_seconds": 60}, {"counts": ["rejected"]}])
+def test_a_reference_whose_policy_weakens_it_is_refused(tmp_path, change):
+    data = json.loads(SHIPPED[-1].read_text(encoding="utf-8"))
+    data["response_policies"][0]["history"].update(change)
+    path = tmp_path / "reference.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    found = ReferenceStore(path).catalog()
+    assert found["status"] == "unavailable" and "Invalid policy history" in found["limitations"][0]
 
 
 # ----- precedents (U2) -----

@@ -8,9 +8,12 @@ a check pass.
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
+
 from bounded_agent import hub, terminal
 from dashboard import exact, tick
-from product import precedents
+from product import autonomy, decision_history, precedents
+from product.response import fixed_pick
 from signin_dashboard import ATTACKER, analyze
 from signin_dashboard import s  # noqa: F401 - a fixture
 import signin_dashboard
@@ -149,3 +152,98 @@ def test_the_tool_answers_only_for_a_view_trusted_code_made():
     views.add({})
     views.add({})
     assert views.get(first) is None  # only the newest are kept
+
+
+# ----- U3: cautious checks -----
+
+def test_an_early_undo_keeps_the_same_action_on_the_same_client_from_running_automatically(s):
+    limited(s)
+    lift(s)
+    s.system.tick(61)
+    s.system.failures(ATTACKER, 6)
+    analyze(s)
+    response = s.browser.get("/api/response").json()
+    assert response["status"] == "completed" and response["operator_choice"] is None and s.system.limits == {}
+    assert response["autonomy"]["reason"].startswith("you undid it before Bounded Response proposed to for the same unit")
+    assert [item["check"] for item in response["autonomy"]["checks"] if not item["passed"]] == ["history_clear"]
+    assert decisions(s)[0]["cautioned"] == ["rate_limit_logins"] and decisions(s)[1]["came_back"] is not None
+    reply = s.browser.post("/api/response/review", json={**exact(response["proposal"]), "choice": "approve", "execute": True})
+    assert reply.status_code == 200  # a person may still approve it
+    s.browser.portal.call(lambda: s.app.state.executor_task)
+    assert s.system.limits == {ATTACKER: 3}
+
+
+def test_another_client_isnt_cautioned(s):
+    limited(s)
+    lift(s)
+    s.choice.update(target=OTHER_IN_RANGE)
+    s.system.failures(OTHER_IN_RANGE, 6)
+    analyze(s)
+    checks = s.browser.get("/api/response").json()["autonomy"]["checks"]
+    assert next(item for item in checks if item["check"] == "history_clear")["passed"] is True
+
+
+def test_a_decision_that_couldnt_be_recorded_never_runs_automatically(s, monkeypatch):
+    monkeypatch.setattr(s.app.state.store, "save_decision", lambda record: False)
+    tick(s.browser, s.app)
+    s.system.failures(ATTACKER, 6)
+    analyze(s)
+    assert s.system.limits == {}
+    assert "couldn't record the decision" in s.browser.get("/api/response").json()["autonomy"]["reason"]
+
+
+def test_an_unreadable_history_never_runs_automatically(s, monkeypatch):
+    real = s.app.state.store.decisions
+    monkeypatch.setattr(s.app.state.store, "decisions",
+                        lambda *args, **kwargs: None if kwargs.get("action") else real(*args))
+    tick(s.browser, s.app)
+    s.system.failures(ATTACKER, 6)
+    analyze(s)
+    assert s.system.limits == {}
+    assert s.browser.get("/api/response").json()["autonomy"]["reason"] == "the decision history can't be read"
+
+
+def test_a_rejection_that_couldnt_be_kept_stops_automatic_actions(s, monkeypatch):
+    waiting_disable(s)
+    monkeypatch.setattr(s.app.state.store, "settle_decision", lambda *args: False)
+    s.browser.post("/api/response/review", json={**exact(proposed(s)), "choice": "reject"})
+    assert s.app.state.dashboard.history_problem is not None
+    monkeypatch.undo()
+
+
+def test_no_history_makes_a_check_pass(s):
+    """Whatever the history says, the gate's other checks answer as before: a success changes none."""
+    limited(s)
+    made = proposed(s)
+    inputs = {"mode": autonomy.ON, "store_available": True, "policy_pinned": True, "current": True, "executing": False,
+              "policy": s.env.connector.pinned_policy(s.env.connector.references()), "ledger": [],
+              "report": {"risk_level": "needs_review"}, "now": datetime.now(timezone.utc),
+              "catalog": s.env.connector.catalog, "proposal": {**made, "action": "disable_account", "target": "dana"}}
+    without = autonomy.gate(**inputs)
+    praised = autonomy.gate(**inputs, history={"recorded": True, "caution": None, "verified": 99})
+    passed = {item["check"] for item in praised["checks"] if item["passed"]} - {
+        item["check"] for item in without["checks"] if item["passed"]}
+    assert passed == {"history_clear"} and praised["authorized"] is False
+
+
+def test_a_cautioned_lighter_option_still_keeps_a_heavier_one_from_running_automatically():
+    """The disruption ranks don't change, so `least_disruptive` fails for the heavier option (T30)."""
+    from decision_records import NOW, option, proposal, record
+    options = [option("monitor", "", disruption_rank=0, would_stop_observed_activity=False), option(),
+               option("block", "out.example.test", disruption_rank=2)]
+    made = proposal(action="block", target="out.example.test", options=options)
+    shown = decision_history.view([record(caution="rejected")], made, flags=[], anomalies=[], policy=None, now=NOW)
+    assert shown["order"][-1] == "restrict"
+    from product.comparison import less_disruptive_eligible
+    assert less_disruptive_eligible(made["observed_comparison"], "block") == ["restrict"]
+
+
+def test_trusted_codes_own_pick_puts_a_cautioned_option_last(s):
+    waiting_disable(s)
+    made = proposed(s)
+    connector, policy = s.env.connector, s.env.connector.pinned_policy(s.env.connector.references())
+    plain = fixed_pick(made["observed_comparison"], policy, connector.profile)["candidate"]["action"]
+    shown = {"options": [{"action": plain, "target": target, "caution": {"kind": "failed"}}
+                         for item in made["observed_comparison"]["candidates"] if item["action"] == plain
+                         for target in [item["target"], *(item.get("targets") or [])]]}
+    assert fixed_pick(made["observed_comparison"], policy, connector.profile, shown)["candidate"]["action"] != plain

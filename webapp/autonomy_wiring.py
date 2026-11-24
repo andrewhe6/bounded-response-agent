@@ -466,7 +466,7 @@ class AutonomyWiring:
                 policy_pinned=policy is not None, proposal=proposal, report=report, current=current,
                 executing=self.executor_state["status"] == "running" or self.rollback_state["status"] == "running",
                 ledger=self.autonomy_ledger(now, policy), now=now, catalog=self.connector.catalog,
-                window_minutes=self.watch.settings.window_minutes)
+                window_minutes=self.watch.settings.window_minutes, history=self.history_check(proposal, policy))
             refusal = self.write_refusal()
             if result["authorized"] and refusal is not None:
                 result = {**result, "authorized": False, "reason": refusal}

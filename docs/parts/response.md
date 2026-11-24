@@ -55,9 +55,9 @@ is left out, and the capture's digest binds it. One new flag, and the unit count
 
 ### What came before
 
-Beside the comparison, trusted code finds at most five past decisions with the same units' attributes, flags and
-options, and what came of each option on the same unit. The Response agent reads them as bounded data, never as
-authority, and a person sees them in words on the card, in the inbox, in the terminal and on the hub.
+Beside the comparison, trusted code finds the closest past decisions and what came of each option on the same
+unit. The Response agent reads them as bounded data, never as authority; you see them in words wherever you
+answer ([decision history](decision-history.md)).
 
 ## How it works, step by step
 

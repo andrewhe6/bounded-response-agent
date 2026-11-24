@@ -259,6 +259,17 @@
         "cooldown_seconds": 60,
         "review_due": "2027-02-15"
       },
+      "history": {
+        "caution_seconds": 86400,
+        "counts": [
+          "rejected",
+          "failed",
+          "rolled_back",
+          "unknown",
+          "side_effect",
+          "operator_undo"
+        ]
+      },
       "limitations": [
         "Reviewed for this synthetic lab only. Controls change only the local Docker warehouse lab, never a real system.",
         "Modeled process telemetry and change records do not prove intent or payload safety. A blocked destination, a restricted flow or a disabled account does not prove a clean host.",

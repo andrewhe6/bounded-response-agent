@@ -40,8 +40,8 @@ DEFAULT_MODE = ON          # a fresh store starts with bounded autonomy on (D11)
 SETTING = "autonomy_mode"  # the store's setting that keeps the operator's switch
 PART_EVIDENCE = "the system no longer holds the whole window of evidence"  # D45: what a request then says
 CHECKS = ("mode", "policy_pinned", "review_due", "action_eligible", "within_limits", "eligible_now", "stops_activity",
-          "least_disruptive", "flows_reviewed", "investigation_needs_review", "evidence_current", "mission_healthy",
-          "nothing_executing", "budget", "cooldown")
+          "least_disruptive", "flows_reviewed", "history_clear", "investigation_needs_review", "evidence_current",
+          "mission_healthy", "nothing_executing", "budget", "cooldown")
 
 
 def stored_mode(store: Any) -> str:
@@ -126,9 +126,11 @@ def compared_minutes(proposal: dict[str, Any]) -> float:
 
 def gate(*, mode: str, store_available: bool, policy: Any, policy_pinned: bool, proposal: dict[str, Any],
          report: dict[str, Any], current: bool, executing: bool, ledger: list[dict[str, Any]],
-         now: datetime, catalog: Any, window_minutes: int = 0) -> dict[str, Any]:
+         now: datetime, catalog: Any, window_minutes: int = 0, history: dict[str, Any] | None = None) -> dict[str, Any]:
     """Every check bounded autonomy needs, in order, and whether all passed. `window_minutes` is the window
     the operator set ([watch] window_minutes): an analysis that compared less never acts by itself.
+    `history` is what the decision history says of this option (webapp/history.py `history_check`); without
+    it the gate fails closed.
 
     Returns {"authorized", "checks": [{"check", "passed", "detail"}], "reason"}, where `reason` is
     the first failed check's detail: what the approval card shows as "Autonomy declined".
@@ -191,6 +193,15 @@ def gate(*, mode: str, store_available: bool, policy: Any, policy_pinned: bool, 
           "it would cut no flow that the reviewed baseline or a pinned map doesn't cover",
           "may interrupt an unreviewed flow: " + "; ".join(unreviewed) if reviewed and unreviewed
           else "the flow graph is unavailable, so whether it would cut an unreviewed flow is unknown")
+    # U3 (D30, D49): an option rejected, failed or undone as wrong for the same unit within the policy's
+    # window waits for a person; so does one whose decision isn't on record. Nothing in the history
+    # makes any other check pass.
+    past = history if type(history) is dict else {}
+    caution = past.get("caution")
+    check("history_clear", past.get("recorded") is True and caution is None,
+          "the decision history has nothing against it on this unit within the policy's window",
+          f"{caution['text']}; it waits for your approval until {caution['until']}" if caution else
+          past.get("problem") or "the decision history is unavailable")
     check("investigation_needs_review", report.get("risk_level") == "needs_review",
           "the Investigation agent assessed the activity as needing review",
           f"the Investigation agent assessed the activity as {report.get('risk_level') or 'unknown'}, not needs_review")

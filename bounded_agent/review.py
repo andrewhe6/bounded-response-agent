@@ -36,6 +36,7 @@ from bounded_agent.ask import Asker
 from bounded_agent.systems import Attached
 from integrations.contract import local_lock
 from integrations.contract.manifest import MAP_FILE, load
+from product.decision_history import caution_seconds
 from product import paths
 from product.detection.rules import standard
 
@@ -98,7 +99,9 @@ def describe(manifest: dict[str, Any], reference: dict[str, Any]) -> dict[str, l
                    *(f"{item['name']}: " + ("may run automatically" if item["name"] in autonomy and
                                             item.get("autonomy") else "needs your approval" if item["name"] in approval
                                             else "allowed without approval: check this")
-                     for item in actions)],
+                     for item in actions),
+                   "Never automatic after a rejection, a failure or an undo as wrong, for the same unit: "
+                   f"{caution_seconds(policy) // 3600} hours"],
     }
     return parts
 

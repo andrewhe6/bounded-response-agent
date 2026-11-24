@@ -77,7 +77,7 @@ def test_every_doc_is_in_the_index():
 
 
 PARTS = ["attach", "mapping", "detection", "investigation", "response", "policy-gate", "execution", "follow-up",
-         "answering-requests", "modes-and-safety", "storage"]
+         "answering-requests", "modes-and-safety", "decision-history", "storage"]
 
 
 @pytest.mark.parametrize("part", PARTS)
