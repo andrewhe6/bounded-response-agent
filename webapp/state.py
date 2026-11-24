@@ -17,6 +17,7 @@ from product.operations import Lease, OperationLog, lease_name
 from webapp import deps
 
 # What a saved execution record holds (State.persist_controls).
+ANSWERED_SETTING = "answered"  # the store's setting that keeps them (Z5f)
 EXECUTION_KEYS = ("proposal_id", "run_id", "action", "target", "reversal", "control_event_id")
 
 
@@ -54,6 +55,10 @@ class State:
         self.inbox: list[dict[str, Any]] = []  # Q12: requests parked to wait for the operator
         self.plan_progress: dict[str, Any] | None = None  # Q13: an approved plan's next step, if any
         self.analysis_anomalies: list[dict[str, Any]] = []  # frozen into the running analysis (N5c)
+        self.analysis_carried: dict[str, Any] = {}  # and what was carried over from earlier in the run (D48)
+        # Z5f: verified controls whose follow-up found their unit contained; a new run starts without any.
+        kept = self.store.get_setting(ANSWERED_SETTING, [])
+        self.answered: list[dict[str, Any]] = [item for item in kept if type(item) is dict] if type(kept) is list else []
         self.review_lock = asyncio.Lock()
         self.stage_start_lock = asyncio.Lock()
         self.token = secrets.token_urlsafe(32)

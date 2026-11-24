@@ -277,6 +277,10 @@ class Connector(Protocol):
     def register_tools(self, mcp: Any) -> None:
         """Add the connector's capture-bound read tools and grant-bound control tools to `mcp`."""
 
+    # Optional (D48): `capture` and `response_capture` may take `carried`, what the server carried over from
+    # earlier in the run ({"answered": [...], "run": ...}), and freeze it; `carry(notes, scan)` then returns
+    # what the watch keeps of the run from one scan's new events (Z5c), or None for nothing.
+
     def live_executions(self, scan: Mapping[str, Any], executions: list[dict[str, Any]]) -> list[dict]:
         """Bounded Response's verified execution records that the latest scan still shows in effect."""
 

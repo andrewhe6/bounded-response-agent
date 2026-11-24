@@ -114,7 +114,8 @@ is retired and preserved at the `legacy-main` tag.
   speculative action. Invalid or unavailable policy, approval or preconditions must prevent any control
   change. On a run longer than the analysis's window or its system's log (D45), events that only left the log
   are no gap; a missing, changed or unrecorded event prevents any control. An automatic action needs the whole
-  window, and the whole run where the manifest describes approved changes; on part of a window a control
+  window, and, where the manifest describes approved changes, the whole run or the watch's own complete record
+  of the run's changes (D48); on part of a window a control
   needs approval, and its request says so.
 - Report execution, verification and rollback outcomes honestly. Never infer success from a tool call or a
   200 response alone; an uncertain write is reconciled, never blindly resent.

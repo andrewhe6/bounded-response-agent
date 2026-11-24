@@ -531,7 +531,8 @@ class ContractGrantChecks:
             checked = connector.comparison(events, baseline["record"], {
                 "latest_sequence": evidence.data["latest_sequence"], "run_id": evidence.run_id,
                 "health": evidence.health, "controls": evidence.controls, "history": evidence.history(),
-                "mission_dependencies": dependencies(evidence.references), "anomalies": evidence.anomalies})
+                "mission_dependencies": dependencies(evidence.references), "anomalies": evidence.anomalies,
+                "carried": evidence.carried})
             candidate = next(item for item in checked["candidates"] if item["action"] == proposal["action"])
             entry = self.catalog.forward(proposal["action"])
             if entry.targeted and not targeted_ok(entry, proposal, candidate):

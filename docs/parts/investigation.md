@@ -61,8 +61,10 @@ An analysis that compared less than the window you set never acts by itself. A b
 less than an hour can act on a shorter window, which the card, `status` and the hub then name.
 
 Events that leave the system's log while a request waits don't make it stale. Events that changed, or that
-were never seen, do. When a manifest describes approved changes, a control runs automatically only on a
-whole run: a change may have been recorded before the window. The warehouse connector always needs the
+were never seen, do. When a manifest describes approved changes, the watch keeps the run's changes and
+its counts of requests and receipts, so a change older than the window still covers its activity. If the
+watch didn't see every event of the run, a change may be unseen, and a control runs automatically only on a
+whole run. The warehouse connector always needs the
 [whole run](../systems/warehouse.md#limits-of-the-lab).
 
 ## When an analysis fails

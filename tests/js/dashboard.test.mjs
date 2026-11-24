@@ -6,7 +6,7 @@ import { test } from 'node:test';
 
 import { actionLabel, countdown, localTime, preconditionLabel, rate, RULES, setLabels, shortId, zoneLabel } from '../../webapp/static/format.js';
 import { modeView, reviewDestination, stageText, writeState } from '../../webapp/static/header.js';
-import { choices, evidenceNotice, unreviewed, windowNotice } from '../../webapp/static/response.js';
+import { answeredNotice, choices, evidenceNotice, unreviewed, windowNotice } from '../../webapp/static/response.js';
 import { candidateWords } from '../../webapp/static/outcome.js';
 import { pageTitle, waitingCount } from '../../webapp/static/inbox.js';
 import { mapModel } from '../../webapp/static/map.js';
@@ -234,6 +234,12 @@ test('a proposal on a shorter window says how much it compared', () => {
   assert.equal(windowNotice({}), null);
   assert.equal(evidenceNotice({ ...made(15), observed_comparison: { history: 'incomplete' } }),
     'The event history is incomplete, so no control is eligible. It compared the last 15 minutes of the run.');
+});
+
+test('activity already answered is named on the card', () => {
+  assert.equal(answeredNotice({ observed_comparison: { answered: [] } }), null);
+  assert.match(answeredNotice({ observed_comparison: { answered: [{ unit: 'client 198.51.100.7', action: 'limit' }] } }),
+    /^Already answered, so left out: client 198\.51\.100\.7 \(Limit\)\./);
 });
 
 test('an option may be chosen for any target the evidence names but the one proposed', () => {

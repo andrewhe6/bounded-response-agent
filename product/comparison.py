@@ -19,6 +19,13 @@ The comparison as a whole has `candidates`, `mission` (with `mission_supported`)
 capture covers of its window, D45) and `changes_visible` (no approved change can have been recorded
 before what the capture holds): an automatic action needs the whole window and both.
 
+**What the watch carried over (D48).** A capture may hold, frozen and bound by its digest, what the
+server carried over from earlier in the run. `answered`: verified controls whose follow-up found their
+unit contained; a unit whose events all came before one is left out (nothing has flagged it since), and
+`answered` lists what was. `earlier`: the run's approved changes and its counts of requests and receipts,
+kept by the watch from every event of the run, so that a change older than the window still covers its
+activity.
+
 **The declarative engine (`Model`).** A connector that knows its system through data (the contract
 connector, from a reviewed manifest) hands the engine:
 
@@ -62,6 +69,9 @@ State = Mapping[str, Any]
 # What a capture covers of its window (D45): every event of the run; every event of the window, of a
 # longer run; only the window's newest events, because the system no longer holds its oldest; or
 # not enough to say.
+MAX_CHANGES = 32  # approved changes the watch keeps of one run (Z5c)
+ANSWERED = ("Activity that a verified control stopped, and that its follow-up found contained, is left out: nothing has "
+            "flagged it since.")
 WHOLE_RUN, WHOLE_WINDOW, PART_WINDOW, INCOMPLETE = "whole_run", "whole_window", "part_window", "incomplete"
 HISTORY_LIMITS = {
     WHOLE_WINDOW: ("Earlier run activity is outside the window; it isn't compared.",),
@@ -469,12 +479,49 @@ class Model:
 
     # ----- the comparison -----
 
+    def carry(self, notes: Any, scan: Mapping[str, Any]) -> dict[str, Any] | None:
+        """Z5c: what the watch keeps of a run from each scan's new events, every one seen once and in order:
+        its approved changes, and how many requests and receipts. `complete` is lost for good with an event
+        unseen, and then nothing is carried over. None when the model has no approved changes."""
+        if self.changes is None:
+            return None
+        run = scan["run_id"]
+        notes = deepcopy(notes) if type(notes) is dict and notes.get("run_id") == run else {
+            "run_id": run, "complete": True, "through": 0, "requests": 0, "receipts": 0, "changes": []}
+        for event in scan["new"]:
+            if event["sequence"] <= notes["through"]:
+                continue
+            if event["sequence"] != notes["through"] + 1:
+                notes["complete"] = False
+            notes["through"] = event["sequence"]
+            notes["requests"] += self.requests is not None and matches(event, self.requests)
+            notes["receipts"] += self.receipts is not None and matches(event, self.receipts)
+            if matches(event, self.changes["match"]):
+                notes["changes"].append(event)
+        if scan.get("gap") or scan.get("complete") is False or len(notes["changes"]) > MAX_CHANGES:
+            notes["complete"], notes["changes"] = False, notes["changes"][-MAX_CHANGES:]
+        return notes
+
+    def _earlier(self, events: Sequence[Mapping[str, Any]], context: Mapping[str, Any]) -> dict[str, Any] | None:
+        """The watch's record of the run, when it covers everything before these events; else None."""
+        notes = context.get("earlier")
+        if type(notes) is not dict or notes.get("complete") is not True or not events:
+            return None
+        return notes if notes["through"] >= events[0]["sequence"] - 1 else None
+
     def _change_records(self, events: Sequence[Mapping[str, Any]], context: Mapping[str, Any],
                         requests: list, receipts: list, full_run: bool) -> list[dict[str, Any]]:
         spec, records = self.changes, []
         if spec is None:
             return records
-        for event in events:
+        counted, notes = {"requests": len(requests), "receipts": len(receipts)}, self._earlier(events, context)
+        before: list[Mapping[str, Any]] = []
+        if notes is not None and not full_run:  # Z5c: the whole run's, as the watch counted it
+            counted = {"requests": notes["requests"] + sum(1 for event in requests if event["sequence"] > notes["through"]),
+                       "receipts": notes["receipts"] + sum(1 for event in receipts if event["sequence"] > notes["through"])}
+            before = [event for event in notes["changes"] if event["sequence"] < events[0]["sequence"]]
+            full_run = True
+        for event in [*before, *events]:
             if not matches(event, spec["match"]):
                 continue
             record = event.get("detail") or {}
@@ -487,7 +534,6 @@ class Model:
                     == lookup(event, record_path) for request_path, record_path in spec["scope"].items())
                 for request in requests)
             bound = lookup(event, spec["bound"]["path"])
-            counted = {"requests": len(requests), "receipts": len(receipts)}
             checks["request_bound"] = (full_run and type(bound) is int and 0 < bound <= spec["bound"]["max"]
                                        and max(counted[kind] for kind in spec["bound"]["of"]) <= bound)
             records.append({"event_id": event["event_id"], "record": record, "checks": checks,
@@ -524,7 +570,8 @@ class Model:
         (shown as is)."""
         state = context.get("state")
         full_run, held = len(events) == context["latest_sequence"], history_of(events, context)
-        units = self.units(events, baseline, context.get("anomalies"))
+        units, answered = self._answered(self.units(events, baseline, context.get("anomalies")), events, context)
+        earlier = self._earlier(events, context) if not full_run else None
         requests = [e for e in events if self.requests is not None and matches(e, self.requests)]
         completed = [e for e in requests if self.completed is not None and matches(e, self.completed)]
         receipts = [e for e in events if self.receipts is not None and matches(e, self.receipts)]
@@ -584,14 +631,36 @@ class Model:
                 "denied_or_failed_request_ids": [e["event_id"] for e in requests if e not in completed],
                 "receipt_ids": [e["event_id"] for e in receipts], "change_records": changes,
                 "request_count": len(requests), "full_run_in_window": full_run, "history": held,
-                "changes_visible": full_run or self.changes is None, "candidates": candidates,
+                "changes_visible": full_run or self.changes is None or earlier is not None, "answered": answered,
+                "candidates": candidates,
                 # A reviewed model with no uncertainties of its own still names the one every prediction has.
                 "uncertainties": [*(self.uncertainties or [self.limitation]), *([] if full_run else [
+                    "Earlier run activity is outside the window; its approved changes and request counts are the "
+                    "watch's own record of the run." if earlier is not None and self.changes is not None else
                     "Earlier run activity is outside the window; a run-wide request bound cannot be confirmed."]),
+                    *([ANSWERED] if answered else []),
                     *(HISTORY_LIMITS[held] if held == PART_WINDOW else ()),
                     *([] if not mapped else [
                         f"Business functions and disruption ranks follow the map a person reviewed on "
                         f"{mapped['reviewed_on']}; each option keeps the manifest's order as its manifest_rank."])]}
+
+    def _answered(self, units: list[dict[str, Any]], events: Sequence[Mapping[str, Any]], context: Mapping[str, Any]
+                  ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Z5f: the units still to answer, and those left out: every event of theirs came before a verified
+        control that stopped them, whose follow-up found them contained."""
+        records = [item for item in context.get("answered") or () if item["action"] in self.by_name]
+        number = {event["event_id"]: event["sequence"] for event in events} if records else {}
+        left, out = [], []
+        for unit in units:
+            record = next((item for item in records if self.stops(item["action"], unit)
+                           and all(number[event_id] < item["sequence"] for event_id in unit["event_ids"])), None)
+            if record is None:
+                left.append(unit)
+            else:
+                out.append({"action": record["action"], "target": self.by_name[record["action"]]["target"],
+                            "unit": self.unit_label(unit), "control_event_id": record["control_event_id"],
+                            "event_ids": list(unit["event_ids"][:12])})
+        return left, out
 
     @staticmethod
     def _rank(candidates: list[dict[str, Any]], criticality: Mapping[str, Any], plain: Mapping[str, Any],

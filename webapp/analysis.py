@@ -50,6 +50,15 @@ class Analysis:
         graph, run, reviewed = self.capture_graph(evidence), self.run_graph(), self.reviewed_map()
         return lambda comparison: flowmap.review(comparison, graph, reviewed, run)
 
+    def carried(self) -> dict[str, Any]:
+        """What a capture freezes of earlier in the run (D48): the controls whose follow-up found their unit
+        contained (Z5f), and the watch's own record of the run (Z5c)."""
+        return {"answered": deepcopy(self.answered), "run": deepcopy(self.watch.run_notes)}
+
+    def takes_carried(self, capture: Any) -> dict[str, Any]:
+        """The keyword, for a connector whose capture takes it."""
+        return {"carried": self.analysis_carried} if "carried" in inspect.signature(capture).parameters else {}
+
     async def proposal_is_current(self) -> bool:
         proposal = self.response_state["proposal"]
         report = self.investigation_state["report"]
@@ -292,7 +301,9 @@ class Analysis:
             # The run's anomalies so far are frozen into this analysis's evidence (N5c); Response's
             # capture gets the same ones, so both bind one digest.
             self.analysis_anomalies = self.watch.detector.evidence(self.watch.scanner.run_id or "")
-            evidence = await self.connector.capture(minutes, anomalies=self.analysis_anomalies)
+            self.analysis_carried = self.carried()
+            evidence = await self.connector.capture(minutes, anomalies=self.analysis_anomalies,
+                                                    **self.takes_carried(self.connector.capture))
             self.analysis_evidence = evidence
         except (ValueError, OSError, KeyError, TypeError) as error:
             self.clear_response(f"{mode.capitalize()} investigation only.")
@@ -428,7 +439,7 @@ class Analysis:
             base = ({"base": self.analysis_evidence}
                     if "base" in inspect.signature(capture).parameters else {})
             evidence = await capture(report["window_minutes"], end=report["window_end"],
-                                     anomalies=self.analysis_anomalies, **base)
+                                     anomalies=self.analysis_anomalies, **base, **self.takes_carried(capture))
             digest = evidence.digest()
             if (report.get("evidence_digest") != digest
                     or report["run_id"] != evidence.run_id):

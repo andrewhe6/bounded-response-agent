@@ -43,7 +43,7 @@ flowchart LR
 
 | Finding | What happens next |
 | --- | --- |
-| **contained** | The incident closes. A lasting control is offered for undo after the quiet period |
+| **contained** | The incident closes. A lasting control is offered for undo after the quiet period. What was flagged there before the control is [answered](response.md#activity-already-answered) |
 | **continuing** | The Response agent proposes the next step, through the Policy Gate |
 | **side effect** | The undo is proposed, and waits for your approval |
 

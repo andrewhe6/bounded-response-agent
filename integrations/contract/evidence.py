@@ -49,6 +49,27 @@ def frozen_anomalies(anomalies: Any, run_id: str) -> list[dict[str, Any]]:
     return kept[-MAX_ANOMALIES:]
 
 
+EVENT_ID = re.compile(r"^[a-z][a-z0-9]{1,7}-[0-9]{6,12}$")  # the agent contract's
+MAX_ANSWERED = 64
+
+
+def frozen_carried(carried: Any, run_id: str) -> dict[str, Any]:
+    """What the server carried over from earlier in this run (D48), of the right shape, as plain data: the
+    verified controls whose follow-up found their unit contained (`answered`, Z5f), and the watch's own
+    record of the run's approved changes and counts (`run`, Z5c; None when it isn't complete)."""
+    carried = carried if type(carried) is dict else {}
+    answered = [{"action": item["action"], "target": item["target"], "control_event_id": item["control_event_id"],
+                 "sequence": int(item["control_event_id"].rsplit("-", 1)[1])}
+                for item in carried.get("answered") or () if type(item) is dict and item.get("run_id") == run_id
+                and all(type(item.get(key)) is str for key in ("action", "target", "control_event_id"))
+                and EVENT_ID.fullmatch(item["control_event_id"])]
+    run = carried.get("run")
+    whole = (type(run) is dict and run.get("run_id") == run_id and run.get("complete") is True
+             and all(type(run.get(key)) is int for key in ("through", "requests", "receipts"))
+             and type(run.get("changes")) is list)
+    return {"answered": answered[-MAX_ANSWERED:], "run": json.loads(json.dumps(run)) if whole else None}
+
+
 ANALYSIS_TOOLS = ("analyze_mission_impact", "simulate_response")
 
 
@@ -163,7 +184,8 @@ class ContractEvidence:
         page = await asyncio.to_thread(self.client.held_events, self.run_id)
         return {key: page[key] for key in EVENT_KEYS}
 
-    async def capture(self, minutes: int, *, end: Any = None, anomalies: Any = None) -> "ContractEvidence":
+    async def capture(self, minutes: int, *, end: Any = None, anomalies: Any = None,
+                      carried: Any = None) -> "ContractEvidence":
         if type(minutes) is not int or not 1 <= minutes <= 60:
             raise ValueError("Investigation window must be 1-60 minutes.")
         ready = await asyncio.to_thread(self.client.read, "/ready")
@@ -176,6 +198,7 @@ class ContractEvidence:
             raise ValueError("A capture's window cannot end in the future.")
         self.minutes = minutes
         self.anomalies = frozen_anomalies(anomalies, self.run_id)
+        self.carried = frozen_carried(carried, self.run_id)
         self.health = await asyncio.to_thread(self._read, "/health")
         self.controls = await asyncio.to_thread(self._read, "/controls")
         self.catalog = self.references.catalog()
@@ -216,7 +239,7 @@ class ContractEvidence:
             "mode": self.mode, "system": self.manifest.system, "manifest": self.manifest.digest,
             "events": self.data, "health": self.health, "controls": self.controls,
             "window_end": self.end.isoformat(), "minutes": self.minutes, "references": self.catalog["sha256"],
-            "anomalies": self.anomalies}, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            "anomalies": self.anomalies, "carried": self.carried}, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
     # ----- Investigation's view: the role's usual tools, over this capture -----
 
@@ -260,7 +283,7 @@ class ContractEvidence:
             result = {"status": "ok", "mode": self.mode, "system": self.manifest.system, "run_id": self.run_id,
                       "captured_at": self.end.isoformat(), "mission": self.manifest.data["mission"],
                       "health": self.health, "controls": self.controls, "anomalies": self.anomalies,
-                      "history": self.history(),
+                      "history": self.history(), "carried": self.carried,
                       "reference_sha256": self.catalog["sha256"],
                       "mission_dependencies": dependencies(self.references),
                       "limitations": ["Read-only evidence. The Response agent only proposes; a control runs only after an "

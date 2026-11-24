@@ -31,7 +31,7 @@ from integrations.contract.runtime import RuntimeReader
 from integrations.contract.settings import ContractSettings, load_contract_settings
 from integrations.contract.executor import ContractExecutor, ContractGrantChecks, derived
 from integrations.contract.tools import ContractMcpClient, captures, register_control_tools, register_tools
-from product.comparison import HISTORY_LIMITS, INCOMPLETE, Model, history_of
+from product.comparison import ANSWERED, HISTORY_LIMITS, INCOMPLETE, Model, history_of
 from product.comparison import matches as scanning_matches
 from product.detection.rules import lookup
 from product.reference_store import ReferenceStore
@@ -251,11 +251,16 @@ class ContractConnector:
     def _evidence(self) -> ContractEvidence:
         return ContractEvidence(self.manifest, self.client, self._references, self.profile)
 
-    async def capture(self, minutes: int, *, end: Any = None, anomalies: Any = None) -> ContractEvidence:
-        return await self._evidence().capture(minutes, end=end, anomalies=anomalies)
+    async def capture(self, minutes: int, *, end: Any = None, anomalies: Any = None,
+                      carried: Any = None) -> ContractEvidence:
+        return await self._evidence().capture(minutes, end=end, anomalies=anomalies, carried=carried)
+
+    def carry(self, notes: Any, scan: Mapping[str, Any]) -> dict[str, Any] | None:
+        """Z5c: what the watch keeps of a run whose manifest describes approved changes (comparison.py)."""
+        return self.model.carry(notes, scan) if self.model is not None else None
 
     async def response_capture(self, minutes: int, *, end: Any, anomalies: Any = None,
-                               base: Any = None) -> ContractEvidence:
+                               base: Any = None, carried: Any = None) -> ContractEvidence:
         """Response's view of the capture Investigation read (`base`), while it is still current: the
         same frozen events, state and digest, so new events that arrived in between (a living system's
         ambient work, an attack that goes on) don't make the analysis stale (found live, Q16). Without
@@ -263,10 +268,10 @@ class ContractConnector:
         evidence = ContractResponseEvidence(self.manifest, self.client, self._references, self.profile)
         if (isinstance(base, ContractEvidence) and getattr(base, "run_id", None) and base.minutes == minutes
                 and base.end.isoformat() == str(end) and await base.is_current()):
-            for name in ("run_id", "data", "end", "minutes", "anomalies", "health", "controls", "catalog"):
+            for name in ("run_id", "data", "end", "minutes", "anomalies", "carried", "health", "controls", "catalog"):
                 setattr(evidence, name, getattr(base, name))
             return evidence
-        return await evidence.capture(minutes, end=end, anomalies=anomalies)
+        return await evidence.capture(minutes, end=end, anomalies=anomalies, carried=carried)
 
     def evidence_client(self, session: Any, evidence: Any) -> ContractMcpClient:
         return ContractMcpClient(session, captures.register(evidence))
@@ -281,6 +286,7 @@ class ContractConnector:
         """The comparison of every option, from the manifest's model (O7). Response's
         analyses came from the same model through the read tools, so the engine recomputes them."""
         held = history_of(events, context)
+        targeted, answered = self.targeted_candidates(events, baseline, context)
         if self.model is None:
             health = context["health"]
             # The same shape the model gives, with nothing grouped into units: Response can still
@@ -291,7 +297,7 @@ class ContractConnector:
                     "completed_request_ids": [], "suspicious_flows": [], "suspicious_request_ids": [],
                     "denied_or_failed_request_ids": [], "receipt_ids": [], "request_count": 0,
                     "full_run_in_window": len(events) == context["latest_sequence"], "history": held,
-                    "changes_visible": True, "change_records": [],
+                    "changes_visible": True, "change_records": [], "answered": answered,
                     "candidates": [{"action": MONITORING, "target": "", "disruption_rank": 0,
                                     "exact_target_observed": None, "supporting_event_ids": [], "stops_flows": [],
                                     "leaves_open": [], "would_stop_observed_activity": False, "enables": None,
@@ -299,29 +305,49 @@ class ContractConnector:
                                     "preconditions_hold": True, "failed_preconditions": [], "executable": True,
                                     "could_stop": "No behavior is stopped.",
                                     "mission_disruption": "No additional disruption.", "limitations": []},
-                                   *self.targeted_candidates(events, baseline, context)],
+                                   *targeted],
                     "uncertainties": ["The manifest has no comparison model: only monitoring and the actions "
                                       "the evidence names a target for are compared.",
+                                      *([ANSWERED] if answered else []),
                                       *HISTORY_LIMITS.get(held, ())]}
+        carried = context.get("carried") or {}
         checked = self.model.compare(events, baseline, {
+            "answered": carried.get("answered"), "earlier": carried.get("run"),
             "state": state_of(context.get("controls"), context.get("health")), "run_id": context["run_id"],
             "latest_sequence": context["latest_sequence"], "history": held,
             "dependencies": context.get("mission_dependencies") or [],
             "anomalies": context.get("anomalies"), "controls": context.get("controls"), "map": self.reviewed_map})
-        checked["candidates"] = [*checked["candidates"], *self.targeted_candidates(events, baseline, context)]
+        checked["candidates"] = [*checked["candidates"], *targeted]
+        checked["answered"] = [*checked["answered"], *answered]
+        if answered and ANSWERED not in checked["uncertainties"]:
+            checked["uncertainties"] = [*checked["uncertainties"], ANSWERED]
         return {"baseline_id": baseline["id"], **checked}
 
     def targeted_candidates(self, events: list[dict[str, Any]], baseline: Mapping[str, Any],
-                            context: Mapping[str, Any]) -> list[dict[str, Any]]:
+                            context: Mapping[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """One option for each targeted action (Q11): aimed at the target the flagged events name most
         (at the action's `target_from`), with its usual parameters and duration, the other targets the
         evidence names beside it, and the events that name the target as its support. With no target
-        in the evidence, the option is listed but not eligible."""
+        in the evidence, the option is listed but not eligible. With them, the activity already answered
+        (Z5f) and so left out: flagged events that name a target which a verified control stopped after the
+        last of them, and whose follow-up found it contained."""
         flagged = []
         for event in events:
             match = self.detection.classify(event, baseline)
             if match is not None and match[1] == "alert":
                 flagged.append(event)
+        answered = []
+        for record in (context.get("carried") or {}).get("answered") or ():
+            action = next((item for item in self.targeted if item["name"] == record["action"]), None)
+            aimed = [] if action is None else [event for event in flagged
+                                               if lookup(event, action["target_from"]) == record["target"]]
+            if aimed and all(event["sequence"] < record["sequence"] for event in aimed):
+                answered.append({"action": record["action"], "target": record["target"],
+                                 "unit": f"{action['target_type']} {record['target']}",
+                                 "control_event_id": record["control_event_id"],
+                                 "event_ids": [event["event_id"] for event in aimed][:12]})
+                gone = {event["event_id"] for event in aimed}
+                flagged = [event for event in flagged if event["event_id"] not in gone]
         healthy = (context.get("health") or {}).get("healthy") is True
         held = (context.get("controls") or {}).get("controls", context.get("controls") or {})
         out = []
@@ -357,7 +383,7 @@ class ContractConnector:
                         "targets": sorted(counts), "target_type": action["target_type"],
                         "parameters": {key: bounds["default"] for key, bounds in action["parameters"].items()},
                         "duration_seconds": action.get("default_duration_seconds")})
-        return out
+        return out, answered
 
     def refuse_action(self, action: str, comparison: Mapping[str, Any]) -> str | None:
         """An action whose own requirement fails now (a two-step plan's second step) is refused."""

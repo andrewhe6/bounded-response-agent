@@ -64,6 +64,7 @@ DASHBOARD_TIMEOUT = timedelta(seconds=15)  # the dashboard polls every second
 AUTO_ROUNDS = 2                            # model rounds per stage in an automatic analysis
 AUTO_MINUTES = 60                          # the widest window ([watch] window_minutes may shorten it, Z5b)
 LOG_LIMIT = 500  # with a SCAN line every 2 seconds: about 17 minutes of history
+RUN_NOTES = "run_notes"                    # the store's setting that keeps what the watch carries (Z5c)
 RETRY_REFUSED = timedelta(seconds=30)      # a refused automatic analysis keeps its flags and retries
 # Z1b (D46): a model that can't be reached keeps the flags and is tried again after a growing pause, until
 # they leave the evidence window. A try that can't reach it costs nothing; one that is answered badly does,
@@ -207,6 +208,10 @@ class Watch:
         # which a graph built from a capture's events adds (Response's caution, the Mapper agent).
         self.graph: FlowGraph | None = None
         self.graph_problem: str | None = None
+        # Z5c: what the connector keeps of the run from every scan (its approved changes and counts), or None.
+        self.run_notes: dict[str, Any] | None = (store.get_setting(RUN_NOTES) if store is not None
+                                                 and hasattr(store, "get_setting") else None)
+        self._saved_notes = self._notes_key()
         self.last_metrics: dict[str, Any] | None = None
         self.last_runtime: dict[str, Any] | None = None
         self._graph_dirty = False
@@ -265,10 +270,27 @@ class Watch:
             if self.store.save_graph(self.graph.snapshot()):
                 self._graph_saved_at, self._graph_dirty = now, False
 
+    def _notes_key(self) -> tuple | None:
+        notes = self.run_notes
+        return (notes.get("run_id"), notes.get("through"), notes.get("complete")) if type(notes) is dict else None
+
+    def _carry(self, scan: dict[str, Any]) -> None:
+        """Z5c: the connector adds this scan's new events to what it keeps of the run; a scan it can't read
+        loses the record for this run."""
+        carry = getattr(self.connector, "carry", None)
+        if carry is None:
+            return
+        try:
+            self.run_notes = carry(self.run_notes, scan)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            self.run_notes = {**(self.run_notes or {}), "complete": False}
+
     def _persist(self) -> None:
-        """Save the cursor and the unanalyzed flags when either changed."""
+        """Save the cursor, the unanalyzed flags and what is kept of the run, when they changed."""
         if self.store is None or self.scanner.run_id is None:
             return
+        if self._notes_key() != self._saved_notes and self.store.set_setting(RUN_NOTES, self.run_notes):
+            self._saved_notes = self._notes_key()
         key = self._cursor_key()
         if key != self._saved and self.store.save_cursor(self.scanner.run_id, self.scanner.sequence,
                                                          self.pending, self.resync):
@@ -701,6 +723,7 @@ class Watch:
             self._set("watching", f"The {system} answers again.")
         # The common event format (Q10a): every event with its source ID, whatever the connector; one
         # that isn't in that shape is left out and said so, never guessed at.
+        self._carry(scan)
         source = getattr(self.connector, "system", None) or self.connector.id
         new = [record for record in (common(source, event) for event in scan["new"]) if record is not None]
         if len(new) < len(scan["new"]):

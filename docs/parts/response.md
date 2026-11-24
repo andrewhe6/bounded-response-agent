@@ -46,6 +46,13 @@ A contract system's comparison comes from its manifest's `comparison` model. Wit
 continued monitoring and the targeted controls whose target the evidence names. A [pinned map](mapping.md) can
 change the business functions and the ranks, and an unreviewed flow adds caution.
 
+### Activity already answered
+
+A client that was limited and found contained no longer counts as activity to stop. The comparison leaves
+out a unit's flagged events when they all came before a verified control that stopped it, its follow-up
+found it contained, and nothing has flagged it since. The card, the model's input and the record name what
+is left out, and the capture's digest binds it. One new flag, and the unit counts again.
+
 ## How it works, step by step
 
 1. **Compare.** Trusted code builds the comparison, and simulates each option's effect on the mission.

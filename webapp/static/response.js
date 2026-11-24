@@ -58,6 +58,12 @@ function heldNotice(proposal) {
   return held === 'incomplete' ? 'The event history is incomplete, so no control is eligible.' : null;
 }
 
+// Z5f (pure): what the comparison leaves out as already answered; null when nothing is.
+export function answeredNotice(proposal) {
+  const answered = ((proposal || {}).observed_comparison || {}).answered || [];
+  return answered.length ? `Already answered, so left out: ${answered.map((item) => `${item.unit} (${actionLabel(item.action)})`).join('; ')}. Its follow-up found it contained, and nothing has flagged it since.` : null;
+}
+
 // Z1a (pure): the targets an option may be chosen for, the proposal's own left out; one with an exact target has one.
 export function choices(item, proposal) {
   const named = (item.targets || []).length ? item.targets : [item.target];
@@ -172,6 +178,7 @@ export function renderResponse(overview, act) {
     proposal.agent_note ? h('p', { class: proposal.after_rejection === 'resuggested' ? 'notice warn' : 'notice' }, proposal.agent_note) : null,
     autonomyNotice(monitoring ? null : response.autonomy, awaiting),
     evidenceNotice(proposal) ? h('p', { class: 'notice warn' }, evidenceNotice(proposal)) : null,
+    answeredNotice(proposal) ? h('p', { class: 'notice' }, answeredNotice(proposal)) : null,
     !monitoring && unreviewed(proposal, proposal.action) ? h('p', { class: 'notice warn' }, unreviewed(proposal, proposal.action).note) : null,
     proposal.plan_next ? h('p', { class: 'notice info' }, `Step 1 of 2. Once this is verified, Bounded Response analyzes again and proposes ${actionLabel(proposal.plan_next)}, which the system's own rules allow only after this step.`) : null,
     (proposal.less_disruptive_eligible || []).length ? h('p', { class: 'notice warn' },

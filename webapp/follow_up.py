@@ -25,6 +25,7 @@ from typing import Any
 from product import autonomy, investigation
 from product.detection.rules import lookup
 from webapp import deps
+from webapp.state import ANSWERED_SETTING
 
 MAX_FOLLOW_UPS = 3
 
@@ -59,6 +60,7 @@ class FollowUp:
                  "applied_at": now.isoformat(), "verification": {"status": result.get("status"),
                                                                  "message": str(result.get("message") or "")[:240]},
                  "ends_at": ends, "control_event_id": result.get("control_event_id"),
+                 "run_id": (self.watch.last_scan or {}).get("run_id"),
                  # The events since the action: after the last scan before it (its sequence, where the
                  # system numbers its events), else after its time.
                  "after_sequence": (self.watch.last_scan or {}).get("sequence"),
@@ -122,6 +124,15 @@ class FollowUp:
                                    if budget.calls else None)
         return True
 
+    def note_answered(self, entry: dict[str, Any]) -> None:
+        """Z5f: a verified control that its follow-up found contained its unit: what was flagged there before
+        it is answered, until something flags the unit again. Kept for the run, across a restart."""
+        if entry["kind"] != "control" or not entry.get("control_event_id") or not entry.get("run_id"):
+            return
+        record = {key: entry[key] for key in ("run_id", "action", "target", "control_event_id")}
+        self.answered = [item for item in self.answered if item.get("run_id") == entry["run_id"]][-63:] + [record]
+        self.store.set_setting(ANSWERED_SETTING, self.answered)
+
     def flagged_since(self, entry: dict[str, Any], events: list[dict[str, Any]]) -> list[str]:
         """Detection, run again over the events since the action: the IDs of those it still flags at
         the action's target (any flag, for an action with an exact target)."""
@@ -182,6 +193,7 @@ class FollowUp:
                       stage="followed_up")
         self.watch.note("agent", f"follow-up of {what}: {finding.replace('_', ' ')}")
         if finding == "contained":
+            self.note_answered(entry)
             self.close_incident("contained", f"the follow-up found {what} contained the activity")
             return False
         if finding == "side_effect":
