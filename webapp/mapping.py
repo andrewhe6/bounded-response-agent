@@ -98,6 +98,7 @@ class Mapping:
         if getattr(self, "paused", False):
             return JSONResponse({"error": "This instance is disabled: enable it to map."}, status_code=409)
         self.start_mapping()
+        self.watch.note("agent", f"you asked the Mapper agent to map the system{self.where(request)}")
         return JSONResponse({"status": "running"}, status_code=202)
 
     def start_mapping(self) -> None:

@@ -392,5 +392,6 @@ def test_the_detection_route_shows_the_detector_and_relearns_only_once_audited(t
         assert after["state"] == "learning" and after["series_learned"] == 0
         entry = journal.tail("audit", 1)[0]
         assert entry["event_type"] == "detection_relearned" and entry["subject_id"] == "anomaly_detector"
-        assert json.loads(entry["details"]) == {"by": "operator", "state_before": "ready", "series_forgotten": 1}
+        assert json.loads(entry["details"]) == {"by": "operator", "state_before": "ready", "series_forgotten": 1,
+                                                "source": "dashboard"}
         assert any("learn the counters' rates again" in line["text"] for line in browser.get("/api/watch").json()["log"])

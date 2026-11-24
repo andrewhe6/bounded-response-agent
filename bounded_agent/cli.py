@@ -20,6 +20,13 @@
     bounded-agent approve ID [--yes]            approve one waiting request exactly, then its outcome
     bounded-agent reject ID [--reason TEXT]     reject one, with an optional reason
     bounded-agent undo ID                       ask for the undo of a verified control (then approve it)
+    bounded-agent undo SYSTEM [EVENT-ID]        what can be undone or repaired there, or ask for one (Z2)
+    bounded-agent choose SYSTEM [ACTION]        the other eligible options, or choose one (then approve it)
+    bounded-agent analyze SYSTEM                start an analysis, then its outcome
+    bounded-agent map SYSTEM                    map the system again
+    bounded-agent mode SYSTEM [MODE]            its mode, or switch it
+    bounded-agent watch SYSTEM [on|off]         whether its watch is on, or switch it
+    bounded-agent relearn SYSTEM                learn the counters' rates again
     bounded-agent follow SYSTEM [--no-ask]      one line per stage of its loop; asks when a request waits
     bounded-agent status                        one line per attached system (Q22b)
     bounded-agent dashboard [--port N]          the hub: every attached system on one page (Q22a)
@@ -156,13 +163,43 @@ def parser() -> argparse.ArgumentParser:
                        ("reject", "reject one waiting request"),
                        ("undo", "ask for the undo of a verified control; it then waits for your approval")):
         command = commands.add_parser(verb, help=text)
-        command.add_argument("action_id", metavar="ID", help="the request's action ID (OP-...), or an undo's (RBK-...)")
-        if verb != "undo":
+        command.add_argument("action_id", metavar="ID", help="the request's action ID (OP-...), or an undo's (RBK-...)"
+                             + ("; or a system's name, to list what can be undone there" if verb == "undo" else ""))
+        if verb == "undo":
+            command.add_argument("key", nargs="?", metavar="EVENT-ID", help="with a system's name: what to undo or repair")
+        else:
             command.add_argument("--yes", action="store_true", help="answer without asking to confirm (for scripts)")
             answers_option(command)
         if verb == "reject":
             command.add_argument("--reason", help="why, in at most 300 characters: Bounded Response reads it as your note")
         folder_options(command, runtime=False)
+    choosing = commands.add_parser("choose", help="the other eligible options of the proposal that waits, or choose one")
+    choosing.add_argument("system")
+    choosing.add_argument("action", nargs="?")
+    choosing.add_argument("--target", help="which target, for an option the evidence names several for")
+    folder_options(choosing, runtime=False)
+    analyzing = commands.add_parser("analyze", help="start an analysis now, then wait for how it ends")
+    analyzing.add_argument("system")
+    analyzing.add_argument("--no-wait", action="store_true", help="only start it")
+    folder_options(analyzing, runtime=False)
+    for verb, text in (("map", "map the system again, then wait for its draft"),
+                       ("relearn", "learn the counters' rates again")):
+        command = commands.add_parser(verb, help=text)
+        command.add_argument("system")
+        command.add_argument("--yes", action="store_true", help="answer without asking to confirm (for scripts)")
+        answers_option(command)
+        folder_options(command, runtime=False)
+    moding = commands.add_parser("mode", help="an instance's mode, or switch it")
+    moding.add_argument("system")
+    moding.add_argument("mode", nargs="?", choices=["bounded", "approval", "observe"],
+                        help="bounded (Bounded autonomy), approval (Approval only) or observe (Observe only)")
+    moding.add_argument("--yes", action="store_true", help="answer without asking to confirm (for scripts)")
+    answers_option(moding)
+    folder_options(moding, runtime=False)
+    watching = commands.add_parser("watch", help="whether an instance's watch is on, or switch it")
+    watching.add_argument("system")
+    watching.add_argument("switch", nargs="?", choices=["on", "off"])
+    folder_options(watching, runtime=False)
     statusing = commands.add_parser("status", help="one line per attached system")
     folder_options(statusing, runtime=False)
     hubbing = commands.add_parser("dashboard", help="the hub: one page for every attached system, in this terminal")
@@ -293,9 +330,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         if command == "reject":
             return terminal.reject(args.action_id, asker_for(args), reason=args.reason)
         if command == "undo":
-            return terminal.undo(args.action_id)
+            return terminal.undo(args.action_id, key=args.key)
         from bounded_agent.ask import Asker
         return terminal.follow(args.system, Asker(), ask=not args.no_ask)
+    if command in {"mode", "choose", "analyze", "map", "watch", "relearn"}:
+        from bounded_agent import terminal
+        try:
+            return {"mode": lambda: terminal.mode(args.system, args.mode, asker_for(args)),
+                    "choose": lambda: terminal.choose(args.system, args.action, args.target),
+                    "analyze": lambda: terminal.analyze(args.system, wait=not args.no_wait),
+                    "map": lambda: terminal.map_again(args.system, asker_for(args)),
+                    "watch": lambda: terminal.watch(args.system, args.switch),
+                    "relearn": lambda: terminal.relearn(args.system, asker_for(args))}[command]()
+        except terminal.Unreachable as problem:
+            print(problem)
+            return 1
     if command == "review":
         from bounded_agent import review
         return review.review(args.system, asker_for(args), parts=args.parts)

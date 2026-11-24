@@ -52,8 +52,8 @@ same evidence, records `selected_by: operator`, and it needs the same approval.
 | Where | How |
 | --- | --- |
 | **Dashboard**, one system | The Proposal card, *Waiting for you*, and *Undo and repair* |
-| **Terminal** | `bounded-agent requests [--dismiss ID]`, `approve <id>`, `reject <id> [--reason TEXT]`, `undo <id>`, `follow <system>` |
-| **Hub**, every system | `bounded-agent dashboard`: what waits in each system, Approve, Reject, Dismiss, Disable and Enable |
+| **Terminal** | `bounded-agent requests [--dismiss ID]`, `approve <id>`, `reject <id> [--reason TEXT]`, `undo <id>`, `choose <system>`, `follow <system>`; and `mode`, `analyze`, `map`, `watch` and `relearn` |
+| **Hub**, every system | `bounded-agent dashboard`: what waits in each system, Approve, Reject, Choose, Dismiss, Undo, Analyze now, Map again, the mode, Disable and Enable |
 
 The terminal and the hub reach an instance on loopback with its local API token (a new one at each start, in
 the runtime folder, for your user alone). They name themselves, and they never hold a grant.

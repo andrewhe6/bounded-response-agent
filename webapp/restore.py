@@ -119,7 +119,8 @@ class Restore:
             status, error = await self.propose_rollback("operator", candidate["key"])
             if error:
                 return JSONResponse({"error": error}, status_code=status)
-            self.watch.note("agent", f"operator requested {candidate['action']}: awaiting your approval")
+            self.watch.note("agent", f"operator requested {candidate['action']} on {candidate['target']}"
+                                     f"{self.where(request)}: awaiting your approval")
             self.sync_restore()
             return JSONResponse(deepcopy(self.rollback_state), headers={"Cache-Control": "no-store"})
 

@@ -195,6 +195,7 @@ class Review:
                                            "target": chosen["target"], "replaced_proposal": proposal["proposal_id"],
                                            "replaced_action": proposal["action"],
                                            "replaced_selected_by": chosen["replaces_selected_by"],
+                                           "source": self.source_of(request),
                                            "run": chosen["run_id"], "evidence": chosen["evidence_digest"]},
                                           separators=(",", ":"))})
             except (OSError, ValueError):
@@ -204,10 +205,12 @@ class Review:
             self.response_state.update({"proposal": chosen, "approval_request": None, "autonomy": None,
                                         "message": f"Operator selected {chosen['action']}. Approve it to execute, "
                                               "or reject it."})
-            self.watch.note("agent", f"operator chose {chosen['action']} instead of {proposal['action']}: "
+            where = self.where(request)
+            self.watch.note("agent", f"operator chose {chosen['action']} instead of {proposal['action']}{where}: "
                                      "awaiting your approval")
-            self.incident("operator_chose", f"the operator chose {chosen['action']} instead of {proposal['action']}",
-                          stage="proposed", refs={"proposals": [chosen["proposal_id"]]}, action=chosen["action"])
+            self.incident("operator_chose", f"the operator chose {chosen['action']} instead of {proposal['action']}{where}",
+                          stage="proposed", refs={"proposals": [chosen["proposal_id"]]}, action=chosen["action"],
+                          source=self.source_of(request))
             return JSONResponse(deepcopy(self.response_state), headers={"Cache-Control": "no-store"})
 
     async def record_response_review(self, request: Request) -> Any:

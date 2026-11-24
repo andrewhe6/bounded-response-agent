@@ -152,7 +152,8 @@ class AutonomyWiring:
                 "audit_id": "AUD-" + secrets.token_hex(6).upper(),
                 "created_at": datetime.now(timezone.utc).isoformat(),
                 "event_type": "autonomy_mode_changed", "subject_id": "bounded_autonomy",
-                "details": json.dumps({"from": before, "to": mode, "by": "operator"}, separators=(",", ":"))})
+                "details": json.dumps({"from": before, "to": mode, "by": "operator",
+                                       "source": self.source_of(request)}, separators=(",", ":"))})
         except (OSError, ValueError):
             recorded = False
         if looser:
@@ -169,9 +170,9 @@ class AutonomyWiring:
         if mode == autonomy.OBSERVE and before != autonomy.OBSERVE:
             self.revoke_authority("the operator switched Bounded Response to Observe only")
         if mode != before:
-            self.watch.note("agent", MODE_NOTES[mode] or "Bounded autonomy switched on: Bounded Response may apply "
+            self.watch.note("agent", (MODE_NOTES[mode] or "Bounded autonomy switched on: Bounded Response may apply "
                             f"{', '.join(self.autonomy_view()['eligible_actions']) or 'nothing'} by policy, "
-                            "within its limits")
+                            "within its limits") + (f" (switched{self.where(request)})" if self.where(request) else ""))
         return JSONResponse({**self.autonomy_view(), "recorded": recorded}, headers=NO_STORE)
 
     # ----- revoking pending authority (N6) -----

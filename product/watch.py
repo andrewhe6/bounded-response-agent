@@ -570,15 +570,16 @@ class Watch:
             self._give_up(self.retried, str(stopped.get("message") or stopped["status"])[:120].rstrip(". "), now,
                           what="analysis" if early else "proposal")
 
-    def manual_started(self) -> None:
-        """The operator clicked Analyze now: it covers what was flagged, and the log says so at once."""
+    def manual_started(self, where: str = "") -> None:
+        """The operator asked for an analysis (`where`: from the terminal or the hub): it covers what was
+        flagged, and the log says so at once."""
         covered = len(self.pending)
         self._hand_over()
         self.manual_seen = True  # so the next tick doesn't announce it again
         self.retry_at = self.refusal = None
-        self.note("agent", "you started an analysis: Investigation, then Response"
+        self.note("agent", f"you started an analysis{where}: Investigation, then Response"
                            + (f"; it covers the {covered} flagged event(s)" if covered else ""))
-        self._incident("analysis_started", "the operator started an analysis: Investigation, then Response",
+        self._incident("analysis_started", f"the operator started an analysis{where}: Investigation, then Response",
                        open_as="activity", title="Analysis requested by the operator")
 
     def manual_finished(self, snap: dict[str, Any]) -> None:

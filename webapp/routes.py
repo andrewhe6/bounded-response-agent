@@ -153,6 +153,11 @@ class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, Autono
         source = request.headers.get("x-bounded-source")
         return source if source in SOURCES else "dashboard"
 
+    def where(self, request: Request) -> str:
+        """The same, for a sentence: nothing for the dashboard, else ` from the terminal` (or hub)."""
+        source = self.source_of(request)
+        return "" if source == "dashboard" else f" from the {source}"
+
     async def home(self, request: Request) -> Any:
         if not self.authorized(request, require_token=False):
             return JSONResponse({"error": "Local dashboard only."}, status_code=403)

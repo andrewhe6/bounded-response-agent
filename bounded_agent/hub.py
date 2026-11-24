@@ -3,9 +3,10 @@
     bounded-agent dashboard [--port N]     in the foreground; Ctrl+C stops it
 
 It serves one page on a free loopback port and opens it in the browser. The page lists every attached
-system: whether its instance is watching, disabled or not running, and its mode; what waits for a person,
-with Approve and Reject (Reject asks for the reason); Disable and Enable; and a link to the system's own
-dashboard. Each system keeps its own instance, store and lease (D22): the hub reaches each instance as the
+system: whether its instance is watching, disabled or not running, and its mode, which can be switched;
+what waits for a person, with Approve, Reject (which asks for the reason) and the other options to choose;
+what expired unanswered; what can be undone or repaired; Analyze now and Map again; Disable and Enable;
+and a link to the system's own dashboard. Each system keeps its own instance, store and lease (D22): the hub reaches each instance as the
 terminal does, with Bounded Response's local API token and `X-Bounded-Source: hub`, sends only those fixed
 requests, and never gives the browser an instance's token. The page has its own per-run token, a Host
 and Origin check, a `script-src 'self'` CSP and no external resource, as an instance's dashboard has.
@@ -45,7 +46,8 @@ def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str
     from bounded_agent.pausing import paused
 
     row: dict[str, Any] = {"system": record.system, "state": "not running", "mode": None, "waiting": [],
-                           "link": None, "problem": None, "notice": None, "expired": []}
+                           "link": None, "problem": None, "notice": None, "expired": [],
+                           "options": [], "undo": [], "analyzing": False, "mapping": False}
     if agent is None:
         row["state"] = "disabled, not running" if paused(record) else "not running"
         return row
@@ -61,6 +63,14 @@ def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str
     row["notice"] = notice(overview.get("watch") or {})
     row["expired"] = list((overview.get("inbox") or {}).get("expired") or [])
     row["link"] = f"http://127.0.0.1:{record.port}" if record.port else None
+    # Z2: what its own dashboard's buttons would do, each sent with exactly what this page shows.
+    row["options"] = [{**item, "proposal_id": (overview.get("response") or {}).get("proposal", {}).get("proposal_id")}
+                      for item in terminal.options(overview.get("response") or {})]
+    row["undo"] = [{key: item.get(key) for key in ("key", "kind", "origin", "action", "target", "reverses", "ends_at",
+                                                   "needed_by")}
+                   for item in (overview.get("restore") or {}).get("candidates") or []]
+    row["analyzing"] = bool((overview.get("analysis") or {}).get("running"))
+    row["mapping"] = bool(((overview.get("flowmap") or {}).get("mapper") or {}).get("running"))
     waiting = terminal.waiting(record.system, overview.get("response") or {}, overview.get("inbox") or {},
                                overview.get("restore") or {})
     row["waiting"] = [{key: item[key] for key in ("id", "where", "action", "target", "values", "why", "events",
@@ -127,13 +137,55 @@ class Hub:
             return 400, {"error": "Name a listed system and an expired request's ID."}
         return self.send(data["system"], "/api/inbox/dismiss", {"action_id": data["id"]})
 
-    def send(self, system: str, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    @staticmethod
+    def named(data: Any, *keys: str) -> bool:
+        return (type(data) is dict and set(data) == {"system", *keys}
+                and all(type(data[key]) is str and len(data[key]) <= 200 for key in data))
+
+    def mode(self, data: Any) -> tuple[int, dict[str, Any]]:
+        if not self.named(data, "mode") or data["mode"] not in terminal.MODES:
+            return 400, {"error": "Name a listed system and a mode."}
+        return self.send(data["system"], "/api/autonomy", {"mode": data["mode"]}, f"{data['system']} is in "
+                         f"{terminal.words(data['mode'])}.")
+
+    def choose(self, data: Any) -> tuple[int, dict[str, Any]]:
+        if not self.named(data, "proposal_id", "action", "target"):
+            return 400, {"error": "Name a listed system, its proposal, and the option and target to choose."}
+        return self.send(data["system"], "/api/response/choose", {
+            key: data[key] for key in ("proposal_id", "action", "target")}, "Chosen: it waits for your approval.")
+
+    def undo(self, data: Any) -> tuple[int, dict[str, Any]]:
+        if not self.named(data, "key", "action", "target"):
+            return 400, {"error": "Name a listed system and what to undo or repair."}
+        return self.send(data["system"], "/api/rollback/request", {
+            key: data[key] for key in ("key", "action", "target")}, "Proposed: it waits for your approval.")
+
+    def analyze(self, data: Any) -> tuple[int, dict[str, Any]]:
+        if not self.named(data):
+            return 400, {"error": "Name a listed system."}
+        found = self.agents().get(data["system"])
+        try:
+            overview = found[1].get("/api/overview?log_after=0") if found and found[1] else {}
+        except terminal.Unreachable as problem:
+            return 502, {"error": str(problem)}
+        return self.send(data["system"], "/api/analysis/start", {
+            "minutes": (overview.get("watch") or {}).get("window_minutes", 60),
+            "mode": (overview.get("connector") or {}).get("id", "")}, "An analysis started.")
+
+    def map(self, data: Any) -> tuple[int, dict[str, Any]]:
+        if not self.named(data):
+            return 400, {"error": "Name a listed system."}
+        return self.send(data["system"], "/api/map/start", {"map": True}, "A mapping started.")
+
+    def send(self, system: str, path: str, body: dict[str, Any], message: str | None = None
+             ) -> tuple[int, dict[str, Any]]:
         """One fixed request to one listed system's running instance, and its answer."""
         found = self.agents().get(system)
         if found is None or found[1] is None:
             return 404, {"error": "No running instance of that name is listed."}
         status, reply = found[1].call("POST", path, body)
-        return (200, reply) if status in (200, 202) and type(reply) is dict else (
+        done = {"system": system, "message": message} if message else reply
+        return (200, done) if status in (200, 202) and type(reply) is dict else (
             409, {"error": (reply or {}).get("error", "Bounded Response refused it.") if type(reply) is dict
                   else "Bounded Response didn't answer."})
 
@@ -192,6 +244,11 @@ def create_app(hub: Hub) -> Any:
     return Starlette(routes=[Route("/", page), Route("/static/{name}", asset), Route("/api/systems", listed),
                              Route("/api/answer", posted(hub.answer), methods=["POST"]),
                              Route("/api/dismiss", posted(hub.dismiss), methods=["POST"]),
+                             Route("/api/mode", posted(hub.mode), methods=["POST"]),
+                             Route("/api/choose", posted(hub.choose), methods=["POST"]),
+                             Route("/api/undo", posted(hub.undo), methods=["POST"]),
+                             Route("/api/analyze", posted(hub.analyze), methods=["POST"]),
+                             Route("/api/map", posted(hub.map), methods=["POST"]),
                              Route("/api/pause", posted(hub.pause), methods=["POST"])])
 
 

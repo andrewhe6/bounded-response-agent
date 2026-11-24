@@ -146,6 +146,18 @@ class WatchWiring:
             return JSONResponse({"error": "Supply exactly {\"enabled\": true|false}."}, status_code=400)
         if data["enabled"] and getattr(self, "paused", False):
             return JSONResponse({"error": "This instance is disabled: enable it to watch."}, status_code=409)
+        if data["enabled"] != self.watch.enabled:
+            try:
+                deps.RuntimeJournal().append("audit", {
+                    "audit_id": "AUD-" + secrets.token_hex(6).upper(),
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                    "event_type": "watch_switched", "subject_id": "watch",
+                    "details": json.dumps({"on": data["enabled"], "by": "operator", "source": self.source_of(request)},
+                                          separators=(",", ":"))})
+            except (OSError, ValueError):
+                if not data["enabled"]:  # watching less happens only once it is recorded
+                    return JSONResponse({"error": "The switch could not be recorded, so the watch stays on."},
+                                        status_code=503)
         self.watch.set_enabled(data["enabled"])
         return JSONResponse(self.watch.view(), headers={"Cache-Control": "no-store"})
 
@@ -188,12 +200,13 @@ class WatchWiring:
                 "created_at": datetime.now(timezone.utc).isoformat(),
                 "event_type": "detection_relearned", "subject_id": "anomaly_detector",
                 "details": json.dumps({"by": "operator", "state_before": detector.state,
-                                       "series_forgotten": len(detector.profile["series"])},
+                                       "series_forgotten": len(detector.profile["series"]),
+                                       "source": self.source_of(request)},
                                       separators=(",", ":"))})
         except (OSError, ValueError):
             return JSONResponse({"error": "The request could not be recorded, so the learned rates stay."},
                                 status_code=503)
         detector.relearn()
-        self.watch.note("agent", "the operator asked the detector to learn the counters' rates again: until it "
+        self.watch.note("agent", f"the operator asked the detector{self.where(request)} to learn the counters' rates again: until it "
                                  "is ready, only the reviewed limits and the event rules flag")
         return JSONResponse(self.detection_view(), headers={"Cache-Control": "no-store"})

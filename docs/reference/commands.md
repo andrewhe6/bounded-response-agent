@@ -50,7 +50,21 @@ Attach's steps, each a command of its own:
 | `approve <id>` | Approves one request exactly, and waits for its real outcome. Options: `--yes`, `--answers FILE` |
 | `reject <id>` | Rejects one. Options: `--reason TEXT` (at most 300 characters), `--yes`, `--answers FILE` |
 | `undo <id>` | Asks for the undo of a control in effect, a temporary one early included; it then waits for your approval |
+| `undo <system> [<event-id>]` | What can be undone or repaired there, whoever applied it, or asks for one of them |
+| `choose <system> [<action>]` | The other eligible options of the proposal that waits, or chooses one; it then waits for your approval. Option: `--target TARGET` |
 | `follow <system>` | One line for each stage of its loop; it asks when a request starts to wait. Option: `--no-ask` |
+
+## Steer an instance
+
+Each does what the dashboard's button does, over the same route, with the same checks and record.
+
+| Command | What it does |
+| --- | --- |
+| `mode <system> [bounded\|approval\|observe]` | Its mode, or switches it to **Bounded autonomy**, **Approval only** or **Observe only**. Options: `--yes`, `--answers FILE` |
+| `analyze <system>` | Starts an analysis (*Analyze now*) and waits for how it ends. Option: `--no-wait` |
+| `map <system>` | Maps the system again, and waits for the draft. Options: `--yes`, `--answers FILE` |
+| `watch <system> [on\|off]` | Whether its watch is on, or switches it |
+| `relearn <system>` | The detector learns the counters' rates again. Options: `--yes`, `--answers FILE` |
 
 ## Examples
 

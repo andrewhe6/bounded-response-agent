@@ -46,10 +46,14 @@ names every route.
 | `GET /api/systems` | Every attached system: its state, mode, stage and what waits |
 | `POST /api/answer` | Approve or reject one request |
 | `POST /api/dismiss` | Take one expired request off its list |
+| `POST /api/choose` | Choose another option of the proposal that waits |
+| `POST /api/undo` | Ask for one undo or repair |
+| `POST /api/analyze`, `/api/map` | Start an analysis; map again |
+| `POST /api/mode` | Switch one instance's mode |
 | `POST /api/pause` | Disable or enable one instance |
 
 The hub has its own token, and reaches each instance with that instance's token, which never comes to the
-page.
+page. Each request is one fixed request to that instance's own route, with the same checks and record.
 
 ## MCP tools
 

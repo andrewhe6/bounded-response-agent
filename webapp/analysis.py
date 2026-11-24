@@ -227,7 +227,7 @@ class Analysis:
         task = getattr(self.app.state, "analysis_task", None)
         if (reply.status_code == 202 and task is not None and not task.done()
                 and self.investigation_state["status"] != "unavailable"):
-            self.watch.manual_started()
+            self.watch.manual_started(self.where(request))
             task.add_done_callback(lambda _task: self.watch.manual_finished(self.watch_stages()))
         return reply
 
