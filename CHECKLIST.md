@@ -1,14 +1,13 @@
 # Plan checklist
 
 Progress on the project plan, **revision 12 (2026-11-21)**. This checklist is the plan of record. It lists
-only open work: what is finished is summarized under [Done](#done). The full task lists of revisions 1–7 are
-in [revision 7's checklist][rev7], and those of sections Q and S in [the checklist that section Q merged
-with][q-full].
+only open work: what is finished is summarized under [Done](#done), with a link to each section's full task
+list, and the decisions' full text is under [docs/decisions/](docs/README.md#decisions).
 
 The course deliverable (checkpoint RC), the MVP (section M, `v1.0.0`), the product (section N), connectable
-systems (section O), the Mapper (section S, agent pull request #18) and attaching to any system (section Q,
-agent pull request #19, merged 2026-11-22) are built. Section O's and section Q's releases are still open.
-Section X cleans up the repository; the other sections build on its words.
+systems (section O), the Mapper (section S), attaching to any system (section Q), the cleanup (section X, agent
+pull request #20, merged 2026-11-22) and reliability (section Z) are built. Section O's and section Q's releases
+are still open.
 
 | Section | What it adds | Repositories |
 | --- | --- | --- |
@@ -18,12 +17,10 @@ Section X cleans up the repository; the other sections build on its words.
 | [U. Decision history](#u-decision-history) | A record of every decision and its outcome, consulted for the next one, and a replay scorecard | agent |
 | [V. More options](#v-more-options) | More controls, container-level controls, the scope of a response, and choices that don't apply a control | both |
 | [W. Orders platform](#w-orders-platform) | Our own third lab system, attached with section Q's command | both |
-| [X. Clean up the repository](#x-clean-up-the-repository) | One glossary of the project's words, used everywhere; docs with one index; dead code removed; one style. Nothing behaves differently | agent |
 | [Y. Everyday use](#y-everyday-use) | Try it with one command, recipes for well-known apps, why it isn't acting, incident reports, a choice of model with a daily budget, and weeks of running | agent |
-| [Z. Reliability and safety gaps](#z-reliability-and-safety-gaps) | What a review of every doc against the code found missing: a flag with no answer, reach that differs by place, the MCP endpoint's token, undo, and the rest of a long run | both |
 
 Section letters P and R are skipped: older commits and records use P0–P7 and R1–R3 for revision 3's tasks
-and checkpoints. Section S is built.
+and checkpoints. Sections S, X and Z are built.
 
 **How to update.**
 
@@ -58,13 +55,12 @@ The app folders share no code. Each has its own Compose project, contract,
 
 1. [O. Finish connectable systems](#o-finish-connectable-systems): the lab release, the live checks and the
    tags.
-2. [X. Clean up the repository](#x-clean-up-the-repository), on the branch `cleanup` from `main`, before the
-   other sections' branches (or they rebase onto it), so that they build on its words and its fixes.
-3. [Q's release](#q-attach-to-any-system), `v4.0.0`, on the merge commit of section X's pull request.
-4. Then any section, each on its own branch. The links between sections are soft: U1 records T2's tags, and
+2. [Q's release](#q-attach-to-any-system), `v4.0.0`, on the merge commit of section X's pull request (`a1bfabd`).
+   Section Z's fixes, which change behavior, go in the release after it, unless Person A moves the tag.
+3. Then any section, each on its own branch. The links between sections are soft: U1 records T2's tags, and
    V3 gives the systems that attach through an adapter something to apply. A suggested order: T first (the
-   others build on it), then U, then V and W, which need lab releases. Y builds on X's words. Z's tasks stand
-   alone: Z1 and Z3 first.
+   others build on it), then U, then V and W, which need lab releases. In Y, Y9 and Y10 are small and stand alone.
+4. What is [left for a person](#left-for-a-person), whenever a person has the time.
 
 ---
 
@@ -93,7 +89,7 @@ pull request #12. Every task and its evidence is in [the checklist it merged wit
 record in [v4.md](docs/releases/v4.md). What is left:
 
 - [ ] **Q1b, Q6 Release.** `v4.0.0` tagged on the merge commit of section X's pull request, whose X8 has the long-run fix, and released with its wheel and the two installers, recorded in [docs/releases/v4.md](docs/releases/v4.md). Nothing is published to a registry (D24). *Changed on 2026-11-22 (Person A): it was to be `caee620`, where an instance stops acting after an hour.*
-- [ ] **Not checked live with this build.** A first attach and its review, a mapping, an approval, a rejection with its re-think and an undo (each is tested offline, and each ran live in an earlier build: [v4.md](docs/releases/v4.md)); the installers on macOS; `install.ps1` where uv isn't installed yet.
+- [ ] **Not checked live with this build**: the rows under [Left for a person](#left-for-a-person) (each ran live in an earlier build: [v4.md](docs/releases/v4.md)).
 - **Done when:**
   - [ ] Someone outside the team installs it from the release and, following only the guides, attaches it to an off-the-shelf Compose app and to another team's Docker lab, with no edit to `product/`, `webapp/` or `integrations/` (O13's last box). *A person's check after the release.*
   - [ ] The sign-in demo runs end to end, offline and live: repeated failed sign-ins are detected, a rate limit is applied automatically and recorded, a higher-impact action waits for approval while new events are processed, an unsupported proposal is saved for review and a protected target is denied (Q16). *Offline in full; live, all but an approval (left to a person), a recommendation and a protected target, which the model didn't produce in these runs ([v4.md](docs/releases/v4.md#attach-like-usb-c-q8-q16)).*
@@ -202,43 +198,13 @@ isn't built again. Revision 3's P3–P7 are condensed into these tasks.
 
 ---
 
-## X. Clean up the repository
-
-Decision D42. Repo agent, branch `cleanup`, from `main` after section Q merged; agent pull request #20. X1 to X7
-change nothing that Bounded Response does, no policy, tier, contract or grant: every commit passes the offline
-suite with the same tests, and data a digest pins is pinned again when its wording changes. X8 fixes the bugs
-that they and a review of every doc found, and does change behavior (decision D45). Person A chose the words, the
-scope and the fixes on 2026-11-22, and approves the glossary and this section alone. The lab's copies of the
-contract's README follow at each lab app's next release.
-
-- [x] **X1 One set of terms.** [docs/reference/glossary.md](docs/reference/glossary.md): one word for each thing, what it means, the names that stay, and the words that retire. *The program is Bounded Response, each attached system has an instance, and an agent is one of five parts (Mapper, Detection, Investigation, Response, Execution). The Policy Gate is a check.*
-- [x] **X2 The terms in use.** In the docs, this checklist's open sections, the command's help and messages, the dashboard, the hub, the installers, the model's instructions and schema descriptions, log lines, and comments. *No internal or public name changed: JSON keys, stored values, routes, files, modules and settings keep theirs. The shipped manifests, references and the warehouse policy were reworded and pinned again, with no rule, limit or tier changed.* Evidence: `tests/repository/test_terms.py`, [manifests/lock.json](manifests/lock.json).
-- [x] **X3 Docs.** One index, [docs/README.md](docs/README.md): guides, one doc for each part of the loop, reference and systems. `design.md` became the part docs; the baseline, `WAREHOUSE_CHANGES.md` and the interface draft, superseded, were deleted (they are in git at `caee620`). [AGENTS.md](AGENTS.md) keeps the rules, and [docs/reference/layout.md](docs/reference/layout.md) lists every module. Evidence: `tests/repository/test_docs.py` (links, layout, commands, settings and routes).
-- [x] **X4 Dead code and old paths.** Unused constants, imports and functions, and the names that were re-exported for tests only. The clone's scripts moved from `tools/` to `dev/`. *Kept: the fallback that reads manifests written before revision 9, until the next major version, and `AgentStore.in_memory` and `registry.unregister`, which tests need.*
-- [x] **X5 One style.** LF line endings everywhere (`.gitattributes`), and ruff 0.17.6 as a development-only linter (`pyproject.toml`). *No formatter and no style test, by Person A's choice.*
-- [x] **X6 Tests.** Folders by area, and every shared helper in `tests/support/`. The suite takes about 90 seconds.
-- [ ] **X7 Verify.** The offline suite before and after each task, with the counts in the commit messages; the wheel built and installed from a copy of the tree; and one live run of the installed wheel through the loop on the sign-in app, within 25 model calls, recorded in [docs/releases/X-cleanup.md](docs/releases/X-cleanup.md). *Offline done. Live, 11 of 25 calls: the upgrade, the loop from a flag to a contained follow-up with an automatic limit, a request that waited while the loop went on, and disable and enable. Left for a person: a first attach and review, a mapping, an approval, a rejection with its re-think, and an undo.*
-- [ ] **X8 Fix what was found.** The findings are in [X-cleanup.md](docs/releases/X-cleanup.md#found-and-fixed); gaps in functionality are in the sections they fit and in [Z](#z-reliability-and-safety-gaps).
-  - [x] **X8a Long runs (D45).** On a run older than 60 minutes, or longer than the events its system keeps, nothing could be analyzed, approved, run automatically or undone. Events that only left the log are no longer a gap; automatic actions need the whole window, part of one needs approval and says so, and an undo works once its control's event has left the log. Contract systems only. Evidence: `tests/contract/test_long_runs.py`, [long runs](docs/parts/investigation.md#on-a-long-run).
-  - [x] **X8b Small fixes.** `requests` and `approve` with a disabled instance; the retired keys of `overrides.toml`; *all options* on the Proposal card; `check`'s wording; a drafted label's period; `follow` into a file; a refused step that names the possible targets.
-  - [x] **X8c The policy's sentence.** `POL-WH-RESPONSE` no longer says that an operator is always watching; pinned again, wording only (0002, eighth amendment).
-  - [x] **X8d Docs.** Every doc read against the code: `response.md`, the attach guide, the agent contract's `dropped_events` and `warehouse.md` corrected; a page for the lab's old link; section Z.
-  - [ ] **X8e Live.** The fixes on the sign-in app, recorded in [X-cleanup.md](docs/releases/X-cleanup.md#the-fixes-x8e). *Done: analyses on a run older than an hour and longer than its log, an automatic limit and its follow-up, and what waits saying why. 26 calls in all, one over the cap of 25, which Person A then raised to 30. Found and fixed: a lapsed request's record. Left for a person: an approval and an undo on a long run.*
-- **Done when:**
-  - [x] Every doc, page, message and model instruction uses the glossary's words, and a test keeps the retired ones out.
-  - [ ] Nothing behaves differently for X1 to X7: the same tests pass (less the dead code's own, each named), and the installed wheel attaches and runs the loop live.
-  - [x] The docs have one index, each step is written once, and the history is apart from the how-to.
-
----
-
 ## Y. Everyday use
 
 Decision D43. Repo agent. What someone outside the team needs once Bounded Response
 attaches: a way to try it before attaching anything, recipes for apps many
 people run, a plain answer to "why isn't it acting?", a report of each incident,
 a choice of model with a bound on what it spends, and an instance that keeps
-running for weeks. Built after X, on its own branch, so that the new code uses
-X's words.
+running for weeks. On its own branch, with the glossary's words.
 
 - [ ] **Y1 Try it first.** `bounded-agent demo` runs a copy of the lab's sign-in app (vendored in the wheel with `SOURCE.json`; synthetic accounts and clients) in a loopback process of its own, attaches Bounded Response to it with its shipped manifest, and opens the dashboard. `bounded-agent demo attack` sends a burst of failed sign-ins from a test client, and `bounded-agent demo stop` stops the demo and removes what it wrote. No Docker and no lab clone. The whole loop runs: with a model, an analysis, the automatic limit and its follow-up; with none, the flag. `AGENTS.md`'s boundary names the demo system (D43).
 - [ ] **Y2 Recipes for well-known apps.** Reviewed attach recipes in the wheel, one per app: the images it matches, each service's log format, the standard rules, its health URLs, and the targets to protect (its health checker, an admin account). Attach says when it uses one (a Compose label, Q18d, still wins), and the review shows it; a recipe offers no admin call, so the app is observed only until you add one. To begin with: nginx, Apache httpd, Gitea, Keycloak and WordPress, each tested on synthetic sample lines, and two attached live.
@@ -247,6 +213,8 @@ X's words.
 - [ ] **Y5 A model to choose, a budget to keep.** Setup offers OpenAI, Anthropic's API, a local OpenAI-compatible server such as Ollama (so no evidence leaves the computer) or another gateway. Each system has a daily model budget (calls and tokens, the default in decision 0002), shown in `status` and the dashboard; once it is spent, Bounded Response detects and flags but analyzes nothing until the next day, and says so. It replaces decision 0002's month cap, which was never built.
 - [ ] **Y6 Weeks of running.** The store and the journals stay bounded: incidents, requests and seen events pruned by age and count, and the JSONL journals (`reports.jsonl`, `audit.jsonl`) and `agent.log`, which grow without end today, rotated by size, each limit a setting. An upgrade (the installer run again) keeps every attached system: the store migrates forward after a backup, a store from a newer version is refused calmly, and `bounded-agent list` shows each instance's version.
 - [ ] **Y8 A drafted comparison.** Today a draft has none, so after the review a control with one exact target is never proposed until you write its comparison by hand; only targeted controls and monitoring are. *Suggestion:* the draft proposes one from what the system declares: units from the fields its flow-like events share, what each action stops from its exact target, the mission from `/health`, and the functions the capabilities list. The review shows it as a part of its own, with what it would have proposed on the system's recent events, and nothing counts until you confirm it.
+- [ ] **Y9 What happens while it writes.** Today, events between the scan before Bounded Response's own control and the scan after it aren't flagged: they are the Execution agent's probes, and anything else that happened in those seconds, which only the next analysis reads. *Suggestion:* leave out its own control events and probes by their operation IDs, and flag the rest.
+- [ ] **Y10 Citations that trusted code knows.** Found live for the fifth time (section Z): the Response agent's reply was refused, after one correction, because it cited neither the policy nor the baseline that trusted code itself checked. *Suggestion:* trusted code adds those two to a reply that leaves them out, and says so in the trace; event and anomaly citations stay the model's.
 - [ ] **Y7 Verify and document.** Tests for each task; the README's first steps start with `bounded-agent demo`; [install.md](docs/guides/install.md) (the model choices and the budget), [attach.md](docs/guides/attach.md) (recipes), decision 0002 (the daily budget), `AGENTS.md` (the demo system) and the threat model (T43: a recipe applied to the wrong app; T44: a report that carries a secret or a label). Live checks within a cap Person A sets, recorded in `docs/releases/`.
 - **Done when:**
   - [ ] Someone without Docker runs the whole loop with `bounded-agent demo` from a fresh install.
@@ -255,43 +223,24 @@ X's words.
 
 ---
 
-## Z. Reliability and safety gaps
+## Left for a person
 
-Found on 2026-11-22 by reviewing every doc against the code (section X). These are gaps in functionality, not
-bugs: the program does what its docs say. Each says what happens today, and suggests a change; D25's rules
-hold, and a suggestion marked *decision first* widens what may run or changes a policy, so it needs one before
-it is built. Gaps that fit a section are there instead: T7 (standard rules), V7 (an adapter's targeted
-controls), Y5 and Y6 (budget and storage), Y8 (a drafted comparison).
+What needs a person, or a computer the team doesn't have, from the sections that are built. Each is tested offline.
+Live model calls need Person A's go-ahead and a cap; record the outcome in the section's record under
+[docs/releases/](docs/README.md#history), and tick it here.
 
-- [x] **Z1 No flag without an answer.** Repo agent.
-  - [x] **Z1a A refused pick.** When trusted code refused the Response agent's pick (seen live four times: a step at a target the evidence doesn't name, options left uncompared, records left uncited), or its reply was invalid, nothing was proposed. Trusted code now proposes the least disruptive eligible option that stops the activity, or the part of it that one can, marked as its own, through the Policy Gate and always for approval. *Found with it: the option an operator chose, and the fixed order after a rejection, skipped the Policy Gate and kept the replaced option's values and operation ID; both are judged now, with their own, and an approval on the card runs the gate again.* Evidence: `tests/webapp/test_fixed_order.py`, [response](docs/parts/response.md#when-the-reply-cant-be-used).
-  - [x] **Z1b A model that is down.** A failed analysis was tried once more after 30 seconds, and then the flag waited for new activity. A model that can't be reached now keeps the flags and is tried again after a growing pause (30 seconds to 15 minutes) until they leave the evidence window; one that answers badly is tried once more; then a line says so. `status`, the hub and the dashboard show the next try. A follow-up that fails gives back the flags it covered. *The daily budget (Y5) isn't built, so the window bounds the tries.* Evidence: `tests/webapp/test_model_down.py`, [when an analysis fails](docs/parts/investigation.md#when-an-analysis-fails).
-  - [x] **Z1c No model at all.** *Declined (D46, Person A): an instance without a model, or whose model can't be reached, proposes nothing.* It says why, and when it tries again (Z1b).
-  - [x] **Z1d A request that expired unseen.** A request expired after 15 minutes with a log line, and an undo never did. Both are now listed on the dashboard, in `requests` and on the hub, and counted in `status`, until a person dismisses them (audited), at most 24 hours; the list survives a restart. The dashboard's and the hub's titles count what waits. *Dismissing replaces "since you last looked": the pages poll, so they look all the time.* Evidence: `tests/webapp/test_expired.py`.
-- [x] **Z2 The same from every place.** Repo agent. The mode, choosing another option, *Analyze now* and mapping again worked only on one system's dashboard, and so did the watch switch, learning the rates again, and asking for a repair or the undo of a control applied outside. `bounded-agent mode`, `choose`, `analyze`, `map`, `watch`, `relearn` and `undo <system>` now do each, and the hub switches the mode, chooses, analyzes, maps and asks for an undo: over the same routes, with the same checks and record, and where it came from (a mode that allows more, and a watch switched off, apply only once recorded). Evidence: `tests/program/test_parity.py`, [commands](docs/reference/commands.md#steer-an-instance).
-- [x] **Z3 A token for the MCP endpoint.** Repo agent. `/mcp`, on each instance's port, answered any local program without the token that every `/api/` route needs: it could read captures and the audit journal, and record approval requests. It now needs the loopback Host, a same-origin Origin and the instance's local API token; the page's token doesn't open it. Evidence: `tests/webapp/test_mcp_endpoint.py`, T46 in the [threat model](docs/reference/threat-model.md).
-- [x] **Z4 Undo.** Repo agent. Evidence: `tests/webapp/test_undo.py`, [undo and repair](docs/parts/execution.md#undo-and-repair).
-  - [x] **Z4a Any control in effect.** Only the newest lasting control's undo was offered, and the ones before it waited for it. Each is now listed, newest first, and proposed by itself once, one at a time; one that a later control or the mission needs is refused, when it is proposed and again before the write. *A later control that stops everything the older one stops also comes first: the older undo could not be verified under it. Two controls of one targeted action are told apart by their targets.*
-  - [x] **Z4b A targeted control applied outside.** It was listed as outside and couldn't be undone here. Its undo is now offered from each target `/controls` lists, with that target's own event, for approval.
-  - [x] **Z4c A temporary control early.** It could only run out. A person can now ask to lift it, whoever applied it; Bounded Response never proposes that itself. *Added by Person A.*
-- [x] **Z5 The rest of a long run (D45, D48).**
-  - [x] **Z5a The warehouse connector.** It needed the whole run, so after an hour or 1,024 events every control waited for a new run. It has D45's rule now. *An undo still needs its control's event in the lab's log, because the lab's `/controls` doesn't name it. Found with it, for both connectors: an event dated before the window but recorded inside it was left out of the window unnoticed; the window is incomplete then.* Evidence: `tests/warehouse/test_warehouse_long_runs.py`.
-  - [x] **Z5b The window as a setting.** It was 60 minutes for every system. `[watch] window_minutes`, 5 to 60, so that a busy system whose log holds less than an hour can act automatically on a window its log covers; the Proposal card, `status` and the hub name a shorter one. *Found with it: an analysis asked for over fewer minutes could act by itself on them; one shorter than the window set never does now.* Evidence: `tests/contract/test_window.py`.
-  - [x] **Z5c Approved changes.** Where a manifest describes them (the warehouse's, through its adapter), nothing ran automatically on a run older than the window. The watch keeps the run's approved changes and its counts of requests and receipts across scans and restarts, so that an older one still covers its activity, within its bound by the run's whole count; without every event of the run seen, as before. Evidence: `tests/contract/test_carried.py`, T47.
-  - [x] **Z5d The flow review.** It saw the capture's flows; the watch's own graph holds the run's. Each option is reviewed against both, so that a flow seen hours ago adds caution. Evidence: `tests/core/test_caution.py`.
-  - [x] **Z5e Event IDs.** The shipped manifests took six digits, so after 999,999 events no citation was valid. They take the contract's six to twelve now, pinned again ([manifests/lock.json](manifests/lock.json)).
-  - [x] **Z5f Activity already answered.** Found live: once its limit ran out, and for the rest of the hour, a client that was found contained still counted as observed suspicious activity, so the next client's limit "would not stop every observed suspicious flow" and waited for approval. Trusted code leaves out, for every option, a unit whose flagged events all came before a verified control that stopped it, when its follow-up found it contained and nothing has flagged it since (D48). Evidence: `tests/contract/test_carried.py`, [already answered](docs/parts/response.md#activity-already-answered).
-- [x] **Z6 Verify and document.** Tests for each task; the part docs, commands, API, threat model (T46, T47) and decision 0002 (its ninth and tenth amendments, and its budget's fifth); the warehouse lab's `verify.py` in three modes; live on the sign-in app, 15 of 15 calls, recorded in [Z-reliability.md](docs/releases/Z-reliability.md). *Found and fixed in review: a follow-up's contained finding dropped what was flagged elsewhere, and a follow-up without evidence counted as contained.*
-- **Done when:**
-  - [x] Every flag ends in an analysis, a proposal, or a line that says why there is none and when it is tried again.
-  - [x] Everything a person can do on one dashboard works from the terminal, with the same checks and record.
-  - [x] No endpoint of an instance answers evidence or an audit entry without a token.
+- [ ] **A first attach and its review**, from a fresh install, and the mapping attach asks for (Q, X7).
+- [ ] **An approval of a waiting control**, and **a rejection with its re-think** (Q, X7).
+- [ ] **On a run older than an hour**: an approval and an undo, on the sign-in app (X8e) and, since Z5a, on the warehouse.
+- [ ] **A model that can't be reached**, then reached again: the flags kept, the next try in `status`, and their analysis (Z1b).
+- [ ] **A targeted control applied outside**, undone (Z4b); an undo of an older control while a newer one stays (Z4a).
+- [ ] **The installers on macOS**, and `install.ps1` where uv isn't installed yet (Q).
 
 ---
 
 ## Definition of done
 
-Revision 8 is done when:
+Revisions 8 to 12 are done when:
 
 - [ ] Section O is released: `v3.0.0`, `portal-v1.0.0` and `warehouse-v3.2.0`.
 - [ ] A person installs Bounded Response from a release and, following the guides, attaches it to our own lab system, another team's Docker lab and an off-the-shelf app (Q, W).
@@ -302,7 +251,7 @@ Revision 8 is done when:
 - [ ] Detections, the model's reference and the comparison name ATT&CK and D3FEND techniques, never as proof or authority (T).
 - [ ] Every decision and its outcome is recorded and consulted, and history never relaxes a gate (U).
 - [ ] The Response agent chooses among more options of more kinds, each reviewed, verified and needing approval unless its kind may run automatically (V).
-- [ ] The repository uses one set of terms, its docs have one index, and nothing behaves differently for it (X).
+- [ ] The repository uses one set of terms, its docs have one index, and nothing behaves differently for it (X; [X-cleanup.md](docs/releases/X-cleanup.md)). *Done but for the live checks that are [left for a person](#left-for-a-person).*
 - [ ] Bounded Response can be tried with one command, says why it isn't acting, reports each incident, and runs for weeks within a daily model budget (Y).
 - [x] Every flag has an answer, every answer works from every place, and no endpoint is open (Z; [Z-reliability.md](docs/releases/Z-reliability.md)).
 - [ ] The offline suite passes with nothing deselected, and each section's live checks are recorded with their real outcomes.
@@ -311,8 +260,9 @@ Revision 8 is done when:
 
 The decisions in force, one line each. Their full text is in
 [revision 7's checklist][rev7-decisions] (D1–D24), decision
-[0003](docs/decisions/0003-product.md) (D14–D17) and decision
-[0004](docs/decisions/0004-connectable-systems.md) (D18–D24).
+[0003](docs/decisions/0003-product.md) (D14–D17), decision
+[0004](docs/decisions/0004-connectable-systems.md) (D18–D24) and decision
+[0005](docs/decisions/0005-revisions-8-to-12.md) (D25–D48).
 
 Revisions 1–7 (2026-11-09 to 2026-11-18):
 
@@ -341,76 +291,41 @@ Revisions 1–7 (2026-11-09 to 2026-11-18):
 - [x] **D23.** Bounded autonomy by kind: today one kind, restricting one exact flow, when the system's pinned manifest and policy both list it.
 - [x] **D24.** A second system, the document portal; no image or package is published to a registry.
 
-Revision 8 (2026-11-19). Person A made these decisions while planning:
+Revisions 8 to 12, and sections X and Z (2026-11-19 to 2026-11-23). Their full text is decision
+[0005](docs/decisions/0005-revisions-8-to-12.md):
 
-- [x] **D25. Change control for revision 8.** Each section is built on its own branch per repository, which the people working on it create, one commit per task. Until a decision like D18 says otherwise, `AGENTS.md`'s default rules apply: one plan task per pull request, the other person reviews, and both approve changes to policy, tiers, contracts and interfaces.
-  - *Note, 2026-11-19 (Person A):* section S lands as one pull request from the branch `mapper`, one commit per task, reviewed by Person B, as D18 allowed for section O. Its interface change (connector interface 2) and policy wording change still need both people.
-  - *Note, 2026-11-19 (Person A):* section Q lands the same way, as one pull request from the branch `attach`, one commit per task, reviewed by Person B. Its release is `v4.0.0`, and `bra` is dropped in it rather than kept as an alias (Q1a). Its widening of `AGENTS.md`'s safety boundaries (D26) and the local lock (D27) need both people.
-- [x] **D26. Install and attach.** The agent installs like a program, with `pipx` from a wheel attached to its GitHub release (no registry, D24), as the `bounded-agent` command. `bounded-agent attach` asks where to attach and does the rest: the identities, the system check, an adapter generated from `docker compose config` when the system serves no contract, the draft, the review and pin, and one running agent. Beside D21's commands it may run fixed, read-only `docker compose ls` and `docker compose config`, on a local context only. The systems are local Compose projects with synthetic data whose owners agreed: our own lab systems, other teams' Docker labs and off-the-shelf apps. `AGENTS.md`'s "the local Docker lab" widens to such a system when section Q lands; real systems and real controls stay out of scope.
-  - *Amended 2026-11-19 (Person A), for Q7:* the agent installs with the release's installer, which installs it with `uv` (pipx still works). Beside the two reads, attach may run one command that changes a project: the `docker compose -p <project> -f <its files> -f <the agent's override> up -d [--build]` it printed, exactly, on this computer's engine, and only after the person answers yes (a script, only with `run_up`). It runs nothing else that changes a project. Needs Person B's agreement, as a change to `AGENTS.md`'s safety boundaries.
-- [x] **D27. Local pinning.** Amends D20. A person may pin a reviewed manifest and reference in a local lock in the private configuration folder, through the attach command's review. The committed lock stays for the manifests in this repository, and an unpinned or edited manifest still observes only.
-- [x] **D28. The Mapper.** A third model role, with read-only tools and its own budget, maps a system's services, flows and dependencies. A pinned map changes the comparison; an unreviewed one can only add caution, and nothing the Mapper outputs makes an option more permissive.
-- [x] **D29. Attack knowledge.** A vetted subset of MITRE ATT&CK and D3FEND, vendored and pinned, tags detections, informs Monitor and Decision through a read-only tool, and shows which techniques each option counters. The labs gain attack variants modeled on it. A tag means "consistent with", never proof or authority, and which variant shows which technique stays in the tests.
-- [x] **D30. Decision history.** Each agent records its decisions and their outcomes and consults them three ways: precedents as context; cautious gates (a past rejection, failed verification or rollback ranks an option lower and keeps it from bounded autonomy); and policy suggestions for a person to review. History never grants or relaxes anything, and it isn't shared between systems.
-- [x] **D31. More options.** Decision chooses among more containments in the labs, container-level controls (O11: always approval-required, for opted-in local projects; this lifts D21's deferral), the shape of a response (scope, duration, two controls together, longer plans) and choices that aren't containment (gather evidence, watch closer, escalate, wait). Each new action is reviewed, verified and approval-required unless a later decision adds its kind (D23).
-- [ ] Person B confirms D25–D31, by approving revision 8's pull request or with a dated note here.
-
-Revision 9 (2026-11-20). Person A made these decisions while planning, and
-approved the contract and interface changes they cause:
-
-- [x] **D25, note for revision 9.** Q8–Q16 land on the branch `attach` in Q's pull request (#19), one commit per task, each pushed once its local checks pass; `v4.0.0` is tagged after them. The lab's part (Q14, Q15) is built on a branch `attach` in bounded-response-docker, from its `main`. Person A approved agent contract 1.1.0 (D32), the connector interface's changes, the policy format's changes and D33's second autonomy kind; Person B reviews them in the pull requests. Live checks for Q8–Q16 have their own cap of 60 model calls, recorded in [docs/releases/v4.md](docs/releases/v4.md).
-- [x] **D32. Attach like USB-C.** Every system's events reach the core in one format, read by the same agents, and every action is one kind of request through one policy gate; a system attaches with a connector or an adapter's configuration and a reviewed manifest. Agent contract 1.1.0 is additive: operations with parameters (a target type, a target pattern and bounded parameters), temporary controls the system lifts itself, systems with no actions (observed only), standard event types and a `rate_limit` kind. The agent still only pulls (D19).
-- [x] **D33. Rate-limit autonomy.** Amends D23. A second kind is eligible for bounded autonomy: a `rate_limit` on one client the policy lists as eligible, for at most 300 seconds, expired by the system itself, when the code, the pinned manifest and the pinned policy all list it. Protected targets are denied. Restricting one flow stays eligible; both are on by default in bounded-autonomy mode.
-- [x] **D34. One policy gate.** Every action request, whoever makes it, has one of four outcomes from trusted code: automatic (within the configured limits), approval (greater impact; checked again before it runs), denied (over a hard limit or at a protected target) or recommendation (no connector supports it; saved for review, never sent). A plan's combined impact is checked, repeated actions are capped, and the action ID is the operation ID that makes a retry harmless.
-- [x] **D35. The Response agent's options.** Response always compares the options: the listed ones and any it makes itself from the declared operations (steps, targets, timing and follow-up). An option it made runs only with the operator's exact approval the first time and is saved as a draft; once a person reviews and pins it, it is a listed option whose tiers come from the policy. An operation no connector supports is a recommendation.
-- [x] **D36. Approval queue.** A request that needs approval waits in an inbox while the agent goes on detecting, investigating and answering within its limits; the gate runs again before an approved request does. Amends the single analysis-and-approval slot of D10 and D17.
-- [x] **D37. The agents' names.** Detection (the watch's rules, thresholds and anomaly detector, with no model), Investigation (Monitor until revision 9) and Response (Decision until revision 9), renamed everywhere: code, store, tools, dashboard and docs. The Mapper keeps its name.
-- [ ] Person B confirms D32–D37, by approving pull request #19 or with a dated note here.
-
-Revision 10 (2026-11-21). Person A made these decisions while planning:
-
-- [x] **D25, note for revision 10.** Q17–Q23 land on the branch `attach` in Q's pull request (#19), one commit per task, each pushed once its local checks pass; `v4.0.0` is tagged after them. Person A approves these changes alone, including changes to `AGENTS.md`'s safety boundaries, the policy, the contract and interfaces: they need no Person B approval. Live checks use the calls left of revision 9's 60.
-- [x] **D38. The simplest connection.** Attach watches a system at once and makes tokens and restarts the project only when a person lets the agent act (a system that needs the adapter still restarts once at attach); `--yes` takes every safe default; a Compose label (`bounded-response.attach`) says how a service attaches, and `bounded-agent attach` with no argument attaches every labeled project, watching only, after one yes; attach's draft is complete for contract 1.1.0's targeted controls; the review shows every part and asks one confirmation (`--parts` keeps the walk), and for a drafted system offers the protected targets and a five-minute automatic rate limit. Amends D26: beside `docker compose ls` and `config`, attach may run one more fixed, read-only command on this computer's engine, `docker compose logs --no-color --tail 50 <service>`, to propose a log format; nothing it reads is kept. Amends D27: one confirmation pins.
-- [x] **D39. Approve anywhere.** Every waiting request can be answered from the terminal (`requests`, `approve`, `reject`, `follow`) or a dashboard (each system's, or the one for every system), with the same gate, review, grant and record; the terminal reaches the agent over loopback with a per-run token in the agent's runtime folder, and never holds a grant. *(Revision 12: `follow` replaces `console`, and there are no desktop notifications.)* An attached system's agent analyzes with no dashboard open by default, bounded autonomy acting only within the pinned policy's automatic limits. Amends D17's headless rule.
-- [x] **D40. Disable, enable, detach.** `disable` pauses an agent in place (no scans, analyses or controls; held grants cleared and waiting requests expired), persistently; `enable` resumes from where it left off; disable and detach offer the undo of each lasting control the agent left, each approved by the person; enabled agents start at login, paused ones stay paused *(revision 12: when the person said yes at attach, the default)*.
-- [x] No Person B confirmation is needed for D38–D40 (D25's note for revision 10).
-
-Revision 11 (2026-11-21). Person A made these decisions while planning:
-
-- [x] **D25, note for revision 11.** Q24–Q28 land on the branch `attach` in Q's pull request (#19) after Q23, one commit per task, each pushed once its local checks pass; `v4.0.0` is tagged after them. Revision 10's exception doesn't extend to them: their changes to `AGENTS.md`'s safety boundaries and to decision 0002's budget need both people (D25). *Replaced by D25's note for revision 12: Person A approves them alone.* Section X is built on a branch `cleanup` from `main` once #19 has merged, before the other sections' branches (or they rebase onto it), one commit per task, as one pull request that Person B reviews; its glossary (X1) needs both people. Section Y follows X on its own branch, under D25. Each section's live checks stay within a cap Person A sets before they run.
-- [x] **D41. One loop.** Once attached, a system's agent runs one loop: the Mapper maps the system at attach as well as on request (attaching is the person asking; a scan never runs it); Detection, with no model, hands its flags to Investigation, and both keep their names (D37); Response proposes and the gate judges; the Executor applies, at once within the automatic limits or after approval; then Investigation analyzes what each control or undo did (one follow-up each, at most three per incident) before the agent watches again. A rejection makes Response think again, at most twice per incident, without the rejected option and preferring less disruptive ones; a rejection's reason is data, and a re-thought proposal is judged by the gate like any other *(amended in revision 12; it was never automatic in its incident)*. Amends D28, and replaces the fixed answer to a rejection.
-- [x] **D42. Clean up.** After section Q, one pass makes the repository consistent without changing what it does: one glossary whose words every doc, page, message, model instruction and internal name uses (a public name changes only with a fallback until the next major version, and the contract's field names never change in 1.x); docs with one index and the how-to apart from the history; dead code and superseded tools removed; LF line endings and one formatter. No behavior, policy, tier, contract or grant changes.
-- [x] **D43. Everyday use.** `bounded-agent demo` runs a synthetic copy of the lab's sign-in app in a loopback process of its own, a system `AGENTS.md`'s boundary names once Y1 lands; recipes for well-known apps observe only until a person adds an admin call; each system has a daily model budget, past which it flags and analyzes nothing; setup may name a local model server.
-- [ ] Person B confirms D42 and D43, by approving the pull requests that build them or with a dated note here. *D41 needs no confirmation since revision 12.*
-
-Revision 12 (2026-11-21). Person A made these decisions while making section
-Q's open tasks specific:
-
-- [x] **D25, note for revision 12.** Q17–Q28 stay on the branch `attach` in pull request #19, with their lab changes in lab pull request #12, and `v4.0.0` is tagged after them. Person A approves all of them alone, Q24–Q28 included (replacing revision 11's note on them), and agent contract 1.2.0 (D44). One agent builds them in the order under [Building Q17–Q28][q-full], pushing each task's commit once its checks pass, and stops for every step that needs a person. Their live checks are one session with a new cap of 60 model calls, recorded in [docs/releases/v4.md](docs/releases/v4.md).
-- [x] **D44. Declared protected targets.** Agent contract 1.2.0, MINOR and additive: a targeted action may list the targets the system always refuses (`protected_targets`), so attach's draft protects them without a person typing them. The draft adds loopback for address targets, and the review shows them for the person to confirm or add to.
-- [x] **Amendments.** D38: after the pin, the review restarts the system's agent once instead of the agent noticing the pin by itself. D39: no desktop notifications (Q20d dropped), and the terminal's live view is `bounded-agent follow`, since "console" is the lab's. D40: attach asks whether to start the agent at login, yes by default. D41: a re-thought proposal is judged by the gate like any other, so one within the automatic limits runs on its own.
-- [x] No Person B confirmation is needed for revision 12's decisions (D25's note for revision 12).
-- [x] **Settled while building Q17–Q28** (2026-11-21, Person A). Q's done-when attaches the sign-in app by its label (`attach --yes`, which drafts), and Q18b keeps a shipped manifest for an attach by name. Q18a watches first only a system whose manifest attach drafts. A labeled adapter system is named after its one labeled service (`bastion`). Q26c's cap counts re-thinks, so the no-model fixed order keeps its steps, and an inbox request is re-thought only when Response can run. Q27c's side-effect undo is proposed by trusted code, with no model call, and waits for approval. A manifest with no comparison model has its standard `login` events as flows, for the Mapper. `BRA_LOGIN_HOME` names the home whose login items the agent writes.
-
-Section X (2026-11-22). Person A made these choices before it was built:
-
-- [x] **D25, note for section X.** Section X is built on the branch `cleanup` from `main`, one commit per task, each pushed once the offline suite passes. Person A approves it alone, the glossary and the reworded, pinned-again policies included; it needs no Person B confirmation. Its live check is capped at 25 model calls, recorded in [docs/releases/X-cleanup.md](docs/releases/X-cleanup.md).
-- [x] **D25, note for X8 and section Z.** X8's fixes land on the branch `cleanup` in section X's pull request, one commit per task. Person A approves them alone, D45's safety change, the reworded policy and `AGENTS.md` included. Their live check uses the calls left of section X's 25 *(raised to 30 on 2026-11-22; 26 used)*.
-- [x] **D45. Evidence on a long run.** A system that speaks the agent contract holds only its newest events, so evidence is the capture's window (the last 60 minutes), not the whole run. Events that only left the log are no gap; a missing, changed or unrecorded event prevents any control. An automatic action needs the whole window, and the whole run where the manifest describes approved changes; on part of a window a control needs approval, and its request says so. An undo whose control event left the log needs the system to name that event as the control's last change. The warehouse connector still needs the whole run. No action, limit, target or tier changes ([0002](docs/decisions/0002-autonomy-policy.md), seventh amendment).
-
-Section Z (2026-11-23). Person A made these choices before it was built:
-
-- [x] **D25, note for section Z.** Section Z is built on the branch `reliability` from `main`, one commit per task, each pushed once the offline suite passes, as one pull request. Person A approves it alone, its safety boundary, policy and manifest changes included; it needs no Person B confirmation. Its live check is capped at 15 model calls, recorded in `docs/releases/`.
-- [x] **D46. Every flag has an answer.** When the Response agent's reply is refused or invalid, or its budget is spent, trusted code's fixed order proposes the least disruptive eligible option that stops the activity or, when none stops all of it, the least disruptive one that stops part of it, saying what it leaves open; it is marked as chosen by trusted code, passes the Policy Gate and always needs approval. A model that can't be reached is tried again after 30 seconds, then 1, 2, 4, 8 and 15 minutes, until the flagged events leave the window; one that answers badly is tried once more, as before. With no model, nothing is proposed (Z1c declined): a line says why. A request that expired unseen is listed until it is dismissed, at most 24 hours. Amends 0002's "retried once, never in a loop".
-- [x] **D47. Undo what is in effect.** Each lasting control that Bounded Response applied, newest first, has its undo offered, and proposed once by itself, one at a time; one that a later control or the mission requires is refused, at the proposal and again before the write. A targeted control applied outside is offered for undo target by target, and a temporary control may be lifted early, only when a person asks. Every undo still needs an exact approval. `/mcp` answers only with the local API token, and everything a person can do on one dashboard works from the terminal, and answering and asking from the hub, with the same checks and record.
-- [x] **D48. The rest of a long run.** Amends D45. The warehouse connector judges the window as the contract connector does. `[watch] window_minutes` (5 to 60, default 60) sets the window. The watch keeps a run's approved changes and its counts of requests and receipts, so an older change still covers its activity; without every event of the run seen, nothing changes from D45. Options are reviewed against the capture's flows and the run's. Trusted code leaves out of the comparison the flagged events of a unit that all came before a verified control that stopped it, when its follow-up found it contained and nothing has flagged it since; what it leaves out is frozen into the capture, bound by its digest, and shown.
+- [x] **D25. Change control.** Each section on its own branch, one commit per task, one pull request per repository. Person A approves sections Q17–Q28, X and Z alone; otherwise [AGENTS.md](AGENTS.md#change-control)'s rules apply. Live checks stay within a cap that Person A sets first.
+- [x] **D26. Install and attach.** Installed like a program, from its release; `bounded-agent attach` does the rest, with fixed read-only Compose commands, for local Docker Compose projects with synthetic data whose owners agreed.
+- [x] **D27. Local pinning.** A person's review pins an attached system's manifest and reference in a local lock.
+- [x] **D28. The Mapper agent.** A pinned map changes the comparison; an unreviewed one only adds caution.
+- [x] **D29. Attack knowledge.** A vetted subset of ATT&CK and D3FEND; a tag is never proof or authority (section T).
+- [x] **D30. Decision history.** Recorded and consulted; it never grants or relaxes anything (section U).
+- [x] **D31. More options.** More controls, container-level ones always after approval, and choices that apply none (section V).
+- [x] **D32. Attach like USB-C.** One event format, one kind of request, one Policy Gate; agent contract 1.1.0.
+- [x] **D33. Rate-limit autonomy.** A second kind that may run automatically: one client, at most 300 seconds, lifted by the system.
+- [x] **D34. One Policy Gate.** Automatic, approval, denied or recommendation, for every request.
+- [x] **D35. Own options.** The Response agent may make a plan; it needs approval the first time, and a person may pin it.
+- [x] **D36. The inbox.** A request waits while the instance goes on, and is judged again when approved.
+- [x] **D37. The agents' names.** Detection, Investigation, Response and Mapper.
+- [x] **D38. The simplest connection.** Attach watches at once; one confirmation lets it act; a Compose label says how a service attaches.
+- [x] **D39. Approve anywhere.** The dashboard, the terminal and the hub, with the same checks and record; analyses with no dashboard open, for an attached system.
+- [x] **D40. Disable, enable, detach.** In place, persistently, offering the undo of what it left.
+- [x] **D41. One loop.** Mapping at attach, at most two re-thinks per incident, one follow-up per action and three per incident.
+- [x] **D42. Clean up.** One glossary, one index, one style; nothing behaves differently.
+- [x] **D43. Everyday use.** A demo, recipes, reports, a daily model budget (section Y).
+- [x] **D44. Declared protected targets.** Agent contract 1.2.0.
+- [x] **D45. Evidence on a long run.** Evidence is the window, not the whole run. *Amended by D48.*
+- [x] **D46. Every flag has an answer.** Trusted code answers a reply that can't be used, for approval; a model that can't be reached is tried again until the flags leave the window; with no model, nothing is proposed.
+- [x] **D47. Undo what is in effect, from every place.** Each control in effect can be undone; what a dashboard does works from the terminal; `/mcp` needs the local API token.
+- [x] **D48. The rest of a long run.** The warehouse connector and the window as a setting; approved changes and answered activity carried over; options reviewed against the run's flows.
+- [ ] Person B confirms D25–D37 (by approving the pull requests that built them, or with a dated note here), and D42 and D43.
 
 ---
 
 ## Done
 
-What revisions 1–7 finished. Each section's full task list, with its ticks and
-evidence links, is in [revision 7's checklist][rev7].
+What is finished. The full task lists of revisions 1–7, with their ticks and evidence links, are in [revision
+7's checklist][rev7]; each later section names its own.
 
 ### Course deliverable (RC)
 
@@ -464,6 +379,21 @@ re-thinks and follow-ups. Agent pull request #19 (`caee620`); lab pull request #
 Revision 8: the flow graph, the Mapper agent, draft and pinned maps, caution before review, and drift. Agent
 pull request #18. Record: [docs/releases/S-mapper.md](docs/releases/S-mapper.md).
 
+### X. Clean up the repository
+
+Decisions D42 and D45: one glossary, used everywhere; docs with one index and one doc for each part of the loop; dead
+code removed; LF endings and ruff; tests by area; and what a review of every doc found, fixed, long runs (D45)
+included. Agent pull request #20 (`a1bfabd`). The tasks are in [the checklist it merged with][x-full]; its live checks
+that need a person are [above](#left-for-a-person). Record: [docs/releases/X-cleanup.md](docs/releases/X-cleanup.md).
+
+### Z. Reliability and safety gaps
+
+Decisions D46 to D48: every flag ends in an analysis, a proposal or a line that says why; trusted code answers a reply
+that can't be used, for approval, and every request passes one Policy Gate; a model that can't be reached is tried
+again; what expired unseen is listed; everything a dashboard does works from the terminal, and asking from the hub;
+`/mcp` needs a token; each control in effect can be undone; and the rest of a long run. The tasks are in [the checklist
+at its last task][z-full]. Record: [docs/releases/Z-reliability.md](docs/releases/Z-reliability.md).
+
 [rev7]: https://github.com/andrewhe6/bounded-response-agent/blob/053760a535d6e67d204eb9e0458b2e7701b3d830/CHECKLIST.md
 [rev7-coverage]: https://github.com/andrewhe6/bounded-response-agent/blob/053760a535d6e67d204eb9e0458b2e7701b3d830/CHECKLIST.md#course-description-coverage
 [rev7-decisions]: https://github.com/andrewhe6/bounded-response-agent/blob/053760a535d6e67d204eb9e0458b2e7701b3d830/CHECKLIST.md#decisions-already-made-2026-11-09
@@ -471,3 +401,5 @@ pull request #18. Record: [docs/releases/S-mapper.md](docs/releases/S-mapper.md)
 [rev7-n]: https://github.com/andrewhe6/bounded-response-agent/blob/053760a535d6e67d204eb9e0458b2e7701b3d830/CHECKLIST.md#n-product
 [rev7-o]: https://github.com/andrewhe6/bounded-response-agent/blob/053760a535d6e67d204eb9e0458b2e7701b3d830/CHECKLIST.md#o-connectable-systems
 [q-full]: https://github.com/andrewhe6/bounded-response-agent/blob/caee6209f005a18dd9ab6df415cb431c512e758d/CHECKLIST.md#q-attach-to-any-system
+[x-full]: https://github.com/andrewhe6/bounded-response-agent/blob/a1bfabdb8bf8a72bb5793864ae1ab9d4dcfd2057/CHECKLIST.md#x-clean-up-the-repository
+[z-full]: https://github.com/andrewhe6/bounded-response-agent/blob/75f6757f236ea69f19c34cef3989dd37a38e1d82/CHECKLIST.md#z-reliability-and-safety-gaps

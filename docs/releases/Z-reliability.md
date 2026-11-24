@@ -48,6 +48,7 @@ No action, limit, target, tier, rule or review date changed.
 | After Z5b and Z5e, Z5d, Z5c and Z5f, Z5a | 2,022, 2,025, 2,052, 2,069 passed |
 | After the follow-up fixes of the review | 2,072 passed |
 | After the fix the live run found, and this record | 2,073 passed |
+| After the checklist cleanup and decision 0005 | 2,074 passed |
 | `ruff check .` | All checks passed |
 | The warehouse lab's `verify.py` (no lab change), from its branch `attach` | Passed in process, with `--local` and in Docker |
 | The warehouse connector reading the lab in Docker (no model, no control) | The run whole, the scan complete, the capture current with what is carried over |

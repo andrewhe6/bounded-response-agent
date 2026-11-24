@@ -58,6 +58,7 @@ Why it is built this way. Each keeps the words of its time.
 - [0002](decisions/0002-autonomy-policy.md): the policy format and the model budget
 - [0003](decisions/0003-product.md): from demo to product
 - [0004](decisions/0004-connectable-systems.md): connectable systems
+- [0005](decisions/0005-revisions-8-to-12.md): attaching, the loop, the cleanup and reliability
 
 [CHECKLIST.md](../CHECKLIST.md) is the plan, with the decisions in force.
 
