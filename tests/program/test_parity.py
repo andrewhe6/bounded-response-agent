@@ -148,6 +148,7 @@ def test_the_watch_is_switched_and_audited(s, say, monkeypatch):
     assert say.lines[-1].startswith("signin: the watch is off.")
     assert audited("watch_switched") == [{"on": False, "by": "operator", "source": "terminal"}]
     assert terminal.watch("signin", "on", say, agent=agent) == 0 and s.app.state.watch.enabled is True
+    assert say.lines[-1] == "signin: the watch is on. Scanning goes on at the next scan."  # found live
     monkeypatch.setattr(RuntimeJournal, "append", lambda *_: (_ for _ in ()).throw(OSError("full")))
     assert terminal.watch("signin", "off", say, agent=agent) == 1  # watching less happens only once recorded
     assert s.app.state.watch.enabled is True

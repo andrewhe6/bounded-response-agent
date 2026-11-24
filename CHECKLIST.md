@@ -281,7 +281,7 @@ controls), Y5 and Y6 (budget and storage), Y8 (a drafted comparison).
   - [x] **Z5d The flow review.** It saw the capture's flows; the watch's own graph holds the run's. Each option is reviewed against both, so that a flow seen hours ago adds caution. Evidence: `tests/core/test_caution.py`.
   - [x] **Z5e Event IDs.** The shipped manifests took six digits, so after 999,999 events no citation was valid. They take the contract's six to twelve now, pinned again ([manifests/lock.json](manifests/lock.json)).
   - [x] **Z5f Activity already answered.** Found live: once its limit ran out, and for the rest of the hour, a client that was found contained still counted as observed suspicious activity, so the next client's limit "would not stop every observed suspicious flow" and waited for approval. Trusted code leaves out, for every option, a unit whose flagged events all came before a verified control that stopped it, when its follow-up found it contained and nothing has flagged it since (D48). Evidence: `tests/contract/test_carried.py`, [already answered](docs/parts/response.md#activity-already-answered).
-- [ ] **Z6 Verify and document.** Tests for each task; the part docs, commands, API, threat model (T46) and decision 0002 where a check changes; live checks within a cap Person A sets, recorded in `docs/releases/`.
+- [x] **Z6 Verify and document.** Tests for each task; the part docs, commands, API, threat model (T46, T47) and decision 0002 (its ninth and tenth amendments, and its budget's fifth); the warehouse lab's `verify.py` in three modes; live on the sign-in app, 15 of 15 calls, recorded in [Z-reliability.md](docs/releases/Z-reliability.md). *Found and fixed in review: a follow-up's contained finding dropped what was flagged elsewhere, and a follow-up without evidence counted as contained.*
 - **Done when:**
   - [x] Every flag ends in an analysis, a proposal, or a line that says why there is none and when it is tried again.
   - [x] Everything a person can do on one dashboard works from the terminal, with the same checks and record.
@@ -304,7 +304,7 @@ Revision 8 is done when:
 - [ ] The Response agent chooses among more options of more kinds, each reviewed, verified and needing approval unless its kind may run automatically (V).
 - [ ] The repository uses one set of terms, its docs have one index, and nothing behaves differently for it (X).
 - [ ] Bounded Response can be tried with one command, says why it isn't acting, reports each incident, and runs for weeks within a daily model budget (Y).
-- [ ] Every flag has an answer, every answer works from every place, and no endpoint is open (Z).
+- [x] Every flag has an answer, every answer works from every place, and no endpoint is open (Z; [Z-reliability.md](docs/releases/Z-reliability.md)).
 - [ ] The offline suite passes with nothing deselected, and each section's live checks are recorded with their real outcomes.
 
 ## Decisions

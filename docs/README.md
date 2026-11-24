@@ -66,7 +66,7 @@ Why it is built this way. Each keeps the words of its time.
 Live records: what ran, what happened, and what was found. Each keeps the words of its time.
 
 - [RC](releases/RC.md), [MVP](releases/MVP.md), [v2](releases/v2.md), [S: the Mapper](releases/S-mapper.md),
-  [v4](releases/v4.md), [X: the cleanup](releases/X-cleanup.md)
+  [v4](releases/v4.md), [X: the cleanup](releases/X-cleanup.md), [Z: reliability](releases/Z-reliability.md)
 - Draft contracts that aren't built: [orders platform](contracts/orders-v1/README.md), and the superseded
   [warehouse v1](contracts/warehouse-v1/README.md)
 - [A page that moved](warehouse-integration.md), which the lab's README still links to

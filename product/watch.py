@@ -511,6 +511,8 @@ class Watch:
             self.note("info", "watch switched on" if enabled else "watch switched off")
             if not enabled:
                 self.status, self.message = "off", "The automatic watch is off."
+            elif self.status == "off":  # found live (section Z): it still said so until the next scan
+                self.status, self.message = "starting", "Scanning goes on at the next scan."
 
     def _retry_text(self) -> str:
         view = self.retry_view()
