@@ -30,7 +30,9 @@ CONNECTOR_NAME = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 # The watch's limits: (default, lowest, highest).
 WATCH_LIMITS = {"scan_seconds": (2, 2, 30), "undo_quiet_seconds": (30, 10, 600),
                 # Q27a: how long a verified control or undo settles before its follow-up analysis.
-                "follow_up_seconds": (30, 10, 600)}
+                "follow_up_seconds": (30, 10, 600),
+                # Z5b (D48): how much of a run an analysis compares, and an automatic action needs whole.
+                "window_minutes": (60, 5, 60)}
 # The watch's switches, with their defaults (N8): an analysis may start with no dashboard open.
 WATCH_FLAGS = {"analyze_headless": False}
 # Keys an older template had, accepted and ignored so an existing file keeps working: the hourly
@@ -61,6 +63,7 @@ class WatchSettings:
     scan_seconds: int = WATCH_LIMITS["scan_seconds"][0]
     undo_quiet_seconds: int = WATCH_LIMITS["undo_quiet_seconds"][0]
     follow_up_seconds: int = WATCH_LIMITS["follow_up_seconds"][0]
+    window_minutes: int = WATCH_LIMITS["window_minutes"][0]
     retired: tuple[str, ...] = ()
     analyze_headless: bool = WATCH_FLAGS["analyze_headless"]
 

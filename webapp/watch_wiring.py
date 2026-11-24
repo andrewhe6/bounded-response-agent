@@ -63,6 +63,8 @@ class WatchWiring:
                 "response": {"status": self.response_state["status"], "message": self.response_state.get("message", ""),
                              "action": proposal.get("action"), "target": proposal.get("target"),
                              "proposal_id": proposal.get("proposal_id"),
+                             # Z1a: trusted code's own pick, after a reply it couldn't use.
+                             "fixed_order": (proposal.get("fixed_order") or {}).get("why"),
                              "api_rounds": self.response_state.get("api_rounds", 0),
                              "retryable": bool(self.response_state.get("retryable")),
                              "stale_reason": self.response_state.get("stale_reason"),
@@ -86,7 +88,8 @@ class WatchWiring:
                              "action": undo.get("action"), "kind": undo.get("kind"),
                              "reverses": undo.get("reverses"), "expires_at": undo.get("expires_at"),
                              # What could be proposed next, most urgent first (see restore_candidates).
-                             "candidates": [{key: item[key] for key in ("key", "kind", "origin", "action", "reverses")}
+                             "candidates": [{**{key: item[key] for key in ("key", "kind", "origin", "action", "reverses")},
+                                             "auto": item.get("auto", True) and not item.get("needed_by")}
                                             for item in self.rollback_state["candidates"]]},
                 # The execution or rollback that finished last reported the mission requirement unmet.
                 "mission_failed": bool((self.finished["last"] or {}).get("mission_failed")),
@@ -105,7 +108,7 @@ class WatchWiring:
                 settings = deps.load_settings()
             except ValueError as error:
                 return str(error)
-            response = await self.launch_investigation(watch_loop.AUTO_MINUTES, settings, auto=True)
+            response = await self.launch_investigation(self.watch.settings.window_minutes, settings, auto=True)
             if response.status_code != 202:
                 return json.loads(response.body).get("error", "Refused.")
             if self.investigation_state["status"] == "unavailable":
@@ -143,6 +146,18 @@ class WatchWiring:
             return JSONResponse({"error": "Supply exactly {\"enabled\": true|false}."}, status_code=400)
         if data["enabled"] and getattr(self, "paused", False):
             return JSONResponse({"error": "This instance is disabled: enable it to watch."}, status_code=409)
+        if data["enabled"] != self.watch.enabled:
+            try:
+                deps.RuntimeJournal().append("audit", {
+                    "audit_id": "AUD-" + secrets.token_hex(6).upper(),
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                    "event_type": "watch_switched", "subject_id": "watch",
+                    "details": json.dumps({"on": data["enabled"], "by": "operator", "source": self.source_of(request)},
+                                          separators=(",", ":"))})
+            except (OSError, ValueError):
+                if not data["enabled"]:  # watching less happens only once it is recorded
+                    return JSONResponse({"error": "The switch could not be recorded, so the watch stays on."},
+                                        status_code=503)
         self.watch.set_enabled(data["enabled"])
         return JSONResponse(self.watch.view(), headers={"Cache-Control": "no-store"})
 
@@ -185,12 +200,13 @@ class WatchWiring:
                 "created_at": datetime.now(timezone.utc).isoformat(),
                 "event_type": "detection_relearned", "subject_id": "anomaly_detector",
                 "details": json.dumps({"by": "operator", "state_before": detector.state,
-                                       "series_forgotten": len(detector.profile["series"])},
+                                       "series_forgotten": len(detector.profile["series"]),
+                                       "source": self.source_of(request)},
                                       separators=(",", ":"))})
         except (OSError, ValueError):
             return JSONResponse({"error": "The request could not be recorded, so the learned rates stay."},
                                 status_code=503)
         detector.relearn()
-        self.watch.note("agent", "the operator asked the detector to learn the counters' rates again: until it "
+        self.watch.note("agent", f"the operator asked the detector{self.where(request)} to learn the counters' rates again: until it "
                                  "is ready, only the reviewed limits and the event rules flag")
         return JSONResponse(self.detection_view(), headers={"Cache-Control": "no-store"})

@@ -102,7 +102,7 @@ export function renderHeader(overview, now = new Date()) {
     byId(id).classList.toggle('needs-attention', destination?.id === id);
   }
   const watch = overview.watch || {};
-  const waiting = system.status === 'blocked' && watch.pending_alerts > 0;
+  const waiting = (system.status === 'blocked' && watch.pending_alerts > 0) || Boolean(watch.gave_up);
   show(byId('analyze-now'), waiting && !(overview.analysis && overview.analysis.running));
 
   const banner = byId('system-banner');

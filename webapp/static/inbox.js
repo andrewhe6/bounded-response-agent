@@ -3,13 +3,27 @@
 // gate and the review again before the Execution agent applies exactly it.
 
 import { byId, fill, h, show } from './dom.js';
-import { actionLabel, humanize } from './format.js';
+import { actionLabel, humanize, localTime } from './format.js';
 
 // Pure: one waiting request's words, for the list and the confirmation.
 export function requestWords(item) {
   const parameters = Object.entries(item.parameters || {}).map(([name, value]) => `${humanize(name)} ${value}`);
   const minutes = item.duration_seconds ? `for ${Math.round(item.duration_seconds / 60)} min` : null;
   return [actionLabel(item.action), item.target, ...parameters, minutes].filter(Boolean).join(' · ');
+}
+
+// Z1d (pure): how many things wait for a person, for the page's title: the card, the inbox and an undo or repair.
+export function waitingCount(overview) {
+  const response = overview.response || {};
+  const proposal = response.proposal || {};
+  const card = response.status === 'completed' && proposal.approval_required === true && !response.operator_choice ? 1 : 0;
+  const restore = overview.restore && overview.restore.status === 'proposed' ? 1 : 0;
+  return card + restore + ((overview.inbox && overview.inbox.waiting) || []).length;
+}
+
+export function pageTitle(overview) {
+  const waiting = waitingCount(overview);
+  return `${waiting ? `(${waiting}) ` : ''}Bounded Response dashboard`;
 }
 
 export function renderInbox(overview, act) {
@@ -28,5 +42,11 @@ export function renderInbox(overview, act) {
     h('ul', null, inbox.decided.map((item) => h('li', null,
       h('strong', null, item.state === 'denied' ? 'Denied: ' : 'Recommendation: '),
       `${actionLabel(item.operation)} ${item.target || ''} — ${item.reason || ''}`)))) : null;
-  fill(byId('inbox-body'), waiting, decided);
+  const lapsed = inbox.expired || [];
+  const expired = lapsed.length ? h('div', { class: 'notice warn' }, 'Expired unanswered:',
+    h('ul', { class: 'inbox' }, lapsed.map((item) => h('li', null,
+      h('p', null, requestWords(item)),
+      h('p', { class: 'muted' }, `${localTime(item.ended_at)}: ${item.reason}.`),
+      h('div', { class: 'actions' }, h('button', { type: 'button', class: 'ghost', onclick: () => act.dismiss(item.action_id) }, 'Dismiss')))))) : null;
+  fill(byId('inbox-body'), waiting, expired, decided);
 }

@@ -28,7 +28,10 @@ from product.approvals import approvals
 from product.comparison import less_disruptive_eligible
 from webapp import deps
 
-FOLLOW_UP_FIELDS = ("selected_by", "replaces_selected_by", "after_rejection", "agent_note", "rejected_actions")
+# What belongs to the replaced proposal alone: its request, the gate's answer to it, its plan and who chose it.
+OWN_FIELDS = ("selected_by", "replaces_selected_by", "after_rejection", "agent_note", "rejected_actions",
+              "action_id", "gate", "plan_id", "step", "plan_own", "option_name", "rethink", "fixed_order")
+ALLOWED = {"automatic", "approval"}  # the gate's outcomes that let a request wait for a person
 MAX_REASON = 300  # a rejection's reason (Q26a): the operator's note, data, never an instruction
 MAX_RETHINKS = 2  # Q26c: re-thought proposals per incident; after a third rejection Bounded Response stops proposing
 
@@ -61,10 +64,15 @@ class Review:
         comparison = proposal["observed_comparison"]
         others = [item for item in comparison["candidates"] if item["action"] != candidate["action"]]
         affected = "; ".join(f"{item['function']}: {item['effect']}" for item in candidate["affected_functions"])
-        kept = {key: value for key, value in proposal.items() if key not in FOLLOW_UP_FIELDS}
+        kept = {key: value for key, value in proposal.items() if key not in OWN_FIELDS}
         return {**kept, "proposal_id": "DEC-" + secrets.token_hex(6).upper(),
                 "created_at": datetime.now(timezone.utc).isoformat(),
+                "action_id": "OP-" + secrets.token_hex(6).upper(),  # its own request: its own operation ID
                 "action": candidate["action"], "target": candidate["target"],
+                # The option's usual values (a targeted option's); one with an exact target takes none.
+                "parameters": dict(candidate.get("parameters") or {}),
+                "duration_seconds": candidate.get("duration_seconds"), "option": "listed", "steps": [],
+                "recommendations": [], "why_more_disruptive": None,
                 "reason": reason[:2000],
                 "mission_impact": f"{candidate['mission_disruption']} Affected functions: {affected or 'none'}."[:1000],
                 "alternatives": [{"action": item["action"], "tradeoff": item["mission_disruption"][:300]}
@@ -101,9 +109,8 @@ class Review:
         lesser = set(less_disruptive_eligible(comparison, proposal["action"])) - set(rejected)
         eligible = [item for item in comparison["candidates"] if item["action"] in lesser
                     and self.connector.catalog.selectable(item["action"], policy["record"]) is None]
-        if eligible:
-            candidate = max(eligible, key=lambda item: item["disruption_rank"])
-            return self.alternative_proposal(
+        for candidate in sorted(eligible, key=lambda item: -item["disruption_rank"]):
+            followup = self.alternative_proposal(
                 proposal, candidate,
                 f"The operator rejected {proposal['action']} ({proposal['proposal_id']}). {candidate['action']} is "
                 "the next less disruptive response that trusted code's checks find eligible and able to stop "
@@ -111,15 +118,20 @@ class Review:
                 selected_by="application", after_rejection="less_disruptive", rejected_actions=rejected,
                 agent_note=f"You rejected {proposal['action']}. This is the next less disruptive response that "
                            "would still stop the observed activity.")
+            if self.judge_request(followup)["outcome"] in ALLOWED:
+                return followup
         if proposal.get("selected_by") == "operator":
             return None
-        return {**proposal, "proposal_id": "DEC-" + secrets.token_hex(6).upper(),
+        kept = {key: value for key, value in proposal.items() if key not in ("action_id", "gate", "fixed_order")}
+        again = {**kept, "proposal_id": "DEC-" + secrets.token_hex(6).upper(),
+                "action_id": "OP-" + secrets.token_hex(6).upper(), "selected_by": "application",
                 "created_at": datetime.now(timezone.utc).isoformat(),
                 "replaces_proposal_id": proposal["proposal_id"],
                 "after_rejection": "resuggested", "rejected_actions": rejected,
                 "agent_note": f"You rejected {proposal['action']}. The checks find no less disruptive response "
                               "that would stop the observed activity, so Bounded Response suggests it once more. "
                               "Rejecting it again ends this response; monitoring continues."}
+        return again if self.judge_request(again)["outcome"] in ALLOWED else None
 
     async def response_choose(self, request: Request) -> Any:
         """C6c: the operator picks another checked option; trusted code builds its proposal.
@@ -148,15 +160,20 @@ class Review:
             candidate = next((item for item in comparison["candidates"] if item["action"] == data["action"]), None)
             policy = self.proposal_evidence.references.lookup("response_policies", self.connector.policy_id) \
                 if self.proposal_evidence is not None else {}
-            if (candidate is None or data["action"] in {proposal["action"], self.connector.catalog.MONITORING}
-                    or data["target"] != candidate["target"] or not candidate["preconditions_hold"]
+            # A targeted option may be aimed at any target the evidence names for it.
+            named = (candidate or {}).get("targets") or [(candidate or {}).get("target")]
+            if (candidate is None or data["action"] == self.connector.catalog.MONITORING
+                    or (data["action"], data["target"]) == (proposal["action"], proposal["target"])
+                    or data["target"] not in named or not candidate["preconditions_hold"]
                     or not candidate["executable"] or policy.get("status") != "ok"
                     or self.connector.catalog.selectable(data["action"], policy["record"]) is not None):
                 return JSONResponse({"error": "That option is not eligible now."}, status_code=409)
             if not await self.proposal_is_current():
                 return JSONResponse({"error": "Proposal expired or evidence changed."}, status_code=409)
+            support = [event_id for event_id in candidate["supporting_event_ids"]] if (
+                data["target"] == candidate["target"]) else []
             chosen = self.alternative_proposal(
-                proposal, candidate,
+                proposal, {**candidate, "target": data["target"], "supporting_event_ids": support},
                 f"Operator selected {data['action']} from the comparison trusted code checked, "
                 f"instead of the proposed {proposal['action']} ({proposal['proposal_id']}). "
                 f"{candidate['could_stop']}",
@@ -165,6 +182,10 @@ class Review:
                 # monitoring when Investigation found routine activity.
                 replaces_selected_by=proposal.get("selected_by") or "model",
                 **({"rejected_actions": proposal["rejected_actions"]} if proposal.get("rejected_actions") else {}))
+            # The gate judges the chosen request as it judges a model's (found in section Z: it wasn't).
+            judged = self.judge_request(chosen)
+            if judged["outcome"] not in ALLOWED:
+                return JSONResponse({"error": f"The policy gate refuses it: {judged['reason']}."}, status_code=409)
             try:
                 deps.RuntimeJournal().append("audit", {
                     "audit_id": "AUD-" + secrets.token_hex(6).upper(),
@@ -174,18 +195,22 @@ class Review:
                                            "target": chosen["target"], "replaced_proposal": proposal["proposal_id"],
                                            "replaced_action": proposal["action"],
                                            "replaced_selected_by": chosen["replaces_selected_by"],
+                                           "source": self.source_of(request),
                                            "run": chosen["run_id"], "evidence": chosen["evidence_digest"]},
                                           separators=(",", ":"))})
             except (OSError, ValueError):
                 return JSONResponse({"error": "Operator selection could not be recorded."}, status_code=503)
+            self.note_request(proposal, "cleared", reason="the operator chose another option")
             approvals.offer(chosen, deps.RuntimeJournal())
-            self.response_state.update({"proposal": chosen, "approval_request": None,
+            self.response_state.update({"proposal": chosen, "approval_request": None, "autonomy": None,
                                         "message": f"Operator selected {chosen['action']}. Approve it to execute, "
                                               "or reject it."})
-            self.watch.note("agent", f"operator chose {chosen['action']} instead of {proposal['action']}: "
+            where = self.where(request)
+            self.watch.note("agent", f"operator chose {chosen['action']} instead of {proposal['action']}{where}: "
                                      "awaiting your approval")
-            self.incident("operator_chose", f"the operator chose {chosen['action']} instead of {proposal['action']}",
-                          stage="proposed", refs={"proposals": [chosen["proposal_id"]]}, action=chosen["action"])
+            self.incident("operator_chose", f"the operator chose {chosen['action']} instead of {proposal['action']}{where}",
+                          stage="proposed", refs={"proposals": [chosen["proposal_id"]]}, action=chosen["action"],
+                          source=self.source_of(request))
             return JSONResponse(deepcopy(self.response_state), headers={"Cache-Control": "no-store"})
 
     async def record_response_review(self, request: Request) -> Any:
@@ -232,6 +257,15 @@ class Review:
         refusal = self.write_refusal() if control_approval else None
         if refusal is not None:
             return JSONResponse({"error": refusal}, status_code=409)
+        if control_approval:  # the gate runs again before an approved request does (D36), on the card too
+            judged = self.judge_now(proposal)
+            if judged["outcome"] not in ALLOWED:
+                self.note_request({**proposal, "gate": judged}, judged["outcome"])
+                approvals.withdraw(judged["reason"])
+                self.response_state.update({"status": "denied", "gate": judged,
+                                            "message": f"The policy gate refuses it now: {judged['reason']}."})
+                return JSONResponse({"error": f"The policy gate refuses it now: {judged['reason']}."},
+                                    status_code=409)
         if control_approval:
             self.grant = await self.grants.issue(proposal, self.investigation_state["report"],
                                                             self.proposal_evidence)
@@ -431,6 +465,7 @@ class Review:
                                            "run": followup["run_id"], "evidence": followup["evidence_digest"],
                                            "model_called": False}, separators=(",", ":"))})
             except (OSError, ValueError):
+                self.note_request(followup, "cleared", reason="it could not be recorded")
                 followup = None  # unrecorded, so not offered: the rejection stands as final
         if followup is None:
             self.response_state["message"] = ("Rejected. No control changed. Bounded Response stops proposing and keeps "

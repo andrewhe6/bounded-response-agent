@@ -87,24 +87,28 @@ Denied and failed outcomes are a control's own effect and are never judged.
 | `[watch] scan_seconds` | 2 | 2–30 |
 | `[watch] undo_quiet_seconds` | 30 | 10–600 |
 | `[watch] analyze_headless` | off from a clone, on for an attached system | on or off |
+| `[watch] window_minutes` | 60: what an analysis compares | 5–60 |
 | `[detection] warmup_seconds` | 120, and at least 6 scans | 30–3600 |
 | `[detection] spike_sigma` | 4.0 | 2–10 |
 | `[detection] spike_ratio` | 3.0 | 1.5–20 |
 
-A refused analysis is retried every 30 seconds. The detector keeps at most 512 series and 40 recent
+A refused analysis is retried every 30 seconds, and one that failed as
+[Investigation](investigation.md#when-an-analysis-fails) says. The detector keeps at most 512 series and 40 recent
 anomalies.
 
 ## What it never does
 
 - It never calls a model, proves intent, or grants anything.
 - It never analyzes activity that a control already stopped, or its own probes.
+- It doesn't flag what happens while Bounded Response writes its own control: those few seconds of events are
+  read by the next analysis, not by the rules.
 - It never invents a missing fact: an unreadable system is *down*, and the log says what to fix.
 
 ## Where to see it
 
 - The dashboard's Activity tab (FLAG lines, and SCAN lines when you tick SCAN), the Evidence tab (each event
   with its rule, each anomaly), and the System tab (the detector's state, and *Learn the rates again*).
-- `bounded-agent follow <system>`.
+- `bounded-agent follow <system>`; `watch <system>` switches it, and `relearn <system>` learns the rates again.
 
 ## Code and tests
 

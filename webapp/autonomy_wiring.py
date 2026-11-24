@@ -152,7 +152,8 @@ class AutonomyWiring:
                 "audit_id": "AUD-" + secrets.token_hex(6).upper(),
                 "created_at": datetime.now(timezone.utc).isoformat(),
                 "event_type": "autonomy_mode_changed", "subject_id": "bounded_autonomy",
-                "details": json.dumps({"from": before, "to": mode, "by": "operator"}, separators=(",", ":"))})
+                "details": json.dumps({"from": before, "to": mode, "by": "operator",
+                                       "source": self.source_of(request)}, separators=(",", ":"))})
         except (OSError, ValueError):
             recorded = False
         if looser:
@@ -169,9 +170,9 @@ class AutonomyWiring:
         if mode == autonomy.OBSERVE and before != autonomy.OBSERVE:
             self.revoke_authority("the operator switched Bounded Response to Observe only")
         if mode != before:
-            self.watch.note("agent", MODE_NOTES[mode] or "Bounded autonomy switched on: Bounded Response may apply "
+            self.watch.note("agent", (MODE_NOTES[mode] or "Bounded autonomy switched on: Bounded Response may apply "
                             f"{', '.join(self.autonomy_view()['eligible_actions']) or 'nothing'} by policy, "
-                            "within its limits")
+                            "within its limits") + (f" (switched{self.where(request)})" if self.where(request) else ""))
         return JSONResponse({**self.autonomy_view(), "recorded": recorded}, headers=NO_STORE)
 
     # ----- revoking pending authority (N6) -----
@@ -287,7 +288,27 @@ class AutonomyWiring:
         record = {**gate.request(proposal, served_system(self.connector)), "gate": proposal.get("gate"), **fields}
         if state == "applied":
             record["at"] = datetime.now(timezone.utc).isoformat()
+        if state == "expired":  # Z1d: listed until a person dismisses it, at most a day
+            record["ended_at"] = datetime.now(timezone.utc).isoformat()
         self.store.save_request(record, state)
+
+    def judge_now(self, proposal: dict[str, Any], evidence: Any = None) -> dict[str, Any]:
+        """The Policy Gate's outcome for one proposal now, on its capture's references: nothing is saved."""
+        evidence = evidence if evidence is not None else self.proposal_evidence
+        policy = self.connector.pinned_policy(evidence.references) if evidence is not None else None
+        return gate.judge(gate.request(proposal, served_system(self.connector)), catalog=self.connector.catalog,
+                          policy=policy, history=self.applied_requests(), now=datetime.now(timezone.utc),
+                          **gate.plan_context(proposal))
+
+    def judge_request(self, proposal: dict[str, Any]) -> dict[str, Any]:
+        """One proposal's action request, saved first and then judged (Q11): the Response agent's proposal,
+        the option the operator chose and the fixed order's answer all come here (Z1a)."""
+        if not proposal.get("action_id"):
+            proposal["action_id"] = "OP-" + secrets.token_hex(6).upper()
+        self.store.save_request(gate.request(proposal, served_system(self.connector)), "requested")
+        proposal["gate"] = self.judge_now(proposal)
+        self.note_request(proposal, proposal["gate"]["outcome"])
+        return proposal["gate"]
 
     def judge_proposal(self) -> bool:
         """One policy gate for the Response proposal: its action request is saved first, then judged.
@@ -300,19 +321,10 @@ class AutonomyWiring:
         self.save_recommendations(proposal)
         if proposal["action"] == self.connector.catalog.MONITORING:
             return True
-        if not proposal.get("action_id"):
-            proposal["action_id"] = "OP-" + secrets.token_hex(6).upper()
         self.join_plan(proposal)
-        evidence = self.proposal_evidence
-        policy = self.connector.pinned_policy(evidence.references) if evidence is not None else None
-        request = gate.request(proposal, served_system(self.connector))
-        self.store.save_request(request, "requested")
-        result = gate.judge(request, catalog=self.connector.catalog, policy=policy, history=self.applied_requests(),
-                            now=datetime.now(timezone.utc), **gate.plan_context(proposal))
-        proposal["gate"] = result
+        result = self.judge_request(proposal)
         if proposal.get("option") == "own":
             self.save_draft_option(proposal)
-        self.note_request(proposal, result["outcome"])
         if result["outcome"] in {"automatic", "approval"}:
             return True
         denied = result["outcome"] == "denied"
@@ -449,7 +461,8 @@ class AutonomyWiring:
                 mode=self.autonomy_mode, store_available=self.store.available, policy=policy,
                 policy_pinned=policy is not None, proposal=proposal, report=report, current=current,
                 executing=self.executor_state["status"] == "running" or self.rollback_state["status"] == "running",
-                ledger=self.autonomy_ledger(now, policy), now=now, catalog=self.connector.catalog)
+                ledger=self.autonomy_ledger(now, policy), now=now, catalog=self.connector.catalog,
+                window_minutes=self.watch.settings.window_minutes)
             refusal = self.write_refusal()
             if result["authorized"] and refusal is not None:
                 result = {**result, "authorized": False, "reason": refusal}

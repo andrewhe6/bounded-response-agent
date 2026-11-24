@@ -1,11 +1,20 @@
-"""Answer the instances from the terminal (Q20, decision D39): `requests`, `approve`, `reject`, `undo`, `follow`.
+"""Answer and steer the instances from the terminal (Q20, Z2; decisions D39 and D47).
 
-    bounded-agent requests [SYSTEM]                     what waits for a person, in each running instance
+    bounded-agent requests [SYSTEM] [--dismiss ID]      what waits for a person, in each running instance, and
+                                                        what expired unanswered until it is dismissed
     bounded-agent approve ACTION-ID [--yes]             approve one exactly, then its real outcome
     bounded-agent reject ACTION-ID [--reason TEXT]      reject one, with an optional reason (data, never an
                                                         instruction)
     bounded-agent undo ACTION-ID                        ask for the undo of a verified control; it then waits
                                                         for the same approval as any undo
+    bounded-agent undo SYSTEM [EVENT-ID]                what can be undone or repaired there, or ask for one
+    bounded-agent choose SYSTEM [ACTION] [--target T]   the other eligible options, or choose one; it then
+                                                        waits for approval
+    bounded-agent analyze SYSTEM [--no-wait]            start an analysis (Analyze now), then its outcome
+    bounded-agent map SYSTEM [--yes]                    map the system again, then the draft's outcome
+    bounded-agent mode SYSTEM [bounded|approval|observe]  its mode, or switch it
+    bounded-agent watch SYSTEM [on|off]                 whether its watch is on, or switch it
+    bounded-agent relearn SYSTEM [--yes]                learn the counters' rates again
     bounded-agent follow SYSTEM [--no-ask]              its loop, one line per step, asking when a request waits
 
 Each attached system's instance listens on loopback. The terminal reaches it with the per-run local API
@@ -29,11 +38,13 @@ from bounded_agent import agents, systems
 from bounded_agent.ask import Asker
 from bounded_agent.systems import Attached
 from product.gate import why_waiting
+from product.paths import SYSTEM_NAME
 
 TOKEN_FILE = "agent.token"
 SOURCE = "terminal"
 POLL_SECONDS = 2.0
 OUTCOME_SECONDS = 90         # how long approve waits for the control's verified outcome
+ANALYSIS_SECONDS = 600       # how long analyze and map wait for theirs
 MONITORING = "continue_monitoring"
 Transport = Callable[[str, str, dict[str, str], bytes | None], tuple[int, Any]]
 
@@ -174,13 +185,18 @@ def show(row: dict[str, Any], say: Callable[[str], None]) -> None:
     say(f"  evidence: {', '.join(row['events']) or 'none named'}; expires {row['expires_at'] or 'with its evidence'}")
 
 
-def requests(system: str | None, say: Callable[[str], None] = print, *, found: list[Agent] | None = None) -> int:
-    """`bounded-agent requests [SYSTEM]`: what waits for you in each running instance."""
+def requests(system: str | None, say: Callable[[str], None] = print, *, found: list[Agent] | None = None,
+             dismiss: str | None = None) -> int:
+    """`bounded-agent requests [SYSTEM] [--dismiss ID]`: what waits for you in each running instance, and what
+    expired unanswered (Z1d) until you dismiss it."""
     found = running(system, say) if found is None else found
-    rows = []
+    if dismiss is not None:
+        return dismiss_expired(dismiss, found, say)
+    rows, expired = [], []
     for agent in found:
         try:
             rows += waiting_in(agent)
+            expired += [(agent.system, item) for item in agent.get("/api/inbox").get("expired") or []]
         except Unreachable as problem:
             say(str(problem))
     for row in rows:
@@ -189,7 +205,26 @@ def requests(system: str | None, say: Callable[[str], None] = print, *, found: l
             + (" [--reason TEXT]" if row["where"] != "undo" else ""))
     if found and not rows:
         say("Nothing waits for you.")
+    for name, item in expired:
+        say(f"{name}  {item['action_id']}  {item['action']} -> {item['target']}  expired unanswered at "
+            f"{item['ended_at'][:19].replace('T', ' ')} UTC ({item['reason']})")
+        say(f"  seen it: bounded-agent requests --dismiss {item['action_id']}  |  look again: bounded-agent analyze {name}")
     return 0
+
+
+def dismiss_expired(action_id: str, found: list[Agent], say: Callable[[str], None]) -> int:
+    """You have seen an expired request (or `all` of them): it leaves the list, and nothing else changes."""
+    done = False
+    for agent in found:
+        status, reply = agent.call("POST", "/api/inbox/dismiss", {"action_id": action_id})
+        if status == 200:
+            done = True
+            say(f"{agent.system}: dismissed; {len((reply or {}).get('expired') or [])} expired request(s) still listed.")
+        elif status != 409:
+            say(f"{agent.system}: {(reply or {}).get('error', 'refused') if type(reply) is dict else 'no answer'}")
+    if found and not done:
+        say(f"No expired request has the ID {action_id[:40]}.")
+    return 0 if done else 1
 
 
 def _find(action_id: str, found: list[Agent], say: Callable[[str], None]) -> tuple[Agent, dict[str, Any]] | None:
@@ -312,8 +347,56 @@ def request_undo(agent: Agent, action_id: str) -> tuple[dict[str, Any] | None, s
     return waiting(agent.system, {}, {}, reply)[0], ""
 
 
-def undo(action_id: str, say: Callable[[str], None] = print, *, found: list[Agent] | None = None) -> int:
-    """Ask for the undo of the verified control an action ID applied; it then waits for approval."""
+def undoable(agent: Agent, say: Callable[[str], None]) -> int:
+    """`bounded-agent undo SYSTEM`: what can be undone or repaired there now, and how to ask for each."""
+    rows = agent.get("/api/rollback").get("candidates") or []
+    if not rows:
+        say(f"{agent.system}: nothing can be undone or repaired now.")
+    for row in rows:
+        if row["kind"] == "repair":
+            what = f"a failed service: {row['action']} on {row['target']}"
+        else:
+            what = (f"{row['reverses']} on {row['target']}, applied "
+                    + ("outside Bounded Response" if row["origin"] == "outside" else "by Bounded Response")
+                    + (f" ({row['action_id']})" if row.get("action_id") else "")
+                    + (f"; ends by itself at {row['ends_at']}" if row.get("ends_at") else ""))
+        say(f"{agent.system}  {row['key']}  {what}")
+        say(f"  not yet: {', '.join(row['needed_by'])} needs it" if row.get("needed_by") else
+            f"  ask: bounded-agent undo {agent.system} {row['key']}")
+    return 0
+
+
+def undo_key(agent: Agent, key: str, say: Callable[[str], None]) -> int:
+    """`bounded-agent undo SYSTEM EVENT-ID`: ask for that undo or repair, whoever applied the control."""
+    row = next((item for item in agent.get("/api/rollback").get("candidates") or [] if item["key"] == key), None)
+    if row is None:
+        say(f"Nothing named {key[:40]} can be undone or repaired in {agent.system} (bounded-agent undo {agent.system}).")
+        return 1
+    status, reply = agent.call("POST", "/api/rollback/request", {name: row[name] for name in ("key", "action", "target")})
+    made = (reply or {}).get("proposal") if type(reply) is dict else None
+    if status != 200 or not made:
+        say(f"Refused: {refusal(reply)}")
+        return 1
+    say(f"The {'repair' if made['kind'] == 'repair' else 'undo'} {made['rollback_id']} ({made['action']} on {made['target']}) "
+        f"waits for your approval: bounded-agent approve {made['rollback_id']}")
+    return 0
+
+
+def refusal(reply: Any) -> str:
+    return reply.get("error", "Bounded Response refused it") if type(reply) is dict else "no answer"
+
+
+def undo(action_id: str, say: Callable[[str], None] = print, *, found: list[Agent] | None = None,
+         key: str | None = None) -> int:
+    """Ask for the undo of the verified control an action ID applied; it then waits for approval. A system's
+    name lists what can be undone there, and with an event ID asks for that one (Z2)."""
+    if SYSTEM_NAME.fullmatch(action_id):
+        hits = running(action_id, say) if found is None else [agent for agent in found if agent.system == action_id]
+        if not hits:
+            if found is not None:
+                say(f"No running instance is named {action_id[:40]} (bounded-agent list).")
+            return 1
+        return undo_key(hits[0], key, say) if key else undoable(hits[0], say)
     found = running(None, say) if found is None else found
     for agent in found:
         row, error = request_undo(agent, action_id)
@@ -328,6 +411,214 @@ def undo(action_id: str, say: Callable[[str], None] = print, *, found: list[Agen
     if found:
         say(f"No control the instances applied with the ID {action_id[:40]} can be undone now.")
     return 1
+
+
+# ----- steering one instance (Z2): what a dashboard's buttons do, over the same routes -----
+
+MODES = {"bounded_autonomy": "the controls the policy lets run automatically may run without your approval, within its "
+                             "limits; everything else, and every undo, waits for you",
+         "approval_only": "every control, undo and repair waits for your approval",
+         "observe_only": "it watches, analyzes and proposes, and nothing is approved or applied; what waits is withdrawn"}
+
+
+def one(system: str, say: Callable[[str], None], agent: Agent | None = None) -> Agent | None:
+    """One attached system's running instance, or None with why."""
+    if agent is not None:
+        return agent
+    found = running(system, say)
+    return found[0] if found else None
+
+
+def mode(system: str, wanted: str | None, asker: Asker, say: Callable[[str], None] = print, *,
+         agent: Agent | None = None) -> int:
+    """`bounded-agent mode SYSTEM [MODE]`: the mode, or switch it, as the dashboard's header does: a mode that
+    allows more applies only once it is recorded."""
+    agent = one(system, say, agent)
+    if agent is None:
+        return 1
+    now = agent.get("/api/autonomy")
+    if wanted is None:
+        say(f"{system}: {words(now['mode'])}: {MODES.get(now['mode'], '')}.")
+        if now.get("eligible_actions"):
+            say(f"  may run automatically by the policy: {', '.join(now['eligible_actions'])}; "
+                f"{now.get('used')} of {now.get('limit')} used")
+        return 0
+    wanted = next(name for name in MODES if name.startswith(wanted))  # the command offers these three
+    if wanted == now["mode"]:
+        say(f"{system} is already in {words(wanted)}.")
+        return 0
+    say(f"{words(wanted)}: {MODES[wanted]}.")
+    if not asker.yes("mode", f"Switch {system} from {words(now['mode'])} to {words(wanted)}?", default=asker.assume_yes):
+        say("Left as it is.")
+        return 1
+    status, reply = agent.call("POST", "/api/autonomy", {"mode": wanted})
+    if status != 200:
+        say(f"Not switched: {refusal(reply)}")
+        return 1
+    say(f"{system} is in {words(wanted)}." + ("" if reply.get("recorded", True) else " It couldn't be recorded in the audit."))
+    return 0
+
+
+def words(name: str) -> str:
+    return name.replace("_", " ").capitalize()
+
+
+def options(response: dict[str, Any]) -> list[dict[str, Any]]:
+    """The other eligible options of the proposal that waits, one row for each target an option may take."""
+    proposal = response.get("proposal")
+    if response.get("status") != "completed" or not proposal or response.get("operator_choice"):
+        return []
+    rows = []
+    for item in (proposal.get("observed_comparison") or {}).get("candidates") or []:
+        if item.get("action") == MONITORING or not item.get("preconditions_hold") or not item.get("executable"):
+            continue
+        for target in item.get("targets") or [item.get("target")]:
+            if (item["action"], target) != (proposal.get("action"), proposal.get("target")):
+                rows.append({"action": item["action"], "target": target,
+                             "stops": bool(item.get("would_stop_observed_activity")),
+                             "disruption": item.get("disruption_rank")})
+    return rows
+
+
+def choose(system: str, action: str | None, target: str | None, say: Callable[[str], None] = print, *,
+           agent: Agent | None = None) -> int:
+    """`bounded-agent choose SYSTEM [ACTION] [--target TARGET]`: the other eligible options of the proposal that
+    waits, or choose one. Trusted code builds its proposal, the Policy Gate judges it, and it waits for approval."""
+    agent = one(system, say, agent)
+    if agent is None:
+        return 1
+    response = agent.get("/api/response")
+    rows = options(response)
+    if not rows:
+        say(f"{system}: no proposal waits with another option to choose (bounded-agent requests {system}).")
+        return 1
+    proposal = response["proposal"]
+    if action is None:
+        say(f"{system} proposes {proposal['action']} -> {proposal['target'] or 'no target'}. You may choose instead:")
+        for row in rows:
+            say(f"  {row['action']} -> {row['target']}  ({'stops the activity' if row['stops'] else 'stops part of it'}, "
+                f"disruption {row['disruption']})")
+        say(f"  choose: bounded-agent choose {system} ACTION [--target TARGET]")
+        return 0
+    hits = [row for row in rows if row["action"] == action and target in (None, row["target"])]
+    if len(hits) != 1:
+        say(f"Name one option{' and its --target' if len(hits) > 1 else ''}: "
+            + ("; ".join(f"{row['action']} -> {row['target']}" for row in (hits or rows))) + ".")
+        return 1
+    status, reply = agent.call("POST", "/api/response/choose", {
+        "proposal_id": proposal["proposal_id"], "action": hits[0]["action"], "target": hits[0]["target"]})
+    if status != 200 or not (reply or {}).get("proposal"):
+        say(f"Refused: {refusal(reply)}")
+        return 1
+    made = reply["proposal"]
+    say(f"Chosen: {made['action']} -> {made['target']} ({_values(made)}). It waits for your approval: "
+        f"bounded-agent approve {made['action_id']}")
+    return 0
+
+
+def analyze(system: str, say: Callable[[str], None] = print, *, wait: bool = True, agent: Agent | None = None,
+            sleep: Callable[[float], None] = time.sleep, seconds: float = ANALYSIS_SECONDS) -> int:
+    """`bounded-agent analyze SYSTEM`: Analyze now, within its own model budget, then how it ended."""
+    agent = one(system, say, agent)
+    if agent is None:
+        return 1
+    overview = agent.get("/api/overview?log_after=0")
+    status, reply = agent.call("POST", "/api/analysis/start", {
+        "minutes": (overview.get("watch") or {}).get("window_minutes", 60),
+        "mode": (overview.get("connector") or {}).get("id", "")})
+    if status != 202:
+        say(f"Not started: {refusal(reply)}")
+        return 1
+    say(f"{system}: an analysis started: Investigation, then Response.")
+    if not wait:
+        return 0
+    deadline = time.monotonic() + seconds
+    while True:
+        data = agent.get("/api/overview?log_after=0")
+        if not (data.get("analysis") or {}).get("running"):
+            break
+        if time.monotonic() > deadline:
+            say(f"Still running after {seconds:.0f} s: bounded-agent follow {system} shows how it ends.")
+            return 1
+        sleep(1.0)
+    stopped = data["analysis"]["investigation"]
+    report = stopped.get("report")
+    if not report:
+        say(f"Investigation: {stopped.get('status')}: {stopped.get('message', '')}")
+        return 1
+    say(f"Investigation: {words(report['risk_level'])} ({report['confidence']} confidence): {report['assessment']}")
+    response = data.get("response") or {}
+    made = response.get("proposal")
+    if not made:
+        say(f"Response: {response.get('status')}: {response.get('message', '')}")
+        return 1
+    say(f"Response: {made['action']}" + (f" -> {made['target']}" if made.get("target") else "")
+        + (f"; the gate: {made['gate']['outcome']}" if made.get("gate") else ""))
+    for row in waiting(system, response, data.get("inbox") or {}, data.get("restore") or {}):
+        show(row, say)
+        say(f"  answer: bounded-agent approve {row['id']}  |  bounded-agent reject {row['id']}")
+    return 0
+
+
+def map_again(system: str, asker: Asker, say: Callable[[str], None] = print, *, agent: Agent | None = None,
+              sleep: Callable[[float], None] = time.sleep, seconds: float = ANALYSIS_SECONDS) -> int:
+    """`bounded-agent map SYSTEM`: one mapping, within the Mapper agent's own budget, then what it drafted."""
+    agent = one(system, say, agent)
+    if agent is None:
+        return 1
+    if not asker.yes("map", f"Map {system} again? It may spend up to 4 model calls and 100,000 tokens, and changes nothing",
+                     default=asker.assume_yes):
+        say("Nothing was mapped.")
+        return 1
+    status, reply = agent.call("POST", "/api/map/start", {"map": True})
+    if status != 202:
+        say(f"Not started: {refusal(reply)}")
+        return 1
+    deadline = time.monotonic() + seconds
+    while True:
+        mapper = agent.get("/api/map").get("mapper") or {}
+        if not mapper.get("running"):
+            break
+        if time.monotonic() > deadline:
+            say(f"Still mapping after {seconds:.0f} s: the System tab shows how it ends.")
+            return 1
+        sleep(1.0)
+    say(f"{system}: {mapper.get('status')}: {mapper.get('message', '')}")
+    if mapper.get("draft"):
+        say(f"  {mapper['draft']}; review it: bounded-agent review {system}")
+    return 0 if mapper.get("status") == "completed" else 1
+
+
+def watch(system: str, switch: str | None, say: Callable[[str], None] = print, *, agent: Agent | None = None) -> int:
+    """`bounded-agent watch SYSTEM [on|off]`: whether its watch is on, or switch it (audited)."""
+    agent = one(system, say, agent)
+    if agent is None:
+        return 1
+    if switch is not None:
+        status, reply = agent.call("POST", "/api/watch", {"enabled": switch == "on"})
+        if status != 200:
+            say(f"Not switched: {refusal(reply)}")
+            return 1
+    state = agent.get("/api/watch")
+    say(f"{system}: the watch is {'on' if state.get('enabled') else 'off'}. {state.get('message', '')}")
+    return 0
+
+
+def relearn(system: str, asker: Asker, say: Callable[[str], None] = print, *, agent: Agent | None = None) -> int:
+    """`bounded-agent relearn SYSTEM`: the detector forgets the rates it learned and learns them again (audited)."""
+    agent = one(system, say, agent)
+    if agent is None:
+        return 1
+    if not asker.yes("relearn", f"Learn {system}'s rates again? Until it is ready, only the reviewed limits and the rules flag",
+                     default=asker.assume_yes):
+        say("The learned rates stay.")
+        return 1
+    status, reply = agent.call("POST", "/api/detection", {"relearn": True})
+    if status != 200:
+        say(f"Refused: {refusal(reply)}")
+        return 1
+    say(f"{system}: the detector learns the rates again.")
+    return 0
 
 
 # ----- one line per system (Q22b) -----
@@ -355,12 +646,18 @@ def status(say: Callable[[str], None] = print, *, connect: Callable[[Attached], 
             parts.append(f"mode {row['mode'].replace('_', ' ').capitalize()}")
         if row["state"] in {"watching", "paused"}:
             parts.append(f"{len(row['waiting'])} waiting")
+            if row["expired"]:
+                parts.append(f"{len(row['expired'])} expired unanswered")
             if row.get("stage"):
                 parts.append(f"stage {stage_words(row['stage'])}")
             if row.get("headless"):
                 parts.append("analyzes with no dashboard open")
+            if row.get("window", 60) != 60:
+                parts.append(f"compares {row['window']} minutes")
         parts.append(row["link"] or "no dashboard")
         say("  ".join(parts))
+        if row["notice"]:
+            say(f"  {row['notice']}")
     return 0
 
 

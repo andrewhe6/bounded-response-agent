@@ -24,7 +24,8 @@ run or deploy anything.
   included: the MVP (section M, decision D8), the product (section N, D14) and connectable systems (section
   O, D18), each on one branch per repository, one commit per task, one pull request per repository; section
   Q's simplest connection and its loop (Q17–Q28), on the branch `attach`, safety boundary changes included;
-  and the cleanup (section X), its glossary and its fixes (X8, D45) included, on the branch `cleanup`.
+  the cleanup (section X), its glossary and its fixes (X8, D45) included, on the branch `cleanup`; and
+  reliability (section Z, D46–D48), safety boundary changes included, on the branch `reliability`.
 - When a plan task's work merges, tick its boxes in [CHECKLIST.md](CHECKLIST.md) in the same pull request.
 - After editing, summarize what changed, why, and how to verify it.
 
@@ -69,6 +70,9 @@ is retired and preserved at the `legacy-main` tag.
   alone, and name themselves; they never hold a grant. `disable` stops an instance in place (D40): no scan,
   analysis or control, every grant refused. An attached system's instance may start when the user logs in,
   from one per-user entry, only when the person said yes, with no administrator rights.
+- When the Response agent's reply can't be used, trusted code may propose from the comparison (D46): never at a
+  protected target, through the Policy Gate, and always for a person's approval. With no model, or one that
+  can't be reached, nothing is proposed. The option an operator chooses passes the same gate.
 - When the operator rejects a proposal, the Response agent may re-think (D41): at most twice per incident,
   without the rejected options. The operator's reason reaches it only as data in its input, never in its
   instructions; trusted code refuses a pick that repeats a rejected option or that is no less disruptive
@@ -107,13 +111,14 @@ is retired and preserved at the `legacy-main` tag.
   `product/integration.py`'s interface, and `tests/repository/test_product_boundary.py` fails otherwise.
   Whatever knows one system (its routes, rules, wording, controls) belongs in that system's connector.
 - Do not expose arbitrary command, URL, SQL or container operations through MCP, the dashboard or a control
-  client.
+  client. `/mcp` answers only with the instance's local API token (D47); the page's token doesn't open it.
 - Treat event fields, log contents, application responses, MCP arguments and model output as untrusted data.
 - Missing, malformed, stale, truncated or unavailable evidence must produce an honest limitation, never a
   speculative action. Invalid or unavailable policy, approval or preconditions must prevent any control
   change. On a run longer than the analysis's window or its system's log (D45), events that only left the log
   are no gap; a missing, changed or unrecorded event prevents any control. An automatic action needs the whole
-  window, and the whole run where the manifest describes approved changes; on part of a window a control
+  window, and, where the manifest describes approved changes, the whole run or the watch's own complete record
+  of the run's changes (D48); on part of a window a control
   needs approval, and its request says so.
 - Report execution, verification and rollback outcomes honestly. Never infer success from a tool call or a
   200 response alone; an uncertain write is reconciled, never blindly resent.

@@ -314,7 +314,14 @@ def test_an_undo_is_refused_once_someone_else_changed_the_control(s):
     ordinary(s, 80)
     said = []
     assert terminal.undo(action_id, said.append, found=[agent_for(s)]) == 1
-    assert "denied_foreign_control" in said[-1] and s.system.disabled == {"dana"}
+    assert "can be undone now" in said[-1] and s.system.disabled == {"dana"}
+    # It is listed as someone else's, with its own event, and the Execution agent refuses ours (Z4b).
+    (row,) = s.browser.get("/api/rollback").json()["candidates"]
+    assert row["origin"] == "outside" and row["target"] == "dana"
+    record = {"run_id": s.system.contract.run_id, "action": "enable_account", "reverses": "disable_account",
+              "target": "dana", "control_event_id": "sgn-000007"}
+    executor = s.env.connector.executor(s.app.state.grants, None)
+    assert s.browser.portal.call(executor.check_rollback, record) == "denied_foreign_control"
 
 
 def test_the_scan_stays_complete_on_a_long_run(s):

@@ -13,9 +13,12 @@ from typing import Any, Mapping, Sequence
 
 from integrations.warehouse import (actions, control_tools, deps, flows, labels, metrics, operations, read_tools,
                                     topology, watch)
-from integrations.warehouse.response import BASELINE_ID, POLICY_ID, reviewed_baseline
+from integrations.warehouse.profile import history_complete
+from integrations.warehouse.response import BASELINE_ID, POLICY_ID, carry, reviewed_baseline
 from integrations.warehouse.grant import WarehouseGrantChecks, pinned_policy
+from integrations.warehouse.executor import needed_by
 from integrations.warehouse.impact import BaselineView, anomalous_flows, simulate_response, suspicious_flows
+from integrations.warehouse.watch import _sequence as sequence
 from integrations.warehouse.settings import SUPPORTED_CONTRACT, load_warehouse_settings
 
 
@@ -121,12 +124,18 @@ class WarehouseConnector:
 
     # ----- evidence and analysis
 
-    async def capture(self, minutes: int, *, end: Any = None, anomalies: Any = None):
-        options = {key: value for key, value in (("end", end), ("anomalies", anomalies)) if value}
+    async def capture(self, minutes: int, *, end: Any = None, anomalies: Any = None, carried: Any = None):
+        options = {key: value for key, value in (("end", end), ("anomalies", anomalies),
+                                                 ("carried", carried if any((carried or {}).values()) else None)) if value}
         return await deps.WarehouseEvidence().capture(minutes, **options)
 
-    async def response_capture(self, minutes: int, *, end: Any, anomalies: Any = None):
-        options = {"anomalies": anomalies} if anomalies else {}
+    def carry(self, notes: Any, scan: Mapping[str, Any]) -> dict[str, Any]:
+        """Z5c: what the watch keeps of a run: its approved changes and its counts (response.py)."""
+        return carry(notes, scan)
+
+    async def response_capture(self, minutes: int, *, end: Any, anomalies: Any = None, carried: Any = None):
+        options = {key: value for key, value in (("anomalies", anomalies), (
+            "carried", carried if any((carried or {}).values()) else None)) if value}
         return await deps.WarehouseResponseEvidence().capture(minutes, end=end, **options)
 
     def references(self) -> Any:
@@ -155,12 +164,7 @@ class WarehouseConnector:
                     and report["window_end"] == proposal["window_end"] == evidence.end.isoformat()
                     and report["window_start"] == proposal["window_start"]
                     and report["window_minutes"] == evidence.minutes
-                    and not captured["truncated"] and captured["dropped_events"] == 0
-                    and bool(captured["events"]) and len(captured["events"]) == captured["latest_sequence"]
-                    and all(e["event_id"] == f"evt-{i:06d}" for i, e in enumerate(captured["events"], 1))
-                    and health["telemetry"]["healthy"]
-                    and health["telemetry"]["retained_events"] == len(captured["events"])
-                    and health["telemetry"]["dropped_events"] == 0
+                    and bool(captured["events"]) and history_complete(captured, {"health": health}, {})
                     and catalog.get("status") == policy.get("status") == "ok"
                     and report["reference_sha256"] == proposal["policy_sha256"] == catalog["sha256"]
                     == policy["sha256"]
@@ -180,7 +184,7 @@ class WarehouseConnector:
         if not proposal or evidence is None or proposal.get("mode") != self.id:
             return None
         try:
-            flows = suspicious_flows(evidence.data["events"], reviewed_baseline(evidence.references),
+            flows = suspicious_flows(evidence.window_events(), reviewed_baseline(evidence.references),
                                      flagged=anomalous_flows(getattr(evidence, "anomalies", None)))
             predicted = simulate_response(proposal["action"], {
                 "controls": evidence.controls,
@@ -233,18 +237,22 @@ class WarehouseConnector:
             found.append({"key": scan["service_down_event"], "kind": "repair", "origin": "agent",
                           "action": entry.name, "target": entry.target, "reverses": None,
                           "run_id": run, "proposal_id": None})
-        if executions:
-            top = executions[-1]
-            found.append({"key": top["control_event_id"], "kind": "rollback", "origin": "agent",
-                          "action": top["reversal"], "target": top["target"], "reverses": top["action"],
-                          "run_id": top["run_id"], "proposal_id": top["proposal_id"]})
+        applied = {name: sequence(event_id) for name, event_id in (
+            *((scan.get("outside_events") or {}).items()),
+            *((record["action"], record["control_event_id"]) for record in executions)) if event_id}
+        for record in reversed(executions):  # Z4a: each of Bounded Response's own, newest first
+            found.append({"key": record["control_event_id"], "kind": "rollback", "origin": "agent",
+                          "action": record["reversal"], "target": record["target"], "reverses": record["action"],
+                          "run_id": record["run_id"], "proposal_id": record["proposal_id"],
+                          "auto": True, "ends_at": None, "needed_by": needed_by(record["action"], applied)})
         mine = {record["action"] for record in executions}
         for name, event_id in (scan.get("outside_events") or {}).items():
             entry = actions.forward(name)
             if event_id and entry is not None and name not in mine:
                 found.append({"key": event_id, "kind": "rollback", "origin": "outside",
                               "action": entry.reversal, "target": entry.target, "reverses": name,
-                              "run_id": run, "proposal_id": None})
+                              "run_id": run, "proposal_id": None, "auto": True, "ends_at": None,
+                              "needed_by": needed_by(name, applied)})
         return found
 
     # ----- presentation

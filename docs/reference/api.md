@@ -9,6 +9,8 @@ names every route.
 - Every request needs the loopback Host and, when the browser sends one, a same-origin Origin.
 - Every `/api/` route but `GET /api/agent` needs a token in `X-Dashboard-Token`: the page's own (a new one
   at each start), or the runtime folder's `agent.token` with `X-Bounded-Source: terminal` or `hub`.
+- `/mcp` needs `agent.token` too, as `Authorization: Bearer ...` or in `X-Dashboard-Token`. The page's token
+  doesn't open it. The agents call MCP in process and never use this route.
 - A state change is a `POST` with a small JSON body. Every answer runs the Policy Gate and the review again.
 - The page loads nothing from outside: its policy is `script-src 'self'`.
 
@@ -27,14 +29,14 @@ names every route.
 | `GET /api/model-use` | The model ledger, and the ledger of automatic actions |
 | `GET /api/investigation`, `POST /api/analysis/start` | The Investigation agent's state; start an analysis |
 | `GET /api/response`, `POST /api/response/review`, `/api/response/choose` | The proposal; approve or reject it; choose another option |
-| `GET /api/inbox`, `POST /api/inbox/review` | The inbox; answer a request in it |
+| `GET /api/inbox`, `POST /api/inbox/review`, `/api/inbox/dismiss` | The inbox, and what expired unanswered; answer a request in it; take an expired one off the list |
 | `GET /api/executor`, `POST /api/executor/start` | The Execution agent's state; run an approved control |
 | `GET /api/rollback`, `POST /api/rollback/request`, `/api/rollback/review` | Undo and repair: what could be proposed; ask for it; answer it |
 | `GET /api/watch`, `POST /api/watch` | The watch's state; switch it on or off |
 | `GET /api/autonomy`, `POST /api/autonomy` | The mode, the budget and the cooldown; change the mode |
 | `GET /api/detection`, `POST /api/detection` | The anomaly detector; learn the rates again |
 | `GET /api/map`, `POST /api/map/start` | The flow graph, the pinned map and the drift; map again |
-| `/mcp` | The MCP server, on loopback |
+| `/mcp` | The MCP server, on loopback, with the local API token |
 
 ## Routes of the hub
 
@@ -43,10 +45,15 @@ names every route.
 | `GET /`, `/static/{name}` | The page |
 | `GET /api/systems` | Every attached system: its state, mode, stage and what waits |
 | `POST /api/answer` | Approve or reject one request |
+| `POST /api/dismiss` | Take one expired request off its list |
+| `POST /api/choose` | Choose another option of the proposal that waits |
+| `POST /api/undo` | Ask for one undo or repair |
+| `POST /api/analyze`, `/api/map` | Start an analysis; map again |
+| `POST /api/mode` | Switch one instance's mode |
 | `POST /api/pause` | Disable or enable one instance |
 
 The hub has its own token, and reaches each instance with that instance's token, which never comes to the
-page.
+page. Each request is one fixed request to that instance's own route, with the same checks and record.
 
 ## MCP tools
 

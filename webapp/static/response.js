@@ -39,11 +39,35 @@ export function unreviewed(proposal, action) {
 
 // D45 (pure): what a long run's evidence leaves out, as the card says it; null when the window is whole.
 export function evidenceNotice(proposal) {
+  const short = windowNotice(proposal);
+  const held = heldNotice(proposal);
+  return held && short ? `${held} ${short}` : held || short;
+}
+
+// Z5b (pure): the window the analysis compared, when the operator set a shorter one than an hour; else null.
+export function windowNotice(proposal) {
+  const minutes = Math.round((Date.parse((proposal || {}).window_end) - Date.parse((proposal || {}).window_start)) / 60000);
+  return minutes > 0 && minutes < 60 ? `It compared the last ${minutes} minutes of the run.` : null;
+}
+
+function heldNotice(proposal) {
   const held = ((proposal || {}).observed_comparison || {}).history;
   if (held === 'part_window') {
     return "The system no longer holds this window's oldest events, so earlier activity in it could not be compared. A control needs your approval.";
   }
   return held === 'incomplete' ? 'The event history is incomplete, so no control is eligible.' : null;
+}
+
+// Z5f (pure): what the comparison leaves out as already answered; null when nothing is.
+export function answeredNotice(proposal) {
+  const answered = ((proposal || {}).observed_comparison || {}).answered || [];
+  return answered.length ? `Already answered, so left out: ${answered.map((item) => `${item.unit} (${actionLabel(item.action)})`).join('; ')}. Its follow-up found it contained, and nothing has flagged it since.` : null;
+}
+
+// Z1a (pure): the targets an option may be chosen for, the proposal's own left out; one with an exact target has one.
+export function choices(item, proposal) {
+  const named = (item.targets || []).length ? item.targets : [item.target];
+  return named.filter((target) => item.action !== proposal.action || target !== proposal.target).slice(0, 6);
 }
 
 function comparisonTable(proposal, act, choosable) {
@@ -60,7 +84,8 @@ function comparisonTable(proposal, act, choosable) {
   h('td', { class: item.preconditions_hold ? 'yes' : 'no' },
     item.preconditions_hold ? 'Yes' : (item.failed_preconditions || []).map(preconditionLabel).join('; ')),
   h('td', null, functions(item)),
-  h('td', null, choosable(item) ? h('button', { type: 'button', class: 'ghost', onclick: () => act.choose(proposal, item) }, 'Choose') : '')));
+  h('td', null, choosable(item) ? choices(item, proposal).map((target) => h('button', { type: 'button', class: 'ghost',
+    onclick: () => act.choose(proposal, { ...item, target }) }, (item.targets || []).length > 1 ? `Choose ${target}` : 'Choose')) : '')));
   return h('div', { class: 'table-wrap' }, h('table', { class: 'table' },
     h('thead', null, h('tr', null, ['Action', 'Stops the activity', 'Leaves open', 'Eligible now', 'Business cost', '']
       .map((name) => h('th', { scope: 'col' }, name)))),
@@ -132,7 +157,7 @@ export function renderResponse(overview, act) {
   else if (response.status === 'denied') chip('Denied', 'bad');
   else if (response.status === 'recommended') chip('Recommendation', 'info');
   else chip(monitoring ? 'Monitoring' : humanize(response.status), null);
-  const eligible = (item) => item.action !== proposal.action && item.action !== 'continue_monitoring' && item.preconditions_hold
+  const eligible = (item) => choices(item, proposal).length > 0 && item.action !== 'continue_monitoring' && item.preconditions_hold
     && item.executable && response.status === 'completed' && !response.operator_choice;
   fill(body,
     h('p', { class: 'lead' }, actionLabel(proposal.action)),
@@ -148,11 +173,12 @@ export function renderResponse(overview, act) {
         step.when === 'after' ? ' — after the step before is verified' : step.when === 'if_continues' ? ` — only if the activity goes on within ${step.within_seconds} s` : '')))) : null,
     (proposal.recommendations || []).length ? h('div', { class: 'notice' }, 'Recommended for a person (no connector here can do these):',
       h('ul', null, proposal.recommendations.map((item) => h('li', null, `${item.operation} ${item.target}: ${item.why}`)))) : null,
-    proposal.selected_by === 'application' ? h('p', { class: 'notice' }, "No model call: the Investigation agent found routine activity, and trusted code's checks agree.") : null,
+    proposal.selected_by === 'application' && monitoring ? h('p', { class: 'notice' }, "No model call: the Investigation agent found routine activity, and trusted code's checks agree.") : null,
     proposal.selected_by === 'operator' ? h('p', { class: 'notice' }, 'You chose this from the comparison.') : null,
     proposal.agent_note ? h('p', { class: proposal.after_rejection === 'resuggested' ? 'notice warn' : 'notice' }, proposal.agent_note) : null,
     autonomyNotice(monitoring ? null : response.autonomy, awaiting),
     evidenceNotice(proposal) ? h('p', { class: 'notice warn' }, evidenceNotice(proposal)) : null,
+    answeredNotice(proposal) ? h('p', { class: 'notice' }, answeredNotice(proposal)) : null,
     !monitoring && unreviewed(proposal, proposal.action) ? h('p', { class: 'notice warn' }, unreviewed(proposal, proposal.action).note) : null,
     proposal.plan_next ? h('p', { class: 'notice info' }, `Step 1 of 2. Once this is verified, Bounded Response analyzes again and proposes ${actionLabel(proposal.plan_next)}, which the system's own rules allow only after this step.`) : null,
     (proposal.less_disruptive_eligible || []).length ? h('p', { class: 'notice warn' },

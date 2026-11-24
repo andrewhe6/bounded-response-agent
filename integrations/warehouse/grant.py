@@ -13,9 +13,12 @@ from datetime import datetime, timezone
 
 from integrations.warehouse import actions
 from integrations.warehouse.actions import grantable, policy_covers
+from integrations.warehouse.adapter import gapless
 from integrations.warehouse.response import BASELINE_ID, POLICY_ID, comparison, mission_dependencies
 from integrations.warehouse.response import NEEDS_SUSPICIOUS_TRANSFER as NEEDS_SUSPICIOUS_TRANSFER_ACTIONS
 from integrations.warehouse.impact import BACKUP, EFFECTS
+from product.carried import NOTHING
+from product.comparison import INCOMPLETE
 from product.timeutil import timestamp
 
 # Updating the active policy requires deliberate review and a new pinned digest.
@@ -103,9 +106,7 @@ class WarehouseGrantChecks:
                     or proposal["window_end"] != report["window_end"]
                     or proposal["window_end"] != evidence.end.isoformat()
                     or report["window_minutes"] != evidence.minutes
-                    or evidence.data["truncated"] or evidence.data["dropped_events"]
-                    or len(evidence.data["events"]) != evidence.data["latest_sequence"]
-                    or any(e["event_id"] != f"evt-{i:06d}" for i, e in enumerate(evidence.data["events"], 1))):
+                    or not gapless(evidence.data)):
                 return False
             events = [item for item in evidence.data["events"]
                       if timestamp(proposal["window_start"]) <= timestamp(item["timestamp"]) <= evidence.end]
@@ -113,9 +114,10 @@ class WarehouseGrantChecks:
                 "latest_sequence": evidence.data["latest_sequence"], "run_id": evidence.run_id,
                 "health": evidence.health, "rules": evidence.rules, "controls": evidence.controls,
                 "mission_dependencies": mission_dependencies(evidence.references),
-                "anomalies": getattr(evidence, "anomalies", [])})
+                "anomalies": getattr(evidence, "anomalies", []), "history": evidence.history(),
+                "carried": getattr(evidence, "carried", NOTHING)})
             if (proposal["observed_comparison"] != checked
-                    or not checked["full_run_in_window"] or not checked["mission"]["mission_supported"]
+                    or checked["history"] == INCOMPLETE or not checked["mission"]["mission_supported"]
                     or not preconditions_hold(proposal, checked, evidence)):
                 return False
             return (await evidence.is_current()

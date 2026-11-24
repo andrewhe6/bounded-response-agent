@@ -67,7 +67,7 @@ flowchart LR
 
 | Map | Effect |
 | --- | --- |
-| No map, or a draft | Only caution: an option that may cut a flow which no baseline and no pinned map covers never runs automatically. The card says "May interrupt an unreviewed flow" |
+| No map, or a draft | Only caution: an option that may cut a flow, seen at any time in the run, which no baseline and no pinned map covers never runs automatically. The card says "May interrupt an unreviewed flow" |
 | Pinned | Its business functions replace the manifest's of the same name, and each option's rank moves by what the map changes in its business impact. An option still needs to be least disruptive by the manifest's own ranking before it can run automatically |
 
 ## What it never does

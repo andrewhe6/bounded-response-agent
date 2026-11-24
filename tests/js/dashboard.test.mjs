@@ -6,7 +6,9 @@ import { test } from 'node:test';
 
 import { actionLabel, countdown, localTime, preconditionLabel, rate, RULES, setLabels, shortId, zoneLabel } from '../../webapp/static/format.js';
 import { modeView, reviewDestination, stageText, writeState } from '../../webapp/static/header.js';
-import { evidenceNotice, unreviewed } from '../../webapp/static/response.js';
+import { answeredNotice, choices, evidenceNotice, unreviewed, windowNotice } from '../../webapp/static/response.js';
+import { candidateWords } from '../../webapp/static/outcome.js';
+import { pageTitle, waitingCount } from '../../webapp/static/inbox.js';
 import { mapModel } from '../../webapp/static/map.js';
 import { nextStep, pipelineSteps } from '../../webapp/static/pipeline.js';
 import { flowmapModel, systemModel } from '../../webapp/static/tabs/system.js';
@@ -206,6 +208,46 @@ test('an option that may cut an unreviewed flow says so, and one that cuts none 
   assert.equal(unreviewed(proposal, 'narrow'), null);
   assert.equal(unreviewed(proposal, 'broad').note, 'May interrupt an unreviewed flow: a/b > c.');
   assert.equal(unreviewed({}, 'broad'), null);
+});
+
+test('what could be undone says what stands in the way, when it ends and who applied it', () => {
+  assert.equal(candidateWords({ kind: 'repair' }), 'A service has failed.');
+  assert.equal(candidateWords({ kind: 'rollback', reverses: 'limit', target: 'x', origin: 'outside', needed_by: ['mission'] }),
+    'Limit on x is in effect, applied outside Bounded Response. Undo first what needs it: the mission.');
+  assert.match(candidateWords({ kind: 'rollback', reverses: 'limit', target: 'x', origin: 'agent', ends_at: '2026-11-24T10:00:00Z' }),
+    /is in effect, and ends by itself at /);
+});
+
+test('the page title counts what waits for a person', () => {
+  const waits = { response: { status: 'completed', proposal: { approval_required: true } },
+    inbox: { waiting: [{}, {}] }, restore: { status: 'proposed' } };
+  assert.equal(waitingCount(waits), 4);
+  assert.equal(pageTitle(waits), '(4) Bounded Response dashboard');
+  assert.equal(pageTitle({ response: { status: 'completed', proposal: { approval_required: true }, operator_choice: 'policy' } }),
+    'Bounded Response dashboard');
+});
+
+test('a proposal on a shorter window says how much it compared', () => {
+  const made = (minutes) => ({ window_start: '2026-11-24T10:00:00Z', window_end: new Date(Date.parse('2026-11-24T10:00:00Z') + minutes * 60000).toISOString() });
+  assert.equal(windowNotice(made(15)), 'It compared the last 15 minutes of the run.');
+  assert.equal(windowNotice(made(60)), null);
+  assert.equal(windowNotice({}), null);
+  assert.equal(evidenceNotice({ ...made(15), observed_comparison: { history: 'incomplete' } }),
+    'The event history is incomplete, so no control is eligible. It compared the last 15 minutes of the run.');
+});
+
+test('activity already answered is named on the card', () => {
+  assert.equal(answeredNotice({ observed_comparison: { answered: [] } }), null);
+  assert.match(answeredNotice({ observed_comparison: { answered: [{ unit: 'client 198.51.100.7', action: 'limit' }] } }),
+    /^Already answered, so left out: client 198\.51\.100\.7 \(Limit\)\./);
+});
+
+test('an option may be chosen for any target the evidence names but the one proposed', () => {
+  const proposal = { action: 'limit', target: 'a' };
+  assert.deepEqual(choices({ action: 'limit', target: 'a', targets: ['a', 'b'] }, proposal), ['b']);
+  assert.deepEqual(choices({ action: 'disable', target: 'x', targets: ['x', 'y'] }, proposal), ['x', 'y']);
+  assert.deepEqual(choices({ action: 'limit', target: 'a' }, proposal), []);
+  assert.deepEqual(choices({ action: 'block', target: 'z' }, proposal), ['z']);
 });
 
 test('a proposal on part of its window says so, and a whole one says nothing', () => {

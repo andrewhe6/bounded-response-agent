@@ -6,7 +6,7 @@ import { byId, h, show } from './dom.js';
 import { approvalBody, renderResponse } from './response.js';
 import { confirmDialog } from './dialog.js';
 import { setupExplain } from './explain.js';
-import { renderInbox, requestWords } from './inbox.js';
+import { pageTitle, renderInbox, requestWords } from './inbox.js';
 import { actionLabel, countdown, setLabels, zoneLabel } from './format.js';
 import { MODES, renderHeader } from './header.js';
 import { renderMap } from './map.js';
@@ -84,6 +84,9 @@ const actions = {
         ...(approve ? [] : note.parts)] });
     if (!ok) return;
     await post('/api/inbox/review', { action_id: item.action_id, choice, ...(approve ? {} : note.value()) });
+  }),
+  dismiss: (id) => act(async () => {
+    await post('/api/inbox/dismiss', { action_id: id });
   }),
   choose: (proposal, candidate) => act(async () => {
     await post('/api/response/choose', { proposal_id: proposal.proposal_id, action: candidate.action, target: candidate.target });
@@ -165,6 +168,7 @@ function render() {
   setLabels(connector.labels);
   if (connector.mission) byId('glossary-mission').textContent = connector.mission;
   renderHeader(overview);
+  document.title = pageTitle(overview);  // Z1d: the tab counts what waits
   once('pipeline', [overview.incident, overview.activity],
     () => renderPipeline(overview.incident, overview.activity));
   const response = overview.response || {};
@@ -254,7 +258,7 @@ function setupHeader() {
   });
 
   byId('analyze-now').addEventListener('click', () => act(async () => {
-    await post('/api/analysis/start', { minutes: 60, mode: (overview && overview.connector && overview.connector.id) || '' });
+    await post('/api/analysis/start', { minutes: ((overview && overview.watch) || {}).window_minutes || 60, mode: (overview && overview.connector && overview.connector.id) || '' });
   }));
   for (const item of MODES) {
     const button = document.querySelector(`#mode-group [data-mode="${item.mode}"]`);

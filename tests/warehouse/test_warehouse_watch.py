@@ -3,6 +3,7 @@
 import asyncio
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 
@@ -860,8 +861,91 @@ def test_without_an_undo_hook_nothing_is_proposed():
     assert server.undo_requests == 0
 
 
+def failing(server, stage, status, **fields):
+    """The analysis in flight ends: its Investigation or its Response stopped like this."""
+    server.analysis_running = False
+    server.investigation.update(status="completed", api_rounds=1)
+    getattr(server, stage).update(**{"message": "The model did not answer.", "retryable": True, "api_rounds": 1,
+                                     **fields, "status": status})
+
+
 @pytest.mark.parametrize("stage", ["investigation", "response"])
-def test_an_analysis_cut_short_is_tried_once_more(stage):
+def test_a_model_that_cant_be_reached_keeps_the_flags_and_is_tried_again_after_a_growing_pause(stage):
+    """Z1b (D46): 30 seconds, then 1, 2, 4, 8 and 15 minutes, until the flags leave the evidence window."""
+    reads, server, clock, watch = make()
+    tick(watch, clock)
+    helper_step(reads)
+    tick(watch, clock)
+    tick(watch, clock)
+    flagged = [item["id"] for item in watch.analyzed]
+    assert server.started == 1 and flagged and watch.pending == []
+    pauses, began = [], clock.now
+    while clock.now - began < timedelta(minutes=70):
+        failing(server, stage, "model_unavailable")
+        tick(watch, clock)
+        failed_at, started = clock.now, server.started
+        if watch.gave_up:
+            break
+        assert [item["id"] for item in watch.pending] == flagged  # the flags themselves, not a stand-in
+        view = watch.retry_view()
+        assert view["why"] == "the model can't be reached" and view["kept"] == len(flagged)
+        assert watch.status == "blocked" and watch.message.endswith(f"(try {view['tries'] + 1}).")
+        assert watch.activity(server.stages())["text"].startswith("The model can't be reached")
+        while server.started == started and not watch.gave_up:
+            tick(watch, clock)
+        if watch.gave_up:
+            break
+        pauses.append(round((clock.now - failed_at).total_seconds()))
+    assert pauses == [30, 60, 120, 240, 480, 900, 900]
+    assert watch.gave_up["why"] == "they left the evidence window while the model couldn't be reached"
+    assert watch.pending == [] and watch.retry_view() is None and watch.status == "watching"
+    assert sum("doesn't try them again by itself" in text for text in texts(watch, "warn")) == 1
+    started = server.started
+    server.analysis_running = False
+    helper_step(reads)  # new activity is analyzed at once, and the pauses start over
+    for _ in range(3):
+        tick(watch, clock)
+    assert server.started == started + 1 and watch.gave_up is None and watch.tries == 0
+
+
+def test_new_flags_join_the_kept_ones_and_a_model_that_answers_again_resets_the_pause():
+    reads, server, clock, watch = make()
+    tick(watch, clock)
+    helper_step(reads)
+    tick(watch, clock)
+    tick(watch, clock)
+    failing(server, "investigation", "model_unavailable")
+    tick(watch, clock)
+    kept = len(watch.pending)
+    helper_step(reads)
+    tick(watch, clock)
+    assert len(watch.pending) == 2 * kept and server.started == 1 and watch.tries == 1
+    while server.started == 1:
+        tick(watch, clock)
+    server.finish(action="continue_monitoring")
+    tick(watch, clock)
+    assert watch.tries == 0 and watch.retry_view() is None and watch.pending == []
+
+
+def test_kept_flags_survive_a_restart():
+    reads, server, clock, watch = make()
+    tick(watch, clock)
+    helper_step(reads)
+    tick(watch, clock)
+    tick(watch, clock)
+    failing(server, "investigation", "model_unavailable")
+    tick(watch, clock)
+    again = Watch(stages=server.stages, start_analysis=server.start, propose_undo=server.propose_undo,
+                  reader=reads, clock=clock, store=SimpleNamespace(
+                      load_cursor=lambda: {"run_id": RUN, "sequence": reads.events["latest_sequence"],
+                                           "pending": [*watch.pending, {"id": "old", "event": None}]},
+                      load_offered=lambda run: set(), calls_since=lambda at: [], load_profile=lambda key: None))
+    assert [item["id"] for item in again.pending] == [*(item["id"] for item in watch.pending), "old"]
+    assert all(item["at"] for item in again.pending)
+
+
+@pytest.mark.parametrize("status", ["model_output_invalid", "model_refused", "budget_exhausted"])
+def test_a_model_that_answers_badly_is_tried_once_more_and_then_a_line_says_so(status):
     reads, server, clock, watch = make()
     tick(watch, clock)
     helper_step(reads)
@@ -869,12 +953,7 @@ def test_an_analysis_cut_short_is_tried_once_more(stage):
     tick(watch, clock)
     assert server.started == 1
 
-    def fail():
-        server.analysis_running = False
-        server.investigation.update(status="completed", api_rounds=1)
-        getattr(server, stage).update(status="model_unavailable", message="The model did not answer.",
-                                      retryable=True, api_rounds=1)
-    fail()
+    failing(server, "investigation", status, message="The model's report was rejected.", retryable=False)
     tick(watch, clock)
     assert texts(watch, "warn")[-1] == "the analysis did not finish; Bounded Response tries it once more in 30 seconds"
     assert watch.status == "blocked" and server.started == 1
@@ -883,11 +962,13 @@ def test_an_analysis_cut_short_is_tried_once_more(stage):
     assert server.started == 1  # still within the pause
     tick(watch, clock)
     assert server.started == 2 and texts(watch, "agent")[-1].startswith("automatic analysis started again")
-    fail()
+    failing(server, "investigation", status, message="The model's report was rejected.", retryable=False)
     for _ in range(10):
         tick(watch, clock)
     assert server.started == 2 and watch.pending == []  # a retry is never retried
     assert sum("tries it once more" in text for text in texts(watch, "warn")) == 1
+    assert watch.gave_up["why"] == "The model's report was rejected" and watch.gave_up["count"] > 0
+    assert sum("got no analysis" in text for text in texts(watch, "warn")) == 1
 
 
 def test_a_stage_that_gave_a_final_answer_is_not_retried():
@@ -896,11 +977,25 @@ def test_a_stage_that_gave_a_final_answer_is_not_retried():
     helper_step(reads)
     tick(watch, clock)
     tick(watch, clock)
-    server.analysis_running = False
-    server.investigation.update(status="budget_exhausted", message="The run's model budget is used.", retryable=False)
+    failing(server, "response", "model_output_invalid", retryable=False,
+            message="Response proposal rejected. Trusted code found no eligible option to propose instead.")
     for _ in range(10):
         tick(watch, clock)
-    assert server.started == 1 and watch.pending == [] and texts(watch, "warn") == []
+    assert server.started == 1 and watch.pending == []
+    assert [text for text in texts(watch, "warn") if "got no proposal" in text and "no eligible option" in text]
+
+
+@pytest.mark.parametrize("status", ["denied", "recommended"])
+def test_a_proposal_the_gate_answered_is_an_answer(status):
+    reads, server, clock, watch = make()
+    tick(watch, clock)
+    helper_step(reads)
+    tick(watch, clock)
+    tick(watch, clock)
+    failing(server, "response", status, retryable=False, message="The policy gate answered it.")
+    for _ in range(10):
+        tick(watch, clock)
+    assert server.started == 1 and watch.gave_up is None and texts(watch, "warn") == []
 
 
 @pytest.mark.parametrize("reason, analyzed", [("evidence_changed", True), ("expired", False)])

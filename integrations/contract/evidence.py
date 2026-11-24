@@ -26,6 +26,7 @@ from typing import Any, Mapping
 
 from integrations.contract.client import ContractClient, ContractProblem, unrecorded
 from integrations.contract.manifest import Manifest
+from product.carried import frozen
 from product.comparison import INCOMPLETE, PART_WINDOW, WHOLE_RUN, WHOLE_WINDOW
 from product.investigation import INVESTIGATION_TOOL_NAMES
 from product.reference_store import ReferenceStore
@@ -97,11 +98,15 @@ def history(captured: Mapping[str, Any], start: datetime, end: datetime) -> str:
     """What a capture without a gap covers of its window (D45; product/comparison.py names the
     values): the whole run, the whole window (the run has older events), or part of the window (the
     system no longer holds its oldest events). An event dated after the capture's end leaves the
-    window incomplete, because it can't be trusted to hold everything."""
+    window incomplete, because it can't be trusted to hold everything; so does one dated before the window but
+    recorded after one that is in it."""
     events = captured["events"]
     if any(timestamp(event["timestamp"]) > end for event in events):
         return INCOMPLETE
-    if len(in_window(events, start, end)) == captured["latest_sequence"]:
+    inside = in_window(events, start, end)
+    if inside and len(inside) != captured["latest_sequence"] - inside[0]["sequence"] + 1:
+        return INCOMPLETE
+    if len(inside) == captured["latest_sequence"]:
         return WHOLE_RUN
     reaches = bool(events) and (events[0]["sequence"] == 1 or timestamp(events[0]["timestamp"]) <= start)
     return WHOLE_WINDOW if reaches else PART_WINDOW
@@ -163,7 +168,8 @@ class ContractEvidence:
         page = await asyncio.to_thread(self.client.held_events, self.run_id)
         return {key: page[key] for key in EVENT_KEYS}
 
-    async def capture(self, minutes: int, *, end: Any = None, anomalies: Any = None) -> "ContractEvidence":
+    async def capture(self, minutes: int, *, end: Any = None, anomalies: Any = None,
+                      carried: Any = None) -> "ContractEvidence":
         if type(minutes) is not int or not 1 <= minutes <= 60:
             raise ValueError("Investigation window must be 1-60 minutes.")
         ready = await asyncio.to_thread(self.client.read, "/ready")
@@ -176,6 +182,7 @@ class ContractEvidence:
             raise ValueError("A capture's window cannot end in the future.")
         self.minutes = minutes
         self.anomalies = frozen_anomalies(anomalies, self.run_id)
+        self.carried = frozen(carried, self.run_id)
         self.health = await asyncio.to_thread(self._read, "/health")
         self.controls = await asyncio.to_thread(self._read, "/controls")
         self.catalog = self.references.catalog()
@@ -216,7 +223,7 @@ class ContractEvidence:
             "mode": self.mode, "system": self.manifest.system, "manifest": self.manifest.digest,
             "events": self.data, "health": self.health, "controls": self.controls,
             "window_end": self.end.isoformat(), "minutes": self.minutes, "references": self.catalog["sha256"],
-            "anomalies": self.anomalies}, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            "anomalies": self.anomalies, "carried": self.carried}, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
     # ----- Investigation's view: the role's usual tools, over this capture -----
 
@@ -260,7 +267,7 @@ class ContractEvidence:
             result = {"status": "ok", "mode": self.mode, "system": self.manifest.system, "run_id": self.run_id,
                       "captured_at": self.end.isoformat(), "mission": self.manifest.data["mission"],
                       "health": self.health, "controls": self.controls, "anomalies": self.anomalies,
-                      "history": self.history(),
+                      "history": self.history(), "carried": self.carried,
                       "reference_sha256": self.catalog["sha256"],
                       "mission_dependencies": dependencies(self.references),
                       "limitations": ["Read-only evidence. The Response agent only proposes; a control runs only after an "

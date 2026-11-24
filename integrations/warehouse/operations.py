@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any, Callable, Mapping
 
 from integrations.warehouse import actions
-from integrations.warehouse.adapter import events_path, read_run_events, validate_controls
+from integrations.warehouse.adapter import events_path, gapless, read_run_events, validate_controls
 from integrations.warehouse.executor import control_source, in_effect
 from integrations.warehouse.impact import EFFECTS
 
@@ -45,7 +45,8 @@ def lookup(reader: Callable[[str], dict], operation: Mapping[str, Any]) -> dict[
                                                 "can no longer be read", "control_event_id": None, "in_effect": None}
     data = read_run_events(lambda after: reader(events_path(after)))
     controls = validate_controls(reader("/controls"), run)
-    if data.get("run_id") != run or data["truncated"] or data["dropped_events"]:
+    # Every event since the write was dispatched is needed; older ones may have left the lab's log (D48).
+    if data.get("run_id") != run or not gapless(data) or data["dropped_events"] > int(steps[0]["sequence"]):
         return {"verdict": "unknown", "detail": "the lab's event history is incomplete", "control_event_id": None,
                 "in_effect": None}
     events = data["events"]

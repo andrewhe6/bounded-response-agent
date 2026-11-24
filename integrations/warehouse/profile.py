@@ -14,6 +14,7 @@ from typing import Any
 
 from integrations.warehouse import actions
 from integrations.warehouse import response as warehouse
+from integrations.warehouse.adapter import gapless
 
 INVESTIGATION_INSTRUCTIONS = (
     "You are the Investigation agent for a synthetic warehouse exercise. "
@@ -45,15 +46,12 @@ ROUTINE_REASON = ("The Investigation agent found routine activity and asked for 
 
 
 def history_complete(captured: dict[str, Any], context: dict[str, Any], events_result: dict[str, Any]) -> bool:
-    """The whole run is in the capture: nothing truncated or dropped, the IDs gapless from the first
-    event, and the lab's telemetry healthy and agreeing on the count."""
+    """The capture has no gap: every event the lab still holds, in order, and the lab's telemetry healthy
+    and agreeing on the counts. On a long run (D48) its first event isn't the run's first: `history`
+    says what it covers."""
     telemetry = context["health"]["telemetry"]
-    return not (captured["truncated"] or captured["dropped_events"] or events_result.get("dropped_events")
-                or not telemetry["healthy"]
-                or len(captured["events"]) != captured["latest_sequence"]
-                or any(e["event_id"] != f"evt-{i:06d}" for i, e in enumerate(captured["events"], 1))
-                or telemetry["retained_events"] != len(captured["events"])
-                or telemetry["dropped_events"] != 0)
+    return (gapless(captured) and telemetry["healthy"] and telemetry["retained_events"] == len(captured["events"])
+            and telemetry["dropped_events"] == captured["dropped_events"])
 
 
 def refuse_action(action: str, comparison: dict[str, Any]) -> str | None:

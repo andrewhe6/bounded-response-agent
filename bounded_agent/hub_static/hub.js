@@ -1,6 +1,6 @@
 // The hub (Q22a): every attached system's instance on one page. It reads /api/systems every two seconds and
-// sends only Approve, Reject (with an optional reason) and Disable or Enable; the hub reaches each instance
-// with that instance's own token, which never comes to this page.
+// sends only Approve, Reject (with an optional reason), Dismiss, Choose, Undo, Analyze now, Map again, the mode and
+// Disable or Enable; the hub reaches each instance with that instance's own token, which never comes to this page.
 
 const TOKEN = document.querySelector('meta[name="hub-token"]').content;
 const HEADERS = { 'X-Hub-Token': TOKEN, 'Content-Type': 'application/json' };
@@ -59,6 +59,63 @@ function request(system, item) {
       } }, 'Reject')));
 }
 
+// Z1d: what expired unanswered, until it is dismissed (at most a day).
+function expired(system, item) {
+  return h('div', { class: 'request' },
+    h('p', null, h('span', { class: 'what' }, `${item.action} → ${item.target}`), ' expired unanswered ',
+      h('span', { class: 'mono' }, item.action_id)),
+    h('p', { class: 'muted' }, `${new Date(item.ended_at).toLocaleString()}: ${item.reason}.`),
+    h('p', null, h('button', { type: 'button', class: 'ghost',
+      onclick: () => post('/api/dismiss', { system, id: item.action_id }) }, 'Dismiss')));
+}
+
+// Z2: what the system's own dashboard offers too. The page is drawn again every two seconds, so an open list stays open.
+const open = new Set();
+
+function folded(key, title, children) {
+  if (!children.length) return null;
+  const node = h('details', open.has(key) ? { open: '' } : null, h('summary', null, `${title} (${children.length})`), ...children);
+  node.addEventListener('toggle', () => (node.open ? open.add(key) : open.delete(key)));
+  return node;
+}
+
+const MODES = {
+  bounded_autonomy: ['Bounded autonomy', 'The controls the policy lets run automatically may run without your approval, within its limits. Everything else, and every undo, waits for you.'],
+  approval_only: ['Approval only', 'Every control, undo and repair waits for your approval.'],
+  observe_only: ['Observe only', 'It watches, analyzes and proposes, and nothing is approved or applied. What waits is withdrawn.'],
+};
+
+function modes(row) {
+  return h('p', null, Object.entries(MODES).map(([mode, [label, words]]) => h('button', { type: 'button',
+    class: row.mode === mode ? '' : 'ghost', disabled: row.mode === mode ? '' : null, title: words,
+    onclick: () => (window.confirm(`Switch ${row.system} to ${label}? ${words}`) ? post('/api/mode', { system: row.system, mode }) : null) },
+  label)));
+}
+
+function option(row, item) {
+  return h('p', null, `${item.action} → ${item.target} (${item.stops ? 'stops the activity' : 'stops part of it'}) `,
+    h('button', { type: 'button', class: 'ghost', onclick: () => post('/api/choose', { system: row.system,
+      proposal_id: item.proposal_id, action: item.action, target: item.target }) }, 'Choose'));
+}
+
+function undo(row, item) {
+  const what = item.kind === 'repair' ? `A service has failed: ${item.target}`
+    : `${item.reverses} on ${item.target}, applied ${item.origin === 'outside' ? 'outside Bounded Response' : 'by Bounded Response'}${item.ends_at ? `, ends by itself at ${new Date(item.ends_at).toLocaleTimeString()}` : ''}`;
+  const needed = (item.needed_by || []).join(', ');
+  return h('p', null, `${what} `, needed ? h('span', { class: 'muted' }, `(not yet: ${needed} needs it)`)
+    : h('button', { type: 'button', class: 'ghost', onclick: () => post('/api/undo', { system: row.system, key: item.key,
+      action: item.action, target: item.target }) }, item.kind === 'repair' ? 'Propose its repair' : 'Propose its undo'));
+}
+
+function steer(row) {
+  return h('p', null,
+    h('button', { type: 'button', class: 'ghost', disabled: row.analyzing ? '' : null,
+      onclick: () => post('/api/analyze', { system: row.system }) }, row.analyzing ? 'Analyzing…' : 'Analyze now'),
+    h('button', { type: 'button', class: 'ghost', disabled: row.mapping ? '' : null,
+      onclick: () => (window.confirm(`Map ${row.system} again? It may spend up to 4 model calls and 100,000 tokens, and changes nothing.`)
+        ? post('/api/map', { system: row.system }) : null) }, row.mapping ? 'Mapping…' : 'Map again'));
+}
+
 function system(row) {
   const running = row.state === 'watching' || row.state === 'paused';
   return h('section', { class: 'system' },
@@ -67,16 +124,23 @@ function system(row) {
       row.stage ? h('span', { class: 'muted' }, `stage: ${row.stage === 'paused' ? 'disabled' : row.stage.replace(/_/g, ' ')}`) : null,
       row.link ? h('a', { href: row.link, target: '_blank', rel: 'noopener noreferrer' }, 'its dashboard') : null),
     row.problem ? h('p', { class: 'problem' }, row.problem) : null,
+    row.notice ? h('p', { class: 'problem' }, row.notice) : null,
     running ? h('p', null, h('button', { type: 'button', class: 'ghost', onclick: () => post('/api/pause',
       { system: row.system, paused: row.state !== 'paused' }) }, row.state === 'paused' ? 'Enable' : 'Disable')) : null,
+    row.state === 'watching' ? [modes(row), steer(row)] : null,
     row.waiting.length ? row.waiting.map((item) => request(row.system, item))
-      : h('p', { class: 'muted' }, running ? 'Nothing waits for you.' : `Start it: bounded-agent start ${row.system}`));
+      : h('p', { class: 'muted' }, running ? 'Nothing waits for you.' : `Start it: bounded-agent start ${row.system}`),
+    folded(`${row.system} options`, 'Other options', (row.options || []).map((item) => option(row, item))),
+    folded(`${row.system} undo`, 'Undo and repair', (row.undo || []).map((item) => undo(row, item))),
+    (row.expired || []).map((item) => expired(row.system, item)));
 }
 
 async function refresh() {
   try {
     const reply = await fetch('/api/systems', { headers: HEADERS });
     const data = await reply.json();
+    const waiting = data.systems.reduce((total, row) => total + row.waiting.length, 0);
+    document.title = `${waiting ? `(${waiting}) ` : ''}Bounded Response: all systems`;  // Z1d
     const list = document.getElementById('systems');
     list.replaceChildren(...(data.systems.length ? data.systems.map(system)
       : [h('p', { class: 'muted' }, 'No system is attached yet: bounded-agent attach.')]));

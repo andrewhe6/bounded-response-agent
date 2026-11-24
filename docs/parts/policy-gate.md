@@ -25,7 +25,8 @@ flowchart TD
 
 - It judges each exact request: the action, the target, the values and the evidence behind it.
 - It caps repeats on one target, and how far a plan may go.
-- It runs again when you approve a request that waited, so an approval can't outlive its evidence.
+- It judges every request the same way: the Response agent's pick, trusted code's, and the option you choose.
+- It runs again when you approve a request, so an approval can't outlive its evidence or a limit.
 - It says why a request waits, in the same words on the dashboard, in the terminal and on the hub.
 
 ## How it works, step by step
@@ -89,6 +90,7 @@ A policy is reviewed data in the system's reference. Its automatic part:
 - The code allows two kinds to run automatically: `restrict_flow` (one exact flow) and `rate_limit` (one
   target, lifted by the system itself).
 - `hard` limits stop everyone, you included.
+- A request that trusted code or you chose always waits for your approval, whatever its limits.
 
 ## What it reads and what it produces
 
@@ -124,7 +126,7 @@ A policy is reviewed data in the system's reference. Its automatic part:
 | The automatic checks | `product/autonomy.py`, `webapp/autonomy_wiring.py` |
 | Grants | `product/grants.py`; each connector's grant checks |
 | Reading the policy | `product/reference_store.py` |
-| Tests | `tests/core/test_gate.py`, `test_autonomy.py`, `test_autonomy_kinds.py` |
+| Tests | `tests/core/test_gate.py`, `test_autonomy.py`, `test_autonomy_kinds.py`; `tests/webapp/test_fixed_order.py` |
 
 ## Related docs
 

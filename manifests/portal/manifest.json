@@ -3,7 +3,7 @@
   "system": "portal",
   "title": "Document portal",
   "contract_major": 1,
-  "event_id_pattern": "^prt-[0-9]{6}$",
+  "event_id_pattern": "^prt-[0-9]{6,12}$",
   "reference": {"file": "reference.json", "policy_id": "POL-PORTAL-RESPONSE", "baseline_id": "BASE-PORTAL"},
   "business": {"label": "Documents per minute", "unit": "documents"},
   "mission": "Staff can read documents through the portal.",

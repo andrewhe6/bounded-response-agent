@@ -186,6 +186,14 @@ def own(manifest: Manifest, agent: Mapping[str, Mapping[str, Any]], scan: Mappin
     events, active = scan["events"], {}
     reversals = {action["name"]: action["reversal"] for action in manifest.actions}
     for action, record in agent.items():
+        if record.get("targets"):  # Z4: a targeted control is ours when every target it holds is
+            held = [item for item in (scan["controls"].get(action) or {}).get("targets") or []
+                    if item.get("in_effect") is True]
+            if (action in reversals and (names is None or action in names) and record.get("run_id") == scan["run_id"]
+                    and held and all(record["targets"].get(item.get("target")) == item.get("changed_event")
+                                     for item in held)):
+                active[action] = max(sequence(item["changed_event"]) for item in held)
+            continue
         if (action not in reversals or (names is not None and action not in names)
                 or record.get("run_id") != scan["run_id"] or action not in applied(manifest, scan["controls"])
                 or scan["control_events"].get(action) != record.get("control_event_id")):

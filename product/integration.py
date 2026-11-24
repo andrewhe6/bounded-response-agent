@@ -191,7 +191,8 @@ class Connector(Protocol):
     def own_controls(self, agent: Mapping[str, Any], scan: Mapping[str, Any],
                      names: Sequence[str] | None = None) -> dict[str, int]:
         """Bounded Response's verified controls still in effect (limited to `names`, or to those that can
-        stop an attempt), each with its own control event's sequence."""
+        stop an attempt), each with its own control event's sequence. A targeted control's record also has
+        `targets`, each target's own event, and counts only when it holds no other target."""
 
     def contained(self, flagged: list[dict[str, Any]], own: Mapping[str, int], view: Any) -> list[str] | None:
         """Bounded Response's own controls that stopped every flagged attempt (an echo, which
@@ -276,14 +277,20 @@ class Connector(Protocol):
     def register_tools(self, mcp: Any) -> None:
         """Add the connector's capture-bound read tools and grant-bound control tools to `mcp`."""
 
+    # Optional (D48): `capture` and `response_capture` may take `carried`, what the server carried over from
+    # earlier in the run ({"answered": [...], "run": ...}), and freeze it; `carry(notes, scan)` then returns
+    # what the watch keeps of the run from one scan's new events (Z5c), or None for nothing.
+
     def live_executions(self, scan: Mapping[str, Any], executions: list[dict[str, Any]]) -> list[dict]:
         """Bounded Response's verified execution records that the latest scan still shows in effect."""
 
     def restore_candidates(self, scan: Mapping[str, Any], executions: list[dict[str, Any]]) -> list[dict]:
         """What would bring the system back to normal, most urgent first: the repair of a failed
-        service, then the undo of Bounded Response's newest control, then of controls applied outside it.
-        Each has a stable `key` (the event it answers), `kind`, `origin`, `action`, `target`,
-        `reverses`, `run_id` and `proposal_id`."""
+        service, then the undo of each lasting control in effect (Z4), Bounded Response's own newest first
+        and then those applied outside it, then of each temporary one. Each has a stable `key` (the event
+        it answers), `kind`, `origin`, `action`, `target`, `reverses`, `run_id` and `proposal_id`; and it may
+        have `auto` (false: only when a person asks), `ends_at`, and `needed_by` (the controls in effect, or
+        `mission`, that stand in the way now)."""
 
     # ----- presentation
     def flagged_rows(self, items: list[dict[str, Any]]) -> list[dict[str, Any]]:

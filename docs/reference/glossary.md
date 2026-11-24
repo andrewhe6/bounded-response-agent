@@ -89,7 +89,7 @@ An instance runs one loop. Each part of it is a **stage**.
 | **analysis** | One pass of the Investigation and Response agents over one capture. |
 | **capture** | The frozen set of reads an analysis uses, named by a digest. |
 | **evidence** | What a capture holds and an agent cites: events, counters and records. |
-| **window** | The part of a run an analysis looks at: the last 60 minutes. A **long run** is older than its window, or longer than its system's log. |
+| **window** | The part of a run an analysis looks at: the last 60 minutes, or fewer (`window_minutes`). A **long run** is older than its window, or longer than its system's log. |
 | **report** | What the Investigation agent writes. |
 | **comparison** | Trusted code's account of every option: what it would stop, and what it would cost. |
 | **option** | One choice in the comparison. |

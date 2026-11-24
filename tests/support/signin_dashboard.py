@@ -102,3 +102,23 @@ def analyze(s):
     if task is not None and not task.done():
         s.browser.portal.call(lambda: task)
     return s.browser.get("/api/overview").json()
+
+
+def follow_investigation(findings, seen):
+    """Investigation's model, scripted: a follow-up's report carries the next finding."""
+    async def run(client, run_id, minutes, progress):
+        follow = investigation.FOLLOW_UP.get()
+        seen.append(follow)
+        events = client.evidence.data["events"]
+        report = {"event_ids": [events[-1]["event_id"]], "reference_ids": ["BASE-SIGNIN"],
+                  "risk_level": "needs_review", "response_review": True}
+        if follow is not None:
+            finding = dict(findings.pop(0))
+            finding.setdefault("evidence_ids", [events[-1]["event_id"]])
+            finding.setdefault("units", [follow["target"]])
+            finding.setdefault("summary", "What the control did, from the events since it.")
+            report["follow_up"] = finding
+        reply = final_report(**report)
+        return await InvestigationRunner(FakeModel(reply), client, investigation.capped(
+            replace(settings(), max_api_rounds=8)), progress).run(run_id=run_id, minutes=minutes)
+    return run

@@ -16,8 +16,8 @@ changes until the operator approves it:
 - While the mission is unhealthy, flagged activity waits (no control is eligible then), and
   the watch at once asks for the repair of a failed service, or the undo of the control that broke
   the mission.
-- When nothing has been flagged for a quiet period, it asks for the undo of Bounded Response's newest
-  verified control, then of each control applied outside Bounded Response.
+- When nothing has been flagged for a quiet period, it asks for the undo of each lasting control in
+  effect, one at a time: Bounded Response's own, newest first, then those applied outside it (Z4).
 
 Each of those is proposed automatically once.
 
@@ -36,7 +36,8 @@ whose routine events never stop (health checks, a traffic generator), after `SET
 a row with no new flag (Q7). The watch scans whenever the server runs, while it is switched on and the
 system answers (N8). It starts a model analysis only while a dashboard is open (it polled
 recently), unless the operator set `[watch] analyze_headless`; flagged activity otherwise waits,
-and says so. Before each scan the server reconciles any operation a stopped server left unsettled
+and says so. A model that can't be reached keeps the flags, which are tried again after a growing
+pause until they leave the evidence window (Z1b). Before each scan the server reconciles any operation a stopped server left unsettled
 and renews its writer lease (product/operations.py). With the store (agent_store.py), its event cursor
 and unanalyzed flags, the possible undos and repairs it already proposed and its model-call ledger survive
 a restart: a restarted server resumes the same run where it left off and analyzes nothing again
@@ -61,9 +62,19 @@ from product.integration_settings import WatchSettings
 SCAN_SECONDS = 2                           # [watch] scan_seconds (Q10c: events as they arrive)
 DASHBOARD_TIMEOUT = timedelta(seconds=15)  # the dashboard polls every second
 AUTO_ROUNDS = 2                            # model rounds per stage in an automatic analysis
-AUTO_MINUTES = 60                          # the widest window: the run, or a long run's last hour (D45)
+AUTO_MINUTES = 60                          # the widest window ([watch] window_minutes may shorten it, Z5b)
 LOG_LIMIT = 500  # with a SCAN line every 2 seconds: about 17 minutes of history
+RUN_NOTES = "run_notes"                    # the store's setting that keeps what the watch carries (Z5c)
 RETRY_REFUSED = timedelta(seconds=30)      # a refused automatic analysis keeps its flags and retries
+# Z1b (D46): a model that can't be reached keeps the flags and is tried again after a growing pause, until
+# they leave the evidence window. A try that can't reach it costs nothing; one that is answered badly does,
+# so that is tried once more only.
+PAUSES = tuple(timedelta(seconds=seconds) for seconds in (30, 60, 120, 240, 480, 900))
+UNREACHABLE = "model_unavailable"
+ANSWERED_BADLY = {"model_output_invalid", "model_refused", "budget_exhausted", "tool_limit_reached",
+                  "api_round_limit_reached"}
+SETTLED = {"completed", "reviewed", "denied", "recommended"}  # Response ended with an answer of its own
+SECOND_LOOK = ("retry-", "lapsed-", "plan-")  # Bounded Response's own second look, not a new flag
 # Flagged activity has settled at a scan with no new event, or, on a system whose routine traffic
 # never stops (health checks, a traffic generator), once this many scans in a row brought no new flag.
 SETTLE_SCANS = 3
@@ -172,7 +183,11 @@ class Watch:
         self.pending: list[dict[str, Any]] = []
         self.unflagged_scans = 0              # scans in a row with no new flag (SETTLE_SCANS)
         self.analyzed: list[dict[str, Any]] = []  # the flags the running analysis covers, for the map
-        self.agent_controls: dict[str, dict[str, str]] = {}  # from the server: its verified controls
+        self.agent_controls: dict[str, dict[str, Any]] = {}  # from the server: its verified controls
+        self.handed: list[dict[str, Any]] = []  # every flag the latest analysis covers, to keep if it fails (Z1b)
+        self.tries = 0                        # tries in a row that couldn't reach the model
+        self.retried = 0                      # how many flags the analysis that is tried once more covered
+        self.gave_up: dict[str, Any] | None = None  # flags that got no analysis, and why, until the next one
         self.analysis_inflight = False        # an automatic analysis this watch started
         self.manual_seen = False
         self.generation: int | None = None    # the server's execution counter at the last tick
@@ -193,6 +208,10 @@ class Watch:
         # which a graph built from a capture's events adds (Response's caution, the Mapper agent).
         self.graph: FlowGraph | None = None
         self.graph_problem: str | None = None
+        # Z5c: what the connector keeps of the run from every scan (its approved changes and counts), or None.
+        self.run_notes: dict[str, Any] | None = (store.get_setting(RUN_NOTES) if store is not None
+                                                 and hasattr(store, "get_setting") else None)
+        self._saved_notes = self._notes_key()
         self.last_metrics: dict[str, Any] | None = None
         self.last_runtime: dict[str, Any] | None = None
         self._graph_dirty = False
@@ -207,7 +226,9 @@ class Watch:
         if not cursor or type(cursor.get("run_id")) is not str or type(cursor.get("sequence")) is not int:
             return
         self.scanner.run_id, self.scanner.sequence = cursor["run_id"], max(0, cursor["sequence"])
-        self.pending = [item for item in cursor.get("pending") or []
+        now = self.clock().isoformat()
+        self.pending = [{**item, "at": item["at"] if type(item.get("at")) is str else now}
+                        for item in cursor.get("pending") or []
                         if type(item) is dict and type(item.get("id")) is str
                         and (item.get("event") is None or type(item.get("event")) is dict)][:200]
         self.offered = self.store.load_offered(cursor["run_id"])
@@ -249,10 +270,27 @@ class Watch:
             if self.store.save_graph(self.graph.snapshot()):
                 self._graph_saved_at, self._graph_dirty = now, False
 
+    def _notes_key(self) -> tuple | None:
+        notes = self.run_notes
+        return (notes.get("run_id"), notes.get("through"), notes.get("complete")) if type(notes) is dict else None
+
+    def _carry(self, scan: dict[str, Any]) -> None:
+        """Z5c: the connector adds this scan's new events to what it keeps of the run; a scan it can't read
+        loses the record for this run."""
+        carry = getattr(self.connector, "carry", None)
+        if carry is None:
+            return
+        try:
+            self.run_notes = carry(self.run_notes, scan)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            self.run_notes = {**(self.run_notes or {}), "complete": False}
+
     def _persist(self) -> None:
-        """Save the cursor and the unanalyzed flags when either changed."""
+        """Save the cursor, the unanalyzed flags and what is kept of the run, when they changed."""
         if self.store is None or self.scanner.run_id is None:
             return
+        if self._notes_key() != self._saved_notes and self.store.set_setting(RUN_NOTES, self.run_notes):
+            self._saved_notes = self._notes_key()
         key = self._cursor_key()
         if key != self._saved and self.store.save_cursor(self.scanner.run_id, self.scanner.sequence,
                                                          self.pending, self.resync):
@@ -262,7 +300,90 @@ class Watch:
         """An analysis starts and covers every flag: the map keeps showing them until it ends."""
         self.analyzed = [item for item in self.pending
                          if item.get("event") is not None or item.get("anomaly") is not None]
+        self.handed = list(self.pending)
+        self.gave_up = None
         self.pending.clear()
+
+    def _flag(self, identifier: str, event: dict[str, Any] | None = None, **fields: Any) -> None:
+        """Flagged activity, or Bounded Response's own second look, waits for an analysis."""
+        self.pending.append({"id": identifier, "event": event, "at": self.clock().isoformat(), **fields})
+
+    # ----- tries again (Z1b) -----
+
+    def _keep(self, now: datetime) -> None:
+        """The model couldn't be reached: the flags its analysis covered wait again, after a growing pause."""
+        held = {item["id"] for item in self.pending}
+        self.pending[:0] = [item for item in self.handed if item["id"] not in held]
+        self.handed = []
+        if not self.pending:
+            return
+        pause = PAUSES[min(self.tries, len(PAUSES) - 1)]
+        self.tries += 1
+        self.retry_at = now + pause
+        line = (f"the model can't be reached, so nothing is proposed: {len(self.pending)} flagged event(s) are kept and "
+                f"tried again in {int(pause.total_seconds())} seconds (try {self.tries + 1})")
+        self.note("warn", line)
+        if self.tries == 1:
+            self._incident("analysis_kept", line)
+
+    def _once_more(self, now: datetime) -> None:
+        self._flag(f"retry-{now.isoformat()}")
+        self.retry_at = now + RETRY_REFUSED
+        self.note("warn", "the analysis did not finish; Bounded Response tries it once more in "
+                          f"{int(RETRY_REFUSED.total_seconds())} seconds")
+
+    def _give_up(self, count: int, why: str, now: datetime, what: str = "analysis") -> None:
+        """These flags get no answer: one line says why, and that it isn't tried again by itself."""
+        line = (f"{count} flagged event(s) got no {what} ({why}), and Bounded Response doesn't try them again by "
+                "itself: start an analysis (Analyze now, or bounded-agent analyze) if you still need one")
+        self.gave_up = {"count": count, "what": what, "why": why[:160], "at": now.isoformat()}
+        self.note("warn", line)
+        self._incident("not_analyzed", line)
+
+    def _leave_window(self, now: datetime) -> None:
+        """Flags that were tried without success and have left the evidence window: no analysis can see them."""
+        if not self.tries and self.refusal is None:
+            return
+        window = timedelta(minutes=self.settings.window_minutes)
+        gone = [item for item in self.pending
+                if type(item.get("at")) is str and now - datetime.fromisoformat(item["at"]) >= window]
+        if not gone:
+            return
+        self.pending = [item for item in self.pending if item not in gone]
+        self._give_up(len(gone), "they left the evidence window while " + (
+            "the model couldn't be reached" if self.tries else f"no analysis could start: {self.refusal[:100]}"), now)
+        if not self.pending:
+            self.tries, self.retry_at, self.refusal = 0, None, None
+
+    def retry_view(self) -> dict[str, Any] | None:
+        """The next try, as `status`, the hub and the dashboard say it; None when nothing waits for one."""
+        if self.retry_at is None or not self.pending:
+            return None
+        return {"at": self.retry_at.isoformat(), "tries": self.tries, "kept": len(self.pending),
+                "why": "the model can't be reached" if self.tries else self.refusal or "the analysis did not finish"}
+
+    def follow_up_failed(self, stopped: dict[str, Any]) -> None:
+        """A follow-up that got no report (Z1b): Detection's check alone decided it, and the flags it covered
+        wait for an analysis of their own."""
+        self.analyzed = []
+        if stopped.get("status") == UNREACHABLE:
+            self._keep(self.clock())
+            return
+        self.give_back(lambda item: True)
+        if self.pending:
+            self.retry_at = self.clock() + RETRY_REFUSED
+
+    def give_back(self, which: Callable[[dict[str, Any]], bool]) -> None:
+        """Flags a follow-up covered and did not answer wait for an analysis of their own."""
+        held = {item["id"] for item in self.pending}
+        back = [item for item in self.handed if item["id"] not in held and which(item)]
+        self.pending[:0] = back
+        self.handed, self.analyzed = [], []
+        if back:
+            self.note("agent", f"{len(back)} flagged event(s) the follow-up doesn't answer wait for an analysis of their own")
+            self._incident("flagged", f"{len(back)} flagged event(s) wait for an analysis of their own", stage="detected",
+                           open_as="activity", title="Flagged during a follow-up",
+                           refs={"events": [item["id"] for item in back if item.get("event") is not None]})
 
     def mark_resync(self) -> None:
         """Bounded Response is about to write to the system: its probe events are its own, even across a restart."""
@@ -311,7 +432,9 @@ class Watch:
                 "activity": self.activity(self.stages()),
                 "interval_seconds": self.scan_seconds, "last_scan": self.last_scan,
                 "undo_quiet_seconds": int(self.undo_quiet.total_seconds()),
+                "window_minutes": self.settings.window_minutes,
                 "pending_alerts": len(self.pending), "log": list(self.log),
+                "retry": self.retry_view(), "gave_up": self.gave_up,
                 "model_calls": {"used": self.ledger.used(now),
                                 "window_minutes": int(self.ledger.window.total_seconds() // 60)},
                 "analyze_headless": self.settings.analyze_headless, "dashboard_open": self.dashboard_open(now),
@@ -353,8 +476,7 @@ class Watch:
         if self.status == "unhealthy":
             return {"kind": "down", "text": self.words.unhealthy}
         if self.pending:
-            return {"kind": "busy", "text": "Flagged activity can't be analyzed yet; retrying every 30 seconds"
-                    if self.status == "blocked" else
+            return {"kind": "busy", "text": self._retry_text() if self.status == "blocked" else
                     f"{len(self.pending)} flagged event(s) wait for a dashboard before an analysis"
                     if self.status == "headless"
                     else f"{len(self.pending)} flagged event(s): the analysis starts when the activity settles"}
@@ -378,7 +500,7 @@ class Watch:
         propose the step it enabled. It waits for the activity to settle like any flag, and Analyze
         now covers it too. It is one analysis: the plan is not repeated.
         """
-        self.pending.append({"id": f"plan-{proposal_id}", "event": None})
+        self._flag(f"plan-{proposal_id}")
         self.note("agent", f"{proposal_id} was verified and enables {plan_next}: Bounded Response analyzes the run "
                            "once more, from fresh evidence, so the Response agent can propose it")
         self._persist()
@@ -389,6 +511,15 @@ class Watch:
             self.note("info", "watch switched on" if enabled else "watch switched off")
             if not enabled:
                 self.status, self.message = "off", "The automatic watch is off."
+            elif self.status == "off":  # found live (section Z): it still said so until the next scan
+                self.status, self.message = "starting", "Scanning goes on at the next scan."
+
+    def _retry_text(self) -> str:
+        view = self.retry_view()
+        if not self.tries or view is None:
+            return "Flagged activity can't be analyzed yet; retrying every 30 seconds"
+        return (f"The model can't be reached: {view['kept']} flagged event(s) are kept and tried again at "
+                f"{view['at'][11:19]} UTC (try {self.tries + 1})")
 
     # ----- one tick -----
 
@@ -430,7 +561,7 @@ class Watch:
         if response.get("stale_reason") == "evidence_changed":
             self.note("warn", f"the {self.words.system} changed before {waited} was decided, so it no longer "
                               "applies; Bounded Response analyzes the run again")
-            self.pending.append({"id": f"lapsed-{waited}", "event": None})
+            self._flag(f"lapsed-{waited}")
             self._incident("lapsed", f"the {self.words.system} changed before {waited} was decided; Bounded Response "
                                      "analyzes again", refs={"proposals": [waited]})
         else:
@@ -444,8 +575,10 @@ class Watch:
         The server calls this when the analysis task ends, before an approval or a new analysis can
         change the stages it reports; a tick also calls it, as a fallback.
 
-        An analysis that a model error or a change in the system cut short is tried once more after
-        a pause, because nothing else would answer the flagged activity. A retry is never retried.
+        An analysis that couldn't reach the model keeps its flags and is tried again after a growing pause
+        (Z1b). One that the model answered badly, or a change in the system cut short, is tried once more
+        after 30 seconds, because nothing else would answer the flagged activity; a retry is never
+        retried, and then one line says so.
         """
         if not self.analysis_inflight:
             return
@@ -455,32 +588,49 @@ class Watch:
         calls, stopped = self._outcome(snap)
         self.ledger.record(now, calls)
         retry, self.retrying = self.retrying, False
-        if stopped is not None and not retry and (stopped.get("retryable") or stopped["status"] in STALE):
-            self.pending.append({"id": f"retry-{now.isoformat()}", "event": None})
-            self.retry_at = now + RETRY_REFUSED
-            self.note("warn", "the analysis did not finish; Bounded Response tries it once more in "
-                              f"{int(RETRY_REFUSED.total_seconds())} seconds")
+        if stopped is None:
+            self.tries, self.handed = 0, []
+            return
+        if stopped["status"] == UNREACHABLE:
+            self._keep(now)
+            return
+        self.tries = 0  # the model answered, or wasn't what failed
+        early = stopped is snap["investigation"]  # it stopped before Response
+        self.retried = sum(1 for item in self.handed if not item["id"].startswith(SECOND_LOOK)) or self.retried
+        self.handed = []
+        if not retry and ((early and stopped["status"] in ANSWERED_BADLY) or stopped.get("retryable")
+                          or stopped["status"] in STALE):
+            self._once_more(now)
+        elif stopped["status"] not in SETTLED:
+            self._give_up(self.retried, str(stopped.get("message") or stopped["status"])[:120].rstrip(". "), now,
+                          what="analysis" if early else "proposal")
 
-    def manual_started(self) -> None:
-        """The operator clicked Analyze now: it covers what was flagged, and the log says so at once."""
+    def manual_started(self, where: str = "") -> None:
+        """The operator asked for an analysis (`where`: from the terminal or the hub): it covers what was
+        flagged, and the log says so at once."""
         covered = len(self.pending)
         self._hand_over()
         self.manual_seen = True  # so the next tick doesn't announce it again
         self.retry_at = self.refusal = None
-        self.note("agent", "you started an analysis: Investigation, then Response"
+        self.note("agent", f"you started an analysis{where}: Investigation, then Response"
                            + (f"; it covers the {covered} flagged event(s)" if covered else ""))
-        self._incident("analysis_started", "the operator started an analysis: Investigation, then Response",
+        self._incident("analysis_started", f"the operator started an analysis{where}: Investigation, then Response",
                        open_as="activity", title="Analysis requested by the operator")
 
     def manual_finished(self, snap: dict[str, Any]) -> None:
         """Log the outcome of an analysis the operator started.
 
         Its model calls count against that analysis's own budget (decision 0002's 8 calls and
-        150,000 tokens), and it is never retried: the operator can click again.
+        150,000 tokens), and it is never retried: the operator can click again. The flags it covered
+        are kept when the model couldn't be reached (Z1b).
         """
         self.analyzed = []
-        calls, _ = self._outcome(snap)
+        calls, stopped = self._outcome(snap)
         self.ledger.record(self.clock(), calls)
+        if stopped is not None and stopped["status"] == UNREACHABLE:
+            self._keep(self.clock())
+        else:
+            self.tries, self.handed = 0, []
 
     def _outcome(self, snap: dict[str, Any]) -> tuple[int, dict[str, Any] | None]:
         """Log how an analysis ended. Returns its model calls, and the stage that stopped it, if any."""
@@ -501,7 +651,9 @@ class Watch:
                 self.note("alert", f"the Response agent proposes to {self.label(response['action'])}: kept for the record, "
                                    f"since Bounded Response observes only · {response['proposal_id']}, {calls} model calls")
             else:
-                self.note("alert", f"the Response agent proposes to {self.label(response['action'])}: awaiting your "
+                who = (f"the Response agent's reply couldn't be used ({response['fixed_order']}), so trusted code"
+                       if response.get("fixed_order") else "the Response agent")
+                self.note("alert", f"{who} proposes to {self.label(response['action'])}: awaiting your "
                                    f"approval · {response['proposal_id']}, {calls} model calls")
                 self.awaiting = response["proposal_id"]  # known at once, should it lapse before a tick
         else:
@@ -583,6 +735,7 @@ class Watch:
             self._set("watching", f"The {system} answers again.")
         # The common event format (Q10a): every event with its source ID, whatever the connector; one
         # that isn't in that shape is left out and said so, never guessed at.
+        self._carry(scan)
         source = getattr(self.connector, "system", None) or self.connector.id
         new = [record for record in (common(source, event) for event in scan["new"]) if record is not None]
         if len(new) < len(scan["new"]):
@@ -671,7 +824,7 @@ class Watch:
             self.note(kind, line)
             # A failed service is answered by the repair, not by an analysis (no control fits).
             if kind == "alert" and rule not in self.connector.repair_rules:
-                self.pending.append({"id": event["event_id"], "event": event, "rule": rule})
+                self._flag(event["event_id"], event, rule=rule)
                 self._incident("flagged", line, stage="detected", run_id=scan["run_id"],
                                open_as="activity", title=f"Flagged: {summary}",
                                refs={"events": [event["event_id"]], "rules": [rule]})
@@ -682,8 +835,7 @@ class Watch:
                     f"{anomaly['rule']}, {anomaly['anomaly_id']}")
             self.note(anomaly["kind"], line)
             if anomaly["kind"] == "alert":
-                self.pending.append({"id": anomaly["anomaly_id"], "event": None, "anomaly": anomaly,
-                                     "rule": anomaly["rule"]})
+                self._flag(anomaly["anomaly_id"], anomaly=anomaly, rule=anomaly["rule"])
                 self._incident("flagged", line, stage="detected", run_id=scan["run_id"],
                                open_as="activity", title=f"Flagged: {anomaly['summary']}",
                                refs={"anomalies": [anomaly["anomaly_id"]], "rules": [anomaly["rule"]]})
@@ -703,9 +855,12 @@ class Watch:
                           "controls": {key: value for key, value in scan["controls"].items() if key != "run_id"}}
         busy = (snap["analysis_running"] or snap["investigation"]["status"] == "running"
                 or snap["response"]["status"] == "running")
-        if self.follow_up is not None and not busy and scan["healthy"] is not False and await self.follow_up(now):
-            # Q27: the follow-up of Bounded Response's last action covers what was flagged since it.
-            self._hand_over()
+        if self.follow_up is not None and not busy and scan["healthy"] is not False and (
+                begun := await self.follow_up(now)):
+            # Q27: the follow-up of Bounded Response's last action covers what was flagged since it, unless
+            # it was decided with no analysis at all (`begun` is then "decided").
+            if begun is True:
+                self._hand_over()
             self._set("following_up", "Following up Bounded Response's last action: what did it do?")
             return
         if scan["healthy"] is False:
@@ -716,6 +871,7 @@ class Watch:
             self._set("unhealthy", words.unhealthy_status
                       + (f" {len(self.pending)} flagged event(s) wait until it recovers." if self.pending else ""))
             return
+        self._leave_window(now)
         if not self.pending:
             self._set("watching", "No new suspicious activity." if not busy else "Analysis running.")
             if not busy:
@@ -737,7 +893,7 @@ class Watch:
             self._set("watching", "The latest flagged activity was stopped by Bounded Response's own verified control.")
             return
         if self.retry_at is not None and now < self.retry_at:
-            self._set("blocked", BLOCKED)
+            self._set("blocked", self._retry_text() + "." if self.tries else BLOCKED)
             return
         if not self.dashboard_open(now) and not self.settings.analyze_headless:
             if self.status != "headless":
@@ -748,7 +904,7 @@ class Watch:
         count = len(self.pending)
         # Only Bounded Response's own second look (a retry, a proposal the system changed under, or the next
         # step of a plan): no new flag.
-        again = all(item["id"].startswith(("retry-", "lapsed-", "plan-")) for item in self.pending)
+        again = all(item["id"].startswith(SECOND_LOOK) for item in self.pending)
         planned = any(item["id"].startswith("plan-") for item in self.pending)
         started = await self.start_analysis()
         if started is True:
@@ -785,7 +941,10 @@ class Watch:
         if (self.propose_undo is None or rollback["status"] in {"proposed", "running"}
                 or snap["response"].get("awaiting")):
             return
-        candidate = next((item for item in rollback.get("candidates") or [] if item["key"] not in self.offered), None)
+        # Z4a: each lasting control's undo once, newest first, one at a time; one that a later control needs
+        # waits for that, and a temporary one is never proposed by itself.
+        candidate = next((item for item in rollback.get("candidates") or []
+                          if item["key"] not in self.offered and item.get("auto", True)), None)
         if candidate is None:
             return
         quiet = int((now - self.quiet_since).total_seconds()) if self.quiet_since else 0

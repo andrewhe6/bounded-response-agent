@@ -31,7 +31,7 @@ from integrations.contract.runtime import RuntimeReader
 from integrations.contract.settings import ContractSettings, load_contract_settings
 from integrations.contract.executor import ContractExecutor, ContractGrantChecks, derived
 from integrations.contract.tools import ContractMcpClient, captures, register_control_tools, register_tools
-from product.comparison import HISTORY_LIMITS, INCOMPLETE, Model, history_of
+from product.comparison import ANSWERED, HISTORY_LIMITS, INCOMPLETE, Model, history_of
 from product.comparison import matches as scanning_matches
 from product.detection.rules import lookup
 from product.reference_store import ReferenceStore
@@ -40,6 +40,13 @@ ROUTINE_REASON = ("The Investigation agent found routine activity and asked for 
                   "found no eligible control that would stop observed activity, so the Response agent's model was not "
                   "called. Trusted code proposes continued monitoring, the least disruptive option; you may still "
                   "choose another eligible one. The Investigation agent's assessment: ")
+
+
+class _Available(dict):
+    """Every service available: what a scan, which doesn't keep them, assumes of the services an undo's
+    mission check asks about. The Execution agent checks again with the system's own (`/health`)."""
+    def get(self, key: Any, default: Any = None) -> bool:
+        return True
 
 
 def _records(manifest: Manifest):
@@ -244,11 +251,16 @@ class ContractConnector:
     def _evidence(self) -> ContractEvidence:
         return ContractEvidence(self.manifest, self.client, self._references, self.profile)
 
-    async def capture(self, minutes: int, *, end: Any = None, anomalies: Any = None) -> ContractEvidence:
-        return await self._evidence().capture(minutes, end=end, anomalies=anomalies)
+    async def capture(self, minutes: int, *, end: Any = None, anomalies: Any = None,
+                      carried: Any = None) -> ContractEvidence:
+        return await self._evidence().capture(minutes, end=end, anomalies=anomalies, carried=carried)
+
+    def carry(self, notes: Any, scan: Mapping[str, Any]) -> dict[str, Any] | None:
+        """Z5c: what the watch keeps of a run whose manifest describes approved changes (comparison.py)."""
+        return self.model.carry(notes, scan) if self.model is not None else None
 
     async def response_capture(self, minutes: int, *, end: Any, anomalies: Any = None,
-                               base: Any = None) -> ContractEvidence:
+                               base: Any = None, carried: Any = None) -> ContractEvidence:
         """Response's view of the capture Investigation read (`base`), while it is still current: the
         same frozen events, state and digest, so new events that arrived in between (a living system's
         ambient work, an attack that goes on) don't make the analysis stale (found live, Q16). Without
@@ -256,10 +268,10 @@ class ContractConnector:
         evidence = ContractResponseEvidence(self.manifest, self.client, self._references, self.profile)
         if (isinstance(base, ContractEvidence) and getattr(base, "run_id", None) and base.minutes == minutes
                 and base.end.isoformat() == str(end) and await base.is_current()):
-            for name in ("run_id", "data", "end", "minutes", "anomalies", "health", "controls", "catalog"):
+            for name in ("run_id", "data", "end", "minutes", "anomalies", "carried", "health", "controls", "catalog"):
                 setattr(evidence, name, getattr(base, name))
             return evidence
-        return await evidence.capture(minutes, end=end, anomalies=anomalies)
+        return await evidence.capture(minutes, end=end, anomalies=anomalies, carried=carried)
 
     def evidence_client(self, session: Any, evidence: Any) -> ContractMcpClient:
         return ContractMcpClient(session, captures.register(evidence))
@@ -274,6 +286,7 @@ class ContractConnector:
         """The comparison of every option, from the manifest's model (O7). Response's
         analyses came from the same model through the read tools, so the engine recomputes them."""
         held = history_of(events, context)
+        targeted, answered = self.targeted_candidates(events, baseline, context)
         if self.model is None:
             health = context["health"]
             # The same shape the model gives, with nothing grouped into units: Response can still
@@ -284,7 +297,7 @@ class ContractConnector:
                     "completed_request_ids": [], "suspicious_flows": [], "suspicious_request_ids": [],
                     "denied_or_failed_request_ids": [], "receipt_ids": [], "request_count": 0,
                     "full_run_in_window": len(events) == context["latest_sequence"], "history": held,
-                    "changes_visible": True, "change_records": [],
+                    "changes_visible": True, "change_records": [], "answered": answered,
                     "candidates": [{"action": MONITORING, "target": "", "disruption_rank": 0,
                                     "exact_target_observed": None, "supporting_event_ids": [], "stops_flows": [],
                                     "leaves_open": [], "would_stop_observed_activity": False, "enables": None,
@@ -292,29 +305,49 @@ class ContractConnector:
                                     "preconditions_hold": True, "failed_preconditions": [], "executable": True,
                                     "could_stop": "No behavior is stopped.",
                                     "mission_disruption": "No additional disruption.", "limitations": []},
-                                   *self.targeted_candidates(events, baseline, context)],
+                                   *targeted],
                     "uncertainties": ["The manifest has no comparison model: only monitoring and the actions "
                                       "the evidence names a target for are compared.",
+                                      *([ANSWERED] if answered else []),
                                       *HISTORY_LIMITS.get(held, ())]}
+        carried = context.get("carried") or {}
         checked = self.model.compare(events, baseline, {
+            "answered": carried.get("answered"), "earlier": carried.get("run"),
             "state": state_of(context.get("controls"), context.get("health")), "run_id": context["run_id"],
             "latest_sequence": context["latest_sequence"], "history": held,
             "dependencies": context.get("mission_dependencies") or [],
             "anomalies": context.get("anomalies"), "controls": context.get("controls"), "map": self.reviewed_map})
-        checked["candidates"] = [*checked["candidates"], *self.targeted_candidates(events, baseline, context)]
+        checked["candidates"] = [*checked["candidates"], *targeted]
+        checked["answered"] = [*checked["answered"], *answered]
+        if answered and ANSWERED not in checked["uncertainties"]:
+            checked["uncertainties"] = [*checked["uncertainties"], ANSWERED]
         return {"baseline_id": baseline["id"], **checked}
 
     def targeted_candidates(self, events: list[dict[str, Any]], baseline: Mapping[str, Any],
-                            context: Mapping[str, Any]) -> list[dict[str, Any]]:
+                            context: Mapping[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """One option for each targeted action (Q11): aimed at the target the flagged events name most
         (at the action's `target_from`), with its usual parameters and duration, the other targets the
         evidence names beside it, and the events that name the target as its support. With no target
-        in the evidence, the option is listed but not eligible."""
+        in the evidence, the option is listed but not eligible. With them, the activity already answered
+        (Z5f) and so left out: flagged events that name a target which a verified control stopped after the
+        last of them, and whose follow-up found it contained."""
         flagged = []
         for event in events:
             match = self.detection.classify(event, baseline)
             if match is not None and match[1] == "alert":
                 flagged.append(event)
+        answered = []
+        for record in (context.get("carried") or {}).get("answered") or ():
+            action = next((item for item in self.targeted if item["name"] == record["action"]), None)
+            aimed = [] if action is None else [event for event in flagged
+                                               if lookup(event, action["target_from"]) == record["target"]]
+            if aimed and all(event["sequence"] < record["sequence"] for event in aimed):
+                answered.append({"action": record["action"], "target": record["target"],
+                                 "unit": f"{action['target_type']} {record['target']}",
+                                 "control_event_id": record["control_event_id"],
+                                 "event_ids": [event["event_id"] for event in aimed][:12]})
+                gone = {event["event_id"] for event in aimed}
+                flagged = [event for event in flagged if event["event_id"] not in gone]
         healthy = (context.get("health") or {}).get("healthy") is True
         held = (context.get("controls") or {}).get("controls", context.get("controls") or {})
         out = []
@@ -350,7 +383,7 @@ class ContractConnector:
                         "targets": sorted(counts), "target_type": action["target_type"],
                         "parameters": {key: bounds["default"] for key, bounds in action["parameters"].items()},
                         "duration_seconds": action.get("default_duration_seconds")})
-        return out
+        return out, answered
 
     def refuse_action(self, action: str, comparison: Mapping[str, Any]) -> str | None:
         """An action whose own requirement fails now (a two-step plan's second step) is refused."""
@@ -456,37 +489,89 @@ class ContractConnector:
         register_control_tools(mcp, self)
 
     def live_executions(self, scan: Mapping[str, Any], executions: list[dict[str, Any]]) -> list[dict]:
-        run, applied = scan.get("run_id"), scan.get("applied") or []
-        return [record for record in executions if not scan or (
-            record["run_id"] == run and (record["action"] in applied
-                                         or scan["sequence"] < scanning.sequence(record["control_event_id"])))]
+        """Bounded Response's own controls still in effect: each record whose control, on its own target
+        for a targeted one, the latest scan shows in effect and last changed by the record's event."""
+        run, held = scan.get("run_id"), scan.get("controls") or {}
+
+        def lives(record: Mapping[str, Any]) -> bool:
+            if scan["sequence"] < scanning.sequence(record["control_event_id"]):
+                return True  # the scan hasn't seen it yet
+            state = held.get(record["action"])
+            if type(state) is not dict:
+                return record["action"] in (scan.get("applied") or [])
+            if "targets" in state:
+                state = next((item for item in state["targets"] if item.get("target") == record["target"]), {})
+            return (state.get("in_effect") is True
+                    and state.get("changed_event") in (None, record["control_event_id"]))
+        return [record for record in executions if not scan or (record["run_id"] == run and lives(record))]
+
+    def needed_by(self, name: Any, state: Mapping[str, Any], changed: Mapping[str, Any]) -> list[str]:
+        """Z4a: what stands in the way of undoing this control now: a control in effect whose own
+        requirement it meets (`requires`), a later one in effect that stops everything it stops (so its
+        undo could not be verified), or the `mission`. `changed` names each control's last event."""
+        mine = self.model.by_name.get(name) if self.model else None
+        if mine is None or mine["repair"] is not None:
+            return []
+        controls = state.get("controls") or {}
+        after, found = {**state, "controls": {**controls, name: False}}, []
+
+        def event(other: str) -> int:
+            value = changed.get(other)
+            return scanning.sequence(value) if type(value) is str else 0
+        for other in self.model.actions[1:]:
+            if other["name"] == name or controls.get(other["name"]) is not True:
+                continue
+            requires = other["requires"]
+            covers = bool(mine["stops"]) and all(any(all(stop.get(key) == value for key, value in wide.items())
+                                                     for wide in other["stops"]) for stop in mine["stops"])
+            if (requires and requires["check"](state) and not requires["check"](after)) or (
+                    covers and event(other["name"]) > event(name)):
+                found.append(other["name"])
+        if self.model.mission(state) and not self.model.mission(after):
+            found.append("mission")
+        return found
 
     def restore_candidates(self, scan: Mapping[str, Any], executions: list[dict[str, Any]]) -> list[dict]:
-        """What would bring the system back, most urgent first: the repair of a failed service, the
-        undo of Bounded Response's newest control, then of controls applied outside it."""
-        run, found = scan.get("run_id"), []
+        """What would bring the system back, most urgent first: the repair of a failed service, then the
+        undo of each lasting control, Bounded Response's own newest first, then those applied outside it,
+        target by target (Z4). A temporary control ends by itself, so it comes last and is offered only
+        when a person asks (`auto` is false). `needed_by` names what stands in the way of an undo now."""
+        run, found, temporary = scan.get("run_id"), [], []
+        held = {name: entry for name, entry in (scan.get("controls") or {}).items() if type(entry) is dict}
+        state = {"controls": {name: entry.get("in_effect") is True for name, entry in held.items()},
+                 "services": _Available(), "healthy": scan.get("healthy") is True}
+        changed = {name: entry.get("changed_event") for name, entry in held.items()}
+
+        def offer(entry: Any, item: dict[str, Any]) -> None:
+            target = next((each for each in held.get(entry.name, {}).get("targets") or []
+                           if each.get("target") == item["target"]), {})
+            (temporary if entry.temporary else found).append({
+                **item, "auto": not entry.temporary, "ends_at": target.get("expires_at") if entry.temporary else None,
+                "needed_by": [] if entry.targeted else self.needed_by(entry.name, state, changed)})
         if scan.get("service_down_event") and self.catalog.REPAIR:
             entry = self.catalog.REGISTRY[self.catalog.REPAIR]
             found.append({"key": scan["service_down_event"], "kind": "repair", "origin": "agent", "action": entry.name,
                           "target": entry.target, "reverses": None, "run_id": run, "proposal_id": None})
-        # A temporary control ends by itself (Q9b): only a lasting one gets its undo proposed, with
-        # the target it was applied to.
-        lasting = [record for record in executions
-                   if not getattr(self.catalog.forward(record["action"]), "temporary", False)]
-        if lasting:
-            top = lasting[-1]
-            found.append({"key": top["control_event_id"], "kind": "rollback", "origin": "agent",
-                          "action": top["reversal"], "target": top["target"], "reverses": top["action"],
-                          "run_id": top["run_id"], "proposal_id": top["proposal_id"]})
-        mine = {record["action"] for record in executions}
-        for name, event_id in (scan.get("outside_events") or {}).items():
-            entry = self.catalog.forward(name)
-            # A targeted control applied outside Bounded Response names its target only in its event: the
-            # person lifts it where they applied it.
-            if event_id and entry is not None and entry.reversal and name not in mine and not entry.targeted:
-                found.append({"key": event_id, "kind": "rollback", "origin": "outside", "action": entry.reversal,
-                              "target": entry.target, "reverses": name, "run_id": run, "proposal_id": None})
-        return found
+        for record in reversed(executions):
+            entry = self.catalog.forward(record["action"])
+            if entry is not None and record["reversal"]:
+                offer(entry, {"key": record["control_event_id"], "kind": "rollback", "origin": "agent",
+                              "action": record["reversal"], "target": record["target"], "reverses": record["action"],
+                              "run_id": record["run_id"], "proposal_id": record["proposal_id"]})
+        mine = {(record["action"], record["target"]) for record in executions}
+        for entry in self.catalog.FORWARD:
+            if not entry.reversal:
+                continue
+            # A targeted control's `/controls` lists each target it holds, with that target's own event; one
+            # with an exact target names its last event in the scan.
+            outside = ([(item.get("target"), item.get("changed_event"))
+                        for item in held.get(entry.name, {}).get("targets") or [] if item.get("in_effect") is True]
+                       if entry.targeted else [(entry.target, (scan.get("outside_events") or {}).get(entry.name))])
+            for target, event_id in outside:
+                if type(event_id) is str and (entry.name, target) not in mine:
+                    offer(entry, {"key": event_id, "kind": "rollback", "origin": "outside", "action": entry.reversal,
+                                  "target": target, "reverses": entry.name, "run_id": run, "proposal_id": None})
+        return [*found, *temporary]
 
     # ----- presentation
 

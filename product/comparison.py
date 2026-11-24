@@ -19,6 +19,9 @@ The comparison as a whole has `candidates`, `mission` (with `mission_supported`)
 capture covers of its window, D45) and `changes_visible` (no approved change can have been recorded
 before what the capture holds): an automatic action needs the whole window and both.
 
+**What the watch carried over (D48, product/carried.py).** A unit already answered is left out, and
+`answered` lists what was; a change older than the window still covers its activity.
+
 **The declarative engine (`Model`).** A connector that knows its system through data (the contract
 connector, from a reviewed manifest) hands the engine:
 
@@ -53,6 +56,7 @@ import re
 from copy import deepcopy
 from typing import Any, Callable, Mapping, Sequence
 
+from product import carried
 from product.detection.predicates import predicate as event_predicate
 from product.detection.rules import PATH, lookup, same
 from product.flowgraph import may_match
@@ -62,6 +66,11 @@ State = Mapping[str, Any]
 # What a capture covers of its window (D45): every event of the run; every event of the window, of a
 # longer run; only the window's newest events, because the system no longer holds its oldest; or
 # not enough to say.
+EARLIER_UNSEEN = "Earlier run activity is outside the window; a run-wide request bound cannot be confirmed."
+EARLIER_KEPT = ("Earlier run activity is outside the window; its approved changes and request counts are the watch's "
+                "own record of the run.")
+ANSWERED = ("Activity that a verified control stopped, and that its follow-up found contained, is left out: nothing has "
+            "flagged it since.")
 WHOLE_RUN, WHOLE_WINDOW, PART_WINDOW, INCOMPLETE = "whole_run", "whole_window", "part_window", "incomplete"
 HISTORY_LIMITS = {
     WHOLE_WINDOW: ("Earlier run activity is outside the window; it isn't compared.",),
@@ -116,6 +125,10 @@ def state_predicate(spec: Any, depth: int = 0) -> Callable[[State], bool]:
         part = "controls" if kind == "control" else "services"
         return lambda state: (state.get(part) or {}).get(body) is True
     raise ValueError(f"Unknown state predicate {kind!r}.")
+
+
+def _number(event: Mapping[str, Any]) -> int:
+    return event["sequence"]
 
 
 def _match(spec: Any, key: str) -> dict[str, Any]:
@@ -469,12 +482,28 @@ class Model:
 
     # ----- the comparison -----
 
+    def carry(self, notes: Any, scan: Mapping[str, Any]) -> dict[str, Any] | None:
+        """Z5c: what the watch keeps of a run from each scan (product/carried.py); None when the model has
+        no approved changes."""
+        if self.changes is None:
+            return None
+        return carried.add(notes, scan, number=_number, change=lambda event: matches(event, self.changes["match"]),
+                           request=lambda event: self.requests is not None and matches(event, self.requests),
+                           receipt=lambda event: self.receipts is not None and matches(event, self.receipts))
+
     def _change_records(self, events: Sequence[Mapping[str, Any]], context: Mapping[str, Any],
                         requests: list, receipts: list, full_run: bool) -> list[dict[str, Any]]:
         spec, records = self.changes, []
         if spec is None:
             return records
-        for event in events:
+        counted, notes = {"requests": len(requests), "receipts": len(receipts)}, carried.before(
+            context.get("earlier"), events, _number)
+        before: list[Mapping[str, Any]] = []
+        if notes is not None and not full_run:  # Z5c: the whole run's, as the watch counted it
+            counted = carried.counted(notes, requests, receipts, _number)
+            before = [event for event in notes["changes"] if event["sequence"] < events[0]["sequence"]]
+            full_run = True
+        for event in [*before, *events]:
             if not matches(event, spec["match"]):
                 continue
             record = event.get("detail") or {}
@@ -487,7 +516,6 @@ class Model:
                     == lookup(event, record_path) for request_path, record_path in spec["scope"].items())
                 for request in requests)
             bound = lookup(event, spec["bound"]["path"])
-            counted = {"requests": len(requests), "receipts": len(receipts)}
             checks["request_bound"] = (full_run and type(bound) is int and 0 < bound <= spec["bound"]["max"]
                                        and max(counted[kind] for kind in spec["bound"]["of"]) <= bound)
             records.append({"event_id": event["event_id"], "record": record, "checks": checks,
@@ -524,7 +552,8 @@ class Model:
         (shown as is)."""
         state = context.get("state")
         full_run, held = len(events) == context["latest_sequence"], history_of(events, context)
-        units = self.units(events, baseline, context.get("anomalies"))
+        units, answered = self._answered(self.units(events, baseline, context.get("anomalies")), events, context)
+        earlier = carried.before(context.get("earlier"), events, _number) if not full_run else None
         requests = [e for e in events if self.requests is not None and matches(e, self.requests)]
         completed = [e for e in requests if self.completed is not None and matches(e, self.completed)]
         receipts = [e for e in events if self.receipts is not None and matches(e, self.receipts)]
@@ -584,14 +613,34 @@ class Model:
                 "denied_or_failed_request_ids": [e["event_id"] for e in requests if e not in completed],
                 "receipt_ids": [e["event_id"] for e in receipts], "change_records": changes,
                 "request_count": len(requests), "full_run_in_window": full_run, "history": held,
-                "changes_visible": full_run or self.changes is None, "candidates": candidates,
+                "changes_visible": full_run or self.changes is None or earlier is not None, "answered": answered,
+                "candidates": candidates,
                 # A reviewed model with no uncertainties of its own still names the one every prediction has.
                 "uncertainties": [*(self.uncertainties or [self.limitation]), *([] if full_run else [
-                    "Earlier run activity is outside the window; a run-wide request bound cannot be confirmed."]),
+                    EARLIER_KEPT if earlier is not None and self.changes is not None else EARLIER_UNSEEN]),
+                    *([ANSWERED] if answered else []),
                     *(HISTORY_LIMITS[held] if held == PART_WINDOW else ()),
                     *([] if not mapped else [
                         f"Business functions and disruption ranks follow the map a person reviewed on "
                         f"{mapped['reviewed_on']}; each option keeps the manifest's order as its manifest_rank."])]}
+
+    def _answered(self, units: list[dict[str, Any]], events: Sequence[Mapping[str, Any]], context: Mapping[str, Any]
+                  ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Z5f: the units still to answer, and those left out: every event of theirs came before a verified
+        control that stopped them, whose follow-up found them contained."""
+        records = [item for item in context.get("answered") or () if item["action"] in self.by_name]
+        number = {event["event_id"]: event["sequence"] for event in events} if records else {}
+        left, out = [], []
+        for unit in units:
+            record = next((item for item in records if self.stops(item["action"], unit)
+                           and all(number[event_id] < item["sequence"] for event_id in unit["event_ids"])), None)
+            if record is None:
+                left.append(unit)
+            else:
+                out.append({"action": record["action"], "target": self.by_name[record["action"]]["target"],
+                            "unit": self.unit_label(unit), "control_event_id": record["control_event_id"],
+                            "event_ids": list(unit["event_ids"][:12])})
+        return left, out
 
     @staticmethod
     def _rank(candidates: list[dict[str, Any]], criticality: Mapping[str, Any], plain: Mapping[str, Any],

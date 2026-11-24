@@ -29,7 +29,8 @@ flowchart LR
 | **Approval only** | Everything waits for you | `approval_only` |
 | **Observe only** | Nothing: it watches, analyzes and proposes, and every grant is refused | `observe_only` |
 
-- A switch that allows less applies at once. One that allows more applies only once it is recorded.
+- A switch that allows less applies at once. One that allows more applies only once it is recorded. The audit
+  says where it came from: the dashboard, the terminal or the hub.
 - The mode is checked again just before a control is sent (the **mode check**).
 - **Observe only** also clears held grants and the inbox, and the waiting proposal no longer applies.
 - Without a working store, no write can be recorded, so nothing is sent.
@@ -70,7 +71,7 @@ and the proposal no longer applies. The log and an audit entry say why.
 
 | What | Where |
 | --- | --- |
-| Mode | The dashboard's header; kept in the store |
+| Mode | The dashboard's header, `bounded-agent mode`, the hub; kept in the store |
 | Disabled, enabled | `bounded-agent disable` and `enable`, the dashboard, the hub |
 | Budget and cooldown of automatic actions | The policy ([action catalog](../reference/action-catalog.md#the-limits-on-automatic-actions)) |
 | Analyses with no dashboard open | `[watch] analyze_headless` |
@@ -82,6 +83,7 @@ These hold in every mode:
 - It never changes a real system: only local Docker labs and Compose projects with synthetic data.
 - A model never issues a grant, changes a policy, reaches a credential or chooses a command.
 - A credential never reaches a model, a browser, a log or a file that is committed.
+- No route of an instance answers evidence or an audit entry without a token, `/mcp` included.
 - It never claims success from a `200` or a tool call alone.
 - It never runs an arbitrary command, URL, SQL statement or container operation.
 - The dashboard, the hub and a system's contract stay on `127.0.0.1` or a project's own network.

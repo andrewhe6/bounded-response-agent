@@ -157,19 +157,25 @@ def covers(reviewed: Mapping[str, Any] | None, edge: Mapping[str, Any]) -> bool:
 
 
 def review(comparison: Mapping[str, Any], graph: Mapping[str, Any] | None,
-           reviewed: Mapping[str, Any] | None = None) -> dict[str, Any]:
+           reviewed: Mapping[str, Any] | None = None, run: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Caution before review (S4): for each option of a comparison, the flows it may cut
     besides the suspicious activity it targets that neither the reviewed baseline approves nor a
     pinned map covers ("May interrupt an unreviewed flow"). Bounded autonomy refuses such an option
     (product/autonomy.py); a person may still approve it. The review sits beside the comparison
     (Response's prompt and proposal carry both) and changes nothing in it, so the connector's own
     recomputation of the comparison still matches. Only caution comes from it. Without a graph it
-    says so, and the gate fails closed."""
+    says so, and the gate fails closed. `graph` holds the capture's flows; `run`, the watch's own graph of
+    the same run, adds those seen before the capture's first event (Z5d)."""
     if graph is None:
         return {"status": "unavailable", "graph_digest": None, "pinned_map": None, "options": {}, "unreviewed": None,
                 "limitation": "The flow graph is unavailable, so the flows each option would cut are unknown."}
     covered = covered_flows(reviewed)
-    flows = [edge for edge in graph["edges"] if edge["kind"] == "flow"]
+    flows = {edge["id"]: edge for edge in graph["edges"] if edge["kind"] == "flow"}
+    earlier = run is not None and run.get("run_id") == graph.get("run_id")
+    for edge in run["edges"] if earlier else ():
+        if edge["kind"] == "flow":
+            flows.setdefault(edge["id"], edge)  # what the capture says of a flow it holds stands
+    flows = list(flows.values())
     options, unreviewed_total = {}, set()
     for candidate in comparison.get("candidates") or []:
         action = candidate.get("action")
@@ -181,7 +187,7 @@ def review(comparison: Mapping[str, Any], graph: Mapping[str, Any] | None,
                            "note": (f"{UNREVIEWED}: " + "; ".join(edge["label"] for edge in mine[:3])
                                     + (f" and {len(mine) - 3} more" if len(mine) > 3 else "") + ".") if mine else None}
         unreviewed_total.update(edge["id"] for edge in mine)
-    return {"status": "ok", "graph_digest": graph.get("digest"), "flows": len(flows),
+    return {"status": "ok", "graph_digest": graph.get("digest"), "flows": len(flows), "whole_run": earlier,
             "pinned_map": {"reviewed_on": reviewed["reviewed_on"], "flows": len(covered)} if reviewed else None,
             "options": options, "unreviewed": len(unreviewed_total),
             "limitation": "Flows from the system's events and counters; an option's cut is predicted from its "

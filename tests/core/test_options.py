@@ -100,7 +100,8 @@ def test_a_malformed_own_option_is_refused(s, steps, recommendations):
     s.choice.update(option="own", steps=steps, recommendations=recommendations)
     s.system.failures(ATTACKER, 6)
     analyze(s)
-    assert s.browser.get("/api/response").json()["status"] != "completed" and s.system.limits == {}
+    held = s.browser.get("/api/response").json()  # trusted code answers instead, for approval (Z1a)
+    assert held["proposal"]["fixed_order"] and held["proposal"]["steps"] == [] and s.system.limits == {}
 
 
 def test_a_refused_step_names_the_targets_the_evidence_does(s):
@@ -110,7 +111,7 @@ def test_a_refused_step_names_the_targets_the_evidence_does(s):
     s.system.failures(ATTACKER, 6)
     analyze(s)
     response = s.browser.get("/api/response").json()
-    assert response["status"] == "model_output_invalid"
+    assert response["proposal"]["selected_by"] == "application"
     assert "Step 2's target must be one the evidence names for disable_account: dana" in response["message"]
 
 

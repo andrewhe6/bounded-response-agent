@@ -126,10 +126,10 @@ states it exactly.
 It keeps the newest 1,024 events of a run and allows 120 steps. Process telemetry is modeled. Reads are
 bounded pictures at one moment, not a transaction across services.
 
-The warehouse connector judges a whole run. Once a run is older than 60 minutes, every control is refused
-(*the run history is incomplete*); once it is longer than 1,024 events, every undo and repair is too. A new
-run (**New run** in the lab console) starts over. Through the agent contract, the rule for
-[long runs](../parts/investigation.md#on-a-long-run) holds instead.
+The rule for [long runs](../parts/investigation.md#on-a-long-run) holds for the lab's own connector as for the
+agent contract. One limit is the lab's: its `/controls` doesn't name the event that last changed a control.
+Once a control's event has left the log (1,024 events), its undo can't be told from a later change, so it is
+refused. A new run (**New run** in the lab console) starts over.
 
 ## Related docs
 

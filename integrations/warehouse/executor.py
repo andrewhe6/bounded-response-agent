@@ -20,7 +20,7 @@ from integrations.warehouse import actions
 from product.runtime_store import RuntimeJournal
 from product.timeutil import timestamp
 from integrations.warehouse.response import reviewed_baseline
-from integrations.warehouse.adapter import read_run_events, validate_controls, validate_state
+from integrations.warehouse.adapter import gapless, read_run_events, validate_controls, validate_state
 from integrations.warehouse.control import DESTINATION, WarehouseControl, probe_operation, valid_run
 from integrations.warehouse.impact import BACKUP, EFFECTS, WORKSTATION, anomalous_flows, closes, suspicious_flows
 
@@ -120,11 +120,14 @@ def orders_from(result, station):
 
 
 def since(before, after):
+    # On a long run each new event may push the oldest out of the lab's log (D48): what both hold is equal.
     old, new = before["data"], after["data"]
-    cursor = old["latest_sequence"]
-    if new["latest_sequence"] < cursor or new["events"][:cursor] != old["events"]:
+    cursor, gone = old["latest_sequence"], new["dropped_events"]
+    if (new["latest_sequence"] < cursor or gone < old["dropped_events"]
+            or [e for e in new["events"] if int(e["event_id"][4:]) <= cursor]
+            != [e for e in old["events"] if int(e["event_id"][4:]) > gone]):
         raise Stopped("inconclusive_evidence_incomplete")
-    return new["events"][cursor:]
+    return [e for e in new["events"] if int(e["event_id"][4:]) > cursor]
 
 
 def produced(reply, before, after):
@@ -223,6 +226,25 @@ CHECKS: dict[str, Check] = {
 }
 
 
+# What one request of each control's whole scope looks like: a control that stops it, applied later, hides
+# whether lifting the first one changed anything (Z4a).
+SCOPES = {"restrict_network_flow": {"host": WORKSTATION, "process": "warehouse-helper", "account": actions.ACCOUNT,
+                                    "destination": DESTINATION},
+          "block_one_destination": {"host": None, "process": None, "account": None, "destination": DESTINATION},
+          "disable_account": {"host": None, "process": None, "account": actions.ACCOUNT, "destination": None},
+          "isolate_workstation": {"host": WORKSTATION, "process": None, "account": None, "destination": None}}
+
+
+def needed_by(action, applied):
+    """Z4a: the controls in effect (`applied`, each with its event's number) that stand in the way of undoing
+    this one: the isolation needs order intake on the backup, and a later control that stops everything it
+    stops would hide the undo from its probe."""
+    found = ["isolate_workstation"] if action == "activate_backup" and "isolate_workstation" in applied else []
+    scope = SCOPES.get(action)
+    return found + [other for other, number in applied.items() if scope is not None and other != action
+                    and other in SCOPES and closes(other, scope) and number > applied.get(action, 0)]
+
+
 class WarehouseExecutor:
     def __init__(self, grants, transport=None, journal=None):
         self.grants = grants
@@ -285,13 +307,11 @@ class WarehouseExecutor:
         except (ValueError, KeyError, TypeError):
             raise Stopped("inconclusive_evidence_incomplete") from None
         for view in (data, after):
-            if (view["truncated"] or view["dropped_events"]
-                    or len(view["events"]) != view["latest_sequence"]
-                    or any(e["event_id"] != f"evt-{i:06d}" for i, e in enumerate(view["events"], 1))):
+            if not gapless(view):
                 raise Stopped("inconclusive_evidence_incomplete")
         if data != after:
             raise Stopped("inconclusive_evidence_changed")
-        if (not health["telemetry"]["healthy"] or health["telemetry"]["dropped_events"]
+        if (not health["telemetry"]["healthy"] or health["telemetry"]["dropped_events"] != data["dropped_events"]
                 or health["telemetry"]["retained_events"] != len(data["events"])
                 or rules["blocked"] is not controls["destination"]["blocked"]):
             raise Stopped("inconclusive_evidence_incomplete")
@@ -506,8 +526,14 @@ class WarehouseExecutor:
             return "denied_foreign_control"
         if not in_effect(forward.name, snapshot["controls"]):
             return "denied_not_in_effect"
-        if reversal.name == "restore_primary" and not snapshot["controls"]["workstation"]["connected"]:
-            return "denied_precondition"  # the lab refuses primary intake on an isolated workstation
+        # The lab refuses primary intake on an isolated workstation, and a later control that stops all it stops
+        # would hide the undo (Z4a).
+        numbers = {e["detail"].get("action"): int(e["event_id"][4:]) for e in events
+                   if e["event_type"] == "control_changed" and type(e["detail"].get("action")) is str}
+        applied = {name: numbers.get(name, 0) for name in (*SCOPES, "activate_backup")
+                   if in_effect(name, snapshot["controls"])}
+        if needed_by(forward.name, applied):
+            return "denied_needed_by_later"
         if snapshot["health"]["workstation"]["completed_steps"] + len(reversal.probes) > MAX_STEPS:
             return "denied_precondition"
         return None

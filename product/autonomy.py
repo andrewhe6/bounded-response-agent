@@ -115,10 +115,20 @@ def usage(policy: Any, ledger: list[dict[str, Any]], now: datetime) -> dict[str,
                                if recent and len(recent) >= (rules.get("max_per_window") or 0) else None}
 
 
+def compared_minutes(proposal: dict[str, Any]) -> float:
+    """How many minutes of the run the proposal's analysis compared; 0 when it doesn't say."""
+    try:
+        return (datetime.fromisoformat(proposal["window_end"])
+                - datetime.fromisoformat(proposal["window_start"])).total_seconds() / 60
+    except (KeyError, TypeError, ValueError):
+        return 0
+
+
 def gate(*, mode: str, store_available: bool, policy: Any, policy_pinned: bool, proposal: dict[str, Any],
          report: dict[str, Any], current: bool, executing: bool, ledger: list[dict[str, Any]],
-         now: datetime, catalog: Any) -> dict[str, Any]:
-    """Every check bounded autonomy needs, in order, and whether all passed.
+         now: datetime, catalog: Any, window_minutes: int = 0) -> dict[str, Any]:
+    """Every check bounded autonomy needs, in order, and whether all passed. `window_minutes` is the window
+    the operator set ([watch] window_minutes): an analysis that compared less never acts by itself.
 
     Returns {"authorized", "checks": [{"check", "passed", "detail"}], "reason"}, where `reason` is
     the first failed check's detail: what the approval card shows as "Autonomy declined".
@@ -188,8 +198,10 @@ def gate(*, mode: str, store_available: bool, policy: Any, policy_pinned: bool, 
     # have been recorded before it. A connector that doesn't say needs the whole run in the window.
     held = comparison.get("history") or (WHOLE_RUN if comparison.get("full_run_in_window") is True else INCOMPLETE)
     visible = comparison.get("changes_visible", True) is True
-    check("evidence_current", current and held in (WHOLE_RUN, WHOLE_WINDOW) and visible,
+    whole = compared_minutes(proposal) >= window_minutes
+    check("evidence_current", current and held in (WHOLE_RUN, WHOLE_WINDOW) and visible and whole,
           "the evidence is complete and current",
+          f"the analysis compared less than the {window_minutes} minutes set as the window" if current and not whole else
           PART_EVIDENCE if current and held == PART_WINDOW else
           "an approved change may have been recorded before the window of evidence"
           if current and held == WHOLE_WINDOW else "the evidence is incomplete or changed since the proposal")

@@ -34,6 +34,8 @@ flowchart LR
 4. **Or you reject**, with an optional reason. The Response agent [re-thinks](response.md#after-you-reject-a-proposal).
 5. **Or it expires**: after its 15 minutes, when the system changes under it, when the reference changes, on a
    restart, when you switch to **Observe only**, or when you disable the instance.
+6. **What expired unanswered is listed** until you dismiss it, at most 24 hours: on the dashboard, in
+   `requests` and on the hub. An undo that expired is listed too, and you can ask for it again.
 
 You can also choose another eligible option from the comparison. Trusted code builds that proposal from the
 same evidence, records `selected_by: operator`, and it needs the same approval.
@@ -50,8 +52,8 @@ same evidence, records `selected_by: operator`, and it needs the same approval.
 | Where | How |
 | --- | --- |
 | **Dashboard**, one system | The Proposal card, *Waiting for you*, and *Undo and repair* |
-| **Terminal** | `bounded-agent requests`, `approve <id>`, `reject <id> [--reason TEXT]`, `undo <id>`, `follow <system>` |
-| **Hub**, every system | `bounded-agent dashboard`: what waits in each system, Approve, Reject, Disable and Enable |
+| **Terminal** | `bounded-agent requests [--dismiss ID]`, `approve <id>`, `reject <id> [--reason TEXT]`, `undo <id>`, `choose <system>`, `follow <system>`; and `mode`, `analyze`, `map`, `watch` and `relearn` |
+| **Hub**, every system | `bounded-agent dashboard`: what waits in each system, Approve, Reject, Choose, Dismiss, Undo, Analyze now, Map again, the mode, Disable and Enable |
 
 The terminal and the hub reach an instance on loopback with its local API token (a new one at each start, in
 the runtime folder, for your user alone). They name themselves, and they never hold a grant.
@@ -82,7 +84,8 @@ the runtime folder, for your user alone). They name themselves, and they never h
 
 ## Where to see it
 
-- `bounded-agent status` counts what waits. The dashboard says YOUR TURN.
+- `bounded-agent status` counts what waits and what expired unanswered. The dashboard says YOUR TURN, and its
+  title and the hub's count what waits.
 - The Audit tab keeps every answer with its source.
 
 ## Code and tests
@@ -94,7 +97,7 @@ the runtime folder, for your user alone). They name themselves, and they never h
 | Approval requests and the control desk | `product/approvals.py` |
 | Terminal and hub | `bounded_agent/terminal.py`, `bounded_agent/hub.py` |
 | Dashboard | `webapp/static/`, `webapp/routes.py` |
-| Tests | `tests/webapp/test_inbox.py`, `tests/program/test_terminal.py`, `test_hub.py` |
+| Tests | `tests/webapp/test_inbox.py`, `test_expired.py`; `tests/program/test_terminal.py`, `test_hub.py` |
 
 ## Related docs
 

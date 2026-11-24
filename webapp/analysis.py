@@ -45,9 +45,19 @@ class Analysis:
             return None
 
     def flow_review(self, evidence: Any):
-        """S4: what Response's comparison is reviewed against: the capture's graph and the pinned map."""
-        graph, reviewed = self.capture_graph(evidence), self.reviewed_map()
-        return lambda comparison: flowmap.review(comparison, graph, reviewed)
+        """S4: what Response's comparison is reviewed against: the capture's graph, the watch's own graph of
+        the run, so that a flow seen hours ago adds caution too (Z5d), and the pinned map."""
+        graph, run, reviewed = self.capture_graph(evidence), self.run_graph(), self.reviewed_map()
+        return lambda comparison: flowmap.review(comparison, graph, reviewed, run)
+
+    def carried(self) -> dict[str, Any]:
+        """What a capture freezes of earlier in the run (D48): the controls whose follow-up found their unit
+        contained (Z5f), and the watch's own record of the run (Z5c)."""
+        return {"answered": deepcopy(self.answered), "run": deepcopy(self.watch.run_notes)}
+
+    def takes_carried(self, capture: Any) -> dict[str, Any]:
+        """The keyword, for a connector whose capture takes it."""
+        return {"carried": self.analysis_carried} if "carried" in inspect.signature(capture).parameters else {}
 
     async def proposal_is_current(self) -> bool:
         proposal = self.response_state["proposal"]
@@ -137,12 +147,17 @@ class Analysis:
             self.no_retry(self.investigation_state)
             self.response_state["message"] = "Analysis stopped at Investigation. See its status."
             if following is not None:  # Q27b: Detection's check alone decides, and says so
+                self.watch.follow_up_failed(self.investigation_state)  # Z1b: the flags it covered wait again
                 await self.decide_follow_up(following, None, "the analysis's model budget was spent"
                                             if self.investigation_state["status"] == "budget_exhausted"
                                             else f"the Investigation agent ended {self.investigation_state['status']}")
             return
         if following is not None and not await self.decide_follow_up(following, self.investigation_state["report"]):
-            return  # contained, or a side effect answered by the undo's proposal
+            # Contained, or a side effect answered by the undo's proposal. A contained finding is about the
+            # action's target alone, so what was flagged elsewhere gets an analysis of its own (Z1).
+            if (self.last_follow_up or {}).get("finding") == "contained":
+                self.watch.give_back(lambda item: self.flagged_elsewhere(following, item))
+            return
         try:
             reply = await self.begin_response()
             if reply.status_code == 202:
@@ -188,7 +203,10 @@ class Analysis:
                                       "changes", stage="proposed", refs=refs, action=proposal["action"])
             self.close_incident("monitoring", "Bounded Response keeps monitoring; nothing needed a response")
             return
-        self.incident("proposed", f"the Response agent proposes, in {proposal['proposal_id']}, {proposal['action']} -> "
+        fixed = proposal.get("fixed_order")  # Z1a: trusted code's own pick, after a reply it couldn't use
+        who = (f"the Response agent's reply couldn't be used ({fixed['why']}), so trusted code" if fixed
+               else "the Response agent")
+        self.incident("proposed", f"{who} proposes, in {proposal['proposal_id']}, {proposal['action']} -> "
                                   f"{proposal['target']}", stage="proposed", refs=refs, action=proposal["action"])
 
     async def request_approval(self) -> None:
@@ -223,7 +241,7 @@ class Analysis:
         task = getattr(self.app.state, "analysis_task", None)
         if (reply.status_code == 202 and task is not None and not task.done()
                 and self.investigation_state["status"] != "unavailable"):
-            self.watch.manual_started()
+            self.watch.manual_started(self.where(request))
             task.add_done_callback(lambda _task: self.watch.manual_finished(self.watch_stages()))
         return reply
 
@@ -287,7 +305,9 @@ class Analysis:
             # The run's anomalies so far are frozen into this analysis's evidence (N5c); Response's
             # capture gets the same ones, so both bind one digest.
             self.analysis_anomalies = self.watch.detector.evidence(self.watch.scanner.run_id or "")
-            evidence = await self.connector.capture(minutes, anomalies=self.analysis_anomalies)
+            self.analysis_carried = self.carried()
+            evidence = await self.connector.capture(minutes, anomalies=self.analysis_anomalies,
+                                                    **self.takes_carried(self.connector.capture))
             self.analysis_evidence = evidence
         except (ValueError, OSError, KeyError, TypeError) as error:
             self.clear_response(f"{mode.capitalize()} investigation only.")
@@ -350,6 +370,9 @@ class Analysis:
             finally:
                 response.APPROVED_PLAN.reset(plan)
                 response.FLOW_REVIEW.reset(review)
+            if result.get("fixed"):  # Z1a: its reply couldn't be used, so trusted code's pick is offered
+                result = {**result, "status": "completed", "proposal": result["fixed"], "retryable": False,
+                          "message": result["fixed"]["agent_note"]}
             if result["status"] == "completed":
                 catalog = evidence.references.catalog()
                 stale = (not await evidence.is_current() or evidence.digest() != digest
@@ -420,7 +443,7 @@ class Analysis:
             base = ({"base": self.analysis_evidence}
                     if "base" in inspect.signature(capture).parameters else {})
             evidence = await capture(report["window_minutes"], end=report["window_end"],
-                                     anomalies=self.analysis_anomalies, **base)
+                                     anomalies=self.analysis_anomalies, **base, **self.takes_carried(capture))
             digest = evidence.digest()
             if (report.get("evidence_digest") != digest
                     or report["run_id"] != evidence.run_id):

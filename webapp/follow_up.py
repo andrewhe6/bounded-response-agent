@@ -23,9 +23,9 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from product import autonomy, investigation
-from product import watch as watch_loop
 from product.detection.rules import lookup
 from webapp import deps
+from webapp.state import ANSWERED_SETTING
 
 MAX_FOLLOW_UPS = 3
 
@@ -60,6 +60,7 @@ class FollowUp:
                  "applied_at": now.isoformat(), "verification": {"status": result.get("status"),
                                                                  "message": str(result.get("message") or "")[:240]},
                  "ends_at": ends, "control_event_id": result.get("control_event_id"),
+                 "run_id": (self.watch.last_scan or {}).get("run_id"),
                  # The events since the action: after the last scan before it (its sequence, where the
                  # system numbers its events), else after its time.
                  "after_sequence": (self.watch.last_scan or {}).get("sequence"),
@@ -79,8 +80,10 @@ class FollowUp:
         return {key: entry[key] for key in ("kind", "action", "target", "parameters", "duration_seconds", "applied_at",
                                             "verification", "ends_at")}
 
-    async def watch_follow_up(self, now: datetime) -> bool:
-        """The watch's hook, each scan: start the oldest due follow-up when nothing else runs."""
+    async def watch_follow_up(self, now: datetime) -> bool | str:
+        """The watch's hook, each scan: start the oldest due follow-up when nothing else runs. True when
+        its analysis started (it covers what was flagged since), "decided" when Detection's check alone
+        decided it."""
         if not self.follow_ups or getattr(self, "paused", False):
             return False
         due = next((item for item in self.follow_ups if now >= datetime.fromisoformat(item["due_at"])), None)
@@ -98,20 +101,21 @@ class FollowUp:
             settings = deps.load_settings()
         except ValueError:
             try:
-                self.analysis_evidence = await self.connector.capture(watch_loop.AUTO_MINUTES)
+                self.analysis_evidence = await self.connector.capture(self.watch.settings.window_minutes)
             except (ValueError, OSError, KeyError, TypeError):
                 self.analysis_evidence = None
             await self.decide_follow_up(due, None, "no model is set up")
-            return True
+            return "decided"
         token = investigation.FOLLOW_UP.set(self.follow_up_context(due))
         try:
             async with self.stage_start_lock:
-                reply = await self.launch_investigation(watch_loop.AUTO_MINUTES, settings, auto=True)
+                reply = await self.launch_investigation(self.watch.settings.window_minutes, settings, auto=True)
         finally:
             investigation.FOLLOW_UP.reset(token)
         if reply.status_code != 202 or self.investigation_state["status"] == "unavailable":
+            self.analysis_evidence = None  # an older capture says nothing of what the action did
             await self.decide_follow_up(due, None, "its evidence couldn't be captured")
-            return True
+            return "decided"
         # Found live (revision 12): the follow-up is the watch's own analysis, not a manual one, and
         # its model calls go in the ledger like any analysis's.
         self.watch.manual_seen = True
@@ -120,6 +124,21 @@ class FollowUp:
             task.add_done_callback(lambda _task: self.watch.ledger.record(self.watch.clock(), budget.calls)
                                    if budget.calls else None)
         return True
+
+    def note_answered(self, entry: dict[str, Any]) -> None:
+        """Z5f: a verified control that its follow-up found contained its unit: what was flagged there before
+        it is answered, until something flags the unit again. Kept for the run, across a restart."""
+        if entry["kind"] != "control" or not entry.get("control_event_id") or not entry.get("run_id"):
+            return
+        record = {key: entry[key] for key in ("run_id", "action", "target", "control_event_id")}
+        self.answered = [item for item in self.answered if item.get("run_id") == entry["run_id"]][-63:] + [record]
+        self.store.set_setting(ANSWERED_SETTING, self.answered)
+
+    def flagged_elsewhere(self, entry: dict[str, Any], item: dict[str, Any]) -> bool:
+        """Whether a flag the follow-up covered isn't at the action's target, so its finding says nothing of it."""
+        targeting = getattr(self.connector.catalog.forward(entry["action"]), "targeting", None) or {}
+        path, event = targeting.get("target_from"), item.get("event")
+        return event is None or (path is not None and lookup(event, path) != entry["target"])
 
     def flagged_since(self, entry: dict[str, Any], events: list[dict[str, Any]]) -> list[str]:
         """Detection, run again over the events since the action: the IDs of those it still flags at
@@ -151,9 +170,15 @@ class FollowUp:
                                ) -> bool:
         """Check the finding, record it and act on it; True when Response should propose the next step."""
         evidence = self.analysis_evidence
-        events = list((evidence.data.get("events") if evidence is not None else None) or [])
-        flagged = self.flagged_since(entry, events)
         what = f"{entry['action']} on {entry['target']}"
+        if evidence is None:  # found in section Z: no events, so nothing was flagged, so it was `contained`
+            self.last_follow_up = {**entry, "finding": "unchecked", "summary": "its evidence couldn't be captured"}
+            self.following = None
+            self.incident("follow_up", f"the follow-up of {what} couldn't be checked: its evidence couldn't be captured")
+            self.watch.note("warn", f"the follow-up of {what} couldn't be checked: its evidence couldn't be captured")
+            return False
+        events = list(evidence.data.get("events") or [])
+        flagged = self.flagged_since(entry, events)
         if report is None or type(report.get("follow_up")) is not dict:
             finding = "continuing" if flagged else "contained"
             summary = (f"the Detection agent's check alone decides ({alone or 'the analysis gave no finding'}): "
@@ -181,6 +206,7 @@ class FollowUp:
                       stage="followed_up")
         self.watch.note("agent", f"follow-up of {what}: {finding.replace('_', ' ')}")
         if finding == "contained":
+            self.note_answered(entry)
             self.close_incident("contained", f"the follow-up found {what} contained the activity")
             return False
         if finding == "side_effect":

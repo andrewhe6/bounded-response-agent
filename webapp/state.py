@@ -17,6 +17,7 @@ from product.operations import Lease, OperationLog, lease_name
 from webapp import deps
 
 # What a saved execution record holds (State.persist_controls).
+ANSWERED_SETTING = "answered"  # the store's setting that keeps them (Z5f)
 EXECUTION_KEYS = ("proposal_id", "run_id", "action", "target", "reversal", "control_event_id")
 
 
@@ -54,6 +55,10 @@ class State:
         self.inbox: list[dict[str, Any]] = []  # Q12: requests parked to wait for the operator
         self.plan_progress: dict[str, Any] | None = None  # Q13: an approved plan's next step, if any
         self.analysis_anomalies: list[dict[str, Any]] = []  # frozen into the running analysis (N5c)
+        self.analysis_carried: dict[str, Any] = {}  # and what was carried over from earlier in the run (D48)
+        # Z5f: verified controls whose follow-up found their unit contained; a new run starts without any.
+        kept = self.store.get_setting(ANSWERED_SETTING, [])
+        self.answered: list[dict[str, Any]] = [item for item in kept if type(item) is dict] if type(kept) is list else []
         self.review_lock = asyncio.Lock()
         self.stage_start_lock = asyncio.Lock()
         self.token = secrets.token_urlsafe(32)
@@ -92,7 +97,7 @@ class State:
         self.control_runs = {"execution": 0, "rollback": 0}  # system writes started; the watch skips their probes
         # Controls this instance applied and verified, by forward action: the run and Bounded Response's own control
         # event. A restored rollback removes one. The watch uses them to recognize attempts they stopped.
-        self.agent_controls: dict[str, dict[str, str]] = {}
+        self.agent_controls: dict[str, dict[str, Any]] = {}  # a targeted one's also names each target's event
         app.state.analysis_budget = None  # the current analysis's model budget (investigation.RunBudget)
         # The most recently finished execution or rollback. A new analysis clears the Outcome panel but not
         # this, so the watch logs every outcome and knows when the one that just ended failed the mission.
@@ -133,9 +138,12 @@ class State:
         execution keeps no reference store; its undo is checked against the current reviewed one.
         """
         controls, executions = self.store.load_controls()
-        self.agent_controls.update({name: record for name, record in controls.items()
-                                    if type(record) is dict and set(record) == {"run_id", "control_event_id"}
-                                    and all(type(value) is str for value in record.values())})
+        for name, record in controls.items():
+            targets = record.get("targets", {}) if type(record) is dict else None
+            if (type(targets) is dict and set(record) - {"targets"} == {"run_id", "control_event_id"}
+                    and all(type(value) is str for value in (record["run_id"], record["control_event_id"]))
+                    and all(type(key) is str and type(value) is str for key, value in targets.items())):
+                self.agent_controls[name] = record
         self.executions.extend({**{key: record[key] for key in EXECUTION_KEYS}, "references": None}
                                for record in executions
                                if type(record) is dict and set(EXECUTION_KEYS) <= set(record))

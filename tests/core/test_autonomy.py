@@ -337,7 +337,7 @@ def test_switched_off_the_restriction_waits_for_approval_and_the_choice_persists
     off = browser.post("/api/autonomy", json={"mode": autonomy.OFF})
     assert off.status_code == 200 and off.json()["mode"] == autonomy.OFF and off.json()["recorded"] is True
     assert json.loads(audits(lab, "autonomy_mode_changed")[0]["details"]) == {
-        "from": autonomy.ON, "to": autonomy.OFF, "by": "operator"}
+        "from": autonomy.ON, "to": autonomy.OFF, "by": "operator", "source": "dashboard"}
     assert app.state.store.get_setting(autonomy.SETTING) == autonomy.OFF
     analyze(browser, app)
     response = browser.get("/api/overview").json()["response"]

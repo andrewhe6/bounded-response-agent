@@ -12,6 +12,8 @@ from types import SimpleNamespace
 from urllib.request import ProxyHandler, HTTPRedirectHandler, build_opener
 
 from integrations.warehouse.settings import load_warehouse_settings
+from product.carried import NOTHING, frozen
+from product.comparison import INCOMPLETE, PART_WINDOW, WHOLE_RUN, WHOLE_WINDOW
 from product.investigation import INVESTIGATION_TOOL_NAMES
 from integrations.warehouse.reference import WarehouseReferenceStore
 from product.timeutil import in_window, timestamp
@@ -38,23 +40,24 @@ def read_run_events(fetch) -> dict:
 
     `fetch(None)` reads the newest-100 tail, and `fetch(after)` the oldest 100 events after a
     sequence. When the tail holds everything, as in most runs, that one read is the answer.
-    Otherwise every page is read from the start and joined, each checked to continue the last.
-    When the pages can't complete the run (events already dropped, a page that doesn't follow,
-    a lab without paging), the answer is the tail itself, still marked truncated: every reader
-    treats that as incomplete evidence, never as the whole run. A run change while paging is an
-    error.
+    Otherwise every page is read from the oldest event the lab still holds and joined, each checked to
+    continue the last (D48: events that left its log are no gap). When the pages can't complete that
+    (a page that doesn't follow, an event dropped meanwhile, a lab without paging), the answer is the
+    tail itself, still marked truncated: every reader treats that as incomplete evidence. A run
+    change while paging is an error.
     """
     tail = validate_events(fetch(None))
-    if not tail["truncated"] or tail["dropped_events"]:
+    if not tail["truncated"]:
         return tail
-    events, after = [], 0
+    events, after, dropped = [], 0, tail["dropped_events"]
     try:
         for _ in range(MAX_PAGES):
             page = validate_events(fetch(after))
             if page["run_id"] != tail["run_id"] or page["latest_sequence"] < tail["latest_sequence"]:
                 raise LookupError
+            start = max(after, dropped) + 1
             if [int(e["event_id"][4:]) for e in page["events"]] != list(
-                    range(after + 1, after + 1 + len(page["events"]))) or page["dropped_events"]:
+                    range(start, start + len(page["events"]))) or page["dropped_events"] != dropped:
                 return tail
             events += page["events"]
             if not page["truncated"]:
@@ -68,6 +71,14 @@ def read_run_events(fetch) -> dict:
         if str(error) == "run_changed":
             raise
     return tail
+
+
+def gapless(data: dict) -> bool:
+    """Whether these are every event the lab still holds, in order, up to the newest: what left its log
+    is counted (`dropped_events`), and nothing else is missing (D48)."""
+    first = data["dropped_events"] + 1
+    return (not data["truncated"] and len(data["events"]) == data["latest_sequence"] - data["dropped_events"]
+            and all(e["event_id"] == f"evt-{i:06d}" for i, e in enumerate(data["events"], first)))
 
 
 def read_docker(path: str) -> dict:
@@ -300,9 +311,10 @@ class WarehouseEvidence:
         self.reader = reader
         self.references = references or WarehouseReferenceStore()
 
-    async def capture(self, minutes, *, end=None, anomalies=None):
+    async def capture(self, minutes, *, end=None, anomalies=None, carried=None):
         """One consistent capture of the run. `anomalies` are the watch's alert anomalies (N5c) at the
-        analysis's start: frozen into the capture, bound by its digest, shown to Investigation and Response."""
+        analysis's start, and `carried` what was carried over from earlier in the run (D48): frozen into
+        the capture, bound by its digest, shown to Investigation and Response."""
         if type(minutes) is not int or not 1 <= minutes <= 60:
             raise ValueError("Investigation window must be 1-60 minutes.")
         # Sequence before and after the multi-endpoint read closes the capture race.
@@ -313,6 +325,7 @@ class WarehouseEvidence:
         self.minutes = minutes
         self.run_id = self.data["run_id"]
         self.anomalies = frozen_anomalies(anomalies, self.run_id)
+        self.carried = frozen(carried, self.run_id)
         self.health = await asyncio.to_thread(self.reader, "/health")
         self.rules = await asyncio.to_thread(self.reader, "/rules")
         validate_state(self.health, self.rules, self.run_id)
@@ -339,13 +352,30 @@ class WarehouseEvidence:
                 and health == self.health and rules == self.rules and controls == self.controls
                 and self.references.catalog().get("sha256") == self.catalog["sha256"])
 
+    def history(self):
+        """What this capture covers of its window (D45): the whole run, the whole window, or part of it."""
+        events, start = self.data["events"], self.end - timedelta(minutes=self.minutes)
+        if not gapless(self.data) or any(timestamp(e["timestamp"]) > self.end for e in events):
+            return INCOMPLETE
+        inside = self.window_events()
+        if inside and len(inside) != self.data["latest_sequence"] - int(inside[0]["event_id"][4:]) + 1:
+            return INCOMPLETE  # one dated before the window, recorded after one that is in it
+        if len(inside) == self.data["latest_sequence"]:
+            return WHOLE_RUN
+        reaches = bool(events) and (not self.data["dropped_events"] or timestamp(events[0]["timestamp"]) <= start)
+        return WHOLE_WINDOW if reaches else PART_WINDOW
+
+    def window_events(self):
+        """The capture's events in its window: what is compared and cited."""
+        return in_window(self.data["events"], self.end - timedelta(minutes=self.minutes), self.end)
+
     def digest(self):
         """Bind events, fixed window, state, control state and warehouse references together."""
         return hashlib.sha256(json.dumps({"mode": self.mode, "events": self.data,
             "health": self.health, "rules": self.rules, "controls": self.controls,
             "window_end": self.end.isoformat(),
             "minutes": self.minutes, "references": self.catalog["sha256"],
-            "anomalies": getattr(self, "anomalies", [])},
+            "anomalies": getattr(self, "anomalies", []), "carried": getattr(self, "carried", NOTHING)},
             sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
     async def list_tools(self):
@@ -369,9 +399,15 @@ class WarehouseEvidence:
                 matching = in_window(self.data["events"], start, self.end)
                 limitations = ["Modeled process telemetry; no kernel tracing or proof of intent.",
                                "Warehouse baseline is a configuration proposal for teammate review."]
-                if self.data["dropped_events"] or self.data["truncated"]:
+                held = self.history()
+                if held == INCOMPLETE:
                     limitations.append("Incomplete event history: dropped or truncated events may hide relevant activity.")
-                elif len(matching) > limit:
+                elif held == PART_WINDOW:
+                    limitations.append("The lab no longer holds this window's oldest events: earlier activity in it "
+                                       "can't be seen.")
+                elif held == WHOLE_WINDOW:
+                    limitations.append("The run has events older than this window; they aren't listed.")
+                if held != INCOMPLETE and len(matching) > limit:
                     # The capture holds every event; only this listing is cut to the newest ones.
                     limitations.append(f"Only the newest {limit} of the window's {len(matching)} events are listed; "
                                        "the capture holds them all.")
@@ -386,6 +422,7 @@ class WarehouseEvidence:
             result = {"status": "ok", "mode": self.mode, "run_id": self.run_id,
                       "captured_at": self.end.isoformat(), "health": self.health, "rules": self.rules,
                       "controls": self.controls, "anomalies": getattr(self, "anomalies", []),
+                      "history": self.history(), "carried": getattr(self, "carried", NOTHING),
                       "limitations": ["Read-only evidence. The Response agent only proposes; a control runs only after an "
                                       "operator approves the exact proposal, or the automatic checks pass for an "
                                       "eligible action, and the Execution agent rechecks it."]}

@@ -172,7 +172,7 @@ def test_combined_analysis_keeps_stages_audit_and_manual_approval(analysis, kind
     ("investigation_exception", "idle", False), ("investigation_invalid", "idle", False),
     ("between_events", "stale_evidence", False), ("between_policy", "stale_evidence", False),
     ("capture_failure", "stale_evidence", False), ("response_exception", "unavailable", True),
-    ("response_invalid", "model_output_invalid", True), ("during_response", "stale_evidence", True)])
+    ("during_response", "stale_evidence", True)])
 def test_analysis_stops_on_failure_and_clears_previous_results(analysis, fault, status, response_called):
     browser, app, reads, journal, control = analysis
     # Start with an approved proposal, so the failed rerun must revoke its grant too.
@@ -197,6 +197,20 @@ def test_analysis_stops_on_failure_and_clears_previous_results(analysis, fault, 
         assert app.state.investigation_state["report"]["report_id"] != old["report_id"]
     assert app.state.grants._grants == {}
     assert browser.post("/api/executor/start", json=exact).status_code == 409
+
+
+def test_a_response_that_cant_be_used_is_answered_by_trusted_code(analysis):
+    """Z1a (D46): the model's reply is invalid, so trusted code proposes, for approval; nothing runs."""
+    browser, app, reads, journal, control = analysis
+    source = DockerReads("suspicious")
+    reads.events, reads.health = source.events, source.health
+    control.fault = "response_invalid"
+    assert start(browser).status_code == 202
+    state = finish(browser, app)
+    made = state["proposal"]
+    assert state["status"] == "completed" and made["selected_by"] == "application", state
+    assert made["action"] == "restrict_network_flow" and made["gate"]["outcome"] == "approval"
+    assert state["operator_choice"] is None and app.state.grants._grants == {}
 
 
 @pytest.mark.parametrize("fault", ["pause_investigation", "pause_capture", "pause_response"])

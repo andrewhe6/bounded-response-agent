@@ -193,8 +193,13 @@ class Execution:
                 "result": result, "trace": [{"stage": f"{self.connector.id}_execution_result", "result": result}]})
             if result["status"] == "verified" and result.get("control_event_id"):
                 entry = self.connector.catalog.forward(result["action"])
+                before = self.agent_controls.get(entry.name) or {}
                 self.agent_controls[entry.name] = {"run_id": result["run_id"],
                                                    "control_event_id": result["control_event_id"]}
+                if getattr(entry, "targeted", False):  # each target it holds, with its own event (Z4)
+                    held = before.get("targets") or {} if before.get("run_id") == result["run_id"] else {}
+                    self.agent_controls[entry.name]["targets"] = dict(
+                        list({**held, proposal["target"]: result["control_event_id"]}.items())[-64:])
                 # A targeted control's record keeps the target it was applied to, so its undo names it
                 # (found by Q21b: an undo naming the action's description was refused).
                 applied_to = proposal["target"] if getattr(entry, "targeted", False) else entry.target

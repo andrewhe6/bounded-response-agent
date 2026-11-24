@@ -3,7 +3,7 @@
   "system": "wiki",
   "title": "Wiki (example)",
   "contract_major": 1,
-  "event_id_pattern": "^wik-[0-9]{6}$",
+  "event_id_pattern": "^wik-[0-9]{6,12}$",
   "reference": {
     "file": "reference.json",
     "policy_id": "POL-WIKI-RESPONSE",
