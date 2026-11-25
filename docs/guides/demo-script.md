@@ -125,6 +125,25 @@ Before the audience arrives, start the portal and attach it
 - Click `key-scrape`, then `mass-overwrite`: a key that reads folders it never reads waits for your
   approval to be revoked; mass overwrites wait for the read-only switch.
 - **Say:** the core is the same for both systems; what differs is reviewed data.
+- Click `tainted-upload`: a script named like a report reaches the shared folder. P7 flags it, consistent with
+  T1080 Taint Shared Content. The proposal is to quarantine that one document, after your approval; the card
+  names executable allowlisting as a countermeasure the portal doesn't offer.
+- Click `path-probe`: one client asks for 24 paths. S4 flags it; nothing the portal offers refuses a client, so
+  the answer is monitoring, with inbound traffic filtering named as missing.
+
+## 13. Countermeasures it works out itself
+
+On the sign-in app ([demo.md](demo.md#the-sign-in-app-and-the-ssh-host)), from `signin/`:
+`docker compose exec -T signin python signin.py attack --count 3 --succeed`. Three wrong passwords for `dana`,
+then the right one.
+
+- The Activity tab flags S2, *consistent with T1110 Brute Force and T1078 Valid Accounts*.
+- The Proposal card's *Techniques* column says a rate limit counters the guessing only in part and leaves the
+  account's use open; a reset or a disable counters both, at a higher cost. Trusted code works out a lighter
+  plan nobody wrote: refuse the client, then end `dana`'s sessions. Proposed, it is the Response agent's own
+  option, and it waits for you.
+- **Say:** the knowledge is MITRE ATT&CK and D3FEND, vetted and pinned; a technique is evidence, never proof,
+  and nothing runs that the app doesn't declare.
 
 ## Wrapping up
 

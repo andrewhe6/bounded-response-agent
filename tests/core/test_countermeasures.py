@@ -131,9 +131,17 @@ def test_a_recommendation_may_name_a_vetted_d3fend_technique_only():
                                          "d3fend": "D3-MFA"}, {"operation": "x_y", "target": "", "why": "w", "d3fend": None}]}
     _own_option(good, {"candidates": []}, SimpleNamespace(catalog=catalog, monitoring_action="continue_monitoring"))
     assert good["recommendations"][1] == {"operation": "x_y", "target": "", "why": "w"}
+    # Found live: a recommendation's shape never costs the whole proposal. It is data a person reads, never sent:
+    # the operation is made a snake_case name, the why cut to 300, an unvetted D3FEND ID dropped, a broken item left out.
+    loose = {**base, "recommendations": [
+        {"operation": "Executable Allowlisting (D3-EAL)", "target": "workstation-07", "why": "w " * 400, "d3fend": "D3-EAL"},
+        {"operation": "a", "target": "", "why": "w", "d3fend": "D3-NOPE"}, {"operation": "b"}, "not an item"]}
+    _own_option(loose, {"candidates": []}, SimpleNamespace(catalog=catalog, monitoring_action="continue_monitoring"))
+    assert [(item["operation"], item.get("d3fend"), len(item["why"])) for item in loose["recommendations"]] == [
+        ("executable_allowlisting_d3_eal", "D3-EAL", 300), ("a", None, 1)]
     with pytest.raises(ValueError):
-        _own_option({**base, "recommendations": [{"operation": "a", "target": "", "why": "w", "d3fend": "D3-NOPE"}]},
-                    {"candidates": []}, SimpleNamespace(catalog=catalog, monitoring_action="continue_monitoring"))
+        _own_option({**base, "recommendations": "not a list"}, {"candidates": []},
+                    SimpleNamespace(catalog=catalog, monitoring_action="continue_monitoring"))
 
 
 def test_a_guessed_password_used_gets_a_plan_nobody_wrote_and_it_waits_for_a_person(s, monkeypatch):
@@ -165,3 +173,27 @@ def test_a_guessed_password_used_gets_a_plan_nobody_wrote_and_it_waits_for_a_per
     assert s.system.limits == {} and s.system.disabled == set()  # nothing was sent
     record = s.app.state.store.decision(proposal["proposal_id"])
     assert record["countermeasures"]["plan"] == "PLAN-1" and record["option"] == "own"
+
+
+def test_y10_the_policy_and_baseline_trusted_code_checked_are_cited_for_a_reply_that_leaves_them_out(s, monkeypatch):
+    """Found live (sections Z and T): a reply refused only because it didn't cite the policy and the baseline that
+    trusted code itself opened and checked. Trusted code adds them, and the trace says so."""
+    from fakes import final, proposal
+    from product.response import ResponseRunner
+    traces = []
+
+    async def respond(client, report, digest, progress):
+        cited = [event["event_id"] for event in client.evidence.data["events"][-6:]]
+        body = proposal(action="rate_limit_logins", target=ATTACKER, event_ids=cited, reference_ids=[])
+        body.update(parameters=[], duration_seconds=None, alternatives=[
+            {"action": other, "tradeoff": "synthetic"} for other in client.profile.actions if other != "rate_limit_logins"])
+        result = await ResponseRunner(FakeModel(final(body)), client, investigation.capped(
+            replace(settings(), max_api_rounds=8)), progress).run(report=report, evidence_digest=digest)
+        traces.append(result["trace"])
+        return result
+    monkeypatch.setattr(deps, "run_live_response", respond)
+    s.system.failures(ATTACKER, 6, user="dana")
+    made = analyze(s)["response"]["proposal"]
+    assert made["citations_added"] == ["BASE-SIGNIN", "POL-SIGNIN-RESPONSE"]
+    assert {"BASE-SIGNIN", "POL-SIGNIN-RESPONSE"} <= set(made["reference_ids"]) and made.get("selected_by") != "application"
+    assert any(entry.get("stage") == "citations_added" for entry in traces[0])

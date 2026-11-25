@@ -110,7 +110,13 @@ docker compose exec -T bastion python bastion.py attack
 Its dashboard flags *5 failed sign-ins from 198.51.100.7 within 60 seconds on bastion*, with the same
 rule as the web app's. It proposes continued monitoring, the only option: the host offers no control.
 
-**10. Disable, enable, clean up.** `bounded-agent disable signin` offers to undo the disabled account
+**10. A guessed password that works, and one account from many clients.**
+`docker compose exec -T signin python signin.py attack --count 3 --succeed` flags S2 (three failures, then the
+right password); the card shows the techniques it is consistent with and a plan trusted code worked out from
+D3FEND ([attack knowledge](../parts/attack-knowledge.md)). `... signin.py spread --user carol` flags S3: one
+account's failures from five clients, which S1 never sees.
+
+**11. Disable, enable, clean up.** `bounded-agent disable signin` offers to undo the disabled account
 (approve it) and disables the instance. `bounded-agent enable signin` enables it and says what it
 missed. `bounded-agent dashboard` shows both systems on one page. Then
 `bounded-agent detach signin` and `bounded-agent detach bastion`, and `docker compose down -v` in both

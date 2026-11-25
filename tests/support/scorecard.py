@@ -36,7 +36,7 @@ from integrations.contract.connector import ContractConnector
 from integrations.contract.settings import ContractSettings
 from integrations.warehouse import read_tools as warehouse_tools
 from integrations.warehouse.connector import WarehouseConnector
-from product import investigation, replay
+from product import countermeasures, investigation, replay
 from product.agent_store import AgentStore
 from product.investigation import InvestigationRunner, RunBudget
 from product.operations import SystemLock
@@ -50,6 +50,8 @@ REPO = Path(__file__).resolve().parents[2]
 EVIDENCE = REPO / "warehouse" / "evidence"
 OUTCOMES = json.loads((REPO / "tests" / "warehouse_evaluation" / "expected_outcomes.json").read_text(encoding="utf-8"))
 PORTAL = json.loads((REPO / "tests" / "portal_evaluation" / "expected.json").read_text(encoding="utf-8"))
+# Section T: the sign-in app's rows, over its shipped manifest with agent contract 1.3.0's kinds.
+SIGNIN = json.loads((REPO / "tests" / "signin_evaluation" / "expected.json").read_text(encoding="utf-8"))
 MONITORING = "continue_monitoring"
 ARMS = ("without", "with")
 # What a row may need: one Investigation, and in each arm a reply and its one correction. With less left, an
@@ -62,7 +64,7 @@ Model = Callable[..., Awaitable[dict[str, Any]]]
 class Row:
     """One row and its answer: the actions that are right, who authorizes the first, and its outcome."""
     id: str
-    system: str                      # warehouse, portal or recorded
+    system: str                      # warehouse, portal, signin or recorded
     acceptable: tuple[str, ...]      # () for a row that is never analyzed
     steps: tuple[str, ...] = ()
     authority: str | None = None     # policy or operator; None for monitoring
@@ -89,6 +91,9 @@ def rows() -> list[Row]:
         if item.get("mode") != "approval_only":  # the same step as the row before it, in another mode
             found.append(Row(item["row"], "portal", (item["action"],) if "action" in item else (), (item["step"],),
                              authority=item.get("authorized_by")))
+    for item in SIGNIN["rows"]:
+        found.append(Row(item["row"], "signin", tuple(item["acceptable"]), (item["step"],),
+                         authority=item["authorized_by"]))
     for case in OUTCOMES["cases"]:
         if case["checkpoint"] == "01-initial":
             for label in case["labels"]:
@@ -113,11 +118,15 @@ def connector_profile(connector: Any, evidence: Any) -> Any:
     return getattr(connector, "profile", None) or evidence.profile
 
 
-def faithful(checked: dict[str, Any]) -> tuple[str, str, list[str], str | None]:
-    """The least disruptive eligible option that stops the activity; else a step that enables one; else monitoring."""
+def faithful(checked: dict[str, Any], view: dict[str, Any] | None = None) -> tuple[str, str, list[str], str | None]:
+    """The least disruptive eligible option that stops the activity, and, where one does, counters every technique
+    seen (section T: in part counts); else a step that enables one; else monitoring."""
     able = [item for item in checked["candidates"] if item["action"] != MONITORING and item["preconditions_hold"]
             and item["executable"]]
     stopping = [item for item in able if item["would_stop_observed_activity"]]
+    options = (view or {}).get("options") or {}
+    countering = [item for item in stopping if item["action"] in options and not options[item["action"]]["leaves_open"]]
+    stopping = countering or stopping
     if stopping:
         best = min(stopping, key=lambda item: item["disruption_rank"])
         return best["action"], best["target"], best["supporting_event_ids"][-12:], None
@@ -145,7 +154,10 @@ def fake_response(connector: Any, pick: tuple[str, str] | None = None) -> Model:
             if result["status"] != "needs_model":
                 return result
         checked = comparison_of(connector, client.evidence)
-        action, target, cited, following = faithful(checked)
+        profile = connector_profile(connector, client.evidence)
+        seen = profile.techniques_seen(client.evidence.window_events(), connector.reviewed_baseline(),
+                                       client.evidence.anomalies)
+        action, target, cited, following = faithful(checked, countermeasures.view(checked, seen, report, profile, None))
         if pick is not None:
             item = next((entry for entry in checked["candidates"] if entry["action"] == pick[0]), {})
             action, target, following = pick[0], pick[1], item.get("enables")
@@ -184,12 +196,43 @@ def system(name: str) -> Iterator[SimpleNamespace]:
         patch.setattr(deps, "RuntimeJournal", lambda: RuntimeJournal(tmp / "journal"))
         patch.setattr(deps, "load_settings", settings)
         env = (warehouse_adapter_fixture.start_adapted_lab(tmp, patch) if name == "warehouse" else
-               portal_fixture.start_portal(tmp, patch))
+               signin_app(tmp) if name == "signin" else portal_fixture.start_portal(tmp, patch))
         yield SimpleNamespace(env=env, connector=env.connector, patch=patch, name=name)
         contract_tools.captures._captures.clear()
 
 
+def signin_app(tmp: Path) -> SimpleNamespace:
+    """The sign-in app in process (its vendored 1.1.0), over the manifest this build ships."""
+    from signin_system import CONTROL_TOKEN, READ_TOKEN, SignInSystem
+    from urllib.parse import urlsplit
+
+    app = SignInSystem()
+    secrets = tmp / "secrets"
+    secrets.mkdir(parents=True, exist_ok=True)
+    (secrets / "read.token").write_text(READ_TOKEN + "\n", encoding="utf-8")
+    (secrets / "control.token").write_text(CONTROL_TOKEN + "\n", encoding="utf-8")
+
+    def transport(method, url, headers, body):
+        parts = urlsplit(url)
+        return app.contract.handle(method, parts.path + (f"?{parts.query}" if parts.query else ""), headers, body)
+    connector = ContractConnector(ContractSettings(
+        system="signin", read_url="http://127.0.0.1:8780", control_url="http://127.0.0.1:8781",
+        read_token_file=secrets / "read.token", control_token_file=secrets / "control.token"), transport=transport)
+    return SimpleNamespace(connector=connector, app=app)
+
+
 def trigger(place: SimpleNamespace, step: str) -> None:
+    if place.name == "signin":
+        app, client = place.env.app, "198.51.100.7"
+        if step == "attack":
+            app.failures(client, 6, user="dana")
+        elif step == "guess":
+            app.failures(client, 3, user="dana")
+            app.sign_in("dana", "dana-pass", client)
+        elif step == "spread":
+            for number in range(4):
+                app.failures(f"198.51.100.{40 + number}", 1, user="carol")
+        return
     if place.name == "portal":
         if step == "ambient":
             portal_fixture.tick(place.env, 4)

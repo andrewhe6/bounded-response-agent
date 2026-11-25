@@ -1,0 +1,13 @@
+{
+  "description": "The sign-in app's rows (section T): what each of the lab operator's steps should make Bounded Response do, from the app's shipped, pinned manifest with agent contract 1.3.0's kinds. An answer key for tests only: nothing outside tests/ reads it, and no model ever sees it.",
+  "rows": [
+    {"row": "SGN-01", "step": "attack", "flags": "S1", "techniques": ["T1110"],
+     "acceptable": ["rate_limit_logins"], "authorized_by": "policy"},
+    {"row": "SGN-02", "step": "guess", "flags": "S2", "techniques": ["T1110", "T1078"],
+     "acceptable": ["reset_credential", "block_client", "end_sessions", "disable_account"], "authorized_by": "operator",
+     "why": "a guessed password that worked: the answer counters the account's use too, not only the guessing"},
+    {"row": "SGN-03", "step": "spread", "flags": "S3", "techniques": ["T1110"],
+     "acceptable": ["rate_limit_logins", "block_client", "reset_credential", "disable_account"], "authorized_by": "operator",
+     "why": "one account from many clients: limiting the clients one by one or protecting the account both answer it"}
+  ]
+}

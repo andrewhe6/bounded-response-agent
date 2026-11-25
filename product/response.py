@@ -300,25 +300,37 @@ def _targeting(proposal: dict[str, Any], candidate: dict[str, Any], profile: Any
         raise ValueError("Response duration_seconds must be an integer or null.")
 
 
+def _recommendations(found: Any) -> list[dict[str, str]]:
+    """The reply's recommendations, kept as data a person reads and never sent (T8, found live): each item's
+    operation written as a short snake_case name, its target and why cut to their bounds, a D3FEND ID kept only
+    when it is vetted, and an item missing a field left out, so that a recommendation's shape never costs the
+    whole proposal. At most four."""
+    if type(found) is not list:
+        raise ValueError("Response recommendations are a list, at most four.")
+    vetted, out = techniques.knowledge(), []
+    for item in found:
+        if type(item) is not dict or not all(type(item.get(key)) is str for key in ("operation", "target", "why")):
+            continue
+        operation = re.sub(r"[^a-z0-9]+", "_", item["operation"].lower()).strip("_")[:40].strip("_")
+        why = " ".join(item["why"].split())[:300]
+        if not operation or not why:
+            continue
+        operation = operation if OPERATION.fullmatch(operation) else ("op_" + operation)[:40]
+        entry = {"operation": operation, "target": item["target"].strip()[:200], "why": why}
+        if vetted is not None and vetted.is_d3fend(item.get("d3fend")):
+            entry["d3fend"] = item["d3fend"]
+        out.append(entry)
+    return out[:MAX_RECOMMENDATIONS]
+
+
 def _own_option(proposal: dict[str, Any], comparison: dict[str, Any], profile: Any) -> None:
     """An option Response made itself (Q13, D35): steps of declared operations, the first being the
     proposal itself, now; each later one after an earlier step is verified, or only if the activity
     goes on within a time it names; each target one the evidence names. An operation no connector
     declares is a recommendation, never a step. A listed option has no steps."""
-    option, steps, recommendations = proposal["option"], proposal["steps"], proposal["recommendations"]
-    for item in recommendations if type(recommendations) is list else ():
-        if type(item) is dict and item.get("d3fend", "") is None:
-            del item["d3fend"]  # T8: a recommendation that names no D3FEND technique
-    if (type(recommendations) is not list or len(recommendations) > MAX_RECOMMENDATIONS
-            or any(type(item) is not dict or set(item) - {"d3fend"} != {"operation", "target", "why"}
-                   or type(item["operation"]) is not str or not OPERATION.fullmatch(item["operation"])
-                   or type(item["target"]) is not str or len(item["target"]) > 200
-                   or type(item["why"]) is not str or not 1 <= len(item["why"]) <= 300 for item in recommendations)):
-        raise ValueError("Response recommendations name an operation, a target and why, at most four.")
-    vetted = techniques.knowledge()
+    option, steps = proposal["option"], proposal["steps"]
+    recommendations = proposal["recommendations"] = _recommendations(proposal["recommendations"])
     for item in recommendations:
-        if "d3fend" in item and (vetted is None or not vetted.is_d3fend(item["d3fend"])):
-            raise ResponsePolicyError(f"{item['d3fend']} isn't a D3FEND technique of the vetted subset.")
         if profile.catalog.forward(item["operation"]) is not None:
             raise ResponsePolicyError(f"{item['operation']} is an operation this system declares: propose it as an "
                                       "option or a step, not a recommendation.")
@@ -543,9 +555,12 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
         raise ResponseCitationError("Response anomaly_ids must be unique ANOM- IDs, at most 12.")
     if not set(proposal["anomaly_ids"]) <= captured_anomalies(context):
         raise ResponseCitationError("The proposal cited anomaly IDs the capture does not hold.")
-    if not {profile.policy_id, profile.baseline_id} <= set(proposal["reference_ids"]):
-        raise ResponseCitationError(f"{system.capitalize()} proposals must cite the checked {system} policy "
-                                    "and baseline.")
+    # Y10 (found live five times, and again in section T): the policy and the baseline are the ones trusted code
+    # itself opened and checked; a reply that leaves them out has them added, and says so, never refused for it.
+    missing = sorted({profile.policy_id, profile.baseline_id} - set(proposal["reference_ids"]))
+    if missing:
+        proposal["reference_ids"] = [*proposal["reference_ids"], *missing]
+        proposal["citations_added"] = missing
     if not proposal["uncertainties"] or not proposal["preconditions"]:
         raise ValueError(f"{system.capitalize()} uncertainty and future preconditions must be explicit.")
     if action in profile.needs_suspicious_transfer and not set(proposal["event_ids"]) & set(
@@ -742,6 +757,8 @@ class ResponseRunner:
                         + ("stops the activity." if fixed["stops"] else "answers it at all.")
                         + (f" It leaves open: {', '.join(fixed['leaves_open'])}." if fixed["leaves_open"] else "")
                         + " It needs your approval.")
+                if selection.get("citations_added"):  # Y10: what trusted code cited for the model, in the trace
+                    self._record({"stage": "citations_added", "reference_ids": selection["citations_added"]})
                 self._record({"stage": "fixed_order_proposal" if fixed else "proposal_accepted", "proposal_id": proposal["proposal_id"],
                               "action": proposal["action"], "target": proposal["target"],
                               **({"selected_by": "application"} if application or fixed else {})})
