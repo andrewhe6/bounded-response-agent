@@ -6,7 +6,7 @@ from integrations.warehouse import actions
 from product import carried
 from product.comparison import ANSWERED, EARLIER_KEPT, EARLIER_UNSEEN, HISTORY_LIMITS, INCOMPLETE, PART_WINDOW, history_of
 from product.investigation import INVESTIGATION_TOOL_NAMES
-from integrations.warehouse.adapter import WarehouseEvidence
+from integrations.warehouse.adapter import Replayed, WarehouseEvidence
 from integrations.warehouse.impact import (BACKUP, WORKSTATION, analyze_mission_impact, anomalous_flows, closes,
                                           flow_label, simulate_response, suspicious_flows)
 
@@ -139,6 +139,14 @@ class WarehouseResponseEvidence(WarehouseEvidence):
                                          "checks for an eligible action, lets the Execution agent apply the exact "
                                          "control after rechecking it; provisional baseline."]})
         return result
+
+
+class ReplayedEvidence(Replayed, WarehouseEvidence):
+    """Investigation's view of a kept capture."""
+
+
+class ReplayedResponseEvidence(Replayed, WarehouseResponseEvidence):
+    """Response's view of a kept capture."""
 
 
 def _failed_preconditions(name, prediction, context, stopped, covered, held, mission):

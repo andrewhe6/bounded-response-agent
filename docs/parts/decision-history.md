@@ -67,6 +67,14 @@ automatically, with the decisions it rests on. An action whose kind the code doe
 shown as needing a decision. Only a person's approval counts, so activity alone can't build a suggestion, and
 nothing changes until a person edits the policy, reviews it and pins it.
 
+## Replay and scorecard
+
+A kept capture can be analyzed again (`product/replay.py`): the connector rebuilds its evidence only if its digest,
+its manifest and its reviewed reference are the same, and the analysis reads nothing else. `dev/scorecard.py` replays
+the recorded runs W01–W09, the warehouse's and the portal's matrices and, with `--export FILE`, the decisions of an
+export. Each row is decided without precedents and with the other rows' records, and scored against the answer keys
+under `tests/`. The results are in [the scorecard](../evaluation/scorecard.md).
+
 ## What it reads and what it produces
 
 | It reads | It produces |
@@ -107,7 +115,8 @@ nothing changes until a person edits the policy, reviews it and pins it.
 | Recording and the routes | `webapp/history.py` |
 | The store's tables | `product/agent_store.py` |
 | The command | `bounded_agent/history.py` |
-| Tests | `tests/core/test_decision_history.py`, `tests/webapp/test_history.py`, `tests/webapp/test_precedents.py`, `tests/program/test_history_command.py` |
+| Replay and scorecard | `product/replay.py`; `dev/scorecard.py`, `tests/support/scorecard.py` |
+| Tests | `tests/core/test_decision_history.py`, `tests/webapp/test_history.py`, `tests/webapp/test_precedents.py`, `tests/program/test_history_command.py`, `tests/systems/test_scorecard.py` |
 
 ## Related docs
 

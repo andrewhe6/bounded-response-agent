@@ -59,7 +59,7 @@ Why it is built this way. Each keeps the words of its time.
 - [0002](decisions/0002-autonomy-policy.md): the policy format and the model budget
 - [0003](decisions/0003-product.md): from demo to product
 - [0004](decisions/0004-connectable-systems.md): connectable systems
-- [0005](decisions/0005-revisions-8-to-12.md): attaching, the loop, the cleanup and reliability
+- [0005](decisions/0005-revisions-8-to-12.md): attaching, the loop, the cleanup, reliability and the decision history
 
 [CHECKLIST.md](../CHECKLIST.md) is the plan, with the decisions in force.
 
@@ -68,7 +68,9 @@ Why it is built this way. Each keeps the words of its time.
 Live records: what ran, what happened, and what was found. Each keeps the words of its time.
 
 - [RC](releases/RC.md), [MVP](releases/MVP.md), [v2](releases/v2.md), [S: the Mapper](releases/S-mapper.md),
-  [v4](releases/v4.md), [X: the cleanup](releases/X-cleanup.md), [Z: reliability](releases/Z-reliability.md)
+  [v4](releases/v4.md), [X: the cleanup](releases/X-cleanup.md), [Z: reliability](releases/Z-reliability.md),
+  [U: decision history](releases/U-history.md)
+- [The scorecard](evaluation/scorecard.md): decisions with and without precedents
 - Draft contracts that aren't built: [orders platform](contracts/orders-v1/README.md), and the superseded
   [warehouse v1](contracts/warehouse-v1/README.md)
 - [A page that moved](warehouse-integration.md), which the lab's README still links to

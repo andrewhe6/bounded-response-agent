@@ -298,6 +298,25 @@ def frozen_anomalies(anomalies, run_id):
     return kept[-MAX_ANOMALIES:]
 
 
+class Replayed:
+    """A capture rebuilt from what `export` kept (U5), for a replay: it reads no lab, and is current while the
+    reviewed reference is the one it was taken with."""
+
+    def restore(self, saved, digest):
+        self.catalog = self.references.catalog()
+        if saved.get("mode") != self.mode or saved.get("references") != self.catalog.get("sha256"):
+            raise ValueError("The kept capture is of another system or reference.")
+        for name in CAPTURED:
+            setattr(self, name, deepcopy(saved[name]))
+        self.end = timestamp(saved["window_end"])
+        if digest is not None and self.digest() != digest:
+            raise ValueError("The kept capture doesn't match its digest.")
+        return self
+
+    async def is_current(self):
+        return self.references.catalog().get("sha256") == self.catalog["sha256"]
+
+
 # What a capture froze, besides its window's end and the reference's digest.
 CAPTURED = ("run_id", "data", "minutes", "anomalies", "carried", "health", "rules", "controls")
 

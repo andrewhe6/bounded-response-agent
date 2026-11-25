@@ -80,7 +80,8 @@ bounded-agent reject OP-1A2B3C4D5E6F --reason "that account is a service"
 
 From a clone, three scripts in `dev/` go beside the command: `dev/demo.py` (the warehouse lab and an
 instance together), `dev/check_setup.py` (`check`, before an install) and `dev/vendor_kit.py` (copies the
-contract kit into a system's folder). `dev/resilience.py` runs an instance with one fault, for live runs.
+contract kit into a system's folder). `dev/resilience.py` runs an instance with one fault, for live runs. `dev/scorecard.py` scores each
+matrix row's decision with and without precedents, with fake models or, capped, with yours.
 
 ## Related docs
 

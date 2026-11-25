@@ -47,6 +47,7 @@ missing. Two rules shape the layout:
 | `mapper.py` | The Mapper agent |
 | `investigation.py` | The Investigation agent, and an analysis's budget |
 | `decision_history.py` | The decision history: its records, precedents, cautions and policy suggestions |
+| `replay.py` | A kept capture through Investigation and Response again |
 | `precedents.py` | The Response agent's read-only tool over one comparison's precedents |
 | `carried.py` | What is carried over from earlier in a run: answered units, approved changes |
 | `comparison.py` | The comparison, and the engine that computes it from a manifest |
@@ -161,6 +162,7 @@ missing. Two rules shape the layout:
 | `dev/demo.py` | Starts and stops the warehouse lab and an instance |
 | `dev/check_setup.py` | The setup check, before an install |
 | `dev/vendor_kit.py` | Copies or checks the contract kit |
+| `dev/scorecard.py` | The scorecard: each row's decision with and without precedents, scored |
 | `dev/resilience.py` | An instance with one fault, for live runs |
 
 ## `tests/`
