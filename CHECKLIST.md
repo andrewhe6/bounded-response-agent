@@ -6,21 +6,20 @@ list, and the decisions' full text is under [docs/decisions/](docs/README.md#dec
 
 The course deliverable (checkpoint RC), the MVP (section M, `v1.0.0`), the product (section N), connectable
 systems (section O), the Mapper (section S), attaching to any system (section Q), the cleanup (section X, agent
-pull request #20, merged 2026-11-22) and reliability (section Z) are built. Section O's and section Q's releases
-are still open.
+pull request #20, merged 2026-11-22), reliability (section Z), the decision history (section U, agent pull request
+#22) and attack knowledge (section T, on the branch `techniques`) are built. Section O's and section Q's releases,
+and the lab releases section T's lab part waits for, are still open.
 
 | Section | What it adds | Repositories |
 | --- | --- | --- |
 | [O. Finish connectable systems](#o-finish-connectable-systems) | The lab release, the live checks and the tags | both |
 | [Q. Attach to any system](#q-attach-to-any-system) | Built. Its release and its last checks are open | both |
-| [T. Attack knowledge](#t-attack-knowledge) | On the branch `techniques`. MITRE ATT&CK and D3FEND: detections tagged with techniques, a reference for the model, options ranked by what they counter, countermeasures it works out itself, four new kinds, lab attacks modeled on them | both |
-| [U. Decision history](#u-decision-history) | Built, on the branch `history`. A record of every decision and its outcome, consulted for the next one, and a replay scorecard | agent |
 | [V. More options](#v-more-options) | More controls, container-level controls, the scope of a response, and choices that don't apply a control | both |
 | [W. Orders platform](#w-orders-platform) | Our own third lab system, attached with section Q's command | both |
 | [Y. Everyday use](#y-everyday-use) | Try it with one command, recipes for well-known apps, why it isn't acting, incident reports, a choice of model with a daily budget, and weeks of running | agent |
 
 Section letters P and R are skipped: older commits and records use P0–P7 and R1–R3 for revision 3's tasks
-and checkpoints. Sections S, X and Z are built.
+and checkpoints. Sections S, X, Z, U and T are built.
 
 **How to update.**
 
@@ -57,9 +56,9 @@ The app folders share no code. Each has its own Compose project, contract,
    tags.
 2. [Q's release](#q-attach-to-any-system), `v4.0.0`, on the merge commit of section X's pull request (`a1bfabd`).
    Section Z's fixes, which change behavior, go in the release after it, unless Person A moves the tag.
-3. Then any section, each on its own branch. The links between sections are soft: U1 records T2's tags, and
-   V3 gives the systems that attach through an adapter something to apply. A suggested order: T first (the
-   others build on it), then U, then V and W, which need lab releases. In Y, Y9 and Y10 are small and stand alone.
+3. Then any section, each on its own branch. V3 gives the systems that attach through an adapter something to
+   apply; V and W need lab releases, and section T's lab part (the lab's branch `techniques`) waits for the lab's
+   pull requests #11 and #12. In Y, Y9 is small and stands alone.
 4. What is [left for a person](#left-for-a-person), whenever a person has the time.
 
 ---
@@ -98,55 +97,6 @@ record in [v4.md](docs/releases/v4.md). What is left:
   - [ ] `disable` disables an instance, `enable` enables it and `detach` removes it, and disable and detach offer the undo of each lasting control it left (Q21).
   - [ ] Attaching a system drafts its map, which the review pins with the same confirmation (Q24).
   - [ ] Every action is followed up, and a rejection gets at most two re-thought proposals, less disruptive ones first, before Bounded Response stops proposing (Q26, Q27).
-
----
-
-## T. Attack knowledge
-
-Decisions D29 and D50–D52. Repo agent, and bounded-response-docker for T5 and T9.
-Built on the branch `techniques`, one commit per task, in the order below; the lab's
-part on a lab branch `techniques` (D25's note for section T). MITRE ATT&CK describes
-what attackers do; MITRE D3FEND describes the defensive techniques that counter them.
-A vetted subset of both becomes reviewed data Bounded Response reads, and from it,
-it works out its own countermeasures among the operations a system declares. A
-technique tag says activity is consistent with a technique: it is evidence to weigh,
-never proof of intent and never authority.
-
-- [x] **T1 Vendored subset.** The ATT&CK (Enterprise) and D3FEND techniques Bounded Response's systems can see or counter, trimmed from their published data at a named release, with `SOURCE.json` (release, URL, SHA-256) and the attribution their terms of use ask for; a tool that refreshes or checks the copy; a strict loader; a test that recomputes the hashes. Standard library only. *ATT&CK 20.1 and D3FEND 1.6.0 (D50); each action kind's D3FEND techniques, and reviewed additions where D3FEND's mapping leaves out what an action plainly counters. Built: [reference/attack](reference/attack/NOTICE.md), `product/techniques.py`, `dev/attack_knowledge.py`.*
-- [x] **T2 Tag detections.** Depends on T1. Each detection rule and anomaly kind in a reviewed reference or manifest lists the ATT&CK techniques it is consistent with, or says none; the digests are pinned again. The scan's flags, incidents, the evidence and the dashboard carry the tags, and the decision history records them (U1). A coverage report per system: the techniques its rules can see, and those none can. *Built: [detection](docs/parts/detection.md#techniques-are-evidence), [coverage](docs/systems/coverage.md) (`dev/coverage.py`); the warehouse's reference is 0.9.0.*
-- [x] **T7 More standard rules.** Repo agent, with T2's tags. S2, a sign-in that succeeds after repeated failures of the same account or address, which nothing flags today; S3, one account tried from many addresses, which S1 can't see because it counts by address; S4, one client's repeated refused requests (`http_request`, denied). Attach's draft includes each one its system's events can feed, the review shows them, and the portal's and sign-in app's matrices gain rows. *Built: [detection](docs/parts/detection.md#the-rules); the sign-in app's rows in `tests/systems/test_signin_rules.py`; the portal's S4 row comes with T5's probing variant.*
-- [x] **T3 Model context.** Depends on T1. A read-only MCP tool returns a technique's vetted description and the D3FEND techniques that counter it. Investigation may cite technique IDs beside event IDs, and its instructions say a tag isn't proof. Tags come only from rules matched on evidence; the Investigation agent may add up to four hypotheses from the subset, each citing its events, shown as hypotheses (D50). The label-leak test covers technique text too. *Built: [investigation](docs/parts/investigation.md#the-report), `get_technique` ([API](docs/reference/api.md#mcp-tools)); the decision record keeps tags and hypotheses.*
-- [x] **T4 Rank options by technique.** Depends on T2. Each action in a catalog or manifest lists the D3FEND techniques it applies (for example, outbound traffic filtering for a flow restriction, account locking for an account disable). The comparison shows, for each option, which observed techniques it counters and which it leaves open, and the Response agent and the Proposal card see it. Tiers, gate checks and grants don't change. *Built: [attack knowledge](docs/parts/attack-knowledge.md), each shipped action's `d3fend`, the warehouse's `actions.D3FEND`.*
-- [x] **T8 Countermeasures it works out itself (D51).** Depends on T3 and T4. Trusted code derives at most four plans from the techniques seen, D3FEND and the declared operations: the same operation on each target the evidence names, a further step if the activity goes on, and steps that together counter every technique seen. The Response agent may propose one, change it or make its own, as an own option that needs approval the first time; a countermeasure no declared operation applies is a recommendation naming its D3FEND technique, never sent. The Proposal card, the inbox and the terminal show the plan and what it counters. *Built: `product/countermeasures.py`, [attack knowledge](docs/parts/attack-knowledge.md#how-it-works-step-by-step); the hub too. The sign-in app's new kinds (T9) give it more to work with.*
-- [x] **T9 Agent contract 1.3.0 (D52).** Repos agent and bounded-response-docker. Four targeted, reversible kinds that always need approval: `block_client`, `end_sessions`, `reset_credential` and `quarantine_file`. The kit, the schemas, the manifest format, attach's draft and the policies take them; the sign-in app (1.1.0) offers the first three, with sessions and a way to change a password, and the portal (1.1.0) the fourth, each in its contract, console and `verify.py`. The vendored copies, both manifests and their matrices follow. *Built: lab branch `techniques` (signin 1.1.0, portal 1.1.0), the kit's `end` for a control a system ends itself, [action catalog](docs/reference/action-catalog.md), `tests/systems/test_signin_kinds.py`, PRT-08. Ending sessions and a reset were built with reversals (D52's note).*
-- [x] **T5 Lab attack variants.** Repo bounded-response-docker. New attack variants in the warehouse and the portal, modeled on common techniques that T2's coverage report shows Bounded Response sees poorly; each in the lab's contract, console and `verify.py`, in a MINOR release per lab. In Bounded Response, the vendored labs move to them, and the answer key maps each variant to its expected techniques and response, in `tests/` only. *Built: warehouse 3.3.0's `masquerade` (MX-11), portal 1.1.0's `tainted-upload` and `path-probe` (PRT-08, PRT-09), and the sign-in app's `attack --succeed` and `spread` for S2 and S3; [coverage](docs/systems/coverage.md).*
-- [x] **T6 Threats, docs and verification.** T28: a tag read as proof or used as authority. T29: an answer key leaking through technique names. T48: a worked-out plan or a recommendation read as authority. T49: a new kind aimed at the wrong client, account or document. The part docs, the action catalog, the threat model and the demo script. Offline matrix rows with tags; the labs' `verify.py` in three modes; live checks within 60 model calls (D25's note for section T), recorded in `docs/releases/`. *Done: [record](docs/releases/T-techniques.md), 46 of 60 calls; [threat model](docs/reference/threat-model.md).*
-- **Done when:**
-  - [x] Every rule and anomaly kind of the warehouse and the portal has a reviewed technique list or an explicit none, and each system's coverage report is in `docs/`. *[Coverage](docs/systems/coverage.md).*
-  - [x] Every matrix row passes offline with its tags, and no tag changes an action, a tier or a grant.
-  - [x] When a guessed password is used, Bounded Response works out, with no plan written for it, steps that counter both the guessing and the account's use, and shows what the system can't do as a D3FEND recommendation (T8). *Offline and live: [record](docs/releases/T-techniques.md#live-verification).*
-  - [x] The sign-in app and the portal offer the four new kinds, each applied, verified and undone (T9). *Offline; the labs' `verify.py` in three modes.*
-
----
-
-## U. Decision history
-
-Decision D30. Repo agent. Each system's instance keeps a record of its decisions
-and their outcomes, and consults it for the next one. History is evidence, not
-authority: on its own it can only make Bounded Response more careful, and it can
-suggest a policy change for a person to review. Each system's history stays in
-its own instance's store (D22). 
-
-- [x] **U1 Decision record.** A store table written by trusted code for every decision: the incident, the evidence digest, the units and their entity attributes, the flags and anomalies (and technique tags, if T2 has merged), the options with their checked fields, the proposal and who chose it (the model, the operator or the policy), the operator's verdict and reason, the execution's outcome (verified, rolled back, failed or unknown), any undo, and whether the same activity came back within a set time. It survives a restart, is pruned within bounds, and exports as JSONL with no secret or scenario label. *Built: `product/decision_history.py`, [storage](docs/parts/storage.md#the-decision-history). Technique tags wait for T2; a record whose option still counts (U3) is never pruned.*
-- [x] **U2 Precedents.** Depends on U1. A deterministic lookup finds the closest past records (the same units' attributes, flags and options). The Proposal card shows them ("approved and verified twice; rejected once: …"), and Response gets them as bounded, summarized data through a read-only MCP tool; its instructions say a precedent isn't authority. An operator's reason is shown and passed on as data, never as an instruction. *Built: [response](docs/parts/response.md#what-came-before-and-what-it-counters). The inbox, the terminal and the hub show them too, and the dashboard has a History tab.*
-- [x] **U3 Cautious gates.** Depends on U1. When the same action on the same unit was rejected, failed verification or was rolled back within a reviewed window, the comparison ranks that option lower and it never runs automatically (a new check), with the record as the reason. No record makes an option more eligible. The policy names the window and what counts, and its digest is pinned again. *Built: `history_clear`, [decision 0002](docs/decisions/0002-autonomy-policy.md#eleventh-amendment-the-decision-history-d30-d49) (its eleventh amendment). The disruption ranks stay as they are: lowering one would have let a heavier option run automatically in its place. The order shown puts a cautioned option last instead.*
-- [x] **U4 Policy suggestions.** Depends on U1. When the same kind of proposal is approved and verified a set number of times with no rollback, the System tab suggests a policy change (for example, listing an action as eligible to run automatically) with its precedents. It changes nothing until a person edits, reviews and pins the policy, and a kind the code doesn't allow (D23) is shown as needing a decision. *Built: [decision history](docs/parts/decision-history.md#policy-suggestions). Five, in three incidents; only a person's approval counts.*
-- [x] **U5 Replay and scorecard (from P2.4).** Depends on U1. A replay reader serves W01–W09, the warehouse's and the portal's matrices and exported records to an analysis; scoring against the answer keys (appropriate action, unnecessary interventions, escalations, verified outcomes, duplicate effects, missed eligible cases, model use); per-run and per-scorecard caps; an offline run with a fake model in the suite; one capped live scorecard in `docs/evaluation/`, with and without precedents. *Built: `dev/scorecard.py`, [the scorecard](docs/evaluation/scorecard.md). Live on six rows, four of them with a model's answer in both arms: the same choice with and without.*
-- [x] **U6 Threats, docs and verification.** T30: history poisoning (activity repeated to build precedents, or crafted reason text): precedents never relax a gate, suggestions need review, and reasons are bounded data. T31: a record that carries a secret or a label into model input. The part docs, decision 0002 (the new gate check) and the threat model. Live checks within a cap Person A sets, recorded in `docs/releases/`. *Done: [record](docs/releases/U-history.md), 28 of 30 calls.*
-- **Done when:**
-  - [x] Every decision, verdict and outcome is recorded and survives a restart, and the Proposal card shows precedents.
-  - [x] No option runs automatically on a unit within the window after that option was rejected, failed or rolled back for it, and no record makes an option more permissive (tests).
-  - [x] The scorecard compares decisions with and without precedents. *[Scorecard](docs/evaluation/scorecard.md).*
 
 ---
 
@@ -242,6 +192,11 @@ Live model calls need Person A's go-ahead and a cap; record the outcome in the s
 - [ ] **A model that can't be reached**, then reached again: the flags kept, the next try in `status`, and their analysis (Z1b).
 - [ ] **A targeted control applied outside**, undone (Z4b); an undo of an older control while a newer one stays (Z4a).
 - [ ] **The installers on macOS**, and `install.ps1` where uv isn't installed yet (Q).
+- [ ] **A worked-out plan approved and its later step proposed**, and the new kinds on the Docker sign-in app with an
+  attached instance, after its review pins the drafted manifest again (T: [record](docs/releases/T-techniques.md#live-verification)).
+- [ ] **The lab's section T releases**: `signin-v1.1.0`, `portal-v1.1.0` and `warehouse-v3.3.0`, tagged on the merge
+  commit of the lab's `techniques` pull request once lab pull requests #11 and #12 merge; the vendored fixtures'
+  `SOURCE.json` then name the published tags (T).
 
 ---
 
@@ -405,6 +360,24 @@ again; what expired unseen is listed; everything a dashboard does works from the
 `/mcp` needs a token; each control in effect can be undone; and the rest of a long run. Agent pull request #21. The
 tasks are in [the checklist at its last task][z-full]. Record: [docs/releases/Z-reliability.md](docs/releases/Z-reliability.md).
 
+### U. Decision history
+
+Decisions D30 and D49: a record of every decision and what came of it, in the instance's store; precedents shown and
+given to the Response agent as data; an option that went wrong waits for a person on that unit for a day; policy
+suggestions a person reviews; replay and a scorecard. Agent pull request #22. The tasks are in [the checklist it merged
+with][u-full]. Record: [docs/releases/U-history.md](docs/releases/U-history.md); [the scorecard](docs/evaluation/scorecard.md).
+
+### T. Attack knowledge
+
+Decisions D29 and D50 to D52: a vetted, pinned subset of MITRE ATT&CK 20.1 and D3FEND 1.6.0; every rule, series and
+limit tagged with the techniques it is consistent with, and a coverage page per system; standard rules S2 to S4; the
+Investigation agent's hypotheses; what each option counters, beside the comparison; plans trusted code works out from
+the techniques seen and the operations a system declares, which wait for a person the first time; D3FEND
+recommendations; agent contract 1.3.0's four kinds (block a client, end sessions, reset a password, quarantine a
+document); and lab variants modeled on what was seen poorly. Agent pull request from the branch `techniques`; the
+lab's from its branch of the same name. The tasks are in [the checklist at its last task][t-full]. Record:
+[docs/releases/T-techniques.md](docs/releases/T-techniques.md).
+
 [rev7]: https://github.com/andrewhe6/bounded-response-agent/blob/053760a535d6e67d204eb9e0458b2e7701b3d830/CHECKLIST.md
 [rev7-coverage]: https://github.com/andrewhe6/bounded-response-agent/blob/053760a535d6e67d204eb9e0458b2e7701b3d830/CHECKLIST.md#course-description-coverage
 [rev7-decisions]: https://github.com/andrewhe6/bounded-response-agent/blob/053760a535d6e67d204eb9e0458b2e7701b3d830/CHECKLIST.md#decisions-already-made-2026-11-09
@@ -414,3 +387,5 @@ tasks are in [the checklist at its last task][z-full]. Record: [docs/releases/Z-
 [q-full]: https://github.com/andrewhe6/bounded-response-agent/blob/caee6209f005a18dd9ab6df415cb431c512e758d/CHECKLIST.md#q-attach-to-any-system
 [x-full]: https://github.com/andrewhe6/bounded-response-agent/blob/a1bfabdb8bf8a72bb5793864ae1ab9d4dcfd2057/CHECKLIST.md#x-clean-up-the-repository
 [z-full]: https://github.com/andrewhe6/bounded-response-agent/blob/75f6757f236ea69f19c34cef3989dd37a38e1d82/CHECKLIST.md#z-reliability-and-safety-gaps
+[u-full]: https://github.com/andrewhe6/bounded-response-agent/blob/1e07f575f2eb057d5e96fc7b9cd54d312391189d/CHECKLIST.md#u-decision-history
+[t-full]: https://github.com/andrewhe6/bounded-response-agent/blob/dbfa3b1dfbe9a0303af82fe0ad33c7e2c8987134/CHECKLIST.md#t-attack-knowledge
