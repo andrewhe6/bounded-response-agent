@@ -20,6 +20,12 @@
           "standard": "repeated_failed_logins"
         },
         {
+          "standard": "success_after_failures"
+        },
+        {
+          "standard": "one_account_many_addresses"
+        },
+        {
           "id": "R1",
           "kind": "info",
           "title": "a refused sign-in",
@@ -37,7 +43,9 @@
       "id": "BEH-SIGNIN-LOGINS",
       "signals": [
         "many failed sign-ins from one client address in a short time",
-        "failed sign-ins across many accounts from one client"
+        "failed sign-ins across many accounts from one client",
+        "a sign-in that succeeds after repeated failures of the same account or address",
+        "failed sign-ins for one account from many addresses"
       ]
     }
   ],

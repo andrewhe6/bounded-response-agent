@@ -19,8 +19,10 @@ is a real address or account.
 | Shipped manifest | `manifests/signin/` (attach by label drafts one instead) |
 
 **What gets flagged.** S1, the standard rule `repeated_failed_logins`: five failed sign-ins from one
-address within 60 seconds. One refused sign-in (R1) is a note, not a flag. The anomaly detector judges the
-rate of sign-in attempts.
+address within 60 seconds. S2: a sign-in that succeeds after three failures of the same account or address
+within ten minutes. S3: one account's failed sign-ins from four addresses within five minutes. One refused
+sign-in (R1) is a note, not a flag. The anomaly detector judges the rate of sign-in attempts. Each flag says
+which techniques it is consistent with ([detection](../parts/detection.md#the-rules)).
 
 **What can be done.**
 

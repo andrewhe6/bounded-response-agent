@@ -45,7 +45,8 @@ AUTONOMY_LIMITS = {"max_in_flight": (1, 1), "max_per_window": (1, 10), "window_s
                    "cooldown_seconds": (0, 3600)}
 AUTONOMY_KEYS = {"eligible_actions", "review_due", *AUTONOMY_LIMITS}
 # A detection rule's shape (product/detection/rules.py checks it against its connector's checks).
-RULE_KEYS, RULE_OPTIONAL_KEYS = {"id", "kind", "title", "match", "summary"}, {"check", "threshold", "techniques"}
+RULE_KEYS, RULE_OPTIONAL_KEYS = {"id", "kind", "title", "match", "summary"}, {"check", "threshold", "techniques",
+                                                                                  "after"}
 
 RecordCheck = Callable[[dict[str, Any]], None]
 
@@ -73,6 +74,7 @@ def _detection_rules(value: Any) -> bool:
             return False
         if (type(rule) is not dict or not RULE_KEYS <= set(rule) or set(rule) - RULE_KEYS - RULE_OPTIONAL_KEYS
                 or ("threshold" in rule and type(rule["threshold"]) is not dict)
+                or ("after" in rule and type(rule["after"]) is not dict)
                 or type(rule["id"]) is not str or not re.fullmatch(r"[A-Z][0-9]{1,2}", rule["id"])
                 or rule["kind"] not in {"alert", "info"}
                 or any(type(rule[key]) is not str or not 0 < len(rule[key]) <= 240 for key in ("title", "summary"))

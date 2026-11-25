@@ -46,6 +46,7 @@ reviewed ones it leaves out. Written by `dev/coverage.py`; the offline suite che
 
 | Technique | Seen by | Countered by |
 | --- | --- | --- |
-| T1110 Brute Force | S1, series logins | `rate_limit_logins` (in part), `disable_account` |
+| T1078 Valid Accounts | S2 | `disable_account` |
+| T1110 Brute Force | S1, S2, S3, series logins | `rate_limit_logins` (in part), `disable_account` |
 
-**Seen by nothing** (45 of the 46 vetted techniques): T1005, T1020, T1021, T1021.004, T1029, T1030, T1036, T1036.005, T1041, T1048, T1048.003, T1053, T1059, T1071, T1071.001, T1074, T1078, T1083, T1098, T1110.001, T1110.003, T1110.004, T1119, T1133, T1136, T1190, T1213, T1485, T1486, T1528, T1530, T1531, T1537, T1550, T1550.001, T1552, T1552.001, T1560, T1565, T1565.001, T1567, T1567.002, T1595, T1595.003, T1685.
+**Seen by nothing** (44 of the 46 vetted techniques): T1005, T1020, T1021, T1021.004, T1029, T1030, T1036, T1036.005, T1041, T1048, T1048.003, T1053, T1059, T1071, T1071.001, T1074, T1083, T1098, T1110.001, T1110.003, T1110.004, T1119, T1133, T1136, T1190, T1213, T1485, T1486, T1528, T1530, T1531, T1537, T1550, T1550.001, T1552, T1552.001, T1560, T1565, T1565.001, T1567, T1567.002, T1595, T1595.003, T1685.

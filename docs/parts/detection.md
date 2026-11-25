@@ -58,8 +58,19 @@ A rule is reviewed data in the reference's baseline (`detection_rules`) or the m
 - `kind` is `alert` (it flags) or `info` (a note).
 - `check` names a check: code in a coded connector, or predicates in a manifest (`equals`, `in`, `row`,
   `at_most`, `present`, `not`, `any`, `all`).
-- `threshold` counts repeats: `{"count": 5, "seconds": 60, "by": "detail.address"}`.
-- `{"standard": "repeated_failed_logins"}` includes the standard rule S1 for the standard `login` event.
+- `threshold` counts repeats: `{"count": 5, "seconds": 60, "by": "detail.address"}`, or with
+  `"distinct": "detail.address"`, the different addresses among them.
+- `after` fires only after repeated others: `{"count": 3, "seconds": 600, "match": {"outcome": ["denied",
+  "failed"]}, "by": ["detail.user", "detail.address"]}`.
+- `{"standard": "repeated_failed_logins"}` includes a standard rule by name. Attach's draft includes each one
+  its system's events can feed:
+
+| Rule | Name | It flags | Consistent with |
+| --- | --- | --- | --- |
+| S1 | `repeated_failed_logins` | Five failed sign-ins from one address within 60 seconds | T1110 |
+| S2 | `success_after_failures` | A sign-in that succeeds after three failures of the same account or address within 10 minutes | T1110, T1078 |
+| S3 | `one_account_many_addresses` | One account's failed sign-ins from four addresses within 5 minutes, which S1 can't see | T1110 |
+| S4 | `repeated_refused_requests` | Twenty refused or failed web requests (`http_request`) from one client within 60 seconds | T1595.003, T1190, T1110 |
 - `techniques` lists the ATT&CK techniques a match is consistent with, from the
   [vetted subset](../../reference/attack/NOTICE.md), or `[]` for none: `"techniques": ["T1041", "T1567"]`. A
   standard rule carries its own (S1: `T1110`, Brute Force). A counted series in the manifest
@@ -70,11 +81,9 @@ Without a readable baseline nothing counts as approved, so more is flagged, not 
 
 ### Techniques are evidence
 
-A tag says that what was flagged is consistent with a technique: never proof of intent, and never
-authority. It changes no flag, no action, no tier and no grant. The log line, the incident, the Evidence tab
-and the decision record carry it; the Investigation and Response agents read it as evidence to weigh.
-[Technique coverage](../systems/coverage.md) shows, for each shipped system, what its rules can see and what
-nothing can.
+A tag says what was flagged is consistent with a technique: never proof of intent, and never authority. It
+changes no flag, action, tier or grant. The log, the incident, the Evidence tab and the decision record carry
+it. [Technique coverage](../systems/coverage.md) shows what each shipped system's rules can see.
 
 ## The anomaly detector
 

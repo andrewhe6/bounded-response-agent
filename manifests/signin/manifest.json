@@ -72,13 +72,21 @@
   "labels": {
     "rules": {
       "S1": "Repeated failed sign-ins",
-      "R1": "Refused sign-in"
+      "R1": "Refused sign-in",
+      "S2": "Sign-in after repeated failures",
+      "S3": "One account's failures from many addresses"
     },
     "preconditions": {}
   },
   "rules": [
     {
       "standard": "repeated_failed_logins"
+    },
+    {
+      "standard": "success_after_failures"
+    },
+    {
+      "standard": "one_account_many_addresses"
     },
     {
       "id": "R1",
