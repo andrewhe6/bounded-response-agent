@@ -12,9 +12,11 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
-from integrations.warehouse import actions
+from integrations.warehouse import actions, metrics, rules
 from integrations.warehouse import response as warehouse
 from integrations.warehouse.adapter import gapless
+from integrations.warehouse.impact import BaselineView
+from product import techniques
 
 INVESTIGATION_INSTRUCTIONS = (
     "You are the Investigation agent for a synthetic warehouse exercise. "
@@ -61,6 +63,17 @@ def refuse_action(action: str, comparison: dict[str, Any]) -> str | None:
     return None
 
 
+def techniques_seen(events: Any, baseline: Any, anomalies: Any = ()) -> list[dict[str, Any]]:
+    """T3: what a capture's flagged events and anomalies are consistent with, from the reviewed lists."""
+    view = BaselineView(baseline if type(baseline) is dict else None)
+    pack = rules.pack_for(view)
+    found = {"rules": pack.techniques, "series": {name: rule.techniques for name, rule in metrics.SCOPE.items()},
+             "limits": techniques.limit_tags(metrics.limits(baseline if type(baseline) is dict else None))}
+    matches = [(event["event_id"], match[0]) for event in events
+               for match in [pack.classify(event, view)] if match and match[1] == "alert"]
+    return techniques.observed(matches, anomalies or (), found)
+
+
 def routine_mission_impact(comparison: dict[str, Any]) -> str:
     mission = comparison["mission"]
     return (f"No control changes. Order intake stays on {mission['order_intake']}; "
@@ -88,4 +101,5 @@ PROFILE = SimpleNamespace(
     history_complete=history_complete,
     refuse_action=refuse_action,
     routine_mission_impact=routine_mission_impact,
+    techniques_seen=techniques_seen,
 )

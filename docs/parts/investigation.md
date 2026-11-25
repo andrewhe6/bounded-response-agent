@@ -92,10 +92,12 @@ fails gives the flags it covered back. A reply of the Response agent that can't 
 | `observations`, `hypotheses`, `missing_evidence` | What it saw, the explanations it weighed, and what it couldn't see |
 | `response_review` | Whether the Response agent should look |
 | `event_ids`, `reference_ids`, `anomaly_ids` | The evidence it cites, at most 12 events |
+| `techniques` | Up to four ATT&CK techniques of the vetted subset the cited events are consistent with, each with its events and why; one no rule tagged is marked as a hypothesis |
 | `follow_up` | Only in a follow-up: the finding, its units, its evidence and a summary |
 
 A deviation alone doesn't prove intent, and the instructions say so. Missing or cut-off evidence is
-reported as missing.
+reported as missing. Its input holds what the reviewed rules tagged the flags as consistent with, each
+technique's vetted description and countermeasures, and the list it may name; a tag is evidence, never proof.
 
 ## What it reads and what it produces
 
@@ -122,7 +124,7 @@ can approve.
 
 - It never proposes or applies an action. It sees no grant, policy engine or control tool.
 - It never follows instructions in evidence: events, logs and tool results are data.
-- It never sees scenario names, expected answers or the lab's labels.
+- It never sees scenario names, expected answers or the lab's labels, and never calls a technique proof.
 - It never runs on a scan: only after a flag settles, in a follow-up, for a plan's next step, after a
   rejection whose capture is no longer current, or when you press *Analyze now*.
 

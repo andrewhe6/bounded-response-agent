@@ -152,6 +152,9 @@ def record(proposal: Mapping[str, Any], *, system: str, incident_id: str | None,
                       for item in anomalies][:MAX_FLAGS],
         # T2 (D50): the techniques the flags are consistent with, from the reviewed rules' lists. Evidence only.
         "techniques": clean_tags(list(techniques))[:MAX_TAGS],
+        # T3 (D50): what the Investigation agent named that no rule tagged; shown as hypotheses, never authority.
+        "hypotheses": clean_tags([item.get("id") for item in report.get("techniques") or []
+                                  if type(item) is dict and not item.get("tagged")])[:MAX_TAGS],
         "options": options_of(proposal),
         "action": text(proposal.get("action"), 40), "target": text(proposal.get("target")),
         "acts_on": acts_on(comparison, proposal.get("action"), proposal.get("target")),
@@ -504,7 +507,7 @@ def settle(item: dict[str, Any], change: Mapping[str, Any]) -> dict[str, Any]:
 
 EXPORTED = ("decision_id", "created_at", "system", "incident_id", "run_id", "report_id", "evidence_digest", "policy_sha256",
             "policy_version", "window_start", "window_end", "assessment", "units", "flags", "anomalies", "techniques",
-            "options", "action",
+            "hypotheses", "options", "action",
             "target", "acts_on", "parameters", "duration_seconds", "option", "steps", "selected_by", "reason", "replaces",
             "precedents", "cautioned", "gate", "automatic", "state", "answer", "outcome", "follow_up", "undo", "came_back",
             "caution")

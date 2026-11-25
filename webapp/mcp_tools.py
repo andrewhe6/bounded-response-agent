@@ -14,7 +14,7 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
-from product import mapper, precedents, registry
+from product import mapper, precedents, registry, technique_tool
 from product.integration import served_system
 
 _servers: dict[str, MCPServer] = {}
@@ -34,6 +34,7 @@ def mcp_for(connector: Any) -> MCPServer:
         connector.register_tools(server)
         mapper.register_tools(server)  # S2: the Mapper agent's read-only tools, bound to a map capture
         precedents.register_tools(server)  # U2: the Response agent's read of a comparison's precedents
+        technique_tool.register_tools(server)  # T3: a vetted technique and what counters it
         _servers[key] = server
     return server
 

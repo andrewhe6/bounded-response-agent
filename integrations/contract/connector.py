@@ -31,6 +31,7 @@ from integrations.contract.runtime import RuntimeReader
 from integrations.contract.settings import ContractSettings, load_contract_settings
 from integrations.contract.executor import ContractExecutor, ContractGrantChecks, derived
 from integrations.contract.tools import ContractMcpClient, captures, register_control_tools, register_tools
+from product import techniques
 from product.comparison import ANSWERED, HISTORY_LIMITS, INCOMPLETE, Model, history_of
 from product.comparison import matches as scanning_matches
 from product.detection.rules import lookup
@@ -119,6 +120,7 @@ class ContractConnector:
             catalog=self.catalog, comparison=self.comparison, model=self.model, baseline=self._baseline,
             reviewed_map=self.reviewed_map, saved_options=self.saved_options,
             history_complete=history_complete, refuse_action=self.refuse_action,
+            techniques_seen=self.techniques_seen,
             routine_mission_impact=lambda comparison: (
                 "No control changes; the mission is " + ("supported" if comparison["mission"]["mission_supported"]
                                                          else "not supported")
@@ -174,6 +176,13 @@ class ContractConnector:
     def technique_tags(self, baseline: Any) -> dict[str, dict[str, Any]]:
         """Section T (D50): the techniques the reviewed rules, counted series and limits list."""
         return self.detection.techniques(baseline)
+
+    def techniques_seen(self, events: Sequence[Mapping[str, Any]], baseline: Any,
+                        anomalies: Any = ()) -> list[dict[str, Any]]:
+        """T3: what a capture's flagged events and anomalies are consistent with, from the reviewed lists."""
+        matches = [(event["event_id"], match[0]) for event in events
+                   for match in [self.detection.classify(event, baseline)] if match and match[1] == "alert"]
+        return techniques.observed(matches, anomalies or (), self.technique_tags(baseline))
 
     def applied_controls(self, controls: Mapping[str, Any]) -> list[str]:
         return scanning.applied(self.manifest, controls)

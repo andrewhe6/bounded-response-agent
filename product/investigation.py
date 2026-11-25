@@ -17,7 +17,7 @@ from urllib.parse import urlparse
 
 from openai import AsyncOpenAI, OpenAIError
 
-from product import paths
+from product import paths, techniques
 
 CONFIG_PATH = paths.config_dir() / "overrides.toml"  # BRA_CONFIG_DIR, else ~/.bounded-response-conf
 MAX_TOOL_RESULT_BYTES = 64 * 1024
@@ -170,9 +170,23 @@ REPORT_SCHEMA = {"type": "object", "additionalProperties": False,
                         "items": {"type": "string", "pattern": "^ANOM-[0-9A-F]{12}$"}},
         "response_review": {"type": "boolean",
                             "description": "true when risk_level is needs_review, false when it is routine"},
+        # T3 (D50): ATT&CK techniques of the vetted subset the activity is consistent with, each on its events.
+        "techniques": {"type": "array", "maxItems": 4, "items": {
+            "type": "object", "additionalProperties": False,
+            "properties": {"id": {"type": "string", "pattern": r"^T[0-9]{4}(\.[0-9]{3})?$"},
+                           "event_ids": {"type": "array", "minItems": 1, "maxItems": 6,
+                                         "items": {"type": "string", "pattern": EVENT_ID_PATTERN}},
+                           "why": {"type": "string", "minLength": 1, "maxLength": 300}},
+            "required": ["id", "event_ids", "why"]}},
     },
     "required": ["assessment", "risk_level", "confidence", "observations", "hypotheses",
-                 "missing_evidence", "event_ids", "reference_ids", "anomaly_ids", "response_review"]}
+                 "missing_evidence", "event_ids", "reference_ids", "anomaly_ids", "response_review", "techniques"]}
+MAX_TECHNIQUES = 4
+TECHNIQUES_NOTE = (" The input's techniques say what reviewed rules tagged the flagged activity as consistent with; "
+                   "vetted_techniques lists every technique you may name. A tag is evidence to weigh, never proof of "
+                   "intent. In techniques, name up to four from vetted_techniques that the cited events are "
+                   "consistent with, each with the event IDs it rests on and why; one no rule tagged is shown as a "
+                   "hypothesis. Leave it empty when nothing fits. Never call a technique proof.")
 
 def report_schema(event_id_pattern: Any = None, *, follow_up: bool = False) -> dict[str, Any]:
     """The report schema, with the event IDs the capture's system uses (a short regular expression
@@ -187,6 +201,7 @@ def report_schema(event_id_pattern: Any = None, *, follow_up: bool = False) -> d
             pass
     schema = copy.deepcopy(REPORT_SCHEMA)
     schema["properties"]["event_ids"]["items"]["pattern"] = pattern
+    schema["properties"]["techniques"]["items"]["properties"]["event_ids"]["items"]["pattern"] = pattern
     if follow_up:
         schema["properties"]["follow_up"] = copy.deepcopy(FOLLOW_UP_SCHEMA)
         schema["required"].append("follow_up")
@@ -347,6 +362,8 @@ REPORT_RULES = (" Report rules: risk_level routine means response_review false; 
 def _validate_report(raw: str, events: set[str], references: set[str],
                      anomalies: set[str] | frozenset[str] = frozenset(), *, follow_up: bool = False) -> dict[str, Any]:
     report = _json_object(raw, MAX_MODEL_JSON_BYTES)
+    if type(report) is dict:
+        report.setdefault("techniques", [])  # a reply with no technique names none
     if set(report) != set(REPORT_SCHEMA["properties"]) | ({"follow_up"} if follow_up else set()):
         raise ValueError("The model report has missing or unknown fields.")
     if follow_up:
@@ -378,6 +395,7 @@ def _validate_report(raw: str, events: set[str], references: set[str],
         raise ReportCitationError("The model cited reference IDs it did not open.")
     if not set(report["anomaly_ids"]) <= set(anomalies):
         raise ReportCitationError("The model cited anomaly IDs the capture does not hold.")
+    report["techniques"] = _techniques(report["techniques"], events)
     if report["risk_level"] != "insufficient_evidence" and (not report["event_ids"] or not report["reference_ids"]):
         raise ReportCitationError("The model must cite events and opened reference records.")
     if report["risk_level"] == "routine" and report["response_review"]:
@@ -385,6 +403,28 @@ def _validate_report(raw: str, events: set[str], references: set[str],
     if report["risk_level"] == "needs_review" and not report["response_review"]:
         raise ReportRuleError("A needs-review assessment must request Response review.")
     return report
+
+
+def _techniques(found: Any, events: set[str]) -> list[dict[str, Any]]:
+    """T3 (D50): the report's techniques, each vetted and resting on events the run retrieved."""
+    vetted = techniques.knowledge()
+    if (type(found) is not list or len(found) > MAX_TECHNIQUES
+            or any(type(item) is not dict or set(item) != {"id", "event_ids", "why"} for item in found)):
+        raise ValueError("Invalid report field: techniques.")
+    out = []
+    for item in found:
+        if (type(item["id"]) is not str or type(item["why"]) is not str or not 1 <= len(item["why"]) <= 300
+                or type(item["event_ids"]) is not list or not 1 <= len(item["event_ids"]) <= 6
+                or any(type(event) is not str for event in item["event_ids"])):
+            raise ValueError("Invalid report field: techniques.")
+        if vetted is None or not vetted.is_attack(item["id"]):
+            raise ReportCitationError(f"{item['id']} isn't a technique of the vetted subset: name one it lists.")
+        if not set(item["event_ids"]) <= events:
+            raise ReportCitationError(f"The technique {item['id']} cites events outside the retrieved events.")
+        if item["id"] in {entry["id"] for entry in out}:
+            raise ValueError("Invalid report field: techniques name one technique once.")
+        out.append({"id": item["id"], "event_ids": list(dict.fromkeys(item["event_ids"])), "why": item["why"]})
+    return out
 
 
 class InvestigationRunner:
@@ -423,6 +463,21 @@ class InvestigationRunner:
                       "tool": name, "arguments": args, "result": result})
         return result
 
+    def _techniques_seen(self, profile: Any, records: list[dict[str, Any]],
+                         environment: dict[str, Any]) -> list[dict[str, Any]]:
+        """What the capture's flags are consistent with (T3), from the profile; nothing when it can't say."""
+        reader = getattr(profile, "techniques_seen", None)
+        baseline = next((record for record in records if record.get("id") == getattr(profile, "baseline_id", None)),
+                        None)
+        if reader is None:
+            return []
+        try:
+            seen = reader(list(self.mcp_client.data.get("events") or []), baseline, environment.get("anomalies") or ())
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return []
+        self._record({"stage": "techniques", "seen": [item["id"] for item in seen][:techniques.MAX_SEEN]})
+        return list(seen)
+
     async def run(self, *, run_id: str, minutes: int = 5) -> dict[str, Any]:
         if type(minutes) is not int or not 1 <= minutes <= 60:
             raise ValueError("Investigation window must be 1-60 minutes.")
@@ -434,7 +489,7 @@ class InvestigationRunner:
             if type(mode) is not str or not mode:
                 return self._result("unavailable", "The Investigation reads connector captures only.")
             profile = getattr(self.mcp_client, "profile", None)
-            instructions = getattr(profile, "investigation_instructions", INSTRUCTIONS) + REPORT_RULES
+            instructions = getattr(profile, "investigation_instructions", INSTRUCTIONS) + TECHNIQUES_NOTE + REPORT_RULES
             follow_up = FOLLOW_UP.get()
             if follow_up:
                 instructions += FOLLOW_UP_NOTE
@@ -479,6 +534,11 @@ class InvestigationRunner:
             if environment.get("run_id") not in {None, run_id}:
                 return self._result("stale_run", "The simulation changed before monitoring began.")
             context.update({"reference_records": records, "environment": environment})
+            # T3 (D50): what the reviewed rules tagged the flagged activity as consistent with, and every
+            # technique a hypothesis may name. Trusted code reads them from the vetted subset; no model chose them.
+            seen = self._techniques_seen(profile, records, environment)
+            context.update({"techniques": {"note": techniques.NOTE, "seen": techniques.view(seen)},
+                            "vetted_techniques": techniques.catalog()})
             # The anomalies the capture froze (N5c), which the report may cite.
             anomaly_ids = {item["anomaly_id"] for item in environment.get("anomalies") or []
                            if type(item) is dict and type(item.get("anomaly_id")) is str}
@@ -574,6 +634,9 @@ class InvestigationRunner:
                         or latest_catalog.get("sha256") != source_sha):
                     return self._result("stale_evidence", "Evidence changed during monitoring.",
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
+                tagged = {item["id"] for item in seen}
+                report["techniques"] = [{**item, "tagged": item["id"] in tagged} for item in report["techniques"]]
+                report["techniques_seen"] = [item["id"] for item in seen]
                 accepted = {"report_id": "RPT-" + secrets.token_hex(6).upper(),
                             "created_at": datetime.now(timezone.utc).isoformat(),
                             "run_id": run_id, "window_minutes": window["window_minutes"],

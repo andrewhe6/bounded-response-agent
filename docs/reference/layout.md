@@ -52,6 +52,7 @@ missing. Two rules shape the layout:
 | `carried.py` | What is carried over from earlier in a run: answered units, approved changes |
 | `comparison.py` | The comparison, and the engine that computes it from a manifest |
 | `techniques.py` | The vetted subset of ATT&CK and D3FEND, read strictly: tags, countermeasures, coverage |
+| `technique_tool.py` | The read-only MCP tool over one vetted technique |
 | `response.py` | The Response agent |
 | `gate.py` | The Policy Gate |
 | `autonomy.py` | The modes and the automatic checks |

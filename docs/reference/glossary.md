@@ -116,6 +116,7 @@ An instance runs one loop. Each part of it is a **stage**.
 | **countermeasure** | One entry of MITRE D3FEND (what counters it), such as `D3-OTF` Outbound Traffic Filtering. |
 | **vetted subset** | The ATT&CK and D3FEND entries Bounded Response reads, pinned in `reference/attack/`. |
 | **tag** | A technique a reviewed rule, series or limit says a flag is consistent with. Evidence, never proof or authority. |
+| **hypothesis** | A technique the Investigation agent names that no rule tagged. Evidence, shown as such. |
 | **coverage** | What a system's rules can see of the vetted subset, and what its actions counter. |
 
 ## Authority

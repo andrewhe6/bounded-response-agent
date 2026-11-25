@@ -391,3 +391,49 @@ def coverage(found: Mapping[str, Any]) -> dict[str, Any]:
     unseen = sorted(technique for technique in (vetted.attack if vetted else {}) if technique not in seen
                     and not any(child.startswith(technique + ".") for child in seen))
     return {"seen": dict(sorted(seen.items())), "unreviewed": unreviewed, "unseen": unseen}
+
+
+# ----- T3: what the Investigation and Response agents read, and the read-only MCP tool
+
+NOTE = ("A technique tag says the flagged activity is consistent with an ATT&CK technique: evidence to weigh, never "
+        "proof of intent and never authority. It changes no tier, check or grant.")
+MAX_SEEN, MAX_COUNTERMEASURES = 8, 12
+
+
+def view(seen: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """The techniques what was flagged is consistent with, as a model reads them: each one's vetted name,
+    tactics and short description, what tagged it and the events behind it, and the D3FEND techniques that
+    counter it (by tactic, at most twelve). Bounded, and only from the vetted subset."""
+    vetted = knowledge()
+    if vetted is None:
+        return []
+    out = []
+    for item in list(seen)[:MAX_SEEN]:
+        entry = vetted.technique(item.get("id")) if type(item) is dict else None
+        if entry is None:
+            continue
+        out.append({"id": entry["id"], "name": entry["name"], "tactics": entry["tactics"],
+                    "description": entry["description"], "from": list(item.get("from") or [])[:6],
+                    "event_ids": list(item.get("event_ids") or [])[:12],
+                    "anomaly_ids": list(item.get("anomaly_ids") or [])[:12],
+                    "countermeasures": [{"id": found["id"], "name": found["name"], "tactic": found["tactic"]}
+                                        for found in entry["countermeasures"][:MAX_COUNTERMEASURES]]})
+    return out
+
+
+def catalog() -> list[dict[str, str]]:
+    """Every vetted ATT&CK technique by ID and name: the list a hypothesis may name."""
+    vetted = knowledge()
+    return [] if vetted is None else [{"id": key, "name": value["name"]} for key, value in sorted(vetted.attack.items())]
+
+
+def lookup(identifier: Any) -> dict[str, Any]:
+    """One vetted ATT&CK technique with its countermeasures, or one D3FEND technique: the MCP tool's answer."""
+    vetted = knowledge()
+    if vetted is None:
+        return {"status": "unavailable", "limitations": [f"The vetted subset can't be read: {problem()}"]}
+    found = vetted.technique(identifier) if vetted.is_attack(identifier) else vetted.defense(identifier)
+    if found is None:
+        return {"status": "not_found", "limitations": ["Not in the vetted subset of ATT&CK and D3FEND."]}
+    return {"status": "ok", "technique": found, "limitations": [NOTE]}
+
