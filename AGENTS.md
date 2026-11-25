@@ -25,8 +25,10 @@ run or deploy anything.
   O, D18), each on one branch per repository, one commit per task, one pull request per repository; section
   Q's simplest connection and its loop (Q17–Q28), on the branch `attach`, safety boundary changes included;
   the cleanup (section X), its glossary and its fixes (X8, D45) included, on the branch `cleanup`;
-  reliability (section Z, D46–D48), safety boundary changes included, on the branch `reliability`; and the decision
-  history (section U, D49), its policy, manifest and automatic-check changes included, on the branch `history`.
+  reliability (section Z, D46–D48), safety boundary changes included, on the branch `reliability`; the decision
+  history (section U, D49), its policy, manifest and automatic-check changes included, on the branch `history`; and
+  attack knowledge (section T, D50–D52), its policy, manifest, contract, interface and safety boundary changes
+  included, on the branch `techniques` and the lab's branch of the same name.
 - When a plan task's work merges, tick its boxes in [CHECKLIST.md](CHECKLIST.md) in the same pull request.
 - After editing, summarize what changed, why, and how to verify it.
 

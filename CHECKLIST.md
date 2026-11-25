@@ -13,7 +13,7 @@ are still open.
 | --- | --- | --- |
 | [O. Finish connectable systems](#o-finish-connectable-systems) | The lab release, the live checks and the tags | both |
 | [Q. Attach to any system](#q-attach-to-any-system) | Built. Its release and its last checks are open | both |
-| [T. Attack knowledge](#t-attack-knowledge) | MITRE ATT&CK and D3FEND: detections tagged with techniques, a reference for the model, options ranked by what they counter, lab attacks modeled on them | both |
+| [T. Attack knowledge](#t-attack-knowledge) | On the branch `techniques`. MITRE ATT&CK and D3FEND: detections tagged with techniques, a reference for the model, options ranked by what they counter, countermeasures it works out itself, four new kinds, lab attacks modeled on them | both |
 | [U. Decision history](#u-decision-history) | Built, on the branch `history`. A record of every decision and its outcome, consulted for the next one, and a replay scorecard | agent |
 | [V. More options](#v-more-options) | More controls, container-level controls, the scope of a response, and choices that don't apply a control | both |
 | [W. Orders platform](#w-orders-platform) | Our own third lab system, attached with section Q's command | both |
@@ -103,22 +103,29 @@ record in [v4.md](docs/releases/v4.md). What is left:
 
 ## T. Attack knowledge
 
-Decision D29. Repo agent, and bounded-response-docker for T5. MITRE ATT&CK
-describes what attackers do; MITRE D3FEND describes the defensive techniques
-that counter them. A vetted subset of both becomes reviewed data Bounded Response
-reads. A technique tag says activity is consistent with a technique: it is
-evidence to weigh, never proof of intent and never authority.
+Decisions D29 and D50–D52. Repo agent, and bounded-response-docker for T5 and T9.
+Built on the branch `techniques`, one commit per task, in the order below; the lab's
+part on a lab branch `techniques` (D25's note for section T). MITRE ATT&CK describes
+what attackers do; MITRE D3FEND describes the defensive techniques that counter them.
+A vetted subset of both becomes reviewed data Bounded Response reads, and from it,
+it works out its own countermeasures among the operations a system declares. A
+technique tag says activity is consistent with a technique: it is evidence to weigh,
+never proof of intent and never authority.
 
-- [ ] **T1 Vendored subset.** The ATT&CK (Enterprise) and D3FEND techniques Bounded Response's systems can see or counter, trimmed from their published data at a named release, with `SOURCE.json` (release, URL, SHA-256) and the attribution their terms of use ask for; a tool that refreshes or checks the copy; a strict loader; a test that recomputes the hashes. Standard library only.
-- [ ] **T2 Tag detections.** Depends on T1. Each detection rule and anomaly kind in a reviewed reference or manifest lists the ATT&CK techniques it is consistent with, or says none; the digests are pinned again. The scan's flags, incidents, the evidence and the dashboard carry the tags. A coverage report per system: the techniques its rules can see, and those none can.
-- [ ] **T3 Model context.** Depends on T1. A read-only MCP tool returns a technique's vetted description and the D3FEND techniques that counter it. Investigation may cite technique IDs beside event IDs, and its instructions say a tag isn't proof. Tags come only from rules matched on evidence; the label-leak test covers technique text too.
+- [ ] **T1 Vendored subset.** The ATT&CK (Enterprise) and D3FEND techniques Bounded Response's systems can see or counter, trimmed from their published data at a named release, with `SOURCE.json` (release, URL, SHA-256) and the attribution their terms of use ask for; a tool that refreshes or checks the copy; a strict loader; a test that recomputes the hashes. Standard library only. *ATT&CK 20.1 and D3FEND 1.6.0 (D50); each action kind's D3FEND techniques, and reviewed additions where D3FEND's mapping leaves out what an action plainly counters.*
+- [ ] **T2 Tag detections.** Depends on T1. Each detection rule and anomaly kind in a reviewed reference or manifest lists the ATT&CK techniques it is consistent with, or says none; the digests are pinned again. The scan's flags, incidents, the evidence and the dashboard carry the tags, and the decision history records them (U1). A coverage report per system: the techniques its rules can see, and those none can.
+- [ ] **T7 More standard rules.** Repo agent, with T2's tags. S2, a sign-in that succeeds after repeated failures of the same account or address, which nothing flags today; S3, one account tried from many addresses, which S1 can't see because it counts by address; S4, one client's repeated refused requests (`http_request`, denied). Attach's draft includes each one its system's events can feed, the review shows them, and the portal's and sign-in app's matrices gain rows.
+- [ ] **T3 Model context.** Depends on T1. A read-only MCP tool returns a technique's vetted description and the D3FEND techniques that counter it. Investigation may cite technique IDs beside event IDs, and its instructions say a tag isn't proof. Tags come only from rules matched on evidence; the Investigation agent may add up to four hypotheses from the subset, each citing its events, shown as hypotheses (D50). The label-leak test covers technique text too.
 - [ ] **T4 Rank options by technique.** Depends on T2. Each action in a catalog or manifest lists the D3FEND techniques it applies (for example, outbound traffic filtering for a flow restriction, account locking for an account disable). The comparison shows, for each option, which observed techniques it counters and which it leaves open, and the Response agent and the Proposal card see it. Tiers, gate checks and grants don't change.
+- [ ] **T8 Countermeasures it works out itself (D51).** Depends on T3 and T4. Trusted code derives at most four plans from the techniques seen, D3FEND and the declared operations: the same operation on each target the evidence names, a further step if the activity goes on, and steps that together counter every technique seen. The Response agent may propose one, change it or make its own, as an own option that needs approval the first time; a countermeasure no declared operation applies is a recommendation naming its D3FEND technique, never sent. The Proposal card, the inbox and the terminal show the plan and what it counters.
+- [ ] **T9 Agent contract 1.3.0 (D52).** Repos agent and bounded-response-docker. Four targeted, reversible kinds that always need approval: `block_client`, `end_sessions`, `reset_credential` and `quarantine_file`. The kit, the schemas, the manifest format, attach's draft and the policies take them; the sign-in app (1.1.0) offers the first three, with sessions and a way to change a password, and the portal (1.1.0) the fourth, each in its contract, console and `verify.py`. The vendored copies, both manifests and their matrices follow.
 - [ ] **T5 Lab attack variants.** Repo bounded-response-docker. New attack variants in the warehouse and the portal, modeled on common techniques that T2's coverage report shows Bounded Response sees poorly; each in the lab's contract, console and `verify.py`, in a MINOR release per lab. In Bounded Response, the vendored labs move to them, and the answer key maps each variant to its expected techniques and response, in `tests/` only.
-- [ ] **T7 More standard rules.** Repo agent, with T2's tags if it has merged. Today one standard rule exists (S1, repeated failed sign-ins from one address), and an adapter's `http_request` events have none. *Suggestion:* S2, a sign-in that succeeds after repeated failures of the same account or address, which nothing flags today; S3, one account tried from many addresses, which S1 can't see because it counts by address; S4, one client's repeated refused requests (`http_request`, denied). Attach's draft includes each one its system's events can feed, the review shows them, and the portal's and sign-in app's matrices gain rows.
-- [ ] **T6 Threats, docs and verification.** T28: a tag read as proof or used as authority. T29: an answer key leaking through technique names. The part docs, the action catalog, the threat model and the demo script. Offline matrix rows with tags; the labs' `verify.py` in three modes; live checks within a cap Person A sets, recorded in `docs/releases/`.
+- [ ] **T6 Threats, docs and verification.** T28: a tag read as proof or used as authority. T29: an answer key leaking through technique names. T40: a derived plan or a hypothesis read as authority. T41: a new kind aimed at the wrong account, client or document. The part docs, the action catalog, the threat model and the demo script. Offline matrix rows with tags; the labs' `verify.py` in three modes; live checks within 60 model calls (D25's note for section T), recorded in `docs/releases/`.
 - **Done when:**
   - [ ] Every rule and anomaly kind of the warehouse and the portal has a reviewed technique list or an explicit none, and each system's coverage report is in `docs/`.
   - [ ] Every matrix row passes offline with its tags, and no tag changes an action, a tier or a grant.
+  - [ ] When a guessed password is used, Bounded Response works out, with no plan written for it, steps that counter both the guessing and the account's use, and shows what the system can't do as a D3FEND recommendation (T8).
+  - [ ] The sign-in app and the portal offer the four new kinds, each applied, verified and undone (T9).
 
 ---
 
@@ -262,7 +269,7 @@ The decisions in force, one line each. Their full text is in
 [revision 7's checklist][rev7-decisions] (D1–D24), decision
 [0003](docs/decisions/0003-product.md) (D14–D17), decision
 [0004](docs/decisions/0004-connectable-systems.md) (D18–D24) and decision
-[0005](docs/decisions/0005-revisions-8-to-12.md) (D25–D49).
+[0005](docs/decisions/0005-revisions-8-to-12.md) (D25–D52).
 
 Revisions 1–7 (2026-11-09 to 2026-11-18):
 
@@ -291,7 +298,7 @@ Revisions 1–7 (2026-11-09 to 2026-11-18):
 - [x] **D23.** Bounded autonomy by kind: today one kind, restricting one exact flow, when the system's pinned manifest and policy both list it.
 - [x] **D24.** A second system, the document portal; no image or package is published to a registry.
 
-Revisions 8 to 12, and sections X, Z and U (2026-11-19 to 2026-11-24). Their full text is decision
+Revisions 8 to 12, and sections X, Z, U and T (2026-11-19 to 2026-11-24). Their full text is decision
 [0005](docs/decisions/0005-revisions-8-to-12.md):
 
 - [x] **D25. Change control.** Each section on its own branch, one commit per task, one pull request per repository. Person A approves sections Q17–Q28, X, Z and U alone; otherwise [AGENTS.md](AGENTS.md#change-control)'s rules apply. Live checks stay within a cap that Person A sets first.
@@ -319,6 +326,9 @@ Revisions 8 to 12, and sections X, Z and U (2026-11-19 to 2026-11-24). Their ful
 - [x] **D47. Undo what is in effect, from every place.** Each control in effect can be undone; what a dashboard does works from the terminal; `/mcp` needs the local API token.
 - [x] **D48. The rest of a long run.** The warehouse connector and the window as a setting; approved changes and answered activity carried over; options reviewed against the run's flows.
 - [x] **D49. How the history counts.** Six things make an option wait for a person for at least 24 hours; nothing in the history makes one more permissive (section U).
+- [x] **D50. Techniques are evidence.** ATT&CK 20.1 and D3FEND 1.6.0, pinned; tags from reviewed rules and the Investigation agent's hypotheses, beside the comparison; none changes an action, a rank, a tier or a grant (section T).
+- [x] **D51. Countermeasures it works out itself.** Trusted code derives plans from the techniques seen and the declared operations; each is an own option that needs approval the first time; a missing countermeasure is a D3FEND recommendation, never sent.
+- [x] **D52. Agent contract 1.3.0.** Four targeted, reversible kinds that always need approval: `block_client`, `end_sessions`, `reset_credential`, `quarantine_file`.
 - [ ] Person B confirms D25–D37 (by approving the pull requests that built them, or with a dated note here), and D42 and D43.
 
 ---
