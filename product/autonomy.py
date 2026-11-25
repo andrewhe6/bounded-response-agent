@@ -200,7 +200,7 @@ def gate(*, mode: str, store_available: bool, policy: Any, policy_pinned: bool, 
     caution = past.get("caution")
     check("history_clear", past.get("recorded") is True and caution is None,
           "the decision history has nothing against it on this unit within the policy's window",
-          f"{caution['text']}; it waits for your approval until {caution['until']}" if caution else
+          f"{caution['text']}; it waits for your approval until {caution['until'][:16].replace('T', ' ')} UTC" if caution else
           past.get("problem") or "the decision history is unavailable")
     check("investigation_needs_review", report.get("risk_level") == "needs_review",
           "the Investigation agent assessed the activity as needing review",

@@ -218,6 +218,20 @@ def test_recording_fails_closed_and_says_so(s, monkeypatch):
     assert s.browser.get("/api/overview").json()["history"]["available"] is False
 
 
+def test_a_decision_judged_again_keeps_its_one_record(s):
+    waiting_disable(s)
+    dashboard, before = s.app.state.dashboard, len(decisions(s))
+    assert dashboard.record_decision(proposed(s)) is True
+    assert len(decisions(s)) == before and dashboard.history_problem is None
+
+
+def test_a_bad_outcome_with_no_record_to_keep_it_fails_closed(s):
+    dashboard = s.app.state.dashboard
+    dashboard.history_reconciled({"kind": "control", "subject_id": "DEC-GONE"}, "unknown")
+    assert dashboard.history_problem == "the outcome of DEC-GONE"
+    assert dashboard.history_check({"action": "x"}, None)["recorded"] is False
+
+
 def test_the_list_and_one_decision_need_the_token_and_are_bounded(s):
     item = limited(s)
     listed = s.browser.get("/api/history").json()

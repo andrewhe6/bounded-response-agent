@@ -74,6 +74,8 @@ class DecisionHistory:
                 record["state"] = "monitoring"
             self.note_returned(proposal, evidence, flagged, now)
             if not self.store.save_decision(record):
+                if self.store.available and self.store.decision(proposal["proposal_id"]) is not None:
+                    return True  # it already has its record
                 if self.store.available:
                     self.history_lost(f"the decision {proposal['proposal_id']}")
                 return False
@@ -114,7 +116,7 @@ class DecisionHistory:
                 done = self.store.settle_decision(decision_id, change)
             if done:
                 self._history_version += 1
-            elif change.get("caution") and proposal is not None:
+            elif change.get("caution"):
                 self.history_lost(f"the outcome of {decision_id}")
         except Exception:  # noqa: BLE001
             self.history_lost(f"the outcome of {decision_id}")
