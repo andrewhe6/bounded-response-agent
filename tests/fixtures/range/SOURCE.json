@@ -1,0 +1,11 @@
+{
+  "repository": "andrewhe6/bounded-response-docker",
+  "path": "range/",
+  "tag": "range-v1.0.0",
+  "tag_status": "not yet published: vendored from the lab's range branch at the commit below; the tag goes on the lab pull request's merge commit, with these files unchanged",
+  "commit": "c35a4f32547625366bb39db2711d377e1e05dbad",
+  "sha256_lf": {
+    "catalogue.py": "8b333ef9082a1a8940d8a9662cdf49e70b8471c8483efeed7fc218f5907feeac",
+    "range_app.py": "97714b9cc51888e0ae23ac3ea7f67700a13f77b96024b6634091d8697e38088e"
+  }
+}

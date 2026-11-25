@@ -5,7 +5,7 @@ Run it from a clone after a reviewed change to a rule, a counted series, a limit
     python dev/coverage.py           # rewrites docs/systems/coverage.md
     python dev/coverage.py --check   # says whether the page is current (the offline suite checks it too)
 
-The page lists, for the warehouse lab, the document portal and the sign-in app, the ATT&CK techniques of
+The page lists, for the warehouse lab, the document portal, the sign-in app and the range, the ATT&CK techniques of
 the vetted subset that their reviewed rules, counted series and limits can see, what sees each, the
 actions that counter each (from the D3FEND techniques they apply), and the techniques none can see. It reads
 only reviewed data in this repository: no system, no model.
@@ -30,7 +30,8 @@ from product import techniques  # noqa: E402
 from product.techniques import limit_tags  # noqa: E402
 
 PAGE = ROOT / "docs" / "systems" / "coverage.md"
-TITLES = {"warehouse": "The warehouse lab", "portal": "The document portal", "signin": "The sign-in app"}
+TITLES = {"warehouse": "The warehouse lab", "portal": "The document portal", "signin": "The sign-in app",
+          "range": "The range"}
 
 
 def warehouse() -> tuple[dict, dict]:
@@ -96,7 +97,7 @@ def report() -> str:
              "reviewed ones it leaves out. Written by `dev/coverage.py`; the offline suite checks that it is current.", ""]
     found, applies = warehouse()
     lines += section("warehouse", found, applies)
-    for system in ("portal", "signin"):
+    for system in ("portal", "signin", "range"):
         found, applies = contract(system)
         lines += section(system, found, applies)
     return "\n".join(lines).rstrip() + "\n"

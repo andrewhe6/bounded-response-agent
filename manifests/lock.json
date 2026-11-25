@@ -14,6 +14,10 @@
     "signin": {
       "manifest": "0d9eb850cab2b9b3e911ccbf80e8e3069835fb71bbb1c123ef17a7c53eb21c5d",
       "reference": "2a546018597ad09c16caad61f3f80e62369f18642a6aa54a2ca6ffc2d10f8407"
+    },
+    "range": {
+      "manifest": "a100e9385e0bc7017442ea9a6872fd186d0eed5343098ab6d552ae17b42cc343",
+      "reference": "f5a2412a327770dbb11e899530e9b50af5fe5a7f77a69aa359a844e98075a1db"
     }
   }
 }

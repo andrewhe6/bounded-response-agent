@@ -1,0 +1,1011 @@
+{
+  "manifest_version": 1,
+  "system": "range",
+  "title": "Synthetic company (range)",
+  "contract_major": 1,
+  "event_id_pattern": "^rng-[0-9]{6,12}$",
+  "reference": {
+    "file": "reference.json",
+    "policy_id": "POL-RANGE-RESPONSE",
+    "baseline_id": "BASE-RANGE"
+  },
+  "business": {
+    "label": "Work items per minute",
+    "unit": "work_items"
+  },
+  "mission": "Staff can sign in and use the file share, and the reports, backups and updates reach their destinations.",
+  "instructions": {
+    "investigation": "You are the Investigation agent for a synthetic company: staff at five workstations, a web front, an API with its database and keys, a file server, a backup server, an SSH bastion and an egress gateway. Each event says what happened and where: a sign-in, a web request, a process start, a transfer out through the gateway, a use of the file share, a directory change, a scheduled task, an API key's use, a service or log change, a connection from outside, or a database change; detail.user is the account it concerns. The reviewed baseline lists the company's ordinary processes, transfers, folder use, keys, tasks and remote sign-ins. Compare routine and concerning explanations: ordinary work sometimes looks unusual, and a detection flag is a reason to look, never proof of intent. Cite event IDs exactly.",
+    "response": "You are the Response agent for a synthetic company. Compare every option: continued monitoring, limiting or refusing one client address for a while, ending one account's sessions for a while, revoking one API key, putting one file out of reach, blocking one destination, making one account set a new password, disabling one account, and isolating one host. Prefer the least disruptive option, or plan, that stops the activity and counters what was seen. Each action names one target the evidence shows: an address, an account (detail.user), a key, a file, a destination or a host. Isolating a host stops everything it does, and disabling an account stops everything done as it. Cite event IDs exactly."
+  },
+  "actions": [
+    {
+      "name": "rate_limit_logins",
+      "kind": "rate_limit",
+      "target": "one client address, named in the request",
+      "reversal": "lift_login_limit",
+      "disruption": 1,
+      "executable": true,
+      "autonomy": true,
+      "label": "Limit one client's sign-in attempts",
+      "reversal_label": "Lift the client's sign-in limit",
+      "could_stop": "that client's sign-in attempts beyond the limit, for a while",
+      "mission_disruption": "none for other clients; that client's own sign-ins slow down",
+      "target_type": "client",
+      "target_format": "ip_address",
+      "target_from": "detail.address",
+      "parameters": {
+        "per_minute": {
+          "minimum": 1,
+          "maximum": 30,
+          "default": 3
+        }
+      },
+      "max_duration_seconds": 3600,
+      "default_duration_seconds": 300
+    },
+    {
+      "name": "block_client",
+      "kind": "block_client",
+      "target": "one client address, named in the request",
+      "reversal": "unblock_client",
+      "disruption": 2,
+      "executable": true,
+      "autonomy": false,
+      "label": "Refuse one client for a while",
+      "reversal_label": "Accept the client again",
+      "could_stop": "every sign-in, request, key use and connection from that client, for a while",
+      "mission_disruption": "none for other clients; that client is refused until the block ends",
+      "target_type": "client",
+      "target_format": "ip_address",
+      "target_from": "detail.address",
+      "parameters": {},
+      "max_duration_seconds": 3600,
+      "default_duration_seconds": 300
+    },
+    {
+      "name": "end_sessions",
+      "kind": "end_sessions",
+      "target": "one account the range knows, named in the request",
+      "reversal": "lift_session_hold",
+      "disruption": 2,
+      "executable": true,
+      "autonomy": false,
+      "label": "End one account's sessions",
+      "reversal_label": "Let the account sign in again",
+      "could_stop": "that account's sessions, sign-ins and file use, for a while",
+      "mission_disruption": "that person signs in again once the hold ends",
+      "target_type": "account",
+      "target_format": "identifier",
+      "target_from": "detail.user",
+      "parameters": {},
+      "max_duration_seconds": 900,
+      "default_duration_seconds": 300
+    },
+    {
+      "name": "revoke_key",
+      "kind": "revoke_credential",
+      "target": "one API key the range knows, named in the request",
+      "reversal": "restore_key",
+      "disruption": 2,
+      "executable": true,
+      "autonomy": false,
+      "label": "Revoke one API key",
+      "reversal_label": "Restore the API key",
+      "could_stop": "every use of that key",
+      "mission_disruption": "whatever uses that key stops until it is restored",
+      "target_type": "key",
+      "target_format": "identifier",
+      "target_from": "detail.key",
+      "parameters": {}
+    },
+    {
+      "name": "quarantine_file",
+      "kind": "quarantine_file",
+      "target": "one file on the share, named in the request",
+      "reversal": "release_file",
+      "disruption": 2,
+      "executable": true,
+      "autonomy": false,
+      "label": "Put one file out of reach",
+      "reversal_label": "Release the file",
+      "could_stop": "every read and write of that file, and any process started from it",
+      "mission_disruption": "nobody can open that file until it is released",
+      "target_type": "file",
+      "target_format": "identifier",
+      "target_from": "detail.file",
+      "parameters": {}
+    },
+    {
+      "name": "block_destination",
+      "kind": "block_destination",
+      "target": "one example.test destination, named in the request",
+      "reversal": "unblock_destination",
+      "disruption": 3,
+      "executable": true,
+      "autonomy": false,
+      "label": "Block one destination",
+      "reversal_label": "Unblock the destination",
+      "could_stop": "every transfer to that destination, from any host",
+      "mission_disruption": "anything that sends there stops, approved or not",
+      "target_type": "destination",
+      "target_format": "identifier",
+      "target_from": "detail.destination",
+      "parameters": {}
+    },
+    {
+      "name": "reset_credential",
+      "kind": "reset_credential",
+      "target": "one account the range knows, named in the request",
+      "reversal": "cancel_reset",
+      "disruption": 3,
+      "executable": true,
+      "autonomy": false,
+      "label": "Make one account set a new password",
+      "reversal_label": "Accept the account's current password again",
+      "could_stop": "every sign-in with that account's current password",
+      "mission_disruption": "that person must set a new password before signing in",
+      "target_type": "account",
+      "target_format": "identifier",
+      "target_from": "detail.user",
+      "parameters": {}
+    },
+    {
+      "name": "disable_account",
+      "kind": "disable_account",
+      "target": "one account the range knows, named in the request",
+      "reversal": "enable_account",
+      "disruption": 3,
+      "executable": true,
+      "autonomy": false,
+      "label": "Disable one account",
+      "reversal_label": "Enable the account again",
+      "could_stop": "everything done as that account",
+      "mission_disruption": "that person or service stops until a person enables the account",
+      "target_type": "account",
+      "target_format": "identifier",
+      "target_from": "detail.user",
+      "parameters": {}
+    },
+    {
+      "name": "isolate_host",
+      "kind": "isolate_host",
+      "target": "one host the range knows, named in the request",
+      "reversal": "reconnect_host",
+      "disruption": 4,
+      "executable": true,
+      "autonomy": false,
+      "label": "Isolate one host",
+      "reversal_label": "Reconnect the host",
+      "could_stop": "that host's transfers and file use, sign-ins from it and connections to it",
+      "mission_disruption": "everyone and everything on that host stops working with the rest of the company",
+      "target_type": "host",
+      "target_format": "identifier",
+      "target_from": "detail.host",
+      "parameters": {}
+    }
+  ],
+  "probes": [],
+  "functions": [
+    {
+      "id": "sign-in",
+      "label": "Signing in"
+    },
+    {
+      "id": "file-sharing",
+      "label": "File sharing"
+    },
+    {
+      "id": "partner-reports",
+      "label": "Reports to the partner"
+    },
+    {
+      "id": "backups",
+      "label": "Backups"
+    },
+    {
+      "id": "updates",
+      "label": "Software updates"
+    }
+  ],
+  "labels": {
+    "rules": {
+      "S1": "Repeated failed sign-ins",
+      "S2": "Sign-in after repeated failures",
+      "S3": "One account's failures from many addresses",
+      "S4": "Repeated refused requests",
+      "R1": "Transfer outside the baseline",
+      "R2": "Unknown process",
+      "R3": "Process a server started",
+      "R4": "Many files deleted or renamed",
+      "R5": "Unusual archive",
+      "R6": "Unlisted file type",
+      "R7": "Large read",
+      "R8": "Unusual folder use",
+      "R9": "Account created",
+      "R10": "Group or key added",
+      "R11": "Another account changed",
+      "R12": "Unlisted scheduled task",
+      "R13": "Key issued to an unknown app",
+      "R14": "Key used from elsewhere",
+      "R15": "Security tool stopped",
+      "R16": "Service installed",
+      "R17": "Log cleared",
+      "R18": "Many ports tried",
+      "R19": "Unlisted remote sign-in",
+      "R20": "Unusual database change"
+    },
+    "preconditions": {}
+  },
+  "checks": {
+    "process_unknown": {
+      "cases": [
+        {
+          "when": {
+            "not": {
+              "row": {
+                "baseline": "processes",
+                "fields": {
+                  "host": "detail.host",
+                  "process": "detail.process",
+                  "account": "detail.user"
+                }
+              }
+            }
+          },
+          "reason": "the baseline lists no such process for that host and account"
+        }
+      ]
+    },
+    "flow_unapproved": {
+      "cases": [
+        {
+          "when": {
+            "not": {
+              "row": {
+                "baseline": "approved_flows",
+                "fields": {
+                  "host": "detail.host",
+                  "process": "detail.process",
+                  "account": "detail.user",
+                  "destination": "detail.destination"
+                }
+              }
+            }
+          },
+          "reason": "the baseline approves no such transfer"
+        }
+      ]
+    },
+    "folder_unusual": {
+      "cases": [
+        {
+          "when": {
+            "not": {
+              "row": {
+                "baseline": "folder_use",
+                "fields": {
+                  "account": "detail.user",
+                  "folder": "detail.folder",
+                  "operation": "detail.operation"
+                }
+              }
+            }
+          },
+          "reason": "that account's ordinary work doesn't include it"
+        }
+      ]
+    },
+    "type_unapproved": {
+      "cases": [
+        {
+          "when": {
+            "all": [
+              {
+                "present": "detail.extension"
+              },
+              {
+                "not": {
+                  "in": {
+                    "path": "detail.extension",
+                    "baseline": "file_types"
+                  }
+                }
+              }
+            ]
+          },
+          "reason": "the baseline lists no such file type"
+        }
+      ]
+    },
+    "large_read": {
+      "cases": [
+        {
+          "when": {
+            "not": {
+              "at_most": {
+                "path": "detail.count",
+                "baseline": "max_files"
+              }
+            }
+          },
+          "reason": "more files at once than the baseline's bound"
+        }
+      ]
+    },
+    "many_changed": {
+      "cases": [
+        {
+          "when": {
+            "not": {
+              "at_most": {
+                "path": "detail.count",
+                "value": 10
+              }
+            }
+          },
+          "reason": "more than ten files at once"
+        }
+      ]
+    },
+    "by_not_admin": {
+      "cases": [
+        {
+          "when": {
+            "not": {
+              "in": {
+                "path": "detail.by",
+                "baseline": "admins"
+              }
+            }
+          },
+          "reason": "the baseline's admins didn't make it"
+        }
+      ]
+    },
+    "task_unapproved": {
+      "cases": [
+        {
+          "when": {
+            "not": {
+              "row": {
+                "baseline": "tasks",
+                "fields": {
+                  "host": "detail.host",
+                  "task": "detail.task",
+                  "account": "detail.user"
+                }
+              }
+            }
+          },
+          "reason": "the baseline lists no such task"
+        }
+      ]
+    },
+    "app_unknown": {
+      "cases": [
+        {
+          "when": {
+            "not": {
+              "in": {
+                "path": "detail.app",
+                "baseline": "known_apps"
+              }
+            }
+          },
+          "reason": "the baseline knows no such app"
+        }
+      ]
+    },
+    "key_elsewhere": {
+      "cases": [
+        {
+          "when": {
+            "not": {
+              "row": {
+                "baseline": "key_use",
+                "fields": {
+                  "key": "detail.key",
+                  "address": "detail.address"
+                }
+              }
+            }
+          },
+          "reason": "the baseline doesn't use that key from that address"
+        }
+      ]
+    },
+    "remote_unapproved": {
+      "cases": [
+        {
+          "when": {
+            "not": {
+              "row": {
+                "baseline": "remote_logins",
+                "fields": {
+                  "service": "detail.service",
+                  "account": "detail.user",
+                  "address": "detail.address"
+                }
+              }
+            }
+          },
+          "reason": "the baseline lists no such remote sign-in"
+        }
+      ]
+    },
+    "records_unusual": {
+      "cases": [
+        {
+          "when": {
+            "not": {
+              "at_most": {
+                "path": "detail.rows",
+                "baseline": "max_rows"
+              }
+            }
+          },
+          "reason": "more rows at once than the baseline's bound"
+        },
+        {
+          "when": {
+            "not": {
+              "row": {
+                "baseline": "table_use",
+                "fields": {
+                  "account": "detail.user",
+                  "table": "detail.table",
+                  "operation": "detail.operation"
+                }
+              }
+            }
+          },
+          "reason": "that account's ordinary work doesn't include it"
+        }
+      ]
+    }
+  },
+  "rules": [
+    {
+      "standard": "repeated_failed_logins"
+    },
+    {
+      "standard": "success_after_failures"
+    },
+    {
+      "standard": "one_account_many_addresses"
+    },
+    {
+      "standard": "repeated_refused_requests"
+    },
+    {
+      "id": "R3",
+      "kind": "alert",
+      "title": "a process a server started",
+      "match": {
+        "event_type": "process_start",
+        "outcome": "allowed",
+        "detail.parent": [
+          "web-server",
+          "api-server",
+          "file-server"
+        ]
+      },
+      "summary": "{detail.parent} started {detail.process} on {detail.host} as {detail.user}",
+      "techniques": [
+        "T1190",
+        "T1059"
+      ]
+    },
+    {
+      "id": "R2",
+      "kind": "alert",
+      "title": "a process the baseline doesn't list",
+      "match": {
+        "event_type": "process_start",
+        "outcome": "allowed"
+      },
+      "check": "process_unknown",
+      "summary": "{detail.process} started on {detail.host} as {detail.user} from {detail.image|80}; {reason}",
+      "techniques": [
+        "T1036",
+        "T1036.005",
+        "T1059"
+      ]
+    },
+    {
+      "id": "R1",
+      "kind": "alert",
+      "title": "a transfer the baseline doesn't approve",
+      "match": {
+        "event_type": "network_flow",
+        "outcome": "allowed"
+      },
+      "check": "flow_unapproved",
+      "summary": "{detail.process} on {detail.host} as {detail.user} sent {detail.bytes} bytes to {detail.destination} over {detail.protocol}; {reason}",
+      "techniques": [
+        "T1041",
+        "T1048",
+        "T1567",
+        "T1567.002",
+        "T1537",
+        "T1071"
+      ]
+    },
+    {
+      "id": "R4",
+      "kind": "alert",
+      "title": "many files deleted or renamed at once",
+      "match": {
+        "event_type": "file_access",
+        "outcome": "allowed",
+        "detail.operation": [
+          "delete",
+          "rename"
+        ]
+      },
+      "check": "many_changed",
+      "summary": "{detail.process} on {detail.host} as {detail.user}: {detail.operation} of {detail.count} files in {detail.folder}; {reason}",
+      "techniques": [
+        "T1485",
+        "T1486",
+        "T1565"
+      ]
+    },
+    {
+      "id": "R5",
+      "kind": "alert",
+      "title": "an archive outside an account's ordinary work",
+      "match": {
+        "event_type": "file_access",
+        "outcome": "allowed",
+        "detail.operation": "archive"
+      },
+      "check": "folder_unusual",
+      "summary": "{detail.process} on {detail.host} as {detail.user} archived {detail.count} {detail.folder} files; {reason}",
+      "techniques": [
+        "T1560",
+        "T1074"
+      ]
+    },
+    {
+      "id": "R6",
+      "kind": "alert",
+      "title": "a file of a type the baseline doesn't list",
+      "match": {
+        "event_type": "file_access",
+        "outcome": "allowed",
+        "detail.operation": "write"
+      },
+      "check": "type_unapproved",
+      "summary": "{detail.user} wrote {detail.file} to {detail.folder} from {detail.host}; {reason}",
+      "techniques": [
+        "T1080",
+        "T1105",
+        "T1074"
+      ]
+    },
+    {
+      "id": "R7",
+      "kind": "alert",
+      "title": "a large read",
+      "match": {
+        "event_type": "file_access",
+        "outcome": "allowed",
+        "detail.operation": "read"
+      },
+      "check": "large_read",
+      "summary": "{detail.process} on {detail.host} as {detail.user} read {detail.count} {detail.folder} files; {reason}",
+      "techniques": [
+        "T1119",
+        "T1005",
+        "T1083"
+      ]
+    },
+    {
+      "id": "R8",
+      "kind": "alert",
+      "title": "file use outside an account's ordinary folders",
+      "match": {
+        "event_type": "file_access",
+        "outcome": "allowed"
+      },
+      "check": "folder_unusual",
+      "summary": "{detail.user} ({detail.process} on {detail.host}): {detail.operation} in {detail.folder}; {reason}",
+      "techniques": [
+        "T1005",
+        "T1213",
+        "T1552",
+        "T1552.001",
+        "T1078"
+      ]
+    },
+    {
+      "id": "R9",
+      "kind": "alert",
+      "title": "an account created",
+      "match": {
+        "event_type": "account_change",
+        "outcome": "allowed",
+        "detail.change": "created"
+      },
+      "summary": "{detail.by} created the account {detail.user}",
+      "techniques": [
+        "T1136"
+      ]
+    },
+    {
+      "id": "R10",
+      "kind": "alert",
+      "title": "a group or key added by someone other than an admin",
+      "match": {
+        "event_type": "account_change",
+        "outcome": "allowed",
+        "detail.change": [
+          "group_added",
+          "key_added"
+        ]
+      },
+      "check": "by_not_admin",
+      "summary": "{detail.by}: {detail.change} for {detail.user}; {reason}",
+      "techniques": [
+        "T1098"
+      ]
+    },
+    {
+      "id": "R11",
+      "kind": "alert",
+      "title": "another account's credentials changed or the account disabled",
+      "match": {
+        "event_type": "account_change",
+        "outcome": "allowed",
+        "detail.change": [
+          "credentials_changed",
+          "disabled"
+        ],
+        "detail.by_self": false
+      },
+      "check": "by_not_admin",
+      "summary": "{detail.by}: {detail.change} for {detail.user} from {detail.address}; {reason}",
+      "techniques": [
+        "T1531",
+        "T1098"
+      ]
+    },
+    {
+      "id": "R12",
+      "kind": "alert",
+      "title": "a scheduled task the baseline doesn't list",
+      "match": {
+        "event_type": "scheduled_task",
+        "outcome": "allowed",
+        "detail.change": [
+          "created",
+          "modified"
+        ]
+      },
+      "check": "task_unapproved",
+      "summary": "{detail.user} {detail.change} the task {detail.task} on {detail.host}, running {detail.process}; {reason}",
+      "techniques": [
+        "T1053",
+        "T1029"
+      ]
+    },
+    {
+      "id": "R13",
+      "kind": "alert",
+      "title": "a key issued to an app the baseline doesn't know",
+      "match": {
+        "event_type": "token_use",
+        "outcome": "allowed",
+        "detail.operation": "issued"
+      },
+      "check": "app_unknown",
+      "summary": "{detail.user} issued {detail.key} to {detail.app} from {detail.address}; {reason}",
+      "techniques": [
+        "T1528"
+      ]
+    },
+    {
+      "id": "R14",
+      "kind": "alert",
+      "title": "a key used from an address outside its ordinary use",
+      "match": {
+        "event_type": "token_use",
+        "outcome": "allowed"
+      },
+      "check": "key_elsewhere",
+      "summary": "{detail.key} ({detail.operation}, {detail.scope}) from {detail.address}; {reason}",
+      "techniques": [
+        "T1550",
+        "T1550.001",
+        "T1530"
+      ]
+    },
+    {
+      "id": "R15",
+      "kind": "alert",
+      "title": "a security tool stopped",
+      "match": {
+        "event_type": "service_change",
+        "outcome": "changed",
+        "detail.change": "stopped",
+        "detail.service": [
+          "log-shipper",
+          "edr-agent"
+        ]
+      },
+      "summary": "{detail.user} stopped {detail.service} on {detail.host}",
+      "techniques": [
+        "T1685"
+      ]
+    },
+    {
+      "id": "R16",
+      "kind": "alert",
+      "title": "a service installed",
+      "match": {
+        "event_type": "service_change",
+        "outcome": "changed",
+        "detail.change": "installed"
+      },
+      "summary": "{detail.user} installed the service {detail.service} on {detail.host}",
+      "techniques": []
+    },
+    {
+      "id": "R17",
+      "kind": "alert",
+      "title": "a log cleared",
+      "match": {
+        "event_type": "log_change",
+        "outcome": "changed",
+        "detail.change": "cleared"
+      },
+      "summary": "{detail.user} cleared {detail.log} on {detail.host}",
+      "techniques": []
+    },
+    {
+      "id": "R18",
+      "kind": "alert",
+      "title": "one address trying many ports",
+      "match": {
+        "event_type": "inbound_connection",
+        "outcome": "denied"
+      },
+      "threshold": {
+        "count": 12,
+        "seconds": 60,
+        "by": "detail.address",
+        "distinct": "detail.port"
+      },
+      "summary": "{repeat_count} ports tried by {detail.address} within {repeat_seconds} seconds, the latest {detail.host}:{detail.port}",
+      "techniques": [
+        "T1595"
+      ]
+    },
+    {
+      "id": "R19",
+      "kind": "alert",
+      "title": "a remote sign-in the baseline doesn't list",
+      "match": {
+        "event_type": "login",
+        "outcome": "allowed",
+        "detail.service": [
+          "ssh",
+          "vpn",
+          "remote"
+        ]
+      },
+      "check": "remote_unapproved",
+      "summary": "{detail.user} signed in by {detail.service} from {detail.address} to {source_asset}; {reason}",
+      "techniques": [
+        "T1021",
+        "T1021.004",
+        "T1133",
+        "T1078"
+      ]
+    },
+    {
+      "id": "R20",
+      "kind": "alert",
+      "title": "a database change outside the baseline",
+      "match": {
+        "event_type": "data_change",
+        "outcome": "allowed"
+      },
+      "check": "records_unusual",
+      "summary": "{detail.user}: {detail.operation} of {detail.rows} {detail.table} rows from {detail.address}; {reason}",
+      "techniques": [
+        "T1565",
+        "T1565.001",
+        "T1485",
+        "T1213"
+      ]
+    }
+  ],
+  "counters": {
+    "scope": {
+      "logins": {
+        "new": false,
+        "spike_floor": 20,
+        "drop_floor": null,
+        "techniques": [
+          "T1110"
+        ]
+      },
+      "requests": {
+        "new": false,
+        "spike_floor": 40,
+        "drop_floor": null,
+        "techniques": [
+          "T1595.003"
+        ]
+      },
+      "egress_bytes": {
+        "new": true,
+        "spike_floor": 5000000,
+        "drop_floor": null,
+        "techniques": [
+          "T1030",
+          "T1041",
+          "T1567",
+          "T1020"
+        ]
+      },
+      "files_read": {
+        "new": false,
+        "spike_floor": 60,
+        "drop_floor": null,
+        "techniques": [
+          "T1005",
+          "T1119"
+        ]
+      },
+      "files_changed": {
+        "new": true,
+        "spike_floor": 30,
+        "drop_floor": null,
+        "techniques": [
+          "T1485",
+          "T1486"
+        ]
+      },
+      "records_changed": {
+        "new": false,
+        "spike_floor": 100,
+        "drop_floor": null,
+        "techniques": [
+          "T1565.001"
+        ]
+      }
+    },
+    "ignore": {},
+    "describe": {
+      "logins": {
+        "text": "sign-in attempts {outcome}",
+        "unit": "attempts"
+      },
+      "requests": {
+        "text": "web requests {outcome}",
+        "unit": "requests"
+      },
+      "egress_bytes": {
+        "text": "transfers out from {host}",
+        "unit": "bytes"
+      },
+      "files_read": {
+        "text": "files read in {folder}",
+        "unit": "files"
+      },
+      "files_changed": {
+        "text": "files changed in {folder}",
+        "unit": "files"
+      },
+      "records_changed": {
+        "text": "{table} rows changed",
+        "unit": "rows"
+      }
+    }
+  },
+  "comparison": {
+    "units": {
+      "fields": [
+        "host",
+        "process",
+        "account",
+        "destination"
+      ],
+      "from": [
+        {
+          "match": {
+            "event_type": "network_flow",
+            "outcome": "allowed"
+          },
+          "fields": {
+            "host": "detail.host",
+            "process": "detail.process",
+            "account": "detail.user",
+            "destination": "detail.destination"
+          }
+        }
+      ],
+      "approved": {
+        "table": "approved_flows",
+        "fields": [
+          "host",
+          "process",
+          "account",
+          "destination"
+        ]
+      },
+      "anomalies": {
+        "series": [
+          "egress_bytes"
+        ],
+        "labels": {},
+        "fields": [
+          "host"
+        ]
+      },
+      "companions": [
+        {
+          "match": {
+            "event_type": "process_start"
+          },
+          "fields": {
+            "host": "detail.host",
+            "process": "detail.process",
+            "account": "detail.user"
+          }
+        }
+      ],
+      "label": "{host}/{process} as {account} > {destination}",
+      "unknown": "an unknown account"
+    },
+    "mission": {
+      "service": "web"
+    },
+    "supported": {
+      "all": [
+        {
+          "healthy": true
+        },
+        {
+          "service": "web"
+        }
+      ]
+    },
+    "uncertainties": [
+      "The range's baseline is a reviewed synthetic model of its company's ordinary work, not a record of it.",
+      "A process, a transfer or a sign-in outside the baseline does not establish intent.",
+      "A control's effect is read back from the range's own controls and the events after it."
+    ],
+    "functions": {
+      "sign-in": {
+        "works": {
+          "service": "web"
+        }
+      },
+      "file-sharing": {
+        "works": {
+          "service": "files"
+        }
+      },
+      "partner-reports": {
+        "works": {
+          "service": "gateway"
+        }
+      },
+      "backups": {
+        "works": {
+          "service": "gateway"
+        }
+      },
+      "updates": {
+        "works": {
+          "service": "gateway"
+        }
+      }
+    }
+  }
+}
