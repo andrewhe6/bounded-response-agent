@@ -23,6 +23,7 @@ Start with the [README](../README.md). Every word used here is in the
 | [Detection](parts/detection.md) | How is unusual activity noticed? |
 | [Investigation](parts/investigation.md) | What happened, and to what? |
 | [Response](parts/response.md) | Which option is the least disruptive? |
+| [Attack knowledge](parts/attack-knowledge.md) | What could it be, and what counters it? |
 | [Policy Gate](parts/policy-gate.md) | May it run, and who decides? |
 | [Execution](parts/execution.md) | How is a control applied and proven? |
 | [Follow-up](parts/follow-up.md) | Did it work? |
@@ -49,7 +50,8 @@ Start with the [README](../README.md). Every word used here is in the
 ## Systems
 
 [Warehouse lab](systems/warehouse.md) · [Document portal](systems/portal.md) ·
-[Sign-in app and SSH host](systems/signin.md) · [Reviewed manifests](../manifests/README.md)
+[Sign-in app and SSH host](systems/signin.md) · [Reviewed manifests](../manifests/README.md) ·
+[Technique coverage](systems/coverage.md)
 
 ## Decisions
 
@@ -59,7 +61,8 @@ Why it is built this way. Each keeps the words of its time.
 - [0002](decisions/0002-autonomy-policy.md): the policy format and the model budget
 - [0003](decisions/0003-product.md): from demo to product
 - [0004](decisions/0004-connectable-systems.md): connectable systems
-- [0005](decisions/0005-revisions-8-to-12.md): attaching, the loop, the cleanup, reliability and the decision history
+- [0005](decisions/0005-revisions-8-to-12.md): attaching, the loop, the cleanup, reliability, the decision history and
+  attack knowledge
 
 [CHECKLIST.md](../CHECKLIST.md) is the plan, with the decisions in force.
 
@@ -69,7 +72,7 @@ Live records: what ran, what happened, and what was found. Each keeps the words 
 
 - [RC](releases/RC.md), [MVP](releases/MVP.md), [v2](releases/v2.md), [S: the Mapper](releases/S-mapper.md),
   [v4](releases/v4.md), [X: the cleanup](releases/X-cleanup.md), [Z: reliability](releases/Z-reliability.md),
-  [U: decision history](releases/U-history.md)
+  [U: decision history](releases/U-history.md), [T: attack knowledge](releases/T-techniques.md)
 - [The scorecard](evaluation/scorecard.md): decisions with and without precedents
 - Draft contracts that aren't built: [orders platform](contracts/orders-v1/README.md), and the superseded
   [warehouse v1](contracts/warehouse-v1/README.md)

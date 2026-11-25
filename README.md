@@ -137,6 +137,14 @@ flowchart TD
 
 [Architecture](docs/architecture.md) shows how the parts fit together.
 
+## What it knows about attacks
+
+Every flag says which MITRE ATT&CK techniques it is consistent with, from a vetted, pinned subset; the Response
+agent reads which options counter them (MITRE D3FEND), and trusted code works out plans of the operations a
+system declares that counter what was seen, and names what the system doesn't offer. A technique is evidence,
+never proof, and a plan it works out waits for your approval
+([attack knowledge](docs/parts/attack-knowledge.md), [coverage](docs/systems/coverage.md)).
+
 ## What it will and won't do
 
 - It proposes; you approve. One exact flow restriction, or a rate limit on one client for a few minutes, may

@@ -218,11 +218,15 @@ def test_a_target_the_standard_events_dont_name_is_asked_or_stops_with_its_key(t
             return answer
     with pytest.raises(drafting.NeedsTargetFrom, match='target_from.rate_limit_logins'):
         drafting.draft(NoLogins())
-    asker = Asker({"target_from.rate_limit_logins": "detail.client", "target_from.disable_account": "detail.account"},
-                  interactive=False)
+    # The app's five actions (1.1.0): each takes its target from a client or an account.
+    asker = Asker({f"target_from.{name}": "detail.client" if name in ("rate_limit_logins", "block_client")
+                   else "detail.account"
+                   for name in ("rate_limit_logins", "disable_account", "block_client", "end_sessions",
+                                "reset_credential")}, interactive=False)
     ask = lambda item: asker.text(f"target_from.{item['name']}", "where", check=drafting.target_path)  # noqa: E731
     manifest, _ = drafting.draft(NoLogins(), ask_target=ask)
-    assert [action["target_from"] for action in manifest["actions"]] == ["detail.client", "detail.account"]
+    assert [action["target_from"] for action in manifest["actions"]] == [
+        "detail.client", "detail.account", "detail.client", "detail.account", "detail.account"]
     with pytest.raises(NeedsAnswer, match='"target_from.rate_limit_logins"'):
         drafting.draft(NoLogins(), ask_target=lambda item: Asker({}, interactive=False).text(
             f"target_from.{item['name']}", "where", check=drafting.target_path))

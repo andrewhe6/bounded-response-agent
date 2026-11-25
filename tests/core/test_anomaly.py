@@ -306,7 +306,7 @@ def test_the_reviewed_baseline_holds_one_limit_on_the_reconcilers_archive_upload
                    "destination": "archive.example.test", "outcome": "observed"},
         "max_per_minute": 1048576,
         "title": "inventory-reconciler's uploads to the archive above 1 MiB in a minute; reconciliation sends "
-                 "about 55 KiB"}]
+                 "about 55 KiB", "techniques": ["T1041", "T1020"]}]
 
 
 def test_ten_minutes_of_ambient_work_after_the_warm_up_flag_nothing(lab):

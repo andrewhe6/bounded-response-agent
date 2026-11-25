@@ -19,8 +19,10 @@ is a real address or account.
 | Shipped manifest | `manifests/signin/` (attach by label drafts one instead) |
 
 **What gets flagged.** S1, the standard rule `repeated_failed_logins`: five failed sign-ins from one
-address within 60 seconds. One refused sign-in (R1) is a note, not a flag. The anomaly detector judges the
-rate of sign-in attempts.
+address within 60 seconds. S2: a sign-in that succeeds after three failures of the same account or address
+within ten minutes. S3: one account's failed sign-ins from four addresses within five minutes. One refused
+sign-in (R1) is a note, not a flag. The anomaly detector judges the rate of sign-in attempts. Each flag says
+which techniques it is consistent with ([detection](../parts/detection.md#the-rules)).
 
 **What can be done.**
 
@@ -28,6 +30,9 @@ rate of sign-in attempts.
 | --- | --- | --- |
 | `rate_limit_logins` | Limits one client's sign-in attempts per minute, for a while. The app lifts it itself when its time is up, whether an instance runs or not | Automatic within the policy's limits; otherwise you |
 | `disable_account` | Disables one account until it is enabled | You |
+| `block_client` (1.1.0) | Refuses every request from one client for a while; the app lifts it | You |
+| `end_sessions` (1.1.0) | Ends one account's sessions and holds its sign-ins for a while; the app lifts the hold | You |
+| `reset_credential` (1.1.0) | The account must set a new password before it signs in; the app ends it once it does | You |
 
 The app refuses to limit its own health checker (`127.0.0.1`, `::1`) or to disable `admin`. It declares
 both as protected targets, so a drafted policy protects them too, and the Policy Gate denies them before

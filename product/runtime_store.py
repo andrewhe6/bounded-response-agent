@@ -33,7 +33,8 @@ class RuntimeJournal:
         if kind not in SCHEMAS:
             raise ValueError("Unknown journal kind.")
         fields, prefix = SCHEMAS[kind]
-        optional = ({"mode", "event_sequence", "evidence_digest", "anomaly_ids", "follow_up"}  # Q27b: a follow-up's finding
+        # Q27b: a follow-up's finding; T3 (D50): the techniques the report names and the ones the rules tagged.
+        optional = ({"mode", "event_sequence", "evidence_digest", "anomaly_ids", "follow_up", "techniques", "techniques_seen"}
                     if kind == "reports" else set())
         if type(record) is not dict or not fields <= set(record) or set(record) - fields - optional:
             raise ValueError("Invalid journal record fields.")
@@ -55,6 +56,14 @@ class RuntimeJournal:
             elif key == "follow_up":  # Q27b: checked by the report's own validation first
                 if type(value) is not dict or len(json.dumps(value)) > 8000:
                     raise ValueError("Invalid journal follow-up.")
+            elif key == "techniques":  # T3: checked by the report's own validation first
+                if type(value) is not list or len(value) > 4 or any(type(item) is not dict for item in value) \
+                        or len(json.dumps(value)) > 3000:
+                    raise ValueError("Invalid journal techniques.")
+            elif key == "techniques_seen":
+                if type(value) is not list or len(value) > 24 or any(type(item) is not str or len(item) > 12
+                                                                     for item in value):
+                    raise ValueError("Invalid journal techniques.")
             elif type(value) is not str or len(value) > (MAX_DETAILS_CHARS if key == "details" else 500):
                 raise ValueError(f"Invalid journal field: {key}.")
         encoded = json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode("utf-8")

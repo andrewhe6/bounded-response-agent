@@ -117,6 +117,7 @@ states it exactly.
 | `tamper` | R5 | Its undo, after 30 quiet seconds and approval |
 | `covered-burst` | R1, R2, I1 | `continue_monitoring`, with no model call |
 | `siphon` | L1 or a spike | `block_one_destination`, after approval |
+| `masquerade` (3.3.0) | R1: a process named like the reconciler, as the helper's account (T1036.005, T1078) | Continued monitoring: its uploads ride an approved flow, so no control's precondition holds; executable allowlisting (D3-EAL) is named as what the lab doesn't offer |
 
 `tests/warehouse/test_matrix.py` runs every row offline. The answer key,
 `tests/warehouse_evaluation/`, never reaches a model.

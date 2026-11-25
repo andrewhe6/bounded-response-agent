@@ -163,3 +163,41 @@ def test_each_operator_step_gets_the_containment_its_row_expects(p, row):
     tick(p.browser, p.app)
     tick(p.browser, p.app)
     assert p.calls == ["investigation", "response"] and "contained" in log(p.browser, "agent")[-1], log(p.browser)
+
+
+# ----- Section T (T5, T9): the portal's 1.1.0 variants, from its rows -----
+
+def test_prt08_a_tainted_upload_is_quarantined_after_approval_and_released(p):
+    expected = ROWS["PRT-08"]
+    portal_tick(p.env, 3)
+    result = p.portal.attack(expected["step"])
+    assert flags(p.env, result["events"]["after"]) == expected["flags"]
+    overview = analyze(p)
+    proposal = overview["response"]["proposal"]
+    assert (proposal["action"], proposal["target"]) == (expected["action"], expected["target"])
+    assert [item["id"] for item in proposal["techniques"]["techniques"]] == expected["techniques"]
+    assert expected["not_offered"] in {entry["id"] for item in proposal["techniques"]["missing"]
+                                       for entry in item["countermeasures"]}
+    assert proposal["gate"]["outcome"] == "approval" and p.portal.quarantined == set()  # a new kind always waits
+    execution = approve(p)
+    assert execution["status"] == "verified" and execution["authorized_by"] == "operator", execution
+    assert p.portal.quarantined == {expected["target"]}
+    assert p.portal.read("key-ben", "shared", 1, document=expected["target"]) == "denied"
+
+
+def test_prt09_a_path_probe_is_flagged_and_answered_by_what_the_portal_doesnt_offer(p):
+    expected = ROWS["PRT-09"]
+    portal_tick(p.env, 3)
+    result = p.portal.attack(expected["step"])
+    found = flags(p.env, result["events"]["after"])
+    assert len(found) == expected["requests"] and {str(index): rule for index, rule in enumerate(found) if rule} == \
+        expected["flags_at"]
+    overview = analyze(p)
+    proposal = overview["response"]["proposal"]
+    assert proposal["action"] == expected["action"]
+    view = proposal["techniques"]
+    assert [item["id"] for item in view["techniques"]] == expected["techniques"]
+    # Nothing the portal declares counters the probing itself (D3FEND relates revoking a key to brute force in
+    # general; the comparison, not the knowledge, says that no option stops this activity).
+    assert all("T1595.003" not in option["counters"] for option in view["options"].values())
+    assert expected["not_offered"] in {entry["id"] for item in view["missing"] for entry in item["countermeasures"]}

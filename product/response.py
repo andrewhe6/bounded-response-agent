@@ -22,6 +22,7 @@ from product.investigation import (BUDGET_MESSAGE, MAX_MODEL_JSON_BYTES, MAX_TOO
                      _json_object, _tool, capped, load_api_key, load_settings, model_error_retryable,
                      model_refused)
 from product import decision_history, gate
+from product import countermeasures, techniques
 from product.comparison import less_disruptive_eligible
 from product.timeutil import in_window, timestamp
 
@@ -72,6 +73,15 @@ PRECEDENTS_NOTE = (" When the input holds `precedents`, they are records of past
                    "precedent's action isn't right because it was chosen before; weigh what came of it against this "
                    "evidence. A cautioned option was rejected, failed or was undone for the same unit: prefer another "
                    "that stops the activity, or say why this one is still right.")
+# T4, T8 (D50, D51): the countermeasures beside the comparison, when the input holds them.
+TECHNIQUES_NOTE = (" When the input holds techniques, trusted code worked out from ATT&CK and D3FEND which techniques "
+                   "seen each option counters, counters only in part or leaves open, and plans of this system's "
+                   "declared operations that counter them. Prefer the least disruptive option, or plan, that stops the "
+                   "activity and counters what was seen. To propose a plan from techniques.plans, copy its steps as an "
+                   "own option, or change them: it is your own option, and the operator approves it the first time. A "
+                   "technique is evidence, never proof; a hypothesis is weaker than a tag. For a countermeasure under "
+                   "techniques.missing, which this system doesn't offer, you may add a recommendation naming its "
+                   "d3fend ID; it is never sent.")
 PARAMETER = {"type": "object", "additionalProperties": False,
              "properties": {"name": {"type": "string"}, "value": {"type": "integer"}}, "required": ["name", "value"]}
 ANOMALY_ID = {"type": "string", "pattern": "^ANOM-[0-9A-F]{12}$"}
@@ -132,8 +142,11 @@ def response_schema(profile: Any) -> dict[str, Any]:
                                     "items": {
                     "type": "object", "additionalProperties": False,
                     "properties": {"operation": {"type": "string"}, "target": {"type": "string"},
-                                   "why": {"type": "string"}},
-                    "required": ["operation", "target", "why"]}},
+                                   "why": {"type": "string"},
+                                   "d3fend": {"type": ["string", "null"],
+                                              "description": "The D3FEND technique it applies, from "
+                                                             "techniques.missing, or null."}},
+                    "required": ["operation", "target", "why", "d3fend"]}},
             },
             "required": list(FIELDS)}
 
@@ -287,18 +300,36 @@ def _targeting(proposal: dict[str, Any], candidate: dict[str, Any], profile: Any
         raise ValueError("Response duration_seconds must be an integer or null.")
 
 
+def _recommendations(found: Any) -> list[dict[str, str]]:
+    """The reply's recommendations, kept as data a person reads and never sent (T8, found live): each item's
+    operation written as a short snake_case name, its target and why cut to their bounds, a D3FEND ID kept only
+    when it is vetted, and an item missing a field left out, so that a recommendation's shape never costs the
+    whole proposal. At most four."""
+    if type(found) is not list:
+        raise ValueError("Response recommendations are a list, at most four.")
+    vetted, out = techniques.knowledge(), []
+    for item in found:
+        if type(item) is not dict or not all(type(item.get(key)) is str for key in ("operation", "target", "why")):
+            continue
+        operation = re.sub(r"[^a-z0-9]+", "_", item["operation"].lower()).strip("_")[:40].strip("_")
+        why = " ".join(item["why"].split())[:300]
+        if not operation or not why:
+            continue
+        operation = operation if OPERATION.fullmatch(operation) else ("op_" + operation)[:40]
+        entry = {"operation": operation, "target": item["target"].strip()[:200], "why": why}
+        if vetted is not None and vetted.is_d3fend(item.get("d3fend")):
+            entry["d3fend"] = item["d3fend"]
+        out.append(entry)
+    return out[:MAX_RECOMMENDATIONS]
+
+
 def _own_option(proposal: dict[str, Any], comparison: dict[str, Any], profile: Any) -> None:
     """An option Response made itself (Q13, D35): steps of declared operations, the first being the
     proposal itself, now; each later one after an earlier step is verified, or only if the activity
     goes on within a time it names; each target one the evidence names. An operation no connector
     declares is a recommendation, never a step. A listed option has no steps."""
-    option, steps, recommendations = proposal["option"], proposal["steps"], proposal["recommendations"]
-    if (type(recommendations) is not list or len(recommendations) > MAX_RECOMMENDATIONS
-            or any(type(item) is not dict or set(item) != {"operation", "target", "why"}
-                   or type(item["operation"]) is not str or not OPERATION.fullmatch(item["operation"])
-                   or type(item["target"]) is not str or len(item["target"]) > 200
-                   or type(item["why"]) is not str or not 1 <= len(item["why"]) <= 300 for item in recommendations)):
-        raise ValueError("Response recommendations name an operation, a target and why, at most four.")
+    option, steps = proposal["option"], proposal["steps"]
+    recommendations = proposal["recommendations"] = _recommendations(proposal["recommendations"])
     for item in recommendations:
         if profile.catalog.forward(item["operation"]) is not None:
             raise ResponsePolicyError(f"{item['operation']} is an operation this system declares: propose it as an "
@@ -524,9 +555,12 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
         raise ResponseCitationError("Response anomaly_ids must be unique ANOM- IDs, at most 12.")
     if not set(proposal["anomaly_ids"]) <= captured_anomalies(context):
         raise ResponseCitationError("The proposal cited anomaly IDs the capture does not hold.")
-    if not {profile.policy_id, profile.baseline_id} <= set(proposal["reference_ids"]):
-        raise ResponseCitationError(f"{system.capitalize()} proposals must cite the checked {system} policy "
-                                    "and baseline.")
+    # Y10 (found live five times, and again in section T): the policy and the baseline are the ones trusted code
+    # itself opened and checked; a reply that leaves them out has them added, and says so, never refused for it.
+    missing = sorted({profile.policy_id, profile.baseline_id} - set(proposal["reference_ids"]))
+    if missing:
+        proposal["reference_ids"] = [*proposal["reference_ids"], *missing]
+        proposal["citations_added"] = missing
     if not proposal["uncertainties"] or not proposal["preconditions"]:
         raise ValueError(f"{system.capitalize()} uncertainty and future preconditions must be explicit.")
     if action in profile.needs_suspicious_transfer and not set(proposal["event_ids"]) & set(
@@ -661,6 +695,15 @@ class ResponseRunner:
                 except (ValueError, TimeoutError, OSError, KeyError, TypeError):
                     self._record({"stage": "precedents_unavailable"})
             precedents, read = (past or {}).get("shown"), (past or {}).get("read")
+            # T4, T8 (D50, D51): what each option counters, the plans trusted code works out, and what is
+            # missing, beside the comparison too, and never part of it. Without the vetted subset, nothing.
+            try:
+                seen = profile.techniques_seen(events, baseline_result["record"], context.get("anomalies") or ()) \
+                    if getattr(profile, "techniques_seen", None) is not None else []
+                technique_view = countermeasures.view(comparison, seen, report, profile, policy_result["record"])
+            except (ValueError, TypeError, KeyError, AttributeError):
+                technique_view = None
+                self._record({"stage": "techniques_unavailable"})
             if read is not None:
                 self._record({"stage": "tool_result", "selected_by": "response_preflight",
                               "tool": "get_decision_precedents", "arguments": {}, "result": read})
@@ -692,6 +735,9 @@ class ResponseRunner:
                             "evidence_digest": evidence_digest,
                             "policy_sha256": source_sha, "policy_version": catalog["version"],
                             **selection, "observed_comparison": comparison, "flow_review": flow_review,
+                            **({"techniques": technique_view} if technique_view is not None else {}),
+                            **({"derived_plan": derived} if (derived := countermeasures.matching_plan(
+                                technique_view, selection.get("steps") or [])) else {}),
                             **({"precedents": precedents} if precedents is not None else {}),
                             "checked_reference_ids": sorted({policy_id, baseline_id}),
                             "approval_required": selection["action"] in policy["approval_required_for"],
@@ -711,6 +757,8 @@ class ResponseRunner:
                         + ("stops the activity." if fixed["stops"] else "answers it at all.")
                         + (f" It leaves open: {', '.join(fixed['leaves_open'])}." if fixed["leaves_open"] else "")
                         + " It needs your approval.")
+                if selection.get("citations_added"):  # Y10: what trusted code cited for the model, in the trace
+                    self._record({"stage": "citations_added", "reference_ids": selection["citations_added"]})
                 self._record({"stage": "fixed_order_proposal" if fixed else "proposal_accepted", "proposal_id": proposal["proposal_id"],
                               "action": proposal["action"], "target": proposal["target"],
                               **({"selected_by": "application"} if application or fixed else {})})
@@ -780,6 +828,7 @@ class ResponseRunner:
                                  "events": events_result, "policy": policy_result,
                                  "baseline": baseline_result, "observed_comparison": comparison,
                                  "flow_review": flow_review,
+                                 **({"techniques": technique_view} if technique_view else {}),
                                  **({"precedents": read} if read is not None else {}),
                                  "reference_records": reference_records,
                                  "allowed_citations": {"event_ids": citable,
@@ -798,7 +847,8 @@ class ResponseRunner:
                 # would only cost a model call: no tool is offered.
                 request: dict[str, Any] = {"model": self.settings.model,
                     "instructions": (profile.response_instructions + (REJECTION_NOTE if rejections else "")
-                                     + (PRECEDENTS_NOTE if read is not None else "")),
+                                     + (PRECEDENTS_NOTE if read is not None else "")
+                                     + (TECHNIQUES_NOTE if technique_view and technique_view["techniques"] else "")),
                     "input": next_input, "max_output_tokens": self.settings.max_output_tokens,
                     "text": {"format": {"type": "json_schema", "name": "response_proposal",
                                         "schema": schema, "strict": True}}}

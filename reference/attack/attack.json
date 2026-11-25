@@ -1,0 +1,446 @@
+{
+ "schema_version": 1,
+ "release": "20.1",
+ "domain": "enterprise-attack",
+ "techniques": {
+  "T1005": {
+   "name": "Data from Local System",
+   "parent": null,
+   "tactics": [
+    "collection"
+   ],
+   "description": "Adversaries may search local system sources, such as file systems, configuration files, local databases, virtual machine files, or process memory, to find files of interest and sensitive data prior to Exfiltration.",
+   "url": "https://attack.mitre.org/techniques/T1005"
+  },
+  "T1020": {
+   "name": "Automated Exfiltration",
+   "parent": null,
+   "tactics": [
+    "exfiltration"
+   ],
+   "description": "Adversaries may exfiltrate data, such as sensitive documents, through the use of automated processing after being gathered during Collection.",
+   "url": "https://attack.mitre.org/techniques/T1020"
+  },
+  "T1021": {
+   "name": "Remote Services",
+   "parent": null,
+   "tactics": [
+    "lateral-movement"
+   ],
+   "description": "Adversaries may use Valid Accounts to log into a service that accepts remote connections, such as telnet, SSH, and VNC. The adversary may then perform actions as the logged-on user.",
+   "url": "https://attack.mitre.org/techniques/T1021"
+  },
+  "T1021.004": {
+   "name": "SSH",
+   "parent": "T1021",
+   "tactics": [
+    "lateral-movement"
+   ],
+   "description": "Adversaries may use Valid Accounts to log into remote machines using Secure Shell (SSH). The adversary may then perform actions as the logged-on user.",
+   "url": "https://attack.mitre.org/techniques/T1021/004"
+  },
+  "T1029": {
+   "name": "Scheduled Transfer",
+   "parent": null,
+   "tactics": [
+    "exfiltration"
+   ],
+   "description": "Adversaries may schedule data exfiltration to be performed only at certain times of day or at certain intervals. This could be done to blend traffic patterns with normal activity or availability.",
+   "url": "https://attack.mitre.org/techniques/T1029"
+  },
+  "T1030": {
+   "name": "Data Transfer Size Limits",
+   "parent": null,
+   "tactics": [
+    "exfiltration"
+   ],
+   "description": "An adversary may exfiltrate data in fixed size chunks instead of whole files or limit packet sizes below certain thresholds. This approach may be used to avoid triggering network data transfer threshold alerts.",
+   "url": "https://attack.mitre.org/techniques/T1030"
+  },
+  "T1036": {
+   "name": "Masquerading",
+   "parent": null,
+   "tactics": [
+    "stealth"
+   ],
+   "description": "Adversaries may attempt to manipulate features of their artifacts to make them appear legitimate or benign to users and/or security tools. Masquerading occurs when the name or location of an object, legitimate or malicious, is manipulated or abused for the sake of evading defenses and observation. This may include manipulating file metadata, tricking users into misidentifying the file type, and giving legitimate task or service names.",
+   "url": "https://attack.mitre.org/techniques/T1036"
+  },
+  "T1036.005": {
+   "name": "Match Legitimate Resource Name or Location",
+   "parent": "T1036",
+   "tactics": [
+    "stealth"
+   ],
+   "description": "Adversaries may match or approximate the name or location of legitimate files, Registry keys, or other resources when naming/placing them. This is done for the sake of evading defenses and observation.",
+   "url": "https://attack.mitre.org/techniques/T1036/005"
+  },
+  "T1041": {
+   "name": "Exfiltration Over C2 Channel",
+   "parent": null,
+   "tactics": [
+    "exfiltration"
+   ],
+   "description": "Adversaries may steal data by exfiltrating it over an existing command and control channel. Stolen data is encoded into the normal communications channel using the same protocol as command and control communications.",
+   "url": "https://attack.mitre.org/techniques/T1041"
+  },
+  "T1048": {
+   "name": "Exfiltration Over Alternative Protocol",
+   "parent": null,
+   "tactics": [
+    "exfiltration"
+   ],
+   "description": "Adversaries may steal data by exfiltrating it over a different protocol than that of the existing command and control channel. The data may also be sent to an alternate network location from the main command and control server.",
+   "url": "https://attack.mitre.org/techniques/T1048"
+  },
+  "T1048.003": {
+   "name": "Exfiltration Over Unencrypted Non-C2 Protocol",
+   "parent": "T1048",
+   "tactics": [
+    "exfiltration"
+   ],
+   "description": "Adversaries may steal data by exfiltrating it over an un-encrypted network protocol other than that of the existing command and control channel. The data may also be sent to an alternate network location from the main command and control server.",
+   "url": "https://attack.mitre.org/techniques/T1048/003"
+  },
+  "T1053": {
+   "name": "Scheduled Task/Job",
+   "parent": null,
+   "tactics": [
+    "execution",
+    "persistence",
+    "privilege-escalation"
+   ],
+   "description": "Adversaries may abuse task scheduling functionality to facilitate initial or recurring execution of malicious code. Utilities exist within all major operating systems to schedule programs or scripts to be executed at a specified date and time. A task can also be scheduled on a remote system, provided the proper authentication is met (ex: RPC and file and printer sharing in Windows environments). Scheduling a task on a remote system typically may require being a member of an admin or otherwise privileged group on the remote system.",
+   "url": "https://attack.mitre.org/techniques/T1053"
+  },
+  "T1059": {
+   "name": "Command and Scripting Interpreter",
+   "parent": null,
+   "tactics": [
+    "execution"
+   ],
+   "description": "Adversaries may abuse command and script interpreters to execute commands, scripts, or binaries. These interfaces and languages provide ways of interacting with computer systems and are a common feature across many different platforms. Most systems come with some built-in command-line interface and scripting capabilities, for example, macOS and Linux distributions include some flavor of Unix Shell while Windows installations include the Windows Command Shell and PowerShell.",
+   "url": "https://attack.mitre.org/techniques/T1059"
+  },
+  "T1071": {
+   "name": "Application Layer Protocol",
+   "parent": null,
+   "tactics": [
+    "command-and-control"
+   ],
+   "description": "Adversaries may communicate using OSI application layer protocols to avoid detection/network filtering by blending in with existing traffic. Commands to the remote system, and often the results of those commands, will be embedded within the protocol traffic between the client and server.",
+   "url": "https://attack.mitre.org/techniques/T1071"
+  },
+  "T1071.001": {
+   "name": "Web Protocols",
+   "parent": "T1071",
+   "tactics": [
+    "command-and-control"
+   ],
+   "description": "Adversaries may communicate using application layer protocols associated with web traffic to avoid detection/network filtering by blending in with existing traffic. Commands to the remote system, and often the results of those commands, will be embedded within the protocol traffic between the client and server.",
+   "url": "https://attack.mitre.org/techniques/T1071/001"
+  },
+  "T1074": {
+   "name": "Data Staged",
+   "parent": null,
+   "tactics": [
+    "collection"
+   ],
+   "description": "Adversaries may stage collected data in a central location or directory prior to Exfiltration. Data may be kept in separate files or combined into one file through techniques such as Archive Collected Data. Interactive command shells may be used, and common functionality within cmd and bash may be used to copy data into a staging location.",
+   "url": "https://attack.mitre.org/techniques/T1074"
+  },
+  "T1078": {
+   "name": "Valid Accounts",
+   "parent": null,
+   "tactics": [
+    "initial-access",
+    "persistence",
+    "privilege-escalation",
+    "stealth"
+   ],
+   "description": "Adversaries may obtain and abuse credentials of existing accounts as a means of gaining Initial Access, Persistence, Privilege Escalation, or Defense Evasion. Compromised credentials may be used to bypass access controls placed on various resources on systems within the network and may even be used for persistent access to remote systems and externally available services, such as VPNs, Outlook Web Access, network devices, and remote desktop. Compromised credentials may also grant an adversary increased privilege to specific systems or access to restricted areas of the network.",
+   "url": "https://attack.mitre.org/techniques/T1078"
+  },
+  "T1080": {
+   "name": "Taint Shared Content",
+   "parent": null,
+   "tactics": [
+    "lateral-movement"
+   ],
+   "description": "Adversaries may deliver payloads to remote systems by adding content to shared storage locations, such as network drives or internal code repositories. Content stored on network drives or in other shared locations may be tainted by adding malicious programs, scripts, or exploit code to otherwise valid files. Once a user opens the shared tainted content, the malicious portion can be executed to run the adversary's code on a remote system. Adversaries may use tainted shared content to move laterally.",
+   "url": "https://attack.mitre.org/techniques/T1080"
+  },
+  "T1083": {
+   "name": "File and Directory Discovery",
+   "parent": null,
+   "tactics": [
+    "discovery"
+   ],
+   "description": "Adversaries may enumerate files and directories or may search in specific locations of a host or network share for certain information within a file system. Adversaries may use the information from File and Directory Discovery during automated discovery to shape follow-on behaviors, including whether or not the adversary fully infects the target and/or attempts specific actions.",
+   "url": "https://attack.mitre.org/techniques/T1083"
+  },
+  "T1098": {
+   "name": "Account Manipulation",
+   "parent": null,
+   "tactics": [
+    "persistence",
+    "privilege-escalation"
+   ],
+   "description": "Adversaries may manipulate accounts to maintain and/or elevate access to victim systems. Account manipulation may consist of any action that preserves or modifies adversary access to a compromised account, such as modifying credentials or permission groups. These actions could also include account activity designed to subvert security policies, such as performing iterative password updates to bypass password duration policies and preserve the life of compromised credentials.",
+   "url": "https://attack.mitre.org/techniques/T1098"
+  },
+  "T1105": {
+   "name": "Ingress Tool Transfer",
+   "parent": null,
+   "tactics": [
+    "command-and-control"
+   ],
+   "description": "Adversaries may transfer tools or other files from an external system into a compromised environment. Tools or files may be copied from an external adversary-controlled system to the victim network through the command and control channel or through alternate protocols such as ftp. Once present, adversaries may also transfer/spread tools between victim devices within a compromised environment (i.e. Lateral Tool Transfer).",
+   "url": "https://attack.mitre.org/techniques/T1105"
+  },
+  "T1110": {
+   "name": "Brute Force",
+   "parent": null,
+   "tactics": [
+    "credential-access"
+   ],
+   "description": "Adversaries may use brute force techniques to gain access to accounts when passwords are unknown or when password hashes are obtained. Without knowledge of the password for an account or set of accounts, an adversary may systematically guess the password using a repetitive or iterative mechanism. Brute forcing passwords can take place via interaction with a service that will check the validity of those credentials or offline against previously acquired credential data, such as password hashes.",
+   "url": "https://attack.mitre.org/techniques/T1110"
+  },
+  "T1110.001": {
+   "name": "Password Guessing",
+   "parent": "T1110",
+   "tactics": [
+    "credential-access"
+   ],
+   "description": "Adversaries with no prior knowledge of legitimate credentials within the system or environment may guess passwords to attempt access to accounts. Without knowledge of the password for an account, an adversary may opt to systematically guess the password using a repetitive or iterative mechanism. An adversary may guess login credentials without prior knowledge of system or environment passwords during an operation by using a list of common passwords.",
+   "url": "https://attack.mitre.org/techniques/T1110/001"
+  },
+  "T1110.003": {
+   "name": "Password Spraying",
+   "parent": "T1110",
+   "tactics": [
+    "credential-access"
+   ],
+   "description": "Adversaries may use a single or small list of commonly used passwords against many different accounts to attempt to acquire valid account credentials. Password spraying uses one password (e.g. 'Password01'), or a small list of commonly used passwords, that may match the complexity policy of the domain. Logins are attempted with that password against many different accounts on a network to avoid account lockouts that would normally occur when brute forcing a single account with many passwords.",
+   "url": "https://attack.mitre.org/techniques/T1110/003"
+  },
+  "T1110.004": {
+   "name": "Credential Stuffing",
+   "parent": "T1110",
+   "tactics": [
+    "credential-access"
+   ],
+   "description": "Adversaries may use credentials obtained from breach dumps of unrelated accounts to gain access to target accounts through credential overlap. Occasionally, large numbers of username and password pairs are dumped online when a website or service is compromised and the user account credentials accessed. The information may be useful to an adversary attempting to compromise accounts by taking advantage of the tendency for users to use the same passwords across personal and business accounts.",
+   "url": "https://attack.mitre.org/techniques/T1110/004"
+  },
+  "T1119": {
+   "name": "Automated Collection",
+   "parent": null,
+   "tactics": [
+    "collection"
+   ],
+   "description": "Once established within a system or network, an adversary may use automated techniques for collecting internal data. Methods for performing this technique could include use of a Command and Scripting Interpreter to search for and copy information fitting set criteria such as file type, location, or name at specific time intervals.",
+   "url": "https://attack.mitre.org/techniques/T1119"
+  },
+  "T1133": {
+   "name": "External Remote Services",
+   "parent": null,
+   "tactics": [
+    "initial-access",
+    "persistence"
+   ],
+   "description": "Adversaries may leverage external-facing remote services to initially access and/or persist within a network. Remote services such as VPNs, Citrix, and other access mechanisms allow users to connect to internal enterprise network resources from external locations. There are often remote service gateways that manage connections and credential authentication for these services. Services such as Windows Remote Management and VNC can also be used externally.",
+   "url": "https://attack.mitre.org/techniques/T1133"
+  },
+  "T1136": {
+   "name": "Create Account",
+   "parent": null,
+   "tactics": [
+    "persistence"
+   ],
+   "description": "Adversaries may create an account to maintain access to victim systems. With a sufficient level of access, creating such accounts may be used to establish secondary credentialed access that does not require persistent remote access tools to be deployed on the system.",
+   "url": "https://attack.mitre.org/techniques/T1136"
+  },
+  "T1190": {
+   "name": "Exploit Public-Facing Application",
+   "parent": null,
+   "tactics": [
+    "initial-access"
+   ],
+   "description": "Adversaries may attempt to exploit a weakness in an Internet-facing host or system to initially access a network. The weakness in the system can be a software bug, a temporary glitch, or a misconfiguration.",
+   "url": "https://attack.mitre.org/techniques/T1190"
+  },
+  "T1213": {
+   "name": "Data from Information Repositories",
+   "parent": null,
+   "tactics": [
+    "collection"
+   ],
+   "description": "Adversaries may leverage information repositories to mine valuable information. Information repositories are tools that allow for storage of information, typically to facilitate collaboration or information sharing between users, and can store a wide variety of data that may aid adversaries in further objectives, such as Credential Access, Lateral Movement, or Defense Evasion, or direct access to the target information. Adversaries may also abuse external sharing features to share sensitive documents with recipients outside of the organization (i.e., Transfer Data to Cloud Account).",
+   "url": "https://attack.mitre.org/techniques/T1213"
+  },
+  "T1485": {
+   "name": "Data Destruction",
+   "parent": null,
+   "tactics": [
+    "impact"
+   ],
+   "description": "Adversaries may destroy data and files on specific systems or in large numbers on a network to interrupt availability to systems, services, and network resources. Data destruction is likely to render stored data irrecoverable by forensic techniques through overwriting files or data on local and remote drives. Common operating system file deletion commands such as del and rm often only remove pointers to files without wiping the contents of the files themselves, making the files recoverable by proper forensic methodology.",
+   "url": "https://attack.mitre.org/techniques/T1485"
+  },
+  "T1486": {
+   "name": "Data Encrypted for Impact",
+   "parent": null,
+   "tactics": [
+    "impact"
+   ],
+   "description": "Adversaries may encrypt data on target systems or on large numbers of systems in a network to interrupt availability to system and network resources. They can attempt to render stored data inaccessible by encrypting files or data on local and remote drives and withholding access to a decryption key. This may be done in order to extract monetary compensation from a victim in exchange for decryption or a decryption key (ransomware) or to render data permanently inaccessible in cases where the key is not saved or transmitted.",
+   "url": "https://attack.mitre.org/techniques/T1486"
+  },
+  "T1528": {
+   "name": "Steal Application Access Token",
+   "parent": null,
+   "tactics": [
+    "credential-access"
+   ],
+   "description": "Adversaries can steal application access tokens as a means of acquiring credentials to access remote systems and resources.",
+   "url": "https://attack.mitre.org/techniques/T1528"
+  },
+  "T1530": {
+   "name": "Data from Cloud Storage",
+   "parent": null,
+   "tactics": [
+    "collection"
+   ],
+   "description": "Adversaries may access data from cloud storage.",
+   "url": "https://attack.mitre.org/techniques/T1530"
+  },
+  "T1531": {
+   "name": "Account Access Removal",
+   "parent": null,
+   "tactics": [
+    "impact"
+   ],
+   "description": "Adversaries may interrupt availability of system and network resources by inhibiting access to accounts utilized by legitimate users. Accounts may be deleted, locked, or manipulated (ex: changed credentials, revoked permissions for SaaS platforms such as Sharepoint) to remove access to accounts. Adversaries may also subsequently log off and/or perform a System Shutdown/Reboot to set malicious changes into place.",
+   "url": "https://attack.mitre.org/techniques/T1531"
+  },
+  "T1537": {
+   "name": "Transfer Data to Cloud Account",
+   "parent": null,
+   "tactics": [
+    "exfiltration"
+   ],
+   "description": "Adversaries may exfiltrate data by transferring the data, including through sharing/syncing and creating backups of cloud environments, to another cloud account they control on the same service.",
+   "url": "https://attack.mitre.org/techniques/T1537"
+  },
+  "T1550": {
+   "name": "Use Alternate Authentication Material",
+   "parent": null,
+   "tactics": [
+    "lateral-movement"
+   ],
+   "description": "Adversaries may use alternate authentication material, such as password hashes, Kerberos tickets, and application access tokens, in order to move laterally within an environment and bypass normal system access controls.",
+   "url": "https://attack.mitre.org/techniques/T1550"
+  },
+  "T1550.001": {
+   "name": "Application Access Token",
+   "parent": "T1550",
+   "tactics": [
+    "lateral-movement"
+   ],
+   "description": "Adversaries may use stolen application access tokens to bypass the typical authentication process and access restricted accounts, information, or services on remote systems. These tokens are typically stolen from users or services and used in lieu of login credentials.",
+   "url": "https://attack.mitre.org/techniques/T1550/001"
+  },
+  "T1552": {
+   "name": "Unsecured Credentials",
+   "parent": null,
+   "tactics": [
+    "credential-access"
+   ],
+   "description": "Adversaries may search compromised systems to find and obtain insecurely stored credentials. These credentials can be stored and/or misplaced in many locations on a system, including plaintext files (e.g. Shell History), operating system or application-specific repositories (e.g. Credentials in Registry), or other specialized files/artifacts (e.g. Private Keys).",
+   "url": "https://attack.mitre.org/techniques/T1552"
+  },
+  "T1552.001": {
+   "name": "Credentials In Files",
+   "parent": "T1552",
+   "tactics": [
+    "credential-access"
+   ],
+   "description": "Adversaries may search local file systems and remote file shares for files containing insecurely stored credentials. These can be files created by users to store their own credentials, shared credential stores for a group of individuals, configuration files containing passwords for a system or service, or source code/binary files containing embedded passwords.",
+   "url": "https://attack.mitre.org/techniques/T1552/001"
+  },
+  "T1560": {
+   "name": "Archive Collected Data",
+   "parent": null,
+   "tactics": [
+    "collection"
+   ],
+   "description": "An adversary may compress and/or encrypt data that is collected prior to exfiltration. Compressing the data can help to obfuscate the collected data and minimize the amount of data sent over the network. Encryption can be used to hide information that is being exfiltrated from detection or make exfiltration less conspicuous upon inspection by a defender.",
+   "url": "https://attack.mitre.org/techniques/T1560"
+  },
+  "T1565": {
+   "name": "Data Manipulation",
+   "parent": null,
+   "tactics": [
+    "impact"
+   ],
+   "description": "Adversaries may insert, delete, or manipulate data in order to influence external outcomes or hide activity, thus threatening the integrity of the data. By manipulating data, adversaries may attempt to affect a business process, organizational understanding, or decision making.",
+   "url": "https://attack.mitre.org/techniques/T1565"
+  },
+  "T1565.001": {
+   "name": "Stored Data Manipulation",
+   "parent": "T1565",
+   "tactics": [
+    "impact"
+   ],
+   "description": "Adversaries may insert, delete, or manipulate data at rest in order to influence external outcomes or hide activity, thus threatening the integrity of the data. By manipulating stored data, adversaries may attempt to affect a business process, organizational understanding, and decision making.",
+   "url": "https://attack.mitre.org/techniques/T1565/001"
+  },
+  "T1567": {
+   "name": "Exfiltration Over Web Service",
+   "parent": null,
+   "tactics": [
+    "exfiltration"
+   ],
+   "description": "Adversaries may use an existing, legitimate external Web service to exfiltrate data rather than their primary command and control channel. Popular Web services acting as an exfiltration mechanism may give a significant amount of cover due to the likelihood that hosts within a network are already communicating with them prior to compromise. Firewall rules may also already exist to permit traffic to these services.",
+   "url": "https://attack.mitre.org/techniques/T1567"
+  },
+  "T1567.002": {
+   "name": "Exfiltration to Cloud Storage",
+   "parent": "T1567",
+   "tactics": [
+    "exfiltration"
+   ],
+   "description": "Adversaries may exfiltrate data to a cloud storage service rather than over their primary command and control channel. Cloud storage services allow for the storage, edit, and retrieval of data from a remote cloud storage server over the Internet.",
+   "url": "https://attack.mitre.org/techniques/T1567/002"
+  },
+  "T1595": {
+   "name": "Active Scanning",
+   "parent": null,
+   "tactics": [
+    "reconnaissance"
+   ],
+   "description": "Adversaries may execute active reconnaissance scans to gather information that can be used during targeting. Active scans are those where the adversary probes victim infrastructure via network traffic, as opposed to other forms of reconnaissance that do not involve direct interaction.",
+   "url": "https://attack.mitre.org/techniques/T1595"
+  },
+  "T1595.003": {
+   "name": "Wordlist Scanning",
+   "parent": "T1595",
+   "tactics": [
+    "reconnaissance"
+   ],
+   "description": "Adversaries may iteratively probe infrastructure using brute-forcing and crawling techniques. While this technique employs similar methods to Brute Force, its goal is the identification of content and infrastructure rather than the discovery of valid credentials. Wordlists used in these scans may contain generic, commonly used names and file extensions or terms specific to a particular software. Adversaries may also create custom, target-specific wordlists using data gathered from other Reconnaissance techniques (ex: Gather Victim Org Information, or Search Victim-Owned Websites).",
+   "url": "https://attack.mitre.org/techniques/T1595/003"
+  },
+  "T1685": {
+   "name": "Disable or Modify Tools",
+   "parent": null,
+   "tactics": [
+    "defense-impairment"
+   ],
+   "description": "Adversaries may disable, degrade, or tamper with security tools or applications (e.g., endpoint detection and response (EDR) tools, intrusion detection systems (IDS), antivirus, logging agents, sensors, etc.) to impair or reduce visibility of defensive capabilities. This may include stopping specific services, killing processes, modifying or deleting tool configuration files and Registry keys, or preventing tools from updating. This may also include impairing defenses more broadly by disrupting preventative, detection, and response mechanisms across host, network, and cloud environments.",
+   "url": "https://attack.mitre.org/techniques/T1685"
+  }
+ }
+}

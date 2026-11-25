@@ -80,6 +80,9 @@ def describe(manifest: dict[str, Any], reference: dict[str, Any]) -> dict[str, l
                     *(f"{item['name']} ({item['kind']}, on {item['target']}): {item['label']}; could stop: "
                       f"{item['could_stop']}; costs: {item['mission_disruption']}" for item in actions)],
         "detection": [*(f"Rule {rule.get('id', '?')}: {rule.get('title', '')}" + (" (standard)" if "standard" in raw else "")
+                        # T2, T7 (D50): what a match is consistent with, or that the rule isn't reviewed for it yet.
+                        + (f"; consistent with {', '.join(rule['techniques']) or 'no technique'}"
+                           if type(rule.get("techniques")) is list else "; techniques not reviewed")
                         for raw in manifest.get("rules", []) for rule in [_shown(raw)]),
                       *([] if manifest.get("rules") else ["Rules: none: nothing is flagged by a rule"]),
                       f"Reviewed baseline rules: {len(baseline.get('detection_rules', []))}",

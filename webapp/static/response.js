@@ -83,6 +83,42 @@ export function choices(item, proposal) {
   return named.filter((target) => item.action !== proposal.action || target !== proposal.target).slice(0, 6);
 }
 
+// T4, T8 (pure): what an option counters, from the countermeasures beside the comparison.
+export function counters(proposal, action) {
+  const option = ((((proposal || {}).techniques || {}).options) || {})[action];
+  if (!option) return null;
+  const parts = [];
+  if ((option.counters || []).length) parts.push(`counters ${option.counters.join(', ')}`);
+  if ((option.in_part || []).length) parts.push(`in part ${option.in_part.join(', ')}`);
+  if ((option.leaves_open || []).length) parts.push(`leaves open ${option.leaves_open.join(', ')}`);
+  return parts.length ? parts.join('; ') : null;
+}
+
+// T8 (pure): the techniques seen, each with what says so.
+export function techniquesSeen(proposal) {
+  return (((proposal || {}).techniques || {}).techniques || []).map((item) =>
+    `${item.id} ${item.name} (${item.basis === 'hypothesis' ? 'hypothesis' : (item.from || []).join(', ')})`);
+}
+
+function techniquesNotice(proposal) {
+  const view = proposal.techniques;
+  if (!view || !(view.techniques || []).length) return null;
+  const mine = counters(proposal, proposal.action);
+  const plans = (view.plans || []).filter((plan) => plan.plan_id !== proposal.derived_plan);
+  return h('div', { class: 'notice info' },
+    h('p', null, 'Consistent with: ', techniquesSeen(proposal).join('; '), '.'),
+    proposal.derived_plan ? h('p', null, `This plan is ${proposal.derived_plan}, which trusted code worked out from D3FEND; the Response agent proposed it.`) : null,
+    mine && (proposal.steps || []).length <= 1 ? h('p', null, `This option ${mine}.`) : null,
+    plans.length ? h('details', null, h('summary', null, `Plans trusted code worked out (${plans.length})`),
+      h('ul', null, plans.map((plan) => h('li', null, `${plan.plan_id}: `,
+        plan.steps.map((step) => `${actionLabel(step.operation)} ${step.target}`).join(', then '),
+        ` — counters ${(plan.counters || []).join(', ') || 'nothing in full'}. ${plan.why}`)))) : null,
+    (view.missing || []).length ? h('details', null, h('summary', null, 'Not offered by this system'),
+      h('ul', null, view.missing.map((item) => h('li', null, `${item.technique} ${item.name}: `,
+        item.countermeasures.map((entry) => `${entry.id} ${entry.name}`).join(', '))))) : null,
+    h('p', { class: 'muted' }, 'A technique is evidence to weigh, never proof. A plan is a suggestion: you approve it the first time.'));
+}
+
 function comparisonTable(proposal, act, choosable) {
   const rows = listed(proposal).map((item) => h('tr', {
     class: item.action === proposal.action ? 'chosen' : null,
@@ -99,10 +135,11 @@ function comparisonTable(proposal, act, choosable) {
   h('td', { class: item.preconditions_hold ? 'yes' : 'no' },
     item.preconditions_hold ? 'Yes' : (item.failed_preconditions || []).map(preconditionLabel).join('; ')),
   h('td', null, functions(item)),
+  h('td', { class: 'mono' }, counters(proposal, item.action) || '–'),
   h('td', null, choosable(item) ? choices(item, proposal).map((target) => h('button', { type: 'button', class: 'ghost',
     onclick: () => act.choose(proposal, { ...item, target }) }, (item.targets || []).length > 1 ? `Choose ${target}` : 'Choose')) : '')));
   return h('div', { class: 'table-wrap' }, h('table', { class: 'table' },
-    h('thead', null, h('tr', null, ['Action', 'Stops the activity', 'Leaves open', 'Eligible now', 'Business cost', '']
+    h('thead', null, h('tr', null, ['Action', 'Stops the activity', 'Leaves open', 'Eligible now', 'Business cost', 'Techniques', '']
       .map((name) => h('th', { scope: 'col' }, name)))),
     h('tbody', null, rows)));
 }
@@ -195,13 +232,17 @@ export function renderResponse(overview, act) {
       proposal.duration_seconds ? [' · for ', `${Math.round(proposal.duration_seconds / 60)} min`] : null) : null,
     monitoring ? null : gateNotice(proposal.gate),
     (proposal.steps || []).length > 1 ? h('div', { class: 'notice info' },
-      proposal.option === 'own' ? 'A plan the Response agent made itself: each step is proposed again from fresh evidence, and needs your approval.'
+      proposal.option === 'own' ? (proposal.derived_plan
+        ? 'A plan trusted code worked out from D3FEND, proposed by the Response agent: each step is proposed again from fresh evidence, and needs your approval.'
+        : 'A plan the Response agent made itself: each step is proposed again from fresh evidence, and needs your approval.')
         : `A saved plan (${proposal.option_name || 'listed'}): each step is proposed again from fresh evidence.`,
       h('ol', null, proposal.steps.map((step, index) => h('li', { class: proposal.step === index + 1 || (!proposal.step && index === 0) ? 'chosen' : null },
         `${actionLabel(step.operation)} ${step.target}`,
         step.when === 'after' ? ' — after the step before is verified' : step.when === 'if_continues' ? ` — only if the activity goes on within ${step.within_seconds} s` : '')))) : null,
     (proposal.recommendations || []).length ? h('div', { class: 'notice' }, 'Recommended for a person (no connector here can do these):',
-      h('ul', null, proposal.recommendations.map((item) => h('li', null, `${item.operation} ${item.target}: ${item.why}`)))) : null,
+      h('ul', null, proposal.recommendations.map((item) => h('li', null, `${item.operation} ${item.target}: ${item.why}`,
+        item.d3fend ? ` (D3FEND ${item.d3fend})` : '')))) : null,
+    techniquesNotice(proposal),
     proposal.selected_by === 'application' && monitoring ? h('p', { class: 'notice' }, "No model call: the Investigation agent found routine activity, and trusted code's checks agree.") : null,
     proposal.selected_by === 'operator' ? h('p', { class: 'notice' }, 'You chose this from the comparison.') : null,
     proposal.agent_note ? h('p', { class: proposal.after_rejection === 'resuggested' ? 'notice warn' : 'notice' }, proposal.agent_note) : null,

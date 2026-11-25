@@ -46,6 +46,9 @@ class SeriesRule:
     new: bool = False
     spike_floor: float | None = None
     drop_floor: float | None = None
+    # Section T (D50): the ATT&CK techniques an alert on this series is consistent with; () for an
+    # explicit none, None where it isn't reviewed. Evidence to weigh, never proof or authority.
+    techniques: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -298,9 +301,13 @@ class AnomalyDetector:
         else:
             summary = (f"{subject} reached {unit_text(observed, unit)} a minute, over the reviewed limit "
                        f"{limit['id']} of {unit_text(float(limit['max_per_minute']), unit)}")
+        scope = self.scope.get(name)
+        tags = limit.get("techniques") if limit is not None and type(limit.get("techniques")) is list else (
+            scope.techniques if scope is not None else None)
         return {"anomaly_id": "ANOM-" + secrets.token_hex(6).upper(), "rule": rule, "kind": kind,
                 "run_id": self.run_id, "series": name, "labels": dict(labels),
                 "observed_per_minute": round(observed, 1),
                 "learned_per_minute": None if learned is None else round(learned, 1),
                 "limit": None if limit is None else {"id": limit["id"], "max_per_minute": limit["max_per_minute"]},
-                "interval_seconds": round(seconds, 1), "summary": summary[:240]}
+                "interval_seconds": round(seconds, 1), "summary": summary[:240],
+                "techniques": [str(item) for item in tags or ()][:6] if kind == "alert" else []}

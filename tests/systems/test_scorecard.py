@@ -35,7 +35,7 @@ def card():
 
 
 def test_the_rows_are_the_answer_keys(card):
-    assert {"MX-01", "MX-10", "PRT-03", "PRT-07", "WH-01/W01", "WH-12/W09"} <= set(ROWS)
+    assert {"MX-01", "MX-10", "MX-11", "PRT-03", "PRT-07", "PRT-09", "SGN-01", "SGN-03", "WH-01/W01", "WH-12/W09"} <= set(ROWS)
     assert {label for row in ROWS.values() if row.folder for label in [row.folder.split("/")[0]]} == {
         f"W0{number}" for number in range(1, 10)}
     assert not card["skipped"] and len(card["rows"]) == len(ROWS)

@@ -1,0 +1,29 @@
+{
+ "about": "The releases the vetted subset is trimmed from, and every file's SHA-256 (dev/attack_knowledge.py).",
+ "attack": {
+  "release": "20.1",
+  "domain": "enterprise-attack",
+  "url": "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/v20.1/enterprise-attack/enterprise-attack-20.1.json",
+  "sha256": "539a843a7b53ed9749740b2123dddae3726b1a4831841c32aca740b011b910b5",
+  "terms": "ATT&CK Terms of Use: NOTICE.md"
+ },
+ "d3fend": {
+  "release": "1.6.0",
+  "ontology": {
+   "url": "https://d3fend.mitre.org/ontologies/d3fend/1.6.0/d3fend.json",
+   "sha256": "e1546d432c6aa64d45b62dd9e9484b0774ae84de7ff3605ff9dd4e20278957bf"
+  },
+  "mappings": {
+   "url": "https://d3fend.mitre.org/ontologies/d3fend/1.6.0/d3fend-full-mappings.csv",
+   "sha256": "2b86a5a19de143560b75fb2b443a7ac60335d60dfb6b08a7a6e9a53a052ad79f"
+  },
+  "terms": "MIT License: NOTICE.md"
+ },
+ "retrieved": "2026-11-24",
+ "files": {
+  "NOTICE.md": "039d1cd3b41a057458b9d5027afb4d7c5a6ae6949e9438511e7ec96cca32632a",
+  "attack.json": "9bd8892326840d9fd4e52aa388d06f8ce83ab16b7aca446a968e8bf05d677c43",
+  "d3fend.json": "b83ea54341ae032c0f94eec6cfa99d5eec8c4e236028f5ee81bc60ee1cc25280",
+  "selection.json": "d81beb2ea92f49deed02745d4d242bd59692f30d12647d13a21f92d9b50b53f0"
+ }
+}

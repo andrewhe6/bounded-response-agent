@@ -87,6 +87,12 @@ WORDING = {
     "rate_limit": ("what {target} does beyond the limit, for a while", "{target} is slowed until the limit ends or "
                                                                      "is lifted"),
     "repair": ("nothing: it repairs {target}", "none expected"),
+    "block_client": ("every request from {target}, for a while", "{target} can't use the system until it is lifted"),
+    "end_sessions": ("{target}'s open sessions, and its sign-ins for a while", "{target} signs in again once the hold "
+                                                                              "ends or is lifted"),
+    "reset_credential": ("sign-ins with {target}'s current password", "{target} must set a new password before it "
+                                                                      "signs in"),
+    "quarantine_file": ("every use of {target}", "{target} can't be read or changed until it is released"),
 }
 # A targeted action's starting wording by kind ({noun}: its target type, such as client or account).
 TARGETED_WORDING = {
@@ -101,6 +107,14 @@ TARGETED_WORDING = {
     "rate_limit": ("what the {noun} it names does beyond the limit, for a while", "that {noun}'s own requests slow "
                                                                                   "down until the limit ends; others "
                                                                                   "are unaffected"),
+    "block_client": ("every request from the {noun} it names, for a while", "that {noun} can't use the system until it "
+                                                                           "is lifted; others are unaffected"),
+    "end_sessions": ("the {noun} it names' open sessions, and its sign-ins for a while", "that {noun} signs in again "
+                                                                                          "once the hold ends"),
+    "reset_credential": ("sign-ins with the {noun} it names' current password", "that {noun} must set a new password "
+                                                                               "before it signs in"),
+    "quarantine_file": ("every use of the {noun} it names", "that {noun} can't be read or changed until it is "
+                                                           "released"),
 }
 # Where a targeted action's target comes from when the system reports a standard `login` event (Q17b).
 LOGIN_TARGETS = {"client": "detail.address", "account": "detail.user"}

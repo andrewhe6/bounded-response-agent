@@ -21,6 +21,7 @@ from integrations.warehouse.executor import needed_by
 from integrations.warehouse.impact import BaselineView, anomalous_flows, simulate_response, suspicious_flows
 from integrations.warehouse.watch import _sequence as sequence
 from integrations.warehouse.settings import SUPPORTED_CONTRACT, load_warehouse_settings
+from product.techniques import limit_tags
 
 
 class WarehouseConnector:
@@ -76,6 +77,12 @@ class WarehouseConnector:
 
     def classify(self, event: Mapping[str, Any], view: Any) -> tuple[str, str, str] | None:
         return watch.classify(dict(event), self.baseline_view(view))
+
+    def technique_tags(self, baseline: Any) -> dict[str, dict[str, Any]]:
+        """Section T (D50): the techniques the reviewed rules, counted series and limits list."""
+        return {"rules": watch.pack_for(self.baseline_view(baseline)).techniques,
+                "series": {name: rule.techniques for name, rule in metrics.SCOPE.items()},
+                "limits": limit_tags(metrics.limits(baseline if type(baseline) is dict else None))}
 
     def applied_controls(self, controls: Mapping[str, Any]) -> list[str]:
         return watch.applied_controls(dict(controls))

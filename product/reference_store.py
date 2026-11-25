@@ -20,6 +20,7 @@ from typing import Any, Callable
 
 from product.decision_history import valid_policy as valid_history
 from product.detection.rules import standard
+from product.techniques import tags as technique_tags
 
 MAX_REFERENCE_BYTES = 64 * 1024
 COLLECTIONS = {"assets": "ASSET", "baselines": "BASE", "behavior_guides": "BEH",
@@ -44,7 +45,8 @@ AUTONOMY_LIMITS = {"max_in_flight": (1, 1), "max_per_window": (1, 10), "window_s
                    "cooldown_seconds": (0, 3600)}
 AUTONOMY_KEYS = {"eligible_actions", "review_due", *AUTONOMY_LIMITS}
 # A detection rule's shape (product/detection/rules.py checks it against its connector's checks).
-RULE_KEYS, RULE_OPTIONAL_KEYS = {"id", "kind", "title", "match", "summary"}, {"check", "threshold"}
+RULE_KEYS, RULE_OPTIONAL_KEYS = {"id", "kind", "title", "match", "summary"}, {"check", "threshold", "techniques",
+                                                                                  "after"}
 
 RecordCheck = Callable[[dict[str, Any]], None]
 
@@ -58,7 +60,8 @@ def strings(value: Any, *, maximum: int = 12) -> bool:
 def _detection_rules(value: Any) -> bool:
     """1-24 rule records of the right shape: an ID like R2, a kind, a title and a summary of at most 240
     characters, an optional check name and threshold, and a match of 1-6 dotted fields with simple
-    values; or a standard rule's name (Q10b). The rule pack checks a threshold's bounds."""
+    values, and its vetted techniques (D50); or a standard rule's name (Q10b). The rule pack checks a
+    threshold's bounds."""
     def simple(item: Any) -> bool:
         return (type(item) is str and 0 < len(item) <= 80) or type(item) in (bool, int)
 
@@ -71,12 +74,18 @@ def _detection_rules(value: Any) -> bool:
             return False
         if (type(rule) is not dict or not RULE_KEYS <= set(rule) or set(rule) - RULE_KEYS - RULE_OPTIONAL_KEYS
                 or ("threshold" in rule and type(rule["threshold"]) is not dict)
+                or ("after" in rule and type(rule["after"]) is not dict)
                 or type(rule["id"]) is not str or not re.fullmatch(r"[A-Z][0-9]{1,2}", rule["id"])
                 or rule["kind"] not in {"alert", "info"}
                 or any(type(rule[key]) is not str or not 0 < len(rule[key]) <= 240 for key in ("title", "summary"))
                 or ("check" in rule and (type(rule["check"]) is not str
                                          or not re.fullmatch(r"[a-z_]{1,40}", rule["check"])))
                 or type(rule["match"]) is not dict or not 1 <= len(rule["match"]) <= 6):
+            return False
+        try:
+            if "techniques" in rule:
+                technique_tags(rule["techniques"], where=f"Rule {rule['id']}")
+        except ValueError:
             return False
         for path, expected in rule["match"].items():
             values = expected if type(expected) is list else [expected]
@@ -86,14 +95,23 @@ def _detection_rules(value: Any) -> bool:
     return True
 
 
+def _limit_tags(limit: dict[str, Any]) -> bool:
+    try:
+        return "techniques" not in limit or technique_tags(limit["techniques"], where="A limit") is not None
+    except ValueError:
+        return False
+
+
 def _metric_limits(value: Any) -> bool:
     """1-12 reviewed hard limits on a counter series over a minute (A4, N5c): an ID like L1, a series
-    name, label values to match, a maximum, and a title of at most 240 characters."""
+    name, label values to match, a maximum, and a title of at most 240 characters; and, optionally
+    (section T, D50), the ATT&CK techniques an alert on it is consistent with."""
     if type(value) is not list or not 1 <= len(value) <= 12:
         return False
     ids = []
     for limit in value:
-        if (type(limit) is not dict or set(limit) != {"id", "series", "labels", "max_per_minute", "title"}
+        if (type(limit) is not dict or not _limit_tags(limit)
+                or set(limit) - {"techniques"} != {"id", "series", "labels", "max_per_minute", "title"}
                 or type(limit["id"]) is not str or not re.fullmatch(r"L[0-9]{1,2}", limit["id"])
                 or type(limit["series"]) is not str or not re.fullmatch(r"[a-z_]{1,60}", limit["series"])
                 or type(limit["labels"]) is not dict or len(limit["labels"]) > 6

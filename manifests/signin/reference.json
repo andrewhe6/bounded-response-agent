@@ -20,6 +20,12 @@
           "standard": "repeated_failed_logins"
         },
         {
+          "standard": "success_after_failures"
+        },
+        {
+          "standard": "one_account_many_addresses"
+        },
+        {
           "id": "R1",
           "kind": "info",
           "title": "a refused sign-in",
@@ -27,7 +33,8 @@
             "event_type": "login",
             "outcome": "denied"
           },
-          "summary": "a sign-in as {detail.user} from {detail.address} was refused"
+          "summary": "a sign-in as {detail.user} from {detail.address} was refused",
+          "techniques": []
         }
       ]
     }
@@ -37,7 +44,9 @@
       "id": "BEH-SIGNIN-LOGINS",
       "signals": [
         "many failed sign-ins from one client address in a short time",
-        "failed sign-ins across many accounts from one client"
+        "failed sign-ins across many accounts from one client",
+        "a sign-in that succeeds after repeated failures of the same account or address",
+        "failed sign-ins for one account from many addresses"
       ]
     }
   ],
@@ -50,20 +59,33 @@
         "rate_limit_logins",
         "lift_login_limit",
         "disable_account",
-        "enable_account"
+        "enable_account",
+        "block_client",
+        "unblock_client",
+        "end_sessions",
+        "lift_session_hold",
+        "reset_credential",
+        "cancel_reset"
       ],
       "approval_required_for": [
         "rate_limit_logins",
         "lift_login_limit",
         "disable_account",
-        "enable_account"
+        "enable_account",
+        "block_client",
+        "unblock_client",
+        "end_sessions",
+        "lift_session_hold",
+        "reset_credential",
+        "cancel_reset"
       ],
       "constraints": [
         "S1"
       ],
       "limitations": [
         "Synthetic sign-in app: every control acts on the local demo app only.",
-        "A rate limit runs automatically only on one client in the test range, for at most five minutes; anything else waits for your approval."
+        "A rate limit runs automatically only on one client in the test range, for at most five minutes; anything else waits for your approval.",
+        "Refusing a client, ending an account's sessions and a reset always wait for your approval (agent contract 1.3.0's kinds)."
       ],
       "autonomy": {
         "eligible_actions": [
@@ -125,11 +147,37 @@
                 "window_seconds": 3600
               }
             }
+          },
+          "block_client": {
+            "hard": {
+              "max_duration_seconds": 3600,
+              "max_per_target": {
+                "count": 3,
+                "window_seconds": 900
+              }
+            }
+          },
+          "end_sessions": {
+            "hard": {
+              "max_duration_seconds": 900,
+              "max_per_target": {
+                "count": 2,
+                "window_seconds": 3600
+              }
+            }
+          },
+          "reset_credential": {
+            "hard": {
+              "max_per_target": {
+                "count": 1,
+                "window_seconds": 3600
+              }
+            }
           }
         },
         "plans": {
           "automatic_steps": 1,
-          "max_disruption": 6
+          "max_disruption": 10
         }
       }
     }

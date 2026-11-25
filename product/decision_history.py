@@ -24,6 +24,8 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Mapping, Sequence
 
+from product.techniques import MAX_TAGS, clean as clean_tags
+
 # What makes the same option on the same unit cautious. No policy can leave one out (D49).
 REJECTED, FAILED, ROLLED_BACK, UNKNOWN, SIDE_EFFECT, OPERATOR_UNDO = KINDS = (
     "rejected", "failed", "rolled_back", "unknown", "side_effect", "operator_undo")
@@ -133,7 +135,7 @@ def options_of(proposal: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 def record(proposal: Mapping[str, Any], *, system: str, incident_id: str | None, report: Mapping[str, Any] | None,
            flags: Sequence[Mapping[str, Any]] = (), anomalies: Sequence[Mapping[str, Any]] = (),
-           now: datetime | None = None) -> dict[str, Any]:
+           techniques: Sequence[str] = (), now: datetime | None = None) -> dict[str, Any]:
     """One decision's record, as it starts: the proposal, what it rests on, and no answer yet."""
     comparison, report = proposal.get("observed_comparison") or {}, report or {}
     shown = proposal.get("precedents") if type(proposal.get("precedents")) is dict else {}
@@ -148,6 +150,11 @@ def record(proposal: Mapping[str, Any], *, system: str, incident_id: str | None,
         "flags": [{"rule": text(item.get("rule"), 20), "count": int(item.get("count") or 0)} for item in flags][:MAX_FLAGS],
         "anomalies": [{"rule": text(item.get("rule"), 20), "series": text(item.get("series"), 60)}
                       for item in anomalies][:MAX_FLAGS],
+        # T2 (D50): the techniques the flags are consistent with, from the reviewed rules' lists. Evidence only.
+        "techniques": clean_tags(list(techniques))[:MAX_TAGS],
+        # T3 (D50): what the Investigation agent named that no rule tagged; shown as hypotheses, never authority.
+        "hypotheses": clean_tags([item.get("id") for item in report.get("techniques") or []
+                                  if type(item) is dict and not item.get("tagged")])[:MAX_TAGS],
         "options": options_of(proposal),
         "action": text(proposal.get("action"), 40), "target": text(proposal.get("target")),
         "acts_on": acts_on(comparison, proposal.get("action"), proposal.get("target")),
@@ -160,11 +167,24 @@ def record(proposal: Mapping[str, Any], *, system: str, incident_id: str | None,
         "selected_by": {"application": "trusted_code", "operator": "operator"}.get(proposal.get("selected_by"), "model"),
         "reason": text(proposal.get("reason"), 300), "replaces": text(proposal.get("replaces_proposal_id"), 60),
         "precedents": [item["decision_id"] for item in shown.get("closest") or []][:MAX_CLOSEST],
+        # T8 (D51): what the chosen option or plan counters, and the plan trusted code worked out, if it is one.
+        "countermeasures": countered(proposal),
         "cautioned": sorted({item["action"] for item in shown.get("options") or [] if item.get("caution")}),
         "gate": {"outcome": text((proposal.get("gate") or {}).get("outcome"), 20),
                  "reason": text((proposal.get("gate") or {}).get("reason"), 240)},
         "automatic": None, "state": "proposed", "answer": None, "outcome": None, "follow_up": None, "undo": None,
         "came_back": None, "caution": None}
+
+
+def countered(proposal: Mapping[str, Any]) -> dict[str, Any]:
+    """What a proposal's option, or its derived plan, counters and leaves open, from the view beside it."""
+    found = proposal.get("techniques") if type(proposal.get("techniques")) is dict else {}
+    plan = next((item for item in found.get("plans") or [] if type(item) is dict
+                 and item.get("plan_id") == proposal.get("derived_plan")), None)
+    option = plan or (found.get("options") or {}).get(proposal.get("action")) or {}
+    return {"counters": clean_tags(option.get("counters")), "in_part": clean_tags(option.get("in_part")),
+            "leaves_open": clean_tags(option.get("leaves_open")),
+            "plan": text(proposal.get("derived_plan"), 12) or None}
 
 
 # ----- reading records -----
@@ -499,7 +519,8 @@ def settle(item: dict[str, Any], change: Mapping[str, Any]) -> dict[str, Any]:
 
 
 EXPORTED = ("decision_id", "created_at", "system", "incident_id", "run_id", "report_id", "evidence_digest", "policy_sha256",
-            "policy_version", "window_start", "window_end", "assessment", "units", "flags", "anomalies", "options", "action",
+            "policy_version", "window_start", "window_end", "assessment", "units", "flags", "anomalies", "techniques",
+            "hypotheses", "countermeasures", "options", "action",
             "target", "acts_on", "parameters", "duration_seconds", "option", "steps", "selected_by", "reason", "replaces",
             "precedents", "cautioned", "gate", "automatic", "state", "answer", "outcome", "follow_up", "undo", "came_back",
             "caution")

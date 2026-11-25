@@ -29,7 +29,7 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from product import autonomy, gate
+from product import autonomy, countermeasures, gate
 from product.approvals import approvals
 from product.timeutil import timestamp
 from webapp import deps
@@ -110,6 +110,7 @@ class Inbox:
                             "label": self.connector.catalog.label(proposal["action"]),
                             "why": gate.why_waiting(proposal, entry["autonomy"]),
                             "past": self.past_lines(proposal),
+                            "techniques": countermeasures.lines(proposal),
                             "parked_at": entry["parked_at"]})
         decided = [{key: item.get(key) for key in ("action_id", "operation", "target", "state", "proposal_id")}
                    | {"reason": (item.get("gate") or {}).get("reason") or item.get("reason")}

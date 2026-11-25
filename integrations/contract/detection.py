@@ -36,6 +36,7 @@ from typing import Any, Callable, Mapping
 from product.detection.anomaly import SeriesRule
 from product.detection.predicates import MAX_CHECKS, NAME, check, predicate  # noqa: F401 - predicate is re-exported
 from product.detection.rules import PATH, RulePack, lookup, text
+from product.techniques import limit_tags, tags as technique_tags
 
 
 def checks(spec: Any) -> dict[str, Callable[[Mapping[str, Any], Any], str | None]]:
@@ -74,14 +75,17 @@ def counters(spec: Any) -> tuple[dict[str, SeriesRule], dict[str, tuple[str, ...
         raise ValueError("counters has scope, ignore and describe.")
     scope = {}
     for series, rule in (spec.get("scope") or {}).items():
-        if (not NAME.fullmatch(series) or type(rule) is not dict or set(rule) != {"new", "spike_floor", "drop_floor"}
+        if (not NAME.fullmatch(series) or type(rule) is not dict
+                or set(rule) - {"techniques"} != {"new", "spike_floor", "drop_floor"}
                 or type(rule["new"]) is not bool or any(rule[key] is not None and (type(rule[key]) not in (int, float)
                                                                                      or rule[key] < 0)
                                                         for key in ("spike_floor", "drop_floor"))):
-            raise ValueError(f"counters.scope.{series} has new, spike_floor and drop_floor.")
+            raise ValueError(f"counters.scope.{series} has new, spike_floor and drop_floor, and may list techniques.")
         scope[series] = SeriesRule(new=rule["new"], spike_floor=None if rule["spike_floor"] is None
                                    else float(rule["spike_floor"]),
-                                   drop_floor=None if rule["drop_floor"] is None else float(rule["drop_floor"]))
+                                   drop_floor=None if rule["drop_floor"] is None else float(rule["drop_floor"]),
+                                   techniques=technique_tags(rule["techniques"], where=f"counters.scope.{series}")
+                                   if "techniques" in rule else None)
     ignore = {}
     for label_name, values in (spec.get("ignore") or {}).items():
         if not NAME.fullmatch(label_name) or type(values) is not list or not all(type(v) is str for v in values):
@@ -132,3 +136,12 @@ class Detection:
     def classify(self, event: Mapping[str, Any], baseline: Any) -> tuple[str, str, str] | None:
         pack = self.pack(baseline)
         return pack.classify(event, baseline if type(baseline) is dict else {}) if pack is not None else None
+
+    def techniques(self, baseline: Any) -> dict[str, dict[str, tuple[str, ...] | None]]:
+        """Section T (D50): the techniques each rule, counted series and reviewed limit lists (None: not
+        reviewed for techniques; (): an explicit none)."""
+        pack = self.pack(baseline)
+        limits = baseline.get("metric_limits") if type(baseline) is dict else None
+        return {"rules": pack.techniques if pack is not None else {},
+                "series": {name: rule.techniques for name, rule in self.scope.items()},
+                "limits": limit_tags(limits)}

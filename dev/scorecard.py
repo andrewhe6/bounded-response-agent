@@ -8,7 +8,8 @@
 `--live` calls the model of the private settings, and needs `--cap`, the most calls it may make in all; each run
 also keeps decision 0002's cap. Live calls need Person A's go-ahead, and their record goes in docs/evaluation/. The
 systems are the vendored labs, in process, and frozen captures: nothing on this computer or in Docker is reached.
-`--out FOLDER` writes the card as JSON and as a table.
+`--out FOLDER` writes the card as JSON and as a table. The rows are the warehouse's (MX-), the portal's (PRT-), the
+sign-in app's (SGN-, section T) and the recorded runs'.
 """
 
 from __future__ import annotations

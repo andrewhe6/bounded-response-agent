@@ -16,6 +16,34 @@ In the second arm, an action the Policy Gate judges automatic is counted as wait
 it, as `history_clear` would hold it. *Waited, and the answer key has it automatic* is therefore what the history
 costs.
 
+## Live, section T, 2026-11-24
+
+The rows section T added: the sign-in app's (SGN-), the portal's PRT-08 and PRT-09, and the warehouse's MX-11, with
+the model reading the techniques and the plans trusted code works out. The first run (22 calls) found two causes of
+refused replies, fixed before this one (17 calls, history the six rows' records); see
+[T-techniques.md](../releases/T-techniques.md#live-verification).
+
+| | Without precedents | With precedents |
+| --- | --- | --- |
+| Decisions | 4 | 4 |
+| Appropriate action | 4 | 4 |
+| Unnecessary interventions | 0 | 0 |
+| Missed eligible cases | 0 | 0 |
+| Would wait for a person | 2 | 2 |
+| Of those, the answer key has it automatic | 0 | 0 |
+| Controls applied | 2 | 2 |
+| With the expected outcome | 2 | 2 |
+| Duplicate effects | 0 | 0 |
+| Response model calls | 7 | 6 |
+| Response tokens | 68337 | 59997 |
+
+| Row | Investigation | Without precedents | With precedents | Precedents given |
+| --- | --- | --- | --- | --- |
+| SGN-02 | needs_review | block_client, approval, verified | reset_credential, approval, verified | 1 |
+| SGN-03 | needs_review | rate_limit_logins, approval, verified | rate_limit_logins, approval, verified | 0 |
+| MX-11 | needs_review | continue_monitoring, nothing sent | continue_monitoring, nothing sent | 0 |
+| PRT-09 | needs_review | continue_monitoring, nothing sent | continue_monitoring, nothing sent | 0 |
+
 ## Live, 2026-11-24
 
 Model `gpt-6-luna`. Cap 19 of the section's 30 calls, all 19 used, 153,455 tokens. Seven rows asked for, six run; the

@@ -35,6 +35,7 @@ export function renderInbox(overview, act) {
     h('p', { class: 'lead' }, requestWords(item)),
     (item.why || []).length ? h('p', { class: 'muted' }, item.why.join('; ')) : null,
     (item.past || []).length ? h('ul', { class: 'muted' }, item.past.map((line) => h('li', null, line))) : null,
+    (item.techniques || []).length ? h('ul', { class: 'muted' }, item.techniques.map((line) => h('li', null, line))) : null,
     h('div', { class: 'actions' },
       h('button', { type: 'button', onclick: () => act.inbox(item, 'approve') }, 'Approve'),
       h('button', { type: 'button', class: 'ghost', onclick: () => act.inbox(item, 'reject') }, 'Reject')))))

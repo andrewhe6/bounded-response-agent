@@ -25,8 +25,10 @@ run or deploy anything.
   O, D18), each on one branch per repository, one commit per task, one pull request per repository; section
   Q's simplest connection and its loop (Q17–Q28), on the branch `attach`, safety boundary changes included;
   the cleanup (section X), its glossary and its fixes (X8, D45) included, on the branch `cleanup`;
-  reliability (section Z, D46–D48), safety boundary changes included, on the branch `reliability`; and the decision
-  history (section U, D49), its policy, manifest and automatic-check changes included, on the branch `history`.
+  reliability (section Z, D46–D48), safety boundary changes included, on the branch `reliability`; the decision
+  history (section U, D49), its policy, manifest and automatic-check changes included, on the branch `history`; and
+  attack knowledge (section T, D50–D52), its policy, manifest, contract, interface and safety boundary changes
+  included, on the branch `techniques` and the lab's branch of the same name.
 - When a plan task's work merges, tick its boxes in [CHECKLIST.md](CHECKLIST.md) in the same pull request.
 - After editing, summarize what changed, why, and how to verify it.
 
@@ -78,6 +80,12 @@ is retired and preserved at the `legacy-main` tag.
   without the rejected options. The operator's reason reaches it only as data in its input, never in its
   instructions; trusted code refuses a pick that repeats a rejected option or that is no less disruptive
   without saying why, and a re-thought proposal passes the Policy Gate like any other.
+- Attack knowledge (D50, D51) is evidence and suggestion, never authority. A technique tag, the Investigation
+  agent's hypothesis and a plan trusted code works out from ATT&CK and D3FEND change no option, rank, tier,
+  check or grant, and trusted code's own pick ignores them. A plan the Response agent proposes from them is its
+  own option and needs the operator's exact approval the first time; a countermeasure no connector declares is
+  a recommendation, never sent. Bounded Response runs only operations a system declares, on targets from the
+  evidence: never a command, a URL or a control a system doesn't offer.
 - The decision history (D30, D49) is evidence, never authority: an option that was rejected, failed, or was undone
   as wrong for the same unit waits for a person for at least 24 hours, and no record makes a check pass or an
   option more permissive. An unreadable history, or a decision that can't be recorded, runs nothing automatically.

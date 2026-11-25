@@ -1,4 +1,4 @@
-# Agent contract 1.2.0
+# Agent contract 1.3.0
 
 What a Docker system serves so that Bounded Response can watch it and, where the pinned policy allows,
 control it. This repository owns the contract. A system serves it natively (the document portal does, through `contract_kit`) or through an
@@ -12,7 +12,7 @@ system.
 
 ## Versions
 
-`contract_version` is `MAJOR.MINOR.PATCH`. This document is 1.2.0. A MINOR release adds optional
+`contract_version` is `MAJOR.MINOR.PATCH`. This document is 1.3.0. A MINOR release adds optional
 fields or routes; Bounded Response ignores neither, so it refuses a system whose MAJOR differs from the
 one its connector speaks, and reads a newer MINOR only for the fields it knows (every schema here
 refuses unknown fields, so a newer MINOR means a newer build).
@@ -38,6 +38,18 @@ show the new shapes):
   administrator's account). The system refuses them as it refuses any target it won't take (`422
   invalid_target`); listing them lets Bounded Response's draft protect them without you typing them.
   A reversal lists none: lifting a control needs only a well-formed target.
+
+**What 1.3.0 adds**, optional too, so a 1.2.0 answer is still a valid 1.3.0 answer: four kinds, each for a
+targeted action with a reversal, that always need a person's approval (decision D52):
+
+- *`block_client`*: refuse every request from one client, for a while (D3FEND's inbound traffic filtering).
+- *`end_sessions`*: end one account's open sessions and hold its sign-ins for a while (session termination).
+- *`reset_credential`*: one account must set a new password before it signs in again, until it does or the
+  reset is lifted (password rotation).
+- *`quarantine_file`*: put one document out of reach until it is released (content quarantine).
+- *A control the system ends by its own act*: when a person does what a control asked (sets a new password),
+  the system lifts it and records a `control_changed` event with `in_effect` false, the operation that applied
+  it and a short `reason` (`contract_kit`'s `end`), as an expiry does with `"reason": "expired"`.
 
 ## Listeners, identities and limits
 
@@ -89,7 +101,8 @@ show the new shapes):
 comes from Bounded Response's reviewed policy, and an action the system's pinned manifest doesn't list
 doesn't exist for Bounded Response. An action's `kind` is one of `restrict_flow`, `block_destination`,
 `revoke_credential`, `disable_account`, `isolate_host`, `rate_limit` (limit how often one target
-may do something), `failover`, `degrade`, `repair` or `reversal` (a reversal also names what it
+may do something), `failover`, `degrade`, `repair`, `block_client`, `end_sessions`, `reset_credential`,
+`quarantine_file` (1.3.0) or `reversal` (a reversal also names what it
 `reverses`). An action may run automatically only if its kind is one the code allows (`restrict_flow`, and
 `rate_limit` on one eligible target for a limited time), and only when the code, the pinned manifest and
 the pinned policy all allow it. A system may list

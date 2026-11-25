@@ -17,7 +17,7 @@ missing. Two rules shape the layout:
 | `integrations/` | The connectors: `contract/` and `warehouse/` |
 | `contract_kit/` | The agent contract's schemas and helper, which a Python system vendors |
 | `manifests/` | Shipped manifests, references and maps, pinned in `lock.json` |
-| `reference/` | The warehouse lab's reference and policy |
+| `reference/` | The warehouse lab's reference and policy; `reference/attack/`, the vetted subset of ATT&CK and D3FEND |
 | `templates/adapter/` | The adapter: code, Dockerfile, override and examples |
 | `deploy/` | The container image and its override |
 | `install/` | The installers |
@@ -51,6 +51,9 @@ missing. Two rules shape the layout:
 | `precedents.py` | The Response agent's read-only tool over one comparison's precedents |
 | `carried.py` | What is carried over from earlier in a run: answered units, approved changes |
 | `comparison.py` | The comparison, and the engine that computes it from a manifest |
+| `techniques.py` | The vetted subset of ATT&CK and D3FEND, read strictly: tags, countermeasures, coverage |
+| `technique_tool.py` | The read-only MCP tool over one vetted technique |
+| `countermeasures.py` | Beside the comparison: what each option counters, the plans trusted code works out, and what is missing |
 | `response.py` | The Response agent |
 | `gate.py` | The Policy Gate |
 | `autonomy.py` | The modes and the automatic checks |
@@ -163,6 +166,8 @@ missing. Two rules shape the layout:
 | `dev/check_setup.py` | The setup check, before an install |
 | `dev/vendor_kit.py` | Copies or checks the contract kit |
 | `dev/scorecard.py` | The scorecard: each row's decision with and without precedents, scored |
+| `dev/attack_knowledge.py` | Checks the vetted subset of ATT&CK and D3FEND, or trims it again from the releases |
+| `dev/coverage.py` | Writes each shipped system's technique coverage to `docs/systems/coverage.md` |
 | `dev/resilience.py` | An instance with one fault, for live runs |
 
 ## `tests/`

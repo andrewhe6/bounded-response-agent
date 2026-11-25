@@ -64,7 +64,8 @@ def test_the_wheel_carries_everything_the_agent_reads_at_run_time(wheel):
                    "bounded_agent/hub_static/index.html", "templates/adapter/adapter.py",
                    "templates/adapter/Dockerfile", "contract_kit/system.py", "contract_kit/schemas/ready.schema.json",
                    "manifests/lock.json", "manifests/portal/manifest.json", "manifests/portal/reference.json",
-                   "reference/warehouse_reference.json", "deploy/Dockerfile", "config/overrides.example.toml"):
+                   "reference/warehouse_reference.json", "reference/attack/SOURCE.json", "deploy/Dockerfile",
+                   "config/overrides.example.toml"):
         assert needed in names, needed
     # Nothing private, generated or clone-only.
     assert not [name for name in names if name.split("/")[0] in {"tests", "dev", "runtime", "secrets", ".venv", "docs"}]
@@ -88,11 +89,13 @@ def test_an_installed_agent_finds_its_files_with_no_clone_beside_it(wheel, tmp_p
         "from integrations.contract.manifest import load\n"
         "from integrations.warehouse.reference import REFERENCE_PATH\n"
         "from bounded_agent import check_setup\n"
+        "from product import techniques\n"
         "portal = load('portal')\n"
         "print(json.dumps({'clone': paths.CLONE, 'root': str(paths.ROOT), 'runtime': str(paths.runtime_dir()),\n"
         "  'hint': paths.runtime_hint(), 'portal_pinned': portal.pinned, 'portal_folder': str(portal.folder),\n"
         "  'reference': REFERENCE_PATH.is_file(), 'template': paths.shipped('config/overrides.example.toml').is_file(),\n"
         "  'adapter': paths.shipped('templates/adapter/adapter.py').is_file(),\n"
+        "  'techniques': techniques.knowledge() is not None,\n"
         "  'pins': check_setup.pinned_requirements()}))\n")
     environment = {key: value for key, value in os.environ.items()
                    if key not in {paths.ENV, paths.RUNTIME_ENV, paths.RUNTIME_ROOT_ENV, paths.SYSTEM_ENV,
@@ -105,7 +108,7 @@ def test_an_installed_agent_finds_its_files_with_no_clone_beside_it(wheel, tmp_p
     # An installed agent keeps its runtime state outside its packages, and outside every repository.
     assert Path(found["runtime"]) == Path.home() / ".bounded-response-runtime" / "default" == Path(found["hint"])
     assert found["portal_pinned"] is True and Path(found["portal_folder"]) == site / "manifests" / "portal"
-    assert found["reference"] and found["template"] and found["adapter"]
+    assert found["reference"] and found["template"] and found["adapter"] and found["techniques"]
     assert found["pins"] == {"mcp": "2.2.0", "openai": "3.19.2", "starlette": "1.7.0", "uvicorn": "0.54.0"}
 
 
