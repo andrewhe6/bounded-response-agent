@@ -355,7 +355,11 @@
         "event_type": "process_start"
       },
       "check": "process_unexpected",
-      "summary": "new process {detail.process} started on {source_asset}{as_account}; {reason}"
+      "summary": "new process {detail.process} started on {source_asset}{as_account}; {reason}",
+      "techniques": [
+        "T1036.005",
+        "T1078"
+      ]
     },
     {
       "id": "R2",
@@ -366,7 +370,12 @@
         "source_asset": "gateway"
       },
       "check": "flow_unapproved",
-      "summary": "{detail.process}'s upload to {detail.destination} {outcome_text}; the baseline doesn't approve that path"
+      "summary": "{detail.process}'s upload to {detail.destination} {outcome_text}; the baseline doesn't approve that path",
+      "techniques": [
+        "T1041",
+        "T1048",
+        "T1567"
+      ]
     },
     {
       "id": "R4",
@@ -380,7 +389,8 @@
           "failed"
         ]
       },
-      "summary": "approved upload by {detail.process} to {detail.destination} {outcome_text}"
+      "summary": "approved upload by {detail.process} to {detail.destination} {outcome_text}",
+      "techniques": []
     },
     {
       "id": "R3",
@@ -390,7 +400,12 @@
         "event_type": "db_query"
       },
       "check": "read_unallowed",
-      "summary": "{detail.process} as {detail.account} read {detail.rows} rows of {detail.table} ({detail.query}); the baseline doesn't allow that read"
+      "summary": "{detail.process} as {detail.account} read {detail.rows} rows of {detail.table} ({detail.query}); the baseline doesn't allow that read",
+      "techniques": [
+        "T1005",
+        "T1119",
+        "T1213"
+      ]
     },
     {
       "id": "R4",
@@ -399,7 +414,8 @@
       "match": {
         "event_type": "control_denial"
       },
-      "summary": "{source_asset} refused an activity: {detail.reason}"
+      "summary": "{source_asset} refused an activity: {detail.reason}",
+      "techniques": []
     },
     {
       "id": "R5",
@@ -408,7 +424,10 @@
       "match": {
         "event_type": "control_changed"
       },
-      "summary": "a control changed outside Bounded Response: {action_label} ({detail.target|80})"
+      "summary": "a control changed outside Bounded Response: {action_label} ({detail.target|80})",
+      "techniques": [
+        "T1685"
+      ]
     },
     {
       "id": "R6",
@@ -418,7 +437,8 @@
         "event_type": "health_condition",
         "detail.available": false
       },
-      "summary": "the order service reports it is unavailable"
+      "summary": "the order service reports it is unavailable",
+      "techniques": []
     },
     {
       "id": "I1",
@@ -428,7 +448,8 @@
         "event_type": "change_record",
         "detail.status": "approved"
       },
-      "summary": "approved change {detail.change_id} recorded for {detail.process}: {detail.purpose|80}"
+      "summary": "approved change {detail.change_id} recorded for {detail.process}: {detail.purpose|80}",
+      "techniques": []
     }
   ],
   "counters": {
@@ -436,17 +457,27 @@
       "gateway_bytes_total": {
         "new": true,
         "spike_floor": 1048576,
-        "drop_floor": null
+        "drop_floor": null,
+        "techniques": [
+          "T1041",
+          "T1048",
+          "T1030"
+        ]
       },
       "inventory_rows_read_total": {
         "new": true,
         "spike_floor": 5000,
-        "drop_floor": null
+        "drop_floor": null,
+        "techniques": [
+          "T1005",
+          "T1119"
+        ]
       },
       "orders_total": {
         "new": false,
         "spike_floor": null,
-        "drop_floor": 6
+        "drop_floor": 6,
+        "techniques": []
       }
     },
     "ignore": {

@@ -165,6 +165,7 @@ missing. Two rules shape the layout:
 | `dev/vendor_kit.py` | Copies or checks the contract kit |
 | `dev/scorecard.py` | The scorecard: each row's decision with and without precedents, scored |
 | `dev/attack_knowledge.py` | Checks the vetted subset of ATT&CK and D3FEND, or trims it again from the releases |
+| `dev/coverage.py` | Writes each shipped system's technique coverage to `docs/systems/coverage.md` |
 | `dev/resilience.py` | An instance with one fault, for live runs |
 
 ## `tests/`

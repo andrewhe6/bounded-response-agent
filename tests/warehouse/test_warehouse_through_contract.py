@@ -303,7 +303,7 @@ def test_mx10_through_the_adapter_the_siphon_is_flagged_by_its_volume_and_blocke
     w.tick(w.browser, w.app)
     flagged = log(w.browser, "alert")
     assert len(flagged) == 1 and " · R" not in flagged[0], flagged
-    assert "over the reviewed limit L1 of 1.0 MiB · A4, ANOM-" in flagged[0], flagged
+    assert "over the reviewed limit L1 of 1.0 MiB (consistent with T1041, T1020) · A4, ANOM-" in flagged[0], flagged
     overview = analyze(w)
     response, proposal_ = overview["response"], overview["response"]["proposal"]
     assert proposal_["action"] == "block_one_destination" and response["status"] == "completed", response

@@ -171,6 +171,10 @@ class ContractConnector:
         """The reviewed baseline's rule pack (or the manifest's default) over the manifest's checks."""
         return self.detection.classify(event, view)
 
+    def technique_tags(self, baseline: Any) -> dict[str, dict[str, Any]]:
+        """Section T (D50): the techniques the reviewed rules, counted series and limits list."""
+        return self.detection.techniques(baseline)
+
     def applied_controls(self, controls: Mapping[str, Any]) -> list[str]:
         return scanning.applied(self.manifest, controls)
 

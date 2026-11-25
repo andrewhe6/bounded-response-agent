@@ -15,6 +15,7 @@ from integrations.warehouse.settings import load_warehouse_settings
 from product.carried import NOTHING, frozen
 from product.comparison import INCOMPLETE, PART_WINDOW, WHOLE_RUN, WHOLE_WINDOW
 from product.investigation import INVESTIGATION_TOOL_NAMES
+from product.techniques import clean as clean_tags
 from integrations.warehouse.reference import WarehouseReferenceStore
 from product.timeutil import in_window, timestamp
 
@@ -283,7 +284,7 @@ def validate_metrics(data, run_id=None):
 
 # An anomaly the watch's detector found (product/detection/anomaly.py), as a capture holds it.
 ANOMALY_KEYS = {"anomaly_id", "rule", "kind", "run_id", "series", "labels", "observed_per_minute",
-                "learned_per_minute", "limit", "interval_seconds", "summary"}
+                "learned_per_minute", "limit", "interval_seconds", "summary", "techniques"}
 MAX_ANOMALIES = 20
 
 
@@ -291,10 +292,10 @@ def frozen_anomalies(anomalies, run_id):
     """This run's alert anomalies of the right shape, newest 20, as plain data: what a capture keeps."""
     kept = []
     for item in anomalies or ():
-        if (type(item) is dict and set(item) == ANOMALY_KEYS and item["run_id"] == run_id and item["kind"] == "alert"
+        if (type(item) is dict and set(item) | {"techniques"} == ANOMALY_KEYS and item["run_id"] == run_id and item["kind"] == "alert"
                 and type(item["anomaly_id"]) is str and re.fullmatch(r"ANOM-[A-F0-9]{12}", item["anomaly_id"])
                 and type(item["summary"]) is str and len(item["summary"]) <= 240):
-            kept.append(json.loads(json.dumps(item)))
+            kept.append(json.loads(json.dumps({**item, "techniques": clean_tags(item.get("techniques"))})))
     return kept[-MAX_ANOMALIES:]
 
 

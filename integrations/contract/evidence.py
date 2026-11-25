@@ -30,11 +30,12 @@ from product.carried import frozen
 from product.comparison import INCOMPLETE, PART_WINDOW, WHOLE_RUN, WHOLE_WINDOW
 from product.investigation import INVESTIGATION_TOOL_NAMES
 from product.reference_store import ReferenceStore
+from product.techniques import clean as clean_tags
 from product.timeutil import in_window, timestamp
 
 # An anomaly the watch's detector found (product/detection/anomaly.py), as a capture holds it.
 ANOMALY_KEYS = {"anomaly_id", "rule", "kind", "run_id", "series", "labels", "observed_per_minute",
-                "learned_per_minute", "limit", "interval_seconds", "summary"}
+                "learned_per_minute", "limit", "interval_seconds", "summary", "techniques"}
 MAX_ANOMALIES = 20
 EVENT_KEYS = ("run_id", "events", "latest_sequence", "first_retained", "dropped_events", "truncated")
 
@@ -43,10 +44,10 @@ def frozen_anomalies(anomalies: Any, run_id: str) -> list[dict[str, Any]]:
     """This run's alert anomalies of the right shape, newest 20, as plain data."""
     kept = []
     for item in anomalies or ():
-        if (type(item) is dict and set(item) == ANOMALY_KEYS and item["run_id"] == run_id and item["kind"] == "alert"
+        if (type(item) is dict and set(item) | {"techniques"} == ANOMALY_KEYS and item["run_id"] == run_id and item["kind"] == "alert"
                 and type(item["anomaly_id"]) is str and re.fullmatch(r"ANOM-[A-F0-9]{12}", item["anomaly_id"])
                 and type(item["summary"]) is str and len(item["summary"]) <= 240):
-            kept.append(json.loads(json.dumps(item)))
+            kept.append(json.loads(json.dumps({**item, "techniques": clean_tags(item.get("techniques"))})))
     return kept[-MAX_ANOMALIES:]
 
 

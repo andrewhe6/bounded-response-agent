@@ -283,6 +283,86 @@ def tags(value: Any, *, where: str) -> tuple[str, ...]:
     return tuple(value)
 
 
+EMPTY_TAGS: dict[str, dict[str, Any]] = {"rules": {}, "series": {}, "limits": {}}
+
+
+def tag_map(connector: Any, baseline: Any) -> dict[str, dict[str, Any]]:
+    """What a connector's reviewed rules, counted series and limits list (`technique_tags`), or nothing
+    for a connector that doesn't say. Never raises: tags are evidence, and their absence only says less."""
+    getter = getattr(connector, "technique_tags", None)
+    if getter is None:
+        return EMPTY_TAGS
+    try:
+        found = getter(baseline)
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return EMPTY_TAGS
+    if type(found) is not dict or not all(type(found.get(key)) is dict for key in EMPTY_TAGS):
+        return EMPTY_TAGS
+    return found
+
+
+def rule_tags(found: Mapping[str, Any], rule: Any) -> list[str]:
+    """The techniques one rule lists, from a tag map."""
+    return clean((found.get("rules") or {}).get(rule))
+
+
+def label_list(values: Iterable[str]) -> str:
+    """`T1110 Brute Force, T1078 Valid Accounts`, for a log line."""
+    vetted = knowledge()
+    return ", ".join(vetted.label(item) if vetted else item for item in values)
+
+
+def observed(matches: Iterable[tuple[str, str]], anomalies: Iterable[Mapping[str, Any]],
+             found: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The techniques what Detection flagged is consistent with, in the order first seen: each with the
+    rules and anomalies that tag it and the events and anomalies behind it (at most 12 each). `matches`
+    are (event ID, rule ID) of alert matches. Evidence to weigh, never proof of intent."""
+    vetted = knowledge()
+    out: dict[str, dict[str, Any]] = {}
+
+    def entry(technique: str) -> dict[str, Any]:
+        return out.setdefault(technique, {"id": technique, "name": vetted.name(technique) if vetted else technique,
+                                          "from": [], "event_ids": [], "anomaly_ids": []})
+
+    for event_id, rule in matches:
+        for technique in rule_tags(found, rule):
+            item = entry(technique)
+            if rule not in item["from"]:
+                item["from"].append(rule)
+            if event_id not in item["event_ids"] and len(item["event_ids"]) < 12:
+                item["event_ids"].append(event_id)
+    for anomaly in anomalies:
+        if type(anomaly) is not dict:
+            continue
+        for technique in clean(anomaly.get("techniques")):
+            item = entry(technique)
+            source = str((anomaly.get("limit") or {}).get("id") or anomaly.get("rule"))[:20]
+            if source not in item["from"]:
+                item["from"].append(source)
+            if anomaly.get("anomaly_id") not in item["anomaly_ids"] and len(item["anomaly_ids"]) < 12:
+                item["anomaly_ids"].append(str(anomaly.get("anomaly_id"))[:20])
+    return list(out.values())[:24]
+
+
+def limit_tags(limits: Any) -> dict[str, tuple[str, ...] | None]:
+    """Each reviewed limit's techniques, from a baseline's `metric_limits`; a malformed list counts as not reviewed."""
+    found: dict[str, tuple[str, ...] | None] = {}
+    for limit in limits if type(limits) is list else ():
+        if type(limit) is dict and type(limit.get("id")) is str:
+            try:
+                found[limit["id"]] = tags(limit["techniques"], where=f"Limit {limit['id']}") if "techniques" in limit else None
+            except ValueError:
+                found[limit["id"]] = None
+    return found
+
+
+def clean(value: Any) -> list[str]:
+    """Tags carried in data (an anomaly, a flag, a record), kept only if well formed: at most six ATT&CK IDs."""
+    if type(value) not in (list, tuple):
+        return []
+    return list(dict.fromkeys(item for item in value if type(item) is str and ATTACK_ID.fullmatch(item)))[:MAX_TAGS]
+
+
 def countermeasure_tags(value: Any, *, where: str) -> tuple[str, ...]:
     """A reviewed list of the D3FEND techniques an action applies (`d3fend`), at most six, or `[]`."""
     if type(value) is not list or len(value) > MAX_TAGS or len(set(value)) != len(value) or not all(
@@ -293,3 +373,21 @@ def countermeasure_tags(value: Any, *, where: str) -> tuple[str, ...]:
         unknown = ", ".join(item for item in value if not vetted.is_d3fend(item))
         raise ValueError(f"{where} names D3FEND techniques outside the vetted subset: {unknown}.")
     return tuple(value)
+
+
+def coverage(found: Mapping[str, Any]) -> dict[str, Any]:
+    """A system's coverage (T2): the vetted techniques its reviewed rules, counted series and limits can see,
+    with what sees each; what isn't reviewed for techniques yet; and the vetted techniques nothing sees."""
+    seen: dict[str, list[str]] = {}
+    unreviewed: list[str] = []
+    for kind, prefix in (("rules", ""), ("series", "series "), ("limits", "limit ")):
+        for name, listed in sorted((found.get(kind) or {}).items()):
+            if listed is None:
+                unreviewed.append(prefix + name)
+            for technique in clean(listed):
+                if prefix + name not in seen.setdefault(technique, []):
+                    seen[technique].append(prefix + name)
+    vetted = knowledge()
+    unseen = sorted(technique for technique in (vetted.attack if vetted else {}) if technique not in seen
+                    and not any(child.startswith(technique + ".") for child in seen))
+    return {"seen": dict(sorted(seen.items())), "unreviewed": unreviewed, "unseen": unseen}

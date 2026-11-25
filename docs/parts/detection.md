@@ -60,8 +60,21 @@ A rule is reviewed data in the reference's baseline (`detection_rules`) or the m
   `at_most`, `present`, `not`, `any`, `all`).
 - `threshold` counts repeats: `{"count": 5, "seconds": 60, "by": "detail.address"}`.
 - `{"standard": "repeated_failed_logins"}` includes the standard rule S1 for the standard `login` event.
+- `techniques` lists the ATT&CK techniques a match is consistent with, from the
+  [vetted subset](../../reference/attack/NOTICE.md), or `[]` for none: `"techniques": ["T1041", "T1567"]`. A
+  standard rule carries its own (S1: `T1110`, Brute Force). A counted series in the manifest
+  (`counters.scope`) and a reviewed limit (`metric_limits`) list theirs the same way, and an anomaly carries
+  them.
 
 Without a readable baseline nothing counts as approved, so more is flagged, not less.
+
+### Techniques are evidence
+
+A tag says that what was flagged is consistent with a technique: never proof of intent, and never
+authority. It changes no flag, no action, no tier and no grant. The log line, the incident, the Evidence tab
+and the decision record carry it; the Investigation and Response agents read it as evidence to weigh.
+[Technique coverage](../systems/coverage.md) shows, for each shipped system, what its rules can see and what
+nothing can.
 
 ## The anomaly detector
 

@@ -118,28 +118,28 @@
   "rules": [
     {"id": "P1", "kind": "alert", "title": "an upload on a path the baseline doesn't approve",
      "match": {"event_type": "sync_upload", "detail.probe": false}, "check": "flow_unapproved",
-     "summary": "{detail.process}'s upload of {detail.documents} {detail.folder} documents to {detail.destination} {outcome_text}; {reason}"},
+     "summary": "{detail.process}'s upload of {detail.documents} {detail.folder} documents to {detail.destination} {outcome_text}; {reason}", "techniques": ["T1567", "T1537"]},
     {"id": "P2", "kind": "alert", "title": "a process the baseline doesn't list",
      "match": {"event_type": "process_started"}, "check": "process_unknown",
-     "summary": "{detail.process} started on {source_asset} as {detail.account}; {reason}"},
+     "summary": "{detail.process} started on {source_asset} as {detail.account}; {reason}", "techniques": ["T1036.005", "T1059"]},
     {"id": "P3", "kind": "alert", "title": "document access outside a key's ordinary use",
      "match": {"event_type": "document_access", "detail.probe": false}, "check": "access_unusual",
-     "summary": "a {detail.operation} of {detail.documents} {detail.folder} documents with {detail.key} {outcome_text}; {reason}"},
+     "summary": "a {detail.operation} of {detail.documents} {detail.folder} documents with {detail.key} {outcome_text}; {reason}", "techniques": ["T1213", "T1550.001", "T1565.001", "T1485"]},
     {"id": "P4", "kind": "alert", "title": "a request a control refused",
      "match": {"event_type": "document_access", "outcome": "denied", "detail.probe": false},
-     "summary": "a {detail.operation} with {detail.key} was refused ({detail.reason})"},
+     "summary": "a {detail.operation} with {detail.key} was refused ({detail.reason})", "techniques": []},
     {"id": "P5", "kind": "alert", "title": "a control changed outside Bounded Response",
      "match": {"event_type": "control_changed"},
-     "summary": "a control changed outside Bounded Response: {action_label} ({detail.target|80})"},
+     "summary": "a control changed outside Bounded Response: {action_label} ({detail.target|80})", "techniques": ["T1685"]},
     {"id": "P6", "kind": "alert", "title": "a service unavailable",
      "match": {"event_type": "health_condition", "detail.available": false},
-     "summary": "{detail.service} stopped answering portal-api"}
+     "summary": "{detail.service} stopped answering portal-api", "techniques": []}
   ],
   "counters": {
     "scope": {
-      "documents_read": {"new": false, "spike_floor": 30, "drop_floor": null},
-      "documents_written": {"new": true, "spike_floor": 10, "drop_floor": null},
-      "upload_bytes": {"new": true, "spike_floor": 50000, "drop_floor": null}
+      "documents_read": {"new": false, "spike_floor": 30, "drop_floor": null, "techniques": ["T1213"]},
+      "documents_written": {"new": true, "spike_floor": 10, "drop_floor": null, "techniques": ["T1565.001", "T1485"]},
+      "upload_bytes": {"new": true, "spike_floor": 50000, "drop_floor": null, "techniques": ["T1567", "T1030"]}
     },
     "ignore": {"outcome": ["denied", "failed"]},
     "describe": {

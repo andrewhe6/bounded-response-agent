@@ -16,6 +16,7 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from product import techniques
 from webapp import deps
 
 NO_STORE = {"Cache-Control": "no-store"}
@@ -257,13 +258,17 @@ class Overview:
         cited_anomalies = {"report": set(report.get("anomaly_ids") or []),
                            "proposal": set(proposal.get("anomaly_ids") or [])}
         rows = []
-        view = self.connector.baseline_view(self.watch.baseline())
+        record = self.watch.baseline()
+        view = self.connector.baseline_view(record)
+        tags = techniques.tag_map(self.connector, record)
         for event in events:
             # Events written while Bounded Response's own control or probes ran were never scanned: no rule.
             match = None if event["event_id"] in self.watch.skipped else self.connector.classify(event, view)
             rows.append({**deepcopy(event),
                          "rule": match[0] if match else None, "flag": match[1] if match else None,
                          "summary": match[2] if match else None,
+                         # T2 (D50): what the match is consistent with; evidence, never proof.
+                         "techniques": techniques.rule_tags(tags, match[0]) if match and match[1] == "alert" else [],
                          "agent_run": event["event_id"] in self.watch.skipped,
                          "cited_by": [name for name, ids in cited.items() if event["event_id"] in ids]})
         return JSONResponse({"run_id": scan.get("run_id"), "sequence": scan.get("sequence"),

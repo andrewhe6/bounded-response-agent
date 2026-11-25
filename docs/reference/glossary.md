@@ -108,6 +108,16 @@ An instance runs one loop. Each part of it is a **stage**.
 | **business function** | One named part of the mission, in a map or a manifest. |
 | **business impact** | What an option would interrupt. |
 
+## Attack knowledge
+
+| Term | Meaning |
+| --- | --- |
+| **technique** | One entry of MITRE ATT&CK (what attackers do), such as `T1110` Brute Force. |
+| **countermeasure** | One entry of MITRE D3FEND (what counters it), such as `D3-OTF` Outbound Traffic Filtering. |
+| **vetted subset** | The ATT&CK and D3FEND entries Bounded Response reads, pinned in `reference/attack/`. |
+| **tag** | A technique a reviewed rule, series or limit says a flag is consistent with. Evidence, never proof or authority. |
+| **coverage** | What a system's rules can see of the vetted subset, and what its actions counter. |
+
 ## Authority
 
 | Term | Meaning |

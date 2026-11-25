@@ -22,12 +22,13 @@ from typing import Any, Mapping
 from product.detection.anomaly import SeriesRule
 
 SCOPE = {
-    # A spike must exceed the learned rate by 1 MiB a minute: ambient uploads stay under 300 KiB.
-    "gateway_bytes_total": SeriesRule(new=True, spike_floor=1048576.0),
-    # Ambient stock reads stay under 2,400 rows a minute.
-    "inventory_rows_read_total": SeriesRule(new=True, spike_floor=5000.0),
-    # Each lane submits about 20 ambient orders a minute.
-    "orders_total": SeriesRule(drop_floor=6.0),
+    # A spike must exceed the learned rate by 1 MiB a minute: ambient uploads stay under 300 KiB. A new or
+    # spiking upload flow is consistent with exfiltration over it (section T, D50: evidence, never proof).
+    "gateway_bytes_total": SeriesRule(new=True, spike_floor=1048576.0, techniques=("T1041", "T1048", "T1030")),
+    # Ambient stock reads stay under 2,400 rows a minute. A new or spiking reader is consistent with collection.
+    "inventory_rows_read_total": SeriesRule(new=True, spike_floor=5000.0, techniques=("T1005", "T1119")),
+    # Each lane submits about 20 ambient orders a minute. A drop is a note, consistent with no technique.
+    "orders_total": SeriesRule(drop_floor=6.0, techniques=()),
 }
 IGNORE = {"outcome": ("denied", "failed")}
 

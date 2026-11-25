@@ -27,7 +27,8 @@
             "event_type": "login",
             "outcome": "denied"
           },
-          "summary": "a sign-in as {detail.user} from {detail.address} was refused"
+          "summary": "a sign-in as {detail.user} from {detail.address} was refused",
+          "techniques": []
         }
       ]
     }

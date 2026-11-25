@@ -370,7 +370,8 @@ def test_mx10_the_siphon_is_flagged_by_its_volume_and_blocked_after_approval(m):
     flagged = log(m.browser, "alert")
     assert len(flagged) == 1 and " · R" not in flagged[0]  # no rule: the counters flag it
     assert flagged[0].startswith("flagged: inventory-reconciler's uploads from workstation-07 to archive.example.test "
-                                 "reached ") and "over the reviewed limit L1 of 1.0 MiB · A4, ANOM-" in flagged[0]
+                                 "reached ") and ("over the reviewed limit L1 of 1.0 MiB (consistent with T1041, T1020) · A4, ANOM-"
+                                                 in flagged[0])
     anomaly_id = flagged[0].rsplit(", ", 1)[1]
     ambient_tick(m.lab.labs, 2)
     tick(m.browser, m.app)

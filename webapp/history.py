@@ -15,7 +15,7 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from product import autonomy, decision_history
+from product import autonomy, decision_history, techniques
 from product.detection.rules import lookup
 from product.integration import served_system
 from product.precedents import TOOL, views
@@ -57,6 +57,13 @@ class DecisionHistory:
         anomalies = [item for item in getattr(evidence, "anomalies", None) or () if type(item) is dict]
         return [{"rule": rule, "count": count} for rule, count in sorted(rules.items())], anomalies, events
 
+    def techniques_in(self, flags: list[dict[str, Any]], anomalies: list[dict[str, Any]]) -> list[str]:
+        """T2 (D50): the techniques the flags and anomalies are consistent with, from the reviewed lists."""
+        found = techniques.tag_map(self.connector, self.watch.baseline())
+        tagged = [tag for item in flags for tag in techniques.rule_tags(found, item["rule"])]
+        tagged += [tag for item in anomalies for tag in techniques.clean(item.get("techniques"))]
+        return list(dict.fromkeys(tagged))
+
     def record_decision(self, proposal: dict[str, Any], evidence: Any = None) -> bool:
         """One decision's record, before anything is decided on it; and whether a past control's unit came
         back, which this capture may show."""
@@ -68,7 +75,8 @@ class DecisionHistory:
             now = datetime.now(timezone.utc)
             record = decision_history.record(
                 proposal, system=served_system(self.connector), report=self.investigation_state.get("report"),
-                incident_id=(self.incidents.current or {}).get("incident_id"), flags=flags, anomalies=anomalies, now=now)
+                incident_id=(self.incidents.current or {}).get("incident_id"), flags=flags, anomalies=anomalies,
+                techniques=self.techniques_in(flags, anomalies), now=now)
             monitoring = proposal.get("action") == self.connector.catalog.MONITORING
             if monitoring:
                 record["state"] = "monitoring"

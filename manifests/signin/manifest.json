@@ -88,7 +88,8 @@
         "event_type": "login",
         "outcome": "denied"
       },
-      "summary": "a sign-in as {detail.user} from {detail.address} was refused"
+      "summary": "a sign-in as {detail.user} from {detail.address} was refused",
+      "techniques": []
     }
   ],
   "counters": {
@@ -96,7 +97,10 @@
       "logins": {
         "new": false,
         "spike_floor": 20,
-        "drop_floor": null
+        "drop_floor": null,
+        "techniques": [
+          "T1110"
+        ]
       }
     },
     "ignore": {},

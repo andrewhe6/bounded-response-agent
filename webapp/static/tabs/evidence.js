@@ -27,17 +27,18 @@ export async function loadEvidence() {
   const anomalies = data.anomalies || [];
   fill(byId('evidence-anomalies'), anomalies.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'table' },
     h('caption', null, 'Anomalies in the counters'),
-    h('thead', null, h('tr', null, ['Anomaly', 'Rule', 'What was measured', 'Cited by'].map((name) => h('th', { scope: 'col' }, name)))),
+    h('thead', null, h('tr', null, ['Anomaly', 'Rule', 'What was measured', 'Consistent with', 'Cited by'].map((name) => h('th', { scope: 'col' }, name)))),
     h('tbody', null, anomalies.slice().reverse().map((item) => h('tr', { class: 'flagged' },
       h('td', { class: 'mono' }, item.anomaly_id),
       h('td', null, h('span', { title: RULES[item.rule] || '' }, `${item.rule} ${RULES[item.rule] || ''}`)),
       h('td', null, item.summary),
+      h('td', { class: 'mono' }, (item.techniques || []).join(', ') || '–'),
       h('td', null, (item.cited_by || []).join(', ') || '–')))))) : null);
   byId('evidence-note').textContent = data.run_id
     ? `Run ${data.run_id.slice(0, 8)}… · ${data.events.length} events${data.complete === false ? ' · incomplete' : ''} · read ${localTime(data.scanned_at)}`
     : 'No scan yet.';
   fill(byId('evidence-table'),
-    h('thead', null, h('tr', null, ['Event', 'Time', 'Source', 'Type', 'Details', 'Rule', 'Cited by'].map((name) => h('th', { scope: 'col' }, name)))),
+    h('thead', null, h('tr', null, ['Event', 'Time', 'Source', 'Type', 'Details', 'Rule', 'Consistent with', 'Cited by'].map((name) => h('th', { scope: 'col' }, name)))),
     h('tbody', null, rows.slice().reverse().map((event) => h('tr', {
       id: `event-${event.event_id}`,
       class: [event.rule && event.flag === 'alert' && 'flagged', highlighted.has(event.event_id) && 'highlight'],
@@ -49,6 +50,8 @@ export async function loadEvidence() {
     h('td', null, describe(event), event.outcome !== 'observed' ? h('span', { class: 'health-bad' }, ` (${event.outcome})`) : null),
     h('td', null, event.rule ? h('span', { title: RULES[event.rule] || '' }, `${event.rule} ${RULES[event.rule] || ''}`)
       : event.agent_run ? h('span', { class: 'muted' }, "Bounded Response's own control or probe: not scanned") : '–'),
+    h('td', { class: 'mono', title: 'A technique tag is evidence to weigh, never proof of intent' },
+      (event.techniques || []).join(', ') || '–'),
     h('td', null, event.cited_by.join(', ') || '–')))));
   const first = [...highlighted][0];
   if (first) {

@@ -25,6 +25,11 @@ A pack may also include a standard rule by name (`{"standard": "repeated_failed_
 optional `threshold` of its own): reviewed detection for the agent contract's standard event types
 (a `login`), the same for every source that reports them (`STANDARD_RULES`).
 
+`techniques`, optional (section T, D50), lists the ATT&CK techniques of the vetted subset
+(product/techniques.py) that a match is consistent with, or `[]` for an explicit none; a rule without
+it isn't reviewed for techniques yet. A standard rule carries its own. A tag is evidence to weigh,
+never proof of intent and never authority: it changes no flag, action, tier or grant.
+
 The rule pack is data: the reviewed baseline holds the one that runs, and a connector ships the same
 pack as its default for when the reference is unavailable, so detection fails toward review. The
 checks and computed fields stay code, named, so a pack can only combine what the connector offers.
@@ -38,9 +43,11 @@ from collections import OrderedDict
 from datetime import datetime, timedelta
 from typing import Any, Callable, Mapping, Sequence
 
+from product.techniques import tags as technique_tags
+
 KINDS = ("alert", "info")
 RULE_KEYS = {"id", "kind", "title", "match", "summary"}
-OPTIONAL_KEYS = {"check", "threshold"}
+OPTIONAL_KEYS = {"check", "threshold", "techniques"}
 ID = re.compile(r"^[A-Z][0-9]{1,2}$")
 PATH = re.compile(r"^[a-z_]{1,40}(\.[a-z_]{1,40})?$")
 PLACEHOLDER = re.compile(r"\{([a-z_]{1,40}(?:\.[a-z_]{1,40})?)(?:\|([0-9]{1,3}))?\}")
@@ -58,7 +65,8 @@ STANDARD_RULES: dict[str, dict[str, Any]] = {
         "match": {"event_type": "login", "outcome": ["denied", "failed"]},
         "threshold": {"count": 5, "seconds": 60, "by": "detail.address"},
         "summary": "{repeat_count} failed sign-ins from {detail.address} within {repeat_seconds} seconds on "
-                   "{source_asset}, the latest as {detail.user}"},
+                   "{source_asset}, the latest as {detail.user}",
+        "techniques": ["T1110"]},
 }
 STANDARD_IDS = frozenset(rule["id"] for rule in STANDARD_RULES.values())
 
@@ -177,6 +185,8 @@ class RulePack:
             if (not PATH.fullmatch(path) or not 1 <= len(values) <= MAX_VALUES
                     or not all(_scalar(value) for value in values)):
                 raise ValueError(f"A rule's match on {path} is malformed.")
+        if "techniques" in rule:
+            technique_tags(rule["techniques"], where=f"Rule {rule['id']}")
         if "check" in rule and rule["check"] not in self.checks:
             raise ValueError(f"A rule names a check the connector doesn't offer: {rule['check']}.")
         threshold = rule.get("threshold")
@@ -203,6 +213,15 @@ class RulePack:
         for rule in self.rules:
             titles.setdefault(rule["id"], rule["title"])
         return titles
+
+    @property
+    def techniques(self) -> dict[str, tuple[str, ...] | None]:
+        """Each rule ID with the techniques its first entry lists: a tuple (empty for an explicit none),
+        or None where the rule isn't reviewed for techniques."""
+        found: dict[str, tuple[str, ...] | None] = {}
+        for rule in self.rules:
+            found.setdefault(rule["id"], tuple(rule["techniques"]) if "techniques" in rule else None)
+        return found
 
     def classify(self, event: Mapping[str, Any], view: Any) -> tuple[str, str, str] | None:
         """The rule an event matches, as (rule ID, kind, summary), or None. A threshold rule that

@@ -57,6 +57,7 @@ from product.events import common
 from product.flowgraph import FlowGraph
 from product.integration import served_system
 from product.integration_settings import WatchSettings
+from product import techniques
 
 # The defaults; the private settings' [watch] table may change the two marked (M1f).
 SCAN_SECONDS = 2                           # [watch] scan_seconds (Q10c: events as they arrive)
@@ -794,6 +795,8 @@ class Watch:
         record = self.baseline()
         view = self.connector.baseline_view(record)
         matches = [(event, self.connector.classify(event, view)) for event in new]
+        # Section T (D50): what each flag is consistent with, from the reviewed rules' and limits' lists.
+        tags = techniques.tag_map(self.connector, record)
         anomalies = [] if rebased else self.detector.observe(
             scan["run_id"], scan.get("metrics"), now, self.connector.metric_limits(record))
         alerts = (sum(1 for _, match in matches if match and match[1] == "alert")
@@ -820,25 +823,30 @@ class Watch:
             if match is None:
                 continue
             rule, kind, summary = match
-            line = f"{'flagged' if kind == 'alert' else 'noted'}: {summary} · {rule}, {event['event_id']}"
+            tagged = techniques.rule_tags(tags, rule) if kind == "alert" else []
+            line = (f"{'flagged' if kind == 'alert' else 'noted'}: {summary}"
+                    + (f" (consistent with {', '.join(tagged)})" if tagged else "") + f" · {rule}, {event['event_id']}")
             self.note(kind, line)
             # A failed service is answered by the repair, not by an analysis (no control fits).
             if kind == "alert" and rule not in self.connector.repair_rules:
-                self._flag(event["event_id"], event, rule=rule)
+                self._flag(event["event_id"], event, rule=rule, techniques=tagged)
                 self._incident("flagged", line, stage="detected", run_id=scan["run_id"],
                                open_as="activity", title=f"Flagged: {summary}",
-                               refs={"events": [event["event_id"]], "rules": [rule]})
+                               refs={"events": [event["event_id"]], "rules": [rule], "techniques": tagged})
         for anomaly in anomalies:
             # An anomaly in the counters (N5c): an alert waits for an analysis like a flagged event;
             # a note (a drop) is only logged.
-            line = (f"{'flagged' if anomaly['kind'] == 'alert' else 'noted'}: {anomaly['summary']} · "
-                    f"{anomaly['rule']}, {anomaly['anomaly_id']}")
+            tagged = techniques.clean(anomaly.get("techniques")) if anomaly["kind"] == "alert" else []
+            line = (f"{'flagged' if anomaly['kind'] == 'alert' else 'noted'}: {anomaly['summary']}"
+                    + (f" (consistent with {', '.join(tagged)})" if tagged else "")
+                    + f" · {anomaly['rule']}, {anomaly['anomaly_id']}")
             self.note(anomaly["kind"], line)
             if anomaly["kind"] == "alert":
-                self._flag(anomaly["anomaly_id"], anomaly=anomaly, rule=anomaly["rule"])
+                self._flag(anomaly["anomaly_id"], anomaly=anomaly, rule=anomaly["rule"], techniques=tagged)
                 self._incident("flagged", line, stage="detected", run_id=scan["run_id"],
                                open_as="activity", title=f"Flagged: {anomaly['summary']}",
-                               refs={"anomalies": [anomaly["anomaly_id"]], "rules": [anomaly["rule"]]})
+                               refs={"anomalies": [anomaly["anomaly_id"]], "rules": [anomaly["rule"]],
+                                     "techniques": tagged})
         if self.healthy is not False and scan["healthy"] is False:
             # Not analyzed: with the mission down no control is eligible. The restore below answers it.
             self.note("alert", words.mission_unhealthy)

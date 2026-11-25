@@ -81,7 +81,7 @@ def test_the_reviewed_baseline_holds_the_default_pack():
     record = reviewed_baseline()
     assert record["detection_rules"] == rules.DEFAULT_RULES
     assert set(RULES) == {"R1", "R2", "R3", "R4", "R5", "R6", "I1"}
-    assert ReferenceStore().catalog()["version"] == "0.8.0-reviewed"
+    assert ReferenceStore().catalog()["version"] == "0.9.0-reviewed"
 
 
 def test_the_pack_that_runs_is_the_reviewed_data():

@@ -49,7 +49,8 @@ Start with the [README](../README.md). Every word used here is in the
 ## Systems
 
 [Warehouse lab](systems/warehouse.md) · [Document portal](systems/portal.md) ·
-[Sign-in app and SSH host](systems/signin.md) · [Reviewed manifests](../manifests/README.md)
+[Sign-in app and SSH host](systems/signin.md) · [Reviewed manifests](../manifests/README.md) ·
+[Technique coverage](systems/coverage.md)
 
 ## Decisions
 
