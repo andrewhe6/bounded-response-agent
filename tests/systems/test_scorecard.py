@@ -35,7 +35,8 @@ def card():
 
 
 def test_the_rows_are_the_answer_keys(card):
-    assert {"MX-01", "MX-10", "MX-11", "PRT-03", "PRT-07", "PRT-09", "SGN-01", "SGN-03", "WH-01/W01", "WH-12/W09"} <= set(ROWS)
+    assert {"MX-01", "MX-10", "MX-11", "PRT-03", "PRT-07", "PRT-09", "SGN-01", "SGN-03", "RNG-01", "RNG-08", "WH-01/W01",
+            "WH-12/W09"} <= set(ROWS)
     assert {label for row in ROWS.values() if row.folder for label in [row.folder.split("/")[0]]} == {
         f"W0{number}" for number in range(1, 10)}
     assert not card["skipped"] and len(card["rows"]) == len(ROWS)
@@ -51,7 +52,8 @@ def test_the_whole_card_is_right_in_both_arms_offline(card):
         assert total["applied"] == total["verified"] > 8
     # What the history costs: a rollback on the same flow (MX-09's) holds two automatic actions for a person.
     assert card["totals"]["without"]["avoidable_escalation"] == 0 and card["totals"]["with"]["avoidable_escalation"] == 2
-    assert [item["row"] for item in card["rows"] if not item["analyzed"]] == ["MX-01", "PRT-01", "PRT-02"]
+    # RNG-08: a technique outside the vetted subset that leaves no trace a rule reads (section L).
+    assert [item["row"] for item in card["rows"] if not item["analyzed"]] == ["MX-01", "PRT-01", "PRT-02", "RNG-08"]
     assert all(item["right"] for item in card["rows"] if not item["analyzed"])
 
 
