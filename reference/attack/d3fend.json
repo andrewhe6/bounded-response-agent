@@ -212,6 +212,12 @@
    "definition": "A file created for the purposes of deceiving an adversary.",
    "url": "https://d3fend.mitre.org/technique/d3f:DecoyFile/"
   },
+  "D3-DNR": {
+   "name": "Decoy Network Resource",
+   "tactic": "Deceive",
+   "definition": "Deploying a network resource for the purposes of deceiving an adversary.",
+   "url": "https://d3fend.mitre.org/technique/d3f:DecoyNetworkResource/"
+  },
   "D3-DO": {
    "name": "Decoy Object",
    "tactic": "Deceive",
@@ -1107,6 +1113,14 @@
    "D3-UAP": "restricts User Account; the technique uses User Account",
    "D3-ULA": "restores User Account; the technique uses User Account"
   },
+  "T1080": {
+   "D3-AMED": "isolates Network Resource; the technique modifies Network Resource",
+   "D3-DNR": "spoofs Network Resource; the technique modifies Network Resource",
+   "D3-DO": "spoofs Network Resource; the technique modifies Network Resource",
+   "D3-EBWSAM": "isolates Network Resource; the technique modifies Network Resource",
+   "D3-NRAM": "isolates Network Resource; the technique modifies Network Resource",
+   "D3-PBWSAM": "isolates Network Resource; the technique modifies Network Resource"
+  },
   "T1083": {
    "D3-AMED": "isolates File; the technique accesses File",
    "D3-APA": "restricts Directory; the technique accesses Directory",
@@ -1159,6 +1173,22 @@
    "D3-TBA": "strengthens User Account; the technique modifies User Account",
    "D3-UAP": "restricts User Account; the technique modifies User Account",
    "D3-ULA": "restores User Account; the technique modifies User Account"
+  },
+  "T1105": {
+   "D3-APCA": "monitors Network Traffic; the technique produces Outbound Internet Network Traffic",
+   "D3-CSPP": "analyzes Network Traffic; the technique produces Outbound Internet Network Traffic",
+   "D3-NI": "filters Network Traffic; the technique produces Outbound Internet Network Traffic",
+   "D3-NTA": "analyzes Network Traffic; the technique produces Outbound Internet Network Traffic",
+   "D3-NTCD": "analyzes Network Traffic; the technique produces Outbound Internet Network Traffic",
+   "D3-NTF": "filters Network Traffic; the technique produces Outbound Internet Network Traffic",
+   "D3-NTSA": "analyzes Network Traffic; the technique produces Outbound Internet Network Traffic",
+   "D3-OTF": "filters Outbound Network Traffic; the technique produces Outbound Internet Network Traffic",
+   "D3-PHDURA": "analyzes Network Traffic; the technique produces Outbound Internet Network Traffic",
+   "D3-PMAD": "analyzes Network Traffic; the technique produces Outbound Internet Network Traffic",
+   "D3-RPA": "analyzes Outbound Internet Network Traffic; the technique produces Outbound Internet Network Traffic",
+   "D3-RTSD": "analyzes Network Traffic; the technique produces Outbound Internet Network Traffic",
+   "D3-UBA": "analyzes Network Traffic; the technique produces Outbound Internet Network Traffic",
+   "D3-UGLPA": "analyzes Network Traffic; the technique produces Outbound Internet Network Traffic"
   },
   "T1110.001": {
    "D3-AA": "uses Credential; the technique accesses Password",

@@ -420,3 +420,24 @@ def test_recorded_runs_replay_through_the_rules_and_the_comparison(case):
                           key=lambda item: item["disruption_rank"])
         answer = stopping[0]["action"] if stopping else actions.MONITORING
         assert answer in case["response"]["acceptable"] and answer == case["response"]["preferred"], label
+
+
+def test_mx11_a_borrowed_name_is_named_and_what_would_counter_it_too_but_nothing_runs(m):
+    """Lab 3.3.0's masquerade (section T, T5): a process named like the approved reconciler, as the helper's
+    account, uploads on the reconciler's approved flow. R1 flags the account, consistent with T1036.005 and T1078;
+    with no suspicious transfer no control's precondition holds, so the answer is continued monitoring, and the
+    knowledge names executable allowlisting as what the lab doesn't offer. A tag is evidence, never authority."""
+    row = VARIANTS["MX-11"]
+    trigger(m, "masquerade")
+    overview = analyze(m)
+    flagged = log(m.browser, "alert")
+    assert len(flagged) == 1 and "as svc-warehouse-helper" in flagged[0]
+    assert "(consistent with T1036.005, T1078) · R1, evt-" in flagged[0]
+    proposal = overview["response"]["proposal"]
+    assert [proposal["action"]] == row["response"]["actions"] and sent(m) == []
+    for name in ("restrict_network_flow", "block_one_destination", "disable_account"):
+        assert candidate(proposal, name)["failed_preconditions"] == ["suspicious_transfer_observed"]
+    view = proposal["techniques"]
+    assert [item["id"] for item in view["techniques"]] == row["techniques"]
+    assert view["options"]["disable_account"]["counters"] == ["T1078"]  # knowledge: it would, yet its check fails
+    assert row["not_offered"] in {entry["id"] for item in view["missing"] for entry in item["countermeasures"]}

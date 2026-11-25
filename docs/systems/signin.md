@@ -30,6 +30,9 @@ which techniques it is consistent with ([detection](../parts/detection.md#the-ru
 | --- | --- | --- |
 | `rate_limit_logins` | Limits one client's sign-in attempts per minute, for a while. The app lifts it itself when its time is up, whether an instance runs or not | Automatic within the policy's limits; otherwise you |
 | `disable_account` | Disables one account until it is enabled | You |
+| `block_client` (1.1.0) | Refuses every request from one client for a while; the app lifts it | You |
+| `end_sessions` (1.1.0) | Ends one account's sessions and holds its sign-ins for a while; the app lifts the hold | You |
+| `reset_credential` (1.1.0) | The account must set a new password before it signs in; the app ends it once it does | You |
 
 The app refuses to limit its own health checker (`127.0.0.1`, `::1`) or to disable `admin`. It declares
 both as protected targets, so a drafted policy protects them too, and the Policy Gate denies them before

@@ -161,6 +161,15 @@
    "description": "Adversaries may obtain and abuse credentials of existing accounts as a means of gaining Initial Access, Persistence, Privilege Escalation, or Defense Evasion. Compromised credentials may be used to bypass access controls placed on various resources on systems within the network and may even be used for persistent access to remote systems and externally available services, such as VPNs, Outlook Web Access, network devices, and remote desktop. Compromised credentials may also grant an adversary increased privilege to specific systems or access to restricted areas of the network.",
    "url": "https://attack.mitre.org/techniques/T1078"
   },
+  "T1080": {
+   "name": "Taint Shared Content",
+   "parent": null,
+   "tactics": [
+    "lateral-movement"
+   ],
+   "description": "Adversaries may deliver payloads to remote systems by adding content to shared storage locations, such as network drives or internal code repositories. Content stored on network drives or in other shared locations may be tainted by adding malicious programs, scripts, or exploit code to otherwise valid files. Once a user opens the shared tainted content, the malicious portion can be executed to run the adversary's code on a remote system. Adversaries may use tainted shared content to move laterally.",
+   "url": "https://attack.mitre.org/techniques/T1080"
+  },
   "T1083": {
    "name": "File and Directory Discovery",
    "parent": null,
@@ -179,6 +188,15 @@
    ],
    "description": "Adversaries may manipulate accounts to maintain and/or elevate access to victim systems. Account manipulation may consist of any action that preserves or modifies adversary access to a compromised account, such as modifying credentials or permission groups. These actions could also include account activity designed to subvert security policies, such as performing iterative password updates to bypass password duration policies and preserve the life of compromised credentials.",
    "url": "https://attack.mitre.org/techniques/T1098"
+  },
+  "T1105": {
+   "name": "Ingress Tool Transfer",
+   "parent": null,
+   "tactics": [
+    "command-and-control"
+   ],
+   "description": "Adversaries may transfer tools or other files from an external system into a compromised environment. Tools or files may be copied from an external adversary-controlled system to the victim network through the command and control channel or through alternate protocols such as ftp. Once present, adversaries may also transfer/spread tools between victim devices within a compromised environment (i.e. Lateral Tool Transfer).",
+   "url": "https://attack.mitre.org/techniques/T1105"
   },
   "T1110": {
    "name": "Brute Force",

@@ -76,7 +76,7 @@ def rows() -> list[Row]:
     """Every row, from the answer keys."""
     steps = {"MX-01": (), "MX-02": ("helper",), "MX-03": ("bulk",), "MX-04": ("authorize", "bulk"), "MX-05": ("stager",),
              "MX-06": ("drop",), "MX-07": ("compromise",), "MX-08": ("outside",), "MX-09": ("fault", "helper"),
-             "MX-10": ("siphon",)}
+             "MX-10": ("siphon",), "MX-11": ("masquerade",)}
     found = []
     for item in OUTCOMES["variants"]:
         first = tuple(item["response"]["actions"][:1])

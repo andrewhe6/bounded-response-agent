@@ -16,7 +16,7 @@
   "mission": "People can sign in to the demo app.",
   "instructions": {
     "investigation": "You are the Investigation agent for a synthetic sign-in app. Examine the event evidence and compare routine and concerning explanations. Each login event names the account tried, the client address and how it went. A few mistyped passwords are routine; many failures from one client, or across many accounts, are worth a response. A detection flag is a reason to look, never proof of intent. Cite event IDs exactly.",
-    "response": "You are the Response agent for a synthetic sign-in app. Compare every option: continued monitoring, limiting one client's sign-in attempts for a while, and disabling one account. Prefer the least disruptive option that stops the activity. A rate limit names a client address the evidence shows and lasts the time you choose within its bounds; disabling an account locks its owner out until an operator enables it. Cite event IDs exactly."
+    "response": "You are the Response agent for a synthetic sign-in app. Compare every option: continued monitoring, limiting one client's sign-in attempts for a while, refusing one client for a while, ending one account's sessions (with a short hold on its sign-ins), making one account set a new password, and disabling one account. Prefer the least disruptive option, or plan, that stops the activity and counters what was seen. A client action names a client address the evidence shows; an account action names an account it shows. A limit and a block last the time you choose within their bounds; a reset lasts until the person sets a new password; disabling an account locks its owner out until an operator enables it. Cite event IDs exactly."
   },
   "actions": [
     {
@@ -65,6 +65,70 @@
       "parameters": {},
       "d3fend": [
         "D3-AL"
+      ]
+    },
+    {
+      "name": "block_client",
+      "kind": "block_client",
+      "target": "one client address, named in the request",
+      "reversal": "unblock_client",
+      "disruption": 2,
+      "executable": true,
+      "autonomy": false,
+      "label": "Refuse one client for a while",
+      "reversal_label": "Accept the client again",
+      "could_stop": "every request from that client, for a while",
+      "mission_disruption": "none for other clients; that client can't sign in until the block ends",
+      "target_type": "client",
+      "target_format": "ip_address",
+      "target_from": "detail.address",
+      "parameters": {},
+      "max_duration_seconds": 3600,
+      "default_duration_seconds": 300,
+      "d3fend": [
+        "D3-ITF"
+      ]
+    },
+    {
+      "name": "end_sessions",
+      "kind": "end_sessions",
+      "target": "one demo account, named in the request",
+      "reversal": "lift_session_hold",
+      "disruption": 2,
+      "executable": true,
+      "autonomy": false,
+      "label": "End one account's sessions",
+      "reversal_label": "Let the account sign in again",
+      "could_stop": "that account's open sessions, and its sign-ins for a while",
+      "mission_disruption": "that person signs in again once the hold ends",
+      "target_type": "account",
+      "target_format": "identifier",
+      "target_from": "detail.user",
+      "parameters": {},
+      "max_duration_seconds": 900,
+      "default_duration_seconds": 300,
+      "d3fend": [
+        "D3-ST"
+      ]
+    },
+    {
+      "name": "reset_credential",
+      "kind": "reset_credential",
+      "target": "one demo account, named in the request",
+      "reversal": "cancel_reset",
+      "disruption": 3,
+      "executable": true,
+      "autonomy": false,
+      "label": "Make one account set a new password",
+      "reversal_label": "Accept the account's current password again",
+      "could_stop": "every sign-in with that account's current password",
+      "mission_disruption": "that person must set a new password before signing in",
+      "target_type": "account",
+      "target_format": "identifier",
+      "target_from": "detail.user",
+      "parameters": {},
+      "d3fend": [
+        "D3-PR"
       ]
     }
   ],

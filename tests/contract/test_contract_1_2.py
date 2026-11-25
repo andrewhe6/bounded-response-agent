@@ -109,7 +109,7 @@ def test_the_connector_reads_the_1_2_sign_in_app_and_the_check_passes_its_protec
     offered = {item["name"]: item.get("protected_targets") for item in client.read("/capabilities")["actions"]}
     assert offered["rate_limit_logins"] == ["127.0.0.1", "::1"] and offered["disable_account"] == ["admin"]
     checks = {check.name: check for check in verify(settings, client)}
-    assert checks["Protected targets"].status == "OK" and "3 declared by 2 action(s)" in checks["Protected targets"].detail
+    assert checks["Protected targets"].status == "OK" and "7 declared by 5 action(s)" in checks["Protected targets"].detail
     assert not [name for name, check in checks.items() if check.status == "FAIL"]
 
 

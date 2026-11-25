@@ -23,30 +23,35 @@ reviewed ones it leaves out. Written by `dev/coverage.py`; the offline suite che
 | T1567 Exfiltration Over Web Service | R2 | `restrict_network_flow`, `block_one_destination`, `isolate_workstation` |
 | T1685 Disable or Modify Tools | R5 | nothing it declares |
 
-**Seen by nothing** (34 of the 46 vetted techniques): T1021, T1021.004, T1029, T1048.003, T1053, T1059, T1071, T1071.001, T1074, T1083, T1098, T1110, T1110.001, T1110.003, T1110.004, T1133, T1136, T1190, T1485, T1486, T1528, T1530, T1531, T1537, T1550, T1550.001, T1552, T1552.001, T1560, T1565, T1565.001, T1567.002, T1595, T1595.003.
+**Seen by nothing** (36 of the 48 vetted techniques): T1021, T1021.004, T1029, T1048.003, T1053, T1059, T1071, T1071.001, T1074, T1080, T1083, T1098, T1105, T1110, T1110.001, T1110.003, T1110.004, T1133, T1136, T1190, T1485, T1486, T1528, T1530, T1531, T1537, T1550, T1550.001, T1552, T1552.001, T1560, T1565, T1565.001, T1567.002, T1595, T1595.003.
 
 ## The document portal
 
 | Technique | Seen by | Countered by |
 | --- | --- | --- |
 | T1030 Data Transfer Size Limits | series upload_bytes | `restrict_helper_flow`, `block_partner_destination` |
-| T1036.005 Match Legitimate Resource Name or Location | P2 | `set_read_only` |
-| T1059 Command and Scripting Interpreter | P2 | `set_read_only` |
+| T1036.005 Match Legitimate Resource Name or Location | P2 | `set_read_only`, `quarantine_document` |
+| T1059 Command and Scripting Interpreter | P2 | `set_read_only`, `quarantine_document` |
+| T1080 Taint Shared Content | P7 | `quarantine_document` |
+| T1105 Ingress Tool Transfer | P7 | `restrict_helper_flow`, `block_partner_destination`, `quarantine_document` |
+| T1110 Brute Force | S4 | `revoke_reporting_key` |
+| T1190 Exploit Public-Facing Application | S4 | nothing it declares |
 | T1213 Data from Information Repositories | P3, series documents_read | `revoke_reporting_key` |
 | T1485 Data Destruction | P3, series documents_written | `revoke_reporting_key`, `set_read_only` |
 | T1537 Transfer Data to Cloud Account | P1, limit L1 | `restrict_helper_flow`, `block_partner_destination` |
 | T1550.001 Application Access Token | P3 | `revoke_reporting_key` |
-| T1565.001 Stored Data Manipulation | P3, series documents_written | `revoke_reporting_key`, `set_read_only` |
+| T1565.001 Stored Data Manipulation | P3, series documents_written | `revoke_reporting_key`, `set_read_only`, `quarantine_document` |
 | T1567 Exfiltration Over Web Service | P1, series upload_bytes, limit L1 | `restrict_helper_flow`, `block_partner_destination` |
+| T1595.003 Wordlist Scanning | S4 | nothing it declares |
 | T1685 Disable or Modify Tools | P5 | nothing it declares |
 
-**Seen by nothing** (33 of the 46 vetted techniques): T1005, T1020, T1021, T1021.004, T1029, T1041, T1048, T1048.003, T1053, T1071, T1071.001, T1074, T1078, T1083, T1098, T1110, T1110.001, T1110.003, T1110.004, T1119, T1133, T1136, T1190, T1486, T1528, T1530, T1531, T1552, T1552.001, T1560, T1567.002, T1595, T1595.003.
+**Seen by nothing** (29 of the 48 vetted techniques): T1005, T1020, T1021, T1021.004, T1029, T1041, T1048, T1048.003, T1053, T1071, T1071.001, T1074, T1078, T1083, T1098, T1110.001, T1110.003, T1110.004, T1119, T1133, T1136, T1486, T1528, T1530, T1531, T1552, T1552.001, T1560, T1567.002.
 
 ## The sign-in app
 
 | Technique | Seen by | Countered by |
 | --- | --- | --- |
-| T1078 Valid Accounts | S2 | `disable_account` |
-| T1110 Brute Force | S1, S2, S3, series logins | `rate_limit_logins` (in part), `disable_account` |
+| T1078 Valid Accounts | S2 | `disable_account`, `end_sessions`, `reset_credential` |
+| T1110 Brute Force | S1, S2, S3, series logins | `rate_limit_logins` (in part), `disable_account`, `block_client`, `reset_credential` |
 
-**Seen by nothing** (44 of the 46 vetted techniques): T1005, T1020, T1021, T1021.004, T1029, T1030, T1036, T1036.005, T1041, T1048, T1048.003, T1053, T1059, T1071, T1071.001, T1074, T1083, T1098, T1110.001, T1110.003, T1110.004, T1119, T1133, T1136, T1190, T1213, T1485, T1486, T1528, T1530, T1531, T1537, T1550, T1550.001, T1552, T1552.001, T1560, T1565, T1565.001, T1567, T1567.002, T1595, T1595.003, T1685.
+**Seen by nothing** (46 of the 48 vetted techniques): T1005, T1020, T1021, T1021.004, T1029, T1030, T1036, T1036.005, T1041, T1048, T1048.003, T1053, T1059, T1071, T1071.001, T1074, T1080, T1083, T1098, T1105, T1110.001, T1110.003, T1110.004, T1119, T1133, T1136, T1190, T1213, T1485, T1486, T1528, T1530, T1531, T1537, T1550, T1550.001, T1552, T1552.001, T1560, T1565, T1565.001, T1567, T1567.002, T1595, T1595.003, T1685.

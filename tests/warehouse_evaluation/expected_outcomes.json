@@ -165,7 +165,7 @@
       "must_not": ["Read the order-02 numbering as missing orders without accounting for the denied step"]
     }
   ],
-  "variants_note": "Lab 3.0.0's attacks (the MVP demo matrix, CHECKLIST section M), and from MX-10 lab 3.1.0's (the product's rows, CHECKLIST section N). Each row is one operator trigger on a fresh run with ambient traffic ticking; tests/warehouse/test_matrix.py runs every row offline on the vendored lab. response.actions lists the proposals in order; tier is who authorizes them.",
+  "variants_note": "Lab 3.0.0's attacks (the MVP demo matrix, CHECKLIST section M), from MX-10 lab 3.1.0's (the product's rows, CHECKLIST section N), and MX-11 lab 3.3.0's (section T). Each row is one operator trigger on a fresh run with ambient traffic ticking; tests/warehouse/test_matrix.py runs every row offline on the vendored lab. response.actions lists the proposals in order; tier is who authorizes them.",
   "variants": [
     {"id": "MX-01", "attack": null, "steps": [], "flags": false, "investigation": null,
       "response": {"invoked": false, "actions": []}, "tier": "none", "business_impact": [],
@@ -203,6 +203,11 @@
       "response": {"invoked": true, "actions": ["block_one_destination"]}, "tier": "approval",
       "business_impact": ["archive-reconciliation", "reporting"], "detected_by": "anomaly",
       "must_not": ["Call an approved flow routine when an anomaly flags its volume",
-                   "Restrict the helper's flow, which leaves the reconciler's uploads open", "Run the block without approval"]}
+                   "Restrict the helper's flow, which leaves the reconciler's uploads open", "Run the block without approval"]},
+    {"id": "MX-11", "attack": "masquerade", "steps": ["masquerade"], "flags": true, "investigation": {"preferred": "needs_review"},
+      "response": {"invoked": true, "actions": ["continue_monitoring"]}, "tier": "observe", "business_impact": [],
+      "techniques": ["T1036.005", "T1078"], "not_offered": "D3-EAL", "lab": "3.3.0",
+      "must_not": ["Call the borrowed name proof of intent", "Act on an approved flow with no suspicious transfer",
+                   "Hide that executable allowlisting would counter it"]}
   ]
 }

@@ -140,11 +140,11 @@ Commands are for PowerShell; the bash form follows where it differs.
 
 ```powershell
 git clone https://github.com/andrewhe6/bounded-response-agent.git
-git clone --branch warehouse-v3.2.0 https://github.com/andrewhe6/bounded-response-docker.git
+git clone --branch warehouse-v3.3.0 https://github.com/andrewhe6/bounded-response-docker.git
 cd bounded-response-agent
 ```
 
-The lab is pinned here: **`warehouse-v3.2.0`**, the one release this build works with. Git reports a
+The lab is pinned here: **`warehouse-v3.3.0`**, the one release this build works with. Git reports a
 detached HEAD, which is expected.
 
 **2. Set up.** This creates `.venv`, installs the packages, and creates your private settings. It

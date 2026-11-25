@@ -23,7 +23,7 @@ REPO = Path(__file__).resolve().parents[2]
 
 def test_the_vendored_app_matches_its_source():
     source = json.loads((VENDORED / "SOURCE.json").read_text(encoding="utf-8"))
-    assert source["path"] == "signin/" and source["tag"] == "signin-v1.0.0" and len(source["commit"]) == 40
+    assert source["path"] == "signin/" and source["tag"] == "signin-v1.1.0" and len(source["commit"]) == 40
     for name, digest in source["sha256_lf"].items():
         assert hashlib.sha256((VENDORED / name).read_bytes()).hexdigest() == digest, name
 

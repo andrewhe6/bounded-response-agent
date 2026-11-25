@@ -52,6 +52,7 @@ probe verifies it: denied while applied, allowed once lifted.
 | Action | Kind | Tier | Exact target | What it stops | Business impact | Reversal |
 | --- | --- | --- | --- | --- | --- | --- |
 | `continue_monitoring` | — | Observe | — | Nothing | Nothing | — |
+| `quarantine_document` (1.1.0) | `quarantine_file` | Approval required | One uploaded document, from the evidence | Every use of it | That document only | `release_document` |
 | `restrict_helper_flow` | `restrict_flow` | Automatic when every check passes; otherwise approval required | `sync-worker/share-helper>partner.example.test` | `share-helper`'s uploads to the partner | Nothing | `allow_helper_flow` |
 | `revoke_reporting_key` | `revoke_credential` | Approval required | `key-reporting` | Everything done with the key | The scheduled reports | `restore_reporting_key` |
 | `block_partner_destination` | `block_destination` | Approval required | `partner.example.test` | Every upload to the partner | The partner sync | `unblock_partner_destination` |
@@ -67,9 +68,27 @@ evidence.
 | `continue_monitoring` | — | Observe | — | — | — |
 | `rate_limit_logins` | `rate_limit` | Automatic for one client in `198.51.100.0/24`, for at most 300 seconds and 1 to 10 a minute; otherwise approval required | One client address | 1 to 30 attempts a minute, up to 3,600 seconds; the app lifts it itself | `lift_login_limit` |
 | `disable_account` | `disable_account` | Approval required | One account | — | `enable_account` |
+| `block_client` (1.1.0) | `block_client` | Approval required | One client address | Up to 3,600 seconds; the app lifts it | `unblock_client` |
+| `end_sessions` (1.1.0) | `end_sessions` | Approval required | One account | Its sign-ins held up to 900 seconds; the app lifts the hold | `lift_session_hold` |
+| `reset_credential` (1.1.0) | `reset_credential` | Approval required | One account | Until a new password is set, when the app ends it | `cancel_reset` |
 
 Protected targets: the clients `127.0.0.1` and `::1`, and the account `admin`. Hard limits: three rate
 limits on one client in 15 minutes, and one disable of an account in an hour.
+
+## What each action counters
+
+Each action applies D3FEND techniques (`d3fend` in its manifest, or its kind's), and so counters the ATT&CK
+techniques D3FEND or a reviewed addition relates to them ([attack knowledge](../parts/attack-knowledge.md)).
+It is knowledge beside the comparison: it changes no tier.
+
+| Kind | D3FEND | Kind | D3FEND |
+| --- | --- | --- | --- |
+| `restrict_flow`, `block_destination` | D3-OTF Outbound Traffic Filtering | `rate_limit` | D3-ITF, in part |
+| `revoke_credential` | D3-CR Credential Revocation | `block_client` | D3-ITF Inbound Traffic Filtering |
+| `disable_account` | D3-AL Account Locking | `end_sessions` | D3-ST Session Termination |
+| `isolate_host` | D3-NI Network Isolation | `reset_credential` | D3-PR Password Rotation |
+| `degrade` | D3-LFP Local File Permissions | `quarantine_file` | D3-CQ Content Quarantine |
+| `failover`, `repair` | none | | |
 
 ## The limits on automatic actions
 

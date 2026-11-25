@@ -6,8 +6,8 @@
     "domain": "enterprise-attack",
     "techniques": [
       "T1005", "T1020", "T1021", "T1021.004", "T1029", "T1030", "T1036", "T1036.005", "T1041", "T1048",
-      "T1048.003", "T1053", "T1059", "T1071", "T1071.001", "T1074", "T1078", "T1083", "T1098", "T1110",
-      "T1110.001", "T1110.003", "T1110.004", "T1119", "T1133", "T1136", "T1190", "T1213", "T1485", "T1486",
+      "T1048.003", "T1053", "T1059", "T1071", "T1071.001", "T1074", "T1078", "T1080", "T1083", "T1098", "T1110",
+      "T1105", "T1110.001", "T1110.003", "T1110.004", "T1119", "T1133", "T1136", "T1190", "T1213", "T1485", "T1486",
       "T1528", "T1530", "T1531", "T1537", "T1550", "T1550.001", "T1552", "T1552.001", "T1560", "T1565",
       "T1565.001", "T1685", "T1567", "T1567.002", "T1595", "T1595.003"
     ]
@@ -70,6 +70,9 @@
     {"attack": "T1485", "d3fend": "D3-RF", "why": "Restoring the files from a copy brings back what was deleted."},
     {"attack": "T1685", "d3fend": "D3-RC", "why": "Restoring the control's configuration undoes the change made outside."},
     {"attack": "T1036.005", "d3fend": "D3-EAL", "why": "Allowing only listed programs stops one that only borrows a listed name."},
-    {"attack": "T1059", "d3fend": "D3-EAL", "why": "Allowing only listed programs stops an unlisted script or process."}
+    {"attack": "T1059", "d3fend": "D3-EAL", "why": "Allowing only listed programs stops an unlisted script or process."},
+    {"attack": "T1080", "d3fend": "D3-CQ", "why": "Quarantining the tainted document stops anyone opening it."},
+    {"attack": "T1105", "d3fend": "D3-CQ", "why": "Quarantining the transferred file stops its use."},
+    {"attack": "T1080", "d3fend": "D3-EAL", "why": "Allowing only listed programs stops a script hidden in shared content."}
   ]
 }

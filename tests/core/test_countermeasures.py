@@ -7,7 +7,6 @@ authority: a plan the Response agent proposes from it is its own option and wait
 
 from __future__ import annotations
 
-import json
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -17,6 +16,7 @@ from fakes import FakeModel, final_report, settings
 from product import countermeasures, investigation, techniques
 from product.investigation import InvestigationRunner
 from product.response import ResponseRunner, _own_option, response_schema
+from plan_model import PlanModel
 from signin_dashboard import ATTACKER, analyze
 from signin_dashboard import s  # noqa: F401 - a fixture
 from webapp import deps
@@ -134,33 +134,6 @@ def test_a_recommendation_may_name_a_vetted_d3fend_technique_only():
     with pytest.raises(ValueError):
         _own_option({**base, "recommendations": [{"operation": "a", "target": "", "why": "w", "d3fend": "D3-NOPE"}]},
                     {"candidates": []}, SimpleNamespace(catalog=catalog, monitoring_action="continue_monitoring"))
-
-
-class PlanModel:
-    """The Response agent's model, scripted: it proposes trusted code's first plan as its own option, with a
-    recommendation for what the system doesn't offer."""
-
-    def __init__(self):
-        self.requests = []
-        self.responses = self
-
-    async def create(self, **request):
-        self.requests.append(request)
-        sent = json.loads(request["input"])
-        plan = sent["techniques"]["plans"][0]
-        first = plan["steps"][0]
-        missing = sent["techniques"]["missing"][0]["countermeasures"][0]
-        body = {"action": first["operation"], "target": first["target"], "reason": plan["why"],
-                "alternatives": [{"action": name, "tradeoff": "synthetic"} for name in sent["exact_targets"]
-                                 if name != first["operation"]],
-                "mission_impact": "One client and one account only.", "uncertainties": ["Intent is not established."],
-                "preconditions": ["Recheck the evidence."], "event_ids": sent["allowed_citations"]["event_ids"][-4:],
-                "reference_ids": ["BASE-SIGNIN", "POL-SIGNIN-RESPONSE"], "anomaly_ids": [], "plan_next": None,
-                "parameters": first["parameters"], "duration_seconds": first["duration_seconds"], "option": "own",
-                "steps": plan["steps"], "why_more_disruptive": None,
-                "recommendations": [{"operation": "multi_factor_authentication", "target": "", "why": "a second factor",
-                                     "d3fend": missing["id"]}]}
-        return SimpleNamespace(id="response-plan", status="completed", output=[], output_text=json.dumps(body))
 
 
 def test_a_guessed_password_used_gets_a_plan_nobody_wrote_and_it_waits_for_a_person(s, monkeypatch):
