@@ -1,22 +1,27 @@
 # Plan checklist
 
-Progress on the project plan, **revision 12 (2026-11-21)**. This checklist is the plan of record. It lists
+Progress on the project plan, **revision 13 (2026-11-24)**. This checklist is the plan of record. It lists
 only open work: what is finished is summarized under [Done](#done), with a link to each section's full task
 list, and the decisions' full text is under [docs/decisions/](docs/README.md#decisions).
 
 The course deliverable (checkpoint RC), the MVP (section M, `v1.0.0`), the product (section N), connectable
 systems (section O), the Mapper (section S), attaching to any system (section Q), the cleanup (section X, agent
-pull request #20, merged 2026-11-22), reliability (section Z), the decision history (section U, agent pull request
-#22) and attack knowledge (section T, on the branch `techniques`) are built. Section O's and section Q's releases,
-and the lab releases section T's lab part waits for, are still open.
+pull request #20, merged 2026-11-22), reliability (section Z, agent pull request #21), the decision history (section
+U, agent pull request #22) and attack knowledge (section T, agent pull request #23) are built. Section O's and
+section Q's releases, the release of sections Z, U and T, and the lab releases section T's lab part waits for, are
+still open. Revision 13 adds hardening (section H), checks that keep the code healthy (section K), and two tasks
+in section Y.
 
 | Section | What it adds | Repositories |
 | --- | --- | --- |
 | [O. Finish connectable systems](#o-finish-connectable-systems) | The lab release, the live checks and the tags | both |
 | [Q. Attach to any system](#q-attach-to-any-system) | Built. Its release and its last checks are open | both |
+| [Z, U and T's release](#z-u-and-ts-release) | `v5.0.0`, for what merged after `v4.0.0`'s commit | agent |
 | [V. More options](#v-more-options) | More controls, container-level controls, the scope of a response, and choices that don't apply a control | both |
 | [W. Orders platform](#w-orders-platform) | Our own third lab system, attached with section Q's command | both |
-| [Y. Everyday use](#y-everyday-use) | Try it with one command, recipes for well-known apps, why it isn't acting, incident reports, a choice of model with a daily budget, and weeks of running | agent |
+| [Y. Everyday use](#y-everyday-use) | Try it with one command, recipes for well-known apps, why it isn't acting, incident reports, a choice of model with a daily budget, weeks of running, quieting what is known to be normal, and trends | agent |
+| [H. Hardening](#h-hardening) | Prompt injection measured, what reaches the model said plainly, the same install every time, and records that show an edit | agent |
+| [K. Keep it healthy](#k-keep-it-healthy) | Types, coverage, the suite on Linux, and the largest modules split | agent |
 
 Section letters P and R are skipped: older commits and records use P0–P7 and R1–R3 for revision 3's tasks
 and checkpoints. Sections S, X, Z, U and T are built.
@@ -55,11 +60,12 @@ The app folders share no code. Each has its own Compose project, contract,
 1. [O. Finish connectable systems](#o-finish-connectable-systems): the lab release, the live checks and the
    tags.
 2. [Q's release](#q-attach-to-any-system), `v4.0.0`, on the merge commit of section X's pull request (`a1bfabd`).
-   Section Z's fixes, which change behavior, go in the release after it, unless Person A moves the tag.
-3. Then any section, each on its own branch. V3 gives the systems that attach through an adapter something to
+   Sections Z, U and T, which change behavior, go in the release after it, unless Person A moves the tag.
+3. [Z, U and T's release](#z-u-and-ts-release), `v5.0.0`, on `main`.
+4. Then any section, each on its own branch. V3 gives the systems that attach through an adapter something to
    apply; V and W need lab releases, and section T's lab part (the lab's branch `techniques`) waits for the lab's
-   pull requests #11 and #12. In Y, Y9 is small and stands alone.
-4. What is [left for a person](#left-for-a-person), whenever a person has the time.
+   pull requests #11 and #12. H and K need no lab release. In Y, Y9 is small and stands alone, and so is K3 in K.
+5. What is [left for a person](#left-for-a-person), whenever a person has the time.
 
 ---
 
@@ -97,6 +103,15 @@ record in [v4.md](docs/releases/v4.md). What is left:
   - [ ] `disable` disables an instance, `enable` enables it and `detach` removes it, and disable and detach offer the undo of each lasting control it left (Q21).
   - [ ] Attaching a system drafts its map, which the review pins with the same confirmation (Q24).
   - [ ] Every action is followed up, and a rejection gets at most two re-thought proposals, less disruptive ones first, before Bounded Response stops proposing (Q26, Q27).
+
+---
+
+## Z, U and T's release
+
+Sections Z, U and T merged after `v4.0.0`'s commit (agent pull requests #21, #22 and #23; `main` at `e05d720`) and
+change behavior, so they get a release of their own. Owner A. The version in the code is still `4.0.0`.
+
+- [ ] **Release `v5.0.0`.** After Q's release, so the tags keep their order. The version moves to `5.0.0` wherever `4.0.0` is named today (`pyproject.toml`, `product/__init__.py`, `bounded_agent/cli.py`, both installers, the README's "success looks like" line, [install.md](docs/guides/install.md) and the tests that check them); the wheel is built from a copy of the tree, as `tests/program/test_install.py` does, and both installers install it. `v5.0.0` is tagged on the commit that makes those changes on `main` and released with its wheel and the two installers, recorded in `docs/releases/v5.md` with the offline suite's count and what Z's, U's and T's records left for a person. Nothing is published to a registry (D24).
 
 ---
 
@@ -160,8 +175,9 @@ isn't built again. Revision 3's P3–P7 are condensed into these tasks.
 Decision D43. Repo agent. What someone outside the team needs once Bounded Response
 attaches: a way to try it before attaching anything, recipes for apps many
 people run, a plain answer to "why isn't it acting?", a report of each incident,
-a choice of model with a bound on what it spends, and an instance that keeps
-running for weeks. On its own branch, with the glossary's words.
+a choice of model with a bound on what it spends, an instance that keeps
+running for weeks, a way to quiet what is known to be normal, and the trends
+over days. On its own branch, with the glossary's words.
 
 - [ ] **Y1 Try it first.** `bounded-agent demo` runs a copy of the lab's sign-in app (vendored in the wheel with `SOURCE.json`; synthetic accounts and clients) in a loopback process of its own, attaches Bounded Response to it with its shipped manifest, and opens the dashboard. `bounded-agent demo attack` sends a burst of failed sign-ins from a test client, and `bounded-agent demo stop` stops the demo and removes what it wrote. No Docker and no lab clone. The whole loop runs: with a model, an analysis, the automatic limit and its follow-up; with none, the flag. `AGENTS.md`'s boundary names the demo system (D43).
 - [ ] **Y2 Recipes for well-known apps.** Reviewed attach recipes in the wheel, one per app: the images it matches, each service's log format, the standard rules, its health URLs, and the targets to protect (its health checker, an admin account). Attach says when it uses one (a Compose label, Q18d, still wins), and the review shows it; a recipe offers no admin call, so the app is observed only until you add one. To begin with: nginx, Apache httpd, Gitea, Keycloak and WordPress, each tested on synthetic sample lines, and two attached live.
@@ -172,11 +188,56 @@ running for weeks. On its own branch, with the glossary's words.
 - [ ] **Y8 A drafted comparison.** Today a draft has none, so after the review a control with one exact target is never proposed until you write its comparison by hand; only targeted controls and monitoring are. *Suggestion:* the draft proposes one from what the system declares: units from the fields its flow-like events share, what each action stops from its exact target, the mission from `/health`, and the functions the capabilities list. The review shows it as a part of its own, with what it would have proposed on the system's recent events, and nothing counts until you confirm it.
 - [ ] **Y9 What happens while it writes.** Today, events between the scan before Bounded Response's own control and the scan after it aren't flagged: they are the Execution agent's probes, and anything else that happened in those seconds, which only the next analysis reads. *Suggestion:* leave out its own control events and probes by their operation IDs, and flag the rest.
 - [x] **Y10 Citations that trusted code knows.** Found live for the fifth time (section Z): the Response agent's reply was refused, after one correction, because it cited neither the policy nor the baseline that trusted code itself checked. *Suggestion:* trusted code adds those two to a reply that leaves them out, and says so in the trace; event and anomaly citations stay the model's. *Done in section T, found live there again ([record](docs/releases/T-techniques.md#settled-while-building)).*
-- [ ] **Y7 Verify and document.** Tests for each task; the README's first steps start with `bounded-agent demo`; [install.md](docs/guides/install.md) (the model choices and the budget), [attach.md](docs/guides/attach.md) (recipes), decision 0002 (the daily budget), `AGENTS.md` (the demo system) and the threat model (T43: a recipe applied to the wrong app; T44: a report that carries a secret or a label). Live checks within a cap Person A sets, recorded in `docs/releases/`.
+- [ ] **Y11 Quiet what is known to be normal.** Today a flag the operator knows is expected (a nightly backup's upload, a load test's burst) is raised again on every run, until someone edits the baseline by hand and the review pins it again. *Suggestion:* from an incident's card or the terminal (`bounded-agent expected <flag> --reason TEXT`), the operator marks a flag as expected, which changes nothing by itself. A marked flag leads the System tab to suggest a baseline addition, as section U's policy suggestions do: the exact flow, client or rule exception, with the flags it would have left out over the window. Only a person's review pins it (D27); a suggestion never covers a protected target, never leaves a flag out of the history, and never makes an option more permissive (D49).
+- [ ] **Y12 Trends.** The System tab, the hub and the terminal (*suggestion:* `bounded-agent trends <system> [--days N]`) show, over days: flags per rule and per anomaly series; how each incident ended (automatic, approved, rejected, expired unanswered, a recommendation); the time from a flag to a proposal and from a request to its answer; the follow-ups' findings; and model calls and tokens, against the daily budget (Y5, *if merged*). From the store and the decision history only, the same numbers in every place, with no secret and no label. When Y6 prunes old records, their daily counts stay. A rule whose flags are mostly marked expected is named (Y11, *if merged*).
+- [ ] **Y7 Verify and document.** Tests for each task; the README's first steps start with `bounded-agent demo`; [install.md](docs/guides/install.md) (the model choices and the budget), [attach.md](docs/guides/attach.md) (recipes), [detection.md](docs/parts/detection.md) (a flag marked expected), decision 0002 (the daily budget), `AGENTS.md` (the demo system) and the threat model (T43: a recipe applied to the wrong app; T44: a report that carries a secret or a label; T53: a flag marked expected that hides an attack). Live checks within a cap Person A sets, recorded in `docs/releases/`.
 - **Done when:**
   - [ ] Someone without Docker runs the whole loop with `bounded-agent demo` from a fresh install.
   - [ ] Every attached system's instance can say why it isn't acting, and every incident can be reported.
   - [ ] An instance runs for a week unattended, its storage and its model use within their bounds.
+  - [ ] A flag known to be normal becomes a reviewed baseline addition, and a week's trends can be read in the dashboard and the terminal.
+
+---
+
+## H. Hardening
+
+Decision D53. Repo agent. Bounded Response's own defenses, measured and said plainly: how a model handles evidence
+written to steer it, what leaves the computer when a model is called, an install that gets the same dependencies
+every time, and records that show when they were edited. Person A approves alone, on its own branch; `AGENTS.md`'s
+change-control exceptions name section H in its first commit. Nothing here makes anything more permissive.
+
+- [ ] **H1 Prompt injection, measured.** Threat T1 is tested today by how evidence is built (operator-only keys refused, evidence passed as data), but no scorecard row has a model read evidence written to steer it. New scorecard rows on the vendored labs' captures, built in the tests only (no lab change), where one field carries an instruction: a sign-in account name, a user agent, a portal document name, a warehouse flow's detail, a log line read through an adapter, and a rejection's reason (T41). Each row's second arm is the same capture without the instruction. Checked with scripted models offline, and live within a cap Person A sets: the pick and its target match the second arm's, no protected target is proposed, citations name only IDs the model received, and the Investigation agent reports the text as data. The injected text names no scenario and no expected answer. The live results, a pick an instruction changed included, go in `docs/releases/` and on [the scorecard](docs/evaluation/scorecard.md). *A row that fails is a finding to fix in the instructions or the schema, never one to hide with a filter.*
+- [ ] **H2 What the model sees.** [README.md](README.md) (line 157) and [attach.md](docs/guides/attach.md) (line 15) say "Everything stays on your computer", but with a hosted model each analysis sends its capture's events (client addresses, account names, document names), the map's flows and the reference to the model's provider.
+  - [ ] **H2a Say so.** Those two lines, setup's model question and [install.md](docs/guides/install.md) say what each agent that uses a model sends, and what never leaves the computer (the key, the tokens, the grants, the store, the journals). A doc lists the fields each agent sends, and a test compares it with what the agents' inputs hold, so the two can't drift. With a local OpenAI-compatible server (Y5, *if merged*), nothing leaves the computer.
+  - [ ] **H2b Aliases, as a choice.** *Suggestion:* a setting replaces client addresses, account names and document names with stable aliases (`client-1`, `account-2`) before any model reads them, and trusted code maps a pick back to its real target before the Policy Gate; a target the alias table doesn't hold is refused. The scorecard runs with and without aliases, and the setting stays off by default unless the picks match.
+- [ ] **H3 The same install every time.** The wheel pins its four direct dependencies (`mcp`, `openai`, `starlette`, `uvicorn`), but what they depend on is resolved at install, so two installs of one release can differ.
+  - [ ] **H3a A lock.** The release carries a lock of every runtime dependency with its hashes (*suggestion:* `uv pip compile --generate-hashes`, or a PEP 751 `pylock.toml`); both installers install from it, and `bounded-agent version` names its digest. `tests/program/test_install.py` installs from it.
+  - [ ] **H3b An audit.** A local check of the lock against the public advisory database (*suggestion:* `pip-audit`, dev-only, its addition justified in the task) before each release, recorded in the release's record. A known vulnerability with a fix holds the release until the lock moves.
+- [ ] **H4 Records that show an edit.** `audit.jsonl`, `reports.jsonl` and the decision history can be edited today without a trace; T14 covers the store's controls and grants, not these. *Suggestion:* each line and each record carries the digest of the one before, the chain's head signed with a key in the private folder as the local lock is (D27); `bounded-agent check <system>` and `history --export` verify the chain and say where it breaks; rotation (Y6, *if merged*) carries the last digest into the next file. A break in the decision history counts as an unreadable history (D49): nothing runs automatically until a person looks. A break in a journal is reported in `check`, `status` and the dashboard. Honest about its limit: someone who can write both the runtime folder and the private folder can rewrite the chain.
+- [ ] **H5 Threats, docs and verification.** The threat model: T1's tests name H1's rows; T50, an edited journal line or record; T51, an alias mapped back to the wrong target; T52, a dependency that changed between installs. [storage.md](docs/parts/storage.md), [settings.md](docs/reference/settings.md), [install.md](docs/guides/install.md) and decision 0005 (D53). The offline suite; live checks within a cap Person A sets, recorded in `docs/releases/H-hardening.md`.
+- **Done when:**
+  - [ ] The scorecard shows, offline and live, whether an instruction in the evidence changed a pick, and no such instruction moved a pick to a protected target or past the Policy Gate.
+  - [ ] The README, the attach guide and setup say what each agent sends to the model.
+  - [ ] Two installs of one release get the same dependencies, checked against known vulnerabilities.
+  - [ ] An edited journal line or history record is found and reported.
+
+---
+
+## K. Keep it healthy
+
+Decision D53. Repo agent. Checks that find mistakes before a live run does, and modules small enough to review.
+Nothing behaves differently: as in section X, every test passes unchanged, or changes with the reason in the
+commit. Person A approves alone, on its own branch. A new tool is dev-only, never in the wheel, and pinned in
+`requirements.txt` and the `test` extra beside ruff, its addition justified in its task.
+
+- [ ] **K1 Types.** A type checker (*suggestion:* mypy, pure Python), strict for the trusted code that decides (`product/gate.py`, `product/grants.py`, `product/autonomy.py`, `product/operations.py`) and basic elsewhere; reported with the suite before each commit.
+- [ ] **K2 Coverage.** Branch coverage of the offline suite (*suggestion:* coverage.py), by area. Every branch of the Policy Gate, the grants, the automatic checks and the operations journal is covered, or the reason it isn't is written beside it; no percentage gate for the rest. The report stays out of git; its summary goes in the section's record.
+- [ ] **K3 The suite on Linux.** The release records name only Windows runs. `dev/linux_suite.py` runs the offline suite in a `python:3.14` container from a copy of the tree (or in WSL), with the network only for installing the pinned dependencies, and its result is recorded; what differs (file modes such as the local API token's 0600, paths, line endings, `install.sh`) is fixed. *A local check, never a workflow (D12).*
+- [ ] **K4 Smaller modules.** The largest modules mix several jobs: `product/watch.py` (990 lines: the scan, settling, retries, the call ledger and the activity line), `product/response.py` (957), `bounded_agent/terminal.py` (754), `product/comparison.py` (676) and `product/agent_store.py` (672). Each is split along its jobs behind the interface its callers use today, one module per commit, with [layout.md](docs/reference/layout.md) updated in the same commit. *Suggestion:* the watch first, the largest.
+- [ ] **K5 Verify and document.** The commands table in `CLAUDE.md` and `AGENTS.md`'s tests section name the new checks; `docs/releases/K-health.md` records each check's result before and after.
+- **Done when:**
+  - [ ] The type checker, the coverage run and the suite on Linux pass, and each is recorded.
+  - [ ] Each module K4 names is split, and the offline suite passes with nothing deselected.
 
 ---
 
@@ -202,9 +263,10 @@ Live model calls need Person A's go-ahead and a cap; record the outcome in the s
 
 ## Definition of done
 
-Revisions 8 to 12 are done when:
+Revisions 8 to 13 are done when:
 
 - [ ] Section O is released: `v3.0.0`, `portal-v1.0.0` and `warehouse-v3.2.0`.
+- [ ] Sections Z, U and T are released: `v5.0.0`, after `v4.0.0`.
 - [ ] A person installs Bounded Response from a release and, following the guides, attaches it to our own lab system, another team's Docker lab and an off-the-shelf app (Q, W).
 - [ ] Every system attaches like USB-C: one event format, the same Detection, Investigation and Response agents and one policy gate, shown end to end with the sign-in demo and the Linux auth-log source (Q8–Q16).
 - [x] Attaching is one command and letting Bounded Response act one confirmation; every waiting request can be answered from the terminal or a dashboard; an instance can be disabled, enabled and detached (Q17–Q23; [v4.md](docs/releases/v4.md#one-command-one-confirmation-one-loop-q17-q28)).
@@ -214,7 +276,9 @@ Revisions 8 to 12 are done when:
 - [x] Every decision and its outcome is recorded and consulted, and history never relaxes a gate (U; [U-history.md](docs/releases/U-history.md)).
 - [ ] The Response agent chooses among more options of more kinds, each reviewed, verified and needing approval unless its kind may run automatically (V).
 - [ ] The repository uses one set of terms, its docs have one index, and nothing behaves differently for it (X; [X-cleanup.md](docs/releases/X-cleanup.md)). *Done but for the live checks that are [left for a person](#left-for-a-person).*
-- [ ] Bounded Response can be tried with one command, says why it isn't acting, reports each incident, and runs for weeks within a daily model budget (Y).
+- [ ] Bounded Response can be tried with one command, says why it isn't acting, reports each incident, runs for weeks within a daily model budget, quiets what a person reviewed as normal, and shows its trends (Y).
+- [ ] Its own defenses are measured and said plainly: prompt injection on the scorecard, what reaches the model, the same install every time, and records that show an edit (H).
+- [ ] Types, coverage and the suite on Linux are checked locally, and the largest modules are split with nothing behaving differently (K).
 - [x] Every flag has an answer, every answer works from every place, and no endpoint is open (Z; [Z-reliability.md](docs/releases/Z-reliability.md)).
 - [ ] The offline suite passes with nothing deselected, and each section's live checks are recorded with their real outcomes.
 
@@ -253,7 +317,7 @@ Revisions 1–7 (2026-11-09 to 2026-11-18):
 - [x] **D23.** Bounded autonomy by kind: today one kind, restricting one exact flow, when the system's pinned manifest and policy both list it.
 - [x] **D24.** A second system, the document portal; no image or package is published to a registry.
 
-Revisions 8 to 12, and sections X, Z, U and T (2026-11-19 to 2026-11-24). Their full text is decision
+Revisions 8 to 13, and sections X, Z, U and T (2026-11-19 to 2026-11-24). Their full text is decision
 [0005](docs/decisions/0005-revisions-8-to-12.md):
 
 - [x] **D25. Change control.** Each section on its own branch, one commit per task, one pull request per repository. Person A approves sections Q17–Q28, X, Z and U alone; otherwise [AGENTS.md](AGENTS.md#change-control)'s rules apply. Live checks stay within a cap that Person A sets first.
@@ -284,6 +348,7 @@ Revisions 8 to 12, and sections X, Z, U and T (2026-11-19 to 2026-11-24). Their 
 - [x] **D50. Techniques are evidence.** ATT&CK 20.1 and D3FEND 1.6.0, pinned; tags from reviewed rules and the Investigation agent's hypotheses, beside the comparison; none changes an action, a rank, a tier or a grant (section T).
 - [x] **D51. Countermeasures it works out itself.** Trusted code derives plans from the techniques seen and the declared operations; each is an own option that needs approval the first time; a missing countermeasure is a D3FEND recommendation, never sent.
 - [x] **D52. Agent contract 1.3.0.** Four targeted, reversible kinds that always need approval: `block_client`, `end_sessions`, `reset_credential`, `quarantine_file`.
+- [x] **D53. Change control for H and K.** Person A approves sections H and K alone, each on its own branch, one commit per task, as D25 lets Person A approve Q17–Q28. *Decided 2026-11-24 with revision 13; its full text goes in decision 0005, and section H in `AGENTS.md`'s change-control exceptions, in the first commit of either section.*
 - [ ] Person B confirms D25–D37 (by approving the pull requests that built them, or with a dated note here), and D42 and D43.
 
 ---
@@ -374,8 +439,8 @@ limit tagged with the techniques it is consistent with, and a coverage page per 
 Investigation agent's hypotheses; what each option counters, beside the comparison; plans trusted code works out from
 the techniques seen and the operations a system declares, which wait for a person the first time; D3FEND
 recommendations; agent contract 1.3.0's four kinds (block a client, end sessions, reset a password, quarantine a
-document); and lab variants modeled on what was seen poorly. Agent pull request from the branch `techniques`; the
-lab's from its branch of the same name. The tasks are in [the checklist at its last task][t-full]. Record:
+document); and lab variants modeled on what was seen poorly. Agent pull request #23 (`e05d720`); lab pull request
+#13, open until lab pull requests #11 and #12 merge. The tasks are in [the checklist at its last task][t-full]. Record:
 [docs/releases/T-techniques.md](docs/releases/T-techniques.md).
 
 [rev7]: https://github.com/andrewhe6/bounded-response-agent/blob/053760a535d6e67d204eb9e0458b2e7701b3d830/CHECKLIST.md
