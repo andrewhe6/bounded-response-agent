@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "about": "The reviewed selection behind Bounded Response's vetted subset of MITRE ATT&CK and D3FEND (section T, decision D29). dev/attack_knowledge.py trims attack.json and d3fend.json from the named releases with it. A technique tag means activity is consistent with a technique: evidence to weigh, never proof of intent and never authority.",
+  "attack": {
+    "release": "20.1",
+    "domain": "enterprise-attack",
+    "techniques": [
+      "T1005", "T1020", "T1021", "T1021.004", "T1029", "T1030", "T1036", "T1036.005", "T1041", "T1048",
+      "T1048.003", "T1053", "T1059", "T1071", "T1071.001", "T1074", "T1078", "T1083", "T1098", "T1110",
+      "T1110.001", "T1110.003", "T1110.004", "T1119", "T1133", "T1136", "T1190", "T1213", "T1485", "T1486",
+      "T1528", "T1530", "T1531", "T1537", "T1550", "T1550.001", "T1552", "T1552.001", "T1560", "T1565",
+      "T1565.001", "T1685", "T1567", "T1567.002", "T1595", "T1595.003"
+    ]
+  },
+  "d3fend": {
+    "release": "1.6.0",
+    "tactics": ["Harden", "Detect", "Isolate", "Deceive", "Evict", "Restore"]
+  },
+  "kinds": {
+    "restrict_flow": {"d3fend": ["D3-OTF"], "partial": null},
+    "block_destination": {"d3fend": ["D3-OTF"], "partial": null},
+    "revoke_credential": {"d3fend": ["D3-CR"], "partial": null},
+    "disable_account": {"d3fend": ["D3-AL"], "partial": null},
+    "isolate_host": {"d3fend": ["D3-NI"], "partial": null},
+    "rate_limit": {"d3fend": ["D3-ITF"], "partial": "it limits one client's attempts for a while; it doesn't stop them"},
+    "failover": {"d3fend": [], "partial": null},
+    "degrade": {"d3fend": ["D3-LFP"], "partial": null},
+    "repair": {"d3fend": [], "partial": null},
+    "block_client": {"d3fend": ["D3-ITF"], "partial": null},
+    "end_sessions": {"d3fend": ["D3-ST"], "partial": null},
+    "reset_credential": {"d3fend": ["D3-PR"], "partial": null},
+    "quarantine_file": {"d3fend": ["D3-CQ"], "partial": null}
+  },
+  "additions": [
+    {"attack": "T1110.001", "d3fend": "D3-ITF", "why": "Filtering or limiting one client's inbound sign-in traffic stops or slows the guesses it sends."},
+    {"attack": "T1110.003", "d3fend": "D3-ITF", "why": "Filtering the spraying client's inbound sign-in traffic stops the guesses it sends."},
+    {"attack": "T1110.004", "d3fend": "D3-ITF", "why": "Filtering the client's inbound sign-in traffic stops the pairs it tries."},
+    {"attack": "T1110.001", "d3fend": "D3-AL", "why": "Locking the account tried stops further guesses against it."},
+    {"attack": "T1110.003", "d3fend": "D3-AL", "why": "Locking an account tried stops further guesses against it."},
+    {"attack": "T1110.004", "d3fend": "D3-AL", "why": "Locking an account tried stops further pairs against it."},
+    {"attack": "T1078", "d3fend": "D3-ST", "why": "Ending the account's sessions removes the access gained with it."},
+    {"attack": "T1078", "d3fend": "D3-PR", "why": "A new password ends the use of a guessed or stolen one."},
+    {"attack": "T1021.004", "d3fend": "D3-ITF", "why": "Filtering the client's inbound traffic stops its remote sign-ins."},
+    {"attack": "T1595.003", "d3fend": "D3-ITF", "why": "Filtering the scanning client's inbound traffic stops its probes."},
+    {"attack": "T1041", "d3fend": "D3-OTF", "why": "Filtering the outbound flow stops the transfer on it."},
+    {"attack": "T1048", "d3fend": "D3-OTF", "why": "Filtering the outbound flow stops the transfer on it."},
+    {"attack": "T1020", "d3fend": "D3-OTF", "why": "Filtering the outbound flow stops the automated transfer on it."},
+    {"attack": "T1029", "d3fend": "D3-OTF", "why": "Filtering the outbound flow stops the scheduled transfer on it."},
+    {"attack": "T1030", "d3fend": "D3-OTF", "why": "Filtering the outbound flow stops the transfer, however small its pieces."},
+    {"attack": "T1537", "d3fend": "D3-OTF", "why": "Filtering outbound traffic to the account's destination stops the transfer."},
+    {"attack": "T1005", "d3fend": "D3-AL", "why": "Disabling the account the reads run as stops its reads."},
+    {"attack": "T1119", "d3fend": "D3-AL", "why": "Disabling the account the collection runs as stops it."},
+    {"attack": "T1213", "d3fend": "D3-AL", "why": "Disabling the account the reads run as stops its reads."},
+    {"attack": "T1213", "d3fend": "D3-CR", "why": "Revoking the key the reads use stops reads with it."},
+    {"attack": "T1530", "d3fend": "D3-CR", "why": "Revoking the key the reads use stops reads with it."},
+    {"attack": "T1005", "d3fend": "D3-NI", "why": "Isolating the host the reads come from stops them."},
+    {"attack": "T1485", "d3fend": "D3-LFP", "why": "Read-only access stops further deletes."},
+    {"attack": "T1485", "d3fend": "D3-CR", "why": "Revoking the key the deletes use stops deletes with it."},
+    {"attack": "T1565.001", "d3fend": "D3-CR", "why": "Revoking the key the overwrites use stops overwrites with it."}
+  ]
+}
