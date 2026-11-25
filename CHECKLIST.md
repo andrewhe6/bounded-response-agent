@@ -14,7 +14,7 @@ are still open.
 | [O. Finish connectable systems](#o-finish-connectable-systems) | The lab release, the live checks and the tags | both |
 | [Q. Attach to any system](#q-attach-to-any-system) | Built. Its release and its last checks are open | both |
 | [T. Attack knowledge](#t-attack-knowledge) | MITRE ATT&CK and D3FEND: detections tagged with techniques, a reference for the model, options ranked by what they counter, lab attacks modeled on them | both |
-| [U. Decision history](#u-decision-history) | A record of every decision and its outcome, consulted for the next one, and a replay scorecard | agent |
+| [U. Decision history](#u-decision-history) | Built, on the branch `history`. A record of every decision and its outcome, consulted for the next one, and a replay scorecard | agent |
 | [V. More options](#v-more-options) | More controls, container-level controls, the scope of a response, and choices that don't apply a control | both |
 | [W. Orders platform](#w-orders-platform) | Our own third lab system, attached with section Q's command | both |
 | [Y. Everyday use](#y-everyday-use) | Try it with one command, recipes for well-known apps, why it isn't acting, incident reports, a choice of model with a daily budget, and weeks of running | agent |
@@ -130,16 +130,16 @@ authority: on its own it can only make Bounded Response more careful, and it can
 suggest a policy change for a person to review. Each system's history stays in
 its own instance's store (D22).
 
-- [ ] **U1 Decision record.** A store table written by trusted code for every decision: the incident, the evidence digest, the units and their entity attributes, the flags and anomalies (and technique tags, if T2 has merged), the options with their checked fields, the proposal and who chose it (the model, the operator or the policy), the operator's verdict and reason, the execution's outcome (verified, rolled back, failed or unknown), any undo, and whether the same activity came back within a set time. It survives a restart, is pruned within bounds, and exports as JSONL with no secret or scenario label.
-- [ ] **U2 Precedents.** Depends on U1. A deterministic lookup finds the closest past records (the same units' attributes, flags and options). The Proposal card shows them ("approved and verified twice; rejected once: …"), and Response gets them as bounded, summarized data through a read-only MCP tool; its instructions say a precedent isn't authority. An operator's reason is shown and passed on as data, never as an instruction.
-- [ ] **U3 Cautious gates.** Depends on U1. When the same action on the same unit was rejected, failed verification or was rolled back within a reviewed window, the comparison ranks that option lower and it never runs automatically (a new check), with the record as the reason. No record makes an option more eligible. The policy names the window and what counts, and its digest is pinned again.
-- [ ] **U4 Policy suggestions.** Depends on U1. When the same kind of proposal is approved and verified a set number of times with no rollback, the System tab suggests a policy change (for example, listing an action as eligible to run automatically) with its precedents. It changes nothing until a person edits, reviews and pins the policy, and a kind the code doesn't allow (D23) is shown as needing a decision.
-- [ ] **U5 Replay and scorecard (from P2.4).** Depends on U1. A replay reader serves W01–W09, the warehouse's and the portal's matrices and exported records to an analysis; scoring against the answer keys (appropriate action, unnecessary interventions, escalations, verified outcomes, duplicate effects, missed eligible cases, model use); per-run and per-scorecard caps; an offline run with a fake model in the suite; one capped live scorecard in `docs/evaluation/`, with and without precedents.
-- [ ] **U6 Threats, docs and verification.** T30: history poisoning (activity repeated to build precedents, or crafted reason text): precedents never relax a gate, suggestions need review, and reasons are bounded data. T31: a record that carries a secret or a label into model input. The part docs, decision 0002 (the new gate check) and the threat model. Live checks within a cap Person A sets, recorded in `docs/releases/`.
+- [x] **U1 Decision record.** A store table written by trusted code for every decision: the incident, the evidence digest, the units and their entity attributes, the flags and anomalies (and technique tags, if T2 has merged), the options with their checked fields, the proposal and who chose it (the model, the operator or the policy), the operator's verdict and reason, the execution's outcome (verified, rolled back, failed or unknown), any undo, and whether the same activity came back within a set time. It survives a restart, is pruned within bounds, and exports as JSONL with no secret or scenario label. *Built: `product/decision_history.py`, [storage](docs/parts/storage.md#the-decision-history). Technique tags wait for T2; a record whose option still counts (U3) is never pruned.*
+- [x] **U2 Precedents.** Depends on U1. A deterministic lookup finds the closest past records (the same units' attributes, flags and options). The Proposal card shows them ("approved and verified twice; rejected once: …"), and Response gets them as bounded, summarized data through a read-only MCP tool; its instructions say a precedent isn't authority. An operator's reason is shown and passed on as data, never as an instruction. *Built: [response](docs/parts/response.md#what-came-before). The inbox, the terminal and the hub show them too, and the dashboard has a History tab.*
+- [x] **U3 Cautious gates.** Depends on U1. When the same action on the same unit was rejected, failed verification or was rolled back within a reviewed window, the comparison ranks that option lower and it never runs automatically (a new check), with the record as the reason. No record makes an option more eligible. The policy names the window and what counts, and its digest is pinned again. *Built: `history_clear`, [decision 0002](docs/decisions/0002-autonomy-policy.md#eleventh-amendment-the-decision-history-d30-d49) (its eleventh amendment). The disruption ranks stay as they are: lowering one would have let a heavier option run automatically in its place. The order shown puts a cautioned option last instead.*
+- [x] **U4 Policy suggestions.** Depends on U1. When the same kind of proposal is approved and verified a set number of times with no rollback, the System tab suggests a policy change (for example, listing an action as eligible to run automatically) with its precedents. It changes nothing until a person edits, reviews and pins the policy, and a kind the code doesn't allow (D23) is shown as needing a decision. *Built: [decision history](docs/parts/decision-history.md#policy-suggestions). Five, in three incidents; only a person's approval counts.*
+- [x] **U5 Replay and scorecard (from P2.4).** Depends on U1. A replay reader serves W01–W09, the warehouse's and the portal's matrices and exported records to an analysis; scoring against the answer keys (appropriate action, unnecessary interventions, escalations, verified outcomes, duplicate effects, missed eligible cases, model use); per-run and per-scorecard caps; an offline run with a fake model in the suite; one capped live scorecard in `docs/evaluation/`, with and without precedents. *Built: `dev/scorecard.py`, [the scorecard](docs/evaluation/scorecard.md). Live on six rows, four of them with a model's answer in both arms: the same choice with and without.*
+- [x] **U6 Threats, docs and verification.** T30: history poisoning (activity repeated to build precedents, or crafted reason text): precedents never relax a gate, suggestions need review, and reasons are bounded data. T31: a record that carries a secret or a label into model input. The part docs, decision 0002 (the new gate check) and the threat model. Live checks within a cap Person A sets, recorded in `docs/releases/`. *Done: [record](docs/releases/U-history.md), 28 of 30 calls.*
 - **Done when:**
-  - [ ] Every decision, verdict and outcome is recorded and survives a restart, and the Proposal card shows precedents.
-  - [ ] No option runs automatically on a unit within the window after that option was rejected, failed or rolled back for it, and no record makes an option more permissive (tests).
-  - [ ] The scorecard compares decisions with and without precedents.
+  - [x] Every decision, verdict and outcome is recorded and survives a restart, and the Proposal card shows precedents.
+  - [x] No option runs automatically on a unit within the window after that option was rejected, failed or rolled back for it, and no record makes an option more permissive (tests).
+  - [x] The scorecard compares decisions with and without precedents. *[Scorecard](docs/evaluation/scorecard.md).*
 
 ---
 
@@ -262,7 +262,7 @@ The decisions in force, one line each. Their full text is in
 [revision 7's checklist][rev7-decisions] (D1–D24), decision
 [0003](docs/decisions/0003-product.md) (D14–D17), decision
 [0004](docs/decisions/0004-connectable-systems.md) (D18–D24) and decision
-[0005](docs/decisions/0005-revisions-8-to-12.md) (D25–D48).
+[0005](docs/decisions/0005-revisions-8-to-12.md) (D25–D49).
 
 Revisions 1–7 (2026-11-09 to 2026-11-18):
 
@@ -291,10 +291,10 @@ Revisions 1–7 (2026-11-09 to 2026-11-18):
 - [x] **D23.** Bounded autonomy by kind: today one kind, restricting one exact flow, when the system's pinned manifest and policy both list it.
 - [x] **D24.** A second system, the document portal; no image or package is published to a registry.
 
-Revisions 8 to 12, and sections X and Z (2026-11-19 to 2026-11-23). Their full text is decision
+Revisions 8 to 12, and sections X, Z and U (2026-11-19 to 2026-11-24). Their full text is decision
 [0005](docs/decisions/0005-revisions-8-to-12.md):
 
-- [x] **D25. Change control.** Each section on its own branch, one commit per task, one pull request per repository. Person A approves sections Q17–Q28, X and Z alone; otherwise [AGENTS.md](AGENTS.md#change-control)'s rules apply. Live checks stay within a cap that Person A sets first.
+- [x] **D25. Change control.** Each section on its own branch, one commit per task, one pull request per repository. Person A approves sections Q17–Q28, X, Z and U alone; otherwise [AGENTS.md](AGENTS.md#change-control)'s rules apply. Live checks stay within a cap that Person A sets first.
 - [x] **D26. Install and attach.** Installed like a program, from its release; `bounded-agent attach` does the rest, with fixed read-only Compose commands, for local Docker Compose projects with synthetic data whose owners agreed.
 - [x] **D27. Local pinning.** A person's review pins an attached system's manifest and reference in a local lock.
 - [x] **D28. The Mapper agent.** A pinned map changes the comparison; an unreviewed one only adds caution.
@@ -318,6 +318,7 @@ Revisions 8 to 12, and sections X and Z (2026-11-19 to 2026-11-23). Their full t
 - [x] **D46. Every flag has an answer.** Trusted code answers a reply that can't be used, for approval; a model that can't be reached is tried again until the flags leave the window; with no model, nothing is proposed.
 - [x] **D47. Undo what is in effect, from every place.** Each control in effect can be undone; what a dashboard does works from the terminal; `/mcp` needs the local API token.
 - [x] **D48. The rest of a long run.** The warehouse connector and the window as a setting; approved changes and answered activity carried over; options reviewed against the run's flows.
+- [x] **D49. How the history counts.** Six things make an option wait for a person for at least 24 hours; nothing in the history makes one more permissive (section U).
 - [ ] Person B confirms D25–D37 (by approving the pull requests that built them, or with a dated note here), and D42 and D43.
 
 ---

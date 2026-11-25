@@ -34,6 +34,7 @@ The examples are for Windows PowerShell; on bash use `.venv/bin/python`.
 | Attach, then let it act | `bounded-agent attach --yes`, `bounded-agent review <system>` |
 | Build the release wheel, from a copy of the tree | as `tests/program/test_install.py` does: `setuptools.build_meta.build_wheel` in the copy (it writes beside its sources); `powershell -ExecutionPolicy ByPass -File install\install.ps1 <wheel>` installs it with uv, and with no wheel named it builds and installs this clone; `uv tool uninstall bounded-response-agent` removes it |
 | A vendored copy of the contract kit | `.venv\Scripts\python.exe dev\vendor_kit.py --check <folder>` |
+| The scorecard (fake models, or live with a cap) | `.venv\Scripts\python.exe dev\scorecard.py`, `... --live --cap N --rows MX-02,PRT-05` |
 | The resilience runs (live only) | `.venv\Scripts\python.exe dev\resilience.py --fault before\|after\|lost <system>` |
 | The warehouse lab's own checks, from `bounded-response-docker\warehouse` | `python verify.py --in-process`, `python verify.py --local`, and in Docker `docker compose exec orders python verify.py` (with `--profile agent-contract` on `up`, it checks the adapter's reads too) |
 | The portal's, from `bounded-response-docker\portal` | `python verify.py --in-process` (both identity modes; `--capture` rewrites its examples), `python verify.py --local`, and in Docker `docker compose exec portal-api python verify.py` |

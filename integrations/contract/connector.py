@@ -25,7 +25,7 @@ from integrations.contract.catalog import Catalog
 from integrations.contract.client import ContractClient, Transport, http_transport
 from integrations.contract.detection import Detection, describe_series
 from integrations.contract.evidence import (ANALYSIS_TOOLS, ContractEvidence, ContractResponseEvidence,
-                                            history_complete, state_of)
+                                            ReplayedEvidence, ReplayedResponseEvidence, history_complete, state_of)
 from integrations.contract.manifest import MONITORING, Manifest, load, load_map, load_options
 from integrations.contract.runtime import RuntimeReader
 from integrations.contract.settings import ContractSettings, load_contract_settings
@@ -272,6 +272,15 @@ class ContractConnector:
                 setattr(evidence, name, getattr(base, name))
             return evidence
         return await evidence.capture(minutes, end=end, anomalies=anomalies, carried=carried)
+
+    def replay(self, saved: Mapping[str, Any], digest: str | None = None, *, response: bool = False) -> ContractEvidence:
+        """A kept capture as evidence (U5): ValueError when it isn't of this manifest and reference, or doesn't
+        match its digest. It reads nothing."""
+        kind = ReplayedResponseEvidence if response else ReplayedEvidence
+        try:
+            return kind(self.manifest, self.client, self._references, self.profile).restore(saved, digest)
+        except (KeyError, TypeError, AttributeError):
+            raise ValueError("The kept capture is malformed.") from None
 
     def evidence_client(self, session: Any, evidence: Any) -> ContractMcpClient:
         return ContractMcpClient(session, captures.register(evidence))

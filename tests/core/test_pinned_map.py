@@ -106,7 +106,8 @@ def test_autonomy_must_hold_under_both_orders():
                   proposal={"action": "isolate_box", "observed_comparison": checked,
                             "flow_review": {"status": "ok", "options": {"isolate_box": {"flows": []}}}},
                   report={"risk_level": "needs_review"}, current=True, executing=False, ledger=[],
-                  now=datetime(2026, 11, 20, tzinfo=timezone.utc), catalog=catalog)
+                  now=datetime(2026, 11, 20, tzinfo=timezone.utc), catalog=catalog,
+                  history={"recorded": True, "caution": None})
     failed = [item for item in result["checks"] if not item["passed"]]
     assert [item["check"] for item in failed] == ["least_disruptive"]
     assert "cut_destination" in failed[0]["detail"], "the manifest's lighter option still counts"

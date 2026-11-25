@@ -65,7 +65,8 @@ def gate_inputs(**changes):
                 "flow_review": {"status": "ok", "options": {RESTRICT: {"flows": [], "ids": [], "note": None}}}}
     inputs = {"mode": autonomy.ON, "store_available": True, "policy": deepcopy(POLICY), "policy_pinned": True,
               "proposal": proposal, "report": {"risk_level": "needs_review"}, "current": True,
-              "executing": False, "ledger": [], "now": NOW, "catalog": actions}
+              "executing": False, "ledger": [], "now": NOW, "catalog": actions,
+              "history": {"recorded": True, "caution": None}}  # U3: the history has nothing against it
     inputs.update(changes)
     return inputs
 
@@ -103,6 +104,8 @@ def broken(name):
     elif name == "flows_reviewed":
         inputs["proposal"]["flow_review"]["options"][RESTRICT] = {
             "flows": ["workstation-08/label-sync/? > labels.example.test"], "ids": ["E-0000000001"], "note": "x"}
+    elif name == "history_clear":
+        inputs["history"] = {"recorded": True, "caution": {"text": "you rejected it for the same unit", "until": "later"}}
     elif name == "investigation_needs_review":
         inputs["report"] = {"risk_level": "routine"}
     elif name == "evidence_current":
@@ -138,6 +141,16 @@ def test_without_a_flow_review_the_gate_fails_closed():
         assert [item["check"] for item in result["checks"] if not item["passed"]] == ["flows_reviewed"]
     inputs = broken("flows_reviewed")
     assert autonomy.gate(**inputs)["reason"].startswith("may interrupt an unreviewed flow: workstation-08/label-sync")
+
+
+def test_without_the_decision_history_the_gate_fails_closed():
+    # U3: whether the option was rejected or failed before is unknown without it.
+    for history, reason in ((None, "the decision history is unavailable"), ({}, "the decision history is unavailable"),
+                            ({"recorded": False, "problem": "this decision couldn't be recorded"},
+                             "this decision couldn't be recorded"), ({"recorded": "yes"}, "the decision history is unavailable")):
+        result = autonomy.gate(**gate_inputs(history=history))
+        assert [item["check"] for item in result["checks"] if not item["passed"]] == ["history_clear"]
+        assert result["authorized"] is False and result["reason"] == reason
 
 
 def test_the_registry_and_the_policy_must_both_name_the_action():

@@ -116,6 +116,10 @@ class Evidence(Protocol):
     def digest(self) -> str: ...
     async def is_current(self) -> bool: ...
 
+    # Optional (U1, U5): `export()` gives what the digest binds as plain data, which the decision history
+    # keeps; without it a decision's capture isn't kept. The connector's `replay(saved, digest, response=...)`
+    # rebuilds it as evidence that reads nothing, for product/replay.py.
+
 
 @runtime_checkable
 class Executor(Protocol):

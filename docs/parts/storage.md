@@ -38,7 +38,7 @@ flowchart LR
 
 | File | What is in it |
 | --- | --- |
-| `agent.sqlite3` | The mode and settings, the watch's cursor, what was offered for undo, verified controls, model and automatic-action ledgers, incidents and timelines, learned counter rates, the operations journal, the writer lease, flow graphs, action requests, and what is carried over from earlier in the run (answered units, approved changes and counts) |
+| `agent.sqlite3` | The mode and settings, the watch's cursor, what was offered for undo, verified controls, model and automatic-action ledgers, incidents and timelines, learned counter rates, the operations journal, the writer lease, flow graphs, action requests, the [decision history](#the-decision-history) with the newest captures, and what is carried over from earlier in the run (answered units, approved changes and counts) |
 | `reports.jsonl` | Accepted Investigation reports, one a line |
 | `audit.jsonl` | Proposals, approvals, authorizations, execution steps, mode and watch switches, dismissals, revocations, reconciliations |
 | `agent.json`, `agent.token`, `agent.log` | The instance's process, its local API token (removed at stop), and its output |
@@ -57,8 +57,21 @@ flowchart LR
 | Settled operations; action requests | 500; 500 |
 | Model ledger; automatic-action ledger | 2 days; 7 days |
 | Flow graphs | The newest 4 runs |
+| Decisions | 1,000 (200 of continued monitoring), at most 180 days; never one that still counts against its option |
+| Kept captures | The newest 50 decisions', each 256 KiB compressed |
 | A JSON value | 256 KiB |
 | Folders | `BRA_RUNTIME_DIR`, `BRA_RUNTIME_ROOT`, `BRA_CONFIG_DIR` ([settings](../reference/settings.md)) |
+
+## The decision history
+
+Each decision has one record, written by trusted code before the Policy Gate judges it: what the evidence held
+(units, flags and anomalies), every option with its checked fields, the proposal and who chose it. Each later
+step settles the record: the gate's and the automatic checks' answer, yours with its reason, the outcome, the
+follow-up's finding, an undo, and whether the same activity came back within an hour. Records outlive a run and
+a restart. A value that looks like a secret is never kept.
+
+`bounded-agent history <system>` lists them, and `--export FILE` writes them as JSONL. `detach` offers a copy
+before it removes the runtime folder. [Decision history](decision-history.md) says what they are used for.
 
 ## One writer
 
@@ -76,7 +89,7 @@ flowchart LR
 ## Where to see it
 
 - The System tab: the store's state, the writer lease and the operations.
-- `bounded-agent check <system>` opens the store read-only.
+- `bounded-agent check <system>` opens the store read-only, and so does `bounded-agent history <system>`.
 
 ## Code and tests
 

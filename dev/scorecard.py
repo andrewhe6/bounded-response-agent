@@ -1,0 +1,71 @@
+"""The scorecard (U5), from a clone: each matrix row's decision with and without precedents, scored.
+
+    .venv\\Scripts\\python.exe dev\\scorecard.py                            every row, with fake models (no call)
+    .venv\\Scripts\\python.exe dev\\scorecard.py --rows MX-02,PRT-05
+    .venv\\Scripts\\python.exe dev\\scorecard.py --live --cap 18 --rows MX-02,MX-04,...   live model calls
+    .venv\\Scripts\\python.exe dev\\scorecard.py --export history.jsonl    an export's decisions, replayed
+
+`--live` calls the model of the private settings, and needs `--cap`, the most calls it may make in all; each run
+also keeps decision 0002's cap. Live calls need Person A's go-ahead, and their record goes in docs/evaluation/. The
+systems are the vendored labs, in process, and frozen captures: nothing on this computer or in Docker is reached.
+`--out FOLDER` writes the card as JSON and as a table.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+for folder in (ROOT, ROOT / "tests" / "support"):
+    if str(folder) not in sys.path:
+        sys.path.insert(0, str(folder))
+
+
+def main(argv: list[str] | None = None) -> int:
+    top = argparse.ArgumentParser(description="Score decisions with and without precedents.")
+    top.add_argument("--rows", default="", help="row IDs, separated by commas (default: every row)")
+    top.add_argument("--history", default="", help="the rows whose records are the precedents (default: the chosen ones)")
+    top.add_argument("--live", action="store_true", help="call the model of the private settings")
+    top.add_argument("--cap", type=int, default=None, help="the most model calls in all (needed with --live)")
+    top.add_argument("--export", type=Path, help="replay an export's decisions instead")
+    top.add_argument("--out", type=Path, help="a folder for scorecard.json and scorecard.md")
+    args = top.parse_args(argv)
+    if args.live and (args.cap is None or args.cap < 1):
+        top.error("--live needs --cap, the most model calls it may make")
+    import scorecard as cards
+    from product.investigation import run_live_investigation
+    from product.response import run_live_response
+
+    if args.live:
+        investigate, respond = (lambda *_: run_live_investigation), (lambda *_: run_live_response)
+    else:
+        investigate = lambda row, connector=None: cards.fake_investigation(getattr(row, "risk", "needs_review"))  # noqa: E731
+        respond = lambda *given: cards.fake_response(given[-1])  # noqa: E731
+    if args.export:
+        found = cards.replay_exported(cards.exported(args.export), investigate=investigate, respond=respond, cap=args.cap,
+                                      say=print)
+        print(f"{sum(item['same'] for item in found)} of {len(found)} the same as then.")
+        return 0
+    known = {row.id: row for row in cards.rows()}
+    names = [name for name in args.rows.split(",") if name] or list(known)
+    past = [name for name in args.history.split(",") if name]
+    if not set(names) | set(past) <= set(known):
+        top.error(f"unknown row; the rows are {', '.join(known)}")
+    card = cards.scorecard([known[name] for name in names], investigate=investigate, respond=respond, cap=args.cap,
+                           history=[known[name] for name in past], say=print)
+    print(f"{card['calls']} model calls{f' of {args.cap}' if args.cap else ''}, {card['tokens']} tokens"
+          f"{'' if args.live else ' (fake models)'}; not run: {', '.join(card['skipped']) or 'none'}")
+    table = cards.markdown(card)
+    if args.out:
+        args.out.mkdir(parents=True, exist_ok=True)
+        (args.out / "scorecard.json").write_text(json.dumps(card, indent=2) + "\n", encoding="utf-8")
+        (args.out / "scorecard.md").write_text(table, encoding="utf-8")
+    print(table)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

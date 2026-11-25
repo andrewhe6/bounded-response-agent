@@ -18,6 +18,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Callable
 
+from product.decision_history import valid_policy as valid_history
 from product.detection.rules import standard
 
 MAX_REFERENCE_BYTES = 64 * 1024
@@ -32,7 +33,7 @@ TOP_KEYS = {"schema_version", "dataset_id", "version", "synthetic", "reviewed_on
 CORE_RECORD_KEYS = {
     # Reference 0.6.0 adds the policy's bounded-autonomy limits, and revision 9 (Q11) its gate limits.
     "response_policies": ({"id", "title", "allowed_actions", "approval_required_for", "constraints", "limitations"},
-                          {"autonomy", "limits"}),
+                          {"autonomy", "limits", "history"}),
     # A function the mission or the business needs, what it depends on, and its backup.
     "mission_dependencies": ({"id", "function", "criticality", "depends_on"}, {"backup", "description"}),
 }
@@ -140,6 +141,9 @@ def _core_record(collection: str, record: dict[str, Any]) -> None:
         from product.gate import valid_limits  # the gate reads them (Q11)
         if "limits" in record and not valid_limits(record["limits"]):
             raise ValueError("Invalid policy limits.")
+        # U3 (D49): how long a rejection, a failure or an undo counts, and what counts (all of it).
+        if "history" in record and not valid_history(record["history"]):
+            raise ValueError("Invalid policy history.")
     elif collection == "mission_dependencies":
         if (any(type(record[key]) is not str or not 0 < len(record[key]) <= 240
                 for key in ("function", *(k for k in ("backup", "description") if k in record)))

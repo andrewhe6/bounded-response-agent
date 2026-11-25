@@ -15,6 +15,7 @@ import { renderPipeline } from './pipeline.js';
 import { addLog, logCursor, setupActivity } from './tabs/activity.js';
 import { loadAudit } from './tabs/audit.js';
 import { highlight, loadEvidence } from './tabs/evidence.js';
+import { chooseDecision, loadHistory } from './tabs/history.js';
 import { loadIncidents } from './tabs/incidents.js';
 import { loadModelUse } from './tabs/model.js';
 import { loadSystem } from './tabs/system.js';
@@ -32,7 +33,7 @@ function reasonBox() {
 
 const POLL_MS = 1000;
 const TAB_REFRESH_MS = 5000;
-const TABS = { activity: null, incidents: loadIncidents, evidence: loadEvidence, audit: loadAudit, model: loadModelUse,
+const TABS = { activity: null, incidents: loadIncidents, history: loadHistory, evidence: loadEvidence, audit: loadAudit, model: loadModelUse,
   system: (data) => loadSystem(data, actions) };
 let overview = null;
 let activeTab = 'activity';
@@ -107,6 +108,10 @@ const actions = {
   showEvents: (ids) => {
     highlight(ids);
     selectTab('evidence');
+  },
+  showDecision: (id) => {
+    chooseDecision(id);
+    selectTab('history');
   },
   relearn: () => act(async () => {
     const ok = await confirmDialog({ title: 'Learn the rates again?', confirm: 'Learn again',

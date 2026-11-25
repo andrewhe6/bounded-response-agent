@@ -200,6 +200,14 @@ def parser() -> argparse.ArgumentParser:
     watching.add_argument("system")
     watching.add_argument("switch", nargs="?", choices=["on", "off"])
     folder_options(watching, runtime=False)
+    recalling = commands.add_parser("history", help="a system's decisions and what came of each, or export them")
+    recalling.add_argument("system")
+    recalling.add_argument("decision_id", nargs="?", metavar="DEC-ID", help="one decision's whole record")
+    recalling.add_argument("--limit", type=int, default=20, metavar="N", help="how many to list (default: 20)")
+    recalling.add_argument("--export", type=Path, metavar="FILE", help="write every record to FILE, as JSONL")
+    recalling.add_argument("--captures", action="store_true",
+                           help="with --export: also the kept captures, which hold the system's own events")
+    folder_options(recalling, runtime=False)
     statusing = commands.add_parser("status", help="one line per attached system")
     folder_options(statusing, runtime=False)
     hubbing = commands.add_parser("dashboard", help="the hub: one page for every attached system, in this terminal")
@@ -345,6 +353,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         except terminal.Unreachable as problem:
             print(problem)
             return 1
+    if command == "history":
+        from bounded_agent import history
+        attached(args.system)
+        if args.captures and args.export is None:
+            raise SystemExit(f"{PROG} history: --captures goes with --export FILE.")
+        return history.history(args.system, args.decision_id, destination=args.export, with_captures=args.captures,
+                               limit=max(1, args.limit))
     if command == "review":
         from bounded_agent import review
         return review.review(args.system, asker_for(args), parts=args.parts)

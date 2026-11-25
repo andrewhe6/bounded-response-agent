@@ -50,6 +50,8 @@ def frozen_anomalies(anomalies: Any, run_id: str) -> list[dict[str, Any]]:
     return kept[-MAX_ANOMALIES:]
 
 
+# What a capture froze, besides its window's end and the digests of the manifest and the reference.
+CAPTURED = ("run_id", "data", "minutes", "anomalies", "carried", "health", "controls")
 ANALYSIS_TOOLS = ("analyze_mission_impact", "simulate_response")
 
 
@@ -225,6 +227,12 @@ class ContractEvidence:
             "window_end": self.end.isoformat(), "minutes": self.minutes, "references": self.catalog["sha256"],
             "anomalies": self.anomalies, "carried": self.carried}, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
+    def export(self) -> dict[str, Any]:
+        """The capture as plain data, for the decision history (U1): what `digest` binds, and nothing else."""
+        return deepcopy({"mode": self.mode, "system": self.manifest.system, "manifest": self.manifest.digest,
+                         "references": self.catalog["sha256"], "window_end": self.end.isoformat(),
+                         **{name: getattr(self, name) for name in CAPTURED}})
+
     # ----- Investigation's view: the role's usual tools, over this capture -----
 
     async def list_tools(self) -> Any:
@@ -282,6 +290,26 @@ class ContractEvidence:
         return SimpleNamespace(is_error=False, structured_content=deepcopy(result))
 
 
+class Replayed:
+    """A capture rebuilt from what `export` kept (U5), for a replay: it reads no system, and is current while
+    the reviewed reference is the one it was taken with."""
+
+    def restore(self, saved: Mapping[str, Any], digest: str | None) -> Any:
+        self.catalog = self.references.catalog()
+        if (saved.get("mode") != self.mode or saved.get("system") != self.manifest.system
+                or saved.get("manifest") != self.manifest.digest or saved.get("references") != self.catalog.get("sha256")):
+            raise ValueError("The kept capture is of another system, manifest or reference.")
+        for name in CAPTURED:
+            setattr(self, name, deepcopy(saved[name]))
+        self.end = timestamp(saved["window_end"])
+        if digest is not None and self.digest() != digest:
+            raise ValueError("The kept capture doesn't match its digest.")
+        return self
+
+    async def is_current(self, focus: str | None = None) -> bool:
+        return self.references.catalog().get("sha256") == self.catalog["sha256"]
+
+
 class ContractResponseEvidence(ContractEvidence):
     """Response's view of a capture: Investigation's tools, the reviewed policy, and the impact analysis and
     simulation of every comparable action, from the system's reviewed model. Read-only."""
@@ -314,3 +342,11 @@ class ContractResponseEvidence(ContractEvidence):
                 raise ValueError("Analysis tools take exactly one action.")
             return SimpleNamespace(is_error=False, structured_content=self.analysis(name, args["action"]))
         return await super().call_tool(name, args)
+
+
+class ReplayedEvidence(Replayed, ContractEvidence):
+    """Investigation's view of a kept capture."""
+
+
+class ReplayedResponseEvidence(Replayed, ContractResponseEvidence):
+    """Response's view of a kept capture."""

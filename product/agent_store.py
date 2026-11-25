@@ -15,6 +15,8 @@ What it keeps, so a restarted server neither repeats work nor forgets what it di
   settled when it ends or, after a restart, by reconciliation (product/operations.py).
 - `lease` (schema 3): which instance may write; the others only observe.
 - `flow_graphs` (schema 4): the flow graph of each of the newest runs (S1, product/flowgraph.py).
+- `decisions` and `decision_captures` (schema 7): the decision history and the newest decisions' captures
+  (section U, product/decision_history.py).
 
 Grants are never stored: they live only in server memory, and a restart drops them. The audit and
 report journals stay JSONL (`product/runtime_store.py`). If the database can't be opened or written, the
@@ -27,14 +29,15 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+import zlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from product import paths
+from product import decision_history, paths
 
 DEFAULT_PATH = paths.runtime_dir() / "agent.sqlite3"  # BRA_RUNTIME_DIR, else the clone's runtime/ (O2a)
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 MAX_GRAPHS = 4                 # the newest runs' flow graphs kept
 MAX_INCIDENTS = 200            # newest kept; older ones and their timelines are pruned
 MAX_INCIDENT_EVENTS = 200      # per incident
@@ -94,8 +97,25 @@ MIGRATIONS = {
         "ALTER TABLE action_requests ADD COLUMN source TEXT",
         "ALTER TABLE action_requests ADD COLUMN reason TEXT",
     ],
+    # U1 (D49): the decision history, and the captures a replay reads. `caution_at` is when a record last
+    # counted against its option (product/decision_history.py): within the longest window it is never pruned.
+    7: [
+        """CREATE TABLE decisions (decision_id TEXT PRIMARY KEY, created_at TEXT NOT NULL, action TEXT NOT NULL,
+                                   state TEXT NOT NULL, caution_at TEXT, record TEXT NOT NULL)""",
+        "CREATE INDEX decisions_by_time ON decisions (created_at)",
+        "CREATE INDEX decisions_by_action ON decisions (action, created_at)",
+        """CREATE TABLE decision_captures (decision_id TEXT PRIMARY KEY, saved_at TEXT NOT NULL,
+                                           digest TEXT NOT NULL, capture BLOB NOT NULL)""",
+    ],
 }
 MAX_ACTION_REQUESTS = 500      # kept, newest first
+MAX_DECISIONS, MAX_MONITORING = 1000, 200   # decisions kept, newest first; of continued monitoring, fewer
+DECISION_LIMIT = 5000          # with every record that still counts: past it no new one is taken (and no
+                               # automatic action runs without its record)
+DECISION_RETENTION = timedelta(days=180)
+MAX_CAPTURES = 50              # the newest decisions' captures kept for a replay
+MAX_CAPTURE_BYTES = 256 * 1024  # one capture, compressed
+MAX_CAPTURE_TEXT = 8 * 1024 * 1024  # and as text
 REQUEST_STATES = ("requested", "automatic", "approval", "denied", "recommendation", "waiting", "approved",
                   "rejected", "expired", "applied", "failed", "cleared")
 
@@ -248,7 +268,96 @@ class AgentStore:
                         "agent its own runtime folder (BRA_RUNTIME_DIR, or bounded-agent serve --runtime-dir).")
         return False
 
-    # ----- the flow graph (S1) -----
+    # ----- the decision history (U1) -----
+
+    @staticmethod
+    def _prune_decisions(db: sqlite3.Connection, now: datetime) -> None:
+        """Keep the newest decisions; one that may still count against its option is never pruned, so
+        nothing can push a caution out by making more decisions (T30)."""
+        counting = (now - timedelta(seconds=decision_history.MAX_CAUTION_SECONDS)).isoformat()
+        free = "(caution_at IS NULL OR caution_at < ?)"
+        db.execute(f"DELETE FROM decisions WHERE created_at < ? AND {free}",
+                   ((now - DECISION_RETENTION).isoformat(), counting))
+        for where, keep in (("state = 'monitoring'", MAX_MONITORING), ("1 = 1", MAX_DECISIONS)):
+            db.execute(f"DELETE FROM decisions WHERE {where} AND {free} AND decision_id NOT IN (SELECT decision_id "
+                       f"FROM decisions WHERE {where} ORDER BY created_at DESC, rowid DESC LIMIT ?)", (counting, keep))
+        db.execute("DELETE FROM decision_captures WHERE decision_id NOT IN (SELECT decision_id FROM decisions)")
+
+    def save_decision(self, record: dict[str, Any]) -> bool:
+        """Add one decision's record. False when it can't be kept (then nothing runs automatically on it)."""
+        def work(db: sqlite3.Connection) -> bool:
+            if db.execute("SELECT 1 FROM decisions WHERE decision_id = ?", (record["decision_id"],)).fetchone():
+                return False  # a decision is recorded once; its later steps settle it
+            db.execute("INSERT INTO decisions (decision_id, created_at, action, state, caution_at, record) "
+                       "VALUES (?, ?, ?, ?, NULL, ?)", (record["decision_id"], record["created_at"], record["action"],
+                                                        record["state"], _dump(record)))
+            self._prune_decisions(db, datetime.now(timezone.utc))
+            if db.execute("SELECT COUNT(*) FROM decisions").fetchone()[0] > DECISION_LIMIT:
+                raise ValueError("The decision history is full.")  # rolled back: nothing is added
+            return True
+        return self._run(False, work) is True
+
+    def settle_decision(self, decision_id: str, change: dict[str, Any]) -> bool:
+        """Add a later step to a decision (its answer, its outcome, ...). False when there is no such record."""
+        def work(db: sqlite3.Connection) -> bool:
+            row = db.execute("SELECT record FROM decisions WHERE decision_id = ?", (decision_id,)).fetchone()
+            record = None if row is None else _load(row[0])
+            if type(record) is not dict:
+                return False
+            record = decision_history.settle(record, change)
+            db.execute("UPDATE decisions SET state = ?, caution_at = ?, record = ? WHERE decision_id = ?",
+                       (record["state"], (record.get("caution") or {}).get("at"), _dump(record), decision_id))
+            return True
+        return self._run(False, work) is True
+
+    def decision(self, decision_id: str) -> dict[str, Any] | None:
+        row = self._run(None, lambda db: db.execute("SELECT record FROM decisions WHERE decision_id = ?",
+                                                    (decision_id,)).fetchone())
+        found = None if row is None else _load(row[0])
+        return found if type(found) is dict else None
+
+    def decisions(self, limit: int = DECISION_LIMIT, *, action: str | None = None) -> list[dict[str, Any]] | None:
+        """The decisions kept, newest first; None when they can't be read (a caution then fails closed)."""
+        def work(db: sqlite3.Connection) -> list[dict[str, Any]]:
+            rows = db.execute("SELECT record FROM decisions " + ("WHERE action = ? " if action else "")
+                              + "ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                              (*((action,) if action else ()), max(1, min(limit, DECISION_LIMIT)))).fetchall()
+            found = [_load(row[0]) for row in rows]
+            if not all(type(item) is dict for item in found):
+                raise ValueError("A decision record is unreadable.")
+            return found
+        return self._run(None, work)
+
+    def save_capture(self, decision_id: str, digest: str, capture: dict[str, Any]) -> bool:
+        """Keep one decision's capture for a replay, compressed; False when it is too large."""
+        try:
+            packed = zlib.compress(json.dumps(capture, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), 6)
+        except (TypeError, ValueError):
+            return False
+        if len(packed) > MAX_CAPTURE_BYTES:
+            return False
+
+        def work(db: sqlite3.Connection) -> bool:
+            db.execute("INSERT OR REPLACE INTO decision_captures (decision_id, saved_at, digest, capture) "
+                       "VALUES (?, ?, ?, ?)", (decision_id, _now(), digest, packed))
+            db.execute("DELETE FROM decision_captures WHERE decision_id NOT IN (SELECT decision_id FROM decision_captures "
+                       "ORDER BY saved_at DESC, rowid DESC LIMIT ?)", (MAX_CAPTURES,))
+            return True
+        return self._run(False, work) is True
+
+    def capture(self, decision_id: str) -> dict[str, Any] | None:
+        """One decision's kept capture: {"digest", "capture"}, or None."""
+        row = self._run(None, lambda db: db.execute("SELECT digest, capture FROM decision_captures WHERE decision_id = ?",
+                                                    (decision_id,)).fetchone())
+        if row is None:
+            return None
+        try:
+            unpack = zlib.decompressobj()
+            raw = unpack.decompress(row[1], MAX_CAPTURE_TEXT)
+            found = json.loads(raw) if unpack.eof else None
+        except (zlib.error, ValueError):
+            return None
+        return {"digest": row[0], "capture": found} if type(found) is dict else None
 
     # ----- action requests (Q11) -----
 
@@ -293,6 +402,8 @@ class AgentStore:
                                   (limit,)).fetchall()
             return [_load(row[0], {}) for row in rows]
         return self._run([], work)
+
+    # ----- the flow graph (S1) -----
 
     def save_graph(self, graph: dict[str, Any]) -> bool:
         """Keep one run's flow graph snapshot (product/flowgraph.py), and only the newest runs'."""

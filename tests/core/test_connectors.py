@@ -281,7 +281,7 @@ def test_the_autonomy_gate_reads_the_kiosk_catalog():
                                                            "mission": {"mission_supported": True}},
                   "flow_review": {"status": "ok", "options": {PAUSE: {"flows": [], "ids": [], "note": None}}}},
         report={"risk_level": "needs_review"}, current=True, executing=False, ledger=[], now=NOW,
-        catalog=KioskCatalog)
+        catalog=KioskCatalog, history={"recorded": True, "caution": None})
     assert result["authorized"] is True
 
 

@@ -52,7 +52,7 @@ flowchart TD
 
 ## The automatic checks
 
-An automatic request must pass all fifteen. One failure leaves it waiting for you, with the reason shown.
+An automatic request must pass all sixteen. One failure leaves it waiting for you, with the reason shown.
 
 | Check | It passes when |
 | --- | --- |
@@ -64,6 +64,7 @@ An automatic request must pass all fifteen. One failure leaves it waiting for yo
 | `stops_activity` | It stops every observed suspicious unit |
 | `least_disruptive` | No less disruptive eligible option would, by the pinned map's ranking and the manifest's |
 | `flows_reviewed` | It cuts no flow that neither the baseline nor a pinned map covers |
+| `history_clear` | The decision is on record, and [nothing counts against it](decision-history.md#what-counts-against-an-option) for the same unit |
 | `investigation_needs_review` | The report says *needs review* |
 | `evidence_current` | The evidence is current and covers the [whole window](investigation.md#on-a-long-run) |
 | `mission_healthy` | The mission holds |
@@ -83,7 +84,9 @@ A policy is reviewed data in the system's reference. Its automatic part:
      "automatic": {"targets": ["198.51.100.0/24"], "max_duration_seconds": 300,
                    "parameters": {"per_minute": {"minimum": 1, "maximum": 10}}},
      "hard": {"max_duration_seconds": 3600, "max_per_target": {"count": 3, "window_seconds": 900}}}},
-   "plans": {"automatic_steps": 1, "max_disruption": 6}}}
+   "plans": {"automatic_steps": 1, "max_disruption": 6}},
+ "history": {"caution_seconds": 86400, "counts": ["rejected", "failed", "rolled_back", "unknown", "side_effect",
+                                                  "operator_undo"]}}
 ```
 
 - A target pattern is exact, an address range (`198.51.100.0/24`) or a prefix ending in `*`.

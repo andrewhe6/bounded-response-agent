@@ -85,7 +85,7 @@ def offer_undos(agent: terminal.Agent, asker: Asker, say: Callable[[str], None],
         if not asker.yes(f"undo.{item['action_id']}", f"Undo {item['action']} on {item['target']} now?", default=False):
             say(f"  It stays in effect. {later.format(action_id=item['action_id'], system=agent.system)}")
             continue
-        row, error = terminal.request_undo(agent, item["action_id"])
+        row, error = terminal.request_undo(agent, item["action_id"], cleanup=True)
         if row is None:
             say(f"  The undo couldn't be proposed: {error}")
             continue

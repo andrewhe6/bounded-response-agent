@@ -131,6 +131,7 @@ class Execution:
 
     def note_reconciled(self, operation: dict[str, Any], fields: dict[str, Any]) -> None:
         verdict = fields["verdict"] if operation.get("dispatches") else "not_sent"
+        self.history_reconciled(operation, verdict)
         outside = verdict == "applied" and fields.get("in_effect") is True
         text = (f"reconciled {operation['operation_id']} ({operation['kind']} {operation['action']}) left by a "
                 f"stopped server: {verdict.replace('_', ' ')}: {fields['detail']}"
@@ -260,6 +261,7 @@ class Execution:
         effect = {True: "took effect", False: "did not take effect"}.get(result.get("control_took_effect"), "unknown")
         mission = {True: "met", False: "not met"}.get(result.get("mission_requirements_met"), "unknown")
         self.note_request(proposal, "applied" if status == "verified" else "failed")
+        self.history_outcome(proposal, status, result)
         if status == "verified":
             self.incident("verified", f"{proposal['action']} verified: the control {effect}; the mission "
                                       f"requirement is {mission}", stage="verified", refs=refs)

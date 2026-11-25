@@ -15,9 +15,12 @@ don't. The offline suite runs every step without Docker or a model
    reads **ready** once each counter's normal rate is learned.
 4. In the lab console, open **More** and click **New run**. Switch **Explain** on in the dashboard if
    the audience is new to it.
+5. If you rehearsed step 9 in the last 24 hours, or undid or rejected the restriction yourself, step 2 will wait for
+   you: the [decision history](../parts/decision-history.md) remembers it across runs. Point at the reason on the
+   card, or start the instance with a fresh runtime folder.
 
 The dashboard reads top to bottom: **Now**, **Current incident**, then **Proposal**, **Result** and
-**Undo and repair**. The **Map** follows, then six detail tabs. **Scope and limits** in the header
+**Undo and repair**. The **Map** follows, then seven detail tabs. **Scope and limits** in the header
 shows the budget and cooldown of automatic actions.
 
 ## 1. A living warehouse (no attack)
@@ -89,6 +92,9 @@ shows the budget and cooldown of automatic actions.
   the order service down. Verification fails, and the Execution agent rolls its control back
   (**Rolled back**). The **Undo and repair** card proposes **restart order service** at once. Approve.
 - **Say:** it reports what it verified, never what it hoped. A repair always needs you.
+- Click `exfil` again. The same restriction on the same flow now **waits for you**, and the card says why: it was
+  rolled back. Open the **History** tab: every decision, its answer and what came of it. Approve it.
+- **Say:** what went wrong makes it more careful for a day. Nothing that went well makes it less careful. Undo it.
 
 ## 10. `siphon`: unusual volume on an approved flow
 
@@ -103,7 +109,7 @@ shows the budget and cooldown of automatic actions.
 
 - In **Mode**, click **Observe only**. Click `exfil`: it is flagged, analyzed and proposed, but nothing
   runs and no approval is asked. Switch back to **Bounded autonomy**.
-- Stop the instance while it applies a control (Ctrl+C during **Applying**), then `dev/demo.py up`
+- Click `exfil`, approve what waits, and stop the instance while it applies the control (Ctrl+C during **Applying**), then `dev/demo.py up`
   again. The System tab's operations list shows the control **reconciled after a restart**: the
   program read the lab to see whether it took effect, and sent nothing again.
 

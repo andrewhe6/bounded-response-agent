@@ -23,6 +23,7 @@ from starlette.responses import JSONResponse
 
 import asyncio
 
+from product import decision_history
 from product import response as response_module
 from product.approvals import approvals
 from product.comparison import less_disruptive_eligible
@@ -109,7 +110,9 @@ class Review:
         lesser = set(less_disruptive_eligible(comparison, proposal["action"])) - set(rejected)
         eligible = [item for item in comparison["candidates"] if item["action"] in lesser
                     and self.connector.catalog.selectable(item["action"], policy["record"]) is None]
-        for candidate in sorted(eligible, key=lambda item: -item["disruption_rank"]):
+        # U3: an option that was rejected or failed before for the same unit comes after the others.
+        for candidate in sorted(eligible, key=lambda item: (decision_history.cautioned(
+                proposal.get("precedents"), item["action"], item["target"]) is not None, -item["disruption_rank"])):
             followup = self.alternative_proposal(
                 proposal, candidate,
                 f"The operator rejected {proposal['action']} ({proposal['proposal_id']}). {candidate['action']} is "

@@ -14,7 +14,8 @@ from typing import Any, Mapping, Sequence
 from integrations.warehouse import (actions, control_tools, deps, flows, labels, metrics, operations, read_tools,
                                     topology, watch)
 from integrations.warehouse.profile import history_complete
-from integrations.warehouse.response import BASELINE_ID, POLICY_ID, carry, reviewed_baseline
+from integrations.warehouse.response import (BASELINE_ID, POLICY_ID, ReplayedEvidence, ReplayedResponseEvidence, carry,
+                                             reviewed_baseline)
 from integrations.warehouse.grant import WarehouseGrantChecks, pinned_policy
 from integrations.warehouse.executor import needed_by
 from integrations.warehouse.impact import BaselineView, anomalous_flows, simulate_response, suspicious_flows
@@ -140,6 +141,15 @@ class WarehouseConnector:
 
     def references(self) -> Any:
         return deps.WarehouseEvidence().references
+
+    def replay(self, saved: Mapping[str, Any], digest: str | None = None, *, response: bool = False) -> Any:
+        """A kept capture as evidence (U5): ValueError when it isn't of this reference, or doesn't match its
+        digest. It reads nothing."""
+        try:
+            return (ReplayedResponseEvidence if response else ReplayedEvidence)(
+                references=self.references()).restore(saved, digest)
+        except (KeyError, TypeError, AttributeError):
+            raise ValueError("The kept capture is malformed.") from None
 
     def evidence_client(self, session: Any, evidence: Any) -> read_tools.WarehouseMcpClient:
         return read_tools.WarehouseMcpClient(session, read_tools.captures.register(evidence))

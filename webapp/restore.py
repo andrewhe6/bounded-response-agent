@@ -108,7 +108,9 @@ class Restore:
         async with self.review_lock:
             try:
                 data = await self.read_body(request)
-                if (type(data) is not dict or set(data) != {"key", "action", "target"}
+                # `cleanup`: asked for while the instance is being disabled or detached (U3).
+                cleanup = data.pop("cleanup", False) if type(data) is dict else False
+                if (type(data) is not dict or set(data) != {"key", "action", "target"} or type(cleanup) is not bool
                         or any(type(value) is not str for value in data.values())):
                     raise ValueError
             except (ValueError, TypeError, UnicodeError):
@@ -116,7 +118,7 @@ class Restore:
             candidate = next((item for item in self.restore_candidates() if item["key"] == data["key"]), None)
             if candidate is None or any(data[key] != candidate[key] for key in ("action", "target")):
                 return JSONResponse({"error": "Nothing matching can be undone or repaired now."}, status_code=409)
-            status, error = await self.propose_rollback("operator", candidate["key"])
+            status, error = await self.propose_rollback("operator", candidate["key"], cleanup=cleanup)
             if error:
                 return JSONResponse({"error": error}, status_code=status)
             self.watch.note("agent", f"operator requested {candidate['action']} on {candidate['target']}"
@@ -132,7 +134,8 @@ class Restore:
             parts.append("the mission needs it now")
         return f"{candidate['reverses']} can't be undone yet: {'; '.join(parts)}."
 
-    async def propose_rollback(self, proposed_by: str, key: str | None = None) -> tuple[int, str | None]:
+    async def propose_rollback(self, proposed_by: str, key: str | None = None, *,
+                               cleanup: bool = False) -> tuple[int, str | None]:
         """Build the proposal for one possible undo or repair, under review_lock; no model.
 
         The operator asks for it, or the watch does. Either way it only proposes: the undo or the
@@ -159,7 +162,7 @@ class Restore:
         else:
             proposal = {"rollback_id": "RBK-" + secrets.token_hex(6).upper(), **common,
                         "reverses": candidate["reverses"], "source_proposal_id": candidate["proposal_id"],
-                        "control_event_id": candidate["key"]}
+                        "control_event_id": candidate["key"], "cleanup": cleanup}
             refusal = await executor.check_rollback(proposal)
         noun = "Repair" if candidate["kind"] == "repair" else "Rollback"
         if refusal:
@@ -209,6 +212,7 @@ class Restore:
         self.rollback_state.update({"status": result["status"], "message": result["message"], "result": result})
         self.record_finished("rollback", self.rollback_state, self.control_runs["rollback"])
         self.note_restore_outcome("undo", result)
+        self.history_undo_outcome(rollback, result["status"])
         if result["status"] in {"restored", "path_restored_mission_not_restored"}:
             # The path is restored: no longer in effect, on this target for a targeted control (Z4).
             record = self.agent_controls.get(rollback["reverses"]) or {}
@@ -302,6 +306,8 @@ class Restore:
                 return JSONResponse({"error": "Rollback review could not be recorded."}, status_code=503)
             self.rollback_state.update({"status": "running", "result": None,
                                         "message": f"Exact {rollback['action']} approved; the Execution agent is applying it."})
+            if not repair:
+                self.history_undo_approved(rollback, source)
             self.control_runs["rollback"] += 1
             self.watch.mark_resync()
             self.watch.note("agent", f"operator approved {'the repair' if repair else 'the undo'} "

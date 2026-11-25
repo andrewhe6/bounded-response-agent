@@ -88,6 +88,17 @@
         "window_seconds": 600,
         "cooldown_seconds": 30,
         "review_due": "2027-05-19"
+      },
+      "history": {
+        "caution_seconds": 86400,
+        "counts": [
+          "rejected",
+          "failed",
+          "rolled_back",
+          "unknown",
+          "side_effect",
+          "operator_undo"
+        ]
       }
     }
   ],
