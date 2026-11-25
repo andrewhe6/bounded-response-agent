@@ -1,4 +1,4 @@
-"""Serve the agent contract 1.2.0 from a Python system (O13a, Q9, Q17a): its state, and one request handler.
+"""Serve the agent contract 1.3.0 from a Python system (O13a, Q9, Q17a, T9): its state, and one request handler.
 
 A system describes itself once (its actions with their targets and reversals, its probes, its
 counters, its business functions) and then, while it runs, records events and counts work. The
@@ -47,8 +47,11 @@ from contract_kit import CONTRACT, CONTRACT_VERSION, check, standard_problem
 
 NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 OPERATION = re.compile(r"^OP-[0-9A-F]{12}$")
+# 1.3.0 (T9, D52) adds four kinds, each targeted and reversible: refuse one client, end one account's sessions,
+# make one account change its password, and put one document out of reach.
 KINDS = frozenset({"restrict_flow", "block_destination", "revoke_credential", "disable_account", "isolate_host",
-                   "rate_limit", "failover", "degrade", "repair"})
+                   "rate_limit", "failover", "degrade", "repair", "block_client", "end_sessions", "reset_credential",
+                   "quarantine_file"})
 IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$")
 MAX_TARGETS = 64        # targets one targeted action lists in /controls
 MAX_DURATION = 86400

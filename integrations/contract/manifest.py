@@ -47,7 +47,9 @@ NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 SYSTEM = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 FUNCTION = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 FORWARD_KINDS = frozenset({"restrict_flow", "block_destination", "revoke_credential", "disable_account",
-                           "isolate_host", "rate_limit", "failover", "degrade", "repair"})
+                           "isolate_host", "rate_limit", "failover", "degrade", "repair",
+                           # agent contract 1.3.0 (T9, D52): each needs approval; none is a kind that runs automatically
+                           "block_client", "end_sessions", "reset_credential", "quarantine_file"})
 from product.autonomy import AUTONOMY_KINDS  # noqa: E402 - decision D23: the kinds the code allows
 from product import paths  # noqa: E402
 from product.detection.rules import PATH  # noqa: E402

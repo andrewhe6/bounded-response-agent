@@ -48,7 +48,7 @@ def test_the_readme_names_every_route_and_schema():
         assert route in readme, route
     for name in contract_kit.ROUTES:
         assert f"`{name}`" in readme or f"{name}.schema.json" in readme, name
-    assert "Agent contract 1.2.0" in readme and contract_kit.CONTRACT_VERSION == "1.2.0"
+    assert "Agent contract 1.3.0" in readme and contract_kit.CONTRACT_VERSION == "1.3.0"
 
 
 TARGETED = sorted(path.name.removesuffix(".targeted.json") for path in (DOCS / "examples").glob("*.targeted.json"))
