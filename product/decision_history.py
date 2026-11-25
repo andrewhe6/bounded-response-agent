@@ -167,11 +167,24 @@ def record(proposal: Mapping[str, Any], *, system: str, incident_id: str | None,
         "selected_by": {"application": "trusted_code", "operator": "operator"}.get(proposal.get("selected_by"), "model"),
         "reason": text(proposal.get("reason"), 300), "replaces": text(proposal.get("replaces_proposal_id"), 60),
         "precedents": [item["decision_id"] for item in shown.get("closest") or []][:MAX_CLOSEST],
+        # T8 (D51): what the chosen option or plan counters, and the plan trusted code worked out, if it is one.
+        "countermeasures": countered(proposal),
         "cautioned": sorted({item["action"] for item in shown.get("options") or [] if item.get("caution")}),
         "gate": {"outcome": text((proposal.get("gate") or {}).get("outcome"), 20),
                  "reason": text((proposal.get("gate") or {}).get("reason"), 240)},
         "automatic": None, "state": "proposed", "answer": None, "outcome": None, "follow_up": None, "undo": None,
         "came_back": None, "caution": None}
+
+
+def countered(proposal: Mapping[str, Any]) -> dict[str, Any]:
+    """What a proposal's option, or its derived plan, counters and leaves open, from the view beside it."""
+    found = proposal.get("techniques") if type(proposal.get("techniques")) is dict else {}
+    plan = next((item for item in found.get("plans") or [] if type(item) is dict
+                 and item.get("plan_id") == proposal.get("derived_plan")), None)
+    option = plan or (found.get("options") or {}).get(proposal.get("action")) or {}
+    return {"counters": clean_tags(option.get("counters")), "in_part": clean_tags(option.get("in_part")),
+            "leaves_open": clean_tags(option.get("leaves_open")),
+            "plan": text(proposal.get("derived_plan"), 12) or None}
 
 
 # ----- reading records -----
@@ -507,7 +520,7 @@ def settle(item: dict[str, Any], change: Mapping[str, Any]) -> dict[str, Any]:
 
 EXPORTED = ("decision_id", "created_at", "system", "incident_id", "run_id", "report_id", "evidence_digest", "policy_sha256",
             "policy_version", "window_start", "window_end", "assessment", "units", "flags", "anomalies", "techniques",
-            "hypotheses", "options", "action",
+            "hypotheses", "countermeasures", "options", "action",
             "target", "acts_on", "parameters", "duration_seconds", "option", "steps", "selected_by", "reason", "replaces",
             "precedents", "cautioned", "gate", "automatic", "state", "answer", "outcome", "follow_up", "undo", "came_back",
             "caution")

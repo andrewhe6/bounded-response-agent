@@ -23,6 +23,7 @@ Start with the [README](../README.md). Every word used here is in the
 | [Detection](parts/detection.md) | How is unusual activity noticed? |
 | [Investigation](parts/investigation.md) | What happened, and to what? |
 | [Response](parts/response.md) | Which option is the least disruptive? |
+| [Attack knowledge](parts/attack-knowledge.md) | What could it be, and what counters it? |
 | [Policy Gate](parts/policy-gate.md) | May it run, and who decides? |
 | [Execution](parts/execution.md) | How is a control applied and proven? |
 | [Follow-up](parts/follow-up.md) | Did it work? |

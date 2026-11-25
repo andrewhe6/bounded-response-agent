@@ -40,8 +40,8 @@ def warehouse() -> tuple[dict, dict]:
              "series": {name: rule.techniques for name, rule in metrics.SCOPE.items()},
              "limits": limit_tags(baseline.get("metric_limits"))}
     from integrations.warehouse import actions
-    applies = {entry.name: actions_d3fend(entry.name, actions.KINDS.get(entry.name)) for entry in actions.FORWARD
-               if entry.name != actions.MONITORING}
+    applies = {entry.name: actions_d3fend(entry.name, actions.KINDS.get(entry.name), list(actions.D3FEND[entry.name]))
+               for entry in actions.FORWARD if entry.name != actions.MONITORING}
     return found, applies
 
 

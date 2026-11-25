@@ -6,7 +6,7 @@ import { test } from 'node:test';
 
 import { actionLabel, countdown, localTime, preconditionLabel, rate, RULES, setLabels, shortId, zoneLabel } from '../../webapp/static/format.js';
 import { modeView, reviewDestination, stageText, writeState } from '../../webapp/static/header.js';
-import { answeredNotice, choices, evidenceNotice, listed, past, unreviewed, windowNotice } from '../../webapp/static/response.js';
+import { answeredNotice, choices, counters, evidenceNotice, listed, past, techniquesSeen, unreviewed, windowNotice } from '../../webapp/static/response.js';
 import { candidateWords } from '../../webapp/static/outcome.js';
 import { pageTitle, waitingCount } from '../../webapp/static/inbox.js';
 import { mapModel } from '../../webapp/static/map.js';
@@ -311,4 +311,17 @@ test('the system tab shows the flow graph, the pinned map, the drift and offers 
   assert.match(drifting.rows[2][1], /1 flow\(s\) and 1 node\(s\) the pinned map lacks/);
   assert.match(drifting.rows[3][1], /1 business functions, 4 item\(s\) to review; 1 of 4 model calls/);
   assert.equal(drifting.draft.where, 'drafts/portal/map.json');
+});
+
+test('the card says what each option counters, from D3FEND, and that a technique is no proof', () => {
+  const proposal = { techniques: {
+    techniques: [{ id: 'T1110', name: 'Brute Force', basis: 'tag', from: ['S1', 'S2'] },
+      { id: 'T1078', name: 'Valid Accounts', basis: 'hypothesis', from: ['the Investigation agent'] }],
+    options: { rate_limit_logins: { counters: [], in_part: ['T1110'], leaves_open: ['T1078'] },
+      continue_monitoring: { counters: [], in_part: [], leaves_open: [] } } } };
+  assert.deepEqual(techniquesSeen(proposal), ['T1110 Brute Force (S1, S2)', 'T1078 Valid Accounts (hypothesis)']);
+  assert.equal(counters(proposal, 'rate_limit_logins'), 'in part T1110; leaves open T1078');
+  assert.equal(counters(proposal, 'continue_monitoring'), null);
+  assert.equal(counters({}, 'rate_limit_logins'), null);
+  assert.deepEqual(techniquesSeen({}), []);
 });

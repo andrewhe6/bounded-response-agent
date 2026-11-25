@@ -51,6 +51,7 @@ FORWARD_KINDS = frozenset({"restrict_flow", "block_destination", "revoke_credent
 from product.autonomy import AUTONOMY_KINDS  # noqa: E402 - decision D23: the kinds the code allows
 from product import paths  # noqa: E402
 from product.detection.rules import PATH  # noqa: E402
+from product.techniques import countermeasure_tags  # noqa: E402
 from contract_kit.system import FORMATS  # noqa: E402 - a targeted action's target formats (contract 1.1.0)
 TOP_KEYS = {"manifest_version", "system", "title", "contract_major", "event_id_pattern", "reference", "business",
             "mission", "instructions", "actions", "probes", "functions", "labels", "map"}
@@ -65,6 +66,8 @@ EFFECT_KEYS = {"stops", "needs_suspicious", "requires", "target_observed", "veri
 # duration; its `target` then describes what it may take.
 TARGETED_KEYS = {"target_type", "target_format", "target_from", "parameters", "max_duration_seconds",
                  "default_duration_seconds"}
+# T4 (D50): the D3FEND techniques an action applies, from the vetted subset; without it, its kind's.
+KNOWLEDGE_KEYS = {"d3fend"}
 OUTCOMES = {"allowed", "denied", "failed"}
 MONITORING = "continue_monitoring"
 # Words a reviewed manifest never holds: what the lab's operators call their attacks and scenarios.
@@ -226,8 +229,10 @@ def _actions(actions: Any) -> None:
     names: set[str] = set()
     for action in actions:
         if (type(action) is not dict or not ACTION_KEYS <= set(action)
-                or set(action) - ACTION_KEYS - EFFECT_KEYS - TARGETED_KEYS):
+                or set(action) - ACTION_KEYS - EFFECT_KEYS - TARGETED_KEYS - KNOWLEDGE_KEYS):
             raise ValueError("An action has missing or unknown fields.")
+        if "d3fend" in action:
+            countermeasure_tags(action["d3fend"], where=f"Action {action.get('name')!r}")
         if set(action) & TARGETED_KEYS:
             _targeted(action)
         name, reversal = action["name"], action["reversal"]

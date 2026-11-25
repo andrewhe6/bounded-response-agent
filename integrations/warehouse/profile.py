@@ -74,6 +74,11 @@ def techniques_seen(events: Any, baseline: Any, anomalies: Any = ()) -> list[dic
     return techniques.observed(matches, anomalies or (), found)
 
 
+def applies(action: str) -> dict[str, Any]:
+    """T4 (D50): the D3FEND techniques a warehouse control applies."""
+    return {"d3fend": list(actions.D3FEND.get(action, ())), "partial": None}
+
+
 def routine_mission_impact(comparison: dict[str, Any]) -> str:
     mission = comparison["mission"]
     return (f"No control changes. Order intake stays on {mission['order_intake']}; "
@@ -102,4 +107,5 @@ PROFILE = SimpleNamespace(
     refuse_action=refuse_action,
     routine_mission_impact=routine_mission_impact,
     techniques_seen=techniques_seen,
+    applies=applies,
 )

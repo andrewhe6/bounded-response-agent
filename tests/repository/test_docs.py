@@ -77,6 +77,7 @@ def test_every_doc_is_in_the_index():
 
 
 PARTS = ["attach", "mapping", "detection", "investigation", "response", "policy-gate", "execution", "follow-up",
+         "attack-knowledge",
          "answering-requests", "modes-and-safety", "decision-history", "storage"]
 
 

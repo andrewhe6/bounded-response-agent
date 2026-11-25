@@ -74,6 +74,11 @@ KINDS = {"restrict_network_flow": "restrict_flow", "block_one_destination": "blo
 # policy grant (today the flow restriction alone), and only while the reviewed policy names them
 # too. A reversal, an undo or a repair never may.
 AUTONOMY_ELIGIBLE = frozenset(name for name, kind in KINDS.items() if kind in AUTONOMY_KINDS)
+# T4 (D50): the D3FEND techniques each forward control applies: outbound traffic filtering for the flow and
+# the destination, account locking, network isolation. Activating the backup counters nothing by itself: it
+# makes the isolation possible. Knowledge for the comparison's view, never a tier or a check.
+D3FEND = {"restrict_network_flow": ("D3-OTF",), "block_one_destination": ("D3-OTF",), "disable_account": ("D3-AL",),
+          "activate_backup": (), "isolate_workstation": ("D3-NI",)}
 
 # Plain names for the activity log and the dashboard's status line, written to follow "to".
 # The dashboard's plain names are in integrations/warehouse/labels.py.

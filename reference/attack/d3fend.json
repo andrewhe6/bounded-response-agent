@@ -560,6 +560,12 @@
    "definition": "Restoring an entity's access to resources.",
    "url": "https://d3fend.mitre.org/technique/d3f:RestoreAccess/"
   },
+  "D3-RC": {
+   "name": "Restore Configuration",
+   "tactic": "Restore",
+   "definition": "Restoring an software configuration.",
+   "url": "https://d3fend.mitre.org/technique/d3f:RestoreConfiguration/"
+  },
   "D3-RF": {
    "name": "Restore File",
    "tactic": "Restore",

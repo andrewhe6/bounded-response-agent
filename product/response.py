@@ -22,6 +22,7 @@ from product.investigation import (BUDGET_MESSAGE, MAX_MODEL_JSON_BYTES, MAX_TOO
                      _json_object, _tool, capped, load_api_key, load_settings, model_error_retryable,
                      model_refused)
 from product import decision_history, gate
+from product import countermeasures, techniques
 from product.comparison import less_disruptive_eligible
 from product.timeutil import in_window, timestamp
 
@@ -72,6 +73,15 @@ PRECEDENTS_NOTE = (" When the input holds `precedents`, they are records of past
                    "precedent's action isn't right because it was chosen before; weigh what came of it against this "
                    "evidence. A cautioned option was rejected, failed or was undone for the same unit: prefer another "
                    "that stops the activity, or say why this one is still right.")
+# T4, T8 (D50, D51): the countermeasures beside the comparison, when the input holds them.
+TECHNIQUES_NOTE = (" When the input holds techniques, trusted code worked out from ATT&CK and D3FEND which techniques "
+                   "seen each option counters, counters only in part or leaves open, and plans of this system's "
+                   "declared operations that counter them. Prefer the least disruptive option, or plan, that stops the "
+                   "activity and counters what was seen. To propose a plan from techniques.plans, copy its steps as an "
+                   "own option, or change them: it is your own option, and the operator approves it the first time. A "
+                   "technique is evidence, never proof; a hypothesis is weaker than a tag. For a countermeasure under "
+                   "techniques.missing, which this system doesn't offer, you may add a recommendation naming its "
+                   "d3fend ID; it is never sent.")
 PARAMETER = {"type": "object", "additionalProperties": False,
              "properties": {"name": {"type": "string"}, "value": {"type": "integer"}}, "required": ["name", "value"]}
 ANOMALY_ID = {"type": "string", "pattern": "^ANOM-[0-9A-F]{12}$"}
@@ -132,8 +142,11 @@ def response_schema(profile: Any) -> dict[str, Any]:
                                     "items": {
                     "type": "object", "additionalProperties": False,
                     "properties": {"operation": {"type": "string"}, "target": {"type": "string"},
-                                   "why": {"type": "string"}},
-                    "required": ["operation", "target", "why"]}},
+                                   "why": {"type": "string"},
+                                   "d3fend": {"type": ["string", "null"],
+                                              "description": "The D3FEND technique it applies, from "
+                                                             "techniques.missing, or null."}},
+                    "required": ["operation", "target", "why", "d3fend"]}},
             },
             "required": list(FIELDS)}
 
@@ -293,13 +306,19 @@ def _own_option(proposal: dict[str, Any], comparison: dict[str, Any], profile: A
     goes on within a time it names; each target one the evidence names. An operation no connector
     declares is a recommendation, never a step. A listed option has no steps."""
     option, steps, recommendations = proposal["option"], proposal["steps"], proposal["recommendations"]
+    for item in recommendations if type(recommendations) is list else ():
+        if type(item) is dict and item.get("d3fend", "") is None:
+            del item["d3fend"]  # T8: a recommendation that names no D3FEND technique
     if (type(recommendations) is not list or len(recommendations) > MAX_RECOMMENDATIONS
-            or any(type(item) is not dict or set(item) != {"operation", "target", "why"}
+            or any(type(item) is not dict or set(item) - {"d3fend"} != {"operation", "target", "why"}
                    or type(item["operation"]) is not str or not OPERATION.fullmatch(item["operation"])
                    or type(item["target"]) is not str or len(item["target"]) > 200
                    or type(item["why"]) is not str or not 1 <= len(item["why"]) <= 300 for item in recommendations)):
         raise ValueError("Response recommendations name an operation, a target and why, at most four.")
+    vetted = techniques.knowledge()
     for item in recommendations:
+        if "d3fend" in item and (vetted is None or not vetted.is_d3fend(item["d3fend"])):
+            raise ResponsePolicyError(f"{item['d3fend']} isn't a D3FEND technique of the vetted subset.")
         if profile.catalog.forward(item["operation"]) is not None:
             raise ResponsePolicyError(f"{item['operation']} is an operation this system declares: propose it as an "
                                       "option or a step, not a recommendation.")
@@ -661,6 +680,15 @@ class ResponseRunner:
                 except (ValueError, TimeoutError, OSError, KeyError, TypeError):
                     self._record({"stage": "precedents_unavailable"})
             precedents, read = (past or {}).get("shown"), (past or {}).get("read")
+            # T4, T8 (D50, D51): what each option counters, the plans trusted code works out, and what is
+            # missing, beside the comparison too, and never part of it. Without the vetted subset, nothing.
+            try:
+                seen = profile.techniques_seen(events, baseline_result["record"], context.get("anomalies") or ()) \
+                    if getattr(profile, "techniques_seen", None) is not None else []
+                technique_view = countermeasures.view(comparison, seen, report, profile, policy_result["record"])
+            except (ValueError, TypeError, KeyError, AttributeError):
+                technique_view = None
+                self._record({"stage": "techniques_unavailable"})
             if read is not None:
                 self._record({"stage": "tool_result", "selected_by": "response_preflight",
                               "tool": "get_decision_precedents", "arguments": {}, "result": read})
@@ -692,6 +720,9 @@ class ResponseRunner:
                             "evidence_digest": evidence_digest,
                             "policy_sha256": source_sha, "policy_version": catalog["version"],
                             **selection, "observed_comparison": comparison, "flow_review": flow_review,
+                            **({"techniques": technique_view} if technique_view is not None else {}),
+                            **({"derived_plan": derived} if (derived := countermeasures.matching_plan(
+                                technique_view, selection.get("steps") or [])) else {}),
                             **({"precedents": precedents} if precedents is not None else {}),
                             "checked_reference_ids": sorted({policy_id, baseline_id}),
                             "approval_required": selection["action"] in policy["approval_required_for"],
@@ -780,6 +811,7 @@ class ResponseRunner:
                                  "events": events_result, "policy": policy_result,
                                  "baseline": baseline_result, "observed_comparison": comparison,
                                  "flow_review": flow_review,
+                                 **({"techniques": technique_view} if technique_view else {}),
                                  **({"precedents": read} if read is not None else {}),
                                  "reference_records": reference_records,
                                  "allowed_citations": {"event_ids": citable,
@@ -798,7 +830,8 @@ class ResponseRunner:
                 # would only cost a model call: no tool is offered.
                 request: dict[str, Any] = {"model": self.settings.model,
                     "instructions": (profile.response_instructions + (REJECTION_NOTE if rejections else "")
-                                     + (PRECEDENTS_NOTE if read is not None else "")),
+                                     + (PRECEDENTS_NOTE if read is not None else "")
+                                     + (TECHNIQUES_NOTE if technique_view and technique_view["techniques"] else "")),
                     "input": next_input, "max_output_tokens": self.settings.max_output_tokens,
                     "text": {"format": {"type": "json_schema", "name": "response_proposal",
                                         "schema": schema, "strict": True}}}

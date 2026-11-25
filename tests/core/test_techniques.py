@@ -104,7 +104,8 @@ def test_a_copy_repinned_after_a_reviewed_change_loads(tmp_path):
 def test_countermeasures_say_where_each_comes_from():
     vetted = techniques.knowledge()
     guessing = {item["id"]: item for item in vetted.countermeasures("T1110.001")}
-    assert guessing["D3-MFA"]["source"] == "d3fend" and guessing["D3-MFA"]["via"].startswith("D3FEND relates them")
+    assert guessing["D3-CH"]["source"] == "d3fend" and guessing["D3-CH"]["via"].startswith("D3FEND relates them")
+    assert guessing["D3-MFA"]["source"] == "reviewed"  # a reviewed addition says why, where D3FEND relates them too
     assert guessing["D3-AL"]["source"] == "reviewed" and "Locking" in guessing["D3-AL"]["via"]
     # A parent counts what counters its listed sub-techniques.
     assert "D3-MFA" in {item["id"] for item in vetted.countermeasures("T1110")}

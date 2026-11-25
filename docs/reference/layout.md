@@ -53,6 +53,7 @@ missing. Two rules shape the layout:
 | `comparison.py` | The comparison, and the engine that computes it from a manifest |
 | `techniques.py` | The vetted subset of ATT&CK and D3FEND, read strictly: tags, countermeasures, coverage |
 | `technique_tool.py` | The read-only MCP tool over one vetted technique |
+| `countermeasures.py` | Beside the comparison: what each option counters, the plans trusted code works out, and what is missing |
 | `response.py` | The Response agent |
 | `gate.py` | The Policy Gate |
 | `autonomy.py` | The modes and the automatic checks |

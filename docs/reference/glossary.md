@@ -118,6 +118,7 @@ An instance runs one loop. Each part of it is a **stage**.
 | **tag** | A technique a reviewed rule, series or limit says a flag is consistent with. Evidence, never proof or authority. |
 | **hypothesis** | A technique the Investigation agent names that no rule tagged. Evidence, shown as such. |
 | **coverage** | What a system's rules can see of the vetted subset, and what its actions counter. |
+| **worked-out plan** | A plan trusted code works out from the techniques seen and the operations a system declares. A suggestion: proposed, it is an own option. |
 
 ## Authority
 

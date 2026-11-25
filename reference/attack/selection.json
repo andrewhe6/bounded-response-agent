@@ -56,6 +56,20 @@
     {"attack": "T1005", "d3fend": "D3-NI", "why": "Isolating the host the reads come from stops them."},
     {"attack": "T1485", "d3fend": "D3-LFP", "why": "Read-only access stops further deletes."},
     {"attack": "T1485", "d3fend": "D3-CR", "why": "Revoking the key the deletes use stops deletes with it."},
-    {"attack": "T1565.001", "d3fend": "D3-CR", "why": "Revoking the key the overwrites use stops overwrites with it."}
+    {"attack": "T1565.001", "d3fend": "D3-CR", "why": "Revoking the key the overwrites use stops overwrites with it."},
+    {"attack": "T1110.001", "d3fend": "D3-MFA", "why": "A second factor makes a guessed password alone useless."},
+    {"attack": "T1110.003", "d3fend": "D3-MFA", "why": "A second factor makes a sprayed password alone useless."},
+    {"attack": "T1110.004", "d3fend": "D3-MFA", "why": "A second factor makes a stuffed password alone useless."},
+    {"attack": "T1078", "d3fend": "D3-MFA", "why": "A second factor stops the use of a guessed or stolen password alone."},
+    {"attack": "T1190", "d3fend": "D3-AH", "why": "Hardening the application closes what the probes look for."},
+    {"attack": "T1213", "d3fend": "D3-UAP", "why": "Restricting what the key or account may read limits what it collects."},
+    {"attack": "T1530", "d3fend": "D3-UAP", "why": "Restricting what the key or account may read limits what it collects."},
+    {"attack": "T1005", "d3fend": "D3-UAP", "why": "Restricting what the account may read limits what it collects."},
+    {"attack": "T1119", "d3fend": "D3-UAP", "why": "Restricting what the account may read limits what it collects."},
+    {"attack": "T1565.001", "d3fend": "D3-RF", "why": "Restoring the files from a copy undoes what was changed."},
+    {"attack": "T1485", "d3fend": "D3-RF", "why": "Restoring the files from a copy brings back what was deleted."},
+    {"attack": "T1685", "d3fend": "D3-RC", "why": "Restoring the control's configuration undoes the change made outside."},
+    {"attack": "T1036.005", "d3fend": "D3-EAL", "why": "Allowing only listed programs stops one that only borrows a listed name."},
+    {"attack": "T1059", "d3fend": "D3-EAL", "why": "Allowing only listed programs stops an unlisted script or process."}
   ]
 }

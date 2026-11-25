@@ -43,7 +43,10 @@
         "probe": "helper",
         "applied": "denied",
         "lifted": "allowed"
-      }
+      },
+      "d3fend": [
+        "D3-OTF"
+      ]
     },
     {
       "name": "block_one_destination",
@@ -67,7 +70,10 @@
         "probe": "helper",
         "applied": "denied",
         "lifted": "allowed"
-      }
+      },
+      "d3fend": [
+        "D3-OTF"
+      ]
     },
     {
       "name": "disable_account",
@@ -91,7 +97,10 @@
         "probe": "helper",
         "applied": "denied",
         "lifted": "allowed"
-      }
+      },
+      "d3fend": [
+        "D3-AL"
+      ]
     },
     {
       "name": "activate_backup",
@@ -116,7 +125,8 @@
         "probe": "orders",
         "applied": "allowed",
         "lifted": "allowed"
-      }
+      },
+      "d3fend": []
     },
     {
       "name": "isolate_workstation",
@@ -151,7 +161,10 @@
         "probe": "helper",
         "applied": "denied",
         "lifted": "allowed"
-      }
+      },
+      "d3fend": [
+        "D3-NI"
+      ]
     },
     {
       "name": "restart_order_service",

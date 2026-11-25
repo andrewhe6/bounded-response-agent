@@ -53,11 +53,11 @@ out a unit's flagged events when they all came before a verified control that st
 found it contained, and nothing has flagged it since. The card, the model's input and the record name what
 is left out, and the capture's digest binds it. One new flag, and the unit counts again.
 
-### What came before
+### What came before, and what it counters
 
-Beside the comparison, trusted code finds the closest past decisions and what came of each option on the same
-unit. The Response agent reads them as bounded data, never as authority; you see them in words wherever you
-answer ([decision history](decision-history.md)).
+Beside the comparison, trusted code finds the closest past decisions ([decision history](decision-history.md)),
+and what each option counters of the techniques seen, with plans it works out and what the system doesn't offer
+([attack knowledge](attack-knowledge.md)). The Response agent reads both as data, never as authority.
 
 ## How it works, step by step
 
@@ -81,12 +81,12 @@ answer ([decision history](decision-history.md)).
 
 ## Own options, plans and recommendations
 
-- **An own option** is a plan of up to four steps from the operations the system declares. It needs your
-  approval the first time, even when a step could run automatically. It is then saved as a draft, and
-  `bounded-agent review` can pin it as a listed option.
+- **An own option** is a plan of up to four steps from the operations the system declares, its own or one
+  trusted code worked out. It needs your approval the first time, even when a step could run automatically. It
+  is then saved as a draft, and `bounded-agent review` can pin it as a listed option.
 - **A plan** of two or more steps runs one step at a time. Each step is a new proposal, from fresh evidence,
   through the Policy Gate again.
-- **A recommendation** names an operation no connector offers. It is shown and saved, and never sent.
+- **A recommendation** names an operation no connector offers (and may name its D3FEND technique): never sent.
 
 ## When the reply can't be used
 

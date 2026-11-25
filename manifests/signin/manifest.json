@@ -42,7 +42,10 @@
         }
       },
       "max_duration_seconds": 3600,
-      "default_duration_seconds": 300
+      "default_duration_seconds": 300,
+      "d3fend": [
+        "D3-ITF"
+      ]
     },
     {
       "name": "disable_account",
@@ -59,7 +62,10 @@
       "target_type": "account",
       "target_format": "identifier",
       "target_from": "detail.user",
-      "parameters": {}
+      "parameters": {},
+      "d3fend": [
+        "D3-AL"
+      ]
     }
   ],
   "probes": [],

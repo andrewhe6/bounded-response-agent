@@ -80,6 +80,12 @@ is retired and preserved at the `legacy-main` tag.
   without the rejected options. The operator's reason reaches it only as data in its input, never in its
   instructions; trusted code refuses a pick that repeats a rejected option or that is no less disruptive
   without saying why, and a re-thought proposal passes the Policy Gate like any other.
+- Attack knowledge (D50, D51) is evidence and suggestion, never authority. A technique tag, the Investigation
+  agent's hypothesis and a plan trusted code works out from ATT&CK and D3FEND change no option, rank, tier,
+  check or grant, and trusted code's own pick ignores them. A plan the Response agent proposes from them is its
+  own option and needs the operator's exact approval the first time; a countermeasure no connector declares is
+  a recommendation, never sent. Bounded Response runs only operations a system declares, on targets from the
+  evidence: never a command, a URL or a control a system doesn't offer.
 - The decision history (D30, D49) is evidence, never authority: an option that was rejected, failed, or was undone
   as wrong for the same unit waits for a person for at least 24 hours, and no record makes a check pass or an
   option more permissive. An unreadable history, or a decision that can't be recorded, runs nothing automatically.

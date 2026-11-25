@@ -120,7 +120,7 @@ class ContractConnector:
             catalog=self.catalog, comparison=self.comparison, model=self.model, baseline=self._baseline,
             reviewed_map=self.reviewed_map, saved_options=self.saved_options,
             history_complete=history_complete, refuse_action=self.refuse_action,
-            techniques_seen=self.techniques_seen,
+            techniques_seen=self.techniques_seen, applies=self.applies,
             routine_mission_impact=lambda comparison: (
                 "No control changes; the mission is " + ("supported" if comparison["mission"]["mission_supported"]
                                                          else "not supported")
@@ -176,6 +176,14 @@ class ContractConnector:
     def technique_tags(self, baseline: Any) -> dict[str, dict[str, Any]]:
         """Section T (D50): the techniques the reviewed rules, counted series and limits list."""
         return self.detection.techniques(baseline)
+
+    def applies(self, action: str) -> dict[str, Any]:
+        """T4 (D50): the D3FEND techniques an action applies: the manifest's list, else its kind's."""
+        entry = next((item for item in self.manifest.actions if item["name"] == action), None)
+        vetted = techniques.knowledge()
+        kind = (vetted.kind(entry["kind"]) if vetted and entry else None) or {"d3fend": [], "partial": None}
+        return {"d3fend": list(entry["d3fend"]) if entry and "d3fend" in entry else kind["d3fend"],
+                "partial": kind["partial"]}
 
     def techniques_seen(self, events: Sequence[Mapping[str, Any]], baseline: Any,
                         anomalies: Any = ()) -> list[dict[str, Any]]:

@@ -22,7 +22,8 @@
       "mission_disruption": "none: reads, staff uploads and the partner sync continue",
       "stops": [{"host": "sync-worker", "process": "share-helper", "destination": "partner.example.test"}],
       "target_observed": "units",
-      "verify": {"probe": "helper_upload", "applied": "denied", "lifted": "allowed"}
+      "verify": {"probe": "helper_upload", "applied": "denied", "lifted": "allowed"},
+      "d3fend": ["D3-OTF"]
     },
     {
       "name": "revoke_reporting_key", "kind": "revoke_credential", "target": "key-reporting",
@@ -32,7 +33,8 @@
       "mission_disruption": "the scheduled reports stop",
       "stops": [{"account": "key-reporting"}],
       "target_observed": "units",
-      "verify": {"probe": "reporting_read", "applied": "denied", "lifted": "allowed"}
+      "verify": {"probe": "reporting_read", "applied": "denied", "lifted": "allowed"},
+      "d3fend": ["D3-CR"]
     },
     {
       "name": "block_partner_destination", "kind": "block_destination", "target": "partner.example.test",
@@ -42,7 +44,8 @@
       "mission_disruption": "the partner sync stops",
       "stops": [{"destination": "partner.example.test"}],
       "target_observed": "units",
-      "verify": {"probe": "partner_sync", "applied": "denied", "lifted": "allowed"}
+      "verify": {"probe": "partner_sync", "applied": "denied", "lifted": "allowed"},
+      "d3fend": ["D3-OTF"]
     },
     {
       "name": "set_read_only", "kind": "degrade", "target": "portal-api", "reversal": "set_read_write",
@@ -53,7 +56,8 @@
       "stops": [{"host": "portal-api", "process": "upload"}, {"host": "portal-api", "process": "overwrite"},
                 {"host": "portal-api", "process": "delete"}],
       "target_observed": "units",
-      "verify": {"probe": "staff_upload", "applied": "denied", "lifted": "allowed"}
+      "verify": {"probe": "staff_upload", "applied": "denied", "lifted": "allowed"},
+      "d3fend": ["D3-LFP"]
     }
   ],
   "probes": ["helper_upload", "reporting_read", "partner_sync", "staff_upload"],

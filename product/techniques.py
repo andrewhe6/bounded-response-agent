@@ -33,7 +33,7 @@ from product.paths import shipped
 
 FOLDER = shipped("reference/attack")
 # The SHA-256 of reference/attack/SOURCE.json, which holds every other file's: a reviewed change pins again.
-SOURCE_SHA256 = "dac4ca0044031e0a6730386935487e1d002bb22302fd2cbbabb650d00dbff5a5"
+SOURCE_SHA256 = "d691274b5ca24b1cf049b1d165b6494815ce5933a9a9ace26f4ea0003c42cef3"
 FILES = ("NOTICE.md", "attack.json", "d3fend.json", "selection.json")
 ATTACK_ID = re.compile(r"^T[0-9]{4}(?:\.[0-9]{3})?$")
 D3FEND_ID = re.compile(r"^D3-[A-Z]{1,10}$")
@@ -239,8 +239,8 @@ def load(folder: Path = FOLDER, pinned: str | None = None) -> Knowledge:
     for technique_id, edges in mapped.items():
         for d3, via in edges.items():
             counters.setdefault(technique_id, {})[d3] = {"source": "d3fend", "via": f"D3FEND relates them: {via}"}
-    for item in additions:
-        counters.setdefault(item["attack"], {}).setdefault(item["d3fend"], {"source": "reviewed", "via": item["why"]})
+    for item in additions:  # a reviewed addition says why, where D3FEND relates them too
+        counters.setdefault(item["attack"], {})[item["d3fend"]] = {"source": "reviewed", "via": item["why"]}
     # A parent technique counts what counters any of its listed sub-techniques.
     for technique_id, entry in attack.items():
         parent = entry["parent"]
