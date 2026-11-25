@@ -28,7 +28,9 @@ run or deploy anything.
   reliability (section Z, D46–D48), safety boundary changes included, on the branch `reliability`; the decision
   history (section U, D49), its policy, manifest and automatic-check changes included, on the branch `history`; and
   attack knowledge (section T, D50–D52), its policy, manifest, contract, interface and safety boundary changes
-  included, on the branch `techniques` and the lab's branch of the same name.
+  included, on the branch `techniques` and the lab's branch of the same name; and the attack range (section L, D54,
+  D55), its policy, manifest, contract and safety boundary changes included, on the branch `range` in both
+  repositories, and sections E, F and J (D54), each on its own branch.
 - When a plan task's work merges, tick its boxes in [CHECKLIST.md](CHECKLIST.md) in the same pull request.
 - After editing, summarize what changed, why, and how to verify it.
 

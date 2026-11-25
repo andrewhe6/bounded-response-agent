@@ -1,30 +1,37 @@
 # Plan checklist
 
-Progress on the project plan, **revision 13 (2026-11-24)**. This checklist is the plan of record. It lists
+Progress on the project plan, **revision 14 (2026-11-25)**. This checklist is the plan of record. It lists
 only open work: what is finished is summarized under [Done](#done), with a link to each section's full task
 list, and the decisions' full text is under [docs/decisions/](docs/README.md#decisions).
 
 The course deliverable (checkpoint RC), the MVP (section M, `v1.0.0`), the product (section N), connectable
 systems (section O), the Mapper (section S), attaching to any system (section Q), the cleanup (section X, agent
 pull request #20, merged 2026-11-22), reliability (section Z, agent pull request #21), the decision history (section
-U, agent pull request #22) and attack knowledge (section T, agent pull request #23) are built. Section O's and
-section Q's releases, the release of sections Z, U and T, and the lab releases section T's lab part waits for, are
-still open. Revision 13 adds hardening (section H), checks that keep the code healthy (section K), and two tasks
-in section Y.
+U, agent pull request #22) and attack knowledge (section T, agent pull request #23) are built. The lab's pull requests
+#11, #12 and #13 merged and their seven releases were published on 2026-11-25. Section O's live checks and tags,
+section Q's release and the release of sections Z, U and T are still open. Revision 13 added hardening (section H),
+checks that keep the code healthy (section K), and two tasks in section Y. Revision 14 adds the attack range (section
+L): a lab system whose console launches any of 58 simulated techniques, a random one, or several at once; and three
+sections for later that build on it: campaigns (E), attacks on off-the-shelf apps (F), and grading and breadth (J).
 
 | Section | What it adds | Repositories |
 | --- | --- | --- |
-| [O. Finish connectable systems](#o-finish-connectable-systems) | The lab release, the live checks and the tags | both |
+| [O. Finish connectable systems](#o-finish-connectable-systems) | The live checks and the tags | agent |
 | [Q. Attach to any system](#q-attach-to-any-system) | Built. Its release and its last checks are open | both |
 | [Z, U and T's release](#z-u-and-ts-release) | `v5.0.0`, for what merged after `v4.0.0`'s commit | agent |
+| [L. The attack range](#l-the-attack-range) | A lab system that exercises the whole loop: 58 simulated techniques, a random pick, several at once, lookalikes, protected targets and faults | both |
 | [V. More options](#v-more-options) | More controls, container-level controls, the scope of a response, and choices that don't apply a control | both |
 | [W. Orders platform](#w-orders-platform) | Our own third lab system, attached with section Q's command | both |
 | [Y. Everyday use](#y-everyday-use) | Try it with one command, recipes for well-known apps, why it isn't acting, incident reports, a choice of model with a daily budget, weeks of running, quieting what is known to be normal, and trends | agent |
 | [H. Hardening](#h-hardening) | Prompt injection measured, what reaches the model said plainly, the same install every time, and records that show an edit | agent |
 | [K. Keep it healthy](#k-keep-it-healthy) | Types, coverage, the suite on Linux, and the largest modules split | agent |
+| [E. Campaigns](#e-campaigns) | Related attacks as one incident, one answer for several, and two systems compared | both |
+| [F. Attacks on off-the-shelf apps](#f-attacks-on-off-the-shelf-apps) | Traffic that resembles attacks, against the apps Y2's recipes attach | agent |
+| [J. Grading and breadth](#j-grading-and-breadth) | A harness that scores every range launch, and more techniques a tactic at a time | both |
 
 Section letters P and R are skipped: older commits and records use P0–P7 and R1–R3 for revision 3's tasks
-and checkpoints. Sections S, X, Z, U and T are built.
+and checkpoints; so are C, D and G (C1–C7, the decisions, the lab gaps G1–G4), and A and B (the people). Sections S,
+X, Z, U and T are built.
 
 **How to update.**
 
@@ -50,22 +57,23 @@ and checkpoints. Sections S, X, Z, U and T are built.
 | Short name | Repository | Contents |
 | --- | --- | --- |
 | agent | `andrewhe6/bounded-response-agent` | The core, the connectors, the contract kit, the dashboard, the manifests and the evaluation |
-| bounded-response-docker | `andrewhe6/bounded-response-docker` | The lab systems, one folder each: `warehouse/`, `portal/`, `signin/`, `authlog/`, and `orders/` (a skeleton until section W) |
+| bounded-response-docker | `andrewhe6/bounded-response-docker` | The lab systems, one folder each: `warehouse/`, `portal/`, `signin/`, `authlog/`, `range/` (section L), and `orders/` (a skeleton until section W) |
 
 The app folders share no code. Each has its own Compose project, contract,
 `CHANGELOG.md` and `<app>-vX.Y.Z` tags, and their host ports never overlap.
 
 ## Order of work
 
-1. [O. Finish connectable systems](#o-finish-connectable-systems): the lab release, the live checks and the
-   tags.
+1. [O. Finish connectable systems](#o-finish-connectable-systems): the live checks and the tags.
 2. [Q's release](#q-attach-to-any-system), `v4.0.0`, on the merge commit of section X's pull request (`a1bfabd`).
    Sections Z, U and T, which change behavior, go in the release after it, unless Person A moves the tag.
 3. [Z, U and T's release](#z-u-and-ts-release), `v5.0.0`, on `main`.
-4. Then any section, each on its own branch. V3 gives the systems that attach through an adapter something to
-   apply; V and W need lab releases, and section T's lab part (the lab's branch `techniques`) waits for the lab's
-   pull requests #11 and #12. H and K need no lab release. In Y, Y9 is small and stands alone, and so is K3 in K.
-5. What is [left for a person](#left-for-a-person), whenever a person has the time.
+4. [L. The attack range](#l-the-attack-range), then [H](#h-hardening), each on its own branch (Person A's order,
+   2026-11-25).
+5. Then any section, each on its own branch. V3 gives the systems that attach through an adapter something to
+   apply; V and W need lab releases. K needs no lab release. E and J build on L; F on Y2. In Y, Y9 is small and
+   stands alone, and so is K3 in K.
+6. What is [left for a person](#left-for-a-person), whenever a person has the time.
 
 ---
 
@@ -76,7 +84,7 @@ Section O's code merged in agent pull request #16 (squash commit `053760a`,
 controls) moves to [V3](#v-more-options), and O13's last box (someone else
 connects an app) to [Q's done-when](#q-attach-to-any-system).
 
-- [ ] **O15d, O16a Lab release.** Repo bounded-response-docker. Lab pull request #11 merges once `verify.py` passes in Docker, with `--local` and with `--in-process`, for `portal/` and `warehouse/`; `portal-v1.0.0` and `warehouse-v3.2.0` are tagged and released on its merge commit. Then, in this repository, the vendored fixtures' `SOURCE.json` files name the published tags. *Until then the demo guides, which name `warehouse-v3.2.0`, `portal/`, `signin/` and `authlog/`, work only from the lab's branches. The lab's `warehouse/README.md` line 49 then links to `docs/systems/warehouse.md`, and `docs/warehouse-integration.md` is removed here.*
+- [x] **O15d, O16a Lab release.** Repo bounded-response-docker. Lab pull request #11 merges once `verify.py` passes in Docker, with `--local` and with `--in-process`, for `portal/` and `warehouse/`; `portal-v1.0.0` and `warehouse-v3.2.0` are tagged and released on its merge commit. Then, in this repository, the vendored fixtures' `SOURCE.json` files name the published tags. *Done 2026-11-25: lab pull request #11 squash-merged as `7ec52a7`, tagged and released [`portal-v1.0.0`](https://github.com/andrewhe6/bounded-response-docker/releases/tag/portal-v1.0.0) and [`warehouse-v3.2.0`](https://github.com/andrewhe6/bounded-response-docker/releases/tag/warehouse-v3.2.0) there; the fixtures name section T's later tags (see [Left for a person](#left-for-a-person)). The lab's `warehouse/README.md` link to `docs/warehouse-integration.md` moves to `docs/systems/warehouse.md` with section L's lab pull request, and that page is removed here.*
 - [ ] **O19 Live checks.** Within 60 model calls (D18), recorded in `docs/releases/v3.md`: the portal's rows, the warehouse's rows through its adapter, two agents side by side, and a restart reconciled.
 - [ ] **Tags.** `v3.0.0`, once the record is on `main`. `v2.0.0` was never tagged: tag it on pull request #15's merge commit `06acdc9`.
 - **Done when:**
@@ -90,7 +98,7 @@ connects an app) to [Q's done-when](#q-attach-to-any-system).
 ## Q. Attach to any system
 
 Decisions D26, D27, D32–D41 and D44. Built: agent pull request #19, squash commit `caee620`, 2026-11-22; lab
-pull request #12. Every task and its evidence is in [the checklist it merged with][q-full], and the live
+pull request #12, merged 2026-11-25 as `6c8db2e` and released as `signin-v1.0.0` and `authlog-v1.0.0`. Every task and its evidence is in [the checklist it merged with][q-full], and the live
 record in [v4.md](docs/releases/v4.md). What is left:
 
 - [ ] **Q1b, Q6 Release.** `v4.0.0` tagged on the merge commit of section X's pull request, whose X8 has the long-run fix, and released with its wheel and the two installers, recorded in [docs/releases/v4.md](docs/releases/v4.md). Nothing is published to a registry (D24). *Changed on 2026-11-22 (Person A): it was to be `caee620`, where an instance stops acting after an hour.*
@@ -112,6 +120,33 @@ Sections Z, U and T merged after `v4.0.0`'s commit (agent pull requests #21, #22
 change behavior, so they get a release of their own. Owner A. The version in the code is still `4.0.0`.
 
 - [ ] **Release `v5.0.0`.** After Q's release, so the tags keep their order. The version moves to `5.0.0` wherever `4.0.0` is named today (`pyproject.toml`, `product/__init__.py`, `bounded_agent/cli.py`, both installers, the README's "success looks like" line, [install.md](docs/guides/install.md) and the tests that check them); the wheel is built from a copy of the tree, as `tests/program/test_install.py` does, and both installers install it. `v5.0.0` is tagged on the commit that makes those changes on `main` and released with its wheel and the two installers, recorded in `docs/releases/v5.md` with the offline suite's count and what Z's, U's and T's records left for a person. Nothing is published to a registry (D24).
+
+---
+
+## L. The attack range
+
+Decisions D54 and D55. Repos bounded-response-docker (folder `range/`) and agent. A fifth lab system, built so that
+one Compose project exercises every part of the loop: attach, map, detect, investigate, respond, judge, act and follow
+up. A synthetic company (a web sign-in, a file server, an egress gateway, a directory, an API with keys,
+workstations and servers with their processes and scheduled tasks) serves agent contract 1.3.0 natively, with a
+targeted action of almost every kind the contract has. Its console holds a catalogue of simulated techniques, each
+with its ATT&CK ID: the 48 of Bounded Response's vetted subset and ten outside it. The lab operator launches one,
+several at once or a random pick, and sees what each made. Owner A; Person A approves alone, on the branch `range`
+in both repositories. Everything it makes is synthetic: names, documentation addresses, `example.test` destinations.
+
+- [ ] **L1 Contract `range-1.0.0`**, written before the code (`range/contract/README.md`): its hosts, accounts, addresses and destinations; its event types and each one's detail; its counters; its targeted actions with their targets, protected targets, reversals and durations; its faults; its console and CLI; its loopback ports, 8785 (the agent contract) and 8787 (the console). The lab's `warehouse/README.md` links to `docs/systems/warehouse.md` (O15d's last part).
+- [ ] **L2 The range.** One container, standard library and the vendored `contract_kit`: ambient work by day (sign-ins with a mistyped password now and then, file reads and writes in each person's folders, updates, a nightly backup, reports to the partner, scheduled jobs), and every activity, ambient or simulated, honors the controls in effect, so a control's effect shows in the events and the counters.
+- [ ] **L3 The catalogue.** 58 techniques: the vetted subset's 48 and ten outside it (T1003, T1046, T1057, T1070, T1087, T1496, T1505.003, T1543, T1548, T1566), each with its tactic, what it does, the events it makes and the range's actions that would counter it; five lookalikes (ordinary work that resembles an attack) and four aimed at a protected target. Each runs a burst, then keeps going at a low rate for up to two minutes. No event, answer or counter names a technique, a catalogue entry or an expected answer.
+- [ ] **L4 The console and the CLI.** The catalogue with a filter by tactic and a search; launch a selection together or staggered; Random (one technique, from a tactic or any), Random ×N; stop everything; new run; traffic on and off; four faults (a control that doesn't take, a control that harms the mission, a lost answer, events never recorded). What you launched: each launch with its technique, its events and the controls that would counter it, the lab operator's ground truth. The warehouse console's defenses (Host and Origin, a per-boot token, a nonce CSP, nothing external). `python range.py list|launch|random|stop|fault|status|reset` inside the container does the same.
+- [ ] **L5 Checks and release.** `verify.py` in Docker, with `--local` and with `--in-process`: every catalogue entry runs, every control applies, holds and reverses, each fault behaves, a protected target is refused, and no event names a technique. The lab's README, `range/CHANGELOG.md` and the host-port test; `range-v1.0.0` tagged and released on the lab pull request's merge commit.
+- [ ] **L6 Bounded Response knows the range.** Repo agent. The range vendored in `tests/fixtures/range/` (with `SOURCE.json`) and run in process by the tests; its reviewed manifest and reference in `manifests/range/`, pinned in `manifests/lock.json`: the four standard rules and twenty of its own, each tagged; its counters; a baseline of its ordinary work; a policy where only a rate limit on one test client, for at most five minutes, runs automatically, and every other control waits for approval; its protected targets. `bounded-agent attach range` offers that manifest, and `bounded-agent attach` drafts one from the range's Compose label. Its coverage page regenerated.
+- [ ] **L7 The range's matrix.** Offline, with scripted models: every catalogue entry run in process, with the rules and series that flag it and the techniques they tag, in an answer key under `tests/`; for a sample, the whole loop (option, gate outcome, execution, verification, follow-up); the protected-target entries denied by the Policy Gate; the lookalikes; each fault (verification that fails and is rolled back, a lost answer reconciled and never resent, a gap that refuses every control); and several at once, recorded as what Bounded Response does today (section E's starting point). Scorecard rows `RNG-` for the live run.
+- [ ] **L8 Verify and document.** `docs/systems/range.md`; a guide that walks through each part of the loop on the range; the glossary, `AGENTS.md` (its ports and its automatic action) and the threat model (T54: the catalogue's ground truth reaching a model-visible path); decision 0005 (D54, D55). Live checks within 30 model calls (Person A, 2026-11-25), recorded in `docs/releases/L-range.md`.
+- **Done when:**
+  - [ ] The range attaches with one command, and its map, flags, analyses, proposals, gate outcomes, controls, verification and follow-ups can each be seen.
+  - [ ] Every catalogue entry is flagged or named as seen by nothing, with its tags, offline; a random pick runs end to end live.
+  - [ ] Several attacks run at once, and what Bounded Response does with them is recorded.
+  - [ ] A protected target is never controlled, and each fault ends as the safety boundaries say.
 
 ---
 
@@ -241,6 +276,54 @@ commit. Person A approves alone, on its own branch. A new tool is dev-only, neve
 
 ---
 
+## E. Campaigns
+
+Decision D54. Repos agent and bounded-response-docker. For later: what section L's several-at-once launches show.
+Today each analysis answers what its flags name: with several attacks at once, a targeted option aims at the target
+the flagged events name most and lists the rest as left open, the next analysis takes the next one, and two
+instances never compare what they saw. A campaign (one actor's steps across tactics, or several actors at once)
+should read as one case and get one answer. Person A approves alone, on its own branch.
+
+- [ ] **E1 One incident across stages.** Flags that share a target (an address, an account, a host) within a reviewed window join one incident, with a timeline by tactic. Trusted code joins them from the events; a technique tag never joins or splits an incident (D50).
+- [ ] **E2 One answer for several.** The comparison offers an option for each target the evidence names, not only the most-named, and a plan may answer several techniques at once (D51's worked-out plans across flags), at most a reviewed number of targets, each step through the Policy Gate and each needing approval the first time.
+- [ ] **E3 Two systems.** The hub says when two attached systems' incidents name the same address or account within an hour. Evidence for a person, never authority: it changes no option, rank, tier or grant.
+- [ ] **E4 Campaigns in the range.** A range MINOR release: presets that run a kill chain as one (initial access, discovery, collection, exfiltration), and two actors at once; matrix rows for each.
+- [ ] **E5 Threats, docs and verification.** T56 (a joined incident that hides an unrelated flag), T57 (a cross-system match taken as authority); [investigation.md](docs/parts/investigation.md), [response.md](docs/parts/response.md); live checks within a cap Person A sets.
+- **Done when:**
+  - [ ] A kill chain launched in the range reads as one incident with its timeline, and is answered by one approved plan.
+  - [ ] Two attacks at once on different targets each get an option, and neither is left open without saying so.
+
+---
+
+## F. Attacks on off-the-shelf apps
+
+Decision D54. Repo agent. For later, after [Y2](#y-everyday-use)'s recipes: traffic that resembles attacks, aimed at an
+off-the-shelf app that Bounded Response attached (nginx, Apache httpd, Gitea, Keycloak, WordPress), so the same loop
+can be tried on them. Only at a loopback port of a local Compose project with synthetic data whose owner agreed
+(D26), never at another computer, with a rate cap. Person A approves alone, on its own branch.
+
+- [ ] **F1 A traffic runner.** *Suggestion:* `dev/traffic.py <project> <pattern>`: failed sign-ins, password spraying, path probing and an upload burst, against one loopback port the project publishes, at most a few requests a second. The app sees the Docker gateway's address, not a synthetic one; the runner says so, and its guide says what that means for a control on a client.
+- [ ] **F2 What each recipe sees.** For each Y2 app, which of the runner's patterns its log format and rules flag, recorded beside its coverage.
+- [ ] **F3 Verify and document.** A guide; one off-the-shelf app attached and answered end to end live, within a cap Person A sets.
+- **Done when:**
+  - [ ] Each recipe's app has been sent the runner's patterns, and what was flagged and answered is recorded.
+
+---
+
+## J. Grading and breadth
+
+Decision D54. Repos agent and bounded-response-docker. For later: a score for every range launch, and more of ATT&CK.
+Person A approves alone, on its own branch.
+
+- [ ] **J1 A grading harness.** *Suggestion:* `dev/range_grade.py`: it launches catalogue entries through the range's CLI (so it knows what it launched, and the instance never does), reads each instance's decision history through its local API, and scores each launch (flagged, tagged, proposed, gate outcome, applied, verified, followed up) against the answer key under `tests/`, with fake models or live within a cap. The card goes in [docs/evaluation/](docs/evaluation/scorecard.md).
+- [ ] **J2 More techniques, a tactic at a time.** The vetted subset widened, starting with the ten techniques L3 simulates outside it (`selection.json`, a refresh, `SOURCE_SHA256` pinned again); the range's catalogue, rules and baseline extended in a range MINOR release; coverage regenerated. Each new rule's tags reviewed; nothing here changes an option, rank, tier or grant (D50).
+- [ ] **J3 Verify and document.** The scorecard's range rows and the grading card side by side; live checks within a cap Person A sets.
+- **Done when:**
+  - [ ] Every range launch can be scored end to end, offline and live.
+  - [ ] Every tactic of ATT&CK's enterprise matrix has at least one technique in the vetted subset and the catalogue.
+
+---
+
 ## Left for a person
 
 What needs a person, or a computer the team doesn't have, from the sections that are built. Each is tested offline.
@@ -255,15 +338,21 @@ Live model calls need Person A's go-ahead and a cap; record the outcome in the s
 - [ ] **The installers on macOS**, and `install.ps1` where uv isn't installed yet (Q).
 - [ ] **A worked-out plan approved and its later step proposed**, and the new kinds on the Docker sign-in app with an
   attached instance, after its review pins the drafted manifest again (T: [record](docs/releases/T-techniques.md#live-verification)).
-- [ ] **The lab's section T releases**: `signin-v1.1.0`, `portal-v1.1.0` and `warehouse-v3.3.0`, tagged on the merge
+- [x] **The lab's section T releases**: `signin-v1.1.0`, `portal-v1.1.0` and `warehouse-v3.3.0`, tagged on the merge
   commit of the lab's `techniques` pull request once lab pull requests #11 and #12 merge; the vendored fixtures'
-  `SOURCE.json` then name the published tags (T).
+  `SOURCE.json` then name the published tags (T). *Done 2026-11-25: lab pull request #12 merged as `6c8db2e`
+  (`signin-v1.0.0`, `authlog-v1.0.0`) and #13 as `f6e02a4`, where
+  [`signin-v1.1.0`](https://github.com/andrewhe6/bounded-response-docker/releases/tag/signin-v1.1.0),
+  [`portal-v1.1.0`](https://github.com/andrewhe6/bounded-response-docker/releases/tag/portal-v1.1.0) and
+  [`warehouse-v3.3.0`](https://github.com/andrewhe6/bounded-response-docker/releases/tag/warehouse-v3.3.0) are tagged and
+  released, after `verify.py` passed in Docker, with `--local` and with `--in-process` for every app; the vendored
+  files were unchanged, and their `SOURCE.json` name `f6e02a4`.*
 
 ---
 
 ## Definition of done
 
-Revisions 8 to 13 are done when:
+Revisions 8 to 14 are done when:
 
 - [ ] Section O is released: `v3.0.0`, `portal-v1.0.0` and `warehouse-v3.2.0`.
 - [ ] Sections Z, U and T are released: `v5.0.0`, after `v4.0.0`.
@@ -279,6 +368,8 @@ Revisions 8 to 13 are done when:
 - [ ] Bounded Response can be tried with one command, says why it isn't acting, reports each incident, runs for weeks within a daily model budget, quiets what a person reviewed as normal, and shows its trends (Y).
 - [ ] Its own defenses are measured and said plainly: prompt injection on the scorecard, what reaches the model, the same install every time, and records that show an edit (H).
 - [ ] Types, coverage and the suite on Linux are checked locally, and the largest modules are split with nothing behaving differently (K).
+- [ ] One lab system exercises the whole loop, with any of its simulated techniques, a random one or several at once (L).
+- [ ] A campaign reads as one incident and gets one answer (E); the off-the-shelf apps get the same traffic (F); and every range launch is scored, with every ATT&CK tactic covered (J).
 - [x] Every flag has an answer, every answer works from every place, and no endpoint is open (Z; [Z-reliability.md](docs/releases/Z-reliability.md)).
 - [ ] The offline suite passes with nothing deselected, and each section's live checks are recorded with their real outcomes.
 
@@ -317,7 +408,7 @@ Revisions 1–7 (2026-11-09 to 2026-11-18):
 - [x] **D23.** Bounded autonomy by kind: today one kind, restricting one exact flow, when the system's pinned manifest and policy both list it.
 - [x] **D24.** A second system, the document portal; no image or package is published to a registry.
 
-Revisions 8 to 13, and sections X, Z, U and T (2026-11-19 to 2026-11-24). Their full text is decision
+Revisions 8 to 14, and sections X, Z, U and T (2026-11-19 to 2026-11-25). Their full text is decision
 [0005](docs/decisions/0005-revisions-8-to-12.md):
 
 - [x] **D25. Change control.** Each section on its own branch, one commit per task, one pull request per repository. Person A approves sections Q17–Q28, X, Z and U alone; otherwise [AGENTS.md](AGENTS.md#change-control)'s rules apply. Live checks stay within a cap that Person A sets first.
@@ -349,6 +440,8 @@ Revisions 8 to 13, and sections X, Z, U and T (2026-11-19 to 2026-11-24). Their 
 - [x] **D51. Countermeasures it works out itself.** Trusted code derives plans from the techniques seen and the declared operations; each is an own option that needs approval the first time; a missing countermeasure is a D3FEND recommendation, never sent.
 - [x] **D52. Agent contract 1.3.0.** Four targeted, reversible kinds that always need approval: `block_client`, `end_sessions`, `reset_credential`, `quarantine_file`.
 - [x] **D53. Change control for H and K.** Person A approves sections H and K alone, each on its own branch, one commit per task, as D25 lets Person A approve Q17–Q28. *Decided 2026-11-24 with revision 13; its full text goes in decision 0005, and section H in `AGENTS.md`'s change-control exceptions, in the first commit of either section.*
+- [x] **D54. Change control for L, E, F and J.** Person A approves sections L, E, F and J alone, each on its own branch per repository, one commit per task, safety boundary, contract and manifest changes included, as D53 does for H and K. *Decided 2026-11-25 with revision 14.*
+- [x] **D55. The attack range.** A fifth lab system, `range/`, that exercises the whole loop. Its catalogue of simulated techniques (the vetted subset and ten outside it, to show what Bounded Response does with what it doesn't know) and its console are the lab operator's ground truth, never evidence: no event, contract answer or counter names a technique or an expected answer. Only a rate limit on one test client, for at most five minutes, runs automatically there; its other actions wait for approval. *Decided 2026-11-25 with revision 14.*
 - [ ] Person B confirms D25–D37 (by approving the pull requests that built them, or with a dated note here), and D42 and D43.
 
 ---
@@ -440,7 +533,7 @@ Investigation agent's hypotheses; what each option counters, beside the comparis
 the techniques seen and the operations a system declares, which wait for a person the first time; D3FEND
 recommendations; agent contract 1.3.0's four kinds (block a client, end sessions, reset a password, quarantine a
 document); and lab variants modeled on what was seen poorly. Agent pull request #23 (`e05d720`); lab pull request
-#13, open until lab pull requests #11 and #12 merge. The tasks are in [the checklist at its last task][t-full]. Record:
+#13 (`f6e02a4`, released 2026-11-25). The tasks are in [the checklist at its last task][t-full]. Record:
 [docs/releases/T-techniques.md](docs/releases/T-techniques.md).
 
 [rev7]: https://github.com/andrewhe6/bounded-response-agent/blob/053760a535d6e67d204eb9e0458b2e7701b3d830/CHECKLIST.md
