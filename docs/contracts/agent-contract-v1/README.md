@@ -47,6 +47,9 @@ targeted action with a reversal, that always need a person's approval (decision 
 - *`reset_credential`*: one account must set a new password before it signs in again, until it does or the
   reset is lifted (password rotation).
 - *`quarantine_file`*: put one document out of reach until it is released (content quarantine).
+- *A control the system ends by its own act*: when a person does what a control asked (sets a new password),
+  the system lifts it and records a `control_changed` event with `in_effect` false, the operation that applied
+  it and a short `reason` (`contract_kit`'s `end`), as an expiry does with `"reason": "expired"`.
 
 ## Listeners, identities and limits
 

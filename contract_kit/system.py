@@ -23,7 +23,8 @@ What the kit guarantees, whatever the system does:
 - The same `operation_id` with the same request returns the first answer and has no second
   effect; with another request it is refused. `/operations/{id}` answers what it did.
 - Every applied control, reversal and expiry records a `control_changed` event (an applied one is
-  named in its answer).
+  named in its answer), and so does a control the system ends by its own act (`end`, 1.3.0: a person
+  did what it asked, such as setting a new password).
 - No token, exception text or field the contract doesn't define appears in an answer.
 
 Standard library only.
@@ -204,6 +205,7 @@ class ContractSystem:
         self._held: dict[str, OrderedDict[str, str]] = {}
         # A temporary control in effect: (forward action, target) -> (when it ends, the operation that applied it).
         self._expiry: dict[tuple[str, str], tuple[datetime, str]] = {}
+        self._applied_by: dict[tuple[str, str], str] = {}  # (action, target) -> the operation in effect (1.3.0)
         self.run_id: str | None = None
         self._events: deque[dict[str, Any]] = deque()
         self._sequence = 0
@@ -261,6 +263,7 @@ class ContractSystem:
             self._metrics.clear()
             self._changed.clear()
             self._expiry.clear()
+            self._applied_by.clear()
             for held in self._held.values():
                 held.clear()
             return self.run_id
@@ -296,6 +299,34 @@ class ContractSystem:
                 self._note(action, target, event["event_id"])
                 recorded.append(event)
         return recorded
+
+    def end(self, name: str, target: str | None = None, reason: str = "ended") -> dict[str, Any] | None:
+        """1.3.0: the system's own act ends one control in effect, as an expiry does: a person did what it
+        asked (set a new password, say). The switch lifts it, and a `control_changed` event records it with
+        `reason` (`[a-z_]`, at most 40) and the operation that applied it, if the kit knows one. Returns the
+        event, or None when the control wasn't in effect."""
+        if not re.fullmatch(r"[a-z][a-z_]{0,39}", reason) or reason == "expired":
+            raise ValueError("A reason is a short word in lowercase letters and _, other than expired.")
+        with self._lock:
+            action = self._actions.get(name)
+            if action is None or self.run_id is None or action.kind == "repair":
+                raise ValueError(f"No control named {name!r} to end.")
+            targeted = isinstance(action, TargetedAction)
+            if targeted != (target is not None):
+                raise ValueError(f"{name} {'takes a target' if targeted else 'has one exact target'}.")
+            if not (action.state(target) if targeted else action.state()):
+                return None
+            if targeted:
+                action.switch(False, target, {})
+            else:
+                action.switch(False)
+            key = (name, target if targeted else action.target)
+            applied = self._expiry.pop(key, (None, None))[1] or self._applied_by.pop(key, None)
+            event = self.record("control_changed", self.system, "changed", action=name,
+                                target=target if targeted else action.target, operation_id=applied,
+                                in_effect=bool(action.state(target) if targeted else action.state()), reason=reason)
+            self._note(action, target if targeted else action.target, event["event_id"])
+            return event
 
     def _note(self, action: Action | TargetedAction, target: str, event_id: str) -> None:
         """Remember the control event that last changed `action` on `target`, this run."""
@@ -596,6 +627,10 @@ class ContractSystem:
         in_effect = state()
         detail: dict[str, Any] = {"action": name, "target": target, "operation_id": request["operation_id"],
                                   "in_effect": in_effect}
+        if on and in_effect:
+            self._applied_by[(forward.name, target)] = request["operation_id"]
+        elif not in_effect:
+            self._applied_by.pop((forward.name, target), None)
         if on and in_effect and request.get("duration_seconds"):
             self._expiry[(forward.name, target)] = (self.clock() + timedelta(seconds=request["duration_seconds"]),
                                                     request["operation_id"])

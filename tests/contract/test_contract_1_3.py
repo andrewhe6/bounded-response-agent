@@ -63,3 +63,31 @@ def test_a_manifest_lists_each_and_none_may_run_automatically(kind):
     validate(manifest_with(kind, autonomy=False))
     with pytest.raises(ValueError, match="may run automatically"):
         validate(manifest_with(kind, autonomy=True))
+
+
+def test_a_system_ends_a_control_by_its_own_act_and_says_why():
+    held: set[str] = set()
+    system = ContractSystem(system="demo", event_prefix="dem", deployment_id="dep-0001", business_unit="units",
+                            control_token="demo-control-token-0123456789",
+                            health=lambda: Health(True, {"web": True}, 0), event_types=["login"],
+                            functions=[{"id": "work", "label": "Work"}], counters=[])
+    system.add_action(TargetedAction(
+        name="reset_password", kind="reset_credential", target_type="account", target_format="identifier",
+        target_description="one account", description="The account must set a new password.", disruption=3,
+        switch=lambda on, target, values: held.add(target) if on else held.discard(target),
+        state=lambda target: target in held, reversal="cancel_reset"))
+    run_id = system.new_run()
+    headers = {"Authorization": "Bearer demo-control-token-0123456789"}
+    status, applied = system.handle("POST", "/controls/reset_password", headers, json.dumps(
+        {"operation_id": "OP-0000000000A1", "target": "dana", "run_id": run_id}).encode())
+    assert status == 200 and applied["status"] == "applied" and held == {"dana"}
+    event = system.end("reset_password", "dana", "password_changed")
+    assert held == set() and event["detail"] == {"action": "reset_password", "target": "dana",
+                                                 "operation_id": "OP-0000000000A1", "in_effect": False,
+                                                 "reason": "password_changed"}
+    assert system.end("reset_password", "dana", "password_changed") is None  # not in effect any more
+    for bad in (("reset_password", "dana", "expired"), ("reset_password", None, "x"), ("nothing", "dana", "x")):
+        with pytest.raises(ValueError):
+            system.end(*bad)
+    targets = system.handle("GET", "/controls", {})[1]["controls"]["reset_password"]["targets"]
+    assert targets[0]["in_effect"] is False and targets[0]["changed_event"] == event["event_id"]
