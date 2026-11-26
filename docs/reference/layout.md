@@ -63,6 +63,7 @@ missing. Two rules shape the layout:
 | `agent_store.py` | The SQLite store |
 | `runtime_store.py` | The JSONL journals |
 | `chain.py` | The hash chains over the journals and the decision history, and their seals |
+| `aliases.py` | Aliases for client addresses, account names and document names, in what a model reads |
 | `reference_store.py` | Reads a reviewed reference |
 | `timeutil.py` | Timestamps |
 

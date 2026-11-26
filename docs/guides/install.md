@@ -122,6 +122,12 @@ It creates the private folder outside every repository. Then it asks which model
    URL (HTTPS unless it is on `127.0.0.1`), the model name and the key.
 3. **none**: no model for now. Run `bounded-agent setup` again to add one.
 
+**What a model sees.** With a hosted model, each analysis sends its provider the system's events (client addresses,
+account and document names among them), the system's reviewed baseline and map, and Bounded Response's comparison of
+the options. The key only authenticates the request; your tokens, grants, store and journals never leave this
+computer. `aliases = true` in `overrides.toml` sends stable aliases instead of those names, and a gateway on this
+computer (`127.0.0.1`) sends nothing anywhere. [What the model sees](../reference/model-inputs.md) lists every field.
+
 Setup takes the key without showing it, and never prints it. Then it makes the key that signs your
 reviews, and checks this computer. **Success looks like** `[ OK ]` on each check (`[WARN]` for no
 model) and `Setup OK.`

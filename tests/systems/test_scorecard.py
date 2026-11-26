@@ -158,3 +158,12 @@ def test_a_replay_reaches_no_system_and_holds_no_grant():
         connector.client.read = connector.client.held_events = refuse
         evidence = connector.replay(own.saved, own.digest, response=True)
         assert asyncio.run(evidence.is_current()) and evidence.window_events()
+
+
+def test_the_card_holds_with_aliases(monkeypatch):
+    """H2b: with the model reading aliases, the picks and their outcomes are the same (fake models)."""
+    from dataclasses import replace
+    monkeypatch.setattr(cards, "settings", (lambda original: lambda: replace(original(), aliases=True))(cards.settings))
+    rows = [ROWS[name] for name in ("SGN-01", "PRT-05", "RNG-01", "RNG-02", "RNG-07")]
+    card = cards.scorecard(rows, investigate=investigate, respond=respond)
+    assert all(arm["appropriate"] for item in card["rows"] for arm in item["arms"].values()), card["rows"]

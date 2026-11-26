@@ -21,7 +21,7 @@ The private folder is `~/.bounded-response-conf`, and must be outside every repo
 
 ## `overrides.toml`
 
-Every key is required.
+Every key is required but `aliases`.
 
 | Key | Meaning | Range |
 | --- | --- | --- |
@@ -31,6 +31,7 @@ Every key is required.
 | `max_tool_calls` | Tool calls per agent | 1–32 |
 | `max_api_rounds` | Model rounds per agent | 2–16 |
 | `max_output_tokens` | Output tokens per call | 300–8,000 |
+| `aliases` | Optional: the model reads stable aliases (`client-1`, `account-2`, `document-1`) instead of client addresses, account names and document names; trusted code maps its reply back ([what the model sees](model-inputs.md)) | `true` or `false` (the default) |
 
 `mcp_server_url` and `trace_directory` are retired: an old file that still has them loads, and nothing reads
 them.

@@ -97,6 +97,12 @@ def setup(asker: Asker, *, say: Callable[[str], None] = print) -> int:
             private.write(key, value + "\n")
             say(f"Wrote the key file {key.name} (not shown).")
     else:
+        # H2a: what an analysis sends to the model's provider, before the person chooses one.
+        say("With a model, each analysis sends the provider the system's events (client addresses, account and "
+            "document names among them), its reviewed baseline and map, and Bounded Response's comparison. The key "
+            "only authenticates; your tokens, grants, store and journals never leave this computer. aliases = true in "
+            "overrides.toml sends aliases instead of those names; a local OpenAI-compatible server sends nothing "
+            "anywhere. docs/reference/model-inputs.md lists every field.")
         provider = "gateway" if asker.has("base_url") else asker.choose(
             "model_provider", "Which model should Bounded Response use for its analyses?", PROVIDERS,
             default="openai" if asker.interactive else None)

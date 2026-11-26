@@ -47,6 +47,7 @@ Start with the [README](../README.md). Every word used here is in the
 | [Adapter template](../templates/adapter/README.md) | Serve the contract for an app |
 | [Action catalog](reference/action-catalog.md) | Every action, its tier and its business impact |
 | [Threat model](reference/threat-model.md) | What could go wrong, and what stops it |
+| [What the model sees](reference/model-inputs.md) | The fields each agent sends to the model's provider, and what never leaves |
 
 ## Systems
 
