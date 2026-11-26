@@ -92,6 +92,14 @@ def check_requirements() -> Result:
             wrong.append(f"{name} {installed} instead of {version}")
     if wrong:
         return Result("FAIL", "Requirements", "; ".join(wrong), fix)
+    # H3a: every runtime dependency at the version the release's lock names.
+    from bounded_agent import lockfile
+    unlocked = [f"{name} {installed or 'missing'} instead of {locked}" for name, locked, installed in lockfile.differences()]
+    if unlocked:
+        return Result("WARN", "Requirements", f"not the release's lock: {'; '.join(unlocked[:4])}"
+                      + (f" and {len(unlocked) - 4} more" if len(unlocked) > 4 else ""),
+                      r"Install it: uv pip install --python .venv\Scripts\python.exe --require-hashes -r "
+                      r"config\requirements.lock" if paths.CLONE else fix)
     import importlib.util
     if importlib.util.find_spec("pip") is None:  # a uv or pipx tool environment has no pip of its own
         return Result("OK", "Requirements", f"{len(pins)} pinned packages installed")
@@ -216,6 +224,32 @@ def check_watch_settings() -> Result:
     return Result("OK", "Watch settings", detail)
 
 
+def check_records(folder: Path | None = None) -> Result:
+    """H4 (T50): the journals and the decision history in the runtime folder, against their chains; read only."""
+    from product import agent_store, chain
+    from product.runtime_store import RuntimeJournal
+
+    folder = Path(folder or agent_store.DEFAULT_PATH.parent)
+    secret = chain.key(create=False)
+    verdicts = {name: RuntimeJournal(folder).verify(name) for name in ("audit", "reports")}
+    verdicts["decision history"] = agent_store.history_verdict(folder / "agent.sqlite3", secret)
+    broken = [f"{name}: {verdict.detail}" + (f" ({verdict.where})" if verdict.where else "")
+              for name, verdict in verdicts.items() if verdict.broken]
+    if broken:
+        return Result("FAIL", "Records", "edited outside Bounded Response: " + "; ".join(broken),
+                      "Look at what changed. A broken decision history keeps every action waiting for a person: once "
+                      "you have looked, bounded-agent history <system> --reseal begins a new chain.")
+    kept = [f"{name} {verdict.count}" for name, verdict in verdicts.items() if verdict.status != "absent"]
+    unsigned = [name for name, verdict in verdicts.items() if verdict.status == "unsigned"]
+    detail = ("chained: " + ", ".join(kept)) if kept else "nothing recorded yet"
+    if unsigned and secret is None:
+        return Result("WARN", "Records", f"{detail}; no key to check their seals",
+                      "The key (records.key) is made in the private folder at the next write; run bounded-agent setup "
+                      "if the folder is missing.")
+    return Result("OK", "Records", detail + ("; " + "; ".join(v.detail for v in verdicts.values() if v.detail)
+                                             if any(v.detail for v in verdicts.values()) else ""))
+
+
 def check_store(path: Path | None = None, connector: str | None = None) -> Result:
     """Bounded Response's SQLite store (M1c) in its runtime folder (O2a): the folder takes files, and an
     existing database opens read only at a schema this build knows and belongs to this connector's
@@ -284,7 +318,7 @@ def checks(*, lab: bool = True) -> list[Result]:
     connector, hooks = connector_setup()
     # What the runtime folder is bound to: the connector, and the system a connector of many names.
     owner = hooks.served() if hasattr(hooks, "served") else getattr(hooks, "id", None)
-    results = [*base_checks(), connector, check_watch_settings(), check_store(connector=owner),
+    results = [*base_checks(), connector, check_watch_settings(), check_store(connector=owner), check_records(),
                check_dashboard_port()]
     if hooks is not None:
         results += [Result(*check) for check in hooks.checks(live=lab)]

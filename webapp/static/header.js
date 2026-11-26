@@ -106,7 +106,11 @@ export function renderHeader(overview, now = new Date()) {
   show(byId('analyze-now'), waiting && !(overview.analysis && overview.analysis.running));
 
   const banner = byId('system-banner');
-  const problem = DOWN.has(system.status) ? system.message : scan && scan.healthy === false ? system.message : null;
+  const records = (overview.store || {}).records || {};
+  const edited = (records.broken || []).length
+    ? `Records edited outside Bounded Response: ${records.broken.join('; ')}. bounded-agent check says where; `
+      + 'until a person looks, nothing runs automatically on an edited decision history.' : null;
+  const problem = DOWN.has(system.status) ? system.message : scan && scan.healthy === false ? system.message : edited;
   show(banner, Boolean(problem));
   banner.textContent = problem || '';
 

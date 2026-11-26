@@ -85,7 +85,8 @@ def test_a_store_of_schema_6_is_migrated_in_place(tmp_path):
     store.set_setting("autonomy_mode", "approval_only")
     store.close()
     db = sqlite3.connect(path)
-    db.executescript("DROP TABLE decisions; DROP TABLE decision_captures; PRAGMA user_version = 6;")
+    db.executescript("DROP TABLE decisions; DROP TABLE decision_captures; DROP TABLE decision_chain; "
+                     "PRAGMA user_version = 6;")  # schema 8 (H4) added the chain
     db.close()
     store = AgentStore(path)
     assert store.available and store.decisions() == [] and store.get_setting("autonomy_mode") == "approval_only"

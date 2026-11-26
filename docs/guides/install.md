@@ -75,7 +75,9 @@ sh install.sh ./bounded_response_agent-4.0.0-py3-none-any.whl
 
 ### By hand, with uv or pipx
 
-- uv: `uv tool install --python 3.14 <the wheel's URL or file>`
+- uv: `uv tool install --python 3.14 --constraints requirements.lock <the wheel's URL or file>`, with the
+  lock the wheel carries (`config/requirements.lock`): the same versions as the installer, though by hand nothing
+  checks their hashes
 - pipx, with Python 3.14: `pipx install --python 3.14 <the wheel's URL or file>`
 - From the source at a release tag: give either one
   `git+https://github.com/andrewhe6/bounded-response-agent@<tag>`.
@@ -86,7 +88,9 @@ Then run `bounded-agent setup`.
 
 1. It installs uv, if this computer has none (a pinned version, from astral.sh).
 2. uv installs the wheel, with Python 3.14 if this computer has none, in a folder of its own. It
-   puts `bounded-agent` on your PATH.
+   puts `bounded-agent` on your PATH. Every dependency is the version the release's lock names
+   (`config/requirements.lock`, carried in the wheel), and each is then installed again, checked against the
+   lock's hash, so two installs of one release get the same bytes. A mismatch installs nothing.
 3. It checks that Docker with Compose v2 is there, and says so if it isn't.
 4. It runs `bounded-agent setup`. On a first install, when a Compose project is running, setup
    offers to go on to `bounded-agent attach`.
@@ -99,6 +103,7 @@ It needs no administrator rights and changes nothing outside your user's folders
 bounded-response-agent 4.0.0
 private folder: ~/.bounded-response-conf
 runtime folder: C:\Users\<you>\.bounded-response-runtime\default
+dependency lock: 33 packages, sha256 <the lock's digest>
 ```
 
 ## 3. First run
@@ -116,6 +121,12 @@ It creates the private folder outside every repository. Then it asks which model
 2. **gateway**: another OpenAI-compatible gateway that serves the Responses API. You give its base
    URL (HTTPS unless it is on `127.0.0.1`), the model name and the key.
 3. **none**: no model for now. Run `bounded-agent setup` again to add one.
+
+**What a model sees.** With a hosted model, each analysis sends its provider the system's events (client addresses,
+account and document names among them), the system's reviewed baseline and map, and Bounded Response's comparison of
+the options. The key only authenticates the request; your tokens, grants, store and journals never leave this
+computer. `aliases = true` in `overrides.toml` sends stable aliases instead of those names, and a gateway on this
+computer (`127.0.0.1`) sends nothing anywhere. [What the model sees](../reference/model-inputs.md) lists every field.
 
 Setup takes the key without showing it, and never prints it. Then it makes the key that signs your
 reviews, and checks this computer. **Success looks like** `[ OK ]` on each check (`[WARN]` for no
