@@ -12,6 +12,7 @@ which. A test (`tests/repository/test_docs.py`) checks that this page names ever
 | The key file it names (`llm_gateway_key.txt`) | The model's API key, on one line |
 | `integrations.toml` | The connected system, for a clone; an attached system has its own in `systems/<system>/` |
 | `lock.json`, `lock.key` | The local lock, and the key that signs it |
+| `records.key` | The key that seals the journals' and the decision history's chains (made at the first write) |
 | `systems/<system>/` | One attached system: `attach.json`, `integrations.toml`, `secrets/`, overrides, `manifest.json`, `reference.json`, `TODO.md`, `map.json` |
 | `drafts/<system>/` | Drafts that aren't pinned |
 

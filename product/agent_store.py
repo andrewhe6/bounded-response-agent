@@ -34,10 +34,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from product import decision_history, paths
+from product import chain, decision_history, paths
 
 DEFAULT_PATH = paths.runtime_dir() / "agent.sqlite3"  # BRA_RUNTIME_DIR, else the clone's runtime/ (O2a)
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 MAX_GRAPHS = 4                 # the newest runs' flow graphs kept
 MAX_INCIDENTS = 200            # newest kept; older ones and their timelines are pruned
 MAX_INCIDENT_EVENTS = 200      # per incident
@@ -107,7 +107,16 @@ MIGRATIONS = {
         """CREATE TABLE decision_captures (decision_id TEXT PRIMARY KEY, saved_at TEXT NOT NULL,
                                            digest TEXT NOT NULL, capture BLOB NOT NULL)""",
     ],
+    # H4 (T50): the decision history's chain. Every record saved, every later step and every record pruned
+    # adds an entry with the digest of the record as it then is; the head, sealed, is a setting.
+    8: [
+        """CREATE TABLE decision_chain (seq INTEGER PRIMARY KEY AUTOINCREMENT, decision_id TEXT NOT NULL,
+                                        kind TEXT NOT NULL, record_digest TEXT NOT NULL, prev TEXT NOT NULL,
+                                        digest TEXT NOT NULL)""",
+    ],
 }
+CHAIN_HEAD = "decision_chain_head"
+CHAIN_LIMIT = 20000            # entries kept; older ones of records no longer kept go, and the base moves on
 MAX_ACTION_REQUESTS = 500      # kept, newest first
 MAX_DECISIONS, MAX_MONITORING = 1000, 200   # decisions kept, newest first; of continued monitoring, fewer
 DECISION_LIMIT = 5000          # with every record that still counts: past it no new one is taken (and no
@@ -126,6 +135,28 @@ def _now() -> str:
 
 def _short(value: Any) -> str | None:
     return value[:300] if type(value) is str else None
+
+
+def history_verdict(path: Path, secret: bytes | None = None) -> chain.Verdict:
+    """H4: a store file's decision history against its chain, read only; nothing is created or changed."""
+    from contextlib import closing
+    if not Path(path).is_file():
+        return chain.Verdict("absent")
+    try:
+        with closing(sqlite3.connect(f"file:{Path(path).as_posix()}?mode=ro", uri=True, timeout=2)) as db:
+            names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            if "decisions" not in names:
+                return chain.Verdict("absent")
+            records = dict(db.execute("SELECT decision_id, record FROM decisions").fetchall())
+            row = db.execute("SELECT value FROM settings WHERE key = ?", (CHAIN_HEAD,)).fetchone()
+            if "decision_chain" not in names or row is None:
+                return chain.Verdict("unsigned", 0, "", "no chain yet: the instance begins one with the records it "
+                                                         "holds at its next start" if records else "")
+            entries = db.execute("SELECT seq, decision_id, kind, record_digest, prev, digest FROM decision_chain "
+                                 "ORDER BY seq").fetchall()
+    except sqlite3.Error as error:
+        return chain.Verdict("broken", 0, "the store", f"it can't be read ({type(error).__name__})")
+    return chain.verify_entries(entries, records, _load(row[0]), "decisions", secret)
 
 
 def _dump(value: Any) -> str:
@@ -150,6 +181,8 @@ class AgentStore:
     def __init__(self, path: Path | str | None = DEFAULT_PATH) -> None:
         self.path = None if path is None else str(path)
         self.problem: str | None = None
+        # H4: the key that seals the decision history's head, from the private folder; none for a test's store.
+        self._seal = None if self.path in (None, ":memory:") else chain.key()
         self._lock = threading.Lock()
         self._db: sqlite3.Connection | None = None
         if self.path is None:
@@ -283,17 +316,94 @@ class AgentStore:
                        f"FROM decisions WHERE {where} ORDER BY created_at DESC, rowid DESC LIMIT ?)", (counting, keep))
         db.execute("DELETE FROM decision_captures WHERE decision_id NOT IN (SELECT decision_id FROM decisions)")
 
+    # ----- the decision history's chain (H4) -----
+
+    def _chain_head(self, db: sqlite3.Connection) -> dict[str, Any]:
+        """The chain's head; a history from before the chain begins it with the records it holds."""
+        row = db.execute("SELECT value FROM settings WHERE key = ?", (CHAIN_HEAD,)).fetchone()
+        head = None if row is None else _load(row[0])
+        if type(head) is dict:
+            return head
+        head = {"base": chain.GENESIS, "head": chain.GENESIS, "count": 0}
+        for decision_id, text in db.execute("SELECT decision_id, record FROM decisions ORDER BY created_at, rowid"
+                                            ).fetchall():
+            head = self._chain_add(db, head, decision_id, "existing", chain.record_digest(text), keep=False)
+        return self._keep_head(db, head)
+
+    def _chain_add(self, db: sqlite3.Connection, head: dict[str, Any], decision_id: str, kind: str, digest: str,
+                   *, keep: bool = True) -> dict[str, Any]:
+        following = chain.link(head["head"], chain.entry_payload(decision_id, kind, digest))
+        db.execute("INSERT INTO decision_chain (decision_id, kind, record_digest, prev, digest) VALUES (?, ?, ?, ?, ?)",
+                   (decision_id, kind, digest, head["head"], following))
+        head = {"base": head["base"], "head": following, "count": head["count"] + 1}
+        if keep:
+            self._keep_head(db, head)
+        return head
+
+    def _keep_head(self, db: sqlite3.Connection, head: dict[str, Any]) -> dict[str, Any]:
+        if head["count"] > CHAIN_LIMIT:
+            head = self._trim_chain(db, head)
+        sealed = {**head, "seal": chain.seal(self._seal, "decisions", head)}
+        db.execute("INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) "
+                   "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                   (CHAIN_HEAD, _dump(sealed), _now()))
+        return sealed
+
+    @staticmethod
+    def _trim_chain(db: sqlite3.Connection, head: dict[str, Any]) -> dict[str, Any]:
+        """Drop the oldest entries, up to the first that is still a kept record's last; the base moves on."""
+        kept_last = db.execute("SELECT MIN(last) FROM (SELECT MAX(seq) AS last FROM decision_chain WHERE decision_id "
+                               "IN (SELECT decision_id FROM decisions) GROUP BY decision_id)").fetchone()[0]
+        first = db.execute("SELECT MIN(seq) FROM decision_chain").fetchone()[0]
+        cut = min(kept_last - 1 if kept_last else head["count"], first + head["count"] - CHAIN_LIMIT // 2)
+        row = db.execute("SELECT digest FROM decision_chain WHERE seq = ?", (cut,)).fetchone()
+        if row is None:
+            return head
+        removed = db.execute("DELETE FROM decision_chain WHERE seq <= ?", (cut,)).rowcount
+        return {"base": row[0], "head": head["head"], "count": head["count"] - removed}
+
+    def history_check(self) -> dict[str, Any]:
+        """H4: whether the decision history is the one its chain records (intact, unsigned, broken)."""
+        def work(db: sqlite3.Connection) -> dict[str, Any]:
+            return self._verify_chain(db).view()
+        return self._run(None, work) or {"status": "unavailable", "count": 0, "where": "", "detail": ""}
+
+    def _verify_chain(self, db: sqlite3.Connection) -> chain.Verdict:
+        head = self._chain_head(db)
+        entries = db.execute("SELECT seq, decision_id, kind, record_digest, prev, digest FROM decision_chain "
+                             "ORDER BY seq").fetchall()
+        records = dict(db.execute("SELECT decision_id, record FROM decisions").fetchall())
+        return chain.verify_entries(entries, records, head, "decisions", self._seal)
+
+    def reseal_history(self) -> dict[str, Any] | None:
+        """After a person looked at a broken history: its records, as they are, begin a new chain."""
+        def work(db: sqlite3.Connection) -> dict[str, Any]:
+            db.execute("DELETE FROM decision_chain")
+            db.execute("DELETE FROM settings WHERE key = ?", (CHAIN_HEAD,))
+            self._chain_head(db)
+            return self._verify_chain(db).view()
+        return self._run(None, work)
+
     def save_decision(self, record: dict[str, Any]) -> bool:
         """Add one decision's record. False when it can't be kept (then nothing runs automatically on it)."""
         def work(db: sqlite3.Connection) -> bool:
             if db.execute("SELECT 1 FROM decisions WHERE decision_id = ?", (record["decision_id"],)).fetchone():
                 return False  # a decision is recorded once; its later steps settle it
+            head = self._chain_head(db)
+            text = _dump(record)
+            before = {row[0] for row in db.execute("SELECT decision_id FROM decisions")}
             db.execute("INSERT INTO decisions (decision_id, created_at, action, state, caution_at, record) "
                        "VALUES (?, ?, ?, ?, NULL, ?)", (record["decision_id"], record["created_at"], record["action"],
-                                                        record["state"], _dump(record)))
+                                                        record["state"], text))
             self._prune_decisions(db, datetime.now(timezone.utc))
             if db.execute("SELECT COUNT(*) FROM decisions").fetchone()[0] > DECISION_LIMIT:
                 raise ValueError("The decision history is full.")  # rolled back: nothing is added
+            after = {row[0] for row in db.execute("SELECT decision_id FROM decisions")}
+            for pruned in sorted(before - after):
+                head = self._chain_add(db, head, pruned, "pruned", "", keep=False)
+            if record["decision_id"] in after:
+                head = self._chain_add(db, head, record["decision_id"], "saved", chain.record_digest(text), keep=False)
+            self._keep_head(db, head)
             return True
         return self._run(False, work) is True
 
@@ -305,8 +415,11 @@ class AgentStore:
             if type(record) is not dict:
                 return False
             record = decision_history.settle(record, change)
+            head = self._chain_head(db)
+            text = _dump(record)
             db.execute("UPDATE decisions SET state = ?, caution_at = ?, record = ? WHERE decision_id = ?",
-                       (record["state"], (record.get("caution") or {}).get("at"), _dump(record), decision_id))
+                       (record["state"], (record.get("caution") or {}).get("at"), text, decision_id))
+            self._chain_add(db, head, decision_id, "settled", chain.record_digest(text))
             return True
         return self._run(False, work) is True
 
@@ -325,6 +438,10 @@ class AgentStore:
             found = [_load(row[0]) for row in rows]
             if not all(type(item) is dict for item in found):
                 raise ValueError("A decision record is unreadable.")
+            # H4 (D49): an edited, added or removed record breaks the chain, and a broken history is an
+            # unreadable one: nothing runs automatically until a person looks.
+            if self._verify_chain(db).broken:
+                raise ValueError("The decision history's chain is broken.")
             return found
         return self._run(None, work)
 

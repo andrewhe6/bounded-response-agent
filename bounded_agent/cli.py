@@ -207,6 +207,9 @@ def parser() -> argparse.ArgumentParser:
     recalling.add_argument("--export", type=Path, metavar="FILE", help="write every record to FILE, as JSONL")
     recalling.add_argument("--captures", action="store_true",
                            help="with --export: also the kept captures, which hold the system's own events")
+    recalling.add_argument("--reseal", action="store_true",
+                           help="after you looked at a broken chain: begin a new one with the records as they are")
+    recalling.add_argument("--yes", action="store_true", help="with --reseal: ask nothing")
     folder_options(recalling, runtime=False)
     statusing = commands.add_parser("status", help="one line per attached system")
     folder_options(statusing, runtime=False)
@@ -360,6 +363,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         attached(args.system)
         if args.captures and args.export is None:
             raise SystemExit(f"{PROG} history: --captures goes with --export FILE.")
+        if args.reseal:
+            return history.reseal(args.system, asker_for(args))
         return history.history(args.system, args.decision_id, destination=args.export, with_captures=args.captures,
                                limit=max(1, args.limit))
     if command == "review":
