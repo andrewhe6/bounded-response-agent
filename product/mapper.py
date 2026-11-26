@@ -28,6 +28,7 @@ from mcp.types import ToolAnnotations
 from openai import AsyncOpenAI, OpenAIError
 from pydantic import Field
 
+from product import aliases
 from product.flowgraph import EDGE_ID, NODE_ID
 from product.investigation import (MAX_MODEL_JSON_BYTES, MAX_TOOL_RESULT_BYTES, MODEL_TIMEOUT_SECONDS, TOOL_TIMEOUT_SECONDS,
                              RunBudget, _json_object, load_api_key, load_settings, model_error_retryable,
@@ -331,6 +332,7 @@ class MapperRunner:
                                     "so the Mapper agent isn't called.", graph=graph)
             schema = mapper_schema()
             next_input: Any = prompt
+            hidden = aliases.table(self.settings)  # H2b: when the settings ask, the model reads aliases
             previous: str | None = None
             corrections = 0
             limit = min(self.settings.max_api_rounds, MAPPER_CALLS)
@@ -351,7 +353,8 @@ class MapperRunner:
                 self._record({"stage": "model_request", "round": rounds, "model": self.settings.model})
                 response = None
                 try:
-                    response = await asyncio.wait_for(self.model_client.responses.create(**request),
+                    outgoing = aliases.hide_request(request, hidden)
+                    response = await asyncio.wait_for(self.model_client.responses.create(**outgoing),
                                                       MODEL_TIMEOUT_SECONDS)
                 except (OpenAIError, TimeoutError) as error:
                     result = self._result("model_unavailable", "The Mapper agent's model request failed or timed out.",
@@ -386,7 +389,7 @@ class MapperRunner:
                                    "output": json.dumps(result, ensure_ascii=False)}]
                     continue
                 try:
-                    naming = validate_naming(response.output_text, graph)
+                    naming = validate_naming(aliases.show(response.output_text, hidden), graph)
                 except MapperCitationError as error:
                     can_retry = corrections < 2 and rounds < limit
                     self._record({"stage": "naming_rejected", "reason": str(error), "retrying": can_retry})

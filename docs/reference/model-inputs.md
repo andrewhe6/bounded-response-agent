@@ -1,0 +1,66 @@
+# What the model sees
+
+Three agents call a model: the Investigation agent, the Response agent and the Mapper agent. Each call goes to the
+provider your settings name (`overrides.toml`'s base URL): with a hosted model, what this page lists leaves your
+computer. With a local OpenAI-compatible server, nothing does. `tests/core/test_model_inputs.py` compares this page
+with what the agents actually send, so the two can't drift.
+
+Every request has two parts: the **instructions** (Bounded Response's own rules for that agent, and the system's
+reviewed instructions from its manifest) and one **input**, a JSON document with the fields below. A correction
+round says what was wrong with the reply before it.
+
+## What never leaves
+
+The model's key (it only authenticates the request to the provider), the system's read and control tokens, the
+dashboard's and the local API's tokens, every grant, the store, the journals, the private settings, and the lab's
+console. Nothing names a scenario or an expected answer.
+
+**Aliases, as a choice.** `aliases = true` in `overrides.toml` (off by default) replaces every client address,
+account name and document name in an agent's input with a stable alias for that run (`client-1`, `account-2`,
+`document-1`), learned from the fields that hold them. Trusted code maps the reply back before any check, so the
+Policy Gate, the grants and the dashboard see real targets only, and a reply naming an alias it never gave out is
+refused. Hosts, processes, destinations and IDs stay as they are. `dev/scorecard.py --aliases` compares the picks.
+
+## The Investigation agent
+
+| Field | What it holds |
+| --- | --- |
+| `task` | One sentence: assess the capture |
+| `run_id` | The system's run |
+| `events` | The capture's events in the window (up to 100 a page): each event's ID, time, type, source, outcome and detail, which holds what the system reports, such as client addresses, account names, hosts, processes, destinations, file and document names |
+| `reference_catalog` | The reviewed reference's record IDs and digest |
+| `reference_records` | Every reviewed reference record: assets, baselines (the approved flows, processes, accounts and their ordinary use), behavior guides, response policies |
+| `environment` | The system's name, mission, health, controls in effect, the counters' anomalies, what the capture covers of its window, and the business functions' dependencies |
+| `techniques` | The ATT&CK techniques the reviewed rules tagged, as evidence |
+| `vetted_techniques` | The vetted subset's techniques, which a hypothesis may name |
+| `follow_up` | *On a follow-up only:* the control applied, its target and when |
+
+## The Response agent
+
+| Field | What it holds |
+| --- | --- |
+| `task` | One sentence: review the report and propose one bounded action |
+| `investigation_report` | The Investigation agent's report |
+| `environment` | As the Investigation agent's |
+| `events` | The capture's events, as the Investigation agent's |
+| `policy` | The reviewed response policy |
+| `baseline` | The reviewed baseline |
+| `observed_comparison` | Trusted code's comparison of every option: its target, what it would stop and leave open, its cost and its preconditions |
+| `flow_review` | What the map and the baselines cover of the flows an option could cut |
+| `reference_records` | The reviewed reference records it opened |
+| `allowed_citations` | The event, reference and anomaly IDs it may cite |
+| `exact_targets` | Each action's exact target, or what a targeted one may take |
+| `techniques` | *When the evidence names techniques:* what each option counters, worked-out plans and recommendations |
+| `precedents` | *When the history holds close decisions:* their outcomes, as data |
+| `approved_plan` | *When a plan's next step waits:* that step |
+| `rejections` | *On a re-think:* the options you rejected, with your reason as data |
+| `remaining_options` | *On a re-think:* the options left |
+| `saved_options` | *When the system has reviewed saved options:* those |
+
+## The Mapper agent
+
+| Field | What it holds |
+| --- | --- |
+| `task` | One sentence: name what the flow graph shows |
+| `system` | The system's name, title, mission and business functions |
+| `graph` | The flow graph trusted code built: services, hosts, accounts and destinations as nodes, the flows between them, which the baselines approve and which they don't |

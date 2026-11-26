@@ -14,3 +14,7 @@ api_key_file = "llm_gateway_key.txt"
 max_tool_calls = 12
 max_api_rounds = 8
 max_output_tokens = 4000
+
+# Optional (section H, H2b): the model reads stable aliases (client-1, account-2, document-1) instead of client
+# addresses, account names and document names, and trusted code maps its reply back. Off by default.
+# aliases = true

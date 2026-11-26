@@ -131,9 +131,25 @@ class Overview:
             "flowmap": self.flowmap_view(),
             "operations": self.operations_view(),
             "history": self.history_view(),
-            "store": self.store.status(),
+            "store": {**self.store.status(), "records": self.records_view()},
             "log": deepcopy(log), "log_next": watch.log_seq,
         }, headers=NO_STORE)
+
+    def records_view(self) -> dict[str, Any]:
+        """H4 (T50): whether the journals and the decision history are the ones their chains record; checked at
+        most once a minute, since a journal is read whole."""
+        import time as clock
+        cached = getattr(self, "_records_checked", None)
+        if cached is not None and clock.monotonic() - cached[0] < 60:
+            return cached[1]
+        journal = deps.RuntimeJournal()
+        verdicts = {"audit": journal.verify("audit").view(), "reports": journal.verify("reports").view(),
+                    "decision history": self.store.history_check()}
+        view = {"verdicts": verdicts,
+                "broken": [f"{name} ({verdict['where'] or 'see bounded-agent check'})"
+                           for name, verdict in verdicts.items() if verdict["status"] == "broken"]}
+        self._records_checked = (clock.monotonic(), view)
+        return view
 
     def loop_stage(self) -> str:
         """Q25 (D41): where Bounded Response is in its loop now, from its state."""

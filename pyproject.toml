@@ -34,7 +34,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest==9.1.1", "setuptools==84.2.1", "ruff==0.17.6"]
+test = ["pytest==9.1.1", "setuptools==84.2.1", "ruff==0.17.6", "pip-audit==2.10.1"]
 
 [project.scripts]
 bounded-agent = "bounded_agent.cli:main"
@@ -58,7 +58,7 @@ manifests = ["*.json", "*.md", "*/*.json"]
 reference = ["*.json", "attack/*.json", "attack/*.md"]
 templates = ["adapter/*.json", "adapter/*.md", "adapter/*.yaml", "adapter/Dockerfile"]
 deploy = ["Dockerfile", "*.yaml"]
-config = ["*.example.toml"]
+config = ["*.example.toml", "requirements.lock"]
 
 # The offline suite: python -m pytest -q -p no:cacheprovider. Shared helpers are in tests/support/.
 [tool.pytest.ini_options]

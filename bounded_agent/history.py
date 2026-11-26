@@ -3,8 +3,11 @@
     bounded-agent history SYSTEM                 the newest decisions, and what came of each
     bounded-agent history SYSTEM DEC-...         one decision's record
     bounded-agent history SYSTEM --export FILE   every record as JSONL (--captures adds the kept captures)
+    bounded-agent history SYSTEM --reseal        after a person looked at a broken chain: begin a new one
 
-The store is read read-only, whether or not the instance runs; nothing changes in it or in the system.
+The store is read read-only, whether or not the instance runs; nothing changes in it or in the system. The export
+checks the history's chain (section H, H4) and says where it breaks: a broken history keeps every action waiting
+for a person, until `--reseal`, after a yes, begins a new chain with the records as they are, and audits it.
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from bounded_agent import agents
-from product import decision_history
+from product import agent_store, chain, decision_history
 
 STORE = "agent.sqlite3"
 SHOWN = 20
@@ -74,6 +77,37 @@ def export(path: Path, destination: Path, *, with_captures: bool = False, kept: 
     return len(found)
 
 
+def reseal(system: str, asker: Any, say: Callable[[str], None] = print) -> int:
+    """After a person looked at a broken chain: the records as they are begin a new one, and the audit says so."""
+    from product.runtime_store import RuntimeJournal
+    import secrets as random
+
+    path = agents.runtime(system) / STORE
+    verdict = agent_store.history_verdict(path, chain.key(create=False))
+    if verdict.status == "absent":
+        say(f"{system} has no decision history yet.")
+        return 1
+    say(f"{system}'s decision history: {verdict.status}" + (f" ({verdict.where}): {verdict.detail}" if verdict.broken else "."))
+    if not asker.yes("reseal", "Begin a new chain with the records as they are now? Do this only once you have looked "
+                               "at what changed", default=asker.assume_yes):
+        say("Nothing changed.")
+        return 1
+    store = agent_store.AgentStore(path)
+    try:
+        sealed = store.reseal_history()
+    finally:
+        store.close()
+    if sealed is None:
+        say("The store couldn't be changed: stop the instance (bounded-agent stop) and try again.")
+        return 1
+    RuntimeJournal(agents.runtime(system)).append("audit", {
+        "audit_id": "AUD-" + random.token_hex(6).upper(), "created_at": datetime.now(timezone.utc).isoformat(),
+        "event_type": "history_resealed", "subject_id": system,
+        "details": json.dumps({"before": verdict.view(), "after": sealed}, separators=(",", ":"))[:1000]})
+    say(f"A new chain begins with {sealed['count']} record(s); the audit records it.")
+    return 0
+
+
 def history(system: str, decision_id: str | None = None, *, destination: Path | None = None, with_captures: bool = False,
             limit: int = SHOWN, say: Callable[[str], None] = print) -> int:
     path = agents.runtime(system) / STORE
@@ -81,8 +115,13 @@ def history(system: str, decision_id: str | None = None, *, destination: Path | 
         found = records(path)
         if destination is not None:
             count = export(path, destination, with_captures=with_captures, kept=found)
-            say(f"Wrote {count} decision(s) to {destination}."
+            verdict = agent_store.history_verdict(path, chain.key(create=False))
+            say(f"Wrote {count} decision(s) to {destination}; its chain is {verdict.status}."
                 + (" The captures hold the system's own events: keep the file private." if with_captures else ""))
+            if verdict.broken:
+                say(f"The chain breaks at {verdict.where}: {verdict.detail}. The file holds the records as they are "
+                    f"now; once you have looked: bounded-agent history {system} --reseal")
+                return 1
             return 0
     except (Unreadable, ValueError) as problem:
         say(str(problem))

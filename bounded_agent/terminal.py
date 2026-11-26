@@ -681,7 +681,17 @@ def status(say: Callable[[str], None] = print, *, connect: Callable[[Attached], 
         say("  ".join(parts))
         if row["notice"]:
             say(f"  {row['notice']}")
+        records = records_line(record)
+        if records:
+            say(f"  {records}")
     return 0
+
+
+def records_line(record: Attached) -> str | None:
+    """H4: a line when the system's journals or decision history were edited outside Bounded Response."""
+    from bounded_agent.check_setup import check_records
+    result = check_records(agents.runtime(record.system))
+    return f"records: {result.detail} (bounded-agent check {record.system})" if result.status == "FAIL" else None
 
 
 def connect_terminal(record: Attached) -> Agent | None:

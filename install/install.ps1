@@ -14,6 +14,8 @@
 #
 # It installs uv if this computer has none (pinned below, from astral.sh), and uv installs Python
 # 3.14 if needed and Bounded Response in a folder of its own, with the `bounded-agent` command on your PATH.
+# Every dependency is the version the release's lock names (config/requirements.lock, carried in the wheel),
+# checked against its hash; a mismatch installs nothing.
 # Then it checks for Docker and runs `bounded-agent setup`; on a first install, setup offers to
 # attach a Compose project that is running. It needs no administrator rights and changes nothing
 # outside your user's folders (a clone keeps the build's own output, which git ignores).
@@ -76,14 +78,35 @@
             if ($LASTEXITCODE -ne 0 -or -not $Built) { Stop-Install "uv couldn't build Bounded Response from the clone (its message is above)." }
             $Wheel = $Built.FullName
         }
+        # The release's lock (H3a) comes from the wheel itself: every runtime dependency, pinned with its hashes.
+        if (-not $Out) { $Out = Join-Path ([System.IO.Path]::GetTempPath()) ("bounded-agent-install-" + [guid]::NewGuid().ToString("N")) }
+        New-Item -ItemType Directory -Force $Out | Out-Null
+        if ($Wheel -match '^https?://') {
+            Write-Host "Downloading $Wheel ..."
+            $File = Join-Path $Out ([System.IO.Path]::GetFileName(([Uri]$Wheel).AbsolutePath))
+            try { Invoke-WebRequest -Uri $Wheel -OutFile $File -UseBasicParsing -ErrorAction Stop } catch { Stop-Install "the wheel couldn't be downloaded: $($_.Exception.Message)" }
+            $Wheel = $File
+        }
+        $Lock = Join-Path $Out "requirements.lock"
+        & uv run --no-project --quiet --python 3.14 python -c 'import sys, zipfile; open(sys.argv[2], ''wb'').write(zipfile.ZipFile(sys.argv[1]).read(''config/requirements.lock''))' $Wheel $Lock
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $Lock)) { Stop-Install "the wheel carries no dependency lock (config/requirements.lock): install a release that has one." }
         Write-Host "Installing Bounded Response from $Wheel ..."
-        & uv tool install --force --python 3.14 $Wheel
+        & uv tool install --force --python 3.14 --constraints $Lock $Wheel
         if ($LASTEXITCODE -ne 0) {
             # A stopped agent's process may still be releasing the program's files: try once more.
             Start-Sleep -Seconds 5
-            & uv tool install --force --python 3.14 $Wheel
+            & uv tool install --force --python 3.14 --constraints $Lock $Wheel
         }
         if ($LASTEXITCODE -ne 0) { Stop-Install "uv couldn't install Bounded Response (its message is above). If a bounded-agent command still runs in another terminal (follow, dashboard, serve), stop it with Ctrl+C and run the installer again." }
+        # uv's tool install reads the lock's versions but not its hashes: reinstall each locked package, checked
+        # against its hash, so two installs of one release get the same bytes.
+        Write-Host "Checking every dependency against the release's lock ..."
+        $ToolPython = Join-Path "$(& uv tool dir)".Trim() "bounded-response-agent\Scripts\python.exe"
+        & uv pip install --quiet --python $ToolPython --require-hashes --reinstall --no-deps -r $Lock
+        if ($LASTEXITCODE -ne 0) {
+            & uv tool uninstall bounded-response-agent | Out-Null
+            Stop-Install "a dependency doesn't match the release's lock (its message is above), so nothing is installed. Run the installer again; if it says the same, tell the project."
+        }
     } finally {
         if ($Out) { Remove-Item -Recurse -Force $Out -ErrorAction SilentlyContinue }
     }

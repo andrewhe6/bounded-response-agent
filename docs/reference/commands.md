@@ -12,7 +12,7 @@ Every command but `list` and `version` takes `--config-dir DIR` (the private fol
 | --- | --- |
 | `setup` | Creates the private folder, asks for a model, and checks this computer. Options: `--base-url`, `--model`, `--key-file FILE`, `--no-model`, `--offer-attach` |
 | `check [<system>]` | Checks this computer's setup, or one system's. It prints no secret, and says how to fix each problem. `--no-lab` skips the live checks; `--runtime-dir DIR` |
-| `version` | Prints the version, the private folder and the runtime folder |
+| `version` | Prints the version, the private folder, the runtime folder and the dependency lock's digest |
 
 ## Attach a system
 
@@ -35,7 +35,7 @@ Attach's steps, each a command of its own:
 | Command | What it does |
 | --- | --- |
 | `list` | The attached systems, their instances and their pin state |
-| `history <system> [<DEC-ID>]` | Its decisions and what came of each, newest first; with an ID, that decision's whole record. Reads the store, whether or not the instance runs. Options: `--limit N`, `--export FILE` (every record as JSONL), `--captures` (with `--export`: the kept captures too, which hold the system's own events) |
+| `history <system> [<DEC-ID>]` | Its decisions and what came of each, newest first; with an ID, that decision's whole record. Reads the store, whether or not the instance runs. Options: `--limit N`, `--export FILE` (every record as JSONL), `--captures` (with `--export`: the kept captures too, which hold the system's own events); the export says whether the history's chain holds. `--reseal` (after you looked at a broken chain: a new chain begins with the records as they are; `--yes` asks nothing) |
 | `status` | One line for each attached system: enabled, disabled or not running, its mode, what waits, what expired unanswered, and its stage; and when a failed analysis is tried again |
 | `start <system>`, `stop <system>` | Starts or stops one instance in the background. `start --port N`; `stop --all` stops every one; `start --again` starts the same ones again; `start --at-login` starts those that start when you log in |
 | `serve [<system>]` | Runs an instance in this terminal. Options: `--port N`, `--runtime-dir DIR` |

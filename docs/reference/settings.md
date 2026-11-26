@@ -12,6 +12,7 @@ which. A test (`tests/repository/test_docs.py`) checks that this page names ever
 | The key file it names (`llm_gateway_key.txt`) | The model's API key, on one line |
 | `integrations.toml` | The connected system, for a clone; an attached system has its own in `systems/<system>/` |
 | `lock.json`, `lock.key` | The local lock, and the key that signs it |
+| `records.key` | The key that seals the journals' and the decision history's chains (made at the first write) |
 | `systems/<system>/` | One attached system: `attach.json`, `integrations.toml`, `secrets/`, overrides, `manifest.json`, `reference.json`, `TODO.md`, `map.json` |
 | `drafts/<system>/` | Drafts that aren't pinned |
 
@@ -20,7 +21,7 @@ The private folder is `~/.bounded-response-conf`, and must be outside every repo
 
 ## `overrides.toml`
 
-Every key is required.
+Every key is required but `aliases`.
 
 | Key | Meaning | Range |
 | --- | --- | --- |
@@ -30,6 +31,7 @@ Every key is required.
 | `max_tool_calls` | Tool calls per agent | 1–32 |
 | `max_api_rounds` | Model rounds per agent | 2–16 |
 | `max_output_tokens` | Output tokens per call | 300–8,000 |
+| `aliases` | Optional: the model reads stable aliases (`client-1`, `account-2`, `document-1`) instead of client addresses, account names and document names; trusted code maps its reply back ([what the model sees](model-inputs.md)) | `true` or `false` (the default) |
 
 `mcp_server_url` and `trace_directory` are retired: an old file that still has them loads, and nothing reads
 them.

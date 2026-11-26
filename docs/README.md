@@ -47,6 +47,7 @@ Start with the [README](../README.md). Every word used here is in the
 | [Adapter template](../templates/adapter/README.md) | Serve the contract for an app |
 | [Action catalog](reference/action-catalog.md) | Every action, its tier and its business impact |
 | [Threat model](reference/threat-model.md) | What could go wrong, and what stops it |
+| [What the model sees](reference/model-inputs.md) | The fields each agent sends to the model's provider, and what never leaves |
 
 ## Systems
 
@@ -75,7 +76,7 @@ Live records: what ran, what happened, and what was found. Each keeps the words 
 - [RC](releases/RC.md), [MVP](releases/MVP.md), [v2](releases/v2.md), [S: the Mapper](releases/S-mapper.md),
   [v4](releases/v4.md), [X: the cleanup](releases/X-cleanup.md), [Z: reliability](releases/Z-reliability.md),
   [U: decision history](releases/U-history.md), [T: attack knowledge](releases/T-techniques.md),
-  [L: the attack range](releases/L-range.md)
+  [L: the attack range](releases/L-range.md), [H: hardening](releases/H-hardening.md)
 - [The scorecard](evaluation/scorecard.md): decisions with and without precedents
 - Draft contracts that aren't built: [orders platform](contracts/orders-v1/README.md), and the superseded
   [warehouse v1](contracts/warehouse-v1/README.md)

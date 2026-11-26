@@ -1,4 +1,8 @@
-"""Append-only local JSONL records for a future Investigation/Response workflow."""
+"""Append-only local JSONL records: the reports and the audit trail.
+
+Each line carries the digest of the line before it, and the journal's sealed head says how many there are
+(section H, H4: product/chain.py), so an edited, added or removed line shows. `tail` returns the records without
+their link; `verify` checks the chain."""
 
 from __future__ import annotations
 
@@ -7,7 +11,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from product import paths
+from product import chain, paths
 
 
 RUNTIME_DIR = paths.runtime_dir()  # BRA_RUNTIME_DIR, else the clone's runtime/ (O2a)
@@ -70,8 +74,18 @@ class RuntimeJournal:
         if len(encoded) > MAX_RECORD_BYTES:
             raise ValueError("Journal record exceeds size limit.")
         self.directory.mkdir(parents=True, exist_ok=True)
-        with (self.directory / f"{kind}.jsonl").open("ab") as destination:
-            destination.write(encoded + b"\n")
+        path = self.directory / f"{kind}.jsonl"
+        secret = chain.key()
+        line = chain.next_line(path, record, kind, secret)  # H4: the record with the digest of the line before
+        with path.open("ab") as destination:
+            destination.write(line + b"\n")
+        chain.commit(path, line, kind, secret)
+
+    def verify(self, kind: str) -> chain.Verdict:
+        """Whether the journal's lines are the ones its sealed head chains (H4)."""
+        if kind not in SCHEMAS:
+            raise ValueError("Unknown journal kind.")
+        return chain.verify_journal(self.directory / f"{kind}.jsonl", kind, chain.key(create=False))
 
     def tail(self, kind: str, limit: int) -> list[dict[str, Any]]:
         """The newest well-formed records, newest first; reads at most the file's last 256 KiB."""
@@ -98,6 +112,6 @@ class RuntimeJournal:
                 record = json.loads(line)
             except (ValueError, UnicodeError):
                 continue
-            if type(record) is dict and fields <= set(record) and len(line) <= MAX_RECORD_BYTES:
-                records.append(record)
+            if type(record) is dict and fields <= set(record) and len(line) <= MAX_RECORD_BYTES + 100:
+                records.append(chain.strip(record))
         return records
