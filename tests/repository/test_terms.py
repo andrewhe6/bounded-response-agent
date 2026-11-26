@@ -1,8 +1,8 @@
 """One word for each thing: the glossary's retired words stay out of the docs, the command, the dashboard and
 the hub.
 
-The history keeps its words (the release records, the decisions, and the checklist's decisions and done
-sections), and so do code type, names, vendored files and the contracts of systems that aren't ours to reword.
+The history keeps its words (the release records and the decisions), and so do code type, names, vendored files
+and the contracts of systems that aren't ours to reword.
 Only words that are wrong in any use are checked; the glossary lists the rest."""
 
 import argparse
@@ -44,10 +44,9 @@ RETIRED = {
 # Ordinary words outside the docs, or words the model's replies and the API keep.
 DOCS_ONLY = {"integration", "candidate, alternative", "alert", "snapshot", "containment", "tick",
              "autonomous, autonomously"}
-# A system's own word, where a page is about that system: the orders platform's outbound integrations.
-ALLOWED = {"CHECKLIST.md": {"integration"}}
-HISTORY = ("docs/releases/", "docs/decisions/", "docs/contracts/warehouse-v1/", "docs/contracts/orders-v1/",
-           "tests/", "warehouse/", "integrations/warehouse/contract/")
+# A system's own word, where a page is about that system (none today).
+ALLOWED: dict[str, set[str]] = {}
+HISTORY = ("docs/releases/", "docs/decisions/", "tests/", "integrations/warehouse/contract/")
 
 
 def tracked(*patterns):
@@ -65,8 +64,6 @@ def prose(name):
     page = text(name)
     if name == "docs/reference/glossary.md":
         page = page.split("## Names that stay")[0]
-    if name == "CHECKLIST.md":
-        page = page.split("## Decisions\n")[0]
     page = re.sub(r"```.*?```", " ", page, flags=re.S)
     page = re.sub(r"`[^`\n]*`", " ", page)
     page = re.sub(r"\]\([^)]*\)", "]", page)

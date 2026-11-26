@@ -1,0 +1,48 @@
+# 0006: Revision 15, from a lab tool to a product
+
+**Status: accepted, 2026-11-25 (decisions D56–D62).** Person A decided alone (D56), after answering questions about
+where the plan should go. The goal: a program that attaches to a system, identifies suspicious activity and handles
+it with bounded autonomy, finished to the point where a small team that self-hosts its apps could install it, trust
+it and keep it running for weeks. [CHECKLIST.md](../../CHECKLIST.md) is the plan that follows from these decisions.
+The safety boundaries in [AGENTS.md](../../AGENTS.md#safety-boundaries) change only with task REAL-1.
+
+- **D56. Change control: Person A alone.** Person B (`rainemendoza`) no longer works on the project. Person A
+  (`andrewhe6`) approves every change alone: code, docs, dependencies, policy, tiers, contracts, manifests, interfaces
+  and the safety boundaries, the last only once the decision that changes them is recorded. Each area of the
+  checklist is built on its own branch per repository, one commit per task, each pushed once its local checks pass,
+  as one pull request per area and repository. A pull request stacked on another is retargeted to `main` before its
+  base merges: pull request #25 merged into `range` because it wasn't, and #26 brought it to `main`. D56 replaces the
+  exceptions of D8, D14, D18, D25, D53 and D54, and retires Person B's open confirmations of D25–D37, D42 and D43.
+- **D57. Revision 15: tiers and areas.** The checklist lists open work in five tiers, by priority: ship what is
+  built, make it robust, a product for small teams, real systems, and breadth. Each task's ID is its area and a
+  number (`SHIP-4`, `RUN-1`), kept when the task changes tier; [the records index](../releases/README.md) says where
+  each old ID went. The orders platform (old section W) is retired: the range exercises the whole loop. `v2.0.0`,
+  `v3.0.0` and `v4.0.0` are never tagged, and the next release is `v5.0.0`, from `main`. Every open live check is
+  in one milestone under one cap Person A sets; old O19's rows that section Q ran live are retired, citing its
+  record. The decisions' one-line list moves to [the decisions index](README.md), and the finished sections to
+  [the records index](../releases/README.md).
+- **D58. Real systems.** The goal widens from local labs and apps with synthetic data to systems the operator owns
+  or is authorized to defend, in this order: the owner's own Docker Compose apps on this computer, Linux hosts
+  without containers, remote Docker hosts, then Kubernetes. A real system attaches in Observe only. It moves to
+  Approval only after a reviewed observation period, and an action kind runs automatically on it only after an
+  opt-in of its own, under a default policy stricter than the labs'. Attach records the owner's consent and whether a
+  system is a lab or real. Evidence from a real system is redacted before a hosted model or an export reads it, and
+  a model that keeps evidence on the computer is offered first. Everything else stays: declared operations only, on
+  targets from the evidence, never a free-form command; one Policy Gate; a one-use grant for every execution; the
+  journal before every dispatch. Until task REAL-1 builds these safeguards and rewrites AGENTS.md's safety
+  boundaries, those boundaries hold as written: no real system is attached and no real control is reached.
+- **D59. Operators.** More than one person may answer requests. The hub and the dashboards stay on loopback;
+  another operator reaches them through an SSH tunnel or a private network, which the guides describe. A sign-in
+  names each operator and their role (viewer, approver, admin) in every approval, rejection, undo and mode change.
+  Hosting for several people on a shared server stays out of scope.
+- **D60. Notifications, notify only.** Amends D39, which dropped notifications. Bounded Response may tell a person
+  that a request waits, an automatic action ran, a control failed its verification, an instance stopped or a
+  record's chain broke, through channels the operator sets up: a webhook, email, a chat service's incoming webhook
+  or the desktop. A notification says what happened and links to the dashboard. It never answers a request, holds a
+  grant or a token, or carries a secret, a raw model trace or a scenario label. Requests are still answered only
+  from a dashboard, the terminal or the hub.
+- **D61. Distribution.** Person A makes both repositories public when `v5.0.0` is released, so its one-line
+  installer works for anyone. D24 stands: nothing is published to a registry, and each release carries the wheel,
+  the two installers and the dependency lock. Signed releases and a bill of materials come later (area SIGN).
+- **D62. Verification.** D12 stands: no CI workflow. A local release gate, `dev/release_check.py`, runs every local
+  check a release needs and prints the numbers its record names.

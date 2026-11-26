@@ -7,7 +7,7 @@ from pathlib import Path
 from warehouse_reads import default_controls
 
 REPO = Path(__file__).resolve().parents[2]
-EVIDENCE = REPO / "warehouse" / "evidence"
+EVIDENCE = REPO / "tests" / "warehouse_evidence" / "evidence"
 
 
 def recorded():

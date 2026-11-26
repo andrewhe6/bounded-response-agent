@@ -1,7 +1,7 @@
 """Test-only capture driver for the Docker warehouse evidence package.
 
 This file names lab scenarios, so it lives on the evaluation side. Captured evidence
-goes to ``warehouse/evidence`` under neutral labels (W01...). The label-to-scenario
+goes to ``tests/warehouse_evidence/evidence`` under neutral labels (W01...). The label-to-scenario
 map and the operator command transcript go only to ``tests/warehouse_evaluation``.
 
 Boundaries:
@@ -35,7 +35,7 @@ REPO = Path(__file__).resolve().parents[2]
 # The lab's warehouse/ folder in a bounded-response-docker clone; set by use_lab() from --lab-dir.
 LAB_DIR: Path | None = None
 LAB_PROJECT = re.compile(r"^name:[ \t]*(['\"]?)warehouse-demo\1[ \t]*(#[^\r\n]*)?\r?$", re.MULTILINE)
-EVIDENCE = REPO / "warehouse" / "evidence"
+EVIDENCE = REPO / "tests" / "warehouse_evidence" / "evidence"
 EVAL = Path(__file__).resolve().parent
 TRANSCRIPT = EVAL / "capture_transcript.md"
 READ_BASE = "http://127.0.0.1:8765"
@@ -263,7 +263,7 @@ def scan_evidence() -> None:
 
 
 def package_files() -> list[Path]:
-    roots = [REPO / "warehouse", EVAL, REPO / "tests" / "warehouse" / "test_warehouse_evidence.py"]
+    roots = [REPO / "tests" / "warehouse_evidence", EVAL, REPO / "tests" / "warehouse" / "test_warehouse_evidence.py"]
     files: list[Path] = []
     for root in roots:
         if root.is_file():
@@ -310,7 +310,7 @@ def lab_hashes() -> tuple[dict, bool]:
 def prepare_output(replace: bool) -> None:
     existing = [p for p in EVIDENCE.iterdir()] if EVIDENCE.exists() else []
     if existing and not replace:
-        raise SystemExit("warehouse/evidence is not empty; pass --replace to recapture")
+        raise SystemExit("tests/warehouse_evidence/evidence is not empty; pass --replace to recapture")
     for path in existing:
         if path.is_dir():
             for child in path.iterdir():

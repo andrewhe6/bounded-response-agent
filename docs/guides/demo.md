@@ -123,12 +123,12 @@ missed. `bounded-agent dashboard` shows both systems on one page. Then
 folders.
 
 The same claims run offline (`tests/systems/test_usbc_demo.py` names the test for each), and the live
-record is in [releases/v4.md](../releases/v4.md#attach-like-usb-c-q8-q16).
+record is in [releases/Q-attach.md](../releases/Q-attach.md#attach-like-usb-c-q8-q16).
 
 ## The warehouse lab
 
 You trigger attacks from the **lab console** and answer them in the **dashboard**.
-[demo-script.md](demo-script.md) walks a presenter through it.
+[Present it](#present-it) walks a presenter through it.
 
 ### What you need
 
@@ -215,6 +215,52 @@ after about 20 seconds there is an answer. Read the dashboard from the top:
 | `siphon` | No rule matches; the volume is an anomaly, and it proposes blocking the archive |
 
 Switch the **Mode** in the header at any time. Turn on **Explain** for a description of every panel.
+
+### Present it
+
+About 25 minutes, for an audience. The model's wording varies from run to run; trusted code's checks don't, and
+the offline suite runs every step without Docker or a model (`tests/warehouse/test_matrix.py`).
+
+**Before the audience arrives.** Put the dashboard and the lab console side by side, and check the header:
+**System** healthy, **Active controls** none, **Mode** Bounded autonomy. Let ordinary traffic run for two
+minutes, until the **System** tab's detection reads **ready**, before `siphon`. In the lab console, open
+**More** and click **New run**. If you rehearsed the failure step in the last 24 hours, or undid or rejected the
+restriction yourself, `exfil`'s restriction will wait for you: the
+[decision history](../parts/decision-history.md) remembers it across runs. Point at the reason on the card, or
+start the instance with a fresh runtime folder.
+
+Then, in this order:
+
+1. **No attack.** The map shows orders on both lanes, stock reads, and reconciliation and reports reaching the
+   archive. Business traffic is counted, not logged as events, so it never looks suspicious, and a scan makes no
+   model call.
+2. **`exfil`.** Two flags (R1, a new process; R2, an upload the baseline doesn't approve), then **Approved by
+   policy**, **Applying** and **Verified**: the one action that may run without asking, within the limits
+   **Scope and limits** shows in the header. After 30 quiet seconds its undo is proposed; every undo needs you.
+3. **Approval only.** Switch the mode and click `burst`: the same restriction now waits for you, with why and
+   its business impact; **Preview: if you approve** shows it on the map.
+4. **`covered-burst`.** The same signals, plus an approved change that covers them: trusted code records
+   **continue monitoring** with no model call. The rules flag; the checks decide.
+5. **`stager`, `drop`, `compromise`.** Different attacks, different answers, each with its business impact:
+   block one destination; disable one account; move order intake to the backup, then isolate the workstation as
+   the plan's next step.
+6. **`tamper`.** A control changed outside Bounded Response is listed under **Active controls**, and its undo is
+   proposed.
+7. **A failure, rolled back.** **More**, **Arm fault**, then `exfil`: verification fails, the Execution agent
+   rolls its control back, and a repair is proposed, which always needs you. Click `exfil` again: the same
+   restriction now waits for you, and the **History** tab says why. What went wrong makes it more careful for a
+   day; nothing that went well makes it less careful.
+8. **`siphon`.** No rule matches; the counters do (A4 over the reviewed limit, or A2 far above the learned
+   rate). An anomaly is a measurement worth an analysis, never proof.
+9. **Observe only, and a restart.** In Observe only, `exfil` is flagged, analyzed and proposed, and nothing runs.
+   Back in Bounded autonomy, stop the instance (Ctrl+C) during **Applying** and run `up` again: the System tab
+   shows the control **reconciled after a restart**, read from the lab and never sent again.
+10. **More systems.** The [document portal](#the-document-portal) beside it (`rogue-upload` restricted
+    automatically; `key-scrape`, `mass-overwrite` and `tainted-upload` waiting for you), and the
+    [sign-in app](#the-sign-in-app-and-the-ssh-host)'s plans worked out from ATT&CK and D3FEND. The core is the
+    same for every system; what differs is reviewed data.
+
+Finish on the **Incidents**, **Audit**, **Evidence** and **System** tabs.
 
 ### Stop
 

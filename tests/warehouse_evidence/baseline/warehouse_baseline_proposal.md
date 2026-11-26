@@ -5,7 +5,7 @@ baseline proposal, with the review's answers to its open questions recorded in s
 here is loaded by `ReferenceStore`, Investigation, Response, MCP or the lab.
 
 **Active reference.** Warehouse runs load
-[reference/warehouse_reference.json](../../reference/warehouse_reference.json) (schema v1, version
+[reference/warehouse_reference.json](../../../reference/warehouse_reference.json) (schema v1, version
 `0.4.0-reviewed`). Its response policy, `POL-WH-RESPONSE`, was reviewed for this synthetic demo on
 2026-11-04, and plan task C4b extended it on 2026-11-13 to six response alternatives and their
 reversals, with mission-dependency records. Its baseline, `BASE-WH-ORDERS`, keeps its provisional

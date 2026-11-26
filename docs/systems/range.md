@@ -87,5 +87,5 @@ nine rows in `tests/systems/test_range_loop.py`:
 | RNG-L8 | `T1567` after `gap` | Events were never recorded; nothing is analyzed or applied, and it says why |
 | RNG-L9 | `T1110`, `T1567` and `T1486` together | One analysis; each targeted option aims at the target its evidence names most, and lists the rest as left open |
 
-RNG-L9 is where [section E](../../CHECKLIST.md#e-campaigns) starts: today, three accounts named at once get one
+RNG-L9 is where [campaigns](../../CHECKLIST.md#camp-campaigns) start: today, three accounts named at once get one
 option on the most-named one, and the next analysis takes the next.

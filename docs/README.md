@@ -9,8 +9,7 @@ Start with the [README](../README.md). Every word used here is in the
 | --- | --- |
 | [Install](guides/install.md) | Install, upgrade and uninstall Bounded Response |
 | [Attach a system](guides/attach.md) | Connect a system, review it, and let Bounded Response act |
-| [Demos](guides/demo.md) | The sign-in app, the warehouse lab and the document portal |
-| [Demo script](guides/demo-script.md) | Present the warehouse lab, step by step |
+| [Demos](guides/demo.md) | The sign-in app, the warehouse lab (and how to present it) and the document portal |
 | [The range](guides/range.md) | Try every part of the loop on one lab system, with any simulated technique |
 
 ## How it works
@@ -58,25 +57,29 @@ Start with the [README](../README.md). Every word used here is in the
 
 ## Decisions
 
-Why it is built this way. Each keeps the words of its time.
+Why it is built this way. Each keeps the words of its time. [The decisions index](decisions/README.md) has one
+line for each decision in force.
 
 - [0001](decisions/0001-repositories.md): repositories and ownership
 - [0002](decisions/0002-autonomy-policy.md): the policy format and the model budget
 - [0003](decisions/0003-product.md): from demo to product
 - [0004](decisions/0004-connectable-systems.md): connectable systems
-- [0005](decisions/0005-revisions-8-to-12.md): attaching, the loop, the cleanup, reliability, the decision history and
-  attack knowledge
+- [0005](decisions/0005-revisions-8-to-14.md): attaching, the loop, the cleanup, reliability, the decision history,
+  attack knowledge, the range and hardening
+- [0006](decisions/0006-revision-15.md): from a lab tool to a product: real systems, operators, notifications and
+  the release
 
-[CHECKLIST.md](../CHECKLIST.md) is the plan, with the decisions in force.
+[CHECKLIST.md](../CHECKLIST.md) is the plan: open work only, by priority.
 
 ## History
 
 Live records: what ran, what happened, and what was found. Each keeps the words of its time.
+[The records index](releases/README.md) lists what each section built, its pull requests and releases, and where
+each old task ID went.
 
-- [RC](releases/RC.md), [MVP](releases/MVP.md), [v2](releases/v2.md), [S: the Mapper](releases/S-mapper.md),
-  [v4](releases/v4.md), [X: the cleanup](releases/X-cleanup.md), [Z: reliability](releases/Z-reliability.md),
+- [RC](releases/RC.md), [M: the MVP](releases/M-mvp.md), [N: the product](releases/N-product.md),
+  [S: the Mapper](releases/S-mapper.md), [Q: attach to any system](releases/Q-attach.md),
+  [X: the cleanup](releases/X-cleanup.md), [Z: reliability](releases/Z-reliability.md),
   [U: decision history](releases/U-history.md), [T: attack knowledge](releases/T-techniques.md),
   [L: the attack range](releases/L-range.md), [H: hardening](releases/H-hardening.md)
-- [The scorecard](evaluation/scorecard.md): decisions with and without precedents
-- Draft contracts that aren't built: [orders platform](contracts/orders-v1/README.md), and the superseded
-  [warehouse v1](contracts/warehouse-v1/README.md)
+- [The scorecard](evaluation/scorecard.md): decisions with and without precedents, and prompt injection

@@ -43,7 +43,7 @@ REPO = Path(__file__).resolve().parents[2]
 REFERENCE = REPO / "reference" / "warehouse_reference.json"
 OUTCOMES = json.loads((REPO / "tests" / "warehouse_evaluation" / "expected_outcomes.json").read_text(encoding="utf-8"))
 VARIANTS = {row["id"]: row for row in OUTCOMES["variants"]}
-EVIDENCE = REPO / "warehouse" / "evidence"
+EVIDENCE = REPO / "tests" / "warehouse_evidence" / "evidence"
 
 
 def faithful_choice(evidence, refs):

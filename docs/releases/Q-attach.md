@@ -1,6 +1,6 @@
 # v4.0.0: attach to any system, live verification record
 
-Section Q ([CHECKLIST.md](../../CHECKLIST.md#q-attach-to-any-system), decisions D26 and D27). This
+Section Q ([the records index](README.md#sections), decisions D26 and D27). This
 page records the live checks of 2026-11-19 (UTC 2026-11-20) with their real outcomes, including
 what went wrong and what was changed because of it. It holds identifiers and outcomes only: no
 model text, traces, credentials, tokens, gateway address or personal paths. Person A set the cap

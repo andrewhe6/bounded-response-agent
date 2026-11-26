@@ -192,7 +192,7 @@ def test_each_attack_has_its_own_set_of_stopping_actions(tmp_path, monkeypatch, 
 
 def test_recorded_evidence_takes_its_account_from_the_baseline():
     # Evidence W06 predates process accounts (lab v1): the baseline names warehouse-helper's.
-    path = REPO / "warehouse" / "evidence" / "W06" / "01-initial" / "events.json"
+    path = REPO / "tests" / "warehouse_evidence" / "evidence" / "W06" / "01-initial" / "events.json"
     events = json.loads(path.read_text(encoding="utf-8"))["events"]
     flows = suspicious_flows(events, BASELINE)
     assert flows and all(flow["account"] == "svc-warehouse-helper" for flow in flows)

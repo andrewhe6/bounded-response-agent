@@ -121,4 +121,4 @@ under `tests/`. The results are in [the scorecard](../evaluation/scorecard.md).
 ## Related docs
 
 [Response](response.md) · [Policy Gate](policy-gate.md) · [Storage](storage.md) ·
-[Decision 0005](../decisions/0005-revisions-8-to-12.md#section-u-2026-11-24)
+[Decision 0005](../decisions/0005-revisions-8-to-14.md#section-u-2026-11-24)

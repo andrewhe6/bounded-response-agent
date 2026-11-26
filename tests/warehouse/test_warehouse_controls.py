@@ -17,7 +17,7 @@ from integrations.warehouse.reference import WarehouseReferenceStore as Referenc
 from integrations.warehouse.impact import simulate_response, suspicious_flows
 
 REPO = Path(__file__).resolve().parents[2]
-EVIDENCE = REPO / "warehouse" / "evidence"
+EVIDENCE = REPO / "tests" / "warehouse_evidence" / "evidence"
 
 
 def test_capture_binds_the_control_state_into_digest_and_environment():

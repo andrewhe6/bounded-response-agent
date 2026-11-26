@@ -11,7 +11,7 @@ CONTRACT = REPO / "integrations" / "warehouse" / "contract" / "examples"
 def recorded_events() -> list[dict[str, Any]]:
     """Every event in the recorded evidence W01-W09 and in the vendored contract's examples."""
     found = []
-    paths = sorted((REPO / "warehouse" / "evidence").rglob("events.json")) + sorted(CONTRACT.glob("events-*.json"))
+    paths = sorted((REPO / "tests" / "warehouse_evidence" / "evidence").rglob("events.json")) + sorted(CONTRACT.glob("events-*.json"))
     for path in paths:
         found += json.loads(path.read_text(encoding="utf-8"))["events"]
     return found
