@@ -154,8 +154,12 @@ never proof, and a plan it works out waits for your approval
 - It never runs a free-form command, never reads beyond what the contract's routes answer, and never changes
   your app's files. Attach runs one command that changes a project: the `docker compose up` it printed,
   after your yes.
-- Everything stays on your computer: the dashboard and the system's contract are on `127.0.0.1`, and your
-  settings, key and tokens are in `~/.bounded-response-conf`.
+- The dashboard and the system's contract are on `127.0.0.1`, and your settings, key and tokens stay in
+  `~/.bounded-response-conf`. With a hosted model, each analysis sends the provider the system's events (client
+  addresses, account and document names among them), its reviewed baseline and map, and the comparison; your
+  tokens, grants, store and journals never leave. `aliases = true` in `overrides.toml` sends aliases instead of
+  those names, and a local OpenAI-compatible server sends nothing anywhere
+  ([what the model sees](docs/reference/model-inputs.md)).
 
 [Modes and safety](docs/parts/modes-and-safety.md) and the [threat model](docs/reference/threat-model.md)
 say more.

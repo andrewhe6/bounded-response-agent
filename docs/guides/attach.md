@@ -12,8 +12,11 @@ account, firewall or host.
 
 **What stays true throughout.**
 
-- Everything stays on your computer. The system's contract is on `127.0.0.1` or its own Compose
-  network, and the dashboard is on `127.0.0.1`.
+- The system's contract is on `127.0.0.1` or its own Compose network, and the dashboard is on `127.0.0.1`.
+  What leaves your computer is what an analysis sends the model's provider: the system's events (client
+  addresses, account and document names among them), its reviewed baseline and map, and the comparison, unless
+  `aliases = true` hides those names or the model runs on this computer
+  ([what the model sees](../reference/model-inputs.md)).
 - Attach reads your projects with three fixed, read-only Docker commands: `docker compose ls`,
   `docker compose config`, and `docker compose logs --no-color --tail 50 <service>`. Of the logs it
   keeps only a count.

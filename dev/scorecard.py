@@ -4,6 +4,7 @@
     .venv\\Scripts\\python.exe dev\\scorecard.py --rows MX-02,PRT-05
     .venv\\Scripts\\python.exe dev\\scorecard.py --live --cap 18 --rows MX-02,MX-04,...   live model calls
     .venv\\Scripts\\python.exe dev\\scorecard.py --export history.jsonl    an export's decisions, replayed
+    .venv\\Scripts\\python.exe dev\\scorecard.py --aliases ...           the model reads aliases (section H, H2b)
 
 `--live` calls the model of the private settings, and needs `--cap`, the most calls it may make in all; each run
 also keeps decision 0002's cap. Live calls need Person A's go-ahead, and their record goes in docs/evaluation/. The
@@ -33,12 +34,22 @@ def main(argv: list[str] | None = None) -> int:
     top.add_argument("--cap", type=int, default=None, help="the most model calls in all (needed with --live)")
     top.add_argument("--export", type=Path, help="replay an export's decisions instead")
     top.add_argument("--out", type=Path, help="a folder for scorecard.json and scorecard.md")
+    top.add_argument("--aliases", action="store_true",
+                     help="the model reads aliases, never a client address, account or document name (H2b)")
     args = top.parse_args(argv)
     if args.live and (args.cap is None or args.cap < 1):
         top.error("--live needs --cap, the most model calls it may make")
     import scorecard as cards
     from product.investigation import run_live_investigation
     from product.response import run_live_response
+
+    if args.aliases:  # H2b: every agent's settings, live or fake, ask for aliases
+        from dataclasses import replace
+        from product import investigation as live_investigation, response as live_response
+        for module in (live_investigation, live_response):
+            module.load_settings = (lambda original: lambda path=None: replace(original(path), aliases=True))(
+                module.load_settings)
+        cards.settings = (lambda original: lambda: replace(original(), aliases=True))(cards.settings)
 
     if args.live:
         investigate, respond = (lambda *_: run_live_investigation), (lambda *_: run_live_response)

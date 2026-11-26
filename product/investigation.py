@@ -17,7 +17,7 @@ from urllib.parse import urlparse
 
 from openai import AsyncOpenAI, OpenAIError
 
-from product import paths, techniques
+from product import aliases, paths, techniques
 
 CONFIG_PATH = paths.config_dir() / "overrides.toml"  # BRA_CONFIG_DIR, else ~/.bounded-response-conf
 MAX_TOOL_RESULT_BYTES = 64 * 1024
@@ -239,6 +239,7 @@ class InvestigationSettings:
     max_tool_calls: int
     max_api_rounds: int
     max_output_tokens: int
+    aliases: bool = False   # H2b: what the model reads names no client, account or document (product/aliases.py)
 
 
 def _url(value: Any) -> str:
@@ -287,8 +288,10 @@ def load_settings(path: Path | None = None) -> InvestigationSettings:
     except (OSError, UnicodeError, tomllib.TOMLDecodeError) as error:
         raise ValueError(f"Investigation configuration unavailable ({type(error).__name__}).") from None
     expected = {"model", "base_url", "api_key_file", "max_tool_calls", "max_api_rounds", "max_output_tokens"}
-    if type(data) is not dict or set(data) - RETIRED_KEYS != expected:
+    if type(data) is not dict or set(data) - RETIRED_KEYS - {"aliases"} != expected:
         raise ValueError("Investigation configuration has missing or unknown fields.")
+    if type(data.get("aliases", False)) is not bool:
+        raise ValueError("aliases is true or false.")
     model = data["model"]
     if type(model) is not str or not 1 <= len(model) <= 120:
         raise ValueError("A model name is required.")
@@ -305,7 +308,7 @@ def load_settings(path: Path | None = None) -> InvestigationSettings:
             raise ValueError(f"Invalid Investigation limit: {name}.")
     return InvestigationSettings(model=model, base_url=_url(data["base_url"]), api_key_file=key_path,
                            max_tool_calls=data["max_tool_calls"], max_api_rounds=data["max_api_rounds"],
-                           max_output_tokens=data["max_output_tokens"])
+                           max_output_tokens=data["max_output_tokens"], aliases=data.get("aliases", False))
 
 
 def load_api_key(path: Path) -> str:
@@ -543,6 +546,7 @@ class InvestigationRunner:
             anomaly_ids = {item["anomaly_id"] for item in environment.get("anomalies") or []
                            if type(item) is dict and type(item.get("anomaly_id")) is str}
             next_input: Any = json.dumps(context, ensure_ascii=False)
+            hidden = aliases.table(self.settings)  # H2b: when the settings ask, the model reads aliases
             previous_id: str | None = None
             seen_call_ids: set[str] = set()
             citation_retries = 0
@@ -566,7 +570,8 @@ class InvestigationRunner:
                 self._record({"stage": "model_request", "round": api_rounds, "model": self.settings.model})
                 response = None
                 try:
-                    response = await asyncio.wait_for(self.model_client.responses.create(**request),
+                    outgoing = aliases.hide_request(request, hidden)
+                    response = await asyncio.wait_for(self.model_client.responses.create(**outgoing),
                                                       MODEL_TIMEOUT_SECONDS)
                 except (OpenAIError, TimeoutError) as error:
                     return self._result("model_unavailable", "The model request failed or timed out.",
@@ -597,7 +602,8 @@ class InvestigationRunner:
                     return self._result("model_output_invalid", "A model-selected tool call was rejected.",
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                 try:
-                    report = _validate_report(response.output_text, evidence_events, reference_ids, anomaly_ids,
+                    report = _validate_report(aliases.show(response.output_text, hidden), evidence_events,
+                                              reference_ids, anomaly_ids,
                                               follow_up=bool(follow_up))
                 except ReportCitationError as error:
                     reason = str(error)

@@ -21,7 +21,7 @@ from product.investigation import (BUDGET_MESSAGE, MAX_MODEL_JSON_BYTES, MAX_TOO
                      INVESTIGATION_TOOLS, RUN_BUDGET, TOOL_TIMEOUT_SECONDS, InvestigationSettings,
                      _json_object, _tool, capped, load_api_key, load_settings, model_error_retryable,
                      model_refused)
-from product import decision_history, gate
+from product import aliases, decision_history, gate
 from product import countermeasures, techniques
 from product.comparison import less_disruptive_eligible
 from product.timeutil import in_window, timestamp
@@ -838,6 +838,7 @@ class ResponseRunner:
                                                    for name in profile.actions}},
                                 ensure_ascii=False)
             next_input: Any = prompt
+            hidden = aliases.table(self.settings)  # H2b: when the settings ask, the model reads aliases
             previous_id: str | None = None
             seen_call_ids: set[str] = set()
             citation_correction_used = False
@@ -865,7 +866,8 @@ class ResponseRunner:
                 self._record({"stage": "model_request", "round": api_rounds, "model": self.settings.model})
                 response = None
                 try:
-                    response = await asyncio.wait_for(self.model_client.responses.create(**request),
+                    outgoing = aliases.hide_request(request, hidden)
+                    response = await asyncio.wait_for(self.model_client.responses.create(**outgoing),
                                                       MODEL_TIMEOUT_SECONDS)
                 except (OpenAIError, TimeoutError) as error:
                     return self._result("model_unavailable", "The Response model request failed or timed out.",
@@ -895,7 +897,7 @@ class ResponseRunner:
                     return await answer_alone("model_output_invalid", "it asked for a tool it wasn't offered",
                                               message="A Response tool call was rejected.")
                 try:
-                    selection = _validate_proposal(response.output_text, events=events,
+                    selection = _validate_proposal(aliases.show(response.output_text, hidden), events=events,
                                                    references=references, context=context, policy=policy,
                                                    comparison=comparison, profile=profile,
                                                    excused={item["action"] for item in rejections})
