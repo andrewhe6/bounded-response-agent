@@ -1,6 +1,6 @@
 # v2: live verification record
 
-Plan task N11 ([CHECKLIST.md](../../CHECKLIST.md#n-product), decisions D14–D17). This page records
+Plan task N11 ([the records index](README.md#sections), decisions D14–D17). This page records
 the live checks of 2026-11-18 with their real outcomes, including what went wrong. It holds
 identifiers and outcomes only: no model text, traces, credentials, tokens, gateway address or
 personal paths.

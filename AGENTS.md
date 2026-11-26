@@ -18,23 +18,26 @@ run or deploy anything.
 - Make only the approved changes. No unrelated cleanup or broad refactoring.
 - Do not delete, rename, move, commit, push, merge, rebase, tag or create branches unless explicitly asked.
   Never force-push, and never delete a branch or stash.
-- One plan task per pull request. The other person reviews before merge. Any change to policy, tiers,
-  contracts or interfaces needs both people.
-- Exceptions, where Person A approves alone, policy, tier, contract, manifest and interface changes
-  included: the MVP (section M, decision D8), the product (section N, D14) and connectable systems (section
-  O, D18), each on one branch per repository, one commit per task, one pull request per repository; section
-  Q's simplest connection and its loop (Q17–Q28), on the branch `attach`, safety boundary changes included;
-  the cleanup (section X), its glossary and its fixes (X8, D45) included, on the branch `cleanup`;
-  reliability (section Z, D46–D48), safety boundary changes included, on the branch `reliability`; the decision
-  history (section U, D49), its policy, manifest and automatic-check changes included, on the branch `history`; and
-  attack knowledge (section T, D50–D52), its policy, manifest, contract, interface and safety boundary changes
-  included, on the branch `techniques` and the lab's branch of the same name; and the attack range (section L, D54,
-  D55), its policy, manifest, contract and safety boundary changes included, on the branch `range` in both
-  repositories, and sections E, F and J (D54), each on its own branch; and hardening (section H) and keeping
-  it healthy (section K) (D53), their policy, manifest, interface and safety boundary changes included, each on its
-  own branch (`hardening` for H).
-- When a plan task's work merges, tick its boxes in [CHECKLIST.md](CHECKLIST.md) in the same pull request.
+- Person A (`andrewhe6`) owns the project and approves every change alone (decision D56): policy, tier,
+  contract, manifest, interface and safety boundary changes included, the last only once the decision that
+  changes them is recorded.
 - After editing, summarize what changed, why, and how to verify it.
+
+### Working on a checklist task
+
+- [CHECKLIST.md](CHECKLIST.md) is the plan of record: open work in tiers, by priority, each task named by its
+  area and a number. Each area is built on its own branch per repository, one commit per task, as one pull
+  request per area and repository. Retarget a pull request stacked on another to `main` before its base
+  merges.
+- Before each commit, run and report the task's local checks (D12): the offline suite with nothing
+  deselected, and, for any lab change, the lab's `verify.py` in Docker, with `--local` and with
+  `--in-process`.
+- Tick a task's box in the commit that completes it, with an evidence link (a pull request, a release or a
+  doc) on its line. A task's box is ticked once its sub-tasks are; a tier's done-when box closes it.
+- "Depends on" names what must merge first. Where it says *if merged*, the task also works without it.
+- Live model calls need Person A's go-ahead and a cap set before they run, and are recorded with their real
+  outcomes under `docs/releases/`. Approving or rejecting a request in a live check is the person's own act.
+- A task that would cross one of the [decisions](docs/decisions/README.md) stops and asks.
 
 ## Repository layout
 
@@ -55,6 +58,9 @@ run or deploy anything.
 is retired and preserved at the `legacy-main` tag.
 
 ## Safety boundaries
+
+Decision D58 plans real systems (the checklist's tier 4). Until task REAL-1 builds their safeguards and rewrites
+this section, these boundaries hold as written.
 
 - This is an educational system. Execution may change only the local Docker labs, or another local Docker
   Compose project with synthetic data whose owner agreed, attached with `bounded-agent attach` (decision

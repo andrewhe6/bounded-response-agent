@@ -9,9 +9,10 @@ Code session needs to work here; where they seem to differ, AGENTS.md wins.
 
 ### Before a task
 
-- Read the section of [CHECKLIST.md](CHECKLIST.md) that the branch works on, and the docs the task
-  touches ([docs/README.md](docs/README.md) is the index). Read the checklist by heading or line range,
-  not whole.
+- Read the area of [CHECKLIST.md](CHECKLIST.md) that the branch works on (its tasks are named by area,
+  such as `RUN-1`), and the docs the task touches ([docs/README.md](docs/README.md) is the index). Read the
+  checklist by heading or line range, not whole. What is built, and where each old task ID went, is in
+  [docs/releases/README.md](docs/releases/README.md).
 - Write with the words of [docs/reference/glossary.md](docs/reference/glossary.md).
 - The checklist is the plan of record. Tick a task's boxes in the commit that completes it, and add
   an evidence link (pull request, release or doc) on the task line.

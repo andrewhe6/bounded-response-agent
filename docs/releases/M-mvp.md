@@ -1,6 +1,6 @@
 # MVP: live verification record
 
-Plan task M6 ([CHECKLIST.md](../../CHECKLIST.md#m-mvp), decision D13). This page records the live
+Plan task M6 ([the records index](README.md#sections), decision D13). This page records the live
 checks of 2026-11-16 with their real outcomes, including what went wrong. It holds identifiers
 and outcomes only: no model text, traces, credentials, tokens, gateway address or personal paths.
 

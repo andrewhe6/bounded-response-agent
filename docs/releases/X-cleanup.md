@@ -67,7 +67,7 @@ The module table moved to [layout.md](../reference/layout.md), which a test keep
 
 X1 to X7 listed what they found and fixed none of it, because the docs followed the code. X8 fixes it, with
 what a review of every doc against the code found after them. Gaps in functionality, which aren't bugs, are
-in the [checklist](../../CHECKLIST.md#z-reliability-and-safety-gaps).
+in the checklist (see [the records index](README.md#sections)).
 
 **A long run (D45).** Found live: the sign-in app's run held 2,914 events, more than the 1,024 it keeps, so
 each new sign-in pushed an old one out, and every analysis stopped with `stale_evidence` after one model call.

@@ -1,6 +1,6 @@
 # Section S: the Mapper, live verification record
 
-Plan task S7 ([CHECKLIST.md](../../CHECKLIST.md#s-the-mapper), decision D28). This page records
+Plan task S7 ([the records index](README.md#sections), decision D28). This page records
 the live checks of 2026-11-19 with their real outcomes, including what went wrong. It holds
 identifiers and outcomes only: no model text beyond the drafts' function names, no traces,
 credentials, tokens, gateway address or personal paths. Person A set the cap at 30 model calls;
