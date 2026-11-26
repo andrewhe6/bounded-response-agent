@@ -754,3 +754,34 @@ def test_an_upgrade_starts_again_exactly_the_agents_it_stopped(home, monkeypatch
     agents.stop_all(said.append)
     assert said[-1] == "No instance was running."
     assert agents.start_again(said.append, start_one=start) == 0 and started == ["notes", "portal"]
+
+
+def test_a_contract_url_a_project_publishes_asks_how_its_controls_go(home, notes_listener):
+    """FIX-11: found live, attaching the warehouse's adapter by its URL wrote HTTP controls with tokens it never
+    holds, where its controls go through contract-control in its own service. The project that publishes the
+    URL's port is found with the two fixed reads, and the person is asked; --answers takes it."""
+    _, live = notes_listener
+    docker = FakeDocker(home / "project", {"api": [port(live)], "worker": []})
+    status, said, _ = run_attach(home, docker, {"control_via": "exec", "exec_service": "api"},
+                                 text=f"http://127.0.0.1:{live}", reads=lambda url: True)
+    assert status == 0, said
+    assert "published by the Compose project notes-demo (its service api)" in said
+    record = systems.load("notes")
+    assert (record.kind, record.control_via, record.exec_service, record.exec_program) == (
+        "url", "exec", "api", "contract-control")
+    assert Path(record.directory) == home / "project"
+    settings = (home / "conf" / "systems" / "notes" / "integrations.toml").read_text(encoding="utf-8")
+    assert 'control_via = "exec"' in settings and 'exec_service = "api"' in settings
+    assert not [command for command in docker.commands if "up" in command or "exec" in command]  # reads only
+    assert all(command[:3] in (["docker", "compose", "ls"], ["docker", "compose", "-p"], ["docker", "context",
+                                                                                          "inspect"])
+               for command in docker.commands), docker.commands
+
+
+def test_a_contract_url_no_project_publishes_says_its_controls_need_the_token(home, notes_listener):
+    _, live = notes_listener
+    docker = FakeDocker(home / "project", {"worker": []})  # nothing publishes that port
+    status, said, _ = run_attach(home, docker, {}, text=f"http://127.0.0.1:{live}", yes=True)
+    record = systems.load("notes")
+    assert record.control_via == "http" and "published by the Compose project" not in said
+    assert "Until it holds control.token, no control reaches it" in said and '"control_via": "exec"' in said

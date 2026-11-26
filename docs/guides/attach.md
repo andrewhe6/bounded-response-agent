@@ -192,7 +192,7 @@ give a file that holds it, as `<key>_file`.
 | --- | --- |
 | `attach_labeled` | Attach the labeled projects, watching only |
 | `project`, `system`, `read_url` | Which project, the system's short name, which listener serves reads |
-| `control_via` (`http` or `exec`), `control_url`, `exec_service`, `exec_program` | How controls reach the system |
+| `control_via` (`http` or `exec`), `control_url`, `exec_service`, `exec_program` | How controls reach the system. Asked for a Compose project, and for a contract URL that a running project publishes (attach finds it with its two read-only commands): `exec` runs a program in one of its services, as the warehouse lab's adapter does with `contract-control` |
 | `committed_manifest` | Use the reviewed manifest this build ships for the system |
 | `model_provider` (`openai`, `gateway` or `none`), `base_url`, `model`, `api_key_file` | Setup's questions, when attach runs it first |
 | `adapter`, `log_services`, `logs`, `health`, `mission_service`, `mission_requirement`, `business_unit`, `actions`, `probes`, `counters`, `functions` | The adapter (`logs`, `health`, `actions` and `probes` take the template's `adapter.json` shapes) |

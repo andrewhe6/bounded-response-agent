@@ -93,7 +93,8 @@ def locate_step(text: str | None, asker: Asker, say: Callable[[str], None],
 
 
 def contract_step(location: locate.Location, asker: Asker, say: Callable[[str], None], *,
-                  name: str | None, container: bool, prober=locate.probe, label: "Labeled | None" = None) -> Attached:
+                  name: str | None, container: bool, prober=locate.probe, label: "Labeled | None" = None,
+                  runner=compose.docker_local.run) -> Attached:
     """The record of a system that serves the contract (Q3 handles one that doesn't). A label's
     contract port (Q18d) says which listener serves it; a labeled system is attached watching only."""
     found = locate.find_contract(location, prober=prober)
@@ -135,7 +136,7 @@ def contract_step(location: locate.Location, asker: Asker, say: Callable[[str], 
         if any(service.labels.get(OPT_IN[0]) == OPT_IN[1] for service in location.summary.services.values()):
             record.docker_project = location.project.name
             say(f"The project opted in to read-only container counters ({OPT_IN[0]}={OPT_IN[1]}): Bounded Response reads them.")
-    _controls(record, location, asker, say)
+    _controls(record, location, asker, say, runner=runner)
     if location.kind == "compose":
         internal(record, location)
     # A label never adds a pin (Q18d): a labeled system's manifest is drafted, for a person to review.
@@ -249,16 +250,32 @@ def _not_elsewhere(system: str, location: locate.Location) -> None:
         raise Stop(f"{system} is already attached, at {there}. Detach it first: bounded-agent detach {system}.")
 
 
-def _controls(record: Attached, location: locate.Location, asker: Asker, say: Callable[[str], None]) -> None:
+def _controls(record: Attached, location: locate.Location, asker: Asker, say: Callable[[str], None], *,
+              runner=compose.docker_local.run) -> None:
+    default_service = record.service
+    if location.kind == "url":
+        # FIX-11: found live, a contract URL got HTTP controls with tokens its system never holds (the warehouse's
+        # adapter, whose controls go through contract-control). The project publishing the port, if one does, is
+        # the place a control program would run, so the person is asked.
+        published = locate.publisher(record.read_url, runner)
+        if published is None:
+            record.control_via = "http"
+            return
+        location, default_service = published
+        say(f"{record.read_url} is published by the Compose project {location.project.name} (its service "
+            f"{default_service}): its controls go over HTTP, with tokens it must hold, or through a program in one of "
+            "its services.")
     via = asker.choose("control_via", f"How does Bounded Response send controls to {record.system}?", CONTROLS,
-                       default="http") if location.kind == "compose" else "http"
+                       default="http")
     record.control_via = via
     if via == "exec":
         if record.mode == "container":
             raise Stop("An instance in a container reaches no Docker: choose controls over HTTP for it.")
+        if record.kind == "url":
+            record.directory = str(location.project.directory)  # where `docker compose exec` runs (exec_dir)
         services = sorted(location.summary.services)
         record.exec_service = asker.choose("exec_service", "Which service runs the control program?",
-                                           [(name, "") for name in services], default=record.service)
+                                           [(name, "") for name in services], default=default_service)
         record.exec_program = asker.text("exec_program", "The control program's name", default="contract-control",
                                          check=_program)
         return
@@ -288,7 +305,9 @@ def identities_step(record: Attached, say: Callable[[str], None]) -> list[list[s
         return []  # the adapter's own override mounts them (Q3)
     if record.kind != "compose" or record.service is None:
         say(f"Give the system the tokens in {identities.secrets_folder(record)} its own way: read.token for reads, "
-            "control.token for controls.")
+            "control.token for controls. Until it holds control.token, no control reaches it; if its controls go "
+            "through a program in one of its services instead, attach it again with \"control_via\": \"exec\" in "
+            "--answers (FIX-11).")
         return []
     path = identities.write_override(record)
     command = identities.up_command(record, path)
@@ -517,7 +536,7 @@ def _attach_one(text: str | None, asker: Asker, *, name: str | None, port: int |
             location = label.location if label is not None else locate_step(text, asker, say, runner=runner)
             try:
                 record = contract_step(location, asker, say, name=name, container=container, prober=prober,
-                                       label=label)
+                                       label=label, runner=runner)
             except NoContract as missing:
                 record = no_contract(missing, asker, say, name=name, container=container, label=label, runner=runner)
                 if record is None:
