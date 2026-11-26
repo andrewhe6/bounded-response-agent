@@ -52,8 +52,17 @@ doesn't have. With them, for SHIP-2, the range passed 52 in Docker.
 
 ## The release
 
-Tagged `v5.0.0` on the merge commit of this release's pull request, and released with the wheel, both installers and
-the lock. The assets' digests are added here once they are published.
+[`v5.0.0`](https://github.com/andrewhe6/bounded-response-agent/releases/tag/v5.0.0) is tagged on `a27f7b3`, the merge of
+agent pull request [#28](https://github.com/andrewhe6/bounded-response-agent/pull/28), and was released on 2026-11-25
+as the latest release. The wheel was built from that commit's files (`git archive`), as the gate builds it. Each
+asset downloaded back from the release with the same digest:
+
+| Asset | SHA-256 |
+| --- | --- |
+| `bounded_response_agent-5.0.0-py3-none-any.whl` | `c21882f9a573f8005cae3a51190b9c04398ff1f026b0a5c0f36d28c4be67a5e7` |
+| `install.ps1` | `19d1199bcca977f07d58c82b77730e96f10ebfaef510babc914b52b11074bace` |
+| `install.sh` | `58371d63e82bce5fd0c2ee62fa2c42b6680ec0d1606e626da42f429e3430992f` |
+| `requirements.lock` | `c4b99bf14f9b9a290861e4b56e4e20595eb83ff64149acb079062b3394399d64` |
 
 ## Left for a person
 
