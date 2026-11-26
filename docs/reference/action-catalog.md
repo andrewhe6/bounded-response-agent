@@ -75,6 +75,28 @@ evidence.
 Protected targets: the clients `127.0.0.1` and `::1`, and the account `admin`. Hard limits: three rate
 limits on one client in 15 minutes, and one disable of an account in an hour.
 
+## Range
+
+Policy `POL-RANGE-RESPONSE`, manifest `manifests/range/`. The request names the target, from the evidence.
+
+| Action | Kind | Tier | Target | Values | Reversal |
+| --- | --- | --- | --- | --- | --- |
+| `continue_monitoring` | — | Observe | — | — | — |
+| `rate_limit_logins` | `rate_limit` | Automatic for one client in `198.51.100.0/28`, for at most 300 seconds and 1 to 10 a minute; otherwise approval required | One client address | 1 to 30 attempts a minute, up to 3,600 seconds; the range lifts it itself | `lift_login_limit` |
+| `block_client` | `block_client` | Approval required | One client address | Up to 3,600 seconds; the range lifts it | `unblock_client` |
+| `end_sessions` | `end_sessions` | Approval required | One account | Up to 900 seconds; the range lifts the hold | `lift_session_hold` |
+| `revoke_key` | `revoke_credential` | Approval required | One API key | — | `restore_key` |
+| `quarantine_file` | `quarantine_file` | Approval required | One file | — | `release_file` |
+| `block_destination` | `block_destination` | Approval required | One destination | — | `unblock_destination` |
+| `reset_credential` | `reset_credential` | Approval required | One account | Until new credentials are set, when the range ends it | `cancel_reset` |
+| `disable_account` | `disable_account` | Approval required | One account | — | `enable_account` |
+| `isolate_host` | `isolate_host` | Approval required | One host | — | `reconnect_host` |
+
+Protected targets: the clients `127.0.0.1`, `::1` and `192.0.2.10` (the health checker), the accounts `admin` and
+`svc-monitor`, the key `key-monitor`, the destinations `backup.example.test` and `updates.example.test`, and the
+host `monitor`. Hard limits: three rate limits or blocks of one client in 15 minutes, and one disable, revoke,
+reset or isolation of one target in an hour.
+
 ## What each action counters
 
 Each action applies D3FEND techniques (`d3fend` in its manifest, or its kind's), and so counters the ATT&CK
@@ -92,12 +114,12 @@ It is knowledge beside the comparison: it changes no tier.
 
 ## The limits on automatic actions
 
-| Limit | Warehouse lab | Document portal | Sign-in app |
-| --- | --- | --- | --- |
-| Eligible action | `restrict_network_flow` | `restrict_helper_flow` | `rate_limit_logins` |
-| At once | 1 | 1 | 1 |
-| Per window | 3 in 15 minutes | 2 in 10 minutes | 5 in 15 minutes |
-| Cooldown | 60 seconds | 30 seconds | none |
+| Limit | Warehouse lab | Document portal | Sign-in app | Range |
+| --- | --- | --- | --- | --- |
+| Eligible action | `restrict_network_flow` | `restrict_helper_flow` | `rate_limit_logins` | `rate_limit_logins` |
+| At once | 1 | 1 | 1 | 1 |
+| Per window | 3 in 15 minutes | 2 in 10 minutes | 5 in 15 minutes | 5 in 15 minutes |
+| Cooldown | 60 seconds | 30 seconds | none | none |
 
 A limit that is used up makes the next request wait for your approval. The policy's `review_due` date
 switches automatic actions off when it passes.

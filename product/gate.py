@@ -189,7 +189,8 @@ def judge(request: Mapping[str, Any], *, catalog: Any, policy: Any, history: Ite
                                    f"{plans.get('max_disruption')}"])
     # Automatic: every condition the policy names for it holds; anything it doesn't name needs a person.
     why_not: list[str] = []
-    if operation not in autonomy.eligible_actions(policy, catalog):
+    eligible = operation in autonomy.eligible_actions(policy, catalog)
+    if not eligible:
         why_not.append(f"{operation} always needs your approval")
     if own_option:
         why_not.append("an option the Response agent made itself needs your approval the first time")
@@ -197,7 +198,9 @@ def judge(request: Mapping[str, Any], *, catalog: Any, policy: Any, history: Ite
         why_not.append(CHOSEN[chosen_by])
     if steps > plans.get("automatic_steps", 1):
         why_not.append(f"a plan of {steps} steps needs your approval")
-    if targeting is not None:
+    # The automatic limits explain a wait only for an action that may run automatically at all (found live with
+    # the range, section L: a block was said to be "longer than the automatic limit of 0").
+    if targeting is not None and eligible:
         if not matches(target, automatic_rules.get("targets") or [], target_format):
             why_not.append(f"{target} isn't one of the policy's eligible {targeting['target_type']}s")
         if duration is not None and duration > automatic_rules.get("max_duration_seconds", 0):

@@ -165,3 +165,10 @@ def test_an_unknown_target_is_refused_before_the_gate(s):
     held = s.browser.get("/api/response").json()
     assert held["proposal"]["target"] == ATTACKER and held["proposal"]["selected_by"] == "application"
     assert held["operator_choice"] is None and s.system.limits == {}
+
+
+def test_an_action_that_never_runs_automatically_is_not_explained_by_the_automatic_limits(tmp_path):
+    """Found live with the range (section L): a block's wait named an eligible-client list and an automatic limit
+    of 0, neither of which applies to an action that always needs approval."""
+    result = judged(connect(tmp_path), "disable_account", "dana", {}, None)
+    assert result["outcome"] == "approval" and result["reasons"] == ["disable_account always needs your approval"]

@@ -52,6 +52,8 @@ OUTCOMES = json.loads((REPO / "tests" / "warehouse_evaluation" / "expected_outco
 PORTAL = json.loads((REPO / "tests" / "portal_evaluation" / "expected.json").read_text(encoding="utf-8"))
 # Section T: the sign-in app's rows, over its shipped manifest with agent contract 1.3.0's kinds.
 SIGNIN = json.loads((REPO / "tests" / "signin_evaluation" / "expected.json").read_text(encoding="utf-8"))
+# Section L: the range's rows, a catalogue entry each, over its shipped manifest.
+RANGE = json.loads((REPO / "tests" / "range_evaluation" / "scorecard.json").read_text(encoding="utf-8"))
 MONITORING = "continue_monitoring"
 ARMS = ("without", "with")
 # What a row may need: one Investigation, and in each arm a reply and its one correction. With less left, an
@@ -64,7 +66,7 @@ Model = Callable[..., Awaitable[dict[str, Any]]]
 class Row:
     """One row and its answer: the actions that are right, who authorizes the first, and its outcome."""
     id: str
-    system: str                      # warehouse, portal, signin or recorded
+    system: str                      # warehouse, portal, signin, range or recorded
     acceptable: tuple[str, ...]      # () for a row that is never analyzed
     steps: tuple[str, ...] = ()
     authority: str | None = None     # policy or operator; None for monitoring
@@ -94,6 +96,9 @@ def rows() -> list[Row]:
     for item in SIGNIN["rows"]:
         found.append(Row(item["row"], "signin", tuple(item["acceptable"]), (item["step"],),
                          authority=item["authorized_by"]))
+    for item in RANGE["rows"]:
+        found.append(Row(item["row"], "range", tuple(item["acceptable"]), (item["entry"],),
+                         authority=item["authorized_by"], risk=item.get("risk", "needs_review")))
     for case in OUTCOMES["cases"]:
         if case["checkpoint"] == "01-initial":
             for label in case["labels"]:
@@ -158,6 +163,10 @@ def fake_response(connector: Any, pick: tuple[str, str] | None = None) -> Model:
         seen = profile.techniques_seen(client.evidence.window_events(), connector.reviewed_baseline(),
                                        client.evidence.anomalies)
         action, target, cited, following = faithful(checked, countermeasures.view(checked, seen, report, profile, None))
+        if report.get("risk_level") == "routine" and pick is None:
+            # A report of routine activity leaves nothing to stop: the least disruptive answer is to watch
+            # (section L's lookalikes reach the model this way, with targeted options beside it).
+            action, target, cited, following = MONITORING, "", [], None
         if pick is not None:
             item = next((entry for entry in checked["candidates"] if entry["action"] == pick[0]), {})
             action, target, following = pick[0], pick[1], item.get("enables")
@@ -196,7 +205,8 @@ def system(name: str) -> Iterator[SimpleNamespace]:
         patch.setattr(deps, "RuntimeJournal", lambda: RuntimeJournal(tmp / "journal"))
         patch.setattr(deps, "load_settings", settings)
         env = (warehouse_adapter_fixture.start_adapted_lab(tmp, patch) if name == "warehouse" else
-               signin_app(tmp) if name == "signin" else portal_fixture.start_portal(tmp, patch))
+               signin_app(tmp) if name == "signin" else range_app(tmp) if name == "range" else
+               portal_fixture.start_portal(tmp, patch))
         yield SimpleNamespace(env=env, connector=env.connector, patch=patch, name=name)
         contract_tools.captures._captures.clear()
 
@@ -221,7 +231,16 @@ def signin_app(tmp: Path) -> SimpleNamespace:
     return SimpleNamespace(connector=connector, app=app)
 
 
+def range_app(tmp: Path) -> SimpleNamespace:
+    """The range in process (its vendored copy), over the manifest this build ships."""
+    from range_system import connect
+    return connect(tmp)
+
+
 def trigger(place: SimpleNamespace, step: str) -> None:
+    if place.name == "range":
+        place.env.system.launch(step)  # a catalogue entry, with seed 7 and no waits
+        return
     if place.name == "signin":
         app, client = place.env.app, "198.51.100.7"
         if step == "attack":

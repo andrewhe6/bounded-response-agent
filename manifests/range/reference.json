@@ -1,0 +1,774 @@
+{
+  "schema_version": 1,
+  "dataset_id": "range-synthetic",
+  "version": "1.0.0-reviewed",
+  "synthetic": true,
+  "reviewed_on": "2026-11-25",
+  "organization": "Synthetic company of the lab's range",
+  "assets": [
+    {
+      "id": "ASSET-RANGE-MONITOR",
+      "kind": "host",
+      "name": "monitor"
+    },
+    {
+      "id": "ASSET-RANGE-WS1",
+      "kind": "host",
+      "name": "ws-1"
+    },
+    {
+      "id": "ASSET-RANGE-WS2",
+      "kind": "host",
+      "name": "ws-2"
+    },
+    {
+      "id": "ASSET-RANGE-WS3",
+      "kind": "host",
+      "name": "ws-3"
+    },
+    {
+      "id": "ASSET-RANGE-WS4",
+      "kind": "host",
+      "name": "ws-4"
+    },
+    {
+      "id": "ASSET-RANGE-WS5",
+      "kind": "host",
+      "name": "ws-5"
+    },
+    {
+      "id": "ASSET-RANGE-WEB1",
+      "kind": "host",
+      "name": "web-1"
+    },
+    {
+      "id": "ASSET-RANGE-APP1",
+      "kind": "host",
+      "name": "app-1"
+    },
+    {
+      "id": "ASSET-RANGE-FILES1",
+      "kind": "host",
+      "name": "files-1"
+    },
+    {
+      "id": "ASSET-RANGE-BACKUP1",
+      "kind": "host",
+      "name": "backup-1"
+    },
+    {
+      "id": "ASSET-RANGE-BASTION",
+      "kind": "host",
+      "name": "bastion"
+    },
+    {
+      "id": "ASSET-RANGE-CI1",
+      "kind": "host",
+      "name": "ci-1"
+    },
+    {
+      "id": "ASSET-RANGE-WEB",
+      "kind": "service",
+      "name": "web"
+    },
+    {
+      "id": "ASSET-RANGE-FILES",
+      "kind": "service",
+      "name": "files"
+    },
+    {
+      "id": "ASSET-RANGE-GATEWAY",
+      "kind": "service",
+      "name": "gateway"
+    },
+    {
+      "id": "ASSET-RANGE-UPDATES",
+      "kind": "external_service",
+      "name": "updates.example.test"
+    },
+    {
+      "id": "ASSET-RANGE-BACKUPS",
+      "kind": "external_service",
+      "name": "backup.example.test"
+    },
+    {
+      "id": "ASSET-RANGE-PARTNER",
+      "kind": "external_service",
+      "name": "partner.example.test"
+    }
+  ],
+  "baselines": [
+    {
+      "id": "BASE-RANGE",
+      "processes": [
+        {
+          "host": "ws-1",
+          "process": "office",
+          "account": "alice"
+        },
+        {
+          "host": "ws-1",
+          "process": "browser",
+          "account": "alice"
+        },
+        {
+          "host": "ws-1",
+          "process": "updater",
+          "account": "alice"
+        },
+        {
+          "host": "ws-2",
+          "process": "office",
+          "account": "bob"
+        },
+        {
+          "host": "ws-2",
+          "process": "browser",
+          "account": "bob"
+        },
+        {
+          "host": "ws-2",
+          "process": "updater",
+          "account": "bob"
+        },
+        {
+          "host": "ws-3",
+          "process": "office",
+          "account": "carol"
+        },
+        {
+          "host": "ws-3",
+          "process": "browser",
+          "account": "carol"
+        },
+        {
+          "host": "ws-3",
+          "process": "updater",
+          "account": "carol"
+        },
+        {
+          "host": "ws-4",
+          "process": "office",
+          "account": "dana"
+        },
+        {
+          "host": "ws-4",
+          "process": "browser",
+          "account": "dana"
+        },
+        {
+          "host": "ws-4",
+          "process": "updater",
+          "account": "dana"
+        },
+        {
+          "host": "ws-5",
+          "process": "office",
+          "account": "erin"
+        },
+        {
+          "host": "ws-5",
+          "process": "browser",
+          "account": "erin"
+        },
+        {
+          "host": "ws-5",
+          "process": "updater",
+          "account": "erin"
+        },
+        {
+          "host": "web-1",
+          "process": "web-server",
+          "account": "svc-web"
+        },
+        {
+          "host": "app-1",
+          "process": "api-server",
+          "account": "svc-api"
+        },
+        {
+          "host": "app-1",
+          "process": "report-job",
+          "account": "svc-report"
+        },
+        {
+          "host": "files-1",
+          "process": "file-server",
+          "account": "svc-files"
+        },
+        {
+          "host": "backup-1",
+          "process": "backup-agent",
+          "account": "svc-backup"
+        },
+        {
+          "host": "ci-1",
+          "process": "deployer",
+          "account": "svc-deploy"
+        },
+        {
+          "host": "monitor",
+          "process": "health-checker",
+          "account": "svc-monitor"
+        }
+      ],
+      "approved_flows": [
+        {
+          "host": "ws-1",
+          "process": "updater",
+          "account": "alice",
+          "destination": "updates.example.test"
+        },
+        {
+          "host": "ws-2",
+          "process": "updater",
+          "account": "bob",
+          "destination": "updates.example.test"
+        },
+        {
+          "host": "ws-3",
+          "process": "updater",
+          "account": "carol",
+          "destination": "updates.example.test"
+        },
+        {
+          "host": "ws-4",
+          "process": "updater",
+          "account": "dana",
+          "destination": "updates.example.test"
+        },
+        {
+          "host": "ws-5",
+          "process": "updater",
+          "account": "erin",
+          "destination": "updates.example.test"
+        },
+        {
+          "host": "app-1",
+          "process": "report-job",
+          "account": "svc-report",
+          "destination": "partner.example.test"
+        },
+        {
+          "host": "backup-1",
+          "process": "backup-agent",
+          "account": "svc-backup",
+          "destination": "backup.example.test"
+        }
+      ],
+      "folder_use": [
+        {
+          "account": "alice",
+          "folder": "projects",
+          "operation": "read"
+        },
+        {
+          "account": "alice",
+          "folder": "projects",
+          "operation": "write"
+        },
+        {
+          "account": "alice",
+          "folder": "shared",
+          "operation": "read"
+        },
+        {
+          "account": "alice",
+          "folder": "shared",
+          "operation": "write"
+        },
+        {
+          "account": "bob",
+          "folder": "finance",
+          "operation": "read"
+        },
+        {
+          "account": "bob",
+          "folder": "finance",
+          "operation": "write"
+        },
+        {
+          "account": "bob",
+          "folder": "shared",
+          "operation": "read"
+        },
+        {
+          "account": "bob",
+          "folder": "shared",
+          "operation": "write"
+        },
+        {
+          "account": "carol",
+          "folder": "hr",
+          "operation": "read"
+        },
+        {
+          "account": "carol",
+          "folder": "hr",
+          "operation": "write"
+        },
+        {
+          "account": "carol",
+          "folder": "shared",
+          "operation": "read"
+        },
+        {
+          "account": "carol",
+          "folder": "shared",
+          "operation": "write"
+        },
+        {
+          "account": "dana",
+          "folder": "projects",
+          "operation": "read"
+        },
+        {
+          "account": "dana",
+          "folder": "projects",
+          "operation": "write"
+        },
+        {
+          "account": "dana",
+          "folder": "shared",
+          "operation": "read"
+        },
+        {
+          "account": "dana",
+          "folder": "shared",
+          "operation": "write"
+        },
+        {
+          "account": "erin",
+          "folder": "finance",
+          "operation": "read"
+        },
+        {
+          "account": "erin",
+          "folder": "finance",
+          "operation": "write"
+        },
+        {
+          "account": "erin",
+          "folder": "projects",
+          "operation": "read"
+        },
+        {
+          "account": "erin",
+          "folder": "projects",
+          "operation": "write"
+        },
+        {
+          "account": "svc-backup",
+          "folder": "finance",
+          "operation": "read"
+        },
+        {
+          "account": "svc-backup",
+          "folder": "finance",
+          "operation": "archive"
+        },
+        {
+          "account": "svc-backup",
+          "folder": "hr",
+          "operation": "read"
+        },
+        {
+          "account": "svc-backup",
+          "folder": "hr",
+          "operation": "archive"
+        },
+        {
+          "account": "svc-backup",
+          "folder": "projects",
+          "operation": "read"
+        },
+        {
+          "account": "svc-backup",
+          "folder": "projects",
+          "operation": "archive"
+        },
+        {
+          "account": "svc-backup",
+          "folder": "shared",
+          "operation": "read"
+        },
+        {
+          "account": "svc-backup",
+          "folder": "shared",
+          "operation": "archive"
+        },
+        {
+          "account": "svc-backup",
+          "folder": "it",
+          "operation": "read"
+        },
+        {
+          "account": "svc-backup",
+          "folder": "it",
+          "operation": "archive"
+        },
+        {
+          "account": "svc-report",
+          "folder": "finance",
+          "operation": "read"
+        },
+        {
+          "account": "admin",
+          "folder": "it",
+          "operation": "read"
+        },
+        {
+          "account": "admin",
+          "folder": "it",
+          "operation": "write"
+        },
+        {
+          "account": "svc-deploy",
+          "folder": "it",
+          "operation": "read"
+        }
+      ],
+      "file_types": [
+        "pdf",
+        "docx",
+        "xlsx",
+        "csv",
+        "txt",
+        "md",
+        "png",
+        "conf",
+        "env"
+      ],
+      "max_files": 20,
+      "admins": [
+        "admin"
+      ],
+      "tasks": [
+        {
+          "host": "backup-1",
+          "task": "nightly-backup",
+          "account": "svc-backup"
+        },
+        {
+          "host": "app-1",
+          "task": "monthly-report",
+          "account": "svc-report"
+        }
+      ],
+      "known_apps": [
+        "report-runner",
+        "deployer",
+        "portal-web",
+        "monitor"
+      ],
+      "key_use": [
+        {
+          "key": "key-report",
+          "address": "192.0.2.21"
+        },
+        {
+          "key": "key-deploy",
+          "address": "192.0.2.31"
+        },
+        {
+          "key": "key-alice",
+          "address": "192.0.2.11"
+        },
+        {
+          "key": "key-alice",
+          "address": "198.51.100.61"
+        },
+        {
+          "key": "key-monitor",
+          "address": "192.0.2.10"
+        }
+      ],
+      "remote_logins": [
+        {
+          "service": "ssh",
+          "account": "admin",
+          "address": "192.0.2.11"
+        },
+        {
+          "service": "ssh",
+          "account": "svc-deploy",
+          "address": "192.0.2.31"
+        },
+        {
+          "service": "vpn",
+          "account": "alice",
+          "address": "198.51.100.61"
+        },
+        {
+          "service": "vpn",
+          "account": "bob",
+          "address": "198.51.100.62"
+        },
+        {
+          "service": "vpn",
+          "account": "carol",
+          "address": "198.51.100.63"
+        },
+        {
+          "service": "vpn",
+          "account": "dana",
+          "address": "198.51.100.64"
+        },
+        {
+          "service": "vpn",
+          "account": "erin",
+          "address": "198.51.100.65"
+        }
+      ],
+      "max_rows": 50,
+      "table_use": [
+        {
+          "account": "svc-api",
+          "table": "orders",
+          "operation": "update"
+        },
+        {
+          "account": "svc-report",
+          "table": "invoices",
+          "operation": "export"
+        }
+      ],
+      "limitations": [
+        "Synthetic data: names, documentation addresses and example.test destinations; file and row counts stand for content, which the range never records."
+      ]
+    }
+  ],
+  "behavior_guides": [
+    {
+      "id": "BEH-RANGE-WORK",
+      "signals": [
+        "sign-ins from a staff member's own workstation or home address; now and then a password typed wrong",
+        "file reads and writes in each person's own folders; the backup reads and archives every folder",
+        "each workstation's updater fetching from updates.example.test",
+        "report-job sending reports to partner.example.test, and backup-agent sending backups to backup.example.test",
+        "the API updating a few order rows at a time, and key-report used from app-1"
+      ]
+    }
+  ],
+  "response_policies": [
+    {
+      "id": "POL-RANGE-RESPONSE",
+      "title": "Range response policy",
+      "allowed_actions": [
+        "continue_monitoring",
+        "rate_limit_logins",
+        "block_client",
+        "end_sessions",
+        "revoke_key",
+        "quarantine_file",
+        "block_destination",
+        "reset_credential",
+        "disable_account",
+        "isolate_host",
+        "lift_login_limit",
+        "unblock_client",
+        "lift_session_hold",
+        "restore_key",
+        "release_file",
+        "unblock_destination",
+        "cancel_reset",
+        "enable_account",
+        "reconnect_host"
+      ],
+      "approval_required_for": [
+        "rate_limit_logins",
+        "block_client",
+        "end_sessions",
+        "revoke_key",
+        "quarantine_file",
+        "block_destination",
+        "reset_credential",
+        "disable_account",
+        "isolate_host",
+        "lift_login_limit",
+        "unblock_client",
+        "lift_session_hold",
+        "restore_key",
+        "release_file",
+        "unblock_destination",
+        "cancel_reset",
+        "enable_account",
+        "reconnect_host"
+      ],
+      "constraints": [
+        "Every action names one target the evidence shows, and acts on the local range only.",
+        "A rate limit runs automatically only on one test client (198.51.100.0/28), for at most five minutes; every other control, undo and repair waits for an exact approval.",
+        "Never a protected target: the health checker's address and loopback, admin, svc-monitor, key-monitor, the backup and update destinations, and the monitor host."
+      ],
+      "limitations": [
+        "Synthetic range: every control acts on the local lab system only.",
+        "A rate limit runs automatically only on one test client, for at most five minutes; anything else waits for your approval.",
+        "Isolating a host and disabling an account stop everything they cover, ordinary work included."
+      ],
+      "autonomy": {
+        "eligible_actions": [
+          "rate_limit_logins"
+        ],
+        "max_in_flight": 1,
+        "max_per_window": 5,
+        "window_seconds": 900,
+        "cooldown_seconds": 0,
+        "review_due": "2027-05-25"
+      },
+      "history": {
+        "caution_seconds": 86400,
+        "counts": [
+          "rejected",
+          "failed",
+          "rolled_back",
+          "unknown",
+          "side_effect",
+          "operator_undo"
+        ]
+      },
+      "limits": {
+        "protected": {
+          "client": [
+            "127.0.0.1",
+            "::1",
+            "192.0.2.10"
+          ],
+          "account": [
+            "admin",
+            "svc-monitor"
+          ],
+          "key": [
+            "key-monitor"
+          ],
+          "destination": [
+            "backup.example.test",
+            "updates.example.test"
+          ],
+          "host": [
+            "monitor"
+          ]
+        },
+        "actions": {
+          "rate_limit_logins": {
+            "automatic": {
+              "targets": [
+                "198.51.100.0/28"
+              ],
+              "max_duration_seconds": 300,
+              "parameters": {
+                "per_minute": {
+                  "minimum": 1,
+                  "maximum": 10
+                }
+              }
+            },
+            "hard": {
+              "max_duration_seconds": 3600,
+              "max_per_target": {
+                "count": 3,
+                "window_seconds": 900
+              }
+            }
+          },
+          "block_client": {
+            "hard": {
+              "max_duration_seconds": 3600,
+              "max_per_target": {
+                "count": 3,
+                "window_seconds": 900
+              }
+            }
+          },
+          "end_sessions": {
+            "hard": {
+              "max_duration_seconds": 900,
+              "max_per_target": {
+                "count": 2,
+                "window_seconds": 3600
+              }
+            }
+          },
+          "reset_credential": {
+            "hard": {
+              "max_per_target": {
+                "count": 1,
+                "window_seconds": 3600
+              }
+            }
+          },
+          "disable_account": {
+            "hard": {
+              "max_per_target": {
+                "count": 1,
+                "window_seconds": 3600
+              }
+            }
+          },
+          "revoke_key": {
+            "hard": {
+              "max_per_target": {
+                "count": 1,
+                "window_seconds": 3600
+              }
+            }
+          },
+          "block_destination": {
+            "hard": {
+              "max_per_target": {
+                "count": 2,
+                "window_seconds": 3600
+              }
+            }
+          },
+          "quarantine_file": {
+            "hard": {
+              "max_per_target": {
+                "count": 2,
+                "window_seconds": 3600
+              }
+            }
+          },
+          "isolate_host": {
+            "hard": {
+              "max_per_target": {
+                "count": 1,
+                "window_seconds": 3600
+              }
+            }
+          }
+        },
+        "plans": {
+          "automatic_steps": 1,
+          "max_disruption": 12
+        }
+      }
+    }
+  ],
+  "mission_dependencies": [
+    {
+      "id": "DEP-RANGE-SIGNIN",
+      "function": "sign-in",
+      "criticality": "mission",
+      "depends_on": [
+        "ASSET-RANGE-WEB"
+      ]
+    },
+    {
+      "id": "DEP-RANGE-FILES",
+      "function": "file-sharing",
+      "criticality": "mission",
+      "depends_on": [
+        "ASSET-RANGE-FILES"
+      ]
+    },
+    {
+      "id": "DEP-RANGE-EGRESS",
+      "function": "partner-reports",
+      "criticality": "business",
+      "depends_on": [
+        "ASSET-RANGE-GATEWAY",
+        "ASSET-RANGE-PARTNER"
+      ]
+    }
+  ]
+}

@@ -11,6 +11,7 @@ Start with the [README](../README.md). Every word used here is in the
 | [Attach a system](guides/attach.md) | Connect a system, review it, and let Bounded Response act |
 | [Demos](guides/demo.md) | The sign-in app, the warehouse lab and the document portal |
 | [Demo script](guides/demo-script.md) | Present the warehouse lab, step by step |
+| [The range](guides/range.md) | Try every part of the loop on one lab system, with any simulated technique |
 
 ## How it works
 
@@ -50,7 +51,8 @@ Start with the [README](../README.md). Every word used here is in the
 ## Systems
 
 [Warehouse lab](systems/warehouse.md) · [Document portal](systems/portal.md) ·
-[Sign-in app and SSH host](systems/signin.md) · [Reviewed manifests](../manifests/README.md) ·
+[Sign-in app and SSH host](systems/signin.md) · [Range](systems/range.md) ·
+[Reviewed manifests](../manifests/README.md) ·
 [Technique coverage](systems/coverage.md)
 
 ## Decisions
@@ -72,8 +74,8 @@ Live records: what ran, what happened, and what was found. Each keeps the words 
 
 - [RC](releases/RC.md), [MVP](releases/MVP.md), [v2](releases/v2.md), [S: the Mapper](releases/S-mapper.md),
   [v4](releases/v4.md), [X: the cleanup](releases/X-cleanup.md), [Z: reliability](releases/Z-reliability.md),
-  [U: decision history](releases/U-history.md), [T: attack knowledge](releases/T-techniques.md)
+  [U: decision history](releases/U-history.md), [T: attack knowledge](releases/T-techniques.md),
+  [L: the attack range](releases/L-range.md)
 - [The scorecard](evaluation/scorecard.md): decisions with and without precedents
 - Draft contracts that aren't built: [orders platform](contracts/orders-v1/README.md), and the superseded
   [warehouse v1](contracts/warehouse-v1/README.md)
-- [A page that moved](warehouse-integration.md), which the lab's README still links to

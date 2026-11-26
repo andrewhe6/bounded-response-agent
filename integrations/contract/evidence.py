@@ -136,6 +136,11 @@ def focused(controls: Mapping[str, Any], target: str | None) -> Any:
     return {**controls, "controls": kept}
 
 
+def consecutive(events: list[Mapping[str, Any]]) -> bool:
+    """Each event's sequence follows the one before: none between them was lost or never recorded."""
+    return all(event["sequence"] == index for index, event in enumerate(events, events[0]["sequence"] if events else 1))
+
+
 def extends(earlier: Mapping[str, Any], later: Mapping[str, Any]) -> bool:
     """`later` is `earlier`'s run with nothing lost or changed: the same events, as far as the system
     still holds them, and perhaps newer ones after (Q12: monitoring goes on, so new events don't make
@@ -192,6 +197,11 @@ class ContractEvidence:
         if self.catalog.get("status") != "ok":
             raise ValueError("The system's reviewed reference is unavailable.")
         if not await self.is_current():
+            if unrecorded(self.data) or not consecutive(self.data["events"]):
+                # Found with the attack range (section L): events the system never recorded read as a change.
+                raise ValueError("The system could not record some of its events, so no capture of this run is "
+                                 "complete; it is analyzed again once they have left the system's log or a new run "
+                                 "starts.")
             raise ValueError("The system changed while it was captured; analyze again.")
         return self
 

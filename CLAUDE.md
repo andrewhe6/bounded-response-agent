@@ -40,6 +40,7 @@ The examples are for Windows PowerShell; on bash use `.venv/bin/python`.
 | The warehouse lab's own checks, from `bounded-response-docker\warehouse` | `python verify.py --in-process`, `python verify.py --local`, and in Docker `docker compose exec orders python verify.py` (with `--profile agent-contract` on `up`, it checks the adapter's reads too) |
 | The portal's, from `bounded-response-docker\portal` | `python verify.py --in-process` (both identity modes; `--capture` rewrites its examples), `python verify.py --local`, and in Docker `docker compose exec portal-api python verify.py` |
 | The sign-in app's and the SSH host's, from `bounded-response-docker\signin` and `\authlog` | `python verify.py --in-process`, `python verify.py --local`, and in Docker `docker compose exec signin python verify.py` (or `bastion`) |
+| The range's, from `bounded-response-docker\range` | `python verify.py --in-process`, `python verify.py --local`, and in Docker `docker compose exec range python verify.py` (its control checks need the identities attach provisions); `docker compose exec range python range_app.py console` prints its console's link |
 
 Node is optional: when it is installed, the suite also checks the dashboard's ES modules and runs
 the tests in `tests/js/`.

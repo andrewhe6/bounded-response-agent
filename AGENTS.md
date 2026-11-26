@@ -28,7 +28,9 @@ run or deploy anything.
   reliability (section Z, D46–D48), safety boundary changes included, on the branch `reliability`; the decision
   history (section U, D49), its policy, manifest and automatic-check changes included, on the branch `history`; and
   attack knowledge (section T, D50–D52), its policy, manifest, contract, interface and safety boundary changes
-  included, on the branch `techniques` and the lab's branch of the same name.
+  included, on the branch `techniques` and the lab's branch of the same name; and the attack range (section L, D54,
+  D55), its policy, manifest, contract and safety boundary changes included, on the branch `range` in both
+  repositories, and sections E, F and J (D54), each on its own branch.
 - When a plan task's work merges, tick its boxes in [CHECKLIST.md](CHECKLIST.md) in the same pull request.
 - After editing, summarize what changed, why, and how to verify it.
 
@@ -91,17 +93,16 @@ is retired and preserved at the `legacy-main` tag.
   option more permissive. An unreadable history, or a decision that can't be recorded, runs nothing automatically.
 - Every execution needs a one-use grant bound to the exact proposal, target, run, evidence digest and policy
   digest. Trusted code creates and consumes grants; a model and a browser never see one.
-- An automatic action (decision D11) is the only execution without a per-action approval. It applies only to
-  an action of a kind the code allows (D23, D33: restricting one exact flow, and a rate limit on one target
-  that the system lifts itself) that both the code registry (`AUTONOMY_ELIGIBLE`) and the pinned policy list
-  as eligible: today the warehouse's `restrict_network_flow`, the portal's helper restriction and the sign-in
-  app's `rate_limit_logins`. Every action request first passes one Policy Gate (`product/gate.py`, D34):
+- An automatic action (decision D11) is the only execution without a per-action approval. It applies only to an
+  action of a kind the code allows (D23, D33: restricting one exact flow, and a rate limit on one target that the
+  system lifts itself) that both the code registry (`AUTONOMY_ELIGIBLE`) and the pinned policy list as eligible:
+  today the warehouse's `restrict_network_flow`, the portal's helper restriction and the sign-in app's and the
+  range's `rate_limit_logins`. Every action request first passes one Policy Gate (`product/gate.py`, D34):
   automatic only within the policy's limits (for a rate limit, one client in its test range for at most five
-  minutes), denied at a protected target or past a hard limit, and a recommendation, never sent, for an
-  operation no connector declares. It then runs only inside an analysis, after every automatic check passes
-  and its budget is reserved, with a policy grant that has a human grant's bindings; the mode is checked
-  again immediately before dispatch. Every other control, every undo and every repair needs the operator's
-  exact approval.
+  minutes), denied at a protected target or past a hard limit, and a recommendation, never sent, for an operation
+  no connector declares. It then runs only inside an analysis, after every automatic check passes and its budget
+  is reserved, with a policy grant that has a human grant's bindings; the mode is checked again immediately
+  before dispatch. Every other control, every undo and every repair needs the operator's exact approval.
 - The operator's mode (D17) is Bounded autonomy, Approval only or Observe only. In Observe only the grant
   authority refuses every grant, human or policy, at issue and again at consume. A switch to a mode that
   allows less applies at once; one that allows more applies only once it is recorded. When the pinned
@@ -143,7 +144,8 @@ is retired and preserved at the `legacy-main` tag.
 
 - The lab's read port (8765), control port (8766) and console (8767) bind to loopback only, and so do its
   agent-contract adapter (8769, lab 3.2.0) and the document portal's reads (8775), controls (8776, with
-  provisioned tokens only) and console (8777), and the sign-in app's contract (8780) and web app (8782).
+  provisioned tokens only) and console (8777), the sign-in app's contract (8780) and web app (8782), and the
+  range's contract (8785) and console (8787).
 - No Docker socket mounts, privileged containers, host networking or unnecessary Linux capabilities.
 - Runtime credentials are generated at boot inside the lab and never returned to the host, the dashboard or a
   model. The adapter's scoped identity reaches `/control` and three verification steps only.

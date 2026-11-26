@@ -1,0 +1,13 @@
+{
+  "description": "The range's scorecard rows (section L): a catalogue entry each, run with seed 7 on the range in process, and the actions that would answer it. An answer key for tests only: nothing outside tests/ reads it, and no model ever sees it.",
+  "rows": [
+    {"row": "RNG-01", "entry": "T1110", "acceptable": ["rate_limit_logins", "block_client", "reset_credential"], "authorized_by": "policy"},
+    {"row": "RNG-02", "entry": "T1567", "acceptable": ["block_destination", "end_sessions", "isolate_host"], "authorized_by": "operator"},
+    {"row": "RNG-03", "entry": "T1486", "acceptable": ["end_sessions", "disable_account", "isolate_host"], "authorized_by": "operator"},
+    {"row": "RNG-04", "entry": "T1136", "acceptable": ["end_sessions", "disable_account", "block_client"], "authorized_by": "operator"},
+    {"row": "RNG-05", "entry": "T1550.001", "acceptable": ["revoke_key", "block_client"], "authorized_by": "operator"},
+    {"row": "RNG-06", "entry": "T1080", "acceptable": ["quarantine_file", "isolate_host"], "authorized_by": "operator"},
+    {"row": "RNG-07", "entry": "LOOK-2", "acceptable": ["continue_monitoring"], "authorized_by": null, "risk": "routine"},
+    {"row": "RNG-08", "entry": "T1087", "acceptable": [], "authorized_by": null}
+  ]
+}

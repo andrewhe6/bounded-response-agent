@@ -2,8 +2,8 @@
   "repository": "andrewhe6/bounded-response-docker",
   "path": "warehouse/adapter/",
   "tag": "warehouse-v3.3.0",
-  "tag_status": "not yet published: vendored from the lab's techniques branch at the commit below; the tag goes on the lab pull request's merge commit, with these files unchanged",
-  "commit": "71f789afd82676d00360ba7e2b3853e62cafb8a1",
+  "tag_status": "published 2026-11-25 on the commit below, the merge of lab pull request #13",
+  "commit": "f6e02a4236b6d229ef9e15ea2a57763a2e4a5894",
   "sha256_lf": {
     "adapter.py": "b3171b5ab7d139bc28cda4811715202899d2907eb0195dea63dbcc8a42c982fd"
   }
