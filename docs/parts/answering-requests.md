@@ -35,9 +35,11 @@ flowchart LR
    must still be current. A human grant, bound to that exact request, goes to the Execution agent. If another
    stage is running, your approval waits for it, at most a minute, and is then sent again; past that, nothing
    is approved and you are told so. A refusal says what it means: nothing was sent, and why.
-4. **Or you reject**, with an optional reason. The Response agent [re-thinks](response.md#after-you-reject-a-proposal).
+4. **Or you reject**, with an optional reason. The Response agent [re-thinks](response.md#after-you-reject-a-proposal);
+   when it can't (another stage runs, the system changed, no model call is left), the incident says why.
 5. **Or it expires**: after its 15 minutes, when the system changes under it, when the reference changes, on a
-   restart, when you switch to **Observe only**, or when you disable the instance.
+   restart, when you switch to **Observe only**, when you disable the instance, or when its incident closes (the
+   follow-up found the activity contained, say): what it answered is over.
 6. **What expired unanswered is listed** until you dismiss it, at most 24 hours: on the dashboard, in
    `requests` and on the hub. An undo that expired is listed too, and you can ask for it again.
 

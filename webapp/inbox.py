@@ -93,6 +93,26 @@ class Inbox:
                 self.inbox.remove(entry)
                 self.note_request(entry["proposal"], "expired", reason="it waited past its proposal's lifetime")
 
+    def expire_with_incident(self, incident: dict[str, Any]) -> int:
+        """FIX-9: when an incident closes, the requests it made that still wait expire with it, in the inbox and on
+        the card: what they answered is over (contained, monitored, restored, a new run), so none can be approved
+        after it. Returns how many expired."""
+        made = set((incident.get("refs") or {}).get("proposals") or [])
+        reason = f"its incident closed: {str(incident.get('summary') or incident.get('outcome') or 'it closed')[:160]}"
+        expired = 0
+        for entry in [item for item in self.inbox if item["proposal"].get("proposal_id") in made]:
+            self.inbox.remove(entry)
+            self.note_request(entry["proposal"], "expired", reason=reason)
+            expired += 1
+        if self.waiting_now() and self.response_state["proposal"].get("proposal_id") in made:
+            self.note_request(self.response_state["proposal"], "expired", reason=reason)
+            self.proposal_evidence = None
+            self.clear_response(f"The waiting request expired: {reason}.")
+            expired += 1
+        if expired:
+            self.watch.note("agent", f"{expired} waiting request(s) expired with their incident ({reason})")
+        return expired
+
     def clear_inbox(self, reason: str) -> int:
         """Withdraw every waiting request (Observe only, or the reviewed reference changed)."""
         count = len(self.inbox)
@@ -166,20 +186,24 @@ class Inbox:
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
         return JSONResponse(self.inbox_view(), headers={"Cache-Control": "no-store"})
 
-    async def rethink_from_inbox(self, entry: dict[str, Any], reason: str | None, source: str) -> bool:
+    async def rethink_from_inbox(self, entry: dict[str, Any], reason: str | None, source: str) -> bool | str:
         """Q26: a waiting request rejected while its evidence is current is answered as the card's
-        would be, Response re-thinking; one whose evidence is no longer current closes with no
-        re-think (False)."""
+        would be, Response re-thinking (True). Otherwise it closes with no re-think, and the answer is why
+        (FIX-9: the incident says so)."""
         evidence = entry["evidence"]
-        if (evidence is None or not self.can_rethink() or self.analysis_running()
-                or self.executor_state["status"] in {"running", "ready"} or self.rollback_state["status"] == "running"):
-            return False  # dropped, as before: with no re-think possible, a waiting request has no fixed answer
+        if evidence is None:
+            return "its capture wasn't kept"
+        if not self.can_rethink():
+            return "no model call is left for this analysis, or no model is set up"
+        if (self.analysis_running() or self.executor_state["status"] in {"running", "ready"}
+                or self.rollback_state["status"] == "running"):
+            return "another stage was running"
         try:
             current = await evidence.is_current()
         except Exception:
             current = False
         if not current:
-            return False
+            return "the system changed since it was proposed"
         proposal = entry["proposal"]
         self.inbox.remove(entry)
         self.note_request(proposal, "rejected", source=source, reason=reason or "the operator rejected it")
@@ -220,15 +244,18 @@ class Inbox:
             return JSONResponse({"error": "No waiting request has that ID: it was answered, replaced or expired."},
                                 status_code=409)
         proposal = entry["proposal"]
-        if data["choice"] == "reject" and await self.rethink_from_inbox(entry, reason, source):
-            return JSONResponse(self.inbox_view(), headers={"Cache-Control": "no-store"})
         if data["choice"] == "reject":
+            rethought = await self.rethink_from_inbox(entry, reason, source)
+            if rethought is True:
+                return JSONResponse(self.inbox_view(), headers={"Cache-Control": "no-store"})
             self.inbox.remove(entry)
             self.note_request(proposal, "rejected", source=source, reason=reason or "the operator rejected it")
-            self.watch.note("agent", f"operator rejected the waiting {proposal['action']} -> {proposal['target']}{where}")
+            self.watch.note("agent", f"operator rejected the waiting {proposal['action']} -> {proposal['target']}{where}; "
+                                     f"not re-thought: {rethought}")
             noted = f" (their reason, as they wrote it: \"{reason}\")" if reason else ""
             self.incident("rejected", f"the operator rejected the waiting {proposal['action']} -> {proposal['target']}"
-                                      f"{where}{noted}", refs={"proposals": [proposal["proposal_id"]]}, source=source)
+                                      f"{where}{noted}; nothing is re-thought: {rethought}",
+                          refs={"proposals": [proposal["proposal_id"]]}, source=source)
             return JSONResponse(self.inbox_view(), headers={"Cache-Control": "no-store"})
         if (self.analysis_running() or self.executor_state["status"] in {"running", "ready"}
                 or self.rollback_state["status"] == "running"):

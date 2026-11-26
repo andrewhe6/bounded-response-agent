@@ -146,3 +146,38 @@ def test_a_limit_autonomy_declines_is_saved_as_waiting_for_approval_and_a_restar
     assert [item["state"] for item in store.requests()] == ["approval"]
     s.app.state.dashboard.expire_after_restart()
     assert [(item["state"], "restarted" in item["reason"]) for item in store.requests()] == [("expired", True)]
+
+
+def test_a_request_on_the_card_expires_when_its_incident_closes(s):
+    """FIX-9: found live, a request outlived its incident (the follow-up had found the activity contained)."""
+    made = propose_a_disable(s)
+    s.app.state.incidents.close("contained", "the follow-up found it contained")
+    state, reason = state_of(s, made)
+    assert state == "expired" and reason == "its incident closed: the follow-up found it contained"
+    assert s.browser.get("/api/response").json()["proposal"] is None
+    assert s.browser.post("/api/inbox/review", json={"action_id": made["action_id"], "choice": "approve"}
+                          ).status_code == 409 and s.system.disabled == set()
+
+
+def test_a_request_in_the_inbox_expires_with_its_incident_and_no_other(s):
+    made = propose_a_disable(s)
+    keep_failing(s)  # it moves to the inbox; a rate limit answers the new flag
+    assert [item["action_id"] for item in waiting(s)] == [made["action_id"]]
+    (expire,) = s.app.state.incidents.closing
+    assert expire({"refs": {"proposals": ["DEC-000000000000"]}, "summary": "another incident"}) == 0
+    assert [item["action_id"] for item in waiting(s)] == [made["action_id"]]  # another incident's close leaves it
+    s.app.state.incidents.close("contained", "the follow-up found it contained")
+    assert waiting(s) == [] and state_of(s, made)[0] == "expired"
+
+
+def test_a_rejection_with_no_rethink_says_why_on_the_incident(s):
+    made = propose_a_disable(s)
+    keep_failing(s)
+    s.app.state.analysis_budget = None  # no model call left for a re-think
+    reply = s.browser.post("/api/inbox/review", json={"action_id": made["action_id"], "choice": "reject",
+                                                      "reason": "dana is at her desk"})
+    assert reply.status_code == 200, reply.text
+    incident = s.app.state.incidents.current or s.app.state.incidents.list(1)[0]
+    timeline = s.browser.get(f"/api/incidents/{incident['incident_id']}").json()["timeline"]
+    assert any("dana is at her desk" in entry["text"] and "nothing is re-thought: no model call is left" in entry["text"]
+               for entry in timeline), [entry["text"] for entry in timeline]

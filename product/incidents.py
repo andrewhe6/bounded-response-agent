@@ -75,6 +75,8 @@ class IncidentLog:
         self.store, self.clock = store, clock
         self._memory: OrderedDict[str, tuple[dict[str, Any], list[dict[str, Any]]]] = OrderedDict()
         self.current: dict[str, Any] | None = None
+        # FIX-9: told of each incident as it closes, after it is saved (the inbox expires its waiting requests).
+        self.closing: list[Callable[[dict[str, Any]], None]] = []
         resumed = store.open_incident() if store is not None else None
         if resumed is not None:
             self.current = resumed
@@ -142,6 +144,11 @@ class IncidentLog:
         incident.update(status="closed", closed_at=self.clock().isoformat(),
                         outcome=outcome if outcome in OUTCOMES else "closed")
         self._save(incident)
+        for listener in list(self.closing):
+            try:
+                listener(incident)
+            except Exception:  # noqa: BLE001 - a listener never stops a close
+                pass
 
     def stage_reached(self, stage: str) -> bool:
         return self.current is not None and stage in self.current["stages"]

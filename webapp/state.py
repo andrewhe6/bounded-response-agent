@@ -38,6 +38,7 @@ class State:
         # Each episode of flagged activity or restore need, with its timeline (M1d).
         self.incidents = IncidentLog(self.store)
         app.state.incidents = self.incidents
+        self.incidents.closing.append(lambda incident: self.expire_with_incident(incident))  # FIX-9
         # N7: one instance writes, under a lease in the store; every write is journaled before it is
         # sent, and what a stopped server left unsettled is reconciled before anything new runs.
         # O2b: the lease is named for the system, and its lock keeps a second instance for the same
