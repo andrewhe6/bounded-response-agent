@@ -35,3 +35,22 @@ export function get(path) {
 export function post(path, body) {
   return request(path, { method: 'POST', body: JSON.stringify(body) });
 }
+
+// FIX-10: an approval given while another stage runs waits for it, at most a minute, then is sent again.
+export const BUSY_SECONDS = 60;
+
+export async function postWhenFree(path, body, { onWait = () => {}, pause = (ms) => new Promise((done) => setTimeout(done, ms)) } = {}) {
+  for (let waited = 0; ; waited += 2) {
+    try {
+      return await post(path, body);
+    } catch (error) {
+      if (!(error.data && error.data.busy === true)) throw error;
+      if (waited >= BUSY_SECONDS) {
+        throw new Error(`Bounded Response was still busy with another stage after ${BUSY_SECONDS} s, so nothing was `
+          + 'approved: approve it again when that stage ends.');
+      }
+      if (waited === 0) onWait();
+      await pause(2000);
+    }
+  }
+}

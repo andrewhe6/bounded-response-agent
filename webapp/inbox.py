@@ -232,8 +232,9 @@ class Inbox:
             return JSONResponse(self.inbox_view(), headers={"Cache-Control": "no-store"})
         if (self.analysis_running() or self.executor_state["status"] in {"running", "ready"}
                 or self.rollback_state["status"] == "running"):
-            return JSONResponse({"error": "Bounded Response is busy with another stage; approve it again in a moment."},
-                                status_code=409)
+            # FIX-10: `busy` lets the terminal, the hub and the dashboard wait for the stage and send it again.
+            return JSONResponse({"error": "Bounded Response is busy with another stage; approve it again in a moment.",
+                                 "busy": True}, status_code=409)
         self.inbox.remove(entry)  # out of the inbox first: the card's proposal may be the same request
         if self.waiting_now():
             self.park_waiting()  # the card's waiting proposal joins the inbox (found live, Q16)

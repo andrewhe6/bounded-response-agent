@@ -1,7 +1,7 @@
 // The dashboard: one /api/overview poll per second; tabs load when opened and refresh while
 // open. Every change to the system goes through the server's exact-approval routes; the page holds no grant.
 
-import { get, post } from './api.js';
+import { BUSY_SECONDS, get, post, postWhenFree } from './api.js';
 import { byId, h, show } from './dom.js';
 import { approvalBody, renderResponse } from './response.js';
 import { confirmDialog } from './dialog.js';
@@ -84,7 +84,8 @@ const actions = {
         ? 'It is checked again first; the Execution agent then applies exactly this, once.' : 'Nothing changes in the system.'),
         ...(approve ? [] : note.parts)] });
     if (!ok) return;
-    await post('/api/inbox/review', { action_id: item.action_id, choice, ...(approve ? {} : note.value()) });
+    await postWhenFree('/api/inbox/review', { action_id: item.action_id, choice, ...(approve ? {} : note.value()) },
+      { onWait: () => flash(`Bounded Response is busy with another stage: the approval waits for it, at most ${BUSY_SECONDS} s.`) });
   }),
   dismiss: (id) => act(async () => {
     await post('/api/inbox/dismiss', { action_id: id });

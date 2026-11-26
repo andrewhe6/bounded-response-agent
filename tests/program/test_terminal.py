@@ -145,3 +145,39 @@ def test_follow_prints_the_loop_and_answers_what_waits(s):
     assert terminal.follow("signin", Asker(interactive=False), said.append, agent=agent, ask=False, polls=1,
                            sleep=lambda seconds: None) == 0
     assert not any("approve, reject or leave it" in line for line in said)
+
+
+class Answers:
+    """An instance that answers each request in turn (FIX-10)."""
+    system = "signin"
+
+    def __init__(self, answers):
+        self.answers, self.calls = list(answers), 0
+
+    def call(self, method, path, body=None):
+        self.calls += 1
+        return self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+
+
+ROW = {"where": "inbox", "id": "OP-00000000F100", "proposal": {}}
+BUSY = (409, {"error": "Bounded Response is busy with another stage; approve it again in a moment.", "busy": True})
+
+
+def test_an_approval_waits_for_a_running_stage_then_is_sent_again():
+    agent, said, slept = Answers([BUSY, BUSY, (200, {"status": "ok"})]), [], []
+    assert terminal.send_when_free(agent, ROW, "approve", say=said.append, sleep=slept.append) == (200, {"status": "ok"})
+    assert agent.calls == 3 and slept == [2, 2]
+    assert len(said) == 1 and "busy with another stage" in said[0] and "60 s" in said[0]
+
+
+def test_an_approval_still_busy_after_a_minute_approves_nothing():
+    agent = Answers([BUSY])
+    status, reply = terminal.send_when_free(agent, ROW, "approve", sleep=lambda seconds: None)
+    assert status == 409 and "nothing was approved" in reply["error"] and "after 60 s" in reply["error"]
+    assert agent.calls == 31  # at 0, 2, ... 60 seconds
+
+
+def test_a_refusal_that_isnt_busy_is_answered_at_once():
+    agent = Answers([(409, {"error": "No waiting request has that ID: it was answered, replaced or expired."})])
+    status, reply = terminal.send_when_free(agent, ROW, "approve", sleep=lambda seconds: None)
+    assert status == 409 and agent.calls == 1 and "replaced" in reply["error"]

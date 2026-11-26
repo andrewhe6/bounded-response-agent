@@ -66,6 +66,28 @@ class Stopped(Exception):
     """An execution that stops, with its reason."""
 
 
+# FIX-10: what a refusal means, in place of "No write authorized." Each says that nothing was sent.
+REFUSED = {
+    "denied_precondition": "Nothing was sent: the system, its controls or the evidence changed since it was proposed, "
+                           "or the action isn't offered now.",
+    "denied_already_in_state": "Nothing was sent: it is already in effect.",
+    "denied_audit_unavailable": "Nothing was sent: the audit journal can't be written.",
+    "denied_grant": "Nothing was sent: its one-use grant was already used or doesn't match.",
+    "denied_grant_expired": "Nothing was sent: its approval expired before it could run.",
+    "denied_not_recorded": "Nothing was sent: the operations journal couldn't record it first.",
+    "denied_ended": "Nothing was undone: the control had already ended by itself.",
+    "denied_foreign_control": "Nothing was undone: the control was changed outside Bounded Response since it applied it.",
+    "denied_not_own_control": "Nothing was undone: the control in effect isn't the one Bounded Response applied.",
+    "denied_not_in_effect": "Nothing was undone: the control is no longer in effect.",
+    "denied_needed_by_later": "Nothing was undone yet: a later control needs it, so that one is undone first.",
+    "denied_not_failed": "Nothing was repaired: the service is running.",
+}
+
+
+def refused(reason: str) -> str:
+    return REFUSED.get(reason, "Nothing was sent: it wasn't authorized.")
+
+
 def derived(operation_id: str, suffix: str) -> str:
     """A second write's own operation ID within one journaled operation (a rollback, a probe)."""
     return "OP-" + hashlib.sha256(f"{operation_id}:{suffix}".encode()).hexdigest()[:12].upper()
@@ -277,7 +299,7 @@ class ContractExecutor:
                    "Path restored, mission not restored. Trusted operator recovery required."
                    if rollback == "path_restored_mission_not_restored" else
                    "Path and mission restored." if rollback == "restored" else
-                   "No write authorized." if status == "denied" else
+                   refused(reason) if status == "denied" else
                    "Outcome unverified. Inspect the system before further action.")
         self.audit(proposal, "outcome", reason=reason, rollback=rollback, status=status, control_took_effect=took,
                    mission_requirements_met=met)
@@ -332,10 +354,14 @@ class ContractExecutor:
         else:
             mark = own[0]["sequence"]
         # A later change of the same control, on the same target for a targeted action (Q11).
-        if any(event["event_type"] == "control_changed" and event["sequence"] > mark
-               and event["detail"].get("action") in (forward.name, reversal.name)
-               and (not forward.targeted or event["detail"].get("target") == target) for event in events):
-            return "denied_foreign_control"
+        later = [event for event in events if event["event_type"] == "control_changed" and event["sequence"] > mark
+                 and event["detail"].get("action") in (forward.name, reversal.name)
+                 and (not forward.targeted or event["detail"].get("target") == target)]
+        if later:
+            # FIX-10: the system ended it itself (an expiry, or its own end), which isn't someone else's change.
+            ended = all(event["detail"].get("action") == forward.name and event["detail"].get("in_effect") is False
+                        and type(event["detail"].get("reason")) is str for event in later)
+            return "denied_ended" if ended else "denied_foreign_control"
         if not self.in_effect(forward.name, snapshot, target):
             return "denied_not_in_effect"
         # Z4a: an older control that a later one, or the mission, needs is undone after it.
@@ -409,7 +435,7 @@ class ContractExecutor:
         message = ("Path and mission restored." if status == "restored" else
                    "Path restored, mission not restored. Trusted operator recovery required."
                    if status == "path_restored_mission_not_restored" else
-                   "No write authorized." if status == "denied" else
+                   refused(reason) if status == "denied" else
                    "Rollback outcome unverified. Inspect the system before further action.")
         self.audit(record, "rollback_outcome", reason=reason, status=status, path_restored=path,
                    mission_requirements_met=mission)
@@ -476,7 +502,7 @@ class ContractExecutor:
         message = ("Service and mission restored." if status == "restored" else
                    "Service restored, mission not restored. Trusted operator recovery required."
                    if status == "service_restored_mission_not_restored" else
-                   "No write authorized." if status == "denied" else
+                   refused(reason) if status == "denied" else
                    "Repair outcome unverified. Inspect the system before further action.")
         self.audit(record, "repair_outcome", reason=reason, status=status, service_restored=service,
                    mission_requirements_met=mission)

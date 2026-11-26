@@ -14,8 +14,10 @@ and Origin check, a `script-src 'self'` CSP and no external resource, as an inst
 
 from __future__ import annotations
 
+import asyncio
 import json
 import secrets
+import time
 import webbrowser
 from pathlib import Path
 from typing import Any, Callable
@@ -82,13 +84,14 @@ def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str
 class Hub:
     """The hub's state: its port, its page token and how it reaches each attached system's instance."""
 
-    def __init__(self, port: int, *, connect: Callable[[systems.Attached], terminal.Agent | None] | None = None
-                 ) -> None:
+    def __init__(self, port: int, *, connect: Callable[[systems.Attached], terminal.Agent | None] | None = None,
+                 sleep: Callable[[float], None] = time.sleep) -> None:
         self.port = port
         self.token = secrets.token_urlsafe(32)
         self.allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
         self.allowed_origins = {f"http://{host}" for host in self.allowed_hosts}
         self.connect = connect or (lambda record: terminal.connect(record, source="hub"))
+        self.sleep = sleep  # an approval waits for a running stage (FIX-10)
 
     def authorized(self, headers: Any, *, token: bool = True) -> bool:
         return (headers.get("host") in self.allowed_hosts
@@ -123,7 +126,7 @@ class Hub:
             return 502, {"error": str(problem)}
         if row is None:
             return 409, {"error": "Nothing waits with that ID: it was answered, replaced or expired."}
-        status, reply = terminal.send(agent, row, data["choice"], reason)
+        status, reply = terminal.send_when_free(agent, row, data["choice"], reason, sleep=self.sleep)
         if status not in (200, 202):
             return 409, {"error": (reply or {}).get("error", "Bounded Response refused it.") if type(reply) is dict
                          else "Bounded Response didn't answer."}
@@ -236,7 +239,8 @@ def create_app(hub: Hub) -> Any:
             if not hub.authorized(request.headers):
                 return refused
             try:
-                status, reply = work(await body(request))
+                # Off the event loop: an approval may wait up to a minute for a running stage (FIX-10).
+                status, reply = await asyncio.to_thread(work, await body(request))
             except (ValueError, UnicodeError):
                 status, reply = 400, {"error": "The body is JSON."}
             return JSONResponse(reply, status_code=status, headers=HEADERS)

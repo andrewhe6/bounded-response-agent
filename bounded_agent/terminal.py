@@ -47,6 +47,8 @@ SOURCE = "terminal"
 POLL_SECONDS = 2.0
 OUTCOME_SECONDS = 90         # how long approve waits for the control's verified outcome
 ANALYSIS_SECONDS = 600       # how long analyze and map wait for theirs
+BUSY_SECONDS = 60            # FIX-10: how long an approval waits for a stage that is running
+BUSY_POLL_SECONDS = 2
 MONITORING = "continue_monitoring"
 Transport = Callable[[str, str, dict[str, str], bytes | None], tuple[int, Any]]
 
@@ -267,6 +269,25 @@ def send(agent: Agent, row: dict[str, Any], choice: str, reason: str | None = No
                                                         "target": item["target"], "choice": choice})
 
 
+def send_when_free(agent: Agent, row: dict[str, Any], choice: str, reason: str | None = None, *,
+                   sleep: Callable[[float], None] = time.sleep, say: Callable[[str], None] | None = None,
+                   seconds: int = BUSY_SECONDS) -> tuple[int, Any]:
+    """`send`, and while Bounded Response is busy with another stage (FIX-10), wait for it and send it again,
+    for at most `seconds`; past that, nothing is approved and the answer says so."""
+    waited = 0
+    while True:
+        status, reply = send(agent, row, choice, reason)
+        if not (status == 409 and type(reply) is dict and reply.get("busy") is True):
+            return status, reply
+        if waited >= seconds:
+            return status, {**reply, "error": f"Bounded Response was still busy with another stage after {seconds} s, "
+                                              "so nothing was approved: approve it again when that stage ends."}
+        if say is not None and waited == 0:
+            say(f"Bounded Response is busy with another stage: the approval waits for it, at most {seconds} s ...")
+        sleep(BUSY_POLL_SECONDS)
+        waited += BUSY_POLL_SECONDS
+
+
 def outcome(agent: Agent, row: dict[str, Any], say: Callable[[str], None], *, sleep: Callable[[float], None],
             seconds: float = OUTCOME_SECONDS) -> int:
     """The approved control's real outcome: applied and verified, failed, or still unknown."""
@@ -290,7 +311,7 @@ def outcome(agent: Agent, row: dict[str, Any], say: Callable[[str], None], *, sl
 
 def answer(agent: Agent, row: dict[str, Any], choice: str, say: Callable[[str], None], *,
            reason: str | None = None, sleep: Callable[[float], None] = time.sleep) -> int:
-    status, reply = send(agent, row, choice, reason)
+    status, reply = send_when_free(agent, row, choice, reason, sleep=sleep, say=say)
     if status not in (200, 202):
         say(f"Refused: {(reply or {}).get('error', 'Bounded Response refused it') if type(reply) is dict else 'no answer'}")
         return 1

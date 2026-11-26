@@ -156,3 +156,27 @@ def test_an_unpinned_manifest_never_gets_a_grant(tmp_path):
     assert asyncio.run(GrantAuthority(env.connector.grant_checks()).issue(made, report, client)) is None
     assert env.connector.restore_candidates({"run_id": made["run_id"]}, []) == []
     assert derived("OP-000000000001", "rollback") != derived("OP-000000000001", "probe")
+
+
+def test_an_undo_of_a_control_that_ended_by_itself_says_so(tmp_path):
+    """FIX-10: found live, an undo approved after its control had ended read "No write authorized"."""
+    env = connected(tmp_path)
+    made, report, client = proposed(env, "revoke_key", "key-ops", keyops_upload(env))
+    result, grants, _ = execute(env, made, report, client, tmp_path, before_write=journaled("OP-00000000AB08")[0])
+    assert result["status"] == "verified", result
+    assert env.notes.contract.end("revoke_key", reason="rotated") is not None  # the system's own act
+    undo = {"mode": "contract", "kind": "rollback", "rollback_id": "RBK-0002", "action": "restore_key",
+            "target": "key-ops", "reverses": "revoke_key", "run_id": made["run_id"],
+            "control_event_id": result["control_event_id"],
+            "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()}
+    executor = env.connector.executor(grants, RuntimeJournal(tmp_path / "j3"), journaled("OP-00000000AB09")[0])
+    assert asyncio.run(executor.check_rollback(undo)) == "denied_ended"
+    refused = asyncio.run(executor.rollback("GRANT-unused", undo))
+    assert refused["status"] == "denied" and refused["reason"] == "denied_ended"
+    assert refused["message"] == "Nothing was undone: the control had already ended by itself."
+
+
+def test_every_refusal_says_what_happened():
+    from integrations.contract.executor import REFUSED, refused
+    assert all(text.startswith("Nothing was") for text in REFUSED.values())
+    assert refused("denied_something_new") == "Nothing was sent: it wasn't authorized."

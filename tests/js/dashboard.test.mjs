@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { BUSY_SECONDS, postWhenFree } from '../../webapp/static/api.js';
 import { actionLabel, countdown, localTime, preconditionLabel, rate, RULES, setLabels, shortId, zoneLabel } from '../../webapp/static/format.js';
 import { modeView, reviewDestination, stageText, writeState } from '../../webapp/static/header.js';
 import { answeredNotice, choices, counters, evidenceNotice, listed, past, techniquesSeen, unreviewed, windowNotice } from '../../webapp/static/response.js';
@@ -324,4 +325,25 @@ test('the card says what each option counters, from D3FEND, and that a technique
   assert.equal(counters(proposal, 'continue_monitoring'), null);
   assert.equal(counters({}, 'rate_limit_logins'), null);
   assert.deepEqual(techniquesSeen({}), []);
+});
+
+test('an approval given while another stage runs waits for it, then is sent again (FIX-10)', async () => {
+  globalThis.document = { querySelector: () => null };
+  const answers = [{ ok: false, status: 409, body: { error: 'busy', busy: true } }, { ok: true, status: 200, body: { done: true } }];
+  let calls = 0;
+  globalThis.fetch = async () => {
+    const answer = answers[Math.min(calls, answers.length - 1)];
+    calls += 1;
+    return { ok: answer.ok, status: answer.status, json: async () => answer.body };
+  };
+  const told = [];
+  const reply = await postWhenFree('/api/inbox/review', { action_id: 'OP-1', choice: 'approve' },
+    { onWait: () => told.push('waiting'), pause: async () => {} });
+  assert.deepEqual(reply, { done: true });
+  assert.equal(calls, 2);
+  assert.deepEqual(told, ['waiting']);
+  calls = 0;
+  answers.splice(1);
+  await assert.rejects(postWhenFree('/api/inbox/review', {}, { pause: async () => {} }), /still busy/);
+  assert.equal(calls, BUSY_SECONDS / 2 + 1);
 });
