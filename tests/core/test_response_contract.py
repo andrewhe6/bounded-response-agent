@@ -23,7 +23,7 @@ from integrations.warehouse.grant import REVIEWED_REFERENCE_VERSION
 
 REPO = Path(__file__).resolve().parents[2]
 EVAL = REPO / "tests" / "warehouse_evaluation"
-EVIDENCE = REPO / "warehouse" / "evidence"
+EVIDENCE = REPO / "tests" / "warehouse_evidence" / "evidence"
 LAB_CODE = REPO / "tests" / "fixtures" / "warehouse_lab"
 sys.path.insert(0, str(EVAL))
 import verify_response_contract as contract  # noqa: E402

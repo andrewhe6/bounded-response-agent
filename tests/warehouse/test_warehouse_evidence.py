@@ -17,7 +17,7 @@ from integrations.warehouse import actions
 from integrations.warehouse.reference import REFERENCE_PATH, WarehouseReferenceStore as ReferenceStore
 
 REPO = Path(__file__).resolve().parents[2]
-PACKAGE = REPO / "warehouse"
+PACKAGE = REPO / "tests" / "warehouse_evidence"
 EVIDENCE = PACKAGE / "evidence"
 PROPOSED_REFERENCE = PACKAGE / "baseline" / "warehouse_reference.proposed.json"
 EVALUATION = REPO / "tests" / "warehouse_evaluation"

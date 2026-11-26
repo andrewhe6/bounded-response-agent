@@ -9,8 +9,7 @@ Start with the [README](../README.md). Every word used here is in the
 | --- | --- |
 | [Install](guides/install.md) | Install, upgrade and uninstall Bounded Response |
 | [Attach a system](guides/attach.md) | Connect a system, review it, and let Bounded Response act |
-| [Demos](guides/demo.md) | The sign-in app, the warehouse lab and the document portal |
-| [Demo script](guides/demo-script.md) | Present the warehouse lab, step by step |
+| [Demos](guides/demo.md) | The sign-in app, the warehouse lab (and how to present it) and the document portal |
 | [The range](guides/range.md) | Try every part of the loop on one lab system, with any simulated technique |
 
 ## How it works
@@ -84,5 +83,3 @@ each old task ID went.
   [U: decision history](releases/U-history.md), [T: attack knowledge](releases/T-techniques.md),
   [L: the attack range](releases/L-range.md), [H: hardening](releases/H-hardening.md)
 - [The scorecard](evaluation/scorecard.md): decisions with and without precedents, and prompt injection
-- Draft contracts that aren't built: [orders platform](contracts/orders-v1/README.md), and the superseded
-  [warehouse v1](contracts/warehouse-v1/README.md)

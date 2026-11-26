@@ -46,8 +46,7 @@ DOCS_ONLY = {"integration", "candidate, alternative", "alert", "snapshot", "cont
              "autonomous, autonomously"}
 # A system's own word, where a page is about that system: the orders platform's outbound integrations.
 ALLOWED = {"CHECKLIST.md": {"integration"}}
-HISTORY = ("docs/releases/", "docs/decisions/", "docs/contracts/warehouse-v1/", "docs/contracts/orders-v1/",
-           "tests/", "warehouse/", "integrations/warehouse/contract/")
+HISTORY = ("docs/releases/", "docs/decisions/", "tests/", "integrations/warehouse/contract/")
 
 
 def tracked(*patterns):

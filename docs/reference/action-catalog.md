@@ -123,9 +123,3 @@ It is knowledge beside the comparison: it changes no tier.
 
 A limit that is used up makes the next request wait for your approval. The policy's `review_due` date
 switches automatic actions off when it passes.
-
-## Orders platform
-
-Not built yet. Its draft contract and actions are in
-[contracts/orders-v1](../contracts/orders-v1/README.md) and
-[orders-v1/actions.md](../contracts/orders-v1/actions.md).

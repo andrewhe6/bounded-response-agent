@@ -6,8 +6,8 @@
 > exact commands are in [capture_transcript.md](capture_transcript.md).
 
 Package `0.1.0-proposal` · Evidence proposal for joint review · Evidence:
-[warehouse/evidence](../../warehouse/evidence) · Baseline:
-[warehouse_baseline_proposal.md](../../warehouse/baseline/warehouse_baseline_proposal.md)
+[warehouse_evidence/evidence](../warehouse_evidence/evidence) · Baseline:
+[warehouse_baseline_proposal.md](../warehouse_evidence/baseline/warehouse_baseline_proposal.md)
 
 ## Label map and operator-side truth
 

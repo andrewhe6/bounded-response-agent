@@ -135,4 +135,4 @@ refused. A new run (**New run** in the lab console) starts over.
 ## Related docs
 
 [Connectors](../reference/connectors.md) · [Detection](../parts/detection.md) ·
-[Execution](../parts/execution.md) · [Demo script](../guides/demo-script.md)
+[Execution](../parts/execution.md) · [Present the demo](../guides/demo.md#present-it)

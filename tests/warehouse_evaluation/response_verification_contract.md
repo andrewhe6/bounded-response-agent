@@ -349,7 +349,7 @@ compatible: all existing fields and status codes are unchanged.
 6. **Event history fails closed (C3).** Any truncated, dropped or gapped read stops the action, and
    `after` is never used to page back. It is only the post-mutation cursor (C4).
 7. **Optional drafts.** The schema v2 reference
-   ([warehouse_reference.proposed.json](../../warehouse/baseline/warehouse_reference.proposed.json),
+   ([warehouse_reference.proposed.json](../warehouse_evidence/baseline/warehouse_reference.proposed.json),
    with its draft `POL-WH-RESPONSE-01`), the G1/G2/G4 lab patch and the F1 fix are optional drafts.
    Nothing loads or applies them, and nothing in this contract depends on them. The Executor
    targets the unpatched lab and the active reviewed v1 policy, `POL-WH-RESPONSE` in

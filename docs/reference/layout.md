@@ -24,7 +24,6 @@ missing. Two rules shape the layout:
 | `config/` | Templates of the private settings, and the release's dependency lock (`requirements.lock`) |
 | `dev/` | Scripts for a clone |
 | `docs/` | These docs, and the agent contract |
-| `warehouse/` | The recorded warehouse evidence (W01 to W09) that tests and replays read |
 | `tests/` | The offline suite |
 
 ## `product/`: the core
@@ -188,4 +187,5 @@ missing. Two rules shape the layout:
 | `tests/support/` | Shared helpers: systems run in process, fake model replies, dashboards |
 | `tests/js/` | The dashboard's pure functions, with Node when it is installed |
 | `tests/fixtures/` | Vendored lab code and test manifests, pinned by `SOURCE.json` or a lock |
+| `tests/warehouse_evidence/` | The recorded warehouse evidence (W01 to W09) that tests and replays read, under neutral labels, kept apart from the answer keys |
 | `tests/warehouse_evaluation/`, `tests/portal_evaluation/`, `tests/signin_evaluation/`, `tests/range_evaluation/` | Answer keys, which nothing a model sees may read |

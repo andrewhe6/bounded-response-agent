@@ -47,7 +47,7 @@ from webapp import create_app, deps
 from webapp.mcp_tools import mcp_for
 
 REPO = Path(__file__).resolve().parents[2]
-EVIDENCE = REPO / "warehouse" / "evidence"
+EVIDENCE = REPO / "tests" / "warehouse_evidence" / "evidence"
 OUTCOMES = json.loads((REPO / "tests" / "warehouse_evaluation" / "expected_outcomes.json").read_text(encoding="utf-8"))
 PORTAL = json.loads((REPO / "tests" / "portal_evaluation" / "expected.json").read_text(encoding="utf-8"))
 # Section T: the sign-in app's rows, over its shipped manifest with agent contract 1.3.0's kinds.

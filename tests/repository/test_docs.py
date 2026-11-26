@@ -72,7 +72,7 @@ def test_every_doc_is_in_the_index():
             linked.add(((DOCS / target.partition("#")[0]).resolve()).as_posix())
     missing = [name for name in tracked("docs/*.md", "docs/**/*.md")
                if name != "docs/README.md" and (REPO / name).resolve().as_posix() not in linked
-               and name not in {"docs/contracts/agent-contract-v1/mapping.md", "docs/contracts/orders-v1/actions.md"}]
+               and name != "docs/contracts/agent-contract-v1/mapping.md"]
     assert not missing
 
 
