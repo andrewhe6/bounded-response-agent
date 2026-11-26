@@ -13,6 +13,8 @@
 #
 # It installs uv if this computer has none (pinned below, from astral.sh), and uv installs Python
 # 3.14 if needed and Bounded Response in a folder of its own, with the `bounded-agent` command on your PATH.
+# Every dependency is the version the release's lock names (config/requirements.lock, carried in the wheel),
+# checked against its hash; a mismatch installs nothing.
 # Then it checks for Docker and runs `bounded-agent setup`; on a first install, setup offers to
 # attach a Compose project that is running. It needs no sudo and changes nothing outside your home
 # folder (a clone keeps the build's own output, which git ignores). BRA_NO_SETUP=1 skips the setup.
@@ -74,8 +76,32 @@ if [ -n "$CLONE" ]; then
     WHEEL="$(ls "$OUT"/*.whl 2>/dev/null | head -n 1)"
     [ -n "$WHEEL" ] || fail "uv built no wheel from the clone."
 fi
+# The release's lock (H3a) comes from the wheel itself: every runtime dependency, pinned with its hashes.
+[ -n "$OUT" ] || OUT="$(mktemp -d)"
+case "$WHEEL" in
+    http://*|https://*)
+        say "Downloading $WHEEL ..."
+        FILE="$OUT/$(basename "$WHEEL")"
+        if command -v curl >/dev/null 2>&1; then
+            curl -fLsS -o "$FILE" "$WHEEL" || fail "the wheel couldn't be downloaded."
+        else
+            wget -qO "$FILE" "$WHEEL" || fail "the wheel couldn't be downloaded."
+        fi
+        WHEEL="$FILE"
+        ;;
+esac
+LOCK="$OUT/requirements.lock"
+uv run --no-project --quiet --python 3.14 python -c 'import sys, zipfile; open(sys.argv[2], "wb").write(zipfile.ZipFile(sys.argv[1]).read("config/requirements.lock"))' "$WHEEL" "$LOCK" \
+    || fail "the wheel carries no dependency lock (config/requirements.lock): install a release that has one."
 say "Installing Bounded Response from $WHEEL ..."
-uv tool install --force --python 3.14 "$WHEEL" || { sleep 5; uv tool install --force --python 3.14 "$WHEEL"; } || fail "uv couldn't install Bounded Response (its message is above). If a bounded-agent command still runs in another terminal (follow, dashboard, serve), stop it with Ctrl+C and run the installer again."
+uv tool install --force --python 3.14 --constraints "$LOCK" "$WHEEL" || { sleep 5; uv tool install --force --python 3.14 --constraints "$LOCK" "$WHEEL"; } || fail "uv couldn't install Bounded Response (its message is above). If a bounded-agent command still runs in another terminal (follow, dashboard, serve), stop it with Ctrl+C and run the installer again."
+# uv's tool install reads the lock's versions but not its hashes: reinstall each locked package, checked against
+# its hash, so two installs of one release get the same bytes.
+say "Checking every dependency against the release's lock ..."
+if ! uv pip install --quiet --python "$(uv tool dir)/bounded-response-agent/bin/python" --require-hashes --reinstall --no-deps -r "$LOCK"; then
+    uv tool uninstall bounded-response-agent >/dev/null 2>&1 || true
+    fail "a dependency doesn't match the release's lock (its message is above), so nothing is installed. Run the installer again; if it says the same, tell the project."
+fi
 BIN="$(uv tool dir --bin)"
 PATH="$BIN:$PATH"
 export PATH

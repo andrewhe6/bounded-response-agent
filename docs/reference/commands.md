@@ -12,7 +12,7 @@ Every command but `list` and `version` takes `--config-dir DIR` (the private fol
 | --- | --- |
 | `setup` | Creates the private folder, asks for a model, and checks this computer. Options: `--base-url`, `--model`, `--key-file FILE`, `--no-model`, `--offer-attach` |
 | `check [<system>]` | Checks this computer's setup, or one system's. It prints no secret, and says how to fix each problem. `--no-lab` skips the live checks; `--runtime-dir DIR` |
-| `version` | Prints the version, the private folder and the runtime folder |
+| `version` | Prints the version, the private folder, the runtime folder and the dependency lock's digest |
 
 ## Attach a system
 

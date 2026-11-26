@@ -238,7 +238,7 @@ def parser() -> argparse.ArgumentParser:
     drafting.add_argument("--read-token-file")
     answers_option(drafting)
     folder_options(drafting, runtime=False)
-    commands.add_parser("version", help="print the version, the private folder and the runtime folder")
+    commands.add_parser("version", help="print the version, the private folder, the runtime folder and the dependency lock")
     return top
 
 
@@ -277,6 +277,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"bounded-response-agent {__version__}")
         print(f"private folder: {paths.config_hint()}")
         print(f"runtime folder: {paths.runtime_hint()}")
+        from bounded_agent import lockfile
+        print(lockfile.summary())
         return 0
     folders(args)
     command = args.command

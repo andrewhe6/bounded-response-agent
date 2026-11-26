@@ -5,6 +5,7 @@ requirements.txt), installed without its dependencies into a temporary folder, n
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -65,7 +66,7 @@ def test_the_wheel_carries_everything_the_agent_reads_at_run_time(wheel):
                    "templates/adapter/Dockerfile", "contract_kit/system.py", "contract_kit/schemas/ready.schema.json",
                    "manifests/lock.json", "manifests/portal/manifest.json", "manifests/portal/reference.json",
                    "reference/warehouse_reference.json", "reference/attack/SOURCE.json", "deploy/Dockerfile",
-                   "config/overrides.example.toml"):
+                   "config/overrides.example.toml", "config/requirements.lock"):
         assert needed in names, needed
     # Nothing private, generated or clone-only.
     assert not [name for name in names if name.split("/")[0] in {"tests", "dev", "runtime", "secrets", ".venv", "docs"}]
@@ -90,13 +91,14 @@ def test_an_installed_agent_finds_its_files_with_no_clone_beside_it(wheel, tmp_p
         "from integrations.warehouse.reference import REFERENCE_PATH\n"
         "from bounded_agent import check_setup\n"
         "from product import techniques\n"
+        "from bounded_agent import lockfile\n"
         "portal = load('portal')\n"
         "print(json.dumps({'clone': paths.CLONE, 'root': str(paths.ROOT), 'runtime': str(paths.runtime_dir()),\n"
         "  'hint': paths.runtime_hint(), 'portal_pinned': portal.pinned, 'portal_folder': str(portal.folder),\n"
         "  'reference': REFERENCE_PATH.is_file(), 'template': paths.shipped('config/overrides.example.toml').is_file(),\n"
         "  'adapter': paths.shipped('templates/adapter/adapter.py').is_file(),\n"
         "  'techniques': techniques.knowledge() is not None,\n"
-        "  'pins': check_setup.pinned_requirements()}))\n")
+        "  'pins': check_setup.pinned_requirements(), 'lock': lockfile.digest(), 'lock_file': str(lockfile.path())}))\n")
     environment = {key: value for key, value in os.environ.items()
                    if key not in {paths.ENV, paths.RUNTIME_ENV, paths.RUNTIME_ROOT_ENV, paths.SYSTEM_ENV,
                                   "PYTHONPATH"}}
@@ -110,6 +112,9 @@ def test_an_installed_agent_finds_its_files_with_no_clone_beside_it(wheel, tmp_p
     assert found["portal_pinned"] is True and Path(found["portal_folder"]) == site / "manifests" / "portal"
     assert found["reference"] and found["template"] and found["adapter"] and found["techniques"]
     assert found["pins"] == {"mcp": "2.2.0", "openai": "3.19.2", "starlette": "1.7.0", "uvicorn": "0.54.0"}
+    # H3a: the installed program finds the release's lock beside its packages, the same bytes as the clone's.
+    assert Path(found["lock_file"]) == site / "config" / "requirements.lock"
+    assert found["lock"] == hashlib.sha256((REPO / "config" / "requirements.lock").read_bytes()).hexdigest()
 
 
 # ----- Q1c: bounded-agent setup -----

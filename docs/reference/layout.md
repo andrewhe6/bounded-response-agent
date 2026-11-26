@@ -21,7 +21,7 @@ missing. Two rules shape the layout:
 | `templates/adapter/` | The adapter: code, Dockerfile, override and examples |
 | `deploy/` | The container image and its override |
 | `install/` | The installers |
-| `config/` | Templates of the private settings |
+| `config/` | Templates of the private settings, and the release's dependency lock (`requirements.lock`) |
 | `dev/` | Scripts for a clone |
 | `docs/` | These docs, and the agent contract |
 | `warehouse/` | The recorded warehouse evidence (W01 to W09) that tests and replays read |
@@ -113,6 +113,7 @@ missing. Two rules shape the layout:
 | `private.py` | Private files and folders |
 | `ask.py` | Questions, or an answers file |
 | `vendoring.py` | Copies and checks the contract kit |
+| `lockfile.py` | The release's dependency lock: its entries, its digest, and what is installed differently |
 
 ## `integrations/contract/`: the contract connector
 
@@ -168,6 +169,7 @@ missing. Two rules shape the layout:
 | `dev/scorecard.py` | The scorecard: each row's decision with and without precedents, scored |
 | `dev/attack_knowledge.py` | Checks the vetted subset of ATT&CK and D3FEND, or trims it again from the releases |
 | `dev/coverage.py` | Writes each shipped system's technique coverage to `docs/systems/coverage.md` |
+| `dev/lock.py` | Writes the dependency lock, checks it offline, and audits it against known vulnerabilities |
 | `dev/resilience.py` | An instance with one fault, for live runs |
 
 ## `tests/`
