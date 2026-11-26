@@ -179,6 +179,38 @@ class ContractExecutor:
     def healthy(snapshot: Mapping[str, Any]) -> bool:
         return snapshot["health"]["healthy"] is True
 
+    def holding(self, name: str, snapshot: Mapping[str, Any]) -> list[str]:
+        """FIX-12: the other controls in effect that the same probe would find refusing, as `action` or `action on
+        target`. While one holds, that probe can't show `name` lifted: the path stays closed by the other."""
+        verify = self.spec(name).get("verify") or {}
+        probe = verify.get("probe")
+        if probe is None:
+            return []
+        held = []
+        for action in self.connector.manifest.actions:
+            other, check = action["name"], action.get("verify") or {}
+            if other == name or check.get("probe") != probe or check.get("applied") != "denied":
+                continue
+            entry = snapshot["controls"]["controls"].get(other) or {}
+            known = self.catalog.REGISTRY.get(other)
+            if known is not None and known.targeted:
+                held += [f"{other} on {item['target']}" for item in entry.get("targets") or [] if item.get("in_effect")]
+            elif entry.get("in_effect") is True:
+                held.append(other)
+        return held
+
+    async def lifted(self, record: Mapping[str, Any], name: str, after: Mapping[str, Any], operation: str
+                     ) -> tuple[dict[str, Any], list[str]]:
+        """The undo's verification: its own control event and the readback, which `send` checked, then the
+        manifest's probe expecting the path open, unless another control in effect still closes it (FIX-12); then
+        the undo's own effect is its verification, the mission is read on `/health`, and the result says which."""
+        verify = self.spec(name).get("verify") or {}
+        held = self.holding(name, after)
+        if held:
+            self.audit(record, "probe_skipped", probe=verify.get("probe"), held_by=held[:4])
+            return after, held
+        return await self.probe(record, verify.get("probe"), verify.get("lifted"), after, operation), held
+
     # ----- writes -----
 
     async def send(self, record: Mapping[str, Any], action: str, before: Mapping[str, Any], operation: str
@@ -320,9 +352,7 @@ class ContractExecutor:
                 return "path_not_restored"
             self.audit(proposal, "rollback_started", action=entry.reversal)
             reversed_, _ = await self.send(proposal, entry.reversal, current, derived(self.operation_id, "rollback"))
-            verify = self.spec(entry.name).get("verify") or {}
-            probed = await self.probe(proposal, verify.get("probe"), verify.get("lifted"), reversed_,
-                                      derived(self.operation_id, "rollback-probe"))
+            probed, _ = await self.lifted(proposal, entry.name, reversed_, derived(self.operation_id, "rollback-probe"))
             return "restored" if self.healthy(probed) else "path_restored_mission_not_restored"
         except Stopped as stop:
             return "rollback_apply_failed" if str(stop) in {"apply_failed", "apply_refused"} else (
@@ -400,7 +430,7 @@ class ContractExecutor:
         # A targeted control's undo names the target it was applied to (found by Q21b).
         record = {"proposal_id": rollback.get("rollback_id"), "run_id": rollback.get("run_id"),
                   "target": rollback.get("target")}
-        attempted, path, mission = False, None, None
+        attempted, path, mission, held = False, None, None, []
         reason = "denied_precondition"
         try:
             if not RUN.fullmatch(str(rollback.get("run_id"))):
@@ -419,9 +449,7 @@ class ContractExecutor:
             attempted = True
             reversed_, _ = await self.send(record, rollback["action"], current, self.operation_id)
             path = True
-            verify = self.spec(rollback["reverses"]).get("verify") or {}
-            probed = await self.probe(record, verify.get("probe"), verify.get("lifted"), reversed_,
-                                      derived(self.operation_id, "probe"))
+            probed, held = await self.lifted(record, rollback["reverses"], reversed_, derived(self.operation_id, "probe"))
             mission = self.healthy(probed)
             reason = "restored" if mission else "path_restored_mission_not_restored"
         except Stopped as stop:
@@ -432,7 +460,9 @@ class ContractExecutor:
             reason = "denied_precondition"
         status = ("denied" if reason.startswith("denied") else reason
                   if reason in {"restored", "path_restored_mission_not_restored"} else "failed")
-        message = ("Path and mission restored." if status == "restored" else
+        message = (f"Its control lifted, and the mission holds; the path stays closed by {', '.join(held)}."
+                   if status == "restored" and held else
+                   "Path and mission restored." if status == "restored" else
                    "Path restored, mission not restored. Trusted operator recovery required."
                    if status == "path_restored_mission_not_restored" else
                    refused(reason) if status == "denied" else
@@ -443,7 +473,7 @@ class ContractExecutor:
             status, message = "failed", message + " Audit persistence failed."
         return {"status": status, "message": message, "reason": reason, "action": rollback.get("action"),
                 "target": rollback.get("target"), "reverses": rollback.get("reverses"), "path_restored": path,
-                "mission_requirements_met": mission, "audit_persisted": not self.audit_failed}
+                "mission_requirements_met": mission, "held_by": held, "audit_persisted": not self.audit_failed}
 
     # ----- an operator-approved repair -----
 

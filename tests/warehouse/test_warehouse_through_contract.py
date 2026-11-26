@@ -356,3 +356,31 @@ def test_the_adapter_serves_the_lab_to_the_contract_connector(tmp_path, monkeypa
                 and item["preconditions_hold"] and item["would_stop_observed_activity"]),
                key=lambda item: item["disruption_rank"])
     assert best["action"] == "restrict_network_flow"  # what the warehouse connector proposes for a helper step
+
+
+def test_an_undo_whose_path_another_control_still_closes_is_checked_by_its_own_effect(w):
+    """FIX-12: found live (LIVE-3), the helper's account enabled again read "unverified" because its check probed
+    the helper's path, which the archive's block still closed. Now its own effect is its check, and it says why."""
+    from contract_dashboard import analyze, approve
+    from dashboard import restore
+
+    run = w.env.labs["orders"].run_id
+    w.env.request("http://orders:8001/control", {"run_id": run, "action": "block_one_destination",
+                                                 "target": "archive.example.test"}, True)
+    analyze(w)  # the outside block is flagged (R5) and monitored
+    step(w, "drop")
+    overview = analyze(w)
+    assert overview["response"]["proposal"]["action"] == "disable_account", overview["response"]
+    assert approve(w)["status"] == "verified"
+    w.tick(w.browser, w.app)
+    account = next(item for item in w.browser.get("/api/rollback").json()["candidates"]
+                   if item["action"] == "enable_account")
+    reply = w.browser.post("/api/rollback/request", json={key: account[key] for key in ("key", "action", "target")})
+    assert reply.status_code in (200, 202), reply.text
+    result = restore(w.browser, w.app)
+    assert result["status"] == "restored", result
+    assert result["message"] == ("Its control lifted, and the mission holds; the path stays closed by "
+                                 "block_one_destination.")
+    assert result["result"]["held_by"] == ["block_one_destination"]
+    controls = w.env.labs["orders"].controls()
+    assert controls["account"]["enabled"] is True and controls["destination"]["blocked"] is True
