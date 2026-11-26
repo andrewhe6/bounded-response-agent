@@ -29,6 +29,7 @@ The examples are for Windows PowerShell; on bash use `.venv/bin/python`.
 | Offline suite (about 1.5 to 2 minutes, nothing deselected) | `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider` |
 | One test file | `.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider tests\core\test_autonomy.py` |
 | The linter | `.venv\Scripts\python.exe -m ruff check .` |
+| The release gate (SHIP-3, D62): every local check a release needs, stopping at the first failure | `.venv\Scripts\python.exe dev\release_check.py` (the suite, ruff, the lock, its audit, the wheel installed in a scratch folder); `--labs ..\bounded-response-docker` adds each lab's tests and `verify.py` in process and `--local`; `--docker` adds each lab in Docker as its own project, taken down after |
 | The `bounded-agent` command in the clone | `.venv\Scripts\python.exe -m pip install -e .`, then `bounded-agent ...` |
 | Setup check from a clone, without or with the lab | `.venv\Scripts\python.exe dev\check_setup.py --no-lab` |
 | Warehouse lab and an instance together | `.venv\Scripts\python.exe dev\demo.py up`, then `status` and `down` |

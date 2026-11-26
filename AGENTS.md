@@ -205,7 +205,7 @@ this section, these boundaries hold as written.
   workflow or a local action; `tests/repository/test_ci_workflows.py` fails if `.github/workflows/` or
   `.github/actions/` holds a file. Verification is local: this suite, the lab's `verify.py` in Docker, with
   `--local` and with `--in-process`, and live checks. Run the ones a change touches before every commit, and
-  report which ran.
+  report which ran. Before a release, `dev/release_check.py` runs all of them but the live checks (D62).
 - Tests use synthetic fixtures only, with no real credentials, live systems, model calls or destructive
   commands.
 - Run only the checks relevant to the change, and report exactly which ran and whether they passed.
