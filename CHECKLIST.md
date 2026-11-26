@@ -15,8 +15,8 @@ autonomy, finished to the point where a small team that self-hosts its apps coul
 running for weeks: first on local labs and apps with synthetic data, today's boundary, then on the owner's real
 systems once tier 4's safeguards are built (D58).
 
-**Where it stands.** Sections RC, M, N, O, S, Q, X, Z, U, T, L and H are built; H reaches `main` with SHIP-1. The
-offline suite has 2417 tests. The version in the code is `4.0.0`, the only release is `v1.0.0`, and both
+**Where it stands.** Sections RC, M, N, O, S, Q, X, Z, U, T, L and H are built and on `main`. The offline suite
+has 2417 tests. The version in the code is `4.0.0`, the only release is `v1.0.0`, and both
 repositories are private. Person A (`andrewhe6`) owns the project and approves every change alone (D56).
 
 | Tier | What it is for | Areas |
@@ -38,7 +38,7 @@ host ports that never overlap. A task names its repository only when it isn't th
 
 ### SHIP: one public release
 
-- [ ] **SHIP-1 Section H on `main`.** Agent pull request [#26](https://github.com/andrewhe6/bounded-response-agent/pull/26): H's six commits, unchanged from `range`, where #25 merged because its base wasn't retargeted (D56). Its tree equals `range`'s; the offline suite passed (2419). *Merge it first: this revision's branch is stacked on it, and is retargeted to `main` before #26 merges.*
+- [x] **SHIP-1 Section H on `main`.** Agent pull request [#26](https://github.com/andrewhe6/bounded-response-agent/pull/26): H's six commits, unchanged from `range`, where #25 merged because its base wasn't retargeted (D56). Its tree equals `range`'s; the offline suite passed (2419). *Done 2026-11-25: merged as `794d17b`, whose tree is H's tip.*
 - [ ] **SHIP-2 `range-v1.0.0`.** Repo bounded-response-docker. Tagged and released on lab pull request #14's merge commit (`ae9df40`) once `verify.py` passes there in Docker, with `--local` and with `--in-process` (72, 84 and 52 checks on the branch); the vendored `tests/fixtures/range/SOURCE.json` then names the tag.
 - [ ] **SHIP-3 A local release gate (D62).** `dev/release_check.py` runs, and reports with their counts: the offline suite with nothing deselected, ruff, `dev/lock.py --check` and `--audit`, the wheel built from a copy of the tree as `tests/program/test_install.py` does and installed in a scratch tool folder, and, with `--labs <folder>`, each lab's `verify.py --in-process` and `--local`. It stops at the first failure and exits non-zero; Docker's `verify.py` run stays a person's step. Never a workflow (D12). `CLAUDE.md`'s commands table names it.
 - [ ] **SHIP-4 Release `v5.0.0`.** Depends on SHIP-1 and SHIP-3. The version moves to `5.0.0` wherever `4.0.0` is named as the current version (`pyproject.toml`, `product/__init__.py`, both installers, the README's "success looks like" line, [install.md](docs/guides/install.md) and the tests that check them). The release gate passes. `v5.0.0` is tagged on the commit that makes those changes on `main` and released with its wheel, both installers and the lock, recorded in `docs/releases/SHIP-v5.md` with the gate's numbers and what is left for a person. `v2.0.0` to `v4.0.0` are never tagged (D57), and nothing is published to a registry (D24).
