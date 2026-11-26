@@ -73,6 +73,25 @@ a restart. A value that looks like a secret is never kept.
 `bounded-agent history <system>` lists them, and `--export FILE` writes them as JSONL. `detach` offers a copy
 before it removes the runtime folder. [Decision history](decision-history.md) says what they are used for.
 
+## Records that show an edit
+
+Each line of `audit.jsonl` and `reports.jsonl` carries the digest of the line before it, and each journal's head
+(`audit.head`, `reports.head`: how many lines are chained, and the last one's digest) is sealed with a key in the
+private folder (`records.key`, made once, for you alone). The decision history keeps a chain in the store too: every
+record saved, every later step and every record pruned adds an entry with the digest of the record as it then is.
+So a line or a record that is edited, added or removed shows, and where:
+
+- `bounded-agent check <system>` checks both and says where a chain breaks; `status` and the dashboard's header
+  say so too, and `history --export` says whether the history's chain holds.
+- **A break in the decision history counts as an unreadable history** (D49): nothing runs automatically until a
+  person looks. Once you have, `bounded-agent history <system> --reseal` begins a new chain with the records as
+  they are, and the audit records it.
+- Lines written before the chain began are counted, never a break. Without the private folder (a test), the chain
+  is kept and said to be unsigned.
+
+The limit, said plainly: someone who can write both the runtime folder and the private folder can rewrite a chain
+and seal it again.
+
 ## One writer
 
 - **The writer lease** (30 seconds, renewed while the instance runs) is named for the system. Another
@@ -98,10 +117,11 @@ before it removes the runtime folder. [Decision history](decision-history.md) sa
 | The store | `product/agent_store.py` |
 | Operations, lease, lock | `product/operations.py` |
 | Journals | `product/runtime_store.py` |
+| Chains and seals | `product/chain.py` |
 | Folders | `product/paths.py` |
 | The reviewed reference | `product/reference_store.py` |
 | Manifests and locks | `integrations/contract/manifest.py`, `local_lock.py` |
-| Tests | `tests/core/test_agent_store.py`, `test_storage.py`, `test_operations.py` |
+| Tests | `tests/core/test_agent_store.py`, `test_storage.py`, `test_operations.py`, `test_records_chain.py` |
 
 ## Related docs
 

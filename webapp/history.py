@@ -249,6 +249,9 @@ class DecisionHistory:
             return {"recorded": False, "problem": f"the decision history couldn't record {self.history_problem}"}
         records = self.store.decisions(action=proposal.get("action"))
         if records is None:
+            if (self.store.history_check() or {}).get("status") == "broken":  # H4: an edit shows, and fails closed
+                return {"recorded": False, "problem": "the decision history was edited outside Bounded Response; a "
+                                                      "person must look (bounded-agent history --reseal)"}
             return {"recorded": False, "problem": "the decision history can't be read"}
         if not any(item.get("decision_id") == proposal.get("proposal_id") for item in records):
             return {"recorded": False, "problem": "this decision couldn't be recorded"}

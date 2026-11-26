@@ -62,6 +62,7 @@ missing. Two rules shape the layout:
 | `operations.py` | The operations journal, the writer lease and the system lock |
 | `agent_store.py` | The SQLite store |
 | `runtime_store.py` | The JSONL journals |
+| `chain.py` | The hash chains over the journals and the decision history, and their seals |
 | `reference_store.py` | Reads a reviewed reference |
 | `timeutil.py` | Timestamps |
 
