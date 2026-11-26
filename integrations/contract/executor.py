@@ -103,6 +103,17 @@ class ContractExecutor:
         self.before_write = before_write
         self.operation_id = getattr(before_write, "operation_id", None) or "OP-" + secrets.token_hex(6).upper()
         self.audit_failed = False
+        # FIX-2: the events this run's own writes and probes made, which the watch leaves out of its next scan;
+        # None when they can't all be named (a probe's list was cut short).
+        self.produced: list[str] | None = []
+
+    def own(self, event_ids: Any, complete: bool = True) -> None:
+        if self.produced is None:
+            return
+        if not complete:
+            self.produced = None
+            return
+        self.produced.extend(item for item in event_ids if type(item) is str)
 
     def spec(self, name: str) -> Mapping[str, Any]:
         forward = self.catalog.REGISTRY[name].reverses or name
@@ -246,6 +257,7 @@ class ContractExecutor:
             raise Stopped("foreign_control")
         if len(own) != 1 or (answer is not None and answer["control_event_id"] != own[0]["event_id"]):
             raise Stopped("apply_failed")
+        self.own([own[0]["event_id"]])
         forward = entry.reverses or action
         if entry.repair:
             done = after["health"]["services"].get(entry.target, {}).get("available") is True
@@ -272,6 +284,9 @@ class ContractExecutor:
         after = await self.snapshot(record["run_id"])
         if any(event["event_type"] == "control_changed" for event in self.since(before, after)):
             raise Stopped("foreign_control")
+        produced = answer.get("event_ids")
+        # The kit lists at most 8: a full list may have been cut short, so then nothing is named as its own.
+        self.own(produced or [], complete=type(produced) is list and len(produced) < 8)
         self.audit(record, "probe_checked", probe=name, outcome=answer["outcome"], expected=expect)
         if answer["outcome"] != expect:
             raise Stopped("verification_failed")

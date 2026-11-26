@@ -105,7 +105,10 @@ class Execution:
             result = await run(executor)
         except BaseException:
             self.reconcile_pending = True
+            self.watch.mark_own(None)
             raise
+        # FIX-2: what its own writes and probes made; a connector that can't name them leaves the scan as before.
+        self.watch.mark_own(getattr(executor, "produced", None))
         if not self.operations.finish(operation, result):
             self.reconcile_pending = True
         return result

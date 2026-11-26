@@ -122,8 +122,9 @@ anomalies.
 
 - It never calls a model, proves intent, or grants anything.
 - It never analyzes activity that a control already stopped, or its own probes.
-- It doesn't flag what happens while Bounded Response writes its own control: those few seconds of events are
-  read by the next analysis, not by the rules.
+- It never flags Bounded Response's own control and probe events: the executor names them, and the scan after a
+  write leaves only those out, so whatever else happened in those seconds is flagged as usual. A connector that
+  can't name them (the warehouse connector), or a write before a restart, leaves the whole window out instead.
 - It never invents a missing fact: an unreadable system is *down*, and the log says what to fix.
 
 ## Where to see it

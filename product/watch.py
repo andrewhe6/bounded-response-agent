@@ -179,6 +179,10 @@ class Watch:
         self.components: dict[str, Any] | None = None  # the latest scan's business counters
         # This run's events written while Bounded Response's own control or probes ran: not scanned.
         self.skipped: set[str] = set()
+        # FIX-2: the events Bounded Response's own writes and probes made since the last scan, as the executor named
+        # them; None when it couldn't (another connector, a cut list, a restart): then the whole window is skipped.
+        self.own: set[str] | None = set()
+        self.named = False  # an executor named its events since the last scan; a write nobody named counts as unknown
         self.rate_samples: deque[tuple[datetime, int]] = deque()  # the business count over the last minute
         # Flagged activity not yet analyzed: {"id", "event"}; an unhealthy-mission flag has no event.
         self.pending: list[dict[str, Any]] = []
@@ -234,6 +238,7 @@ class Watch:
                         and (item.get("event") is None or type(item.get("event")) is dict)][:200]
         self.offered = self.store.load_offered(cursor["run_id"])
         self.resync = bool(cursor.get("resync"))
+        self.own = None if self.resync else set()  # a write before a restart: its own events can't be named now
         self.resumed = cursor
         self._saved = self._cursor_key()
 
@@ -390,6 +395,15 @@ class Watch:
         """Bounded Response is about to write to the system: its probe events are its own, even across a restart."""
         self.resync = True
         self._persist()
+
+    def mark_own(self, events: Any) -> None:
+        """FIX-2: the event IDs a write and its probes made, which the next scan leaves out; anything else in that
+        window is read and flagged as usual. None (they can't be named) leaves the whole window out, as before."""
+        if events is None:
+            self.own = None
+        elif self.own is not None:
+            self.own.update(item for item in events if type(item) is str)
+        self.named = True
 
     # ----- incidents -----
 
@@ -770,11 +784,20 @@ class Watch:
             # disabled. The Execution agent's probe events are older than that; anything later is read.
             paused_at, self.paused_at = self.paused_at, None
             later = [event for event in new if paused_at is not None and _after(event, paused_at)]
-            self.note("info", f"scanning goes on from event {scan['latest_sequence']}; the Execution agent's own probe events "
-                              "were not scanned" + (f"; the {len(later)} event(s) since it was disabled are read" if later
-                                                     else ""))
-            self.skipped.update(event["event_id"] for event in new if event not in later)  # the evidence view says so
-            new = later
+            own = self.own if self.named else None
+            self.own, self.named = set(), False
+            if own is None:  # the connector couldn't name its own events: the whole window is left out, as before
+                left = [event for event in new if event not in later]
+                self.note("info", f"scanning goes on from event {scan['latest_sequence']}; the Execution agent's own probe "
+                                  "events were not scanned" + (f"; the {len(later)} event(s) since it was disabled are read"
+                                                               if later else ""))
+            else:  # FIX-2: only its own control and probe events are left out; what else happened is read
+                left = [event for event in new if event["event_id"] in own]
+                self.note("info", f"scanning goes on from event {scan['latest_sequence']}: Bounded Response's own "
+                                  f"{len(left)} control and probe event(s) are left out, and the "
+                                  f"{len(new) - len(left)} other event(s) since are read")
+            self.skipped.update(event["event_id"] for event in left)  # the evidence view says so
+            new = [event for event in new if event not in left]
             self.detector.rebaseline(scan["run_id"], scan.get("metrics"), now)
             rebased = True
             if scan["healthy"] is False and snap.get("mission_failed"):

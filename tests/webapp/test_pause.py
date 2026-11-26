@@ -178,7 +178,9 @@ def test_what_happened_while_paused_is_read_even_right_after_an_undo(s, attached
     assert s.browser.post("/api/agent/pause", json={"paused": False}).status_code == 200
     tick(s.browser, s.app)
     lines = log(s.browser)
-    assert any("the 6 event(s) since it was disabled are read" in line for line in lines), lines[-6:]
+    # FIX-2: the undo named its own events, so only those are left out and everything since is read.
+    assert any("control and probe event(s) are left out" in line and "other event(s) since are read" in line
+               for line in lines), lines[-6:]
     assert any(line.startswith("flagged: 5 failed sign-ins from 198.51.100.40") for line in lines)
 
 
