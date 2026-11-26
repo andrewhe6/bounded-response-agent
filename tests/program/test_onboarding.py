@@ -227,8 +227,26 @@ def test_a_target_the_standard_events_dont_name_is_asked_or_stops_with_its_key(t
     manifest, _ = drafting.draft(NoLogins(), ask_target=ask)
     assert [action["target_from"] for action in manifest["actions"]] == [
         "detail.client", "detail.account", "detail.client", "detail.account", "detail.account"]
-    with pytest.raises(NeedsAnswer, match='"target_from.rate_limit_logins"'):
+    # FIX-6: a script without the answers is told every key it needs at once, not only the first.
+    with pytest.raises(drafting.NeedsTargetFrom, match='"target_from.rate_limit_logins".*"target_from.reset_credential"'):
         drafting.draft(NoLogins(), ask_target=lambda item: Asker({}, interactive=False).text(
             f"target_from.{item['name']}", "where", check=drafting.target_path))
+    assert NeedsAnswer  # still what one unanswered question raises
     with pytest.raises(ValueError, match="event path"):
         drafting.draft(NoLogins(), ask_target=lambda item: "not a path!")
+
+
+def test_an_answer_that_no_recent_event_carries_is_refused():
+    """FIX-6: an answer for `target_from.<action>` must be a field recent events carry in the target's format."""
+    item = {"name": "isolate_host", "target_type": "host", "carried": {"detail.host": 4, "source_asset": 9}}
+    check = drafting.answer_check(item)
+    assert check("detail.host") == "detail.host"
+    with pytest.raises(ValueError, match="No recent event carries a host in n; recent events carry detail.host"):
+        check("n")
+    assert "detail.host (4)" in drafting.question(item)
+    # With no recent event to tell from, a well-formed path is taken, and the review checks it.
+    assert drafting.answer_check({**item, "carried": {}})("detail.machine") == "detail.machine"
+    events = [{"event_id": "x-000001", "event_type": "file_access", "outcome": "allowed", "source_asset": "ws-1",
+               "detail": {"file": "a.txt", "address": "203.0.113.5", "size": 4}}]
+    assert drafting.carried_fields(events, "ip_address") == {"detail.address": 1}
+    assert drafting.carried_fields(events, "identifier") == {"detail.address": 1, "detail.file": 1, "source_asset": 1}

@@ -197,7 +197,7 @@ give a file that holds it, as `<key>_file`.
 | `model_provider` (`openai`, `gateway` or `none`), `base_url`, `model`, `api_key_file` | Setup's questions, when attach runs it first |
 | `adapter`, `log_services`, `logs`, `health`, `mission_service`, `mission_requirement`, `business_unit`, `actions`, `probes`, `counters`, `functions` | The adapter (`logs`, `health`, `actions` and `probes` take the template's `adapter.json` shapes) |
 | `log_format_<service>` (`access`, `json`, `auth` or `patterns`); for `json`: `json_kind_field_<service>`, `json_kinds_<service>`, `json_outcome_field_<service>`, `json_detail_<service>` | How each service writes its output, when `logs` isn't given |
-| `target_from.<action>` | Where a targeted action's target comes from in an event, such as `detail.address` |
+| `target_from.<action>` | Where a targeted action's target comes from in an event, such as `detail.address`: a field the system's recent events carry. Asked only when neither a standard `login` event nor the field named for its type (`detail.destination` for a destination) says; a script without it is told every key it needs at once |
 | `app_admin_token_file` | The file that holds the app's admin token |
 | `run_up` | Run the printed `docker compose ... up -d` (a script runs it only when this is `true`) |
 | `started` | Whether the project was started with the override, when attach didn't run it |

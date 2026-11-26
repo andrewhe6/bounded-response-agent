@@ -36,10 +36,10 @@ only try it. Check the connection on its own at any time with `bounded-agent ver
 
 *To try the other way:* `bounded-agent attach` with no location finds the range by its label and drafts a
 manifest from what the range says about itself. A draft flags only refused events and the standard rules until
-you review it, which shows what the shipped manifest adds. Attach asks which event field names each action's
-target; answer with a field the range's events carry, as the shipped manifest does (`detail.address` for clients,
-`detail.user`, `detail.key`, `detail.file`, `detail.destination`, `detail.host`). Today attach takes any answer,
-and an action whose field the events don't carry is never proposed (FIX-6 in the checklist).
+you review it, which shows what the shipped manifest adds. Each targeted action's target comes from the field
+named for its type when the range's recent events carry it (`detail.destination` for a destination, as the shipped
+manifest has it); otherwise attach asks, offering the fields recent events carry, and refuses one they don't.
+The draft's `TODO.md` lists each action's field with how many events carry it, and the review shows it.
 
 ## 3. Map
 

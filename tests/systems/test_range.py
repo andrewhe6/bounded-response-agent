@@ -176,3 +176,21 @@ def test_attach_offers_the_manifest_this_build_ships():
     from bounded_agent import attach
     manifest = attach.committed_manifest("range")
     assert manifest is not None and manifest.pinned and manifest.system == "range"
+
+
+def test_a_draft_takes_each_target_from_the_field_named_for_it_as_the_reviewed_manifest_does(tmp_path):
+    """FIX-6: found live, attach asked where the range's targets come from and took `n` and another action's
+    field, so nothing could be proposed. Now the field named for each target's type, which the range's recent
+    events carry, is taken without a question, and it is where the reviewed manifest takes it from."""
+    from bounded_agent import draft as drafting
+
+    env = connect(tmp_path)
+    env.system.routine_work(120)
+    seen: dict[str, str] = {}
+    manifest, _ = drafting.draft(env.connector.client, seen=seen)  # no ask: nothing is left to ask
+    shipped = json.loads((Path(__file__).resolve().parents[2] / "manifests" / "range" / "manifest.json")
+                         .read_text(encoding="utf-8"))
+    reviewed = {item["name"]: item["target_from"] for item in shipped["actions"] if "target_from" in item}
+    drafted = {item["name"]: item["target_from"] for item in manifest["actions"] if "target_from" in item}
+    assert drafted == reviewed
+    assert all("carried by" in seen[name] and "of the" in seen[name] for name in drafted), seen

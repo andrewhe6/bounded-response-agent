@@ -78,7 +78,10 @@ def describe(manifest: dict[str, Any], reference: dict[str, Any]) -> dict[str, l
         "wording": [f"Title: {manifest['title']}", f"Mission: {manifest['mission']}",
                     f"Business: {manifest['business']['label']} ({manifest['business']['unit']})",
                     *(f"{item['name']} ({item['kind']}, on {item['target']}): {item['label']}; could stop: "
-                      f"{item['could_stop']}; costs: {item['mission_disruption']}" for item in actions)],
+                      f"{item['could_stop']}; costs: {item['mission_disruption']}"
+                      # FIX-6: where a targeted action's target comes from, which the review confirms
+                      + (f"; its target from {item['target_from']}" if item.get("target_from") else "")
+                      for item in actions)],
         "detection": [*(f"Rule {rule.get('id', '?')}: {rule.get('title', '')}" + (" (standard)" if "standard" in raw else "")
                         # T2, T7 (D50): what a match is consistent with, or that the rule isn't reviewed for it yet.
                         + (f"; consistent with {', '.join(rule['techniques']) or 'no technique'}"

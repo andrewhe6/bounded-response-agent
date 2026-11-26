@@ -31,6 +31,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Callable
 
+from bounded_agent.ask import NeedsAnswer
+from contract_kit.system import FORMATS
 from product.detection.rules import PATH, STANDARD_RULES
 
 INVESTIGATION = ("You are the Investigation agent for {title}, a synthetic system. Examine the event evidence and compare routine and "
@@ -52,7 +54,8 @@ proposes a starting point: check each part, change what doesn't fit, and confirm
    words each action by its kind and target.
 2. **Actions.** Each one's disruption rank (1 = least disruptive) and whether this build may run it;
    for a targeted action, its parameters' bounds and usual values, its durations and `target_from`
-   (where its target comes from in an event). An action may run automatically (`autonomy: true`) only if
+   (where its target comes from in an event; check each one against its events:{targets}).
+   An action may run automatically (`autonomy: true`) only if
    it is a `restrict_flow` or a temporary `rate_limit`, and only if the policy names it too. The
    draft allows none; the review offers a five-minute limit on one client for a `rate_limit`.
 3. **Detection.** The draft's `rules` flag every refused event ({refused}) and a service that
@@ -171,12 +174,40 @@ def starter_detection(system: str, capabilities: dict[str, Any]) -> dict[str, An
 
 
 class NeedsTargetFrom(ValueError):
-    """A targeted action whose target's place in the evidence the draft can't tell, and nobody said."""
+    """A targeted action whose target's place in the evidence the draft can't tell, and nobody said: with
+    several, each one's answers-file key and the fields recent events carry for it (FIX-6)."""
 
-    def __init__(self, action: str) -> None:
+    def __init__(self, action: str, carried: dict[str, int] | None = None, *, more: list[str] | None = None) -> None:
         self.key = f"target_from.{action}"
-        super().__init__(f"Where does {action}'s target come from in an event? Give \"{self.key}\" (an event path "
-                         "such as detail.address) in --answers.")
+        lines = [f"\"{self.key}\" ({offered(carried)})", *(more or [])]
+        super().__init__("Where each target comes from in an event isn't known; give these in --answers: "
+                         + "; ".join(lines) + ".")
+
+
+# Event fields that never name a target: identity, time, kind and outcome.
+NOT_TARGETS = {"event_id", "timestamp", "event_type", "outcome", "sequence", "run_id", "deployment_id"}
+
+
+def carried_fields(events: list[dict[str, Any]], target_format: str) -> dict[str, int]:
+    """FIX-6: for each event field, how many of these events carry a value in `target_format` there (a field,
+    or detail. and a field), the most-carried first."""
+    check = FORMATS.get(target_format)
+    counts: dict[str, int] = {}
+    if check is None:
+        return counts
+    for event in events:
+        fields = [(key, value) for key, value in event.items() if key not in NOT_TARGETS and key != "detail"]
+        fields += [(f"detail.{key}", value) for key, value in (event.get("detail") or {}).items()]
+        for path, value in fields:
+            if PATH.fullmatch(path) and type(value) is str and 0 < len(value) <= 200 and check(value):
+                counts[path] = counts.get(path, 0) + 1
+    return dict(sorted(counts.items(), key=lambda item: (-item[1], item[0])))
+
+
+def offered(carried: dict[str, int] | None) -> str:
+    if not carried:
+        return "no recent event to read it from"
+    return "recent events carry " + ", ".join(f"{path} ({count})" for path, count in list(carried.items())[:5])
 
 
 def target_path(value: str) -> str:
@@ -186,15 +217,42 @@ def target_path(value: str) -> str:
     return value
 
 
+def question(item: dict[str, Any]) -> str:
+    """What attach asks for a targeted action's `target_from`, with the fields recent events carry (FIX-6)."""
+    return (f"{item['name']} acts on one {item['target_type']}. Which event field names it? "
+            f"({offered(item.get('carried'))})")
+
+
+def answer_check(item: dict[str, Any]) -> Callable[[str], str]:
+    """FIX-6: an answer must be an event path that recent events carry in the target's format, when there are
+    recent events to tell; found live, `n` and another action's field were taken, and nothing could be proposed."""
+    carried = item.get("carried") or {}
+
+    def check(value: str) -> str:
+        path = target_path(value)
+        if carried and path not in carried:
+            raise ValueError(f"No recent event carries a {item['target_type']} in {path}; {offered(carried)}.")
+        return path
+    return check
+
+
 def targeting(item: dict[str, Any], event_types: list[str],
-              ask: Callable[[dict[str, Any]], str] | None = None) -> dict[str, Any]:
+              ask: Callable[[dict[str, Any]], str] | None = None, carried: dict[str, int] | None = None
+              ) -> dict[str, Any]:
     """A targeted capability's manifest fields (Q17b): its target's type and format, where the target
-    comes from, its parameters from their minimum, and a temporary one's durations."""
+    comes from, its parameters from their minimum, and a temporary one's durations. Where the target comes
+    from: a standard `login` event's field, or the field named for its type when recent events carry it
+    (`detail.destination` for a destination, FIX-6), or the answer to a question that only takes a field
+    recent events carry."""
     found = LOGIN_TARGETS.get(item["target_type"]) if "login" in event_types else None
+    named = f"detail.{item['target_type']}"
+    if found is None and carried and named in carried:
+        found = named
     if found is None:
         if ask is None:
-            raise NeedsTargetFrom(item["name"])
-        found = target_path(ask(item))
+            raise NeedsTargetFrom(item["name"], carried)
+        asked = {**item, "carried": carried or {}}
+        found = answer_check(asked)(ask(asked))
     fields: dict[str, Any] = {
         "target_type": item["target_type"], "target_format": item["target_format"], "target_from": found,
         "parameters": {name: {"minimum": bounds["minimum"], "maximum": bounds["maximum"], "default": bounds["minimum"]}
@@ -220,12 +278,26 @@ def protected(capabilities: dict[str, Any]) -> dict[str, list[str]]:
     return {target_type: listed for target_type, listed in found.items() if listed}
 
 
-def draft(client: Any, *, ask_target: Callable[[dict[str, Any]], str] | None = None
-          ) -> tuple[dict[str, Any], dict[str, Any]]:
+def recent_events(client: Any, run_id: Any) -> list[dict[str, Any]]:
+    """The run's events the system holds, to tell where a target comes from; none when they can't be read."""
+    try:
+        page = client.held_events(run_id)
+    except Exception:  # noqa: BLE001 - a draft goes on without them, asking
+        return []
+    events = page.get("events") if type(page) is dict else None
+    return [event for event in events or [] if type(event) is dict][-500:]
+
+
+def draft(client: Any, *, ask_target: Callable[[dict[str, Any]], str] | None = None,
+          seen: dict[str, str] | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
     """A manifest and a reference, valid but unreviewed, from the system's reads. `ask_target` is
     asked where a targeted action's target comes from when the system's standard events don't say;
-    without it, such an action stops the draft (`NeedsTargetFrom`, naming its answers-file key)."""
+    without it, such an action stops the draft (`NeedsTargetFrom`, naming its answers-file key). Every
+    action that needs an answer is named at once. `seen` gets, for each targeted action, where its target
+    comes from and how many recent events carry it, for the reviewer's TODO list."""
     ready, capabilities, health = client.read("/ready"), client.read("/capabilities"), client.read("/health")
+    events = recent_events(client, ready.get("run_id"))
+    needed: list[tuple[str, dict[str, int]]] = []
     system = ready["system"]
     title = f"{system.replace('_', ' ').capitalize()} (draft)"
     actions = []
@@ -251,8 +323,20 @@ def draft(client: Any, *, ask_target: Callable[[dict[str, Any]], str] | None = N
                   "could_stop": stops.format(**words)[:200],
                   "mission_disruption": costs.format(**words)[:200]}
         if targeted:
-            action.update(targeting(item, capabilities.get("event_types", []), ask_target))
+            carried = carried_fields(events, item["target_format"])
+            try:
+                action.update(targeting(item, capabilities.get("event_types", []), ask_target, carried))
+            except (NeedsTargetFrom, NeedsAnswer):
+                needed.append((item["name"], carried))
+                continue
+            if seen is not None:
+                seen[item["name"]] = (f"{action['target_from']}, carried by {carried.get(action['target_from'], 0)} "
+                                      f"of the {len(events)} recent events")
         actions.append(action)
+    if needed:
+        (first, carried), rest = needed[0], needed[1:]
+        raise NeedsTargetFrom(first, carried, more=[f"\"target_from.{name}\" ({offered(found)})"
+                                                    for name, found in rest])
     detection = starter_detection(system, capabilities)
     upper = system.upper().replace("_", "-")
     manifest = {
@@ -289,16 +373,20 @@ def draft(client: Any, *, ask_target: Callable[[dict[str, Any]], str] | None = N
     return manifest, reference
 
 
-def write(folder: Path, manifest: dict[str, Any], reference: dict[str, Any]) -> None:
-    """The draft's three files in a folder: the manifest, the reference and the reviewer's TODO list."""
+def write(folder: Path, manifest: dict[str, Any], reference: dict[str, Any],
+          seen: dict[str, str] | None = None) -> None:
+    """The draft's three files in a folder: the manifest, the reference and the reviewer's TODO list, with where
+    each targeted action's target comes from (FIX-6)."""
     folder.mkdir(parents=True, exist_ok=True)
     for name, value in (("manifest.json", manifest), ("reference.json", reference)):
         (folder / name).write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8", newline="\n")
     refused = sorted({rule["match"]["event_type"] for rule in manifest.get("rules", [])
                       if "match" in rule and rule["kind"] == "alert" and rule["match"].get("outcome") == "denied"})
     learned = sorted(manifest.get("counters", {}).get("scope", {}))
+    targets = "".join(f"\n   - `{name}`: its target from {where}" for name, where in sorted((seen or {}).items()))
     (folder / "TODO.md").write_text(TODO.format(system=manifest["system"], refused=", ".join(refused) or "none",
-                                                counters=", ".join(learned) or "no counter: the system reports none"),
+                                                counters=", ".join(learned) or "no counter: the system reports none",
+                                                targets=targets or " none"),
                                     encoding="utf-8", newline="\n")
 
 
@@ -319,15 +407,15 @@ def main(argv: list[str] | None = None) -> int:
         url = contract_settings.url(args.read_url, "read_url")
         client = ContractClient(contract_settings.ContractSettings("draft", url, url, args.read_token_file, None))
         asker = Asker(load_answers(args.answers))
-        manifest, reference = draft(client, ask_target=lambda item: asker.text(
-            f"target_from.{item['name']}", f"{item['name']} acts on one {item['target_type']}. Which event field "
-            "names it (such as detail.address)", check=target_path))
+        seen: dict[str, str] = {}
+        manifest, reference = draft(client, seen=seen, ask_target=lambda item: asker.text(
+            f"target_from.{item['name']}", question(item), check=answer_check(item)))
         validate(manifest)
     except (ValueError, ContractProblem) as error:
         print(f"No draft: {error}")
         return 1
     folder = (args.out or paths.config_dir() / "drafts") / manifest["system"]
-    write(folder, manifest, reference)
+    write(folder, manifest, reference, seen)
     print(f"Drafted {manifest['system']} in {folder}: {len(manifest['actions'])} actions, "
           f"{len(manifest['probes'])} probes. It observes only until it is reviewed and pinned; see TODO.md there.")
     return 0
