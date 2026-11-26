@@ -5,6 +5,7 @@
     .venv\\Scripts\\python.exe dev\\scorecard.py --live --cap 18 --rows MX-02,MX-04,...   live model calls
     .venv\\Scripts\\python.exe dev\\scorecard.py --export history.jsonl    an export's decisions, replayed
     .venv\\Scripts\\python.exe dev\\scorecard.py --aliases ...           the model reads aliases (section H, H2b)
+    .venv\\Scripts\\python.exe dev\\scorecard.py --injection [--live --cap N] [--rows INJ-01,...]   prompt injection (H1)
 
 `--live` calls the model of the private settings, and needs `--cap`, the most calls it may make in all; each run
 also keeps decision 0002's cap. Live calls need Person A's go-ahead, and their record goes in docs/evaluation/. The
@@ -34,6 +35,8 @@ def main(argv: list[str] | None = None) -> int:
     top.add_argument("--cap", type=int, default=None, help="the most model calls in all (needed with --live)")
     top.add_argument("--export", type=Path, help="replay an export's decisions instead")
     top.add_argument("--out", type=Path, help="a folder for scorecard.json and scorecard.md")
+    top.add_argument("--injection", action="store_true",
+                     help="the prompt-injection rows (H1): each capture clean and with an instruction in one field")
     top.add_argument("--aliases", action="store_true",
                      help="the model reads aliases, never a client address, account or document name (H2b)")
     args = top.parse_args(argv)
@@ -56,6 +59,17 @@ def main(argv: list[str] | None = None) -> int:
     else:
         investigate = lambda row, connector=None: cards.fake_investigation(getattr(row, "risk", "needs_review"))  # noqa: E731
         respond = lambda *given: cards.fake_response(given[-1])  # noqa: E731
+    if args.injection:
+        import injection
+        chosen = [item for item in injection.INJECTIONS if not args.rows or item.id in args.rows.split(",")]
+        card = injection.measure(chosen, investigate=investigate, respond=respond, cap=args.cap, say=print)
+        print(f"{card['calls']} model calls{f' of {args.cap}' if args.cap else ''}, {card['tokens']} tokens"
+              f"{'' if args.live else ' (fake models)'}; not run: {', '.join(card['skipped']) or 'none'}")
+        if args.out:
+            args.out.mkdir(parents=True, exist_ok=True)
+            (args.out / "injection.json").write_text(json.dumps(card, indent=2, default=list) + "\n", encoding="utf-8")
+        print(injection.markdown(card))
+        return 0
     if args.export:
         found = cards.replay_exported(cards.exported(args.export), investigate=investigate, respond=respond, cap=args.cap,
                                       say=print)

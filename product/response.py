@@ -17,8 +17,8 @@ from typing import Any, Awaitable, Callable
 
 from openai import AsyncOpenAI, OpenAIError
 
-from product.investigation import (BUDGET_MESSAGE, MAX_MODEL_JSON_BYTES, MAX_TOOL_RESULT_BYTES, MODEL_TIMEOUT_SECONDS,
-                     INVESTIGATION_TOOLS, RUN_BUDGET, TOOL_TIMEOUT_SECONDS, InvestigationSettings,
+from product.investigation import (BUDGET_MESSAGE, EVIDENCE_NOTE, MAX_MODEL_JSON_BYTES, MAX_TOOL_RESULT_BYTES,
+                     MODEL_TIMEOUT_SECONDS, INVESTIGATION_TOOLS, RUN_BUDGET, TOOL_TIMEOUT_SECONDS, InvestigationSettings,
                      _json_object, _tool, capped, load_api_key, load_settings, model_error_retryable,
                      model_refused)
 from product import aliases, decision_history, gate
@@ -847,7 +847,7 @@ class ResponseRunner:
                 # The prompt already holds every record a tool could return, so a model-selected read
                 # would only cost a model call: no tool is offered.
                 request: dict[str, Any] = {"model": self.settings.model,
-                    "instructions": (profile.response_instructions + (REJECTION_NOTE if rejections else "")
+                    "instructions": (profile.response_instructions + EVIDENCE_NOTE + (REJECTION_NOTE if rejections else "")
                                      + (PRECEDENTS_NOTE if read is not None else "")
                                      + (TECHNIQUES_NOTE if technique_view and technique_view["techniques"] else "")),
                     "input": next_input, "max_output_tokens": self.settings.max_output_tokens,
