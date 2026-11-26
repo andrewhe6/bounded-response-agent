@@ -171,6 +171,7 @@ missing. Two rules shape the layout:
 | `dev/attack_knowledge.py` | Checks the vetted subset of ATT&CK and D3FEND, or trims it again from the releases |
 | `dev/coverage.py` | Writes each shipped system's technique coverage to `docs/systems/coverage.md` |
 | `dev/lock.py` | Writes the dependency lock, checks it offline, and audits it against known vulnerabilities |
+| `dev/release_check.py` | The release gate (D62): the suite, ruff, the lock, its audit, the wheel installed in a scratch folder, and each lab's checks |
 | `dev/resilience.py` | An instance with one fault, for live runs |
 
 ## `tests/`

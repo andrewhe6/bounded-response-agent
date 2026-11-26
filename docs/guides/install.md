@@ -64,11 +64,11 @@ Download `install.ps1` or `install.sh` and the wheel from the
 then give it the wheel:
 
 ```powershell
-powershell -ExecutionPolicy ByPass -File install.ps1 .\bounded_response_agent-4.0.0-py3-none-any.whl
+powershell -ExecutionPolicy ByPass -File install.ps1 .\bounded_response_agent-5.0.0-py3-none-any.whl
 ```
 
 ```sh
-sh install.sh ./bounded_response_agent-4.0.0-py3-none-any.whl
+sh install.sh ./bounded_response_agent-5.0.0-py3-none-any.whl
 ```
 
 `BRA_WHEEL` names a wheel (a file or a URL) the same way. `BRA_NO_SETUP=1` skips the setup.
@@ -100,7 +100,7 @@ It needs no administrator rights and changes nothing outside your user's folders
 **Success looks like** uv's `Installed 1 executable: bounded-agent`, then:
 
 ```
-bounded-response-agent 4.0.0
+bounded-response-agent 5.0.0
 private folder: ~/.bounded-response-conf
 runtime folder: C:\Users\<you>\.bounded-response-runtime\default
 dependency lock: 33 packages, sha256 <the lock's digest>

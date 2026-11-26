@@ -106,7 +106,7 @@ def test_each_line_is_written_as_it_is_printed_to_a_file_too(monkeypatch):
 
 def test_pyproject_matches_the_pins_and_names_the_command():
     project = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    assert project["version"] == product.__version__ == "4.0.0"
+    assert project["version"] == product.__version__ == "5.0.0"
     assert project["requires-python"] == ">=3.14"
     # D26: the program is `bounded-agent`; `bra` was dropped in v4.0.0.
     assert project["scripts"] == {"bounded-agent": "bounded_agent.cli:main"}

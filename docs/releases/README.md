@@ -21,7 +21,7 @@ with its ticks and evidence links, is in the checklist it merged with.
 | Z. Reliability | D46–D48: every flag ends in an analysis, a proposal or a line that says why; trusted code answers a reply that can't be used, for approval; one Policy Gate for every request; a model that can't be reached is tried again; everything a dashboard does works from the terminal; `/mcp` needs a token; each control in effect can be undone; the rest of a long run ([the tasks][z-full]) | #21 (`7bb63ee`) | None | [Z-reliability.md](Z-reliability.md) |
 | U. Decision history | D30, D49: a record of every decision and what came of it; precedents shown and given to the Response agent as data; an option that went wrong waits for a person on that unit for a day; policy suggestions a person reviews; replay and a scorecard ([the tasks][u-full]) | #22 (`1e07f57`) | None | [U-history.md](U-history.md), [the scorecard](../evaluation/scorecard.md) |
 | T. Attack knowledge | D29, D50–D52: a vetted, pinned subset of ATT&CK 20.1 and D3FEND 1.6.0; every rule, series and limit tagged; a coverage page per system; standard rules S2–S4; the Investigation agent's hypotheses; what each option counters; plans trusted code works out; D3FEND recommendations; agent contract 1.3.0's four kinds ([the tasks][t-full]) | #23 (`e05d720`) | #13 (`f6e02a4`): `signin-v1.1.0`, `portal-v1.1.0`, `warehouse-v3.3.0` | [T-techniques.md](T-techniques.md) |
-| L. The attack range | D54, D55: a fifth lab system whose console launches any of 58 simulated techniques, a random one or several at once, with lookalikes, protected targets and faults; its reviewed manifest; its matrix ([the tasks][l-full]) | #24 (`9ff44e5`) | #14 (`ae9df40`): `range-v1.0.0` not yet tagged | [L-range.md](L-range.md) |
+| L. The attack range | D54, D55: a fifth lab system whose console launches any of 58 simulated techniques, a random one or several at once, with lookalikes, protected targets and faults; its reviewed manifest; its matrix ([the tasks][l-full]) | #24 (`9ff44e5`) | #14 (`ae9df40`), #15 (`b30ea3a`): `range-v1.0.0` | [L-range.md](L-range.md) |
 | H. Hardening | D53: prompt injection measured, what reaches the model said plainly (and aliases as a choice), a hashed dependency lock installed and audited, and chained journals and decision history ([the tasks][h-full]) | #25 (merged into `range`), #26 (to `main`) | None | [H-hardening.md](H-hardening.md) |
 
 ## Releases
@@ -32,7 +32,7 @@ with its ticks and evidence links, is in the checklist it merged with.
 | `v2.0.0` | Would have been section N's merge, `06acdc9` | Never tagged (D57) |
 | `v3.0.0` | Would have been section O's, after its live checks | Never tagged (D57) |
 | `v4.0.0` | Would have been section X's merge, `a1bfabd` | Never tagged (D57). The version in the code is still `4.0.0` |
-| `v5.0.0` | `main`, with sections Q to H | The next release: task SHIP-4 in the checklist |
+| `v5.0.0` | `main`, with sections N to H | Tagged and released by task SHIP-4: [SHIP-v5.md](SHIP-v5.md) |
 
 Nothing is published to a registry (D24). The lab's releases are listed in its repository, one changelog per app.
 
