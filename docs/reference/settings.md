@@ -110,6 +110,7 @@ All on `127.0.0.1`.
 | 8765, 8766, 8767, 8769 | The warehouse lab: reads, controls, console, adapter |
 | 8775, 8776, 8777 | The document portal: reads, controls, console |
 | 8780, 8782 | The sign-in app: contract, web app |
+| 8785, 8787 | The range: contract, console (8786 is kept for a web front) |
 
 ## Compose labels
 

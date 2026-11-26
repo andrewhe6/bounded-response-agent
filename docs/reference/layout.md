@@ -184,4 +184,4 @@ missing. Two rules shape the layout:
 | `tests/support/` | Shared helpers: systems run in process, fake model replies, dashboards |
 | `tests/js/` | The dashboard's pure functions, with Node when it is installed |
 | `tests/fixtures/` | Vendored lab code and test manifests, pinned by `SOURCE.json` or a lock |
-| `tests/warehouse_evaluation/`, `tests/portal_evaluation/` | Answer keys, which nothing a model sees may read |
+| `tests/warehouse_evaluation/`, `tests/portal_evaluation/`, `tests/signin_evaluation/`, `tests/range_evaluation/` | Answer keys, which nothing a model sees may read |

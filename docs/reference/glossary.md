@@ -52,7 +52,7 @@ An instance runs one loop. Each part of it is a **stage**.
 | Term | Meaning |
 | --- | --- |
 | **system** | Anything attached, or that could be. |
-| **lab system** | One of ours, in the `bounded-response-docker` repository: the **warehouse lab**, the **document portal**, the **sign-in app** and the **SSH host**. |
+| **lab system** | One of ours, in the `bounded-response-docker` repository: the **warehouse lab**, the **document portal**, the **sign-in app**, the **SSH host** and the **range**. |
 | **Compose project** | A system as Docker Compose names it. Used only when talking to Docker. |
 | **app** | A program that doesn't serve the agent contract. |
 | **agent contract** | The HTTP interface a system serves so that Bounded Response can read and control it. |
@@ -60,7 +60,9 @@ An instance runs one loop. Each part of it is a **stage**.
 | **connector** | The code that knows one kind of system: the contract connector (any system that serves the agent contract) and the warehouse connector. |
 | **override** | The Compose file Bounded Response adds to a project. The project's own files never change. |
 | **run** | One life of a system, named by its run ID. A reset starts a new run. |
-| **lab console** | The warehouse lab's own page, for the lab operator. Bounded Response never reads it. |
+| **lab console** | A lab system's own page, for the lab operator (the warehouse lab's, the portal's, the range's). Bounded Response never reads it. |
+| **range** | The lab system built to exercise the whole loop: a synthetic company whose console launches simulated techniques. |
+| **catalogue** | The range's simulated techniques, lookalikes and entries aimed at a protected target: the lab operator's ground truth, never evidence. |
 | **target** | What an action acts on: one flow, one client, one account, one host. |
 | **unit** | One piece of activity a control can stop. For the warehouse lab: a flow of host, process, account and destination. |
 
