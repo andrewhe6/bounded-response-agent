@@ -82,5 +82,6 @@ each old task ID went.
   [X: the cleanup](releases/X-cleanup.md), [Z: reliability](releases/Z-reliability.md),
   [U: decision history](releases/U-history.md), [T: attack knowledge](releases/T-techniques.md),
   [L: the attack range](releases/L-range.md), [H: hardening](releases/H-hardening.md),
-  [SHIP: the v5.0.0 release](releases/SHIP-v5.md), [LIVE: the live milestone](releases/LIVE-milestone.md)
+  [SHIP: the v5.0.0 release](releases/SHIP-v5.md), [LIVE: the live milestone](releases/LIVE-milestone.md),
+  [FIX: the live checks](releases/FIX-checks.md)
 - [The scorecard](evaluation/scorecard.md): decisions with and without precedents, and prompt injection
