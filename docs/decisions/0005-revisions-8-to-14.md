@@ -1,9 +1,10 @@
-# 0005: Revisions 8 to 12, and sections X, Z, U and T
+# 0005: Revisions 8 to 14, and sections X, Z, U, T, L and H
 
 **Status: accepted, 2026-11-19 to 2026-11-25 (decisions D25–D55).** Person A decided; the notes under D25 say what
-also needs Person B. This is the decisions' full text, moved here from [CHECKLIST.md](../../CHECKLIST.md#decisions) on
-2026-11-24, which keeps one line each. The words are those of their time: the agents were renamed by D37, and D42 set
-one [glossary](../reference/glossary.md).
+also needed Person B, until D56 ([0006](0006-revision-15.md)) made Person A the only approver. This is the decisions'
+full text, moved here from the checklist on 2026-11-24; [the decisions index](README.md) keeps one line each. The
+words are those of their time: the agents were renamed by D37, and D42 set one
+[glossary](../reference/glossary.md).
 
 ## Revision 8 (2026-11-19)
 
@@ -25,7 +26,7 @@ Person A made these decisions while planning:
 
 Person A made these decisions while planning, and approved the contract and interface changes they cause:
 
-- **D25, note for revision 9.** Q8–Q16 land on the branch `attach` in Q's pull request (#19), one commit per task, each pushed once its local checks pass; `v4.0.0` is tagged after them. The lab's part (Q14, Q15) is built on a branch `attach` in bounded-response-docker, from its `main`. Person A approved agent contract 1.1.0 (D32), the connector interface's changes, the policy format's changes and D33's second autonomy kind; Person B reviews them in the pull requests. Live checks for Q8–Q16 have their own cap of 60 model calls, recorded in [docs/releases/v4.md](../releases/v4.md).
+- **D25, note for revision 9.** Q8–Q16 land on the branch `attach` in Q's pull request (#19), one commit per task, each pushed once its local checks pass; `v4.0.0` is tagged after them. The lab's part (Q14, Q15) is built on a branch `attach` in bounded-response-docker, from its `main`. Person A approved agent contract 1.1.0 (D32), the connector interface's changes, the policy format's changes and D33's second autonomy kind; Person B reviews them in the pull requests. Live checks for Q8–Q16 have their own cap of 60 model calls, recorded in [docs/releases/Q-attach.md](../releases/Q-attach.md).
 - **D32. Attach like USB-C.** Every system's events reach the core in one format, read by the same agents, and every action is one kind of request through one policy gate; a system attaches with a connector or an adapter's configuration and a reviewed manifest. Agent contract 1.1.0 is additive: operations with parameters (a target type, a target pattern and bounded parameters), temporary controls the system lifts itself, systems with no actions (observed only), standard event types and a `rate_limit` kind. The agent still only pulls (D19).
 - **D33. Rate-limit autonomy.** Amends D23. A second kind is eligible for bounded autonomy: a `rate_limit` on one client the policy lists as eligible, for at most 300 seconds, expired by the system itself, when the code, the pinned manifest and the pinned policy all list it. Protected targets are denied. Restricting one flow stays eligible; both are on by default in bounded-autonomy mode.
 - **D34. One policy gate.** Every action request, whoever makes it, has one of four outcomes from trusted code: automatic (within the configured limits), approval (greater impact; checked again before it runs), denied (over a hard limit or at a protected target) or recommendation (no connector supports it; saved for review, never sent). A plan's combined impact is checked, repeated actions are capped, and the action ID is the operation ID that makes a retry harmless.
@@ -58,7 +59,7 @@ Person A made these decisions while planning:
 
 Person A made these decisions while making section Q's open tasks specific:
 
-- **D25, note for revision 12.** Q17–Q28 stay on the branch `attach` in pull request #19, with their lab changes in lab pull request #12, and `v4.0.0` is tagged after them. Person A approves all of them alone, Q24–Q28 included (replacing revision 11's note on them), and agent contract 1.2.0 (D44). One agent builds them in the order under [Building Q17–Q28][q-full], pushing each task's commit once its checks pass, and stops for every step that needs a person. Their live checks are one session with a new cap of 60 model calls, recorded in [docs/releases/v4.md](../releases/v4.md).
+- **D25, note for revision 12.** Q17–Q28 stay on the branch `attach` in pull request #19, with their lab changes in lab pull request #12, and `v4.0.0` is tagged after them. Person A approves all of them alone, Q24–Q28 included (replacing revision 11's note on them), and agent contract 1.2.0 (D44). One agent builds them in the order under [Building Q17–Q28][q-full], pushing each task's commit once its checks pass, and stops for every step that needs a person. Their live checks are one session with a new cap of 60 model calls, recorded in [docs/releases/Q-attach.md](../releases/Q-attach.md).
 - **D44. Declared protected targets.** Agent contract 1.2.0, MINOR and additive: a targeted action may list the targets the system always refuses (`protected_targets`), so attach's draft protects them without a person typing them. The draft adds loopback for address targets, and the review shows them for the person to confirm or add to.
 - **Amendments.** D38: after the pin, the review restarts the system's agent once instead of the agent noticing the pin by itself. D39: no desktop notifications (Q20d dropped), and the terminal's live view is `bounded-agent follow`, since "console" is the lab's. D40: attach asks whether to start the agent at login, yes by default. D41: a re-thought proposal is judged by the gate like any other, so one within the automatic limits runs on its own.
 - No Person B confirmation is needed for revision 12's decisions (D25's note for revision 12).

@@ -1,0 +1,93 @@
+# Decisions
+
+Why Bounded Response is built the way it is: one line for each decision in force, and the file with its full text.
+Each file keeps the words of its time. A task that would cross a decision stops and asks (see
+[AGENTS.md](../../AGENTS.md#change-control)).
+
+| File | Decisions |
+| --- | --- |
+| [0001](0001-repositories.md) | Repositories and ownership (D2) |
+| [0002](0002-autonomy-policy.md) | The policy format and the model budget, with its amendments |
+| [0003](0003-product.md) | From demo to product (D14–D17) |
+| [0004](0004-connectable-systems.md) | Connectable systems (D18–D24) |
+| [0005](0005-revisions-8-to-14.md) | Revisions 8 to 14: attaching, the loop, the cleanup, reliability, the decision history, attack knowledge, the range and hardening (D25–D55) |
+| [0006](0006-revision-15.md) | Revision 15: from a lab tool to a product (D56–D62) |
+
+D1–D13 have their full text in [revision 7's checklist][rev7-decisions].
+
+## Revisions 1–7 (2026-11-09 to 2026-11-18)
+
+- **D1.** The plan left A and B unnamed; P0.2 then named them. *Superseded by D56.*
+- **D2.** Two repositories: the agent, and bounded-response-docker with one folder per application ([0001](0001-repositories.md), amended 2026-11-10).
+- **D3.** No fixed deadline. *Its checkpoints R1–R3 and their time estimates are retired; each tier's done-when boxes gate it.*
+- **D4.** `rainem-bigChanges` became the baseline on `main`. The old `bounded_response/` package is retired and kept at the `legacy-main` tag.
+- **D5.** The course's project description was the target, and checkpoint RC came first. *Done.*
+- **D6.** The description's six alternatives are built in the warehouse Docker lab. *The reporting demo it kept was removed by D10.*
+- **D7.** Lab gaps G1, G2 and G4 became lab contract v2.
+- **D8.** Change control for the MVP (section M): Person A approves alone, on one `mvp` branch per repository. *Superseded by D56.*
+- **D9.** A living lab: ambient traffic, more services, a second destination and workstation, three attack variants and a lab console on loopback (lab contract 3.0.0).
+- **D10.** The reporting demo is removed; `server.py` became `webapp/`; state persists in SQLite under `runtime/` (never a grant); the dashboard became an operator console.
+- **D11.** Bounded autonomy for one control, on by default, with a way to turn it off and a budget; every other control, undo and repair is human-approved. *Amended by D23.*
+- **D12.** No CI. Verification is local: the offline suite, the lab's `verify.py` in its three modes, and live checks. *With D62's release gate.*
+- **D13.** The MVP's releases and live checks (60 model calls, [M-mvp.md](../releases/M-mvp.md)).
+- **D14.** Change control for the product (section N), as D8. *Superseded by D56.*
+- **D15.** A connector core: generic code reaches a system only through a connector and never imports one.
+- **D16.** Detection: rules as reviewed data, and learned anomalies; a flag starts an analysis and never proves intent.
+- **D17.** Restricted autonomy, durably: three modes, revocation when the policy changes, the journal before dispatch, reconciliation, a writer lease, the headless watch, `BRA_CONFIG_DIR` and the `bra` command.
+- **D18.** Change control for connectable systems (section O), as D14; live checks within 60 model calls. *Superseded by D56; its live checks are D57's milestone.*
+- **D19.** One agent contract, pulled: any Docker system serves it, natively or through an adapter, and Bounded Response ships one connector for it.
+- **D20.** Reviewed manifests, their digests pinned in a committed lock; an unpinned or edited manifest observes only. *Amended by D27.*
+- **D21.** Read-only container-runtime reach for opted-in local projects; container-level controls deferred. *Amended by D26 and D31.*
+- **D22.** One instance per system, with its own runtime folder, lease, budget and port.
+- **D23.** Bounded autonomy by kind: today one kind, restricting one exact flow, when the system's pinned manifest and policy both list it. *Amended by D33.*
+- **D24.** A second system, the document portal; no image or package is published to a registry. *With D61.*
+
+## Revisions 8–14 (2026-11-19 to 2026-11-25)
+
+Full text: [0005](0005-revisions-8-to-14.md).
+
+- **D25. Change control.** Each section on its own branch, one commit per task, one pull request per repository. *Superseded by D56.*
+- **D26. Install and attach.** Installed like a program, from its release; `bounded-agent attach` does the rest, with fixed read-only Compose commands, for local Docker Compose projects with synthetic data whose owners agreed. *D58 plans real systems.*
+- **D27. Local pinning.** A person's review pins an attached system's manifest and reference in a local lock.
+- **D28. The Mapper agent.** A pinned map changes the comparison; an unreviewed one only adds caution.
+- **D29. Attack knowledge.** A vetted subset of ATT&CK and D3FEND; a tag is never proof or authority. *Settled by D50.*
+- **D30. Decision history.** Recorded and consulted; it never grants or relaxes anything. *Settled by D49.*
+- **D31. More options.** More controls, container-level ones always after approval, and choices that apply none (area OPT).
+- **D32. Attach like USB-C.** One event format, one kind of request, one Policy Gate; agent contract 1.1.0.
+- **D33. Rate-limit autonomy.** A second kind that may run automatically: one client, at most 300 seconds, lifted by the system.
+- **D34. One Policy Gate.** Automatic, approval, denied or recommendation, for every request.
+- **D35. Own options.** The Response agent may make a plan; it needs approval the first time, and a person may pin it. *Amended by D51.*
+- **D36. The inbox.** A request waits while the instance goes on, and is judged again when approved.
+- **D37. The agents' names.** Detection, Investigation, Response and Mapper.
+- **D38. The simplest connection.** Attach watches at once; one confirmation lets it act; a Compose label says how a service attaches.
+- **D39. Approve anywhere.** The dashboard, the terminal and the hub, with the same checks and record; analyses with no dashboard open, for an attached system. *Amended by D60: notifications, notify only.*
+- **D40. Disable, enable, detach.** In place, persistently, offering the undo of what it left.
+- **D41. One loop.** Mapping at attach, at most two re-thinks per incident, one follow-up per action and three per incident.
+- **D42. Clean up.** One glossary, one index, one style; nothing behaves differently.
+- **D43. Everyday use.** A demo, recipes, reports, a daily model budget (area USE and MODEL).
+- **D44. Declared protected targets.** Agent contract 1.2.0.
+- **D45. Evidence on a long run.** Evidence is the window, not the whole run. *Amended by D48.*
+- **D46. Every flag has an answer.** Trusted code answers a reply that can't be used, for approval; a model that can't be reached is tried again until the flags leave the window; with no model, nothing is proposed.
+- **D47. Undo what is in effect, from every place.** Each control in effect can be undone; what a dashboard does works from the terminal; `/mcp` needs the local API token.
+- **D48. The rest of a long run.** The warehouse connector and the window as a setting; approved changes and answered activity carried over; options reviewed against the run's flows.
+- **D49. How the history counts.** Six things make an option wait for a person for at least 24 hours; nothing in the history makes one more permissive.
+- **D50. Techniques are evidence.** ATT&CK 20.1 and D3FEND 1.6.0, pinned; tags from reviewed rules and the Investigation agent's hypotheses, beside the comparison; none changes an action, a rank, a tier or a grant.
+- **D51. Countermeasures it works out itself.** Trusted code derives plans from the techniques seen and the declared operations; each is an own option that needs approval the first time; a missing countermeasure is a D3FEND recommendation, never sent.
+- **D52. Agent contract 1.3.0.** Four targeted, reversible kinds that always need approval: `block_client`, `end_sessions`, `reset_credential`, `quarantine_file`.
+- **D53. Change control for H and K.** Person A approves sections H and K alone. *Superseded by D56.*
+- **D54. Change control for L, E, F and J.** Person A approves sections L, E, F and J alone. *Superseded by D56.*
+- **D55. The attack range.** A fifth lab system, `range/`, that exercises the whole loop; its catalogue and console are the lab operator's ground truth, never evidence; only a rate limit on one test client, for at most five minutes, runs automatically there.
+
+## Revision 15 (2026-11-25)
+
+Full text: [0006](0006-revision-15.md).
+
+- **D56. Change control: Person A alone.** Every change, the safety boundaries included once their decision is recorded; one branch per area, one commit per task; a stacked pull request retargeted to `main` before its base merges.
+- **D57. Tiers and areas.** Open work in five tiers by priority, each task named by its area; the orders platform retired; `v2.0.0`–`v4.0.0` never tagged, `v5.0.0` next; one live milestone.
+- **D58. Real systems.** Own Compose apps, then Linux hosts, remote Docker hosts and Kubernetes; Observe only first, Approval only after a reviewed observation period, automatic actions only after their own opt-in; the boundaries hold as written until task REAL-1.
+- **D59. Operators.** Several operators, each signed in and named in the record; the hub stays on loopback, reached through a tunnel.
+- **D60. Notifications, notify only.** They say what happened and link to the dashboard; they never answer a request.
+- **D61. Distribution.** Both repositories public at `v5.0.0`; still no registry.
+- **D62. Verification.** No CI; a local release gate.
+
+[rev7-decisions]: https://github.com/andrewhe6/bounded-response-agent/blob/053760a535d6e67d204eb9e0458b2e7701b3d830/CHECKLIST.md#decisions-already-made-2026-11-09

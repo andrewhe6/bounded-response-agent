@@ -123,7 +123,7 @@ missed. `bounded-agent dashboard` shows both systems on one page. Then
 folders.
 
 The same claims run offline (`tests/systems/test_usbc_demo.py` names the test for each), and the live
-record is in [releases/v4.md](../releases/v4.md#attach-like-usb-c-q8-q16).
+record is in [releases/Q-attach.md](../releases/Q-attach.md#attach-like-usb-c-q8-q16).
 
 ## The warehouse lab
 

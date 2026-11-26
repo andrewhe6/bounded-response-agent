@@ -99,13 +99,13 @@ connects an app) to [Q's done-when](#q-attach-to-any-system).
 
 Decisions D26, D27, D32–D41 and D44. Built: agent pull request #19, squash commit `caee620`, 2026-11-22; lab
 pull request #12, merged 2026-11-25 as `6c8db2e` and released as `signin-v1.0.0` and `authlog-v1.0.0`. Every task and its evidence is in [the checklist it merged with][q-full], and the live
-record in [v4.md](docs/releases/v4.md). What is left:
+record in [v4.md](docs/releases/Q-attach.md). What is left:
 
-- [ ] **Q1b, Q6 Release.** `v4.0.0` tagged on the merge commit of section X's pull request, whose X8 has the long-run fix, and released with its wheel and the two installers, recorded in [docs/releases/v4.md](docs/releases/v4.md). Nothing is published to a registry (D24). *Changed on 2026-11-22 (Person A): it was to be `caee620`, where an instance stops acting after an hour.*
-- [ ] **Not checked live with this build**: the rows under [Left for a person](#left-for-a-person) (each ran live in an earlier build: [v4.md](docs/releases/v4.md)).
+- [ ] **Q1b, Q6 Release.** `v4.0.0` tagged on the merge commit of section X's pull request, whose X8 has the long-run fix, and released with its wheel and the two installers, recorded in [docs/releases/Q-attach.md](docs/releases/Q-attach.md). Nothing is published to a registry (D24). *Changed on 2026-11-22 (Person A): it was to be `caee620`, where an instance stops acting after an hour.*
+- [ ] **Not checked live with this build**: the rows under [Left for a person](#left-for-a-person) (each ran live in an earlier build: [v4.md](docs/releases/Q-attach.md)).
 - **Done when:**
   - [ ] Someone outside the team installs it from the release and, following only the guides, attaches it to an off-the-shelf Compose app and to another team's Docker lab, with no edit to `product/`, `webapp/` or `integrations/` (O13's last box). *A person's check after the release.*
-  - [ ] The sign-in demo runs end to end, offline and live: repeated failed sign-ins are detected, a rate limit is applied automatically and recorded, a higher-impact action waits for approval while new events are processed, an unsupported proposal is saved for review and a protected target is denied (Q16). *Offline in full; live, all but an approval (left to a person), a recommendation and a protected target, which the model didn't produce in these runs ([v4.md](docs/releases/v4.md#attach-like-usb-c-q8-q16)).*
+  - [ ] The sign-in demo runs end to end, offline and live: repeated failed sign-ins are detected, a rate limit is applied automatically and recorded, a higher-impact action waits for approval while new events are processed, an unsupported proposal is saved for review and a protected target is denied (Q16). *Offline in full; live, all but an approval (left to a person), a recommendation and a protected target, which the model didn't produce in these runs ([v4.md](docs/releases/Q-attach.md#attach-like-usb-c-q8-q16)).*
   - [ ] From a fresh install, the sign-in app is attached by its label with `bounded-agent attach --yes` and let act with one confirmation (`bounded-agent review signin`), with no file written by hand and no manifest shipped for it (Q17–Q19).
   - [ ] Every waiting request can be answered from the terminal or a dashboard, with the same checks and the same record (Q20, Q22).
   - [ ] `disable` disables an instance, `enable` enables it and `detach` removes it, and disable and detach offer the undo of each lasting control it left (Q21).
@@ -369,8 +369,8 @@ Revisions 8 to 14 are done when:
 - [ ] Sections Z, U and T are released: `v5.0.0`, after `v4.0.0`.
 - [ ] A person installs Bounded Response from a release and, following the guides, attaches it to our own lab system, another team's Docker lab and an off-the-shelf app (Q, W).
 - [ ] Every system attaches like USB-C: one event format, the same Detection, Investigation and Response agents and one policy gate, shown end to end with the sign-in demo and the Linux auth-log source (Q8–Q16).
-- [x] Attaching is one command and letting Bounded Response act one confirmation; every waiting request can be answered from the terminal or a dashboard; an instance can be disabled, enabled and detached (Q17–Q23; [v4.md](docs/releases/v4.md#one-command-one-confirmation-one-loop-q17-q28)).
-- [x] The instance runs one loop from attach to response and back: the Mapper agent maps at attach, Response re-thinks after a rejection, and every action is followed up (Q24–Q28; [v4.md](docs/releases/v4.md#one-command-one-confirmation-one-loop-q17-q28)).
+- [x] Attaching is one command and letting Bounded Response act one confirmation; every waiting request can be answered from the terminal or a dashboard; an instance can be disabled, enabled and detached (Q17–Q23; [v4.md](docs/releases/Q-attach.md#one-command-one-confirmation-one-loop-q17-q28)).
+- [x] The instance runs one loop from attach to response and back: the Mapper agent maps at attach, Response re-thinks after a rejection, and every action is followed up (Q24–Q28; [v4.md](docs/releases/Q-attach.md#one-command-one-confirmation-one-loop-q17-q28)).
 - [x] A pinned map from the Mapper agent steers the comparison, and an unreviewed one only adds caution (S; [S-mapper.md](docs/releases/S-mapper.md)).
 - [x] Detections, the model's reference and the comparison name ATT&CK and D3FEND techniques, never as proof or authority (T; [T-techniques.md](docs/releases/T-techniques.md)).
 - [x] Every decision and its outcome is recorded and consulted, and history never relaxes a gate (U; [U-history.md](docs/releases/U-history.md)).
@@ -390,7 +390,7 @@ The decisions in force, one line each. Their full text is in
 [revision 7's checklist][rev7-decisions] (D1–D24), decision
 [0003](docs/decisions/0003-product.md) (D14–D17), decision
 [0004](docs/decisions/0004-connectable-systems.md) (D18–D24) and decision
-[0005](docs/decisions/0005-revisions-8-to-12.md) (D25–D52).
+[0005](docs/decisions/0005-revisions-8-to-14.md) (D25–D52).
 
 Revisions 1–7 (2026-11-09 to 2026-11-18):
 
@@ -406,7 +406,7 @@ Revisions 1–7 (2026-11-09 to 2026-11-18):
 - [x] **D10.** The reporting demo is removed; `server.py` became `webapp/`; state persists in SQLite under `runtime/` (never a grant); the dashboard became an operator console.
 - [x] **D11.** Bounded autonomy for one control, on by default, with a kill switch and a budget; every other control, undo and repair is human-approved. *Amended by D23.*
 - [x] **D12.** No CI. Verification is local: the offline suite, the lab's `verify.py` in its three modes, and live checks.
-- [x] **D13.** The MVP's releases and live checks (60 model calls, `docs/releases/MVP.md`).
+- [x] **D13.** The MVP's releases and live checks (60 model calls, `docs/releases/M-mvp.md`).
 - [x] **D14.** Change control for the product (section N), as D8.
 - [x] **D15.** A connector core: generic code reaches a system only through a connector and never imports one.
 - [x] **D16.** Detection: rules as reviewed data, and learned anomalies; a flag starts an analysis and never proves intent.
@@ -420,7 +420,7 @@ Revisions 1–7 (2026-11-09 to 2026-11-18):
 - [x] **D24.** A second system, the document portal; no image or package is published to a registry.
 
 Revisions 8 to 14, and sections X, Z, U and T (2026-11-19 to 2026-11-25). Their full text is decision
-[0005](docs/decisions/0005-revisions-8-to-12.md):
+[0005](docs/decisions/0005-revisions-8-to-14.md):
 
 - [x] **D25. Change control.** Each section on its own branch, one commit per task, one pull request per repository. Person A approves sections Q17–Q28, X, Z and U alone; otherwise [AGENTS.md](AGENTS.md#change-control)'s rules apply. Live checks stay within a cap that Person A sets first.
 - [x] **D26. Install and attach.** Installed like a program, from its release; `bounded-agent attach` does the rest, with fixed read-only Compose commands, for local Docker Compose projects with synthetic data whose owners agreed.
@@ -477,7 +477,7 @@ Record: [docs/releases/RC.md](docs/releases/RC.md).
 Revision 5: a living lab (contract 3.0.0), a scenario-aware agent with bounded
 autonomy for one control, SQLite state and incidents, and an operator console.
 Agent pull requests #13 and #14, tagged `v1.0.0`; lab pull requests #8 and #9,
-`warehouse-v3.0.0`. Record: [docs/releases/MVP.md](docs/releases/MVP.md). The
+`warehouse-v3.0.0`. Record: [docs/releases/M-mvp.md](docs/releases/M-mvp.md). The
 demo matrix is in [section M][rev7-m].
 
 ### N. Product
@@ -487,7 +487,7 @@ reviewed rules and learned anomalies (`/metrics`, lab contract 3.1.0), three
 autonomy modes, the operations journal and writer lease, the headless watch and
 the `bra` command. Agent pull request #15 (`v2.0.0`, not yet tagged: see
 [O](#o-finish-connectable-systems)); lab pull request #10, `warehouse-v3.1.0`.
-Record: [docs/releases/v2.md](docs/releases/v2.md). The demo rows are in
+Record: [docs/releases/N-product.md](docs/releases/N-product.md). The demo rows are in
 [section N][rev7-n].
 
 ### O. Connectable systems
@@ -507,7 +507,7 @@ contract or through an adapter; review and a local lock; agent contract 1.1.0 an
 the Detection, Investigation and Response agents, the Policy Gate and the inbox; own options and plans; the
 sign-in app and the SSH host; answers from the terminal and the hub; disable and enable; the Mapper at attach,
 re-thinks and follow-ups. Agent pull request #19 (`caee620`); lab pull request #12. Its release is
-[still open](#q-attach-to-any-system). Record: [docs/releases/v4.md](docs/releases/v4.md).
+[still open](#q-attach-to-any-system). Record: [docs/releases/Q-attach.md](docs/releases/Q-attach.md).
 
 ### S. The Mapper
 
