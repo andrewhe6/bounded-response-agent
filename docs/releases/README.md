@@ -32,7 +32,7 @@ with its ticks and evidence links, is in the checklist it merged with.
 | `v2.0.0` | Would have been section N's merge, `06acdc9` | Never tagged (D57) |
 | `v3.0.0` | Would have been section O's, after its live checks | Never tagged (D57) |
 | `v4.0.0` | Would have been section X's merge, `a1bfabd` | Never tagged (D57). The version in the code is still `4.0.0` |
-| `v5.0.0` | `main`, with sections Q to H | The next release: task SHIP-4 in the checklist |
+| `v5.0.0` | `main`, with sections N to H | Tagged and released by task SHIP-4: [SHIP-v5.md](SHIP-v5.md) |
 
 Nothing is published to a registry (D24). The lab's releases are listed in its repository, one changelog per app.
 

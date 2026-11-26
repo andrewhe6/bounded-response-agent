@@ -9,7 +9,7 @@
 #
 # Or with a wheel you were given (BRA_WHEEL names one too, a file or a URL):
 #
-#   sh install.sh ./bounded_response_agent-4.0.0-py3-none-any.whl
+#   sh install.sh ./bounded_response_agent-5.0.0-py3-none-any.whl
 #
 # It installs uv if this computer has none (pinned below, from astral.sh), and uv installs Python
 # 3.14 if needed and Bounded Response in a folder of its own, with the `bounded-agent` command on your PATH.
@@ -23,7 +23,7 @@
 
 set -eu
 
-VERSION="4.0.0"
+VERSION="5.0.0"
 UV_VERSION="0.13.7"
 REPOSITORY="https://github.com/andrewhe6/bounded-response-agent"
 WHEEL="${1:-${BRA_WHEEL:-$REPOSITORY/releases/download/v$VERSION/bounded_response_agent-$VERSION-py3-none-any.whl}}"

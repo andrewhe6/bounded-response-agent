@@ -20,7 +20,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bounded-response-agent"
-version = "4.0.0"
+version = "5.0.0"
 description = "Watches a connected system, detects unusual activity and responds within reviewed limits; an educational lab program."
 readme = "README.md"
 requires-python = ">=3.14"

@@ -14,8 +14,9 @@ every locked package again against its hash) into a scratch tool folder, with pr
 
 In Docker, each lab runs as a Compose project of its own (`<app>-release-check`, on the lab's loopback ports), is
 checked, and is taken down with its volumes and the images it built. A lab project that is already running stops the
-gate before anything starts: stop it first. Without the identities attach provisions, a lab's control checks say
-they were skipped, and the gate counts them. Never a workflow (D12).
+gate before anything starts: stop it first. The environment reaches each lab, so a port another program holds can be
+moved the lab's own way (`LAB_CONSOLE_PORT=8768` for the warehouse's console). Without the identities attach
+provisions, a lab's control checks say they were skipped, and the gate counts them. Never a workflow (D12).
 """
 
 from __future__ import annotations

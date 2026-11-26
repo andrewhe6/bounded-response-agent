@@ -10,7 +10,7 @@
 #
 # Or with a wheel you were given (BRA_WHEEL names one too, a file or a URL):
 #
-#   powershell -ExecutionPolicy ByPass -File install.ps1 .\bounded_response_agent-4.0.0-py3-none-any.whl
+#   powershell -ExecutionPolicy ByPass -File install.ps1 .\bounded_response_agent-5.0.0-py3-none-any.whl
 #
 # It installs uv if this computer has none (pinned below, from astral.sh), and uv installs Python
 # 3.14 if needed and Bounded Response in a folder of its own, with the `bounded-agent` command on your PATH.
@@ -24,7 +24,7 @@
 # below, so nothing is left behind in your PowerShell session but the PATH that finds Bounded Response.
 
 & {
-    $Version = "4.0.0"
+    $Version = "5.0.0"
     $UvVersion = "0.13.7"
     $Repository = "https://github.com/andrewhe6/bounded-response-agent"
     $Wheel = "$Repository/releases/download/v$Version/bounded_response_agent-$Version-py3-none-any.whl"
