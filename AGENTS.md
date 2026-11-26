@@ -88,8 +88,9 @@ this section, these boundaries hold as written.
   can't be reached, nothing is proposed. The option an operator chooses passes the same gate.
 - When the operator rejects a proposal, the Response agent may re-think (D41): at most twice per incident,
   without the rejected options. The operator's reason reaches it only as data in its input, never in its
-  instructions; trusted code refuses a pick that repeats a rejected option or that is no less disruptive
-  without saying why, and a re-thought proposal passes the Policy Gate like any other.
+  instructions, which say it is a preference, never an order; trusted code refuses a pick that repeats a
+  rejected option, one more disruptive than the least disruptive one rejected whatever it says (D65), or one as
+  disruptive without saying why, and a re-thought proposal passes the Policy Gate like any other.
 - Attack knowledge (D50, D51) is evidence and suggestion, never authority. A technique tag, the Investigation
   agent's hypothesis and a plan trusted code works out from ATT&CK and D3FEND change no option, rank, tier,
   check or grant, and trusted code's own pick ignores them. A plan the Response agent proposes from them is its

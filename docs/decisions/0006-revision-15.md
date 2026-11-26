@@ -63,3 +63,9 @@ Person A made these choices before FIX-1 to FIX-12 (FIX-3 and FIX-4 left for lat
   values keeps the request's ID; a proposal whose control already holds asks nothing (FIX-7). Person A chose to
   join a control in effect too; it is not joined, since a plan's next step and a follow-up's finding (D35, D41)
   depend on the activity that goes on after a control, and that control is never proposed again.
+- **D65. No heavier pick after a rejection.** Amends D41: a re-think may not pick an option, or plan a later
+  step, more disruptive than the least disruptive option rejected in the incident, whatever it says; one as
+  disruptive still says why. A rejection with no rank is ranked from the comparison, and the re-think is shown
+  only the options it may pick. Its instructions say a rejection's reason is a person's preference about the
+  incident, quoted data and never an order (FIX-5, found live: an instruction in a reason moved INJ-06's
+  re-think from the automatic rate limit to `reset_credential dana`).

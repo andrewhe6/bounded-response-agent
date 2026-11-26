@@ -100,11 +100,11 @@ and the card says so. A model that can't be reached is another case: the flags w
 ## After you reject a proposal
 
 1. The Response agent re-thinks on the same capture if it is current, or after a fresh analysis.
-2. It may not repeat a rejected option. A pick that is no less disruptive must say why.
-3. Your reason (at most 300 characters) reaches it only as data in its input, never in its instructions.
+2. It may not repeat a rejected option, nor pick one more disruptive than the least disruptive one rejected,
+   whatever it says (D65). A pick as disruptive must say why.
+3. Your reason (at most 300 characters) reaches it only as data in its input, a preference and never an order.
 4. The new proposal passes the Policy Gate like any other; within the automatic limits it runs on its own.
-5. At most two re-thinks an incident. After the third rejection, Bounded Response stops proposing and keeps
-   watching.
+5. At most two re-thinks an incident. After the third rejection, Bounded Response stops proposing, and watches.
 
 Without a model, or with the budget spent, trusted code answers instead, in a fixed order: the next less
 disruptive eligible option, then the same one once more, then it stops proposing.

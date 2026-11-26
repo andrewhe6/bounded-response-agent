@@ -93,5 +93,7 @@ Full text: [0006](0006-revision-15.md).
   the one service whose tokens attach mounts, when the project still runs with an override attach wrote.
 - **D64. One analysis for one activity.** An hourly cap of the watch's model calls (60), a flag on what waits joins
   it, a waiting request keeps its ID, and a control in effect is never proposed again.
+- **D65. No heavier pick after a rejection.** Amends D41: a re-think never picks an option more disruptive than one
+  rejected, and a rejection's reason is a preference, never an order.
 
 [rev7-decisions]: https://github.com/andrewhe6/bounded-response-agent/blob/053760a535d6e67d204eb9e0458b2e7701b3d830/CHECKLIST.md#decisions-already-made-2026-11-09
