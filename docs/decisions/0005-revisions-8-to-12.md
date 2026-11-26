@@ -1,6 +1,6 @@
 # 0005: Revisions 8 to 12, and sections X, Z, U and T
 
-**Status: accepted, 2026-11-19 to 2026-11-25 (decisions D25–D52, D54 and D55).** Person A decided; the notes under D25 say what
+**Status: accepted, 2026-11-19 to 2026-11-25 (decisions D25–D55).** Person A decided; the notes under D25 say what
 also needs Person B. This is the decisions' full text, moved here from [CHECKLIST.md](../../CHECKLIST.md#decisions) on
 2026-11-24, which keeps one line each. The words are those of their time: the agents were renamed by D37, and D42 set
 one [glossary](../reference/glossary.md).
@@ -97,6 +97,12 @@ instead of only choosing among the options written for each system:
 - **D50. Techniques are evidence.** Settles D29. The vetted subset is ATT&CK Enterprise 20.1 and D3FEND 1.6.0, trimmed by a tool and pinned by the digest of its `SOURCE.json`. Every rule, counted series and reviewed limit of a shipped manifest or reference lists the ATT&CK techniques it is consistent with, or `[]`; the standard rules carry their own. The Investigation agent may add up to four hypotheses from the subset, each citing the events it rests on, shown as hypotheses. Each action lists the D3FEND techniques it applies, by default those of its kind. The comparison doesn't change: beside it, trusted code says which observed techniques each option counters, counters in part or leaves open. No tag or hypothesis changes an action, a rank, a tier, a check of the Policy Gate, a grant or an automatic limit, and trusted code's own pick (D46) ignores them.
 - **D51. Countermeasures it works out itself.** Amends D35. From the techniques observed and hypothesized, D3FEND's mapping and the operations a system declares, trusted code derives at most four plans: the same operation on each target the evidence names, a further step if the activity goes on, and steps that together counter every technique seen. The Response agent may propose one, change it, or make its own; each is an own option and needs the operator's exact approval the first time. A countermeasure that no declared operation applies is shown as a recommendation naming its D3FEND technique, and is never sent. Bounded Response still runs only operations a system declares, on targets from the evidence: never a command, a URL or a control the system doesn't offer.
 - **D52. Agent contract 1.3.0.** MINOR and additive: four kinds, each targeted, reversible and needing approval (none may run automatically): `block_client` (refuse every request from one client for a time; D3FEND's inbound traffic filtering), `end_sessions` (end one account's sessions and hold its sign-ins for a time; session termination), `reset_credential` (one account must change its password before it signs in again; password rotation) and `quarantine_file` (one document out of reach until it is released; content quarantine). The sign-in app 1.1.0 offers the first three, and the document portal 1.1.0 the fourth. *The questions before the build described ending sessions and a reset as having no reversal; each is built with one, so every control can still be undone (D47).*
+
+## Revision 13 (2026-11-24)
+
+Person A made this choice with revision 13, after an analysis of the whole project:
+
+- **D53. Change control for H and K.** Person A approves sections H (hardening) and K (keep it healthy) alone, each on its own branch, one commit per task, each pushed once the offline suite passes, as one pull request; their policy, manifest, interface and safety boundary changes included, as D25 lets Person A approve Q17 to Q28. Nothing in either section makes anything more permissive. A new tool is dev-only, never in the wheel, pinned beside ruff, its addition justified in its task. Live checks stay within a cap Person A sets: 30 model calls for H (2026-11-25).
 
 ## Revision 14 (2026-11-25)
 

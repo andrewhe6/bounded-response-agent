@@ -30,7 +30,9 @@ run or deploy anything.
   attack knowledge (section T, D50–D52), its policy, manifest, contract, interface and safety boundary changes
   included, on the branch `techniques` and the lab's branch of the same name; and the attack range (section L, D54,
   D55), its policy, manifest, contract and safety boundary changes included, on the branch `range` in both
-  repositories, and sections E, F and J (D54), each on its own branch.
+  repositories, and sections E, F and J (D54), each on its own branch; and hardening (section H) and keeping
+  it healthy (section K) (D53), their policy, manifest, interface and safety boundary changes included, each on its
+  own branch (`hardening` for H).
 - When a plan task's work merges, tick its boxes in [CHECKLIST.md](CHECKLIST.md) in the same pull request.
 - After editing, summarize what changed, why, and how to verify it.
 
