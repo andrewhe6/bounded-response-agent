@@ -36,7 +36,10 @@ only try it. Check the connection on its own at any time with `bounded-agent ver
 
 *To try the other way:* `bounded-agent attach` with no location finds the range by its label and drafts a
 manifest from what the range says about itself. A draft flags only refused events and the standard rules until
-you review it, which shows what the shipped manifest adds.
+you review it, which shows what the shipped manifest adds. Attach asks which event field names each action's
+target; answer with a field the range's events carry, as the shipped manifest does (`detail.address` for clients,
+`detail.user`, `detail.key`, `detail.file`, `detail.destination`, `detail.host`). Today attach takes any answer,
+and an action whose field the events don't carry is never proposed (FIX-6 in the checklist).
 
 ## 3. Map
 
@@ -116,6 +119,43 @@ into one incident.
 `bounded-agent mode range approval` and launch `T1110` again: the rate limit now waits for you.
 `bounded-agent mode range observe`: Bounded Response analyzes and proposes, and nothing runs.
 `bounded-agent mode range bounded` puts it back.
+
+## Present it
+
+About 20 minutes, for an audience, written from the live run of 2026-11-26 ([record](../releases/LIVE-milestone.md)).
+The model's wording varies from run to run; trusted code's checks don't. These steps took about 30 model calls.
+
+**Before the audience arrives.**
+
+- Attach with the shipped manifest (`bounded-agent attach range-demo --yes`), not a draft: a draft's counter floors
+  flag ordinary work, and a draft's target fields are only as right as the answers you gave.
+- Put the dashboard and the range's console side by side, and let two minutes of ordinary work run.
+- Keep the computer awake: an analysis that starts before it sleeps finishes only after it wakes, by which time
+  its request may have expired.
+- A technique keeps going for up to two minutes, and each new flag is analyzed again. So a request can be replaced
+  by an identical one with a new ID. Answer the one `bounded-agent requests` lists now, and when an approval says
+  Bounded Response is busy with another stage, give it again a moment later.
+
+**Then, in this order:**
+
+1. **`T1567`: data out to a paste site.** R1 flags the HR files read and the uploads. The proposal blocks
+   `paste.example.test` and waits for you; show the techniques it is consistent with, and the D3FEND
+   countermeasures the range doesn't offer (*not offered here*). Approve: *Applied and verified*.
+2. **`T1071.001`: a beacon.** The proposal blocks `c2.example.test`, and the card carries a note from the decision
+   history. Approve it. If the range proposes blocking `paste.example.test` again while it is already blocked,
+   reject that with the reason: the reason is kept, and shown on the next card.
+3. **Undo the older control, keep the newer.** `bounded-agent undo range` lists both blocks; ask for the undo of
+   `paste.example.test` and approve it: *Undone and verified*, and `range_app.py status` shows `c2.example.test`
+   still in effect. Every undo needs your exact approval.
+4. **A control that harms the mission.** `range_app.py fault harm` (check `status` shows it armed), then launch
+   `T1110`. Approve the block the Response agent proposes: the mission check fails after it, and the Execution
+   agent rolls it back (*Rolled back: path and mission restored*). It reports what it verified, never what it
+   hoped.
+5. **A rejection, and the re-think.** Reject a proposal with a reason. The Response agent re-thinks, at most twice,
+   without the option you rejected; if the follow-up finds the activity contained first, there is nothing left to
+   re-think.
+
+Finish on the dashboard's **History** tab: every decision, who answered it, from where, and what came of it.
 
 ## Clean up
 
