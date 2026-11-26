@@ -35,8 +35,8 @@ flowchart LR
    event in another shape is left out, and the log says so.
 3. **Match the rules.** A rule pack is tried in order; the first rule that fires names the flag. A rule
    matches fields, may run a named check against the baseline, and may count repeats.
-4. **Judge the counters.** The anomaly detector turns counters into rates per minute, learns each series'
-   normal rate during a warm-up, and then judges it.
+4. **Judge the counters.** Each series' volume over the last minute; its normal rate and peak are learned in a
+   warm-up, then judged. A series first seen after the warm-up is learned for as long, then judged too.
 5. **Skip echoes.** If every flag is an attempt that a verified control already stopped, the watch notes it
    and analyzes nothing.
 6. **Let it settle.** An analysis starts at the first scan with no new event, or, on a system whose routine
@@ -89,8 +89,8 @@ it. [Technique coverage](../systems/coverage.md) shows what each shipped system'
 
 | Kind | It flags |
 | --- | --- |
-| A1 | A series the warm-up never saw, when the connector says new ones matter |
-| A2 | A spike: above the learned mean by `spike_sigma` deviations, at least `spike_ratio` times it, and above a floor |
+| A1 | A series the warm-up never saw, when the connector says new ones matter (flagged on each run, never learned) |
+| A2 | A spike over the last minute: above the learned mean by `spike_sigma` deviations, at least `spike_ratio` times it, above a floor, and above the highest rate its learning saw |
 | A3 | A steady series that stopped (a note, never analyzed) |
 | A4 | A reviewed limit (`metric_limits`) exceeded over the last minute, during the warm-up too |
 

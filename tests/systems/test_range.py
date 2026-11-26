@@ -101,8 +101,9 @@ def counter_flags(tmp_path, seconds: int, launch: str | None = None) -> list[str
 
 
 def test_an_hour_of_ordinary_work_raises_no_counter_anomaly_and_bulk_changes_do(tmp_path):
-    """Found live (section L): one ordinary event in a 2-second scan counts thirty times over as a rate per
-    minute, so the range's floors sit above the largest single ordinary event."""
+    """Found live (section L): one ordinary event in a 2-second scan counted thirty times over as a rate per
+    minute. Rates are now over the last minute (FIX-1), so the range's floors say what its counts mean: by the
+    minute, ordinary work peaks near 10 records and 8 files, and a bulk change reads hundreds."""
     assert counter_flags(tmp_path / "quiet", 3600) == []
     assert "A2 records_changed" in counter_flags(tmp_path / "rows", 600, "T1565.001")
     assert "A2 files_read" in counter_flags(tmp_path / "reads", 600, "T1119")

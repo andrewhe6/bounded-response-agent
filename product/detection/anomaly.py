@@ -1,13 +1,16 @@
 """Anomalies in a connected system's counters (decision D16): learned rates, and reviewed limits.
 
 A connector that reports labeled cumulative counters (its system's `/metrics`, say) lets
-the watch see volume that no single event shows. Each scan's counters become per-series deltas and
-rates per minute. The detector then:
+the watch see volume that no single event shows. Each scan's counters become per-series deltas, and each
+series' rate is its volume over the last minute (FIX-1: one scan's change alone made one ordinary event in a
+two-second scan read as a spike on a sparse system). The detector then:
 
-- **learns** each series' normal rate during a warm-up (`[detection] warmup_seconds`), with its mean
-  and spread, and keeps the profile in the store, so a restart doesn't relearn;
+- **learns** each series' normal rate during a warm-up (`[detection] warmup_seconds`), with its mean,
+  spread and peak, and keeps the profile in the store, so a restart doesn't relearn; a series first seen
+  after the warm-up is learned the same way, for as long, and judged after (FIX-1);
 - **A1** flags a series the warm-up never saw, when the connector says new ones matter (a new flow);
-- **A2** flags a spike: a rate far above the learned one, by deviations, by a ratio, and by a floor;
+- **A2** flags a spike: a rate far above the learned one, by deviations, by a ratio, by a floor, and above
+  the highest rate its learning saw;
 - **A3** notes a drop: a steady series that stopped (shown, never analyzed: the rules and the
   mission's health answer what stops);
 - **A4** flags a reviewed hard limit exceeded over the last minute. Limits come from the reviewed
@@ -70,16 +73,26 @@ def split_key(key: str) -> tuple[str, dict[str, str]]:
     return name, dict(part.split("=", 1) for part in rest.split(",") if part)
 
 
+MAX_SERIES = 512
+
+
 def fresh_profile() -> dict[str, Any]:
-    return {"state": "learning", "intervals": 0, "seconds": 0.0, "series": {}, "ready_at": None}
+    return {"state": "learning", "intervals": 0, "seconds": 0.0, "series": {}, "ready_at": None, "late": {}}
 
 
 def valid_profile(value: Any) -> bool:
+    """A stored profile: each series `[sum, sum of squares, intervals, peak]` of its learned rates, or, as stored
+    before FIX-1, `[sum, sum of squares]` over all the warm-up's intervals (with no `late` table then); `late`,
+    the series first seen after the warm-up that are still learning, with their intervals so far."""
+    if type(value) is dict and "late" not in value:
+        value["late"] = {}  # a profile stored before FIX-1
     return (type(value) is dict and set(value) == set(fresh_profile()) and value["state"] in STATES
+            and type(value["late"]) is dict and all(type(key) is str and type(count) is int and count >= 0
+                                                    for key, count in value["late"].items())
             and type(value["intervals"]) is int and value["intervals"] >= 0
             and type(value["seconds"]) in (int, float) and value["seconds"] >= 0
-            and type(value["series"]) is dict and len(value["series"]) <= 512
-            and all(type(key) is str and type(sums) is list and len(sums) == 2
+            and type(value["series"]) is dict and len(value["series"]) <= MAX_SERIES
+            and all(type(key) is str and type(sums) is list and len(sums) in (2, 4)
                     and all(type(item) in (int, float) and item >= 0 for item in sums)
                     for key, sums in value["series"].items()))
 
@@ -130,7 +143,7 @@ class AnomalyDetector:
 
     def relearn(self) -> None:
         """Forget the learned rates and learn again (the operator's choice, audited by the server)."""
-        self.profile = fresh_profile()
+        self.profile = fresh_profile()  # late series too
         self.noted.clear()
         self.dropped.clear()
         self.empty.clear()
@@ -174,11 +187,48 @@ class AnomalyDetector:
     def _ignored(self, labels: Mapping[str, str]) -> bool:
         return any(labels.get(label) in values for label, values in self.ignore.items())
 
+    def _entry(self, key: str) -> list[float]:
+        """A series' learned sums as `[sum, sum of squares, intervals, peak]`; one stored before FIX-1 was learned
+        over all the warm-up's intervals, with no peak."""
+        sums = self.profile["series"][key]
+        if len(sums) == 2:
+            sums.extend([float(self.profile["intervals"]), 0.0])
+        return sums
+
     def _stats(self, key: str) -> tuple[float, float]:
-        intervals = max(self.profile["intervals"], 1)
-        total, squares = self.profile["series"][key]
+        total, squares, intervals, _peak = self._entry(key)
+        intervals = max(intervals, 1)
         mean = total / intervals
         return mean, math.sqrt(max(squares / intervals - mean * mean, 0.0))
+
+    def _needed(self) -> int:
+        """FIX-1: the intervals a series needs before it is judged: as many as the warm-up's."""
+        profile = self.profile
+        if profile["intervals"] <= 0 or profile["seconds"] <= 0:
+            return MIN_INTERVALS
+        each = profile["seconds"] / profile["intervals"]
+        return max(MIN_INTERVALS, math.ceil(self.settings.warmup_seconds / max(each, 0.001)))
+
+    def _learn_one(self, key: str, rate: float) -> None:
+        if key not in self.profile["series"]:
+            if len(self.profile["series"]) >= MAX_SERIES:
+                return
+            self.profile["series"][key] = [0.0, 0.0, 0.0, 0.0]
+        sums = self._entry(key)
+        sums[0] += rate
+        sums[1] += rate * rate
+        sums[2] += 1
+        sums[3] = max(sums[3], rate)
+
+    def _rates(self, keys: Iterable[str]) -> dict[str, float]:
+        """FIX-1: each series' rate per minute over the scans of the last minute (the window `_limits` keeps), or
+        over as much of it as this run has seen."""
+        covered = sum(entry[1] for entry in self.window)
+        totals: dict[str, int] = {}
+        for _at, _seconds, deltas in self.window:
+            for key, delta in deltas.items():
+                totals[key] = totals.get(key, 0) + delta
+        return {key: totals.get(key, 0) * 60 / covered if covered > 0 else 0.0 for key in keys}
 
     def _cooled(self, rule: str, key: str, now: datetime) -> bool:
         last = self.flagged_at.get(rule + "|" + key)
@@ -219,11 +269,8 @@ class AnomalyDetector:
         profile = self.profile
         profile["intervals"] += 1
         profile["seconds"] = round(profile["seconds"] + seconds, 3)
-        for key, delta in watched.items():
-            rate = delta * 60 / seconds
-            sums = profile["series"].setdefault(key, [0.0, 0.0])
-            sums[0] += rate
-            sums[1] += rate * rate
+        for key, rate in self._rates(watched).items():
+            self._learn_one(key, rate)
         if profile["seconds"] >= self.settings.warmup_seconds and profile["intervals"] >= MIN_INTERVALS:
             profile["state"] = "ready"
             profile["ready_at"] = now.isoformat()
@@ -232,24 +279,46 @@ class AnomalyDetector:
     def _detect(self, watched: Mapping[str, int], seconds: float, now: datetime, limited: set[str],
                 found: list[dict[str, Any]]) -> None:
         settings = self.settings
+        rates, needed, learning = self._rates(watched), self._needed(), False
         for key, delta in watched.items():
             name, labels = split_key(key)
             rule = self.scope[name]
+            rate = rates[key]
+            late = self.profile["late"]
             if key not in self.profile["series"]:
-                if rule.new and delta > 0 and key not in self.noted:
-                    self.noted.add(key)
-                    found.append(self._record("A1", "alert", name, labels, delta * 60 / seconds, None, None, seconds))
+                if delta <= 0:
+                    continue
+                if rule.new:  # a new one matters (a new flow): flagged once a run, and never learned
+                    if key not in self.noted:
+                        self.noted.add(key)
+                        found.append(self._record("A1", "alert", name, labels, rate, None, None, seconds))
+                    continue
+                # FIX-1: a series first seen after the warm-up is learned for as long, then judged like the others.
+                if len(self.profile["series"]) < MAX_SERIES:
+                    self._learn_one(key, rate)
+                    late[key] = 1
+                    learning = True
+                continue
+            if key in late:
+                self._learn_one(key, rate)
+                late[key] += 1
+                if late[key] >= needed:
+                    del late[key]
+                learning = True
                 continue
             mean, spread = self._stats(key)
-            rate = delta * 60 / seconds
+            peak = self._entry(key)[3]
             if (rule.spike_floor is not None and delta > 0 and key not in limited
                     and rate > mean + settings.spike_sigma * spread and rate >= settings.spike_ratio * mean
-                    and rate - mean >= rule.spike_floor and self._cooled("A2", key, now)):
+                    and rate - mean >= rule.spike_floor and rate > peak and self._cooled("A2", key, now)):
                 found.append(self._record("A2", "alert", name, labels, rate, mean, None, seconds))
-        for key, (total, _squares) in self.profile["series"].items():
+        if learning:
+            self._save()
+        for key in list(self.profile["series"]):
             name, labels = split_key(key)
             rule = self.scope.get(name)
-            if rule is None or rule.drop_floor is None or total / max(self.profile["intervals"], 1) < rule.drop_floor:
+            if rule is None or rule.drop_floor is None or key in self.profile["late"] \
+                    or self._stats(key)[0] < rule.drop_floor:
                 continue
             if watched.get(key, 0) > 0:
                 self.empty[key] = 0
