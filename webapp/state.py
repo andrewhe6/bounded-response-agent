@@ -39,6 +39,8 @@ class State:
         self.incidents = IncidentLog(self.store)
         app.state.incidents = self.incidents
         self.incidents.closing.append(lambda incident: self.expire_with_incident(incident))  # FIX-9
+        # FIX-7: what each proposal answered, by (action, target): the rules and techniques of the flags it covered.
+        self.covered: dict[tuple[str, str], dict[str, set[str]]] = {}
         # N7: one instance writes, under a lease in the store; every write is journaled before it is
         # sent, and what a stopped server left unsettled is reconciled before anything new runs.
         # O2b: the lease is named for the system, and its lock keeps a second instance for the same

@@ -400,15 +400,15 @@ def test_monitoring_outcome_and_failures_are_logged():
     assert "the Investigation agent stopped (api_round_limit_reached)" in texts(watch, "agent")[-1]
 
 
-def test_no_hourly_cap_holds_flagged_activity_back():
+def test_calls_below_the_hourly_cap_hold_nothing_back():
     reads, server, clock, watch = make()
-    watch.ledger.record(clock.now, 40)  # far more than the old cap of 10: it is only a record now
+    watch.ledger.record(clock.now, 40)  # far more than the old cap of 10, below FIX-7's 60
     tick(watch, clock)
     helper_step(reads)
     tick(watch, clock)
     tick(watch, clock)
     assert server.started == 1 and watch.status == "analyzing" and texts(watch, "warn") == []
-    assert watch.view()["model_calls"] == {"used": 40, "window_minutes": 60}
+    assert watch.view()["model_calls"] == {"used": 40, "cap": 60, "window_minutes": 60}
 
 
 def test_the_ledger_keeps_the_last_hour():
@@ -1158,3 +1158,20 @@ def test_restore_keys_are_forgotten_on_a_new_run():
     tick(watch, clock)
     assert watch.offered == set()
 
+
+
+def test_a_spent_hours_model_budget_holds_analyses_and_says_so():
+    """FIX-7 (D64): found live, nothing bounded an instance's model calls. Once the last hour's calls reach
+    `[watch] model_calls_per_hour` (60), the flags are kept and nothing is analyzed or followed up until it frees."""
+    reads, server, clock, watch = make()
+    watch.ledger.record(clock.now, 60)
+    tick(watch, clock)
+    helper_step(reads)
+    tick(watch, clock)
+    tick(watch, clock)
+    assert server.started == 0 and watch.status == "budget" and watch.pending
+    assert any("this hour's model budget is spent (60 of 60 calls)" in line for line in texts(watch, "warn"))
+    clock.now += timedelta(hours=1, seconds=1)  # the hour rolls over
+    tick(watch, clock)
+    tick(watch, clock)
+    assert server.started == 1

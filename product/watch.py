@@ -148,9 +148,13 @@ class Watch:
                  baseline: Callable[[], dict[str, Any] | None] | None = None,
                  detection: DetectionSettings | None = None,
                  prepare: Callable[[], Awaitable[None]] | None = None,
-                 follow_up: Callable[[datetime], Awaitable[bool]] | None = None) -> None:
+                 follow_up: Callable[[datetime], Awaitable[bool]] | None = None,
+                 joins: Callable[[list[dict[str, Any]]], list[tuple[dict[str, Any], str]]] | None = None) -> None:
         self.connector, self.words = connector, connector.wording
         self.follow_up = follow_up  # Q27: the server's follow-up of its last action, started from a scan
+        # FIX-7: which waiting flags join what is already answered (a request that waits for a person),
+        # each with what it joins; they start no analysis.
+        self.joins = joins
         self.stages, self.start_analysis, self.clock = stages, start_analysis, clock
         self.reader = reader or connector.reader()
         self.baseline = baseline or connector.reviewed_baseline  # the reviewed baseline the rules read
@@ -450,7 +454,7 @@ class Watch:
                 "window_minutes": self.settings.window_minutes,
                 "pending_alerts": len(self.pending), "log": list(self.log),
                 "retry": self.retry_view(), "gave_up": self.gave_up,
-                "model_calls": {"used": self.ledger.used(now),
+                "model_calls": {"used": self.ledger.used(now), "cap": self.settings.model_calls_per_hour,
                                 "window_minutes": int(self.ledger.window.total_seconds() // 60)},
                 "analyze_headless": self.settings.analyze_headless, "dashboard_open": self.dashboard_open(now),
                 "detection": self.detector.view()}
@@ -886,7 +890,7 @@ class Watch:
                           "controls": {key: value for key, value in scan["controls"].items() if key != "run_id"}}
         busy = (snap["analysis_running"] or snap["investigation"]["status"] == "running"
                 or snap["response"]["status"] == "running")
-        if self.follow_up is not None and not busy and scan["healthy"] is not False and (
+        if self.follow_up is not None and not busy and scan["healthy"] is not False and not self.spent(now) and (
                 begun := await self.follow_up(now)):
             # Q27: the follow-up of Bounded Response's last action covers what was flagged since it, unless
             # it was decided with no analysis at all (`begun` is then "decided").
@@ -932,6 +936,18 @@ class Watch:
                                   "called; the scan goes on")
             self._set("headless", HEADLESS_WAIT.format(count=len(self.pending)))
             return
+        if self._join(now):
+            return
+        if self.spent(now):
+            # FIX-7 (D64): the flags wait, and are kept until they leave the window; nothing is analyzed this hour.
+            if self.status != "budget":
+                self.note("warn", f"this hour's model budget is spent ({self.ledger.used(now)} of "
+                                  f"{self.settings.model_calls_per_hour} calls): flags are kept, and no analysis or "
+                                  "follow-up starts until it frees up")
+            self._set("budget", f"This hour's model budget is spent ({self.ledger.used(now)} of "
+                                f"{self.settings.model_calls_per_hour} calls); {len(self.pending)} flagged event(s) "
+                                "wait.")
+            return
         count = len(self.pending)
         # Only Bounded Response's own second look (a retry, a proposal the system changed under, or the next
         # step of a plan): no new flag.
@@ -959,6 +975,36 @@ class Watch:
             self._set("blocked", BLOCKED)
         else:
             self._set("settling", "Another stage is busy; the analysis starts when it finishes.")
+
+    def spent(self, now: datetime) -> bool:
+        """FIX-7 (D64): the last hour's model calls reached `[watch] model_calls_per_hour`."""
+        return self.ledger.used(now) >= self.settings.model_calls_per_hour
+
+    def _join(self, now: datetime) -> bool:
+        """FIX-7: flags on what is already answered (a request that waits for a person), by the same rule
+        and techniques, join it with no model call; what is new is analyzed. True when nothing is left."""
+        if self.joins is None:
+            return False
+        candidates = [item for item in self.pending if not item["id"].startswith(SECOND_LOOK)]
+        joined = self.joins(candidates) if candidates else []
+        if not joined:
+            return False
+        by_what: dict[str, list[str]] = {}
+        for item, what in joined:
+            by_what.setdefault(what, []).append(item["id"])
+        gone = {identifier for identifiers in by_what.values() for identifier in identifiers}
+        self.pending[:] = [item for item in self.pending if item["id"] not in gone]
+        for what, identifiers in by_what.items():
+            text = (f"{len(identifiers)} flagged event(s) join {what}: the same activity, already answered, so no new "
+                    "analysis (0 model calls)")
+            self.note("agent", text)
+            refs = {"events": [item for item in identifiers if not item.startswith("ANOM-")][:12],
+                    "anomalies": [item for item in identifiers if item.startswith("ANOM-")][:12]}
+            self._incident("joined", text, refs={key: value for key, value in refs.items() if value})
+        if self.pending:
+            return False
+        self._set("watching", "The latest flagged activity joined what is already answered.")
+        return True
 
     async def _offer_restore(self, now: datetime, *, urgent: bool) -> None:
         """Ask the server to propose the first possible undo or repair not yet proposed automatically.

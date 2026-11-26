@@ -56,3 +56,10 @@ Person A made these choices before FIX-1 to FIX-12 (FIX-3 and FIX-4 left for lat
   and the `docker compose ... up -d` it prints, and runs only after a yes, adds `--force-recreate` and the one
   service whose tokens that override mounts: Compose keeps the old tokens mounted otherwise, and the system
   refuses the new ones (FIX-8, found live). Nothing else is added, and the shape is checked before it runs.
+- **D64. One analysis for one activity, and an hourly cap.** Amends the second amendment of
+  [0002](0002-autonomy-policy.md): `[watch] model_calls_per_hour` (60) bounds the analyses and follow-ups the
+  watch starts, until MODEL-2's daily budget. A flag on the target of a request that waits, by a rule and
+  techniques its analysis covered, joins it with no model call; a newer proposal of the same action, target and
+  values keeps the request's ID; a proposal whose control already holds asks nothing (FIX-7). Person A chose to
+  join a control in effect too; it is not joined, since a plan's next step and a follow-up's finding (D35, D41)
+  depend on the activity that goes on after a control, and that control is never proposed again.

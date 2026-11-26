@@ -7,7 +7,7 @@ What it keeps, so a restarted server neither repeats work nor forgets what it di
 - `watch_cursor`: the watch's event cursor per run, with the flags it has not analyzed yet.
 - `restore_offered`: undo and repair options the watch already proposed, per run.
 - `agent_controls`: Bounded Response's own verified controls and its stack of verified executions.
-- `model_ledger`: model calls Bounded Response's analyses spent, shown for the last hour (not a cap).
+- `model_ledger`: model calls Bounded Response's analyses spent; the last hour's bound what the watch starts (D64).
 - `autonomy_ledger`: what bounded autonomy did, for its budget and cooldown.
 - `incidents` and `incident_events`: each incident and its timeline.
 - `metric_profiles` (schema 2): each connector's learned counter rates (product/detection/anomaly.py).

@@ -535,6 +535,21 @@ in a loop. Now:
 
 The daily budget (D43, Y5) will bound all of these together.
 
+**Sixth amendment (2026-11-26, Person A, FIX-7, D64).** Found live: with no hourly cap, an attached system's
+ordinary traffic under its draft spent 47 calls in 16 minutes, and each new flag of an activity already
+analyzed started a full analysis. Until the daily budget (MODEL-2):
+
+- *An hourly cap again.* `[watch] model_calls_per_hour` (default 60, from 5 to 1000) bounds what the watch
+  starts: once the last hour's calls in the model ledger (analyses, Analyze now's among them, follow-ups and
+  re-thinks) reach it, no analysis or follow-up starts from a scan, the flags are kept until they leave the
+  window, and the status and the log say so. One that started keeps its own run cap, so an hour can end up to 7
+  calls over. Analyze now, a re-think and the Mapper are a person's asking and still start, within their own
+  caps; the Mapper's calls aren't in the ledger.
+- *One analysis for one activity.* A flag on the target of a request that waits for a person, by a rule and
+  with techniques that request's analysis covered, joins it with no model call; another rule, technique or
+  target is analyzed. A newer proposal of the same action, target and values keeps the waiting request's ID,
+  and a proposal whose control already holds on its target asks nothing.
+
 **Private config.** Today's private config allows 6 rounds each for Investigation and Response. Set
 `max_api_rounds = 4` so both fit the 8-call run cap; the run counter enforces 8 either way (for
 warehouse analyses since 2026-11-13, where each stage usually needs one call). The API key stays in
