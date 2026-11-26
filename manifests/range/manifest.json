@@ -827,7 +827,7 @@
     "scope": {
       "logins": {
         "new": false,
-        "spike_floor": 20,
+        "spike_floor": 60,
         "drop_floor": null,
         "techniques": [
           "T1110"
@@ -835,15 +835,15 @@
       },
       "requests": {
         "new": false,
-        "spike_floor": 40,
+        "spike_floor": 60,
         "drop_floor": null,
         "techniques": [
           "T1595.003"
         ]
       },
       "egress_bytes": {
-        "new": true,
-        "spike_floor": 5000000,
+        "new": false,
+        "spike_floor": 200000000,
         "drop_floor": null,
         "techniques": [
           "T1030",
@@ -854,7 +854,7 @@
       },
       "files_read": {
         "new": false,
-        "spike_floor": 60,
+        "spike_floor": 200,
         "drop_floor": null,
         "techniques": [
           "T1005",
@@ -862,8 +862,8 @@
         ]
       },
       "files_changed": {
-        "new": true,
-        "spike_floor": 30,
+        "new": false,
+        "spike_floor": 200,
         "drop_floor": null,
         "techniques": [
           "T1485",
@@ -872,7 +872,7 @@
       },
       "records_changed": {
         "new": false,
-        "spike_floor": 100,
+        "spike_floor": 300,
         "drop_floor": null,
         "techniques": [
           "T1565.001"

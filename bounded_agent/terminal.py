@@ -595,8 +595,21 @@ def map_again(system: str, asker: Asker, say: Callable[[str], None] = print, *, 
         sleep(1.0)
     say(f"{system}: {mapper.get('status')}: {mapper.get('message', '')}")
     if mapper.get("draft"):
-        say(f"  {mapper['draft']}; review it: bounded-agent review {system}")
+        say(f"  {mapper['draft']}; {review_hint(system)}")
     return 0 if mapper.get("status") == "completed" else 1
+
+
+def review_hint(system: str) -> str:
+    """Where a drafted map is pinned: the review, or, for a manifest this build ships, a pull request (found
+    live with the range, section L: the review refuses a shipped manifest)."""
+    try:
+        record = systems.load(system)
+    except ValueError:
+        record = None
+    if record is not None and record.manifest == "committed":
+        return (f"{system} uses a manifest this build ships, so its map is pinned the same way: in a pull request "
+                f"that adds it as manifests/{system}/map.json, with its digest in manifests/lock.json")
+    return f"review it: bounded-agent review {system}"
 
 
 def watch(system: str, switch: str | None, say: Callable[[str], None] = print, *, agent: Agent | None = None) -> int:

@@ -166,3 +166,16 @@ class _Stopped:
     def status(self, record):
         from bounded_agent import agents
         return agents.Status(False, None, "stopped")
+
+
+def test_a_map_drafted_for_a_shipped_manifest_says_where_it_is_pinned(monkeypatch):
+    """Found live with the range (section L): the review refuses a manifest this build ships, so the hint after a
+    mapping names the pull request that pins its map instead."""
+    from types import SimpleNamespace
+
+    from bounded_agent import terminal
+    monkeypatch.setattr(systems, "load", lambda name: SimpleNamespace(manifest="committed"))
+    hint = terminal.review_hint("range")
+    assert "pull request" in hint and "manifests/range/map.json" in hint and "bounded-agent review" not in hint
+    monkeypatch.setattr(systems, "load", lambda name: SimpleNamespace(manifest="local"))
+    assert terminal.review_hint("signin") == "review it: bounded-agent review signin"

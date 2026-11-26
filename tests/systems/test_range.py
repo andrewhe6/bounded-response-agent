@@ -77,6 +77,37 @@ def test_an_hour_of_ordinary_work_raises_no_flag(tmp_path):
     assert flagged(env.connector, env.system) == []
 
 
+def counter_flags(tmp_path, seconds: int, launch: str | None = None) -> list[str]:
+    """The anomaly detector over the range's counters, scanned every 2 seconds as an instance does, with ordinary
+    work every 4 seconds and, at 400 seconds, one catalogue entry."""
+    import random
+    from datetime import timedelta
+
+    from product.detection.anomaly import AnomalyDetector
+    env = connect(tmp_path)
+    system, connector, rng, found = env.system, env.connector, random.Random(1), []
+    detector = AnomalyDetector(scope=connector.metric_scope(), ignore=connector.metric_ignore(),
+                               describe=connector.describe_series)
+    for step in range(seconds // 2):
+        if step % 2 == 0:
+            system.routine(rng)
+        if launch and step * 2 == 400:
+            system.launch(launch)
+        system.now += timedelta(seconds=2)
+        metrics = system.contract.handle("GET", "/metrics", {"Authorization": "Bearer range-read-token-0123456789"})[1]
+        found += [f"{item['rule']} {item['series']}" for item in detector.observe(system.contract.run_id, metrics,
+                                                                                   system.now) if item["kind"] == "alert"]
+    return found
+
+
+def test_an_hour_of_ordinary_work_raises_no_counter_anomaly_and_bulk_changes_do(tmp_path):
+    """Found live (section L): one ordinary event in a 2-second scan counts thirty times over as a rate per
+    minute, so the range's floors sit above the largest single ordinary event."""
+    assert counter_flags(tmp_path / "quiet", 3600) == []
+    assert "A2 records_changed" in counter_flags(tmp_path / "rows", 600, "T1565.001")
+    assert "A2 files_read" in counter_flags(tmp_path / "reads", 600, "T1119")
+
+
 def test_the_answer_key_covers_the_whole_catalogue():
     assert [row["entry"] for row in KEY["rows"]] == [entry.id for entry in catalogue.CATALOGUE]
     techniques = [row for row in KEY["rows"] if row["kind"] == "technique"]
