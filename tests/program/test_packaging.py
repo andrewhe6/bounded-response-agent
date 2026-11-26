@@ -72,9 +72,10 @@ def test_the_command_prints_its_version_and_runs_the_checker_and_the_server(monk
     monkeypatch.delenv(paths.ENV, raising=False)
     monkeypatch.delenv(paths.RUNTIME_ENV, raising=False)
     assert cli.main(["version"]) == 0
+    from bounded_agent import lockfile
     assert capsys.readouterr().out.splitlines() == [f"bounded-response-agent {product.__version__}",
                                                     "private folder: ~/.bounded-response-conf",
-                                                    "runtime folder: runtime/"]
+                                                    "runtime folder: runtime/", lockfile.summary()]  # H3a
     checked = []
     monkeypatch.setattr(check_setup, "main", lambda argv: checked.append(argv) or 3)
     assert cli.main(["check", "--no-lab"]) == 3 and cli.main(["check"]) == 3 and checked == [["--no-lab"], []]
@@ -109,8 +110,9 @@ def test_pyproject_matches_the_pins_and_names_the_command():
     assert project["requires-python"] == ">=3.14"
     # D26: the program is `bounded-agent`; `bra` was dropped in v4.0.0.
     assert project["scripts"] == {"bounded-agent": "bounded_agent.cli:main"}
+    # The lock's constraint line (H3a) is no pin of its own.
     pins = [line.strip() for line in (REPO / "requirements.txt").read_text(encoding="utf-8").splitlines()
-            if line.strip() and not line.startswith("#")]
+            if line.strip() and not line.startswith(("#", "-c "))]
     assert sorted(project["dependencies"] + project["optional-dependencies"]["test"]) == sorted(pins)
 
 

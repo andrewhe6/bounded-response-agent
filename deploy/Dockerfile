@@ -17,7 +17,8 @@ RUN useradd --system --no-create-home --uid 10002 agent \
     && mkdir /runtime && chown 10002 /runtime   # a new named volume takes this owner, so the store is writable
 WORKDIR /agent
 COPY requirements.txt /agent/
-RUN pip install --no-cache-dir -r requirements.txt
+# The release's lock (config/requirements.lock): every runtime dependency, each checked against its hash.
+RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 COPY server.py /agent/
 COPY product/ /agent/product/
 COPY integrations/ /agent/integrations/

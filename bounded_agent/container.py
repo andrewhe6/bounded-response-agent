@@ -48,10 +48,16 @@ def build_context(record: Attached) -> Path:
         else:
             shutil.copy2(source, context / name)
     shutil.copy2(paths.shipped("deploy/Dockerfile"), context / "Dockerfile")
-    pins = pinned_requirements()
-    (context / "requirements.txt").write_text(
-        "".join(f"{name}=={version}\n" for name, version in sorted(pins.items())
-                if name not in {"pytest", "setuptools"}), encoding="utf-8")
+    # H3a: the image installs the release's lock, every runtime dependency with its hashes; without one (an
+    # old install), the four runtime pins.
+    from bounded_agent import lockfile
+    if lockfile.path().is_file():
+        shutil.copy2(lockfile.path(), context / "requirements.txt")
+    else:
+        pins = pinned_requirements()
+        (context / "requirements.txt").write_text(
+            "".join(f"{name}=={version}\n" for name, version in sorted(pins.items())
+                    if name in {"mcp", "openai", "starlette", "uvicorn"}), encoding="utf-8")
     return context
 
 

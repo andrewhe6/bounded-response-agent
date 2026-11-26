@@ -92,6 +92,14 @@ def check_requirements() -> Result:
             wrong.append(f"{name} {installed} instead of {version}")
     if wrong:
         return Result("FAIL", "Requirements", "; ".join(wrong), fix)
+    # H3a: every runtime dependency at the version the release's lock names.
+    from bounded_agent import lockfile
+    unlocked = [f"{name} {installed or 'missing'} instead of {locked}" for name, locked, installed in lockfile.differences()]
+    if unlocked:
+        return Result("WARN", "Requirements", f"not the release's lock: {'; '.join(unlocked[:4])}"
+                      + (f" and {len(unlocked) - 4} more" if len(unlocked) > 4 else ""),
+                      r"Install it: uv pip install --python .venv\Scripts\python.exe --require-hashes -r "
+                      r"config\requirements.lock" if paths.CLONE else fix)
     import importlib.util
     if importlib.util.find_spec("pip") is None:  # a uv or pipx tool environment has no pip of its own
         return Result("OK", "Requirements", f"{len(pins)} pinned packages installed")
