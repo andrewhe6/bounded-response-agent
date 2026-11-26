@@ -121,7 +121,10 @@ def contract_step(location: locate.Location, asker: Asker, say: Callable[[str], 
         say(f"{chosen.url} serves the agent contract {chosen.ready['contract_version']} for the system {system}; "
             f"reads {'need the read token' if chosen.ready['read_identity'] == 'bearer' else 'are open on loopback'}.")
     else:
-        default = name or locate.system_name(location.project.name if location.project else "system")
+        # FIX-8: a project still running with the override of a system attached before names that system.
+        earlier = location.project.overridden_by if location.project else ()
+        default = name or (earlier[0] if len(earlier) == 1 else
+                           locate.system_name(location.project.name if location.project else "system"))
         system = asker.text("system", "The system wants a read token before it says its name. Its short name",
                             default=default, check=_system)
         say(f"{chosen.url} serves the agent contract and wants Bounded Response's read token first.")
@@ -133,6 +136,7 @@ def contract_step(location: locate.Location, asker: Asker, say: Callable[[str], 
         record.project = location.project.name
         record.directory = str(location.project.directory)
         record.files = [str(path) for path in location.project.files]
+        record.overridden = bool(location.project.overridden_by) and location.project.status.startswith("running")
         if any(service.labels.get(OPT_IN[0]) == OPT_IN[1] for service in location.summary.services.values()):
             record.docker_project = location.project.name
             say(f"The project opted in to read-only container counters ({OPT_IN[0]}={OPT_IN[1]}): Bounded Response reads them.")
@@ -329,7 +333,8 @@ def start_project(record: Attached, commands: list[list[str]], asker: Asker, say
                  default=asker.assume_yes or (asker.interactive and not asker.has("started"))):
         for command in commands:
             say(f"Running: {compose.shown(command)}")
-            compose.up(command, Path(record.directory or "."), runner=runner, visible=visible)
+            compose.up(command, Path(record.directory or "."), runner=runner, visible=visible,
+                       recreate=identities.recreated(record))
         say(f"Waiting for {record.read_url} to answer the agent contract ...")
         if not wait_ready(record.read_url, prober=prober, sleep=sleep):
             raise Stop(f"{record.project} started, but nothing answers the contract at {record.read_url} after "

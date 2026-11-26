@@ -21,7 +21,9 @@ account, firewall or host.
   `docker compose config`, and `docker compose logs --no-color --tail 50 <service>`. Of the logs it
   keeps only a count.
 - The one command it runs that changes a project is the `docker compose ... up -d` it prints, and
-  only after you answer yes. Your app's own files never change.
+  only after you answer yes. Attached again while the project still runs with an earlier attach's tokens, it
+  takes that system's name and adds `--force-recreate` for the one service its new tokens go to, so the old
+  ones are gone. Your app's own files never change.
 - Until you pin a manifest, Bounded Response sends the system nothing but reads, and refuses every
   control.
 

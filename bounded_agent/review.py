@@ -439,7 +439,7 @@ def identities_for(record: Attached, asker: Asker, say: Callable[[str], None], *
         if asker.yes("restart", f"Restart {record.project} with its tokens now?", default=True):
             try:
                 compose.up(command, Path(record.directory or "."), **({"runner": runner} if runner else {}),
-                           **({"visible": visible} if visible else {}))
+                           **({"visible": visible} if visible else {}), recreate=identities.recreated(record))
             except (ValueError, compose.DockerUnavailable) as problem:
                 say(f"{problem} The pin holds; once the project runs with the override: bounded-agent stop "
                     f"{record.system}, then start.")

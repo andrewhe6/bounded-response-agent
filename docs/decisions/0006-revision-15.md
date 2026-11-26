@@ -46,3 +46,13 @@ The safety boundaries in [AGENTS.md](../../AGENTS.md#safety-boundaries) change o
   the two installers and the dependency lock. Signed releases and a bill of materials come later (area SIGN).
 - **D62. Verification.** D12 stands: no CI workflow. A local release gate, `dev/release_check.py`, runs every local
   check a release needs and prints the numbers its record names.
+
+## The FIX tasks (2026-11-26)
+
+Person A made these choices before FIX-1 to FIX-12 (FIX-3 and FIX-4 left for later) were built:
+
+- **D63. Attach again over an earlier attach.** Amends D26. When a Compose project still runs with an override
+  attach wrote (its configuration files name one in the private folder), attach takes the system's name from it,
+  and the `docker compose ... up -d` it prints, and runs only after a yes, adds `--force-recreate` and the one
+  service whose tokens that override mounts: Compose keeps the old tokens mounted otherwise, and the system
+  refuses the new ones (FIX-8, found live). Nothing else is added, and the shape is checked before it runs.

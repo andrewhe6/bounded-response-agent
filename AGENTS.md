@@ -172,8 +172,9 @@ this section, these boundaries hold as written.
   or a pin, and one that names anything but a loopback port the service publishes or a log format is ignored.
   It writes only in the private and runtime folders, never in the attached project. It prints the
   `docker compose ... up -d` that starts the project with the override and runs exactly that command only
-  after the person answers yes (D26 as amended for Q7; a script only with `run_up`); it runs no other command
-  that changes a project. The adapter it generates and the instance's container are read-only, non-root,
+  after the person answers yes (D26 as amended for Q7; a script only with `run_up`); when the project already
+  runs with an override attach wrote, that command adds `--force-recreate` and the one service whose tokens it
+  mounts, and nothing else (D63); it runs no other command that changes a project. The adapter it generates and the instance's container are read-only, non-root,
   without capabilities or a Docker socket, with their ports on loopback.
 
 ## Secrets and sensitive artifacts
