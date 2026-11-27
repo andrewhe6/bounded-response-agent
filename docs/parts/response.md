@@ -64,10 +64,10 @@ and what each option counters of the techniques seen, with plans it works out an
 1. **Compare.** Trusted code builds the comparison, and simulates each option's effect on the mission.
 2. **Ask the model**, within the analysis's budget, with the report, the comparison, the policy, the saved
    options and, after a rejection, your reason as quoted data.
-3. **Check the pick.** The action and its exact target, its values within their bounds, the citations, the
-   comparison of every other option, and the plan's next step. An invalid citation gets one correction. Any
-   other reply that can't be used (a refused pick, the wrong shape, a spent budget) is answered by trusted
-   code instead ([below](#when-the-reply-cant-be-used)).
+3. **Check the pick**: its rationale (what it stops, on its events, and leaves open), every other option once
+   with why not, its open questions, its exact target and values, the citations and the plan's next step; trusted
+   code writes `reason`, `alternatives` and `uncertainties` from them. An invalid citation gets one correction; any
+   other reply that can't be used is answered by trusted code instead ([below](#when-the-reply-cant-be-used)).
 4. **Make the proposal**, bound to the run, the capture's digest, the policy's digest and the report. It
    expires after 15 minutes, or when the system changes under it.
 5. **Hand it on** to the Policy Gate.
@@ -131,18 +131,18 @@ target the evidence names. The Policy Gate judges it like any request, and it wa
 
 ## Where to see it
 
-- The dashboard's Proposal card: the option, its business impact, the comparison, and why.
+- The dashboard's Proposal card: the option, its impact, the comparison, what it stops and why, why not the others.
 - `bounded-agent requests` and `follow`.
 
 ## Code and tests
 
 | Part | Code |
 | --- | --- |
-| The Response agent and its checks | `product/response.py` |
+| The Response agent and its checks; its skills | `product/response.py`; `product/skills.py` |
 | The comparison | `product/comparison.py`; `integrations/warehouse/response.py`, `impact.py` |
 | Re-thinks and choosing another option | `webapp/review.py` |
 | Precedents | `product/decision_history.py`, `product/precedents.py`, `webapp/history.py` |
-| Tests | `tests/core/test_comparison_engine.py`, `test_options.py`; `tests/webapp/test_rethink.py`, `test_fixed_order.py`, `test_precedents.py`; `tests/warehouse/test_warehouse_response*.py` |
+| Tests | `tests/core/test_comparison_engine.py`, `test_options.py`, `test_structured.py`; `tests/webapp/test_rethink.py`, `test_fixed_order.py`, `test_precedents.py`; `tests/warehouse/test_warehouse_response*.py` |
 
 ## Related docs
 

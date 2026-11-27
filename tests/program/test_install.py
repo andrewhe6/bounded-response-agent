@@ -24,7 +24,7 @@ from product import paths
 REPO = Path(__file__).resolve().parents[2]
 PACKAGES = ["product", "integrations", "webapp", "contract_kit", "bounded_agent"]
 # What Bounded Response reads at run time beside its packages (product/paths.py's `shipped`).
-DATA = ["manifests", "reference", "templates", "deploy", "config"]
+DATA = ["manifests", "reference", "skills", "templates", "deploy", "config"]
 TOP_FILES = ["pyproject.toml", "README.md", "LICENSE", "server.py"]
 SKIP = shutil.ignore_patterns("__pycache__", "*.pyc")
 
@@ -65,7 +65,8 @@ def test_the_wheel_carries_everything_the_agent_reads_at_run_time(wheel):
                    "bounded_agent/hub_static/index.html", "templates/adapter/adapter.py",
                    "templates/adapter/Dockerfile", "contract_kit/system.py", "contract_kit/schemas/ready.schema.json",
                    "manifests/lock.json", "manifests/portal/manifest.json", "manifests/portal/reference.json",
-                   "reference/warehouse_reference.json", "reference/attack/SOURCE.json", "deploy/Dockerfile",
+                   "reference/warehouse_reference.json", "reference/attack/SOURCE.json", "skills/index.json",
+                   "skills/evidence/SKILL.md", "deploy/Dockerfile",
                    "config/overrides.example.toml", "config/requirements.lock"):
         assert needed in names, needed
     # Nothing private, generated or clone-only.

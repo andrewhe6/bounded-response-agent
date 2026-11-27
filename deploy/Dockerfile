@@ -26,6 +26,7 @@ COPY webapp/ /agent/webapp/
 COPY contract_kit/ /agent/contract_kit/
 COPY manifests/ /agent/manifests/
 COPY reference/ /agent/reference/
+COPY skills/ /agent/skills/
 USER 10002
 EXPOSE 8000
 # Listens on the container's interfaces; Compose publishes the port on 127.0.0.1 only.

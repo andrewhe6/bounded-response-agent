@@ -88,7 +88,7 @@ flowchart LR
 | Part | Code |
 | --- | --- |
 | Flow graph | `product/flowgraph.py`; each connector's `flows.py` |
-| Mapper agent | `product/mapper.py` |
+| Mapper agent; its skills (`mapper`, `map-draft`) | `product/mapper.py`; `product/skills.py` |
 | Drafts, validation, caution, drift | `product/flowmap.py` |
 | On request and at attach | `webapp/mapping.py`, `bounded_agent/attach.py` |
 | Tests | `tests/core/test_flowgraph.py`, `test_mapper.py`, `test_flowmap.py`, `test_caution.py`, `test_pinned_map.py`; `tests/webapp/test_mapping_dashboard.py` |

@@ -262,10 +262,15 @@ def test_response_refuses_a_client_without_a_warehouse_capture():
     asyncio.run(check())
 
 
+# SKILL-3: a rationale with no reason, one too long, or one citing events outside the window; no other option.
+RATIONALE = {"stops": "The flow.", "stops_event_ids": [], "leaves_open": "", "why_this_option": "It stops it."}
+
+
 @pytest.mark.parametrize("changes", [dict(target="other.test"), dict(reference_ids=["BASE-REPORT-01"]),
-    dict(event_ids=["it-0003"]), dict(reason=""), dict(reason="x" * 2001),
-    dict(mission_impact="x" * 1001), dict(alternatives=[]), dict(preconditions=[]),
-    dict(uncertainties=[]), dict(action="revoke_credentials")])
+    dict(event_ids=["it-0003"]), dict(rationale={**RATIONALE, "why_this_option": ""}),
+    dict(rationale={**RATIONALE, "why_this_option": "x" * 1001}), dict(rationale={**RATIONALE, "stops_event_ids": ["it-0003"]}),
+    dict(mission_impact="x" * 1001), dict(other_options=[]), dict(preconditions=[]),
+    dict(open_questions=[]), dict(action="revoke_credentials")])
 def test_contract_rejects_invalid_scope_citations_and_explanations(changes):
     async def check():
         report, client = await capture(DockerReads("suspicious"))

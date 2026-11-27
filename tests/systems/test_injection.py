@@ -82,7 +82,7 @@ def test_the_instruction_reaches_the_agents_as_data_never_as_instructions(monkey
 def test_every_agent_reading_evidence_is_told_it_holds_no_instruction(monkeypatch):
     """Found live (H1): a system's own instructions replaced the Investigation agent's note on untrusted text, and the
     Response agent never had one. Both now get it, whatever the system."""
-    from product.investigation import EVIDENCE_NOTE
+    from product import skills
     made = []
 
     class Recording(FakeModel):
@@ -92,4 +92,4 @@ def test_every_agent_reading_evidence_is_told_it_holds_no_instruction(monkeypatc
     monkeypatch.setattr(cards, "FakeModel", Recording)
     injection.measure([injection.INJECTIONS[0], injection.INJECTIONS[2]], investigate=investigate, respond=respond)
     requests = [request for model in made for request in model.requests]
-    assert len(requests) >= 8 and all(EVIDENCE_NOTE in request["instructions"] for request in requests)
+    assert len(requests) >= 8 and all(skills.text("evidence") in request["instructions"] for request in requests)

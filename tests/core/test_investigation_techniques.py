@@ -14,8 +14,8 @@ from pathlib import Path
 import pytest
 
 from fakes import FakeModel, final_report, settings
-from product import decision_history, investigation, techniques
-from product.investigation import TECHNIQUES_NOTE, InvestigationRunner, _validate_report
+from product import decision_history, investigation, skills, techniques
+from product.investigation import InvestigationRunner, _validate_report
 from product.technique_tool import register_tools
 from signin_dashboard import ATTACKER, analyze
 from signin_dashboard import s  # noqa: F401 - a fixture
@@ -80,7 +80,7 @@ def test_the_investigation_reads_the_tags_names_a_hypothesis_and_the_record_keep
     (model,) = models
     request = model.requests[0]
     sent = json.loads(request["input"])
-    assert TECHNIQUES_NOTE in request["instructions"]
+    assert skills.text("report-techniques") in request["instructions"]
     assert [item["id"] for item in sent["techniques"]["seen"]] == ["T1110"]
     seen = sent["techniques"]["seen"][0]
     assert seen["from"] == ["S1"] and seen["countermeasures"] and "never proof" in sent["techniques"]["note"]

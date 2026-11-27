@@ -109,7 +109,7 @@ def test_response_runs_over_a_contract_capture_with_its_usual_tools(tmp_path):
         assert simulated["stops_observed_flows"] is True and simulated["mission_requirement_met"] is True
         chosen = proposal(action="revoke_key", target="key-ops", event_ids=["nts-000001"],
                           reference_ids=["BASE-NOTES", "POL-NOTES-RESPONSE"])
-        chosen["alternatives"] = [{"action": other, "tradeoff": f"Synthetic impact of {other}"}
+        chosen["other_options"] = [{"action": other, "would_stop": "Synthetic", "why_not": f"Synthetic impact of {other}"}
                                   for other in env.connector.profile.actions if other != "revoke_key"]
         result = await ResponseRunner(FakeModel(final(chosen)), client, settings()).run(
             report=report, evidence_digest=client.digest())

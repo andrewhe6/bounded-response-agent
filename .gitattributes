@@ -13,6 +13,8 @@ contract_kit/** text eol=lf
 docs/contracts/agent-contract-v1/** text eol=lf
 templates/** text eol=lf
 manifests/** text eol=lf
+# The skills keep LF bytes everywhere: product/skills.py pins their SHA-256 values (D66).
+skills/** text eol=lf
 tests/fixtures/manifests/** text eol=lf
 tests/fixtures/portal/** text eol=lf
 tests/fixtures/warehouse_adapter/** text eol=lf

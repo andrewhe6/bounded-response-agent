@@ -44,7 +44,7 @@ from product import __version__  # noqa: E402
 
 # The wheel's sources, as tests/program/test_install.py copies them.
 PACKAGES = ("product", "integrations", "webapp", "contract_kit", "bounded_agent")
-DATA = ("manifests", "reference", "templates", "deploy", "config")
+DATA = ("manifests", "reference", "skills", "templates", "deploy", "config")
 TOP_FILES = ("pyproject.toml", "README.md", "LICENSE", "server.py")
 SKIP = shutil.ignore_patterns("__pycache__", "*.pyc")
 

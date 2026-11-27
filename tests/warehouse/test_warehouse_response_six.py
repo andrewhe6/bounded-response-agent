@@ -46,7 +46,7 @@ def test_model_sees_six_actions_their_targets_and_the_candidates():
         assert result["status"] == "completed", result
         request = model.requests[0]
         schema = request["text"]["format"]["schema"]["properties"]
-        assert schema["action"]["enum"] == SIX and schema["alternatives"]["items"]["properties"]["action"]["enum"] == SIX
+        assert schema["action"]["enum"] == SIX and schema["other_options"]["items"]["properties"]["action"]["enum"] == SIX
         prompt = json.loads(request["input"])
         assert prompt["exact_targets"] == {name: actions.REGISTRY[name].target for name in SIX}
         assert [item["action"] for item in prompt["observed_comparison"]["candidates"]] == SIX

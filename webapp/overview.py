@@ -27,7 +27,7 @@ EVIDENCE_LIMIT = 1024  # a run's retained events, at most
 REPORT_FIELDS = ("report_id", "created_at", "run_id", "risk_level", "confidence", "assessment", "observations",
                  "hypotheses", "missing_evidence", "event_ids", "reference_ids", "anomaly_ids", "response_review",
                  "limitations", "window_start", "window_end", "event_sequence", "model", "techniques",
-                 "techniques_seen")
+                 "techniques_seen", "facts", "explanations")
 
 
 class Overview:

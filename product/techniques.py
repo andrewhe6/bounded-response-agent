@@ -306,6 +306,19 @@ def rule_tags(found: Mapping[str, Any], rule: Any) -> list[str]:
     return clean((found.get("rules") or {}).get(rule))
 
 
+def tactics(values: Iterable[str]) -> list[str]:
+    """The ATT&CK tactics of these vetted techniques, each once, in the order the techniques come; none when the
+    subset can't be used. SKILL-5 (D66): what picks a playbook, from the techniques reviewed rules tagged."""
+    vetted = knowledge()
+    if vetted is None:
+        return []
+    found: dict[str, None] = {}
+    for value in values:
+        for tactic in (vetted.attack.get(value) or {}).get("tactics") or ():
+            found.setdefault(tactic)
+    return list(found)
+
+
 def label_list(values: Iterable[str]) -> str:
     """`T1110 Brute Force, T1078 Valid Accounts`, for a log line."""
     vetted = knowledge()

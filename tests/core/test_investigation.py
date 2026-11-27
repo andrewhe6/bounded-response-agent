@@ -20,10 +20,16 @@ from signin_dashboard import s  # noqa: F401 - a fixture
 def test_report_schema_matches_application_limits() -> None:
     properties = REPORT_SCHEMA["properties"]
     assert properties["assessment"] == {"type": "string", "minLength": 1, "maxLength": 500}
-    for key in ("observations", "hypotheses", "missing_evidence"):
-        assert properties[key]["maxItems"] == 12
-        assert properties[key]["items"] == {
-            "type": "string", "minLength": 1, "maxLength": 300}
+    assert properties["missing_evidence"]["maxItems"] == 12
+    assert properties["missing_evidence"]["items"] == {"type": "string", "minLength": 1, "maxLength": 300}
+    # SKILL-2: facts and explanations where observations and hypotheses were, each on the events it rests on.
+    assert "observations" not in properties and "hypotheses" not in properties
+    assert properties["facts"]["maxItems"] == 8 and properties["explanations"]["maxItems"] == 6
+    assert properties["facts"]["items"]["properties"]["event_ids"]["minItems"] == 1
+    assert properties["explanations"]["items"]["properties"]["kind"]["enum"] == ["routine", "concerning"]
+    patterned = report_schema(r"^evt-[0-9]{6,}$")["properties"]
+    assert all(patterned[key]["items"]["properties"]["event_ids"]["items"]["pattern"] == r"^evt-[0-9]{6,}$"
+               for key in ("facts", "explanations", "techniques"))
     assert properties["event_ids"]["maxItems"] == 12
     assert properties["event_ids"]["items"]["pattern"] == EVENT_ID_PATTERN  # no system's own
     assert report_schema(r"^evt-[0-9]{6,}$")["properties"]["event_ids"]["items"]["pattern"] == r"^evt-[0-9]{6,}$"
@@ -116,7 +122,8 @@ def test_the_report_rules_are_in_every_instruction_and_a_disagreeing_report_is_c
 
     from fakes import FakeModel, final_report, settings
     from product import investigation
-    from product.investigation import REPORT_RULES, InvestigationRunner
+    from product import skills
+    from product.investigation import InvestigationRunner
     from signin_dashboard import analyze, ATTACKER
     from webapp import deps
 
@@ -135,7 +142,7 @@ def test_the_report_rules_are_in_every_instruction_and_a_disagreeing_report_is_c
     analyze(s)
     (model,) = models
     first, second = model.requests
-    assert first["instructions"].endswith(REPORT_RULES)
+    assert skills.text("report-rules") in first["instructions"]
     assert "true when risk_level is needs_review" in json.dumps(first["text"])
     assert "must request Response review" in second["input"] and "keep risk_level and" in second["input"]
     assert s.calls == ["response"]  # the corrected report was accepted, and Response ran on it

@@ -74,7 +74,7 @@ class SeesAliases(FakeModel):
                           event_ids=[event["event_id"] for event in events[-6:]],
                           reference_ids=["BASE-RANGE", "POL-RANGE-RESPONSE"])
         chosen.update(parameters=[], duration_seconds=None,
-                      alternatives=[{"action": other, "tradeoff": f"Synthetic impact of {other}"}
+                      other_options=[{"action": other, "would_stop": "Synthetic", "why_not": f"Synthetic impact of {other}"}
                                     for other in self.ACTIONS])
         return final(chosen)
 
