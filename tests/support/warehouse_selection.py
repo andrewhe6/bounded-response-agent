@@ -15,7 +15,7 @@ def selection(action="continue_monitoring", **changes):
     data = proposal(action=action, target=entry.target if entry else "",
         event_ids=["evt-000003"] if action in warehouse_response.NEEDS_SUSPICIOUS_TRANSFER else ["evt-000001"],
         reference_ids=["BASE-WH-ORDERS", "POL-WH-RESPONSE"])
-    data["alternatives"] = [{"action": other, "tradeoff": f"Synthetic impact of {other}"}
+    data["other_options"] = [{"action": other, "would_stop": "Synthetic", "why_not": f"Synthetic impact of {other}"}
                             for other in warehouse_response.ACTIONS if other != action]
     data.update(changes)
     return data

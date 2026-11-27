@@ -49,6 +49,15 @@
       "when": "follow_up"
     },
     {
+      "name": "response-proposal",
+      "file": "response-proposal/SKILL.md",
+      "sha256": "c5852b1adb7317b12f928f538409b3c7294dbf5a81bdc624836980701d7b8649",
+      "agents": [
+        "response"
+      ],
+      "when": "always"
+    },
+    {
       "name": "rethink",
       "file": "rethink/SKILL.md",
       "sha256": "5b54c0f73509212eaf3d9b25f72794d64ff536ee4f002c8f55f98ce17e219ed3",

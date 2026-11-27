@@ -80,15 +80,22 @@ def report_dict(**changes) -> dict:
     return json.loads(final_report(**changes).output_text)
 
 
+def compared(actions, picked: str) -> list[dict]:
+    """Each other option a scripted proposal compares (SKILL-3): what it would stop, and why not."""
+    return [{"action": other, "would_stop": "Synthetic", "why_not": f"Synthetic impact of {other}"}
+            for other in actions if other != picked]
+
+
 def proposal(*, action: str = "continue_monitoring", target: str = "", **changes) -> dict:
-    """A Response proposal body; tests set the action, target, alternatives and citations they need."""
-    alternatives = [{"action": other, "tradeoff": f"Synthetic impact of {other}"}
-                    for other in ("continue_monitoring", "block_one_destination", "isolate_workstation")
-                    if other != action]
+    """A Response proposal body (SKILL-3's shape); tests set the action, target, other options and citations they
+    need."""
     data = {"action": action, "target": target,
-            "reason": "Independent review finds continued observation appropriate.",
-            "alternatives": alternatives, "mission_impact": "Order intake remains available.",
-            "uncertainties": ["Intent is not established."],
+            "rationale": {"stops": "Nothing yet: observation goes on.", "stops_event_ids": [], "leaves_open": "",
+                          "why_this_option": "Independent review finds continued observation appropriate."},
+            "other_options": compared(("continue_monitoring", "block_one_destination", "isolate_workstation"), action),
+            "mission_impact": "Order intake remains available.",
+            "open_questions": [{"question": "Intent is not established.",
+                                "settled_by": "What the account does next."}],
             "preconditions": ["Recheck current evidence before any future control."],
             "event_ids": ["evt-000003", "evt-000004"],
             "reference_ids": ["POL-WH-RESPONSE", "BASE-WH-ORDERS"]}

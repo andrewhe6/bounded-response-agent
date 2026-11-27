@@ -113,3 +113,91 @@ def test_the_response_agent_reads_the_facts_without_their_copies():
     assert "facts" in view and "explanations" in view and "observations" not in view and "hypotheses" not in view
     older = {key: value for key, value in checked.items() if key not in {"facts", "explanations"}}
     assert response.report_view(older) == older  # an older report reads as it always did
+
+
+# ----- SKILL-3: the proposal -----
+
+def structured(**changes):
+    data = {"rationale": {"stops": "Sign-ins from one client.", "stops_event_ids": ["evt-1"],
+                          "leaves_open": "Its other clients.", "why_this_option": "It is the least disruptive."},
+            "other_options": [{"action": "continue_monitoring", "would_stop": "Nothing.",
+                               "why_not": "The guessing goes on."}],
+            "open_questions": [{"question": "Is the client shared?", "settled_by": "Its owner."},
+                               {"question": "The window is short.", "settled_by": ""}]}
+    data.update(changes)
+    return data
+
+
+def test_a_proposal_writes_its_old_fields_from_its_structured_ones():
+    made = response.written(structured())
+    assert made["reason"] == ("Stops: Sign-ins from one client. Leaves open: Its other clients. Why this option: It "
+                              "is the least disruptive.")
+    assert made["alternatives"] == [{"action": "continue_monitoring",
+                                     "tradeoff": "Would stop: Nothing. Not picked: The guessing goes on."}]
+    assert made["uncertainties"] == ["Is the client shared? Settled by: Its owner.", "The window is short."]
+    nothing_open = response.written(structured(rationale={**structured()["rationale"], "leaves_open": ""}))
+    assert "Leaves open" not in nothing_open["reason"]
+    assert len(response.written(structured(other_options=[{"action": "x", "would_stop": "a" * 135,
+                                                            "why_not": "b" * 135}]))["alternatives"][0]["tradeoff"]) <= 300
+
+
+def test_clip_cuts_at_a_word():
+    assert response.clip("one two three", 100) == "one two three"
+    assert response.clip("alpha beta gamma delta", 15) == "alpha beta…" and len(response.clip("x" * 50, 10)) == 10
+
+
+def scripted_response(s, monkeypatch, *replies):
+    """The sign-in dashboard's Response agent, with these replies (each a function of the capture's events)."""
+    import signin_dashboard
+    from fakes import final, proposal
+    from product.response import ResponseRunner
+    models = []
+
+    async def run(client, report, digest, progress):
+        cited = [event["event_id"] for event in client.evidence.data["events"][-6:]]
+        bodies = []
+        for reply in replies:
+            body = proposal(action="rate_limit_logins", target=ATTACKER, event_ids=cited,
+                            reference_ids=["BASE-SIGNIN", "POL-SIGNIN-RESPONSE"],
+                            other_options=[{"action": other, "would_stop": "Some of it.", "why_not": "More disruptive."}
+                                           for other in s.env.connector.profile.actions if other != "rate_limit_logins"])
+            body.update(parameters=[], duration_seconds=None)
+            bodies.append(final(reply(body, cited)))
+        model = FakeModel(*bodies)
+        models.append(model)
+        return await ResponseRunner(model, client, investigation.capped(replace(settings(), max_api_rounds=8)),
+                                    progress).run(report=report, evidence_digest=digest)
+    monkeypatch.setattr(deps, "run_live_response", run)
+    monkeypatch.setattr(signin_dashboard, "ATTACKER", ATTACKER)
+    return models
+
+
+def test_a_rationale_citing_events_outside_the_window_is_corrected_once(s, monkeypatch):
+    def outside(body, cited):
+        return {**body, "rationale": {**body["rationale"], "stops_event_ids": ["evt-not-in-window"]}}
+
+    def inside(body, cited):
+        return {**body, "rationale": {**body["rationale"], "stops_event_ids": cited[-2:]}}
+    models = scripted_response(s, monkeypatch, outside, inside)
+    s.system.failures(ATTACKER, 6)
+    overview = analyze(s)
+    (model,) = models
+    assert len(model.requests) == 2 and "stops" in model.requests[1]["input"]
+    made = overview["response"]["proposal"]
+    assert made["action"] == "rate_limit_logins" and made["reason"].startswith("Stops: ")
+    assert len(made["rationale"]["stops_event_ids"]) == 2 and made["alternatives"][0]["tradeoff"].startswith("Would stop")
+
+
+def test_a_proposal_in_the_old_shape_is_refused_and_trusted_code_answers(s, monkeypatch):
+    """A reply with reason, alternatives and uncertainties is refused like any malformed reply; trusted code then
+    proposes from the comparison, for a person's approval (D46), with the same structured fields."""
+    def old(body, cited):
+        shaped = {key: value for key, value in body.items() if key not in {"rationale", "other_options", "open_questions"}}
+        return {**shaped, "reason": "It stops them.", "alternatives": [], "uncertainties": ["None."]}
+    scripted_response(s, monkeypatch, old)
+    s.system.failures(ATTACKER, 6)
+    made = analyze(s)["response"]["proposal"]
+    assert made is not None and made["selected_by"] == "application" and made["fixed_order"]
+    assert made["rationale"]["why_this_option"].startswith("The Response agent's reply couldn't be used")
+    assert made["open_questions"][0]["question"] == "No model weighed this option: trusted code chose it."
+    assert made["other_options"] and made["reason"].startswith("Stops: ")

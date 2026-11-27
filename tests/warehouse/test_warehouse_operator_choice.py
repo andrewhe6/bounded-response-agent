@@ -41,6 +41,15 @@ def test_operator_choice_builds_a_proposal_from_the_same_evidence(review):
         for a in ("continue_monitoring", "block_one_destination", "disable_account", "activate_backup",
                   "isolate_workstation"))
     assert chosen["less_disruptive_eligible"] == []
+    # SKILL-3: its rationale, other options and open questions are trusted code's, from the comparison, never the
+    # replaced proposal's; the text fields are written from them.
+    picked = next(item for item in chosen["observed_comparison"]["candidates"] if item["action"] == chosen["action"])
+    assert chosen["rationale"]["stops"] == picked["could_stop"] != model["rationale"]["stops"]
+    assert "Operator selected restrict_network_flow" in chosen["rationale"]["why_this_option"]
+    assert {item["action"] for item in chosen["other_options"]} == {item["action"] for item in chosen["alternatives"]}
+    assert "block_one_destination" in {item["action"] for item in chosen["other_options"]}
+    assert chosen["open_questions"][0]["question"].startswith("No model weighed this option")
+    assert chosen["reason"].startswith("Stops: ") and chosen["uncertainties"][0] == chosen["open_questions"][0]["question"]
     record = audit(journal)[-1]
     assert record["event_type"] == "warehouse_operator_selected" and record["subject_id"] == chosen["proposal_id"]
     assert json.loads(record["details"])["selected_by"] == "operator"

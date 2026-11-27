@@ -112,7 +112,7 @@ def test_a_pinned_draft_with_no_comparison_is_analyzed_through_to_monitoring(tmp
     async def fake_response(client, report, digest_, progress):
         chosen = proposal(action=MONITORING, target="", event_ids=[client.evidence.data["events"][-1]["event_id"]],
                           reference_ids=["BASE-NOTES", "POL-NOTES-RESPONSE"])
-        chosen["alternatives"] = [{"action": other, "tradeoff": f"Synthetic impact of {other}"}
+        chosen["other_options"] = [{"action": other, "would_stop": "Synthetic", "why_not": f"Synthetic impact of {other}"}
                                   for other in env.connector.profile.actions if other != MONITORING]
         results.append(await ResponseRunner(FakeModel(final(chosen)), client,
                                             investigation.capped(replace(settings(), max_api_rounds=8)), progress).run(

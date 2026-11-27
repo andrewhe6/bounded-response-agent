@@ -212,6 +212,24 @@ function investigationView(report, act) {
       h('ul', null, report.missing_evidence.map((line) => h('li', null, line)))) : null);
 }
 
+// SKILL-3: what the pick stops, with its events, what it leaves open and why; why not each other option; and what
+// is unsure, with what would settle it. An older proposal has only its reason.
+function whyView(proposal, act) {
+  const rationale = proposal.rationale;
+  if (!rationale) return h('p', null, proposal.reason);
+  const others = proposal.other_options || [];
+  const questions = proposal.open_questions || [];
+  return [h('p', null, h('strong', null, 'Stops: '), rationale.stops, cited(rationale.stops_event_ids, act)),
+    rationale.leaves_open ? h('p', null, h('strong', null, 'Leaves open: '), rationale.leaves_open) : null,
+    h('p', null, rationale.why_this_option),
+    others.length ? h('details', null, h('summary', null, `Why not the others (${others.length})`),
+      h('ul', null, others.map((item) => h('li', null, h('strong', null, actionLabel(item.action)),
+        ` would stop: ${item.would_stop} Not picked: ${item.why_not}`)))) : null,
+    questions.length ? h('details', null, h('summary', null, `Open questions (${questions.length})`),
+      h('ul', null, questions.map((item) => h('li', null, item.question,
+        item.settled_by ? h('span', { class: 'muted' }, ` Settled by: ${item.settled_by}`) : null)))) : null];
+}
+
 export function renderResponse(overview, act) {
   const response = overview.response || {};
   const proposal = response.proposal;
@@ -276,7 +294,7 @@ export function renderResponse(overview, act) {
       h('button', { type: 'button', id: 'response-approve', onclick: () => act.approve(proposal) }, `Approve and execute: ${actionLabel(proposal.action)}`),
       h('button', { type: 'button', class: 'ghost', id: 'response-reject', onclick: () => act.reject(proposal) }, 'Reject'),
       h('span', { class: 'muted' }, 'Expires in ', countdownSpan(proposal.expires_at))) : null,
-    h('h3', null, 'Why'), h('p', null, proposal.reason),
+    h('h3', null, 'Why'), whyView(proposal, act),
     h('h3', null, 'Impact'), h('p', null, proposal.mission_impact),
     monitoring ? null : h('p', { class: 'muted' }, `Business cost: ${functions(candidate)}.`),
     h('details', { class: 'more' }, h('summary', null, 'Evidence and all options'),

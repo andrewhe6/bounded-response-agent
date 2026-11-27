@@ -109,9 +109,9 @@ def test_each_call_reads_the_skills_its_input_holds():
     assert names("investigation") == ["evidence", "investigation-report", "report-techniques", "report-rules"]
     assert names("investigation", "follow_up") == ["evidence", "investigation-report", "report-techniques",
                                                    "report-rules", "follow-up"]
-    assert names("response") == ["evidence"]
+    assert names("response") == ["evidence", "response-proposal"]
     assert names("response", "rethink", "precedents", "techniques") == [
-        "evidence", "rethink", "precedents", "proposal-techniques"]
+        "evidence", "response-proposal", "rethink", "precedents", "proposal-techniques"]
     assert names("mapper") == ["mapper"]
     with pytest.raises(skills.SkillError):
         loaded.picked("detection")
@@ -134,7 +134,7 @@ def test_the_trace_names_each_skill_and_its_digest():
     _, used = skills.instructions("response", "x", ["precedents"])
     index = {entry["name"]: entry["sha256"] for entry in
              json.loads((REPO / "skills" / "index.json").read_text(encoding="utf-8"))["skills"]}
-    assert used == [{"name": name, "sha256": index[name]} for name in ("evidence", "precedents")]
+    assert used == [{"name": name, "sha256": index[name]} for name in ("evidence", "response-proposal", "precedents")]
 
 
 @pytest.mark.parametrize("break_it", ["edit", "missing", "unpinned", "header", "unknown_agent", "control"])

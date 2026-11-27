@@ -176,7 +176,7 @@ def fake_response(connector: Any, pick: tuple[str, str] | None = None) -> Model:
                           reference_ids=[client.profile.baseline_id, client.profile.policy_id])
         chosen["plan_next"] = following
         chosen["anomaly_ids"] = [item["anomaly_id"] for item in client.evidence.anomalies][:12]
-        chosen["alternatives"] = [{"action": other, "tradeoff": f"Synthetic impact of {other}"}
+        chosen["other_options"] = [{"action": other, "would_stop": "Synthetic", "why_not": f"Synthetic impact of {other}"}
                                   for other in client.profile.actions if other != action]
         return await ResponseRunner(FakeModel(final(chosen)), client, replace(settings(), max_api_rounds=8), progress).run(
             report=report, evidence_digest=digest)

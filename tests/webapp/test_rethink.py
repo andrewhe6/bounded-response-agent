@@ -37,7 +37,7 @@ def scripted(s, picks, requests):
         chosen["duration_seconds"] = pick.get("duration_seconds")
         if "why" in pick:
             chosen["why_more_disruptive"] = pick["why"]
-        chosen["alternatives"] = [{"action": other, "tradeoff": f"Synthetic impact of {other}"}
+        chosen["other_options"] = [{"action": other, "would_stop": "Synthetic", "why_not": f"Synthetic impact of {other}"}
                                   for other in s.env.connector.profile.actions if other != pick["action"]]
         model = FakeModel(final(chosen))
         result = await ResponseRunner(model, client, effective, progress).run(report=report, evidence_digest=digest)
@@ -184,7 +184,7 @@ def test_a_spent_budget_uses_the_fixed_order(s, monkeypatch):
 
 def test_a_rethink_may_leave_the_rejected_option_out_of_its_comparison(s, monkeypatch):
     """Found live (revision 12): told the rejected option was out, the model left it out of its
-    alternatives too, and the proposal was refused. A re-think may now omit the rejected actions."""
+    comparison too, and the proposal was refused. A re-think may now omit the rejected actions."""
     made = waiting_first(s, monkeypatch)
     requests = []
     run = scripted(s, [{"action": "rate_limit_logins", "target": ATTACKER}], requests)
@@ -195,7 +195,7 @@ def test_a_rethink_may_leave_the_rejected_option_out_of_its_comparison(s, monkey
         async def without(self, *, report, evidence_digest):
             reply = self.model_client.queue[0]
             data = json.loads(reply.output_text)
-            data["alternatives"] = [item for item in data["alternatives"] if item["action"] != "disable_account"]
+            data["other_options"] = [item for item in data["other_options"] if item["action"] != "disable_account"]
             reply.output_text = json.dumps(data)
             return await original(self, report=report, evidence_digest=evidence_digest)
         monkeypatch.setattr(response_module.ResponseRunner, "run", without)
@@ -250,9 +250,9 @@ def test_a_proposal_that_left_out_an_alternative_gets_one_correction(s, monkeypa
         good = proposal(action="rate_limit_logins", target=ATTACKER, event_ids=cited,
                         reference_ids=["BASE-SIGNIN", "POL-SIGNIN-RESPONSE"])
         good["parameters"], good["duration_seconds"] = [], None
-        good["alternatives"] = [{"action": other, "tradeoff": f"Synthetic impact of {other}"}
+        good["other_options"] = [{"action": other, "would_stop": "Synthetic", "why_not": f"Synthetic impact of {other}"}
                                 for other in s.env.connector.profile.actions if other != "rate_limit_logins"]
-        bad = {**good, "alternatives": good["alternatives"][:1]}
+        bad = {**good, "other_options": good["other_options"][:1]}
         model = FakeModel(final(bad), final(good))
         models.append(model)
         return await ResponseRunner(model, client, investigation.capped(replace(settings(), max_api_rounds=8)),

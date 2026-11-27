@@ -77,7 +77,7 @@ def s(tmp_path, monkeypatch):
         for key in ("option", "steps", "recommendations"):
             if key in choice:
                 chosen[key] = choice[key]
-        chosen["alternatives"] = [{"action": other, "tradeoff": f"Synthetic impact of {other}"}
+        chosen["other_options"] = [{"action": other, "would_stop": "Synthetic", "why_not": f"Synthetic impact of {other}"}
                                   for other in env.connector.profile.actions if other != action]
         return await ResponseRunner(FakeModel(final(chosen)), client, effective, progress).run(
             report=report, evidence_digest=digest)

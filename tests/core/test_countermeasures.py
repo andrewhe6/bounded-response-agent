@@ -185,8 +185,8 @@ def test_y10_the_policy_and_baseline_trusted_code_checked_are_cited_for_a_reply_
     async def respond(client, report, digest, progress):
         cited = [event["event_id"] for event in client.evidence.data["events"][-6:]]
         body = proposal(action="rate_limit_logins", target=ATTACKER, event_ids=cited, reference_ids=[])
-        body.update(parameters=[], duration_seconds=None, alternatives=[
-            {"action": other, "tradeoff": "synthetic"} for other in client.profile.actions if other != "rate_limit_logins"])
+        body.update(parameters=[], duration_seconds=None, other_options=[
+            {"action": other, "would_stop": "synthetic", "why_not": "synthetic"} for other in client.profile.actions if other != "rate_limit_logins"])
         result = await ResponseRunner(FakeModel(final(body)), client, investigation.capped(
             replace(settings(), max_api_rounds=8)), progress).run(report=report, evidence_digest=digest)
         traces.append(result["trace"])

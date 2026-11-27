@@ -47,9 +47,15 @@ RESPONSE_TOOLS = {**INVESTIGATION_TOOLS, "get_response_policy": _tool(
 # disruptive than the least disruptive option the operator rejected.
 OPTIONAL_FIELDS = {"plan_next", "anomaly_ids", "parameters", "duration_seconds", "option", "steps", "recommendations",
                    "why_more_disruptive"}
-FIELDS = ("action", "target", "reason", "alternatives", "mission_impact", "uncertainties", "preconditions",
+# SKILL-3 (D66): `rationale`, `other_options` and `open_questions` where a reply held reason, alternatives and
+# uncertainties. Trusted code checks them and writes `reason`, `alternatives` and `uncertainties` from them, so every
+# reader and every older proposal keeps working; its own proposals carry the same fields, from the comparison.
+FIELDS = ("action", "target", "rationale", "other_options", "mission_impact", "open_questions", "preconditions",
           "event_ids", "reference_ids", "anomaly_ids", "plan_next", "parameters", "duration_seconds", "option",
           "steps", "recommendations", "why_more_disruptive")
+STOPS_MAX, LEAVES_OPEN_MAX, WHY_THIS_MAX, OPTION_TEXT_MAX = 400, 400, 1000, 135
+QUESTION_MAX, SETTLED_MAX, MAX_QUESTIONS, MAX_STOPS_CITED = 300, 200, 8, 6
+RATIONALE_KEYS = {"stops", "stops_event_ids", "leaves_open", "why_this_option"}
 WHEN = ("now", "after", "if_continues")
 MAX_STEPS, MAX_RECOMMENDATIONS = 4, 4
 OPERATION = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
@@ -92,18 +98,33 @@ def captured_anomalies(context: dict[str, Any]) -> set[str]:
 def response_schema(profile: Any) -> dict[str, Any]:
     """The proposal's JSON schema for one connector: its comparable actions (C4e), and the next steps
     a two-step plan may name (M3d), which the comparison must also say are enabled."""
-    alternative = {"type": "object", "additionalProperties": False,
-                   "properties": {"action": {"type": "string", "enum": list(profile.actions)},
-                                  "tradeoff": {"type": "string"}},
-                   "required": ["action", "tradeoff"]}
+    other = {"type": "object", "additionalProperties": False,
+             "properties": {"action": {"type": "string", "enum": list(profile.actions)},
+                            "would_stop": {"type": "string", "description": "What this option would stop."},
+                            "why_not": {"type": "string", "description": "Why it wasn't picked."}},
+             "required": ["action", "would_stop", "why_not"]}
+    rationale = {"type": "object", "additionalProperties": False,
+                 "properties": {"stops": {"type": "string", "description": "What the picked option stops."},
+                                "stops_event_ids": {"type": "array", "maxItems": MAX_STOPS_CITED,
+                                                    "items": {"type": "string"},
+                                                    "description": "The event IDs of what it stops; none for "
+                                                                   "monitoring."},
+                                "leaves_open": {"type": "string",
+                                                "description": "What it leaves open; empty when nothing."},
+                                "why_this_option": {"type": "string"}},
+                 "required": sorted(RATIONALE_KEYS)}
+    question = {"type": "object", "additionalProperties": False,
+                "properties": {"question": {"type": "string"},
+                               "settled_by": {"type": "string", "description": "What would settle it."}},
+                "required": ["question", "settled_by"]}
     return {"type": "object", "additionalProperties": False,
             "properties": {
                 "action": {"type": "string", "enum": list(profile.actions)},
                 "target": {"type": "string"},
-                "reason": {"type": "string"},
-                "alternatives": {"type": "array", "items": alternative},
+                "rationale": rationale,
+                "other_options": {"type": "array", "items": other},
                 "mission_impact": {"type": "string"},
-                "uncertainties": {"type": "array", "items": {"type": "string"}},
+                "open_questions": {"type": "array", "maxItems": MAX_QUESTIONS, "items": question},
                 "preconditions": {"type": "array", "items": {"type": "string"}},
                 "event_ids": {"type": "array", "minItems": 1, "maxItems": 12,
                               "items": {"type": "string", "minLength": 1, "maxLength": 300}},
@@ -168,21 +189,72 @@ def contested(comparison: dict[str, Any], monitoring_action: str) -> list[str]:
             and item["executable"] and (item["would_stop_observed_activity"] or item.get("enables"))]
 
 
+def clip(text: Any, limit: int) -> str:
+    """Text cut to a field's limit, at a word where it can be."""
+    text = " ".join(str(text).split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit - 1]
+    return (cut.rsplit(" ", 1)[0] if " " in cut[limit // 2:] else cut) + "…"
+
+
+def options_by_code(comparison: dict[str, Any], picked: str, actions: Any, why_not: str | None = None) -> list[dict[str, Any]]:
+    """SKILL-3: each other option as trusted code's comparison says it: what it would stop, and why trusted code
+    didn't pick it (`why_not`, or its eligibility and cost)."""
+    out = []
+    for item in comparison["candidates"]:
+        if item["action"] == picked or item["action"] not in actions or item["action"] in {o["action"] for o in out}:
+            continue
+        reason = why_not or ((f"Its cost: {item['mission_disruption']}" if item["preconditions_hold"] else
+                              "Not eligible now: " + ", ".join(item["failed_preconditions"]) + "."))
+        out.append({"action": item["action"], "would_stop": clip(item.get("could_stop") or "Nothing it can see.",
+                                                                    OPTION_TEXT_MAX),
+                    "why_not": clip(reason, OPTION_TEXT_MAX)})
+    return out
+
+
+def questions_by_code(comparison: dict[str, Any], *more: str) -> list[dict[str, str]]:
+    """SKILL-3: trusted code's own notes (`more`), then the comparison's uncertainties, as open questions; trusted
+    code can't say what settles them."""
+    return [{"question": clip(item, QUESTION_MAX), "settled_by": ""}
+            for item in list(dict.fromkeys([*more, *comparison["uncertainties"]]))[:MAX_QUESTIONS]]
+
+
+def rationale_by_code(candidate: dict[str, Any], why: str, leaves_open: Any = None,
+                      events: Any = ()) -> dict[str, Any]:
+    """SKILL-3: trusted code's rationale for an option of the comparison."""
+    left = leaves_open if leaves_open is not None else candidate.get("leaves_open") or []
+    return {"stops": clip(candidate.get("could_stop") or "Nothing it can see.", STOPS_MAX),
+            "stops_event_ids": list(dict.fromkeys(events))[:MAX_STOPS_CITED],
+            "leaves_open": clip(", ".join(str(item) for item in left) if type(left) is list else left, LEAVES_OPEN_MAX),
+            "why_this_option": clip(why, WHY_THIS_MAX)}
+
+
+def written(proposal: dict[str, Any]) -> dict[str, Any]:
+    """SKILL-3: the text fields every reader knows, written from the structured ones; `proposal` is changed."""
+    rationale = proposal["rationale"]
+    proposal["reason"] = clip(f"Stops: {rationale['stops']}"
+                              + (f" Leaves open: {rationale['leaves_open']}" if rationale["leaves_open"] else "")
+                              + f" Why this option: {rationale['why_this_option']}", REASON_MAX_CHARS)
+    proposal["alternatives"] = [{"action": item["action"],
+                                 "tradeoff": clip(f"Would stop: {item['would_stop']} Not picked: {item['why_not']}", 300)}
+                                for item in proposal["other_options"]]
+    proposal["uncertainties"] = list(dict.fromkeys(
+        clip(item["question"] + (f" Settled by: {item['settled_by']}" if item["settled_by"] else ""), 300)
+        for item in proposal["open_questions"]))
+    return proposal
+
+
 def routine_selection(report: dict[str, Any], comparison: dict[str, Any],
                       events: list[dict[str, Any]], profile: Any) -> dict[str, Any]:
     """Continued monitoring, built by trusted code from the comparison; no model is called."""
-    others = [item for item in comparison["candidates"] if item["action"] != profile.monitoring_action]
-    alternatives = []
-    for item in others:
-        eligibility = ("Its preconditions hold now." if item["preconditions_hold"] else
-                       "Not eligible now: " + ", ".join(item["failed_preconditions"]) + ".")
-        alternatives.append({"action": item["action"],
-                             "tradeoff": f"{item['mission_disruption']} {eligibility}"[:300]})
+    monitoring = next((item for item in comparison["candidates"] if item["action"] == profile.monitoring_action), {})
     return {"action": profile.monitoring_action, "target": "",
-            "reason": (profile.routine_reason + report["assessment"])[:REASON_MAX_CHARS],
-            "alternatives": alternatives,
+            "rationale": rationale_by_code({**monitoring, "could_stop": monitoring.get("could_stop") or "No behavior is "
+                                            "stopped."}, profile.routine_reason + report["assessment"], leaves_open=""),
+            "other_options": options_by_code(comparison, profile.monitoring_action, profile.actions),
             "mission_impact": profile.routine_mission_impact(comparison)[:MISSION_IMPACT_MAX_CHARS],
-            "uncertainties": list(dict.fromkeys(comparison["uncertainties"]))[:12],
+            "open_questions": questions_by_code(comparison),
             "preconditions": ["New activity starts a new analysis; any control needs its own proposal "
                               "and an exact operator approval."],
             "event_ids": list(report["event_ids"][:12]) or [events[-1]["event_id"]],
@@ -229,21 +301,17 @@ def fixed_selection(pick: dict[str, Any], why: str, report: dict[str, Any], comp
     item, target = pick["candidate"], pick["target"]
     affected = "; ".join(f"{hit['function']}: {hit['effect']}" for hit in item["affected_functions"])
     events = item["supporting_event_ids"][-12:] if target == item["target"] else []
-    left = f" It leaves open: {', '.join(pick['leaves_open'][:6])}." if pick["leaves_open"] else ""
     reason = (f"The Response agent's reply couldn't be used ({why}). Trusted code proposes {item['action']}, the least "
               "disruptive eligible option that stops "
               + ("the observed activity." if pick["stops"] else "part of the observed activity: none stops all of it."
                  if item.get("targets") or item.get("stops_flows") else
-                 f"nothing alone but enables {item.get('enables')}, which would.")
-              + f"{left} {item['could_stop']}")
-    return {"action": item["action"], "target": target, "reason": reason[:REASON_MAX_CHARS],
-            "alternatives": [{"action": other["action"], "tradeoff": other["mission_disruption"][:300]}
-                             for other in comparison["candidates"]
-                             if other["action"] != item["action"] and other["action"] in profile.actions],
+                 f"nothing alone but enables {item.get('enables')}, which would."))
+    return {"action": item["action"], "target": target,
+            "rationale": rationale_by_code(item, reason, leaves_open=pick["leaves_open"][:6], events=events[-6:]),
+            "other_options": options_by_code(comparison, item["action"], profile.actions),
             "mission_impact": f"{item['mission_disruption']} Affected functions: {affected or 'none'}."
             [:MISSION_IMPACT_MAX_CHARS],
-            "uncertainties": list(dict.fromkeys([*comparison["uncertainties"],
-                                                 "No model weighed this option: trusted code chose it."]))[:12],
+            "open_questions": questions_by_code(comparison, "No model weighed this option: trusted code chose it."),
             "preconditions": ["The fresh system state still equals the approved capture.",
                               "An operator approves this exact action and target."],
             "event_ids": events or list(report["event_ids"][:12]),
@@ -477,6 +545,10 @@ class ResponsePolicyError(ValueError):
     """A policy or evidence precondition denies the proposed action; do not retry."""
 
 
+def _text(value: Any, minimum: int, maximum: int) -> bool:
+    return type(value) is str and minimum <= len(value) <= maximum
+
+
 def _strings(value: Any, *, minimum: int = 0, maximum: int = 12) -> bool:
     return (type(value) is list and minimum <= len(value) <= maximum
             and all(type(item) is str and 1 <= len(item) <= 300 for item in value)
@@ -530,29 +602,45 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
     if type(target) is not str or not _target_ok(profile.catalog, action, target):
         raise ResponsePolicyError("The action target is outside the synthetic policy scope.")
     _own_option(proposal, comparison, profile)
-    for key, limit in (("reason", REASON_MAX_CHARS),
-                       ("mission_impact", MISSION_IMPACT_MAX_CHARS)):
-        value = proposal[key]
-        if type(value) is not str:
-            raise ValueError(f"Response {key} must be a string.")
-        if not value:
-            raise ValueError(f"Response {key} must not be empty.")
-        if len(value) > limit:
-            raise ValueError(f"Response {key} is {len(value)} characters; maximum is {limit}.")
-    for key in ("uncertainties", "preconditions", "reference_ids"):
+    value = proposal["mission_impact"]
+    if type(value) is not str:
+        raise ValueError("Response mission_impact must be a string.")
+    if not value:
+        raise ValueError("Response mission_impact must not be empty.")
+    if len(value) > MISSION_IMPACT_MAX_CHARS:
+        raise ValueError(f"Response mission_impact is {len(value)} characters; maximum is {MISSION_IMPACT_MAX_CHARS}.")
+    rationale = proposal["rationale"]
+    if (type(rationale) is not dict or set(rationale) != RATIONALE_KEYS
+            or not _text(rationale["stops"], 1, STOPS_MAX) or not _text(rationale["leaves_open"], 0, LEAVES_OPEN_MAX)
+            or not _text(rationale["why_this_option"], 1, WHY_THIS_MAX)
+            or not _strings(rationale["stops_event_ids"], maximum=MAX_STOPS_CITED)):
+        raise ValueError(f"Invalid Response rationale: what it stops ({STOPS_MAX} characters at most), with up to "
+                         f"{MAX_STOPS_CITED} event IDs, what it leaves open ({LEAVES_OPEN_MAX}) and why this option "
+                         f"({WHY_THIS_MAX}).")
+    questions = proposal["open_questions"]
+    if (type(questions) is not list or len(questions) > MAX_QUESTIONS
+            or any(type(item) is not dict or set(item) != {"question", "settled_by"}
+                   or not _text(item["question"], 1, QUESTION_MAX) or not _text(item["settled_by"], 0, SETTLED_MAX)
+                   for item in questions)
+            or len({item["question"] for item in questions}) != len(questions)):
+        raise ValueError(f"Invalid Response field: open_questions, at most {MAX_QUESTIONS}, each a question and what "
+                         "would settle it.")
+    for key in ("preconditions", "reference_ids"):
         if not _strings(proposal[key]):
             raise ValueError(f"Invalid Response field: {key}.")
-    alternatives = proposal["alternatives"]
+    others = proposal["other_options"]
     # A re-think (Q26) may leave out the actions the operator rejected (found live, revision 12:
     # told they were out, the model left them out of its comparison too); every other is compared.
-    compared = {item["action"] for item in alternatives} if type(alternatives) is list and all(
-        type(item) is dict and type(item.get("action")) is str for item in alternatives) else None
-    if (type(alternatives) is not list or compared is None or len(compared) != len(alternatives)
-            or any(set(item) != {"action", "tradeoff"} or type(item["tradeoff"]) is not str
-                   or not 1 <= len(item["tradeoff"]) <= 300 for item in alternatives)
+    compared = {item["action"] for item in others} if type(others) is list and all(
+        type(item) is dict and type(item.get("action")) is str for item in others) else None
+    if (type(others) is not list or compared is None or len(compared) != len(others)
+            or any(set(item) != {"action", "would_stop", "why_not"} or not _text(item["would_stop"], 1, OPTION_TEXT_MAX)
+                   or not _text(item["why_not"], 1, OPTION_TEXT_MAX) for item in others)
             or not set(names) - {action} - set(excused) <= compared <= set(names) - {action}):
         raise ResponseComparisonError("The proposal did not compare the other allowed actions: list each other "
-                                      f"allowed action once in alternatives ({', '.join(sorted(set(names) - {action}))}).")
+                                      f"allowed action once in other_options, each with what it would stop and why "
+                                      f"not ({OPTION_TEXT_MAX} characters each): "
+                                      f"{', '.join(sorted(set(names) - {action}))}.")
     event_ids = proposal["event_ids"]
     if type(event_ids) is not list:
         raise ResponseCitationError("Response event_ids must be a list of event ID strings.")
@@ -573,19 +661,21 @@ def _validate_proposal(raw: str, *, events: list[dict[str, Any]], references: se
         raise ResponseCitationError("Response anomaly_ids must be unique ANOM- IDs, at most 12.")
     if not set(proposal["anomaly_ids"]) <= captured_anomalies(context):
         raise ResponseCitationError("The proposal cited anomaly IDs the capture does not hold.")
+    if not set(rationale["stops_event_ids"]) <= {item["event_id"] for item in events}:
+        raise ResponseCitationError("The rationale cited events outside the window as what the option stops.")
     # Y10 (found live five times, and again in section T): the policy and the baseline are the ones trusted code
     # itself opened and checked; a reply that leaves them out has them added, and says so, never refused for it.
     missing = sorted({profile.policy_id, profile.baseline_id} - set(proposal["reference_ids"]))
     if missing:
         proposal["reference_ids"] = [*proposal["reference_ids"], *missing]
         proposal["citations_added"] = missing
-    if not proposal["uncertainties"] or not proposal["preconditions"]:
+    if not proposal["open_questions"] or not proposal["preconditions"]:
         raise ValueError(f"{system.capitalize()} uncertainty and future preconditions must be explicit.")
     if action in profile.needs_suspicious_transfer and not set(proposal["event_ids"]) & set(
             candidate["supporting_event_ids"]):
         raise ResponseCitationError(f"The {system} {action} must cite a completed suspicious transfer it "
                                     "would stop.")
-    return proposal
+    return written(proposal)
 
 
 class ResponseRunner:
@@ -941,7 +1031,7 @@ class ResponseRunner:
                                     "Cite only IDs actually received; do not invent evidence or change "
                                     "the action merely to satisfy citations. Select 1-12 unique, representative "
                                     "event ID strings; do not cite every repetitive event. Compare every other "
-                                    "allowed action once under alternatives.",
+                                    "allowed action once under other_options.",
                             "error": reason,
                             "observed_event_ids": citable,
                             "opened_reference_ids": sorted(references),

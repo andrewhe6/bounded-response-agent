@@ -58,7 +58,7 @@ def fake_response(seen):
         chosen = proposal(action="rate_limit_logins", target=ATTACKER, event_ids=cited,
                           reference_ids=["BASE-SIGNIN", "POL-SIGNIN-RESPONSE"])
         chosen["parameters"], chosen["duration_seconds"] = [], None  # the option's usual values
-        chosen["alternatives"] = [{"action": other, "tradeoff": f"Synthetic impact of {other}"}
+        chosen["other_options"] = [{"action": other, "would_stop": "Synthetic", "why_not": f"Synthetic impact of {other}"}
                                   for other in client.profile.actions if other != "rate_limit_logins"]
         return await ResponseRunner(FakeModel(final(chosen)), client, investigation.capped(
             replace(settings(), max_api_rounds=8)), progress).run(report=report, evidence_digest=digest)

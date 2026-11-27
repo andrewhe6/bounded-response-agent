@@ -16,7 +16,7 @@ def proposed(env, action, target, event_ids):
         client = await env.connector.response_capture(5, end=report["window_end"])
         chosen = proposal(action=action, target=target, event_ids=event_ids,
                           reference_ids=["BASE-NOTES", "POL-NOTES-RESPONSE"])
-        chosen["alternatives"] = [{"action": other, "tradeoff": f"Synthetic impact of {other}"}
+        chosen["other_options"] = [{"action": other, "would_stop": "Synthetic", "why_not": f"Synthetic impact of {other}"}
                                   for other in env.connector.profile.actions if other != action]
         result = await ResponseRunner(FakeModel(final(chosen)), client, settings()).run(
             report=report, evidence_digest=client.digest())

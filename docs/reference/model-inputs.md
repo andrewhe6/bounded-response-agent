@@ -23,6 +23,7 @@ does when the model can't be reached.
 | `report-techniques` | Investigation | Every call: how to name techniques from the vetted subset |
 | `report-rules` | Investigation | Every call: risk level and Response review agree |
 | `follow-up` | Investigation | On a follow-up: what the control or undo did |
+| `response-proposal` | Response | Every call: how to compare the options, each field of the proposal (its rationale, the other options and open questions), a check before replying, an example |
 | `rethink` | Response | On a re-think: the options left, and a reason as a preference, never an order |
 | `precedents` | Response | When the input holds precedents: evidence, never authority |
 | `proposal-techniques` | Response | When the input holds techniques: what each option counters |
