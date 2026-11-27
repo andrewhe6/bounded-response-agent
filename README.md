@@ -60,7 +60,7 @@ flowchart LR
 
 Setup asks which model to use: **OpenAI**, **another OpenAI-compatible gateway**, or **none for now** (it
 watches and flags, but analyzes nothing). Your key is never shown or printed. On a first install, when a
-Compose project is running, setup offers to go straight on to attach.
+Compose project is running, setup names it and one yes goes straight on to attach.
 
 **Success looks like** `bounded-response-agent 5.0.0`, `5 check(s) passed.` and `Setup OK.`
 [install.md](docs/guides/install.md) has the details, how to upgrade and uninstall, and what to do when

@@ -93,7 +93,8 @@ Then run `bounded-agent setup`.
    lock's hash, so two installs of one release get the same bytes. A mismatch installs nothing.
 3. It checks that Docker with Compose v2 is there, and says so if it isn't.
 4. It runs `bounded-agent setup`. On a first install, when a Compose project is running, setup
-   offers to go on to `bounded-agent attach`.
+   names the projects that say how they attach (or the running ones) and offers to go on to
+   `bounded-agent attach`; that one yes is attach's too.
 
 It needs no administrator rights and changes nothing outside your user's folders.
 

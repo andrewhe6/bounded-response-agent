@@ -333,9 +333,10 @@ def test_setup_runs_the_first_checks_and_says_what_comes_next(tmp_path, monkeypa
     assert "Setup OK." in out
 
 
-def first_install(tmp_path, monkeypatch, reply="", projects=("running(2)",), interactive=True):
+def first_install(tmp_path, monkeypatch, reply="", projects=("running(2)",), interactive=True, labeled=()):
     """`bounded-agent setup --offer-attach` as the installer runs it on a first install."""
     from bounded_agent import check_setup, compose
+    from bounded_agent.attach import Labeled
     from product.integration import Check
 
     monkeypatch.setenv(paths.ENV, str(tmp_path / "conf"))
@@ -345,16 +346,31 @@ def first_install(tmp_path, monkeypatch, reply="", projects=("running(2)",), int
                   read=lambda prompt: asked.append(prompt) or reply)
     found = [compose.Project(f"shop{index}", status, (tmp_path / "compose.yaml",))
              for index, status in enumerate(projects)]
-    status = firstrun.main(asker=asker, offer_attach=True, projects=lambda: found,
-                           attach=lambda location, asker: attached.append(location) or 0)
+    marked = [Labeled(project, compose.Summary(project.name, {}, ()), 8780) for project in found if project.name in labeled]
+    status = firstrun.main(asker=asker, offer_attach=True, projects=lambda: found, labeled=lambda: marked,
+                           attach=lambda location, onward: attached.append((location, onward.answers)) or 0)
     return status, asked, attached
 
 
 def test_a_first_install_offers_to_attach_a_running_project(tmp_path, monkeypatch, capsys):
     status, asked, attached = first_install(tmp_path, monkeypatch)
-    assert status == 0 and attached == [None]  # Enter takes yes: the guided attach, which asks which project
-    assert asked == ["A Compose project runs on this computer. Attach Bounded Response to it now? [Y/n]: "]
+    assert status == 0 and attached == [(None, {})]  # Enter takes yes: the guided attach, which asks which project
+    assert asked == ["A Compose project runs on this computer (shop0). Attach Bounded Response to it now? [Y/n]: "]
     assert firstrun.NEXT not in capsys.readouterr().out
+
+
+def test_one_yes_attaches_the_labeled_projects(tmp_path, monkeypatch, capsys):
+    """EASE-2 (D67): setup's offer names the projects that say how they attach, and its yes answers attach's
+    own "Attach these N projects, watching only?"."""
+    status, asked, attached = first_install(tmp_path, monkeypatch, projects=("running(2)", "running(1)"),
+                                            labeled=("shop0", "shop1"))
+    assert status == 0 and attached == [(None, {"attach_labeled": True})]
+    assert asked == ["2 Compose project(s) say how they attach (shop0, shop1). Attach Bounded Response to them now, "
+                     "watching only until you review? [Y/n]: "]
+    # No: nothing is attached, and nothing answers attach's question for a later run.
+    status, asked, attached = first_install(tmp_path, monkeypatch, reply="n", labeled=("shop0",))
+    assert status == 0 and attached == [] and len(asked) == 1 and "Attach Bounded Response to it now" in asked[0]
+    assert firstrun.NEXT in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("case", ["no", "nothing runs", "no terminal"])

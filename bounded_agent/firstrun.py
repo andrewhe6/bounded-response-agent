@@ -165,20 +165,45 @@ def setup(asker: Asker, *, say: Callable[[str], None] = print) -> int:
 NEXT = "Next: start your system in Docker (docker compose up -d), then run: bounded-agent attach"
 
 
-def running_project(projects=None) -> bool:
-    """Whether Docker runs a Compose project on this computer (the fixed, read-only `docker compose ls`)."""
+def running_projects(projects=None) -> list:
+    """The Compose projects Docker runs on this computer (the fixed, read-only `docker compose ls`)."""
     from bounded_agent import compose
 
     try:
         found = projects() if projects else compose.projects()
     except (compose.DockerUnavailable, OSError, ValueError):
-        return False
-    return any(project.status.startswith("running") for project in found)
+        return []
+    return [project for project in found if project.status.startswith("running")]
+
+
+def labeled_now() -> list:
+    """The running projects whose services say how they attach (attach's own read-only look), or none."""
+    from bounded_agent import attach, compose
+
+    try:
+        return attach.labeled_projects(lambda text: None)
+    except (compose.DockerUnavailable, OSError, ValueError):
+        return []
+
+
+def offer(asker: Asker, running: list, labeled: list) -> tuple[bool, Asker]:
+    """EASE-2 (D67): one question that names what attach would take; its yes answers attach's own
+    "Attach these N projects, watching only?". Returns the answer and the asker attach goes on with."""
+    if labeled:
+        names = ", ".join(item.project.name for item in labeled)
+        question = (f"{len(labeled)} Compose project(s) say how they attach ({names}). Attach Bounded Response to "
+                    f"{'it' if len(labeled) == 1 else 'them'} now, watching only until you review?")
+    else:
+        names = ", ".join(project.name for project in running[:6]) + (", ..." if len(running) > 6 else "")
+        question = f"A Compose project runs on this computer ({names}). Attach Bounded Response to it now?"
+    if not asker.yes("attach_now", question, default=True):
+        return False, asker
+    return True, Asker({"attach_labeled": True} if labeled else {})
 
 
 def main(*, base_url: str | None = None, model: str | None = None, key_file: Path | None = None,
          no_model: bool = False, asker: Asker | None = None, check: bool = True, offer_attach: bool = False,
-         projects=None, attach=None) -> int:
+         projects=None, attach=None, labeled=None) -> int:
     given = {"base_url": base_url, "model": model, "api_key_file": str(key_file) if key_file else None,
              "model_provider": "none" if no_model else None}
     asker = asker or Asker({key: value for key, value in given.items() if value})
@@ -196,11 +221,13 @@ def main(*, base_url: str | None = None, model: str | None = None, key_file: Pat
     if status:
         return status
     # A first install goes on to attach when a person is there to answer and a project runs.
-    if offer_attach and asker.interactive and running_project(projects) and asker.yes(
-            "attach_now", "A Compose project runs on this computer. Attach Bounded Response to it now?", default=True):
-        if attach is None:
-            from bounded_agent.attach import attach
-        return attach(None, Asker())
+    running = running_projects(projects) if offer_attach and asker.interactive else []
+    if running:
+        go, onward = offer(asker, running, (labeled or labeled_now)())
+        if go:
+            if attach is None:
+                from bounded_agent.attach import attach
+            return attach(None, onward)
     from bounded_agent import systems
     print("Next: bounded-agent status shows your attached systems." if systems.attached() else NEXT)
     return 0
