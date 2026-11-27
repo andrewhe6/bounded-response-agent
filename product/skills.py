@@ -28,7 +28,7 @@ from product.paths import shipped
 
 FOLDER = shipped("skills")
 # The SHA-256 of skills/index.json, which holds every skill's: a reviewed change pins again (dev/skills.py).
-INDEX_SHA256 = "d3f4a4c57f5777f08b310a15ccca0c54a319543968961e3a8cdb411d735ab756"
+INDEX_SHA256 = "a2522a6b0109537bcc04e7419f6014cc37013a3241bb35562c9f000f18b33c63"
 NAME = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 AGENTS = ("investigation", "response", "mapper")
 # When a skill applies: on every call of its agents, or only when the input holds what it is about.
@@ -117,10 +117,10 @@ class Skills:
         return [skill for skill in self.skills if agent in skill.agents and skill.when in situations]
 
     def compose(self, agent: str, base: str, when: Iterable[str] = ()) -> tuple[str, list[dict[str, str]]]:
-        """A call's instructions: the system's own (`base`, which may be empty) and then each skill it reads,
-        with the names and digests of those skills for the trace."""
+        """A call's instructions: the system's own (`base`, which may be empty) and then each skill it reads, each a
+        block of its own, with the names and digests of those skills for the trace."""
         picked = self.picked(agent, when)
-        text = " ".join([base, *(skill.text for skill in picked)] if base else [skill.text for skill in picked])
+        text = "\n\n".join([base, *(skill.text for skill in picked)] if base else [skill.text for skill in picked])
         if sum(len(skill.text) for skill in picked) > MAX_CALL_CHARS:
             raise SkillError(f"The {agent} agent's skills pass their size limit.")
         return text, [{"name": skill.name, "sha256": skill.sha256} for skill in picked]

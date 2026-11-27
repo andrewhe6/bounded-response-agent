@@ -78,7 +78,10 @@ def test_the_kiosk_cites_its_own_event_ids():
     assert event["event_id"] == "ksk-00001" and re.fullmatch(pattern, event["event_id"])
     assert not re.fullmatch(r"^evt-[0-9]{6,}$", event["event_id"]) and re.fullmatch(EVENT_ID_PATTERN, event["event_id"])
     report = {"assessment": "An unlisted login.", "risk_level": "needs_review", "confidence": "medium",
-              "observations": ["stranger logged in"], "hypotheses": [], "missing_evidence": [],
+              "facts": [{"text": "stranger logged in", "event_ids": [event["event_id"]]}],
+              "explanations": [{"kind": "routine", "text": "A new clerk", "event_ids": [event["event_id"]]},
+                               {"kind": "concerning", "text": "A login no one expected", "event_ids": []}],
+              "missing_evidence": [],
               "event_ids": [event["event_id"]], "reference_ids": ["BASE-KIOSK"], "anomaly_ids": [],
               "response_review": True}
     assert _validate_report(json.dumps(report), {event["event_id"]}, {"BASE-KIOSK"})["event_ids"] == ["ksk-00001"]

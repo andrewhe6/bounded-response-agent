@@ -75,6 +75,14 @@ ANOMALY_ID = {"type": "string", "pattern": "^ANOM-[0-9A-F]{12}$"}
 ANOMALY_ID_RE = re.compile(r"ANOM-[0-9A-F]{12}")
 
 
+def report_view(report: dict[str, Any]) -> dict[str, Any]:
+    """The Investigation report as the Response agent reads it: a report with facts and explanations (SKILL-2,
+    D66) without the text fields trusted code wrote from them, which only repeat them; an older one as it is."""
+    if "facts" in report and "explanations" in report:
+        return {key: value for key, value in report.items() if key not in {"observations", "hypotheses"}}
+    return report
+
+
 def captured_anomalies(context: dict[str, Any]) -> set[str]:
     """The IDs of the anomalies the capture froze (N5c): the only ones a proposal may cite."""
     return {item["anomaly_id"] for item in context.get("anomalies") or []
@@ -836,7 +844,7 @@ class ResponseRunner:
                                  **(rethink_view(comparison, rejections) if rejections else {}),
                                  **({"saved_options": profile.saved_options}
                                     if getattr(profile, "saved_options", None) else {}),
-                                 "investigation_report": report, "environment": context,
+                                 "investigation_report": report_view(report), "environment": context,
                                  "events": events_result, "policy": policy_result,
                                  "baseline": baseline_result, "observed_comparison": comparison,
                                  "flow_review": flow_review,

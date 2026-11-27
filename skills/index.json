@@ -13,6 +13,15 @@
       "when": "always"
     },
     {
+      "name": "investigation-report",
+      "file": "investigation-report/SKILL.md",
+      "sha256": "0c38081d5b71f688aacac109f88fcb0ca1ebd2d7ae23bda212ed2e9be99b6b6f",
+      "agents": [
+        "investigation"
+      ],
+      "when": "always"
+    },
+    {
       "name": "report-techniques",
       "file": "report-techniques/SKILL.md",
       "sha256": "87547e17585844876598cc29f086eae453b9b3347210326b2a65ee3f0a298f10",

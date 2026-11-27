@@ -21,7 +21,8 @@ from product import aliases, paths, skills, techniques
 
 CONFIG_PATH = paths.config_dir() / "overrides.toml"  # BRA_CONFIG_DIR, else ~/.bounded-response-conf
 MAX_TOOL_RESULT_BYTES = 64 * 1024
-MAX_MODEL_JSON_BYTES = 12 * 1024
+# A reply's JSON; SKILL-2 and SKILL-3 (D66) raised it from 12 KiB for the structured fields' event IDs.
+MAX_MODEL_JSON_BYTES = 16 * 1024
 TOOL_TIMEOUT_SECONDS = 8
 MODEL_TIMEOUT_SECONDS = 90
 
@@ -146,15 +147,30 @@ INVESTIGATION_TOOLS = {
 # (O3a: the connector's profile gives its system's, `event_id_pattern`).
 EVENT_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
 
+# SKILL-2 (D66): what the model writes where it wrote observations and hypotheses. Each fact rests on the events
+# that show it; each explanation is routine or concerning, on its events (none when it rests on what is missing).
+# Trusted code checks them and writes `observations` and `hypotheses` from them, so every reader keeps working.
+MAX_FACTS, MAX_EXPLANATIONS, MAX_CITED, STATED_MAX = 8, 6, 6, 240
+KINDS = ("routine", "concerning")
+STATED = {"type": "string", "minLength": 1, "maxLength": STATED_MAX}
+FACT_SCHEMA = {"type": "object", "additionalProperties": False,
+               "properties": {"text": STATED,
+                              "event_ids": {"type": "array", "minItems": 1, "maxItems": MAX_CITED,
+                                            "items": {"type": "string", "pattern": EVENT_ID_PATTERN}}},
+               "required": ["text", "event_ids"]}
+EXPLANATION_SCHEMA = {"type": "object", "additionalProperties": False,
+                      "properties": {"kind": {"type": "string", "enum": list(KINDS)}, "text": STATED,
+                                     "event_ids": {"type": "array", "maxItems": MAX_CITED,
+                                                   "items": {"type": "string", "pattern": EVENT_ID_PATTERN}}},
+                      "required": ["kind", "text", "event_ids"]}
+
 REPORT_SCHEMA = {"type": "object", "additionalProperties": False,
     "properties": {
         "assessment": {"type": "string", "minLength": 1, "maxLength": 500},
         "risk_level": {"type": "string", "enum": ["routine", "needs_review", "insufficient_evidence"]},
         "confidence": {"type": "string", "enum": ["low", "medium", "high"]},
-        "observations": {"type": "array", "maxItems": 12,
-                         "items": {"type": "string", "minLength": 1, "maxLength": 300}},
-        "hypotheses": {"type": "array", "maxItems": 12,
-                       "items": {"type": "string", "minLength": 1, "maxLength": 300}},
+        "facts": {"type": "array", "maxItems": MAX_FACTS, "items": FACT_SCHEMA},
+        "explanations": {"type": "array", "maxItems": MAX_EXPLANATIONS, "items": EXPLANATION_SCHEMA},
         "missing_evidence": {"type": "array", "maxItems": 12,
                              "items": {"type": "string", "minLength": 1, "maxLength": 300}},
         "event_ids": {"type": "array", "maxItems": 12,
@@ -176,12 +192,13 @@ REPORT_SCHEMA = {"type": "object", "additionalProperties": False,
                            "why": {"type": "string", "minLength": 1, "maxLength": 300}},
             "required": ["id", "event_ids", "why"]}},
     },
-    "required": ["assessment", "risk_level", "confidence", "observations", "hypotheses",
+    "required": ["assessment", "risk_level", "confidence", "facts", "explanations",
                  "missing_evidence", "event_ids", "reference_ids", "anomaly_ids", "response_review", "techniques"]}
 MAX_TECHNIQUES = 4
 # The rules every Investigation call adds to a system's own instructions are skills (D66), which trusted code
 # picks: `evidence` (H1, T1, found live: a system's own instructions replace INSTRUCTIONS, and none said what
 # INSTRUCTIONS says of untrusted text, so every agent that reads evidence gets it, whatever the system),
+# `investigation-report` (SKILL-2: the procedure, each field's format, a check before replying, an example),
 # `report-techniques` (T3) and `report-rules`; on a follow-up, `follow-up` too.
 
 def report_schema(event_id_pattern: Any = None, *, follow_up: bool = False) -> dict[str, Any]:
@@ -197,7 +214,8 @@ def report_schema(event_id_pattern: Any = None, *, follow_up: bool = False) -> d
             pass
     schema = copy.deepcopy(REPORT_SCHEMA)
     schema["properties"]["event_ids"]["items"]["pattern"] = pattern
-    schema["properties"]["techniques"]["items"]["properties"]["event_ids"]["items"]["pattern"] = pattern
+    for key in ("techniques", "facts", "explanations"):
+        schema["properties"][key]["items"]["properties"]["event_ids"]["items"]["pattern"] = pattern
     if follow_up:
         schema["properties"]["follow_up"] = copy.deepcopy(FOLLOW_UP_SCHEMA)
         schema["required"].append("follow_up")
@@ -380,7 +398,7 @@ def _validate_report(raw: str, events: set[str], references: set[str],
         raise ValueError("Invalid confidence or review value.")
     if type(report["assessment"]) is not str or not 1 <= len(report["assessment"]) <= 500:
         raise ValueError("Invalid assessment.")
-    for key in ("observations", "hypotheses", "missing_evidence", "event_ids", "reference_ids", "anomaly_ids"):
+    for key in ("missing_evidence", "event_ids", "reference_ids", "anomaly_ids"):
         values = report[key]
         if (type(values) is not list or len(values) > 12
                 or any(type(item) is not str or not 1 <= len(item) <= 300 for item in values)
@@ -399,7 +417,48 @@ def _validate_report(raw: str, events: set[str], references: set[str],
         raise ReportRuleError("Routine assessment cannot request Response review.")
     if report["risk_level"] == "needs_review" and not report["response_review"]:
         raise ReportRuleError("A needs-review assessment must request Response review.")
+    _stated(report, events)
     return report
+
+
+def _cited(item: Any, keys: set[str], *, least: int) -> bool:
+    """One fact or explanation: its fields, its text, and its event IDs (unique, at most six)."""
+    return (type(item) is dict and set(item) == keys and type(item["text"]) is str
+            and 1 <= len(item["text"]) <= STATED_MAX and type(item["event_ids"]) is list
+            and least <= len(item["event_ids"]) <= MAX_CITED
+            and all(type(event) is str and 1 <= len(event) <= 300 for event in item["event_ids"])
+            and len(set(item["event_ids"])) == len(item["event_ids"]))
+
+
+def observation(fact: dict[str, Any]) -> str:
+    """The text field a fact becomes (`observations`): its text and, where they fit, its events."""
+    cited = f"{fact['text']} ({', '.join(fact['event_ids'])})"
+    return cited if len(cited) <= 300 else fact["text"]
+
+
+def _stated(report: dict[str, Any], events: set[str]) -> None:
+    """SKILL-2 (D66): the report's facts and explanations, checked, and the text fields written from them. Each
+    cites only events the run retrieved; unless the evidence is insufficient, there is a fact and both a routine
+    and a concerning explanation (a miss is corrected once, as a citation is)."""
+    facts, explanations = report["facts"], report["explanations"]
+    if (type(facts) is not list or len(facts) > MAX_FACTS
+            or not all(_cited(item, {"text", "event_ids"}, least=1) for item in facts)
+            or len({item["text"] for item in facts}) != len(facts)):
+        raise ValueError("Invalid report field: facts, each a text and the one to six event IDs it rests on.")
+    if (type(explanations) is not list or len(explanations) > MAX_EXPLANATIONS
+            or not all(_cited(item, {"kind", "text", "event_ids"}, least=0) and item["kind"] in KINDS
+                       for item in explanations)
+            or len({item["text"] for item in explanations}) != len(explanations)):
+        raise ValueError("Invalid report field: explanations, each routine or concerning, a text and its event IDs.")
+    if not {event for item in (*facts, *explanations) for event in item["event_ids"]} <= events:
+        raise ReportCitationError("A fact or an explanation cites event IDs outside the retrieved events.")
+    if report["risk_level"] != "insufficient_evidence":
+        if not facts:
+            raise ReportRuleError("State at least one fact, with the event IDs it rests on.")
+        if {item["kind"] for item in explanations} != set(KINDS):
+            raise ReportRuleError("Weigh at least one routine and one concerning explanation, each on its events.")
+    report["observations"] = [observation(item) for item in facts]
+    report["hypotheses"] = [f"{item['kind'].capitalize()}: {item['text']}" for item in explanations]
 
 
 def _techniques(found: Any, events: set[str]) -> list[dict[str, Any]]:
@@ -619,10 +678,12 @@ class InvestigationRunner:
                             "opened_reference_ids": sorted(reference_ids),
                             "allowed_anomaly_ids": sorted(anomaly_ids),
                             "instruction": "Correct your own report as the feedback says: keep risk_level and "
-                                           "response_review consistent, and cite only the allowed "
-                                           "event IDs, the opened reference IDs and the allowed anomaly IDs. "
-                                           "Do not invent event or reference IDs. Return a complete assessment of "
-                                           "the observed activity, not a report about citation validity."})
+                                           "response_review consistent, give each fact the event IDs it rests on, "
+                                           "weigh a routine and a concerning explanation unless the evidence is "
+                                           "insufficient, and cite only the allowed event IDs, the opened "
+                                           "reference IDs and the allowed anomaly IDs. Do not invent event or "
+                                           "reference IDs. Return a complete assessment of the observed activity, "
+                                           "not a report about citation validity."})
                         continue
                     return self._result("model_output_invalid", f"The model report was rejected: {reason}",
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)

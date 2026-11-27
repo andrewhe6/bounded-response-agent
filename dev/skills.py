@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import re
 import sys
@@ -43,6 +44,9 @@ def main(argv: list[str] | None = None) -> int:
         INDEX.write_bytes((json.dumps(index, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
         module = MODULE.read_text(encoding="utf-8")
         MODULE.write_bytes(PIN.sub(f'INDEX_SHA256 = "{digest(INDEX)}"', module, count=1).encode("utf-8"))
+        # A new pin has the old one's length: written within the same second, the module's cached bytecode would
+        # still look current to the next process and hold the old pin.
+        Path(importlib.util.cache_from_source(str(MODULE))).unlink(missing_ok=True)
         print(f"Wrote {len(index['skills'])} digests; pinned INDEX_SHA256 = \"{digest(INDEX)}\".")
     stale = [entry["name"] for entry in index["skills"] if digest(INDEX.parent / entry["file"]) != entry["sha256"]]
     pinned = PIN.search(MODULE.read_text(encoding="utf-8"))

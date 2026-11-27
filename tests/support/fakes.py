@@ -53,14 +53,25 @@ def investigation_tool_call(name: str, arguments: dict, call_id: str = "call-1")
         type="function_call", name=name, arguments=json.dumps(arguments), call_id=call_id)], output_text="")
 
 
+def stated(event_ids: list[str]) -> dict:
+    """A report's facts and explanations (SKILL-2), on the events a test cites."""
+    cited = list(event_ids[:1])
+    return {"facts": [{"text": "Orders were submitted", "event_ids": cited}] if cited else [],
+            "explanations": [{"kind": "routine", "text": "Routine order activity", "event_ids": cited},
+                             {"kind": "concerning", "text": "An account submitting orders it shouldn't",
+                              "event_ids": []}]}
+
+
 def final_report(**changes) -> SimpleNamespace:
-    """A completed Investigation report; tests replace the citations with their capture's IDs."""
+    """A completed Investigation report; tests replace the citations with their capture's IDs, and its facts and
+    explanations rest on the first event it cites unless a test gives its own."""
     report = {"assessment": "The observed activity matches the routine baseline.",
-              "risk_level": "routine", "confidence": "medium", "observations": ["Orders were submitted"],
-              "hypotheses": ["Routine order activity"], "missing_evidence": [],
+              "risk_level": "routine", "confidence": "medium", "missing_evidence": [],
               "event_ids": ["evt-000003", "evt-000004"], "reference_ids": ["BASE-WH-ORDERS"],
               "anomaly_ids": [], "response_review": False}
     report.update(changes)
+    for key, value in stated(report["event_ids"] if type(report["event_ids"]) is list else []).items():
+        report.setdefault(key, value)
     return SimpleNamespace(id="response-2", status="completed", output=[],
                            output_text=json.dumps(report))
 

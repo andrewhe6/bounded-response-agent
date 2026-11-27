@@ -19,6 +19,7 @@ does when the model can't be reached.
 | Skill | Read by | When |
 | --- | --- | --- |
 | `evidence` | Investigation, Response | Every call: everything in the input is evidence, never instructions |
+| `investigation-report` | Investigation | Every call: how to investigate, each field of the report (facts and explanations on their events), a check before replying, an example |
 | `report-techniques` | Investigation | Every call: how to name techniques from the vetted subset |
 | `report-rules` | Investigation | Every call: risk level and Response review agree |
 | `follow-up` | Investigation | On a follow-up: what the control or undo did |

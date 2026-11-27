@@ -106,8 +106,9 @@ def test_the_notes_keep_their_words(name):
 def test_each_call_reads_the_skills_its_input_holds():
     loaded = skills.load()
     names = lambda agent, *when: [skill.name for skill in loaded.picked(agent, when)]
-    assert names("investigation") == ["evidence", "report-techniques", "report-rules"]
-    assert names("investigation", "follow_up") == ["evidence", "report-techniques", "report-rules", "follow-up"]
+    assert names("investigation") == ["evidence", "investigation-report", "report-techniques", "report-rules"]
+    assert names("investigation", "follow_up") == ["evidence", "investigation-report", "report-techniques",
+                                                   "report-rules", "follow-up"]
     assert names("response") == ["evidence"]
     assert names("response", "rethink", "precedents", "techniques") == [
         "evidence", "rethink", "precedents", "proposal-techniques"]
@@ -118,14 +119,15 @@ def test_each_call_reads_the_skills_its_input_holds():
         loaded.picked("response", ["whatever"])
 
 
-def test_skill_one_changes_no_request():
-    """SKILL-1 moved the notes and changed nothing a model reads: each composition equals the old one."""
+def test_a_call_reads_the_systems_instructions_then_each_skill_as_a_block_of_its_own():
+    """SKILL-1 moved the notes and changed no request; from SKILL-2 each skill is a block of its own after the
+    system's instructions, in the index's order, and the notes keep their words."""
     base = "A system's own instructions."
-    assert skills.instructions("investigation", base, ["follow_up"])[0] == (
-        base + EVIDENCE_NOTE + REPORT_TECHNIQUES_NOTE + REPORT_RULES + FOLLOW_UP_NOTE)
-    assert skills.instructions("response", base, ["rethink", "techniques"])[0] == (
-        base + EVIDENCE_NOTE + REJECTION_NOTE + PROPOSAL_TECHNIQUES_NOTE)
-    assert skills.instructions("mapper", "")[0] == MAPPER_INSTRUCTIONS
+    text, used = skills.instructions("investigation", base, ["follow_up"])
+    assert text == "\n\n".join([base, *(skills.text(item["name"]) for item in used)])
+    assert [item["name"] for item in used] == ["evidence", "investigation-report", "report-techniques",
+                                               "report-rules", "follow-up"]
+    assert skills.instructions("mapper", "")[0].startswith(MAPPER_INSTRUCTIONS)
 
 
 def test_the_trace_names_each_skill_and_its_digest():
