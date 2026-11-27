@@ -11,7 +11,7 @@ Each file keeps the words of its time. A task that would cross a decision stops 
 | [0003](0003-product.md) | From demo to product (D14–D17) |
 | [0004](0004-connectable-systems.md) | Connectable systems (D18–D24) |
 | [0005](0005-revisions-8-to-14.md) | Revisions 8 to 14: attaching, the loop, the cleanup, reliability, the decision history, attack knowledge, the range and hardening (D25–D55) |
-| [0006](0006-revision-15.md) | Revision 15: from a lab tool to a product (D56–D62), and the FIX tasks' choices (D63–) |
+| [0006](0006-revision-15.md) | Revision 15: from a lab tool to a product (D56–D62), the FIX tasks' choices (D63–D65) and a first run in one sitting (D67) |
 
 D1–D13 have their full text in [revision 7's checklist][rev7-decisions].
 
@@ -95,5 +95,7 @@ Full text: [0006](0006-revision-15.md).
   it, a waiting request keeps its ID, and a control in effect is never proposed again.
 - **D65. No heavier pick after a rejection.** Amends D41: a re-think never picks an option more disruptive than one
   rejected, and a rejection's reason is a preference, never an order.
+- **D67. A first run in one sitting.** Amends D38: attach ends in the review, setup and the review ask less, and a
+  label may name the control program.
 
 [rev7-decisions]: https://github.com/andrewhe6/bounded-response-agent/blob/053760a535d6e67d204eb9e0458b2e7701b3d830/CHECKLIST.md#decisions-already-made-2026-11-09

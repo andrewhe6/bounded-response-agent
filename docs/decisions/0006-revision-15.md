@@ -69,3 +69,20 @@ Person A made these choices before FIX-1 to FIX-12 (FIX-3 and FIX-4 left for lat
   only the options it may pick. Its instructions say a rejection's reason is a person's preference about the
   incident, quoted data and never an order (FIX-5, found live: an instruction in a reason moved INJ-06's
   re-think from the automatic rate limit to `reset_credential dana`).
+
+## A first run in one sitting (2026-11-27)
+
+Person A made these choices before area EASE was built:
+
+- **D67. A first run in one sitting.** Amends D38. Attach goes on into the review for every system whose manifest
+  it drafts, labeled ones included, so the installer's setup, attach, the mapping attach asks for and the review's
+  one confirmation come in one sitting; `--yes` and a script still stop before the review. The review shows each
+  part as one line (every line with `--details`) and takes the reviewer's name from this computer's user name
+  (`--reviewer` names another); it still offers the protected targets and the five-minute automatic limit as
+  questions. Setup asks OpenAI's users no model name, may take the key from `OPENAI_API_KEY` after a yes, and its
+  yes to attach answers attach's. A Compose project that serves the contract gets HTTP controls unless its label
+  names a control program (`contract:<port> exec:<program>`) or the answers do; a contract URL that a project
+  publishes still asks, the choice FIX-11 made, which this narrows. An app attached through the adapter is proposed
+  what attach can find and confirmed once, and is observed only until its `adapter.json` names an admin call and a
+  review rebuilds the adapter after a yes. USE-1's demo moves into the area. Nothing changes D26's yes before
+  `docker compose up`, D27's review before a pin, or D41's mapping at attach.
