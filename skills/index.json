@@ -92,6 +92,15 @@
         "mapper"
       ],
       "when": "always"
+    },
+    {
+      "name": "map-draft",
+      "file": "map-draft/SKILL.md",
+      "sha256": "69a6e416ce0a30b81fcdbaba53e97ca5fc72a39485a4e477864f1eb6e3712eb8",
+      "agents": [
+        "mapper"
+      ],
+      "when": "always"
     }
   ]
 }

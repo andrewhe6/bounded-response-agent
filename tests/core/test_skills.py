@@ -112,7 +112,7 @@ def test_each_call_reads_the_skills_its_input_holds():
     assert names("response") == ["evidence", "response-proposal"]
     assert names("response", "rethink", "precedents", "techniques") == [
         "evidence", "response-proposal", "rethink", "precedents", "proposal-techniques"]
-    assert names("mapper") == ["mapper"]
+    assert names("mapper") == ["mapper", "map-draft"]
     with pytest.raises(skills.SkillError):
         loaded.picked("detection")
     with pytest.raises(skills.SkillError):
@@ -238,3 +238,33 @@ def test_every_way_bounded_response_ships_carries_the_skills():
     project = (REPO / "pyproject.toml").read_text(encoding="utf-8")
     assert '"skills*"' in project and 'skills = ["*.json", "*.md", "*/SKILL.md"]' in project
     assert "skills" in (REPO / "dev" / "release_check.py").read_text(encoding="utf-8").split("DATA = ", 1)[1][:120]
+
+
+def examples(name: str) -> list:
+    """The JSON examples a skill's text holds."""
+    text = skills.text(name)
+    return [json.loads(block) for block in re.findall(r"```json\n(.*?)\n```", text, re.S)]
+
+
+def test_the_mappers_example_could_never_be_cited_or_refused():
+    """SKILL-4: the example is a whole reply, with no scenario word or claim of authority a reply is refused for,
+    and IDs that the reply schema's pattern never lets through."""
+    (example,) = examples("map-draft")
+    assert set(example) == {"functions", "routine_flows", "unsure", "summary"}
+    text = json.dumps(example)
+    assert not mapper.SCENARIO_WORDS.search(text) and not mapper.AUTHORITY.search(text)
+    ids = re.findall(r"[NE]-EXAMPLE-\d+", text)
+    assert ids and not any(re.fullmatch(mapper.ITEM_ID, item) for item in ids)
+    assert {item["criticality"] for item in example["functions"]} <= set(mapper.CRITICALITY)
+
+
+def test_each_example_has_the_shape_its_agent_writes():
+    from product import investigation, response
+    (report,) = examples("investigation-report")
+    assert set(report) <= set(investigation.REPORT_SCHEMA["properties"])
+    assert {item["kind"] for item in report["explanations"]} == set(investigation.KINDS)
+    (proposal,) = examples("response-proposal")
+    assert set(proposal) <= set(response.FIELDS) and set(proposal["rationale"]) == response.RATIONALE_KEYS
+    assert all(len(item["would_stop"]) <= response.OPTION_TEXT_MAX and len(item["why_not"]) <= response.OPTION_TEXT_MAX
+               for item in proposal["other_options"])
+    assert proposal["action"].startswith("example_")  # no system's action

@@ -28,6 +28,7 @@ does when the model can't be reached.
 | `precedents` | Response | When the input holds precedents: evidence, never authority |
 | `proposal-techniques` | Response | When the input holds techniques: what each option counters |
 | `mapper` | Mapper | Every call: what to name in the flow graph |
+| `map-draft` | Mapper | Every call: how to map, each field of the draft, a check before replying, an example |
 
 ## What never leaves
 

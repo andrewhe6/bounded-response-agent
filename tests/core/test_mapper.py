@@ -46,7 +46,8 @@ def test_the_mapper_names_the_portal_graph_in_one_call(tmp_path, monkeypatch):
     assert named["partner-sync"]["criticality"] == "business" and named["partner-sync"]["flows"]
     assert result["graph_digest"] == graph["digest"]
     request = model.requests[0]
-    assert request["instructions"] == skills.text("mapper")
+    assert request["instructions"] == skills.instructions("mapper", "")[0]
+    assert request["instructions"].startswith(skills.text("mapper")) and skills.text("map-draft") in request["instructions"]
     assert [tool["name"] for tool in request["tools"]] == ["get_flow_item"]
     prompt = json.loads(request["input"])
     assert {item["id"] for item in prompt["system"]["functions"]} >= {"partner-sync", "document-reading"}
