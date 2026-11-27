@@ -11,6 +11,10 @@ Trusted code picks a call's skills from what its input holds (`instructions`): n
 no tool to read one. The loader is strict: a missing, changed or malformed file makes every skill unavailable,
 and then no model is called (`SkillError`); the analysis stops as it does when the model can't be reached (D46).
 
+A playbook (SKILL-5) is a skill for a family of ATT&CK tactics, with one part for each agent that reads it. Trusted
+code picks at most three, from the tactics of the techniques reviewed rules tagged in the capture, never from a
+model's hypothesis; a tag still changes no option, rank, tier, check or grant (D50).
+
 A skill is guidance a model reads, never authority: what it says changes no option, rank, tier, check or grant,
 and every check after a reply stays.
 """
@@ -28,11 +32,16 @@ from product.paths import shipped
 
 FOLDER = shipped("skills")
 # The SHA-256 of skills/index.json, which holds every skill's: a reviewed change pins again (dev/skills.py).
-INDEX_SHA256 = "efbce90f4032a3ebee5ae4e48d866dd01f050eb8b05e1033106fe347f52175fe"
+INDEX_SHA256 = "6a34b245955eb704222582d1c41ca157d15a6d3885ba3982a14555d70cb01bcb"
 NAME = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 AGENTS = ("investigation", "response", "mapper")
-# When a skill applies: on every call of its agents, or only when the input holds what it is about.
-WHEN = ("always", "follow_up", "rethink", "precedents", "techniques")
+# When a skill applies: on every call of its agents, only when the input holds what it is about, or, for a
+# playbook, when the capture's tagged techniques have one of its tactics.
+WHEN = ("always", "follow_up", "rethink", "precedents", "techniques", "tactics")
+TACTIC = re.compile(r"^[a-z][a-z-]{1,40}$")
+MAX_PLAYBOOKS = 3
+# A playbook's part for one agent starts at this heading; the text before the first is read by each.
+PART = "### For the {} agent"
 MAX_SKILLS = 40
 MAX_FILE_BYTES = 8 * 1024
 MAX_DESCRIPTION = 300
@@ -92,6 +101,30 @@ class Skill:
     when: str
     text: str
     sha256: str
+    tactics: tuple[str, ...] = ()
+    parts: tuple[tuple[str, str], ...] = ()  # a playbook's text for each agent
+
+    def read_by(self, agent: str) -> str:
+        """The text one agent reads: a playbook's part for it, or the whole skill."""
+        return dict(self.parts).get(agent, self.text)
+
+
+def _parts(text: str, agents: tuple[str, ...], where: str) -> tuple[tuple[str, str], ...]:
+    """A playbook's shared opening and its part for each agent, in its agents' order."""
+    headings = [PART.format(agent.capitalize()) for agent in agents]
+    places = [text.find("\n" + heading + "\n") for heading in headings]
+    if any(place < 0 for place in places) or places != sorted(places) or text.count("### For the ") != len(agents):
+        raise SkillError(f"{where} needs a part for each agent that reads it, in order: {', '.join(headings)}.")
+    shared = text[:places[0]].strip()
+    out = []
+    for index, agent in enumerate(agents):
+        start = places[index] + len(headings[index]) + 2
+        end = places[index + 1] if index + 1 < len(places) else len(text)
+        part = text[start:end].strip()
+        if not shared or not part:
+            raise SkillError(f"{where} has an empty part.")
+        out.append((agent, f"{shared}\n\n{part}"))
+    return tuple(out)
 
 
 @dataclass(frozen=True)
@@ -106,28 +139,43 @@ class Skills:
                 return skill
         raise SkillError(f"No skill is named {name}.")
 
-    def picked(self, agent: str, when: Iterable[str] = ()) -> list[Skill]:
-        """The skills one call of `agent` reads: those for every call, and those whose situation it is in."""
+    def picked(self, agent: str, when: Iterable[str] = (), tactics: Iterable[str] = ()) -> list[Skill]:
+        """The skills one call of `agent` reads: those for every call, those whose situation it is in, then at most
+        three playbooks, one for each of `tactics` in turn (the first seen first) that has one for this agent."""
         if agent not in AGENTS:
             raise SkillError(f"{agent} isn't an agent that reads skills.")
         situations = {"always", *when}
-        unknown = situations - set(WHEN)
+        unknown = situations - set(WHEN) | ({"tactics"} & situations)
         if unknown:
             raise SkillError(f"Unknown situation: {', '.join(sorted(unknown))}.")
-        return [skill for skill in self.skills if agent in skill.agents and skill.when in situations]
+        out = [skill for skill in self.skills if agent in skill.agents and skill.when in situations]
+        playbooks: list[Skill] = []
+        for tactic in tactics:
+            found = next((skill for skill in self.skills if skill.when == "tactics" and agent in skill.agents
+                          and tactic in skill.tactics), None)
+            if found is not None and found not in playbooks and len(playbooks) < MAX_PLAYBOOKS:
+                playbooks.append(found)
+        return out + playbooks
 
-    def compose(self, agent: str, base: str, when: Iterable[str] = ()) -> tuple[str, list[dict[str, str]]]:
+    def compose(self, agent: str, base: str, when: Iterable[str] = (),
+                tactics: Iterable[str] = ()) -> tuple[str, list[dict[str, str]]]:
         """A call's instructions: the system's own (`base`, which may be empty) and then each skill it reads, each a
         block of its own, with the names and digests of those skills for the trace."""
-        picked = self.picked(agent, when)
-        text = "\n\n".join([base, *(skill.text for skill in picked)] if base else [skill.text for skill in picked])
-        if sum(len(skill.text) for skill in picked) > MAX_CALL_CHARS:
+        picked = self.picked(agent, when, tactics)
+        texts = [skill.read_by(agent) for skill in picked]
+        text = "\n\n".join([base, *texts] if base else texts)
+        if sum(len(item) for item in texts) > MAX_CALL_CHARS:
             raise SkillError(f"The {agent} agent's skills pass their size limit.")
         return text, [{"name": skill.name, "sha256": skill.sha256} for skill in picked]
 
 
 def _skill(folder: Path, entry: Any, seen: set[str]) -> Skill:
-    if (type(entry) is not dict or set(entry) != {"name", "file", "sha256", "agents", "when"}
+    playbook = type(entry) is dict and entry.get("when") == "tactics"
+    if playbook and (type(entry.get("tactics")) is not list or not entry["tactics"]
+                     or not all(type(item) is str and TACTIC.fullmatch(item) for item in entry["tactics"])
+                     or len(set(entry["tactics"])) != len(entry["tactics"])):
+        raise SkillError(f"skills/index.json lists a playbook without its tactics ({str(entry)[:60]}).")
+    if (type(entry) is not dict or set(entry) != {"name", "file", "sha256", "agents", "when", *(["tactics"] * playbook)}
             or type(entry["name"]) is not str or not NAME.fullmatch(entry["name"]) or entry["name"] in seen
             or entry["file"] != f"{entry['name']}/SKILL.md" or type(entry["sha256"]) is not str
             or not re.fullmatch(r"[0-9a-f]{64}", entry["sha256"]) or entry["when"] not in WHEN
@@ -149,8 +197,10 @@ def _skill(folder: Path, entry: Any, seen: set[str]) -> Skill:
     if not text or any(not (character.isprintable() or character == "\n") for character in text):
         raise SkillError(f"skills/{entry['file']} has no text, or a character a model shouldn't read.")
     seen.add(name)
-    return Skill(name=name, description=description, agents=tuple(entry["agents"]), when=entry["when"], text=text,
-                 sha256=entry["sha256"])
+    agents = tuple(entry["agents"])
+    return Skill(name=name, description=description, agents=agents, when=entry["when"], text=text,
+                 sha256=entry["sha256"], tactics=tuple(entry.get("tactics") or ()),
+                 parts=_parts(text, agents, f"skills/{entry['file']}") if playbook else ())
 
 
 def load(folder: Path = FOLDER, pinned: str | None = None) -> Skills:
@@ -167,6 +217,9 @@ def load(folder: Path = FOLDER, pinned: str | None = None) -> Skills:
             raise SkillError("skills/index.json has the wrong shape.")
         seen: set[str] = set()
         loaded = tuple(_skill(folder, entry, seen) for entry in index["skills"])
+        covered = [tactic for skill in loaded for tactic in skill.tactics]
+        if len(covered) != len(set(covered)):
+            raise SkillError("skills/index.json names a tactic in more than one playbook.")
     except SkillError:
         raise
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
@@ -192,13 +245,14 @@ def problem() -> str | None:
     return _CACHE.get("problem")
 
 
-def instructions(agent: str, base: str, when: Iterable[str] = ()) -> tuple[str, list[dict[str, str]]]:
-    """One model call's instructions and the skills in them. SkillError when the skills can't be used: the
-    caller calls no model."""
+def instructions(agent: str, base: str, when: Iterable[str] = (),
+                 tactics: Iterable[str] = ()) -> tuple[str, list[dict[str, str]]]:
+    """One model call's instructions and the skills in them; `tactics` are those of the techniques reviewed rules
+    tagged, the first seen first. SkillError when the skills can't be used: the caller calls no model."""
     loaded = skills()
     if loaded is None:
         raise SkillError(problem() or "The skills can't be used.")
-    return loaded.compose(agent, base, when)
+    return loaded.compose(agent, base, when, tactics)
 
 
 # What a run says when its skills can't be used; the watch finds it there and says so (product/watch.py).
@@ -211,9 +265,10 @@ def unavailable(agent: str, error: SkillError) -> str:
             "reviewed copy is restored.")
 
 
-def text(name: str) -> str:
-    """One skill's text, as a model reads it (for tests and docs)."""
+def text(name: str, agent: str | None = None) -> str:
+    """One skill's text as a model reads it, or a playbook's part for one agent (for tests and docs)."""
     loaded = skills()
     if loaded is None:
         raise SkillError(problem() or "The skills can't be used.")
-    return loaded.get(name).text
+    skill = loaded.get(name)
+    return skill.text if agent is None else skill.read_by(agent)

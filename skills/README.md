@@ -9,6 +9,10 @@ model reads. A paragraph's lines are joined as Markdown joins them, so the files
   `product/skills.py` pins the index's own SHA-256.
 - **Trusted code picks a call's skills** from what its input holds. A model is never offered a tool to read one,
   and a call makes no extra model call for them. The trace names each skill and its digest.
+- **A playbook is a skill for a family of ATT&CK tactics** (`playbook-*`), with a part for the Investigation
+  agent and one for the Response agent (`### For the ... agent`): what to weigh, never what to pick. Trusted code
+  picks at most three a call, from the tactics of the techniques the reviewed rules tagged, never from a model's
+  hypothesis. Every vetted tactic has exactly one.
 - **A skill is guidance, never authority.** What it says changes no option, rank, tier, check or grant; every check
   after a reply stays.
 - **A broken skill calls no model.** A file that is missing, changed or malformed makes every skill unavailable, and

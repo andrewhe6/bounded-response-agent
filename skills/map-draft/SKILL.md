@@ -47,10 +47,10 @@ unknown.example.invalid (N-EXAMPLE-5, E-EXAMPLE-4, not approved). The reply:
 {"functions": [{"function": "book-lending", "label": "Lending books", "criticality": "mission",
                 "nodes": ["N-EXAMPLE-1", "N-EXAMPLE-2", "N-EXAMPLE-3"], "flows": ["E-EXAMPLE-1", "E-EXAMPLE-2"],
                 "reason": "Readers borrow through web, which calls the lending service; it reads the catalog database (E-EXAMPLE-1, E-EXAMPLE-2)."},
-               {"function": "nightly-backup", "label": "Nightly backup", "criticality": "supporting",
+               {"function": "catalog-copy", "label": "Nightly catalog copy", "criticality": "supporting",
                 "nodes": ["N-EXAMPLE-3", "N-EXAMPLE-4"], "flows": ["E-EXAMPLE-3"],
                 "reason": "The catalog database is copied to the backup host each night; lending doesn't depend on it."}],
  "routine_flows": ["E-EXAMPLE-1", "E-EXAMPLE-2", "E-EXAMPLE-3"],
  "unsure": [{"ids": ["N-EXAMPLE-5", "E-EXAMPLE-4"], "note": "Two events from the lending service to unknown.example.invalid, which no function explains; its owner could say what it is for."}],
- "summary": "Lending books is the mission: web, the lending service and the catalog database. A nightly backup supports it. Three flows look routine; two events to an unknown destination are unsure."}
+ "summary": "Lending books is the mission: web, the lending service and the catalog database. A nightly copy of the catalog supports it. Three flows look routine; two events to an unknown destination are unsure."}
 ```

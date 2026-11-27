@@ -14,7 +14,9 @@ the fields below. A correction round says what was wrong with the reply before i
 Skills (D66) are reviewed files in [`skills/`](../../skills/README.md), pinned by digest. Trusted code picks a call's
 skills from what its input holds; the model never chooses one and is offered no tool to read one. The trace names
 each skill and its digest. A skill that is missing, changed or malformed calls no model: the analysis stops as it
-does when the model can't be reached.
+does when the model can't be reached. The playbooks are picked from the tactics of the techniques the reviewed rules
+tagged in the capture, never from the Investigation agent's hypotheses: at most three a call, the first tagged first,
+each agent reading its own part.
 
 | Skill | Read by | When |
 | --- | --- | --- |
@@ -29,6 +31,14 @@ does when the model can't be reached.
 | `proposal-techniques` | Response | When the input holds techniques: what each option counters |
 | `mapper` | Mapper | Every call: what to name in the flow graph |
 | `map-draft` | Mapper | Every call: how to map, each field of the draft, a check before replying, an example |
+| `playbook-credential-access` | Investigation, Response | When reviewed rules tagged credential access: what to weigh, never what to pick |
+| `playbook-exfiltration` | Investigation, Response | When reviewed rules tagged collection or exfiltration: what to weigh, never what to pick |
+| `playbook-impact` | Investigation, Response | When reviewed rules tagged impact: what to weigh, never what to pick |
+| `playbook-lateral-movement` | Investigation, Response | When reviewed rules tagged lateral movement: what to weigh, never what to pick |
+| `playbook-access-persistence` | Investigation, Response | When reviewed rules tagged initial access, persistence or privilege escalation: what to weigh, never what to pick |
+| `playbook-command-and-control` | Investigation, Response | When reviewed rules tagged command and control: what to weigh, never what to pick |
+| `playbook-discovery` | Investigation, Response | When reviewed rules tagged discovery or reconnaissance: what to weigh, never what to pick |
+| `playbook-evasion-execution` | Investigation, Response | When reviewed rules tagged stealth, defense impairment or execution: what to weigh, never what to pick |
 
 ## What never leaves
 

@@ -184,8 +184,11 @@ def test_the_mapper_reads_its_skill():
 def test_every_skill_stays_within_its_limits_and_names_no_scenario():
     loaded = skills.load()
     for agent in skills.AGENTS:
-        text, _ = loaded.compose(agent, "", skills.WHEN)
-        assert len(text) <= skills.MAX_CALL_CHARS, agent
+        # The most a call can read: every situation, and the three longest playbooks for this agent.
+        books = sorted((skill for skill in loaded.skills if skill.when == "tactics" and agent in skill.agents),
+                       key=lambda skill: -len(skill.read_by(agent)))[:skills.MAX_PLAYBOOKS]
+        text, used = loaded.compose(agent, "", set(skills.WHEN) - {"tactics"}, [book.tactics[0] for book in books])
+        assert len(text) <= skills.MAX_CALL_CHARS and len(used) <= 9, agent
     for skill in loaded.skills:
         assert not mapper.SCENARIO_WORDS.search(skill.text), skill.name
         assert not re.search(r"\bD\d{1,3}\b", skill.text), skill.name  # decisions are for people, not models
@@ -215,10 +218,10 @@ def test_without_its_skills_an_analysis_calls_no_model_and_proposes_nothing(s, m
     proposes nothing in its place, the flags are kept for another try, and the status says why."""
     real = skills.instructions
 
-    def broken(agent, base, when=()):
+    def broken(agent, base, when=(), tactics=()):
         if agent == stage:
             raise skills.SkillError("skills/evidence/SKILL.md doesn't match its SHA-256 in skills/index.json.")
-        return real(agent, base, when)
+        return real(agent, base, when, tactics)
     monkeypatch.setattr(skills, "instructions", broken)
     s.system.failures(ATTACKER, 6)
     overview = analyze(s)
@@ -268,3 +271,135 @@ def test_each_example_has_the_shape_its_agent_writes():
     assert all(len(item["would_stop"]) <= response.OPTION_TEXT_MAX and len(item["why_not"]) <= response.OPTION_TEXT_MAX
                for item in proposal["other_options"])
     assert proposal["action"].startswith("example_")  # no system's action
+
+
+# ----- SKILL-5: playbooks by tactic -----
+
+def test_playbooks_come_from_the_tagged_tactics_at_most_three_the_first_seen_first():
+    loaded = skills.load()
+
+    def books(agent, tactics):
+        return [skill.name for skill in loaded.picked(agent, (), tactics) if skill.when == "tactics"]
+    assert books("investigation", ["impact", "credential-access"]) == ["playbook-impact", "playbook-credential-access"]
+    assert books("response", ["collection", "exfiltration"]) == ["playbook-exfiltration"]  # one family, once
+    assert books("response", ["impact", "credential-access", "discovery", "lateral-movement"]) == [
+        "playbook-impact", "playbook-credential-access", "playbook-discovery"]
+    assert books("mapper", ["impact"]) == [] and books("response", ["no-such-tactic"]) == []
+    assert books("investigation", []) == []
+
+
+def test_each_agent_reads_only_its_own_part_of_a_playbook():
+    mine, theirs = skills.text("playbook-impact", "investigation"), skills.text("playbook-impact", "response")
+    assert mine.startswith("## Playbook: impact") and theirs.startswith("## Playbook: impact")
+    assert "Count what changed" in mine and "Count what changed" not in theirs
+    assert "Time matters most" in theirs and "Time matters most" not in mine
+    assert "### For the" not in mine + theirs
+    text, _ = skills.instructions("response", "base", [], ["impact"])
+    assert text.endswith(theirs)
+
+
+def test_every_vetted_tactic_has_exactly_one_playbook():
+    from product import techniques
+    vetted = techniques.knowledge()
+    every = sorted({tactic for entry in vetted.attack.values() for tactic in entry["tactics"]})
+    assert sorted(tactic for skill in skills.load().skills for tactic in skill.tactics) == every
+    assert techniques.tactics(["T1078", "T1110"]) == ["initial-access", "persistence", "privilege-escalation",
+                                                      "stealth", "credential-access"]
+
+
+@pytest.mark.parametrize("break_it", ["no_tactics", "no_part", "tactic_twice", "extra_part"])
+def test_a_playbook_without_its_tactics_or_parts_is_refused(tmp_path, break_it):
+    folder = copy(tmp_path)
+    index = json.loads((folder / "index.json").read_text(encoding="utf-8"))
+    entry = next(item for item in index["skills"] if item["name"] == "playbook-impact")
+    target = folder / entry["file"]
+    if break_it == "no_tactics":
+        del entry["tactics"]
+    elif break_it == "tactic_twice":
+        entry["tactics"].append("credential-access")
+    else:
+        data = target.read_text(encoding="utf-8")
+        data = (data.replace("### For the Response agent\n", "") if break_it == "no_part"
+                else data + "\n### For the Mapper agent\n\n- More.\n")
+        target.write_bytes(data.encode("utf-8"))
+        entry["sha256"] = hashlib.sha256(target.read_bytes()).hexdigest()
+    (folder / "index.json").write_text(json.dumps(index), encoding="utf-8")
+    with pytest.raises(skills.SkillError):
+        skills.load(folder, pin(folder))
+
+
+LABS = [*(REPO / "tests" / "fixtures").rglob("*.json"), *(REPO / "tests" / "fixtures").rglob("*.py"),
+        *(REPO / "manifests").rglob("*.json"), *(REPO / "tests" / "support").rglob("*.py")]
+
+
+def tokens(text: str) -> set[str]:
+    return {item.lower() for item in re.findall(r"[A-Za-z0-9][A-Za-z0-9._-]*[A-Za-z0-9]", text)}
+
+
+def test_no_skill_names_a_labs_scenario_account_address_or_expected_answer():
+    """SKILL-5 (and every skill): a skill is the same for every system, so it holds nothing of any lab's: no
+    scenario's name or row, no expected action but monitoring, no account, address or test domain, and no technique
+    ID (a playbook is picked by tactic). Plain words that a scenario also uses as its name, such as routine, stay."""
+    import scorecard
+    from integrations.warehouse import actions
+    lab = "\n".join(path.read_text(encoding="utf-8", errors="ignore") for path in LABS)
+    rows = scorecard.rows()
+    labels = {step.lower() for row in rows for step in row.steps if re.search(r"[-_0-9]", step)}
+    labels |= {row.id.split("/")[0].lower() for row in rows}
+    answers = {name.lower() for row in rows for name in row.acceptable} | set(actions.REGISTRY)
+    answers |= set(re.findall(r'"name"\s*:\s*"([a-z][a-z0-9]*_[a-z0-9_]+)"', lab))
+    answers -= {"continue_monitoring"}
+    accounts = {name.lower() for name in re.findall(
+        r'"(?:user|account|login|username|owner)"\s*:\s*"([A-Za-z][A-Za-z0-9._-]{2,30})"', lab)
+        if not name.startswith("detail.")} - {"svc"}
+    assert labels and answers and {"dana", "carol"} <= accounts
+    for skill in skills.load().skills:
+        said = tokens(skill.text)
+        assert not said & labels, (skill.name, said & labels)
+        assert not said & answers, (skill.name, said & answers)
+        assert not said & accounts, (skill.name, said & accounts)
+        assert not re.search(r"\b(?:198\.51\.100|203\.0\.113|192\.0\.2)\.\d{1,3}\b|\.example\.test\b", skill.text), skill.name
+        assert not re.search(r"\bT\d{4}(?:\.\d{3})?\b", skill.text), skill.name
+
+
+def test_the_examples_invented_values_appear_in_no_lab():
+    invented = {"svc-sample", "store.example.invalid", "unknown.example.invalid", "example_limit_destination",
+                "example_pause_job", "book-lending", "catalog-copy", "ex-41", "n-example-1", "e-example-1"}
+    every = "\n".join(skill.text for skill in skills.load().skills)
+    assert invented <= tokens(every)  # the list stays true to the examples
+    lab = tokens("\n".join(path.read_text(encoding="utf-8", errors="ignore") for path in LABS))
+    assert not invented & lab
+
+
+def test_a_hypothesis_never_picks_a_playbook_and_a_rule_tag_does(s, monkeypatch):
+    """On the sign-in app the rules tag T1110 (credential access). The Investigation agent also names T1486 (impact)
+    as a hypothesis: both agents read the credential-access playbook, and neither reads the impact one."""
+    from dataclasses import replace
+
+    import signin_dashboard
+    from fakes import FakeModel, final_report, settings
+    from product import investigation
+    from webapp import deps
+    made = []
+
+    class Recording(FakeModel):
+        def __init__(self, *responses) -> None:
+            super().__init__(*responses)
+            made.append(self)
+
+    async def run(client, run_id, minutes, progress):
+        cited = [client.evidence.data["events"][-1]["event_id"]]
+        report = final_report(event_ids=cited, reference_ids=["BASE-SIGNIN"], risk_level="needs_review",
+                              response_review=True,
+                              techniques=[{"id": "T1486", "event_ids": cited, "why": "A guess, for the test."}])
+        return await investigation.InvestigationRunner(Recording(report), client, investigation.capped(
+            replace(settings(), max_api_rounds=8)), progress).run(run_id=run_id, minutes=minutes)
+    monkeypatch.setattr(deps, "run_live_investigation", run)
+    monkeypatch.setattr(signin_dashboard, "FakeModel", Recording)
+    s.system.failures(ATTACKER, 6)
+    overview = analyze(s)
+    assert overview["analysis"]["investigation"]["report"]["techniques"][0]["tagged"] is False
+    (investigating,), (responding,) = made[0].requests, made[1].requests
+    for request, agent in ((investigating, "investigation"), (responding, "response")):
+        assert skills.text("playbook-credential-access", agent) in request["instructions"], agent
+        assert "## Playbook: impact" not in request["instructions"], agent

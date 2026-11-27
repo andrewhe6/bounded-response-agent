@@ -546,12 +546,9 @@ class InvestigationRunner:
                 return self._result("unavailable", "The Investigation reads connector captures only.")
             profile = getattr(self.mcp_client, "profile", None)
             follow_up = FOLLOW_UP.get()
-            # D66: the skills trusted code picks for this call; without them, no model is called.
-            try:
-                instructions, used = skills.instructions(
-                    "investigation", getattr(profile, "investigation_instructions", INSTRUCTIONS),
-                    ["follow_up"] if follow_up else [])
-            except skills.SkillError as error:
+            # D66: without the skills no model is called, so a broken one stops the run before it reads anything.
+            if skills.skills() is None:
+                error = skills.SkillError(skills.problem() or "The skills can't be used.")
                 self._record({"stage": "skills_unavailable", "reason": str(error)[:200]})
                 return self._result("model_unavailable", skills.unavailable("Investigation", error))
             schema = report_schema(getattr(profile, "event_id_pattern", None), follow_up=bool(follow_up))
@@ -608,6 +605,15 @@ class InvestigationRunner:
             previous_id: str | None = None
             seen_call_ids: set[str] = set()
             citation_retries = 0
+            # D66: the skills trusted code picks for this call, with a playbook for each tactic of the techniques
+            # the reviewed rules tagged (SKILL-5), never the model's own hypotheses.
+            try:
+                instructions, used = skills.instructions(
+                    "investigation", getattr(profile, "investigation_instructions", INSTRUCTIONS),
+                    ["follow_up"] if follow_up else [], techniques.tactics(item["id"] for item in seen))
+            except skills.SkillError as error:
+                self._record({"stage": "skills_unavailable", "reason": str(error)[:200]})
+                return self._result("model_unavailable", skills.unavailable("Investigation", error))
             self._record({"stage": "skills", "skills": used})
             while api_rounds < self.settings.max_api_rounds:
                 # Everything a read tool could return is already in the prompt, so a model-selected

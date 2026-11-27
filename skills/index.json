@@ -96,11 +96,121 @@
     {
       "name": "map-draft",
       "file": "map-draft/SKILL.md",
-      "sha256": "69a6e416ce0a30b81fcdbaba53e97ca5fc72a39485a4e477864f1eb6e3712eb8",
+      "sha256": "f776e42eed5ec49d7d007ee744b2f44489af448d6087fa7e61e9dee852b0c5f8",
       "agents": [
         "mapper"
       ],
       "when": "always"
+    },
+    {
+      "name": "playbook-credential-access",
+      "file": "playbook-credential-access/SKILL.md",
+      "sha256": "a5ed366f7f8ae9f44d1cda776ed180dbc0358b91c20b94be2a5ed2aa71874012",
+      "agents": [
+        "investigation",
+        "response"
+      ],
+      "when": "tactics",
+      "tactics": [
+        "credential-access"
+      ]
+    },
+    {
+      "name": "playbook-exfiltration",
+      "file": "playbook-exfiltration/SKILL.md",
+      "sha256": "ce36b1e3eaad43c89b2f78f32c093a784443a3f9cdebfa671cf8bda6da086cea",
+      "agents": [
+        "investigation",
+        "response"
+      ],
+      "when": "tactics",
+      "tactics": [
+        "collection",
+        "exfiltration"
+      ]
+    },
+    {
+      "name": "playbook-impact",
+      "file": "playbook-impact/SKILL.md",
+      "sha256": "d239dce6322ebcc81b3041311898661a3f049101d7ace11b8dfdfc049f6cfd73",
+      "agents": [
+        "investigation",
+        "response"
+      ],
+      "when": "tactics",
+      "tactics": [
+        "impact"
+      ]
+    },
+    {
+      "name": "playbook-lateral-movement",
+      "file": "playbook-lateral-movement/SKILL.md",
+      "sha256": "a4e5543881238db70c88f3723d98d13a41f153e5a3eccac954a3b136510405ff",
+      "agents": [
+        "investigation",
+        "response"
+      ],
+      "when": "tactics",
+      "tactics": [
+        "lateral-movement"
+      ]
+    },
+    {
+      "name": "playbook-access-persistence",
+      "file": "playbook-access-persistence/SKILL.md",
+      "sha256": "7011b8c84e8d0fff6a06ab24e6a3c678e0814b77ce8e79672191f805f27f3913",
+      "agents": [
+        "investigation",
+        "response"
+      ],
+      "when": "tactics",
+      "tactics": [
+        "initial-access",
+        "persistence",
+        "privilege-escalation"
+      ]
+    },
+    {
+      "name": "playbook-command-and-control",
+      "file": "playbook-command-and-control/SKILL.md",
+      "sha256": "c08945ebbcbde93e1858892d891f723a8a9af73e238a1855ad3a1a19150a95f7",
+      "agents": [
+        "investigation",
+        "response"
+      ],
+      "when": "tactics",
+      "tactics": [
+        "command-and-control"
+      ]
+    },
+    {
+      "name": "playbook-discovery",
+      "file": "playbook-discovery/SKILL.md",
+      "sha256": "62cf8d8ef81dafc15283382f931818130580a6df81dc00ddb801ffef62edf7ec",
+      "agents": [
+        "investigation",
+        "response"
+      ],
+      "when": "tactics",
+      "tactics": [
+        "discovery",
+        "reconnaissance"
+      ]
+    },
+    {
+      "name": "playbook-evasion-execution",
+      "file": "playbook-evasion-execution/SKILL.md",
+      "sha256": "154a986120888c4da77fb1429dfb3122afc2f6058b90684ef6756ab8a593af6f",
+      "agents": [
+        "investigation",
+        "response"
+      ],
+      "when": "tactics",
+      "tactics": [
+        "stealth",
+        "defense-impairment",
+        "execution"
+      ]
     }
   ]
 }

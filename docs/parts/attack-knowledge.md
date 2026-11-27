@@ -29,6 +29,8 @@ flowchart LR
 - It lets the Investigation agent name others it sees in the events: a **hypothesis**, marked as such.
 - It says, for each option, which techniques it counters, counters only in part, or leaves open.
 - It works out plans the system's operations allow, and names countermeasures the system doesn't offer.
+- It picks the playbooks the agents read: one for each tactic of a tagged technique, at most three, never from a
+  hypothesis ([skills](../reference/model-inputs.md#the-skills-each-call-reads)). A playbook says what to weigh.
 
 ## How it works, step by step
 
@@ -63,6 +65,7 @@ flowchart LR
 | --- | --- |
 | Tags on a rule, series or limit; D3FEND techniques on an action | 6 |
 | Techniques in a report; techniques weighed in a comparison | 4; 8 |
+| Playbooks a model call reads | 3, from the tagged techniques' tactics, the first tagged first |
 | Plans; steps in a plan | 4; 4 |
 | A further step's wait | 300 seconds |
 | A plan's combined disruption | the policy's `limits.plans.max_disruption` |
@@ -88,9 +91,10 @@ a reviewer pins the new digest. `python dev/coverage.py` writes [coverage](../sy
 | Part | Code |
 | --- | --- |
 | The vetted subset, tags and coverage | `product/techniques.py`, `dev/attack_knowledge.py`, `dev/coverage.py` |
+| The playbooks, by tactic | `skills/playbook-*/SKILL.md`, `product/skills.py` |
 | The read-only tool | `product/technique_tool.py` |
 | What each option counters, plans, what is missing | `product/countermeasures.py` |
-| Tests | `tests/core/test_techniques.py`, `test_technique_tags.py`, `test_investigation_techniques.py`, `test_countermeasures.py` |
+| Tests | `tests/core/test_techniques.py`, `test_technique_tags.py`, `test_investigation_techniques.py`, `test_countermeasures.py`, `test_skills.py` |
 
 ## Related docs
 

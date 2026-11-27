@@ -805,6 +805,7 @@ class ResponseRunner:
             precedents, read = (past or {}).get("shown"), (past or {}).get("read")
             # T4, T8 (D50, D51): what each option counters, the plans trusted code works out, and what is
             # missing, beside the comparison too, and never part of it. Without the vetted subset, nothing.
+            seen: list[dict[str, Any]] = []
             try:
                 seen = profile.techniques_seen(events, baseline_result["record"], context.get("anomalies") or ()) \
                     if getattr(profile, "techniques_seen", None) is not None else []
@@ -958,7 +959,9 @@ class ResponseRunner:
             try:
                 instructions, used = skills.instructions("response", profile.response_instructions, [
                     *(["rethink"] if rejections else []), *(["precedents"] if read is not None else []),
-                    *(["techniques"] if technique_view and technique_view["techniques"] else [])])
+                    *(["techniques"] if technique_view and technique_view["techniques"] else [])],
+                    # SKILL-5: a playbook for each tactic of what the reviewed rules tagged, never of a hypothesis
+                    techniques.tactics(item["id"] for item in seen))
             except skills.SkillError as error:
                 self._record({"stage": "skills_unavailable", "reason": str(error)[:200]})
                 return self._result("model_unavailable", skills.unavailable("Response", error))
