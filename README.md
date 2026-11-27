@@ -62,7 +62,7 @@ Setup asks which model to use: **OpenAI**, **another OpenAI-compatible gateway**
 watches and flags, but analyzes nothing). Your key is never shown or printed. On a first install, when a
 Compose project is running, setup offers to go straight on to attach.
 
-**Success looks like** `bounded-response-agent 5.0.0`, every check `[ OK ]`, and `Setup OK.`
+**Success looks like** `bounded-response-agent 5.0.0`, `5 check(s) passed.` and `Setup OK.`
 [install.md](docs/guides/install.md) has the details, how to upgrade and uninstall, and what to do when
 something goes wrong.
 

@@ -325,12 +325,16 @@ def checks(*, lab: bool = True) -> list[Result]:
     return results
 
 
-def report(results: list[Result]) -> int:
-    """Print each result and its fix; 1 if any check failed."""
-    for result in results:
+def report(results: list[Result], *, quiet: bool = False) -> int:
+    """Print each result and its fix (`quiet`: only those that warn or fail, and how many passed, as
+    setup does, EASE-1); 1 if any check failed."""
+    shown = [result for result in results if not quiet or result.status != "OK"]
+    for result in shown:
         print(f"[{result.status:^4}] {result.name}: {result.detail}")
         if result.fix and result.status != "OK":
             print(f"       Fix: {result.fix}")
+    if len(shown) < len(results):
+        print(f"{len(results) - len(shown)} check(s) passed.")
     failed = sum(result.status == "FAIL" for result in results)
     print("Setup OK." if not failed else f"{failed} check(s) failed; fix them and run this again.")
     return 1 if failed else 0

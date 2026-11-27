@@ -13,6 +13,8 @@ os.environ["BRA_RUNTIME_ROOT"] = str(Path(tempfile.gettempdir()) / "bra-tests-ru
 # And a home of their own for the login entry (Q21c): a test never writes the user's login items.
 os.environ["BRA_LOGIN_HOME"] = str(Path(tempfile.gettempdir()) / "bra-tests-login-home")
 os.environ.pop("BRA_SYSTEM", None)
+# Setup may take OpenAI's key from the shell (EASE-1): no test ever sees the developer's.
+os.environ.pop("OPENAI_API_KEY", None)
 
 import pytest  # noqa: E402
 

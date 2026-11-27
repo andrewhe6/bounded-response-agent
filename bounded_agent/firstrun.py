@@ -4,7 +4,8 @@ It creates the private folder (`BRA_CONFIG_DIR`, else ~/.bounded-response-conf)
 outside every repository and asks which model Bounded Response's analyses use (Q7): OpenAI's API, another
 OpenAI-compatible gateway that serves the Responses API, or none for now. For a model it writes
 `overrides.toml` from the shipped template and takes the key without echoing it (or copies it from
-a file) into the key file that `overrides.toml` names. With none, Bounded Response still watches, detects
+a file, or, for OpenAI after a yes, from `OPENAI_API_KEY`) into the key file that `overrides.toml` names.
+OpenAI takes the default model without asking (EASE-1, D67); `--model` names another. With none, Bounded Response still watches, detects
 and flags, but analyzes nothing; running setup again adds a model. Then it makes the local lock's
 key and runs the setup checker's first checks. Run again, it keeps every file that exists and
 changes nothing; to change one, edit it or remove it and run setup again. It never prints the
@@ -15,6 +16,7 @@ go on to the guided `bounded-agent attach`.
 
 from __future__ import annotations
 
+import os
 import re
 import tomllib
 from pathlib import Path
@@ -26,6 +28,11 @@ from product import paths
 
 TEMPLATE = "config/overrides.example.toml"
 DEFAULT_MODEL = "gpt-4.1-nano"
+ENV_KEY = "OPENAI_API_KEY"
+# H2a, in one line (EASE-1): what an analysis sends the model's provider, before the person chooses one.
+SENDS = ("With a model, each analysis sends its provider the system's events (client addresses and account names "
+         "among them), its reviewed baseline and map, and the comparison; never your tokens, grants or records. "
+         "Every field: docs/reference/model-inputs.md.")
 MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,119}$")
 OPENAI = "https://api.openai.com/v1"
 PROVIDERS = [("openai", f"OpenAI's API ({OPENAI}): you need an OpenAI API key"),
@@ -76,6 +83,29 @@ def key_path(overrides: Path, text: str | None = None) -> Path:
     return path if path.is_absolute() else overrides.parent / path
 
 
+def key_value(asker: Asker, *, openai: bool, environ=os.environ) -> str:
+    """The model's key, never printed: from the file the answers name, typed without echo, or, for OpenAI,
+    the `OPENAI_API_KEY` this shell has set, once the person says yes (EASE-1). A script uses that only
+    when its answers say `"api_key_env": true`."""
+    found = (environ.get(ENV_KEY) or "").strip() if openai and not asker.has("api_key_file") else ""
+    try:
+        found = api_key(found) if found else ""
+    except ValueError:
+        found = ""
+    if found and asker.yes("api_key_env", f"Use the {ENV_KEY} this shell has set? (copied into the key file, "
+                                          "never shown)", default=asker.interactive):
+        return found
+    return asker.secret("api_key", "The model's API key (not shown)", check=api_key)
+
+
+def _openai(overrides: Path) -> bool:
+    """Whether the kept `overrides.toml` names OpenAI's API."""
+    try:
+        return tomllib.loads(overrides.read_text(encoding="utf-8-sig")).get("base_url") == OPENAI
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError):
+        return False
+
+
 def setup(asker: Asker, *, say: Callable[[str], None] = print) -> int:
     """The folder and its two files; 1 when something can't be made (and says what to do)."""
     folder = paths.config_dir()
@@ -93,16 +123,11 @@ def setup(asker: Asker, *, say: Callable[[str], None] = print) -> int:
         if key.exists():
             say(f"Kept the key file {key.name} (never shown or overwritten).")
         else:
-            value = asker.secret("api_key", "The model's API key (not shown)", check=api_key)
+            value = key_value(asker, openai=_openai(overrides))
             private.write(key, value + "\n")
             say(f"Wrote the key file {key.name} (not shown).")
     else:
-        # H2a: what an analysis sends to the model's provider, before the person chooses one.
-        say("With a model, each analysis sends the provider the system's events (client addresses, account and "
-            "document names among them), its reviewed baseline and map, and Bounded Response's comparison. The key "
-            "only authenticates; your tokens, grants, store and journals never leave this computer. aliases = true in "
-            "overrides.toml sends aliases instead of those names; a local OpenAI-compatible server sends nothing "
-            "anywhere. docs/reference/model-inputs.md lists every field.")
+        say(SENDS)
         provider = "gateway" if asker.has("base_url") else asker.choose(
             "model_provider", "Which model should Bounded Response use for its analyses?", PROVIDERS,
             default="openai" if asker.interactive else None)
@@ -112,13 +137,16 @@ def setup(asker: Asker, *, say: Callable[[str], None] = print) -> int:
         else:
             base_url = OPENAI if provider == "openai" else asker.text(
                 "base_url", "The gateway's base URL (an OpenAI-compatible Responses API)", check=gateway)
-            model = asker.text("model", "The model name", default=DEFAULT_MODEL, check=model_name)
+            # EASE-1: OpenAI takes the default model unasked; `--model` (the answer `model`) names another.
+            model = (model_name(str(asker.answers.get("model", DEFAULT_MODEL)).strip()) if base_url == OPENAI else
+                     asker.text("model", "The model name", default=DEFAULT_MODEL, check=model_name))
             text = render(paths.shipped(TEMPLATE).read_text(encoding="utf-8"), base_url, model)
             key = key_path(overrides, text)
             # Every answer first, the key included: a setup stopped half way writes nothing.
-            value = None if key.exists() else asker.secret("api_key", "The model's API key (not shown)", check=api_key)
+            value = None if key.exists() else key_value(asker, openai=base_url == OPENAI)
             private.write(overrides, text)
-            say(f"Wrote overrides.toml: model {model} at {base_url}.")
+            say(f"Wrote overrides.toml: model {model} at {base_url}"
+                + ("; to use another, edit its model line." if base_url == OPENAI else "."))
             if value is None:
                 say(f"Kept the key file {key.name} (never shown or overwritten).")
             else:
@@ -164,7 +192,7 @@ def main(*, base_url: str | None = None, model: str | None = None, key_file: Pat
     from bounded_agent import check_setup
 
     print("Checking this computer ...")
-    status = check_setup.report(check_setup.base_checks())
+    status = check_setup.report(check_setup.base_checks(), quiet=True)  # EASE-1: only what warns or fails
     if status:
         return status
     # A first install goes on to attach when a person is there to answer and a project runs.

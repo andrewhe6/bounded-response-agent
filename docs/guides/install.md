@@ -116,8 +116,8 @@ bounded-agent setup
 
 It creates the private folder outside every repository. Then it asks which model to use:
 
-1. **openai**: OpenAI's API. Its URL is filled in. You give the model name (Enter takes
-   `gpt-4.1-nano`) and paste the API key.
+1. **openai** (Enter takes it): OpenAI's API, with `gpt-4.1-nano` (`--model` names another). You paste the
+   API key, or, when `OPENAI_API_KEY` is set in your shell, answer yes to use it.
 2. **gateway**: another OpenAI-compatible gateway that serves the Responses API. You give its base
    URL (HTTPS unless it is on `127.0.0.1`), the model name and the key.
 3. **none**: no model for now. Run `bounded-agent setup` again to add one.
@@ -129,14 +129,15 @@ computer. `aliases = true` in `overrides.toml` sends stable aliases instead of t
 computer (`127.0.0.1`) sends nothing anywhere. [What the model sees](../reference/model-inputs.md) lists every field.
 
 Setup takes the key without showing it, and never prints it. Then it makes the key that signs your
-reviews, and checks this computer. **Success looks like** `[ OK ]` on each check (`[WARN]` for no
-model) and `Setup OK.`
+reviews, and checks this computer, printing only the checks that warn or fail. **Success looks like**
+`5 check(s) passed.` (with no model, a `[WARN]` and 3) and `Setup OK.`
 
 Run again, setup keeps every file that exists. To change your model, edit or remove
 `overrides.toml` in the private folder and run setup again.
 
 For a script, give the answers as options: `bounded-agent setup --base-url <url> --model <name>
---key-file <a file holding the key>`, or `bounded-agent setup --no-model`.
+--key-file <a file holding the key>`, or `bounded-agent setup --no-model`. A script uses `OPENAI_API_KEY`
+only when its answers file says `"api_key_env": true`.
 
 Next: [attach a system](attach.md).
 
