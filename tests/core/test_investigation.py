@@ -116,7 +116,8 @@ def test_the_report_rules_are_in_every_instruction_and_a_disagreeing_report_is_c
 
     from fakes import FakeModel, final_report, settings
     from product import investigation
-    from product.investigation import REPORT_RULES, InvestigationRunner
+    from product import skills
+    from product.investigation import InvestigationRunner
     from signin_dashboard import analyze, ATTACKER
     from webapp import deps
 
@@ -135,7 +136,7 @@ def test_the_report_rules_are_in_every_instruction_and_a_disagreeing_report_is_c
     analyze(s)
     (model,) = models
     first, second = model.requests
-    assert first["instructions"].endswith(REPORT_RULES)
+    assert skills.text("report-rules") in first["instructions"]
     assert "true when risk_level is needs_review" in json.dumps(first["text"])
     assert "must request Response review" in second["input"] and "keep risk_level and" in second["input"]
     assert s.calls == ["response"]  # the corrected report was accepted, and Response ran on it

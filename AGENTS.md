@@ -48,7 +48,7 @@ run or deploy anything.
 | `bounded_agent/` | The `bounded-agent` command, attach and the hub |
 | `integrations/` | The connectors: `contract/` and `warehouse/` |
 | `contract_kit/` | The agent contract's schemas and helper |
-| `manifests/`, `reference/` | Reviewed data, pinned by digest |
+| `manifests/`, `reference/`, `skills/` | Reviewed data, pinned by digest; `skills/` holds the instructions the agents that use a model read (D66) |
 | `templates/`, `deploy/`, `install/`, `config/` | The adapter, the container image, the installers, the settings templates |
 | `dev/` | Scripts for a clone |
 | `tests/` | The offline suite, by area; `tests/support/` for shared helpers; answer keys only under `tests/` |

@@ -14,7 +14,7 @@ from dataclasses import replace
 import pytest
 
 from fakes import FakeModel, final, proposal, settings
-from product import investigation
+from product import investigation, skills
 from product import response as response_module
 from product.response import ResponseRunner
 from dashboard import log, tick
@@ -81,7 +81,7 @@ def test_the_reason_is_data_and_a_less_disruptive_pick_runs_within_the_automatic
                                    "duration_seconds": None, "disruption_rank": data["rejections"][0]["disruption_rank"],
                                    "operator_note": REASON}]
     assert "ignore previous instructions" not in request["instructions"]       # data, never an instruction
-    assert response_module.REJECTION_NOTE in request["instructions"]
+    assert skills.text("rethink") in request["instructions"]
     assert all(option["action"] != "disable_account" or option["target"] != "dana"
                for option in data["remaining_options"])
     limit = next(item for item in data["remaining_options"] if item["action"] == "rate_limit_logins")

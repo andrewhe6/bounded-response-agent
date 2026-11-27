@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "about": "Bounded Response's skills (D66): the reviewed instructions the Mapper, Investigation and Response agents read beyond a system's own, in the order a call reads them. Trusted code picks a call's skills; product/skills.py pins this file's SHA-256, and dev/skills.py --write writes each file's.",
+  "skills": [
+    {
+      "name": "evidence",
+      "file": "evidence/SKILL.md",
+      "sha256": "6a824fadcbdfdfce2fccc7b8f447c13b86f6092d13627efc4a0387fef93c11f9",
+      "agents": [
+        "investigation",
+        "response"
+      ],
+      "when": "always"
+    },
+    {
+      "name": "report-techniques",
+      "file": "report-techniques/SKILL.md",
+      "sha256": "87547e17585844876598cc29f086eae453b9b3347210326b2a65ee3f0a298f10",
+      "agents": [
+        "investigation"
+      ],
+      "when": "always"
+    },
+    {
+      "name": "report-rules",
+      "file": "report-rules/SKILL.md",
+      "sha256": "3e4cd5c05f3f2da0ebfe8c23927694d1f71fe1906272d7baa0bf8b97fa167e91",
+      "agents": [
+        "investigation"
+      ],
+      "when": "always"
+    },
+    {
+      "name": "follow-up",
+      "file": "follow-up/SKILL.md",
+      "sha256": "14396a6febeb398bb0e3501625c39295d8b0d0be778ffeab346c0e941480a39d",
+      "agents": [
+        "investigation"
+      ],
+      "when": "follow_up"
+    },
+    {
+      "name": "rethink",
+      "file": "rethink/SKILL.md",
+      "sha256": "5b54c0f73509212eaf3d9b25f72794d64ff536ee4f002c8f55f98ce17e219ed3",
+      "agents": [
+        "response"
+      ],
+      "when": "rethink"
+    },
+    {
+      "name": "precedents",
+      "file": "precedents/SKILL.md",
+      "sha256": "a71ff0261cdddbb69b6a6c0e727e30a980249850a64a715ab0c897e9b34e36eb",
+      "agents": [
+        "response"
+      ],
+      "when": "precedents"
+    },
+    {
+      "name": "proposal-techniques",
+      "file": "proposal-techniques/SKILL.md",
+      "sha256": "ab9c854b6d2d7651636607d2ee49b58c3c39b500a752d3c160d57a6a7cef7cd2",
+      "agents": [
+        "response"
+      ],
+      "when": "techniques"
+    },
+    {
+      "name": "mapper",
+      "file": "mapper/SKILL.md",
+      "sha256": "c5ff8f20a8a2946666dcb23c35310eb2148082640f41b5bdc6da429905279d99",
+      "agents": [
+        "mapper"
+      ],
+      "when": "always"
+    }
+  ]
+}

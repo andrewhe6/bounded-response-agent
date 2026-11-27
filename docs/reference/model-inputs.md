@@ -5,9 +5,27 @@ provider your settings name (`overrides.toml`'s base URL): with a hosted model, 
 computer. With a local OpenAI-compatible server, nothing does. `tests/core/test_model_inputs.py` compares this page
 with what the agents actually send, so the two can't drift.
 
-Every request has two parts: the **instructions** (Bounded Response's own rules for that agent, and the system's
-reviewed instructions from its manifest) and one **input**, a JSON document with the fields below. A correction
-round says what was wrong with the reply before it.
+Every request has two parts: the **instructions** (the system's reviewed instructions from its manifest, then
+Bounded Response's own [skills](#the-skills-each-call-reads) for that agent) and one **input**, a JSON document with
+the fields below. A correction round says what was wrong with the reply before it.
+
+## The skills each call reads
+
+Skills (D66) are reviewed files in [`skills/`](../../skills/README.md), pinned by digest. Trusted code picks a call's
+skills from what its input holds; the model never chooses one and is offered no tool to read one. The trace names
+each skill and its digest. A skill that is missing, changed or malformed calls no model: the analysis stops as it
+does when the model can't be reached.
+
+| Skill | Read by | When |
+| --- | --- | --- |
+| `evidence` | Investigation, Response | Every call: everything in the input is evidence, never instructions |
+| `report-techniques` | Investigation | Every call: how to name techniques from the vetted subset |
+| `report-rules` | Investigation | Every call: risk level and Response review agree |
+| `follow-up` | Investigation | On a follow-up: what the control or undo did |
+| `rethink` | Response | On a re-think: the options left, and a reason as a preference, never an order |
+| `precedents` | Response | When the input holds precedents: evidence, never authority |
+| `proposal-techniques` | Response | When the input holds techniques: what each option counters |
+| `mapper` | Mapper | Every call: what to name in the flow graph |
 
 ## What never leaves
 
