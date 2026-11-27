@@ -93,6 +93,103 @@ class Inbox:
                 self.inbox.remove(entry)
                 self.note_request(entry["proposal"], "expired", reason="it waited past its proposal's lifetime")
 
+    # ----- FIX-7: one analysis for one activity -----
+
+    def remember_answered(self) -> None:
+        """What a proposal answers: the rules and techniques of the flags its analysis covered."""
+        proposal = self.response_state.get("proposal")
+        if (self.response_state["status"] != "completed" or not proposal
+                or proposal["action"] == self.connector.catalog.MONITORING or not proposal.get("target")):
+            return
+        flags = list(self.watch.handed) or list(self.watch.analyzed)
+        seen = self.covered.setdefault((proposal["action"], proposal["target"]), {"rules": set(), "techniques": set()})
+        seen["rules"].update(str(item["rule"]) for item in flags if item.get("rule"))
+        seen["techniques"].update(str(tag) for item in flags for tag in item.get("techniques") or ())
+
+    def holding(self, action: str, target: str) -> bool:
+        """A control of `action` holds on `target` now, as the system's latest controls show: Bounded Response's
+        own, or one applied outside it, lasting or temporary."""
+        return any(item.get("reverses") == action and item.get("target") == target and item.get("kind") == "rollback"
+                   for item in self.restore_candidates())
+
+    def waits(self, action: str, target: str) -> bool:
+        return (any((entry["proposal"]["action"], entry["proposal"]["target"]) == (action, target) for entry in self.inbox)
+                or (self.waiting_now() and (self.response_state["proposal"]["action"],
+                                            self.response_state["proposal"]["target"]) == (action, target)))
+
+    def joins_answered(self, pending: list[dict[str, Any]]) -> list[tuple[dict[str, Any], str]]:
+        """The watch's flags that join a request that waits for a person: one whose event or counter names its
+        target, by a rule and with techniques its analysis already covered, starts no analysis (Person A's choice;
+        found live, the same activity re-proposed the same request again and again). Anything else (another rule,
+        target or technique) is analyzed. Activity that goes on after a control is applied is still analyzed: a
+        plan's next step and a follow-up's finding depend on it (D35, D41), and a control already in effect is never
+        proposed again (`already_held`)."""
+        for key in [key for key in self.covered if not self.waits(*key)]:
+            del self.covered[key]  # answered, approved or over: what follows is new
+        joined = []
+        for item in pending if self.covered else []:
+            event, anomaly = item.get("event") or {}, item.get("anomaly") or {}
+            values = {value for value in (*(event.get("detail") or {}).values(), event.get("source_asset"),
+                                          *(anomaly.get("labels") or {}).values()) if type(value) is str}
+            for (action, target), seen in self.covered.items():
+                if (target in values and item.get("rule") in seen["rules"]
+                        and set(item.get("techniques") or ()) <= seen["techniques"]):
+                    joined.append((item, f"{action} -> {target}, which waits for your approval"))
+                    break
+        return joined
+
+    def already_held(self) -> bool:
+        """A proposal whose control holds on its target now (applied since its capture: found live, a block
+        approved while the next analysis ran was proposed again) asks nothing; the incident says so."""
+        proposal = self.response_state.get("proposal")
+        if (self.response_state["status"] != "completed" or not proposal
+                or proposal["action"] == self.connector.catalog.MONITORING or not proposal.get("target")
+                or not self.holding(proposal["action"], proposal["target"])):
+            return False
+        words = f"{proposal['action']} -> {proposal['target']} is already in effect, so nothing is asked"
+        self.watch.note("agent", words)
+        self.incident("already_in_effect", words, refs={"proposals": [proposal["proposal_id"]]})
+        self.proposal_evidence = None
+        self.clear_response(f"Already in effect: {proposal['action']} -> {proposal['target']}, so nothing is asked.")
+        return True
+
+    def keep_waiting_id(self) -> None:
+        """A newer proposal of the same action, target and values as one that waits in the inbox takes its place
+        under the same ID, so the ID a person was shown stays the one to answer (found live)."""
+        proposal = self.response_state.get("proposal")
+        if (self.response_state["status"] != "completed" or not proposal
+                or proposal["action"] == self.connector.catalog.MONITORING):
+            return
+        same = next((entry for entry in self.inbox
+                     if (entry["proposal"]["action"], entry["proposal"]["target"], entry["proposal"].get("parameters"))
+                     == (proposal["action"], proposal["target"], proposal.get("parameters"))), None)
+        if same is None or not same["proposal"].get("action_id"):
+            return
+        proposal["action_id"] = same["proposal"]["action_id"]
+        self.inbox.remove(same)
+        self.watch.note("agent", f"{proposal['action']} -> {proposal['target']} still waits as {proposal['action_id']}, "
+                                 "now on newer evidence")
+
+    def expire_with_incident(self, incident: dict[str, Any]) -> int:
+        """FIX-9: when an incident closes, the requests it made that still wait expire with it, in the inbox and on
+        the card: what they answered is over (contained, monitored, restored, a new run), so none can be approved
+        after it. Returns how many expired."""
+        made = set((incident.get("refs") or {}).get("proposals") or [])
+        reason = f"its incident closed: {str(incident.get('summary') or incident.get('outcome') or 'it closed')[:160]}"
+        expired = 0
+        for entry in [item for item in self.inbox if item["proposal"].get("proposal_id") in made]:
+            self.inbox.remove(entry)
+            self.note_request(entry["proposal"], "expired", reason=reason)
+            expired += 1
+        if self.waiting_now() and self.response_state["proposal"].get("proposal_id") in made:
+            self.note_request(self.response_state["proposal"], "expired", reason=reason)
+            self.proposal_evidence = None
+            self.clear_response(f"The waiting request expired: {reason}.")
+            expired += 1
+        if expired:
+            self.watch.note("agent", f"{expired} waiting request(s) expired with their incident ({reason})")
+        return expired
+
     def clear_inbox(self, reason: str) -> int:
         """Withdraw every waiting request (Observe only, or the reviewed reference changed)."""
         count = len(self.inbox)
@@ -166,20 +263,24 @@ class Inbox:
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
         return JSONResponse(self.inbox_view(), headers={"Cache-Control": "no-store"})
 
-    async def rethink_from_inbox(self, entry: dict[str, Any], reason: str | None, source: str) -> bool:
+    async def rethink_from_inbox(self, entry: dict[str, Any], reason: str | None, source: str) -> bool | str:
         """Q26: a waiting request rejected while its evidence is current is answered as the card's
-        would be, Response re-thinking; one whose evidence is no longer current closes with no
-        re-think (False)."""
+        would be, Response re-thinking (True). Otherwise it closes with no re-think, and the answer is why
+        (FIX-9: the incident says so)."""
         evidence = entry["evidence"]
-        if (evidence is None or not self.can_rethink() or self.analysis_running()
-                or self.executor_state["status"] in {"running", "ready"} or self.rollback_state["status"] == "running"):
-            return False  # dropped, as before: with no re-think possible, a waiting request has no fixed answer
+        if evidence is None:
+            return "its capture wasn't kept"
+        if not self.can_rethink():
+            return "no model call is left for this analysis, or no model is set up"
+        if (self.analysis_running() or self.executor_state["status"] in {"running", "ready"}
+                or self.rollback_state["status"] == "running"):
+            return "another stage was running"
         try:
             current = await evidence.is_current()
         except Exception:
             current = False
         if not current:
-            return False
+            return "the system changed since it was proposed"
         proposal = entry["proposal"]
         self.inbox.remove(entry)
         self.note_request(proposal, "rejected", source=source, reason=reason or "the operator rejected it")
@@ -220,20 +321,24 @@ class Inbox:
             return JSONResponse({"error": "No waiting request has that ID: it was answered, replaced or expired."},
                                 status_code=409)
         proposal = entry["proposal"]
-        if data["choice"] == "reject" and await self.rethink_from_inbox(entry, reason, source):
-            return JSONResponse(self.inbox_view(), headers={"Cache-Control": "no-store"})
         if data["choice"] == "reject":
+            rethought = await self.rethink_from_inbox(entry, reason, source)
+            if rethought is True:
+                return JSONResponse(self.inbox_view(), headers={"Cache-Control": "no-store"})
             self.inbox.remove(entry)
             self.note_request(proposal, "rejected", source=source, reason=reason or "the operator rejected it")
-            self.watch.note("agent", f"operator rejected the waiting {proposal['action']} -> {proposal['target']}{where}")
+            self.watch.note("agent", f"operator rejected the waiting {proposal['action']} -> {proposal['target']}{where}; "
+                                     f"not re-thought: {rethought}")
             noted = f" (their reason, as they wrote it: \"{reason}\")" if reason else ""
             self.incident("rejected", f"the operator rejected the waiting {proposal['action']} -> {proposal['target']}"
-                                      f"{where}{noted}", refs={"proposals": [proposal["proposal_id"]]}, source=source)
+                                      f"{where}{noted}; nothing is re-thought: {rethought}",
+                          refs={"proposals": [proposal["proposal_id"]]}, source=source)
             return JSONResponse(self.inbox_view(), headers={"Cache-Control": "no-store"})
         if (self.analysis_running() or self.executor_state["status"] in {"running", "ready"}
                 or self.rollback_state["status"] == "running"):
-            return JSONResponse({"error": "Bounded Response is busy with another stage; approve it again in a moment."},
-                                status_code=409)
+            # FIX-10: `busy` lets the terminal, the hub and the dashboard wait for the stage and send it again.
+            return JSONResponse({"error": "Bounded Response is busy with another stage; approve it again in a moment.",
+                                 "busy": True}, status_code=409)
         self.inbox.remove(entry)  # out of the inbox first: the card's proposal may be the same request
         if self.waiting_now():
             self.park_waiting()  # the card's waiting proposal joins the inbox (found live, Q16)

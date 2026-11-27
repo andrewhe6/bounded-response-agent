@@ -21,7 +21,9 @@ account, firewall or host.
   `docker compose config`, and `docker compose logs --no-color --tail 50 <service>`. Of the logs it
   keeps only a count.
 - The one command it runs that changes a project is the `docker compose ... up -d` it prints, and
-  only after you answer yes. Your app's own files never change.
+  only after you answer yes. Attached again while the project still runs with an earlier attach's tokens, it
+  takes that system's name and adds `--force-recreate` for the one service its new tokens go to, so the old
+  ones are gone. Your app's own files never change.
 - Until you pin a manifest, Bounded Response sends the system nothing but reads, and refuses every
   control.
 
@@ -192,12 +194,12 @@ give a file that holds it, as `<key>_file`.
 | --- | --- |
 | `attach_labeled` | Attach the labeled projects, watching only |
 | `project`, `system`, `read_url` | Which project, the system's short name, which listener serves reads |
-| `control_via` (`http` or `exec`), `control_url`, `exec_service`, `exec_program` | How controls reach the system |
+| `control_via` (`http` or `exec`), `control_url`, `exec_service`, `exec_program` | How controls reach the system. Asked for a Compose project, and for a contract URL that a running project publishes (attach finds it with its two read-only commands): `exec` runs a program in one of its services, as the warehouse lab's adapter does with `contract-control` |
 | `committed_manifest` | Use the reviewed manifest this build ships for the system |
 | `model_provider` (`openai`, `gateway` or `none`), `base_url`, `model`, `api_key_file` | Setup's questions, when attach runs it first |
 | `adapter`, `log_services`, `logs`, `health`, `mission_service`, `mission_requirement`, `business_unit`, `actions`, `probes`, `counters`, `functions` | The adapter (`logs`, `health`, `actions` and `probes` take the template's `adapter.json` shapes) |
 | `log_format_<service>` (`access`, `json`, `auth` or `patterns`); for `json`: `json_kind_field_<service>`, `json_kinds_<service>`, `json_outcome_field_<service>`, `json_detail_<service>` | How each service writes its output, when `logs` isn't given |
-| `target_from.<action>` | Where a targeted action's target comes from in an event, such as `detail.address` |
+| `target_from.<action>` | Where a targeted action's target comes from in an event, such as `detail.address`: a field the system's recent events carry. Asked only when neither a standard `login` event nor the field named for its type (`detail.destination` for a destination) says; a script without it is told every key it needs at once |
 | `app_admin_token_file` | The file that holds the app's admin token |
 | `run_up` | Run the printed `docker compose ... up -d` (a script runs it only when this is `true`) |
 | `started` | Whether the project was started with the override, when attach didn't run it |

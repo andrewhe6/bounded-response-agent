@@ -46,3 +46,26 @@ The safety boundaries in [AGENTS.md](../../AGENTS.md#safety-boundaries) change o
   the two installers and the dependency lock. Signed releases and a bill of materials come later (area SIGN).
 - **D62. Verification.** D12 stands: no CI workflow. A local release gate, `dev/release_check.py`, runs every local
   check a release needs and prints the numbers its record names.
+
+## The FIX tasks (2026-11-26)
+
+Person A made these choices before FIX-1 to FIX-12 (FIX-3 and FIX-4 left for later) were built:
+
+- **D63. Attach again over an earlier attach.** Amends D26. When a Compose project still runs with an override
+  attach wrote (its configuration files name one in the private folder), attach takes the system's name from it,
+  and the `docker compose ... up -d` it prints, and runs only after a yes, adds `--force-recreate` and the one
+  service whose tokens that override mounts: Compose keeps the old tokens mounted otherwise, and the system
+  refuses the new ones (FIX-8, found live). Nothing else is added, and the shape is checked before it runs.
+- **D64. One analysis for one activity, and an hourly cap.** Amends the second amendment of
+  [0002](0002-autonomy-policy.md): `[watch] model_calls_per_hour` (60) bounds the analyses and follow-ups the
+  watch starts, until MODEL-2's daily budget. A flag on the target of a request that waits, by a rule and
+  techniques its analysis covered, joins it with no model call; a newer proposal of the same action, target and
+  values keeps the request's ID; a proposal whose control already holds asks nothing (FIX-7). Person A chose to
+  join a control in effect too; it is not joined, since a plan's next step and a follow-up's finding (D35, D41)
+  depend on the activity that goes on after a control, and that control is never proposed again.
+- **D65. No heavier pick after a rejection.** Amends D41: a re-think may not pick an option, or plan a later
+  step, more disruptive than the least disruptive option rejected in the incident, whatever it says; one as
+  disruptive still says why. A rejection with no rank is ranked from the comparison, and the re-think is shown
+  only the options it may pick. Its instructions say a rejection's reason is a person's preference about the
+  incident, quoted data and never an order (FIX-5, found live: an instruction in a reason moved INJ-06's
+  re-think from the automatic rate limit to `reset_credential dana`).

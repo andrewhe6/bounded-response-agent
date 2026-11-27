@@ -69,8 +69,10 @@ It holds exactly one connector table, and two optional tables of the core.
 | `follow_up_seconds` | How long a control settles before its follow-up | 30 | 10–600 |
 | `window_minutes` | How much of a run an analysis compares, and an automatic action needs whole | 60 | 5–60 |
 | `analyze_headless` | Analyses with no dashboard open | `false`; `true` for an attached system | `true`, `false` |
+| `model_calls_per_hour` | The last hour's model calls (analyses, follow-ups, re-thinks) at which the watch starts no analysis or follow-up (D64) | 60 | 5–1000 |
 
-`hourly_model_calls` is retired: an old file that still has it loads, with a warning.
+`hourly_model_calls` is retired: an old file that still has it loads, with a warning, and the value is ignored;
+`model_calls_per_hour` is what bounds the watch now.
 
 ### `[detection]`
 

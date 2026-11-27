@@ -101,8 +101,9 @@ def counter_flags(tmp_path, seconds: int, launch: str | None = None) -> list[str
 
 
 def test_an_hour_of_ordinary_work_raises_no_counter_anomaly_and_bulk_changes_do(tmp_path):
-    """Found live (section L): one ordinary event in a 2-second scan counts thirty times over as a rate per
-    minute, so the range's floors sit above the largest single ordinary event."""
+    """Found live (section L): one ordinary event in a 2-second scan counted thirty times over as a rate per
+    minute. Rates are now over the last minute (FIX-1), so the range's floors say what its counts mean: by the
+    minute, ordinary work peaks near 10 records and 8 files, and a bulk change reads hundreds."""
     assert counter_flags(tmp_path / "quiet", 3600) == []
     assert "A2 records_changed" in counter_flags(tmp_path / "rows", 600, "T1565.001")
     assert "A2 files_read" in counter_flags(tmp_path / "reads", 600, "T1119")
@@ -176,3 +177,21 @@ def test_attach_offers_the_manifest_this_build_ships():
     from bounded_agent import attach
     manifest = attach.committed_manifest("range")
     assert manifest is not None and manifest.pinned and manifest.system == "range"
+
+
+def test_a_draft_takes_each_target_from_the_field_named_for_it_as_the_reviewed_manifest_does(tmp_path):
+    """FIX-6: found live, attach asked where the range's targets come from and took `n` and another action's
+    field, so nothing could be proposed. Now the field named for each target's type, which the range's recent
+    events carry, is taken without a question, and it is where the reviewed manifest takes it from."""
+    from bounded_agent import draft as drafting
+
+    env = connect(tmp_path)
+    env.system.routine_work(120)
+    seen: dict[str, str] = {}
+    manifest, _ = drafting.draft(env.connector.client, seen=seen)  # no ask: nothing is left to ask
+    shipped = json.loads((Path(__file__).resolve().parents[2] / "manifests" / "range" / "manifest.json")
+                         .read_text(encoding="utf-8"))
+    reviewed = {item["name"]: item["target_from"] for item in shipped["actions"] if "target_from" in item}
+    drafted = {item["name"]: item["target_from"] for item in manifest["actions"] if "target_from" in item}
+    assert drafted == reviewed
+    assert all("carried by" in seen[name] and "of the" in seen[name] for name in drafted), seen

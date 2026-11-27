@@ -115,8 +115,9 @@ def test_a_flow_the_warm_up_never_saw_is_flagged_once_per_run():
         ("A1", "alert", {"flow": "f2", "outcome": "observed"})]
     anomaly = found[0]
     assert re.fullmatch(r"ANOM-[0-9A-F]{12}", anomaly["anomaly_id"]) and anomaly["run_id"] == RUN
-    assert anomaly["summary"] == "uploads on f2, first seen since the warm-up: 1500 items a minute"
-    assert anomaly["observed_per_minute"] == 1500.0 and anomaly["learned_per_minute"] is None
+    # FIX-1: its rate over the last minute, which holds these 500 items
+    assert anomaly["summary"] == "uploads on f2, first seen since the warm-up: 500 items a minute"
+    assert anomaly["observed_per_minute"] == 500.0 and anomaly["learned_per_minute"] is None
     counters.ambient()
     counters.add("bytes", 500, flow="f2", outcome="observed")
     assert counters.scan() == []  # once per run
@@ -125,19 +126,72 @@ def test_a_flow_the_warm_up_never_saw_is_flagged_once_per_run():
 
 
 def test_a_spike_needs_the_deviations_the_ratio_and_the_floor():
+    """Each rate is the series' volume over the last minute (FIX-1)."""
     learned, counters = warmed()  # f1 learned at 300 items a minute, with no spread
-    counters.ambient(uploads=400)  # 1200 a minute: four times the rate, but only 900 above it
-    assert counters.scan() == []
-    counters.ambient(uploads=500)  # 1500 a minute: 1200 above it
+    for _ in range(3):
+        counters.ambient(uploads=400)  # a minute at 1200: four times the rate, but only 900 above it
+        assert counters.scan() == []
+    counters.ambient(uploads=500)  # the last minute now holds 400, 400 and 500: 1300, 1000 above it
     found = counters.scan()
     assert [(item["rule"], item["observed_per_minute"], item["learned_per_minute"]) for item in found] == [
-        ("A2", 1500.0, 300.0)]
-    assert found[0]["summary"] == "uploads on f1 rose to 1500 items a minute, against a learned 300 items"
+        ("A2", 1300.0, 300.0)]
+    assert found[0]["summary"] == "uploads on f1 rose to 1300 items a minute, against a learned 300 items"
     counters.ambient(uploads=500)
     assert counters.scan() == []  # within the minute's cooldown
     counters.ambient(uploads=500)
     counters.ambient(uploads=500)
-    assert [item["rule"] for item in counters.scan(seconds=40)] == ["A2"]  # 1500 a minute again, a minute later
+    assert [item["rule"] for item in counters.scan(seconds=40)] == ["A2"]  # 1500 a minute, a minute later
+
+
+def test_one_ordinary_event_in_a_short_scan_is_no_spike():
+    """FIX-1: found live with the range, a sparse series' one ordinary event in a 2-second scan read as a minute
+    of it (50 items in 2 seconds: 1500 a minute). Over the last minute it is 50."""
+    sparse = detector()
+    counters = Counters(sparse)
+    counters.scan(seconds=2)
+    for index in range(70):  # 140 seconds of 2-second scans, an ordinary event now and then
+        if index % 30 == 0:
+            counters.add("bytes", 50, flow="f1", outcome="observed")
+        counters.add("orders", 1, lane="a")
+        counters.scan(seconds=2)
+    assert sparse.state == "ready"
+    counters.add("bytes", 50, flow="f1", outcome="observed")
+    assert counters.scan(seconds=2) == []
+    counters.add("bytes", 3000, flow="f1", outcome="observed")  # a real burst is still one
+    assert [item["rule"] for item in counters.scan(seconds=2)] == ["A2"]
+
+
+def test_a_series_first_seen_after_the_warm_up_is_learned_then_judged():
+    """FIX-1: a series the warm-up never saw, where new ones don't matter, was never judged; now it learns for
+    as long as the warm-up did, and then a spike on it is flagged like any other."""
+    scope = {"reads": SeriesRule(spike_floor=100.0)}
+    late = AnomalyDetector(scope=scope, ignore={}, describe=lambda name, labels: (f"reads on {labels['host']}", "reads"))
+    counters = Counters(late)
+    counters.scan()
+    for _ in range(6):
+        counters.add("reads", 10, host="h1")
+        counters.scan()
+    assert late.state == "ready"
+    for index in range(6):  # h2 appears now: learned over six intervals, as the warm-up was, and not judged
+        counters.add("reads", 10, host="h1")
+        counters.add("reads", 10 if index else 400, host="h2")
+        assert counters.scan() == []
+    assert late.profile["late"] == {}  # learned
+    for _ in range(3):
+        counters.add("reads", 10, host="h1")
+        counters.add("reads", 400, host="h2")
+        found = counters.scan()
+    assert [(item["rule"], item["labels"]["host"]) for item in found] == [("A2", "h2")]
+
+
+def test_a_profile_stored_before_fix_1_still_loads():
+    from product.detection.anomaly import valid_profile
+    old = {"state": "ready", "intervals": 6, "seconds": 120.0, "series": {"bytes|flow=f1": [1800.0, 540000.0]},
+           "ready_at": T0.isoformat()}
+    assert valid_profile(old) and old["late"] == {}
+    learned = AnomalyDetector(scope=SCOPE, ignore=IGNORE, describe=describe)
+    learned.profile = old
+    assert learned._stats("bytes|flow=f1") == (300.0, 0.0)  # over the warm-up's six intervals
 
 
 def test_a_steady_series_that_stops_is_noted_and_never_flagged():

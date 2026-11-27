@@ -91,7 +91,7 @@ def test_disabling_and_a_failed_approval_arent_unseen(s):
 def test_an_approval_that_no_longer_applies_isnt_unseen(s):
     made = waiting_disable(s)
     s.choice.clear()
-    s.system.failures(ATTACKER, 65)
+    s.system.failures(ATTACKER, 65, user="erin")  # new activity (the same account's would join it: FIX-7)
     analyze(s)  # the request moves to the inbox
     entry = s.app.state.dashboard.inbox[0]
     s.system.contract.new_run()  # and nothing it rests on holds any more

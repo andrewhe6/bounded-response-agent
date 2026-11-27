@@ -35,10 +35,10 @@ flowchart LR
    event in another shape is left out, and the log says so.
 3. **Match the rules.** A rule pack is tried in order; the first rule that fires names the flag. A rule
    matches fields, may run a named check against the baseline, and may count repeats.
-4. **Judge the counters.** The anomaly detector turns counters into rates per minute, learns each series'
-   normal rate during a warm-up, and then judges it.
-5. **Skip echoes.** If every flag is an attempt that a verified control already stopped, the watch notes it
-   and analyzes nothing.
+4. **Judge the counters.** Each series' volume over the last minute; its normal rate and peak are learned in a
+   warm-up, then judged. A series first seen after the warm-up is learned for as long, then judged too.
+5. **Skip echoes, and join what waits.** An echo (an attempt a verified control already stopped), or a flag on
+   the target of a request that waits, by a rule and techniques its analysis covered, starts no analysis.
 6. **Let it settle.** An analysis starts at the first scan with no new event, or, on a system whose routine
    events never stop, after three scans with no new flag.
 7. **Start one analysis**, with the flags and their anomalies. While the mission is down, flags wait, and
@@ -89,8 +89,8 @@ it. [Technique coverage](../systems/coverage.md) shows what each shipped system'
 
 | Kind | It flags |
 | --- | --- |
-| A1 | A series the warm-up never saw, when the connector says new ones matter |
-| A2 | A spike: above the learned mean by `spike_sigma` deviations, at least `spike_ratio` times it, and above a floor |
+| A1 | A series the warm-up never saw, when the connector says new ones matter (flagged on each run, never learned) |
+| A2 | A spike over the last minute: above the learned mean by `spike_sigma` deviations, at least `spike_ratio` times it, above a floor, and above the highest rate its learning saw |
 | A3 | A steady series that stopped (a note, never analyzed) |
 | A4 | A reviewed limit (`metric_limits`) exceeded over the last minute, during the warm-up too |
 
@@ -110,20 +110,22 @@ Denied and failed outcomes are a control's own effect and are never judged.
 | `[watch] undo_quiet_seconds` | 30 | 10–600 |
 | `[watch] analyze_headless` | off from a clone, on for an attached system | on or off |
 | `[watch] window_minutes` | 60: what an analysis compares | 5–60 |
+| `[watch] model_calls_per_hour` | 60: what the watch's analyses and follow-ups may start within | 5–1000 |
 | `[detection] warmup_seconds` | 120, and at least 6 scans | 30–3600 |
 | `[detection] spike_sigma` | 4.0 | 2–10 |
 | `[detection] spike_ratio` | 3.0 | 1.5–20 |
 
 A refused analysis is retried every 30 seconds, and one that failed as
-[Investigation](investigation.md#when-an-analysis-fails) says. The detector keeps at most 512 series and 40 recent
-anomalies.
+[Investigation](investigation.md#when-an-analysis-fails) says. Flags wait while the last hour's model calls are at
+`model_calls_per_hour`, and the status says so. The detector keeps at most 512 series and 40 recent anomalies.
 
 ## What it never does
 
 - It never calls a model, proves intent, or grants anything.
 - It never analyzes activity that a control already stopped, or its own probes.
-- It doesn't flag what happens while Bounded Response writes its own control: those few seconds of events are
-  read by the next analysis, not by the rules.
+- It never flags Bounded Response's own control and probe events: the executor names them, and the scan after a
+  write leaves only those out, so whatever else happened in those seconds is flagged as usual. A connector that
+  can't name them (the warehouse connector), or a write before a restart, leaves the whole window out instead.
 - It never invents a missing fact: an unreadable system is *down*, and the log says what to fix.
 
 ## Where to see it
@@ -141,9 +143,8 @@ anomalies.
 | Anomalies | `product/detection/anomaly.py` |
 | The common event format | `product/events.py` |
 | Incidents | `product/incidents.py` |
-| Tests | `tests/core/test_detection_rules.py`, `test_detection_repeats.py`, `test_anomaly.py`, `test_incidents.py`; `tests/webapp/test_dashboard_watch.py` |
+| Tests | `tests/core/test_detection_rules.py`, `test_detection_repeats.py`, `test_anomaly.py`, `test_incidents.py`; `tests/webapp/test_dashboard_watch.py`, `test_one_activity.py` |
 
 ## Related docs
 
-[Investigation](investigation.md) · [Connectors](../reference/connectors.md) ·
-[Settings](../reference/settings.md) · [Glossary](../reference/glossary.md)
+[Investigation](investigation.md) · [Connectors](../reference/connectors.md) · [Settings](../reference/settings.md) · [Glossary](../reference/glossary.md)

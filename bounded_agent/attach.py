@@ -93,7 +93,8 @@ def locate_step(text: str | None, asker: Asker, say: Callable[[str], None],
 
 
 def contract_step(location: locate.Location, asker: Asker, say: Callable[[str], None], *,
-                  name: str | None, container: bool, prober=locate.probe, label: "Labeled | None" = None) -> Attached:
+                  name: str | None, container: bool, prober=locate.probe, label: "Labeled | None" = None,
+                  runner=compose.docker_local.run) -> Attached:
     """The record of a system that serves the contract (Q3 handles one that doesn't). A label's
     contract port (Q18d) says which listener serves it; a labeled system is attached watching only."""
     found = locate.find_contract(location, prober=prober)
@@ -120,7 +121,10 @@ def contract_step(location: locate.Location, asker: Asker, say: Callable[[str], 
         say(f"{chosen.url} serves the agent contract {chosen.ready['contract_version']} for the system {system}; "
             f"reads {'need the read token' if chosen.ready['read_identity'] == 'bearer' else 'are open on loopback'}.")
     else:
-        default = name or locate.system_name(location.project.name if location.project else "system")
+        # FIX-8: a project still running with the override of a system attached before names that system.
+        earlier = location.project.overridden_by if location.project else ()
+        default = name or (earlier[0] if len(earlier) == 1 else
+                           locate.system_name(location.project.name if location.project else "system"))
         system = asker.text("system", "The system wants a read token before it says its name. Its short name",
                             default=default, check=_system)
         say(f"{chosen.url} serves the agent contract and wants Bounded Response's read token first.")
@@ -132,10 +136,11 @@ def contract_step(location: locate.Location, asker: Asker, say: Callable[[str], 
         record.project = location.project.name
         record.directory = str(location.project.directory)
         record.files = [str(path) for path in location.project.files]
+        record.overridden = bool(location.project.overridden_by) and location.project.status.startswith("running")
         if any(service.labels.get(OPT_IN[0]) == OPT_IN[1] for service in location.summary.services.values()):
             record.docker_project = location.project.name
             say(f"The project opted in to read-only container counters ({OPT_IN[0]}={OPT_IN[1]}): Bounded Response reads them.")
-    _controls(record, location, asker, say)
+    _controls(record, location, asker, say, runner=runner)
     if location.kind == "compose":
         internal(record, location)
     # A label never adds a pin (Q18d): a labeled system's manifest is drafted, for a person to review.
@@ -249,16 +254,32 @@ def _not_elsewhere(system: str, location: locate.Location) -> None:
         raise Stop(f"{system} is already attached, at {there}. Detach it first: bounded-agent detach {system}.")
 
 
-def _controls(record: Attached, location: locate.Location, asker: Asker, say: Callable[[str], None]) -> None:
+def _controls(record: Attached, location: locate.Location, asker: Asker, say: Callable[[str], None], *,
+              runner=compose.docker_local.run) -> None:
+    default_service = record.service
+    if location.kind == "url":
+        # FIX-11: found live, a contract URL got HTTP controls with tokens its system never holds (the warehouse's
+        # adapter, whose controls go through contract-control). The project publishing the port, if one does, is
+        # the place a control program would run, so the person is asked.
+        published = locate.publisher(record.read_url, runner)
+        if published is None:
+            record.control_via = "http"
+            return
+        location, default_service = published
+        say(f"{record.read_url} is published by the Compose project {location.project.name} (its service "
+            f"{default_service}): its controls go over HTTP, with tokens it must hold, or through a program in one of "
+            "its services.")
     via = asker.choose("control_via", f"How does Bounded Response send controls to {record.system}?", CONTROLS,
-                       default="http") if location.kind == "compose" else "http"
+                       default="http")
     record.control_via = via
     if via == "exec":
         if record.mode == "container":
             raise Stop("An instance in a container reaches no Docker: choose controls over HTTP for it.")
+        if record.kind == "url":
+            record.directory = str(location.project.directory)  # where `docker compose exec` runs (exec_dir)
         services = sorted(location.summary.services)
         record.exec_service = asker.choose("exec_service", "Which service runs the control program?",
-                                           [(name, "") for name in services], default=record.service)
+                                           [(name, "") for name in services], default=default_service)
         record.exec_program = asker.text("exec_program", "The control program's name", default="contract-control",
                                          check=_program)
         return
@@ -288,7 +309,9 @@ def identities_step(record: Attached, say: Callable[[str], None]) -> list[list[s
         return []  # the adapter's own override mounts them (Q3)
     if record.kind != "compose" or record.service is None:
         say(f"Give the system the tokens in {identities.secrets_folder(record)} its own way: read.token for reads, "
-            "control.token for controls.")
+            "control.token for controls. Until it holds control.token, no control reaches it; if its controls go "
+            "through a program in one of its services instead, attach it again with \"control_via\": \"exec\" in "
+            "--answers (FIX-11).")
         return []
     path = identities.write_override(record)
     command = identities.up_command(record, path)
@@ -310,7 +333,8 @@ def start_project(record: Attached, commands: list[list[str]], asker: Asker, say
                  default=asker.assume_yes or (asker.interactive and not asker.has("started"))):
         for command in commands:
             say(f"Running: {compose.shown(command)}")
-            compose.up(command, Path(record.directory or "."), runner=runner, visible=visible)
+            compose.up(command, Path(record.directory or "."), runner=runner, visible=visible,
+                       recreate=identities.recreated(record))
         say(f"Waiting for {record.read_url} to answer the agent contract ...")
         if not wait_ready(record.read_url, prober=prober, sleep=sleep):
             raise Stop(f"{record.project} started, but nothing answers the contract at {record.read_url} after "
@@ -368,16 +392,16 @@ def manifest_step(record: Attached, say: Callable[[str], None], *, client=None, 
 
     def ask_target(item: dict) -> str:
         if asker is None:
-            raise draft.NeedsTargetFrom(item["name"])
-        return asker.text(f"target_from.{item['name']}",
-                          f"{item['name']} acts on one {item['target_type']}. Which event field names it "
-                          "(such as detail.address)", check=draft.target_path)
+            raise draft.NeedsTargetFrom(item["name"], item.get("carried"))
+        return asker.text(f"target_from.{item['name']}", draft.question(item), check=draft.answer_check(item))
 
-    manifest, reference = draft.draft(client or ContractClient(contract_settings_for(record)), ask_target=ask_target)
+    seen: dict[str, str] = {}
+    manifest, reference = draft.draft(client or ContractClient(contract_settings_for(record)), ask_target=ask_target,
+                                      seen=seen)
     validate(manifest)
     if manifest["system"] != record.system:
         raise Stop(f"The system now calls itself {manifest['system']}, not {record.system}.")
-    draft.write(folder, manifest, reference)
+    draft.write(folder, manifest, reference, seen)
     say(f"Drafted the manifest and reference in {folder}: {len(manifest['actions'])} actions, "
         f"{len(manifest['probes'])} probes. It observes only until you review and pin it "
         f"(bounded-agent review {record.system}; TODO.md there lists what to decide).")
@@ -517,7 +541,7 @@ def _attach_one(text: str | None, asker: Asker, *, name: str | None, port: int |
             location = label.location if label is not None else locate_step(text, asker, say, runner=runner)
             try:
                 record = contract_step(location, asker, say, name=name, container=container, prober=prober,
-                                       label=label)
+                                       label=label, runner=runner)
             except NoContract as missing:
                 record = no_contract(missing, asker, say, name=name, container=container, label=label, runner=runner)
                 if record is None:

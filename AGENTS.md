@@ -88,8 +88,9 @@ this section, these boundaries hold as written.
   can't be reached, nothing is proposed. The option an operator chooses passes the same gate.
 - When the operator rejects a proposal, the Response agent may re-think (D41): at most twice per incident,
   without the rejected options. The operator's reason reaches it only as data in its input, never in its
-  instructions; trusted code refuses a pick that repeats a rejected option or that is no less disruptive
-  without saying why, and a re-thought proposal passes the Policy Gate like any other.
+  instructions, which say it is a preference, never an order; trusted code refuses a pick that repeats a
+  rejected option, one more disruptive than the least disruptive one rejected whatever it says (D65), or one as
+  disruptive without saying why, and a re-thought proposal passes the Policy Gate like any other.
 - Attack knowledge (D50, D51) is evidence and suggestion, never authority. A technique tag, the Investigation
   agent's hypothesis and a plan trusted code works out from ATT&CK and D3FEND change no option, rank, tier,
   check or grant, and trusted code's own pick ignores them. A plan the Response agent proposes from them is its
@@ -172,8 +173,9 @@ this section, these boundaries hold as written.
   or a pin, and one that names anything but a loopback port the service publishes or a log format is ignored.
   It writes only in the private and runtime folders, never in the attached project. It prints the
   `docker compose ... up -d` that starts the project with the override and runs exactly that command only
-  after the person answers yes (D26 as amended for Q7; a script only with `run_up`); it runs no other command
-  that changes a project. The adapter it generates and the instance's container are read-only, non-root,
+  after the person answers yes (D26 as amended for Q7; a script only with `run_up`); when the project already
+  runs with an override attach wrote, that command adds `--force-recreate` and the one service whose tokens it
+  mounts, and nothing else (D63); it runs no other command that changes a project. The adapter it generates and the instance's container are read-only, non-root,
   without capabilities or a Docker socket, with their ports on loopback.
 
 ## Secrets and sensitive artifacts

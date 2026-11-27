@@ -45,12 +45,13 @@ ROLES = ("detection", "mapper", "investigation", "response", "gate", "executor",
 SOURCES = ("dashboard", "terminal", "hub")
 ROLE_OF = {
     **dict.fromkeys(("flagged", "echo", "mission_unhealthy", "contained", "lapsed", "run_changed", "expired",
-                     "closed"), "detection"),
+                     "closed", "joined"), "detection"),
     **dict.fromkeys(("analysis_started", "assessed", "investigation_stopped", "follow_up", "analysis_kept",
                      "not_analyzed"), "investigation"),
     **dict.fromkeys(("proposed", "followup", "rethinking", "response_stopped", "recommended", "monitoring",
                      "plan_continued", "undo_proposed", "stood_down"), "response"),
-    **dict.fromkeys(("denied", "authorized", "autonomy_declined", "waiting", "revoked", "observed_only"), "gate"),
+    **dict.fromkeys(("denied", "authorized", "autonomy_declined", "waiting", "revoked", "observed_only",
+                     "already_in_effect"), "gate"),
     **dict.fromkeys(("executing", "verified", "rolled_back", "restored", "reconciled"), "executor"),
     **dict.fromkeys(("approved", "rejected", "acknowledged", "operator_chose", "undo_approved", "undo_rejected",
                      "repair_rejected"), "person"),
@@ -75,6 +76,8 @@ class IncidentLog:
         self.store, self.clock = store, clock
         self._memory: OrderedDict[str, tuple[dict[str, Any], list[dict[str, Any]]]] = OrderedDict()
         self.current: dict[str, Any] | None = None
+        # FIX-9: told of each incident as it closes, after it is saved (the inbox expires its waiting requests).
+        self.closing: list[Callable[[dict[str, Any]], None]] = []
         resumed = store.open_incident() if store is not None else None
         if resumed is not None:
             self.current = resumed
@@ -142,6 +145,11 @@ class IncidentLog:
         incident.update(status="closed", closed_at=self.clock().isoformat(),
                         outcome=outcome if outcome in OUTCOMES else "closed")
         self._save(incident)
+        for listener in list(self.closing):
+            try:
+                listener(incident)
+            except Exception:  # noqa: BLE001 - a listener never stops a close
+                pass
 
     def stage_reached(self, stage: str) -> bool:
         return self.current is not None and stage in self.current["stages"]

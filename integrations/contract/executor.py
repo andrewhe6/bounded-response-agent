@@ -66,6 +66,28 @@ class Stopped(Exception):
     """An execution that stops, with its reason."""
 
 
+# FIX-10: what a refusal means, in place of "No write authorized." Each says that nothing was sent.
+REFUSED = {
+    "denied_precondition": "Nothing was sent: the system, its controls or the evidence changed since it was proposed, "
+                           "or the action isn't offered now.",
+    "denied_already_in_state": "Nothing was sent: it is already in effect.",
+    "denied_audit_unavailable": "Nothing was sent: the audit journal can't be written.",
+    "denied_grant": "Nothing was sent: its one-use grant was already used or doesn't match.",
+    "denied_grant_expired": "Nothing was sent: its approval expired before it could run.",
+    "denied_not_recorded": "Nothing was sent: the operations journal couldn't record it first.",
+    "denied_ended": "Nothing was undone: the control had already ended by itself.",
+    "denied_foreign_control": "Nothing was undone: the control was changed outside Bounded Response since it applied it.",
+    "denied_not_own_control": "Nothing was undone: the control in effect isn't the one Bounded Response applied.",
+    "denied_not_in_effect": "Nothing was undone: the control is no longer in effect.",
+    "denied_needed_by_later": "Nothing was undone yet: a later control needs it, so that one is undone first.",
+    "denied_not_failed": "Nothing was repaired: the service is running.",
+}
+
+
+def refused(reason: str) -> str:
+    return REFUSED.get(reason, "Nothing was sent: it wasn't authorized.")
+
+
 def derived(operation_id: str, suffix: str) -> str:
     """A second write's own operation ID within one journaled operation (a rollback, a probe)."""
     return "OP-" + hashlib.sha256(f"{operation_id}:{suffix}".encode()).hexdigest()[:12].upper()
@@ -81,6 +103,17 @@ class ContractExecutor:
         self.before_write = before_write
         self.operation_id = getattr(before_write, "operation_id", None) or "OP-" + secrets.token_hex(6).upper()
         self.audit_failed = False
+        # FIX-2: the events this run's own writes and probes made, which the watch leaves out of its next scan;
+        # None when they can't all be named (a probe's list was cut short).
+        self.produced: list[str] | None = []
+
+    def own(self, event_ids: Any, complete: bool = True) -> None:
+        if self.produced is None:
+            return
+        if not complete:
+            self.produced = None
+            return
+        self.produced.extend(item for item in event_ids if type(item) is str)
 
     def spec(self, name: str) -> Mapping[str, Any]:
         forward = self.catalog.REGISTRY[name].reverses or name
@@ -157,6 +190,38 @@ class ContractExecutor:
     def healthy(snapshot: Mapping[str, Any]) -> bool:
         return snapshot["health"]["healthy"] is True
 
+    def holding(self, name: str, snapshot: Mapping[str, Any]) -> list[str]:
+        """FIX-12: the other controls in effect that the same probe would find refusing, as `action` or `action on
+        target`. While one holds, that probe can't show `name` lifted: the path stays closed by the other."""
+        verify = self.spec(name).get("verify") or {}
+        probe = verify.get("probe")
+        if probe is None:
+            return []
+        held = []
+        for action in self.connector.manifest.actions:
+            other, check = action["name"], action.get("verify") or {}
+            if other == name or check.get("probe") != probe or check.get("applied") != "denied":
+                continue
+            entry = snapshot["controls"]["controls"].get(other) or {}
+            known = self.catalog.REGISTRY.get(other)
+            if known is not None and known.targeted:
+                held += [f"{other} on {item['target']}" for item in entry.get("targets") or [] if item.get("in_effect")]
+            elif entry.get("in_effect") is True:
+                held.append(other)
+        return held
+
+    async def lifted(self, record: Mapping[str, Any], name: str, after: Mapping[str, Any], operation: str
+                     ) -> tuple[dict[str, Any], list[str]]:
+        """The undo's verification: its own control event and the readback, which `send` checked, then the
+        manifest's probe expecting the path open, unless another control in effect still closes it (FIX-12); then
+        the undo's own effect is its verification, the mission is read on `/health`, and the result says which."""
+        verify = self.spec(name).get("verify") or {}
+        held = self.holding(name, after)
+        if held:
+            self.audit(record, "probe_skipped", probe=verify.get("probe"), held_by=held[:4])
+            return after, held
+        return await self.probe(record, verify.get("probe"), verify.get("lifted"), after, operation), held
+
     # ----- writes -----
 
     async def send(self, record: Mapping[str, Any], action: str, before: Mapping[str, Any], operation: str
@@ -192,6 +257,7 @@ class ContractExecutor:
             raise Stopped("foreign_control")
         if len(own) != 1 or (answer is not None and answer["control_event_id"] != own[0]["event_id"]):
             raise Stopped("apply_failed")
+        self.own([own[0]["event_id"]])
         forward = entry.reverses or action
         if entry.repair:
             done = after["health"]["services"].get(entry.target, {}).get("available") is True
@@ -218,6 +284,9 @@ class ContractExecutor:
         after = await self.snapshot(record["run_id"])
         if any(event["event_type"] == "control_changed" for event in self.since(before, after)):
             raise Stopped("foreign_control")
+        produced = answer.get("event_ids")
+        # The kit lists at most 8: a full list may have been cut short, so then nothing is named as its own.
+        self.own(produced or [], complete=type(produced) is list and len(produced) < 8)
         self.audit(record, "probe_checked", probe=name, outcome=answer["outcome"], expected=expect)
         if answer["outcome"] != expect:
             raise Stopped("verification_failed")
@@ -277,7 +346,7 @@ class ContractExecutor:
                    "Path restored, mission not restored. Trusted operator recovery required."
                    if rollback == "path_restored_mission_not_restored" else
                    "Path and mission restored." if rollback == "restored" else
-                   "No write authorized." if status == "denied" else
+                   refused(reason) if status == "denied" else
                    "Outcome unverified. Inspect the system before further action.")
         self.audit(proposal, "outcome", reason=reason, rollback=rollback, status=status, control_took_effect=took,
                    mission_requirements_met=met)
@@ -298,9 +367,7 @@ class ContractExecutor:
                 return "path_not_restored"
             self.audit(proposal, "rollback_started", action=entry.reversal)
             reversed_, _ = await self.send(proposal, entry.reversal, current, derived(self.operation_id, "rollback"))
-            verify = self.spec(entry.name).get("verify") or {}
-            probed = await self.probe(proposal, verify.get("probe"), verify.get("lifted"), reversed_,
-                                      derived(self.operation_id, "rollback-probe"))
+            probed, _ = await self.lifted(proposal, entry.name, reversed_, derived(self.operation_id, "rollback-probe"))
             return "restored" if self.healthy(probed) else "path_restored_mission_not_restored"
         except Stopped as stop:
             return "rollback_apply_failed" if str(stop) in {"apply_failed", "apply_refused"} else (
@@ -332,10 +399,14 @@ class ContractExecutor:
         else:
             mark = own[0]["sequence"]
         # A later change of the same control, on the same target for a targeted action (Q11).
-        if any(event["event_type"] == "control_changed" and event["sequence"] > mark
-               and event["detail"].get("action") in (forward.name, reversal.name)
-               and (not forward.targeted or event["detail"].get("target") == target) for event in events):
-            return "denied_foreign_control"
+        later = [event for event in events if event["event_type"] == "control_changed" and event["sequence"] > mark
+                 and event["detail"].get("action") in (forward.name, reversal.name)
+                 and (not forward.targeted or event["detail"].get("target") == target)]
+        if later:
+            # FIX-10: the system ended it itself (an expiry, or its own end), which isn't someone else's change.
+            ended = all(event["detail"].get("action") == forward.name and event["detail"].get("in_effect") is False
+                        and type(event["detail"].get("reason")) is str for event in later)
+            return "denied_ended" if ended else "denied_foreign_control"
         if not self.in_effect(forward.name, snapshot, target):
             return "denied_not_in_effect"
         # Z4a: an older control that a later one, or the mission, needs is undone after it.
@@ -374,7 +445,7 @@ class ContractExecutor:
         # A targeted control's undo names the target it was applied to (found by Q21b).
         record = {"proposal_id": rollback.get("rollback_id"), "run_id": rollback.get("run_id"),
                   "target": rollback.get("target")}
-        attempted, path, mission = False, None, None
+        attempted, path, mission, held = False, None, None, []
         reason = "denied_precondition"
         try:
             if not RUN.fullmatch(str(rollback.get("run_id"))):
@@ -393,9 +464,7 @@ class ContractExecutor:
             attempted = True
             reversed_, _ = await self.send(record, rollback["action"], current, self.operation_id)
             path = True
-            verify = self.spec(rollback["reverses"]).get("verify") or {}
-            probed = await self.probe(record, verify.get("probe"), verify.get("lifted"), reversed_,
-                                      derived(self.operation_id, "probe"))
+            probed, held = await self.lifted(record, rollback["reverses"], reversed_, derived(self.operation_id, "probe"))
             mission = self.healthy(probed)
             reason = "restored" if mission else "path_restored_mission_not_restored"
         except Stopped as stop:
@@ -406,10 +475,12 @@ class ContractExecutor:
             reason = "denied_precondition"
         status = ("denied" if reason.startswith("denied") else reason
                   if reason in {"restored", "path_restored_mission_not_restored"} else "failed")
-        message = ("Path and mission restored." if status == "restored" else
+        message = (f"Its control lifted, and the mission holds; the path stays closed by {', '.join(held)}."
+                   if status == "restored" and held else
+                   "Path and mission restored." if status == "restored" else
                    "Path restored, mission not restored. Trusted operator recovery required."
                    if status == "path_restored_mission_not_restored" else
-                   "No write authorized." if status == "denied" else
+                   refused(reason) if status == "denied" else
                    "Rollback outcome unverified. Inspect the system before further action.")
         self.audit(record, "rollback_outcome", reason=reason, status=status, path_restored=path,
                    mission_requirements_met=mission)
@@ -417,7 +488,7 @@ class ContractExecutor:
             status, message = "failed", message + " Audit persistence failed."
         return {"status": status, "message": message, "reason": reason, "action": rollback.get("action"),
                 "target": rollback.get("target"), "reverses": rollback.get("reverses"), "path_restored": path,
-                "mission_requirements_met": mission, "audit_persisted": not self.audit_failed}
+                "mission_requirements_met": mission, "held_by": held, "audit_persisted": not self.audit_failed}
 
     # ----- an operator-approved repair -----
 
@@ -476,7 +547,7 @@ class ContractExecutor:
         message = ("Service and mission restored." if status == "restored" else
                    "Service restored, mission not restored. Trusted operator recovery required."
                    if status == "service_restored_mission_not_restored" else
-                   "No write authorized." if status == "denied" else
+                   refused(reason) if status == "denied" else
                    "Repair outcome unverified. Inspect the system before further action.")
         self.audit(record, "repair_outcome", reason=reason, status=status, service_restored=service,
                    mission_requirements_met=mission)

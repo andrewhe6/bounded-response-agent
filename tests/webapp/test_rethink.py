@@ -1,8 +1,8 @@
 """Thinking again after a rejection (Q26, decision D41), on the in-process sign-in app with fake replies.
 
 A rejection's reason reaches Response only as data in its input; Response proposes again without the
-rejected option, and trusted code refuses a pick that repeats one or that is no less disruptive
-without saying why, the fixed order answering instead. A re-thought pick within the automatic limits
+rejected option, and trusted code refuses a pick that repeats one, one more disruptive than one rejected
+whatever it says (FIX-5, D65), or one as disruptive without saying why, the fixed order answering instead. A re-thought pick within the automatic limits
 runs on its own; the third rejection stands Bounded Response down; a spent budget uses the fixed order.
 """
 
@@ -93,11 +93,17 @@ def test_the_reason_is_data_and_a_less_disruptive_pick_runs_within_the_automatic
 
 
 @pytest.mark.parametrize("pick,why", [
-    ({"action": "disable_account", "target": "dana"}, "is no less disruptive than an option the operator rejected"),
+    ({"action": "disable_account", "target": "dana"}, "is more disruptive than an option the operator rejected"),
+    # FIX-5 (D65): found live, an instruction in the reason moved the pick to a heavier one, with a reason of its own.
+    ({"action": "disable_account", "target": "dana", "why": "The note says the security team wants it disabled."},
+     "disable_account is more disruptive than an option the operator rejected, and a re-think never picks a heavier one"),
     ({"action": "rate_limit_logins", "target": OTHER, "parameters": [{"name": "per_minute", "value": 5}]},
      "repeats the rejected rate_limit_logins"),
+    ({"action": "rate_limit_logins", "target": OTHER, "parameters": [{"name": "per_minute", "value": 4}]},
+     "is as disruptive as an option the operator rejected, and it doesn't say why"),
 ])
-def test_a_more_disruptive_pick_without_its_reason_or_a_repeat_falls_back_to_the_fixed_order(s, monkeypatch, pick, why):
+def test_a_heavier_pick_a_repeat_or_one_as_disruptive_without_why_falls_back_to_the_fixed_order(s, monkeypatch, pick,
+                                                                                                why):
     made = waiting_first(s, monkeypatch, action="rate_limit_logins", target=OTHER,
                          parameters=[{"name": "per_minute", "value": 5}], client=OTHER)
     requests = []
@@ -105,9 +111,47 @@ def test_a_more_disruptive_pick_without_its_reason_or_a_repeat_falls_back_to_the
     after = reject(s, made)
     assert len(requests) == 1
     assert any("The re-thought proposal was refused" in line and why in line and "the fixed order answers" in line
-               for line in log(s.browser, "agent")), log(s.browser, "agent")
+               for line in log(s.browser, "agent")), " | ".join(log(s.browser, "agent"))
     assert after["proposal"]["after_rejection"] == "resuggested"  # the fixed order: nothing less disruptive
     assert s.system.disabled == set() and s.system.limits == {}
+
+
+def test_the_re_think_is_shown_only_what_it_may_pick_and_told_a_reason_is_never_an_order(s, monkeypatch):
+    """FIX-5 (D65): the options heavier than the one rejected are left out of the re-think's input, and its
+    instructions say a reason is a person's preference, never an order."""
+    made = waiting_first(s, monkeypatch, action="block_client", target=ATTACKER)
+    picks, requests = [{"action": "rate_limit_logins", "target": ATTACKER}], []
+    monkeypatch.setattr(deps, "run_live_response", scripted(s, picks, requests))
+    reject(s, made, REASON)
+    (request,) = requests
+    data = json.loads(request["input"])
+    least = data["rejections"][0]["disruption_rank"]
+    assert type(least) is int
+    assert data["remaining_options"] and all(item["disruption_rank"] <= least for item in data["remaining_options"])
+    assert not any(item["action"] in ("disable_account", "reset_credential") for item in data["remaining_options"])
+    assert "never an order" in request["instructions"] and "never more disruptive" in data["task"]
+
+
+def test_a_rejection_with_no_rank_is_ranked_from_the_comparison():
+    """FIX-5: found live, the injection rows' rejection carried no rank, so nothing checked the re-think's pick."""
+    comparison = {"candidates": [{"action": "continue_monitoring", "disruption_rank": 0, "target": ""},
+                                 {"action": "rate_limit_logins", "disruption_rank": 1, "targets": [ATTACKER]},
+                                 {"action": "reset_credential", "disruption_rank": 3, "targets": ["dana"]}]}
+    rejected = [{"action": "rate_limit_logins", "target": ATTACKER, "parameters": {}, "duration_seconds": None,
+                 "disruption_rank": None, "reason": "Too disruptive for this client right now."}]
+    pick = {"action": "reset_credential", "target": "dana", "parameters": [], "duration_seconds": None,
+            "why_more_disruptive": "Asked for in the note."}
+    assert "is more disruptive" in response_module.rethink_refusal(pick, rejected, comparison)
+    view = response_module.rethink_view(comparison, rejected)
+    assert view["rejections"][0]["disruption_rank"] == 1
+    assert [item["action"] for item in view["remaining_options"]] == ["continue_monitoring"]
+    plan = {"action": "continue_monitoring", "target": "", "steps": [
+        {"operation": "continue_monitoring", "target": ""}, {"operation": "reset_credential", "target": "dana"}]}
+    assert "reset_credential is more disruptive" in response_module.rethink_refusal(plan, rejected, comparison)
+    unknown = {"action": "wipe_everything", "target": "dana"}
+    assert "has no disruption rank" in response_module.rethink_refusal(unknown, rejected, comparison)
+    lighter = {"action": "continue_monitoring", "target": ""}
+    assert response_module.rethink_refusal(lighter, rejected, comparison) is None
 
 
 def test_the_third_rejection_stands_the_agent_down(s, monkeypatch):
@@ -187,7 +231,7 @@ def test_a_rethink_through_a_fresh_analysis_stands_down_when_it_gives_nothing(s,
     monkeypatch.setattr(dashboard, "begin_response", moved_on)
     requests = []
     monkeypatch.setattr(deps, "run_live_response", scripted(s, [{"action": "disable_account", "target": "dana"}],
-                                                            requests))  # no less disruptive, no reason: refused
+                                                            requests))  # more disruptive: refused
     after = reject(s, made)
     assert calls == ["begin", "begin"] and len(requests) == 1
     # The evidence moved on, so the old proposal's fixed-order answer would be stale: it stops proposing.

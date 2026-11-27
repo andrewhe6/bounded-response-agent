@@ -134,6 +134,26 @@ def find_contract(location: Location, token: str | None = None,
     return results
 
 
+def publisher(url: str, runner=compose.docker_local.run) -> tuple[Location, str] | None:
+    """FIX-11: the running Compose project, and its service, that publishes a contract URL's loopback port, with
+    only the fixed read-only reads attach may run (D26); None when none does, or Docker can't say."""
+    match = re.fullmatch(r"https?://(?:127\.0\.0\.1|localhost):(\d{1,5})/?", url)
+    if match is None:
+        return None
+    wanted = int(match[1])
+    try:
+        for project in compose.projects(runner):
+            if not project.status.startswith("running"):
+                continue
+            summary = compose.config(project=project, runner=runner)
+            for service in summary.services.values():
+                if any(port.loopback and port.protocol == "tcp" and port.published == wanted for port in service.ports):
+                    return Location("compose", project=project, summary=summary), service.name
+    except (compose.DockerUnavailable, ValueError, OSError):
+        return None
+    return None
+
+
 def other_ports(location: Location, service: str | None, read_url: str) -> list[str]:
     """The service's other loopback URLs: where its controls may listen."""
     if location.kind != "compose" or service is None:

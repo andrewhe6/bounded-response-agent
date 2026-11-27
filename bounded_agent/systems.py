@@ -55,6 +55,7 @@ class Attached:
     adapter_ports: dict[str, int] = field(default_factory=dict)
     log_services: list[str] = field(default_factory=list)
     autostart: bool = False         # Q21c: its instance starts when the person logs in
+    overridden: bool = False        # FIX-8: its project ran with an override attach wrote, when it was attached
 
     @property
     def folder(self) -> Path:

@@ -754,3 +754,80 @@ def test_an_upgrade_starts_again_exactly_the_agents_it_stopped(home, monkeypatch
     agents.stop_all(said.append)
     assert said[-1] == "No instance was running."
     assert agents.start_again(said.append, start_one=start) == 0 and started == ["notes", "portal"]
+
+
+def test_a_contract_url_a_project_publishes_asks_how_its_controls_go(home, notes_listener):
+    """FIX-11: found live, attaching the warehouse's adapter by its URL wrote HTTP controls with tokens it never
+    holds, where its controls go through contract-control in its own service. The project that publishes the
+    URL's port is found with the two fixed reads, and the person is asked; --answers takes it."""
+    _, live = notes_listener
+    docker = FakeDocker(home / "project", {"api": [port(live)], "worker": []})
+    status, said, _ = run_attach(home, docker, {"control_via": "exec", "exec_service": "api"},
+                                 text=f"http://127.0.0.1:{live}", reads=lambda url: True)
+    assert status == 0, said
+    assert "published by the Compose project notes-demo (its service api)" in said
+    record = systems.load("notes")
+    assert (record.kind, record.control_via, record.exec_service, record.exec_program) == (
+        "url", "exec", "api", "contract-control")
+    assert Path(record.directory) == home / "project"
+    settings = (home / "conf" / "systems" / "notes" / "integrations.toml").read_text(encoding="utf-8")
+    assert 'control_via = "exec"' in settings and 'exec_service = "api"' in settings
+    assert not [command for command in docker.commands if "up" in command or "exec" in command]  # reads only
+    assert all(command[:3] in (["docker", "compose", "ls"], ["docker", "compose", "-p"], ["docker", "context",
+                                                                                          "inspect"])
+               for command in docker.commands), docker.commands
+
+
+def test_a_contract_url_no_project_publishes_says_its_controls_need_the_token(home, notes_listener):
+    _, live = notes_listener
+    docker = FakeDocker(home / "project", {"worker": []})  # nothing publishes that port
+    status, said, _ = run_attach(home, docker, {}, text=f"http://127.0.0.1:{live}", yes=True)
+    record = systems.load("notes")
+    assert record.control_via == "http" and "published by the Compose project" not in said
+    assert "Until it holds control.token, no control reaches it" in said and '"control_via": "exec"' in said
+
+
+class Reattached(FakeDocker):
+    """A project still running with the override of a system attached before, then detached (FIX-8)."""
+
+    def __init__(self, project_dir, ports, override):
+        super().__init__(project_dir, ports)
+        self.override = override
+
+    def __call__(self, command, **options):
+        if command == compose.LIST:
+            self.commands.append(command)
+            return subprocess.CompletedProcess(command, 0, json.dumps([
+                {"Name": self.name, "Status": "running(2)",
+                 "ConfigFiles": f"{self.project_dir / 'compose.yaml'},{self.override}"}]), "")
+        return super().__call__(command, **options)
+
+
+def test_attaching_again_names_the_earlier_system_and_recreates_the_service_its_tokens_go_to(home):
+    """FIX-8 (D63): found live, attaching the range again while it still ran with an earlier attach's tokens named
+    it after its project and left its container on the old tokens, which refused the new ones."""
+    override = home / "conf" / "systems" / "notes" / "compose.identities.yaml"
+    docker = Reattached(home / "project", {"api": [port(18775)], "worker": []}, override)
+    location = locate.resolve("notes-demo", Asker(interactive=False), runner=docker)
+    assert location.project.overridden_by == ("notes",) and location.project.files == (home / "project" / "compose.yaml",)
+    wants_a_token = lambda url, token: locate.Found(url, None, None)  # noqa: E731 - the old tokens are still mounted
+    record = attach.contract_step(location, Asker({}, interactive=False, assume_yes=True), lambda line: None,
+                                  name=None, container=False, prober=wants_a_token)
+    assert record.system == "notes" and record.overridden is True  # not notes_demo
+    command = identities.up_command(record, override)
+    assert command[-4:] == ["up", "-d", "--force-recreate", "api"]
+    visible = Visible()
+    compose.up(command, home / "project", runner=docker, visible=visible, recreate=identities.recreated(record))
+    assert visible.runs[0][0] == command
+    for wrong in ((), ("worker",)):  # only exactly the one service, and only when it was asked for
+        with pytest.raises(ValueError):
+            compose.up(command, home / "project", runner=docker, visible=visible, recreate=wrong)
+    with pytest.raises(ValueError):
+        compose.up_command("notes-demo", [str(home / "project" / "compose.yaml")], [override], recreate=("api", "worker"))
+    # A first attach, with no earlier override, runs exactly the command it did before.
+    first = FakeDocker(home / "project", {"api": [port(18775)]})
+    plain = attach.contract_step(locate.resolve("notes-demo", Asker(interactive=False), runner=first),
+                                 Asker({}, interactive=False, assume_yes=True), lambda line: None, name=None,
+                                 container=False, prober=wants_a_token)
+    assert plain.system == "notes_demo" and plain.overridden is False
+    assert identities.up_command(plain, override)[-2:] == ["up", "-d"]

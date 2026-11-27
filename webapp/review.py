@@ -3,8 +3,9 @@
 Approval issues the one-use grant. A rejection makes Response re-think (Q26, D41): when a model
 is set up and the analysis's budget allows, Response runs once more on the same capture while it is
 current (else after a fresh Investigation), with the incident's rejected options (and the operator's
-reasons, as data) in its input; trusted code refuses a pick that repeats a rejected option or that is
-no less disruptive without saying why, and the new proposal passes the policy gate like any other. At
+reasons, as data) in its input; trusted code refuses a pick that repeats a rejected option, one more
+disruptive than the least disruptive one rejected (FIX-5, D65), or one as disruptive that doesn't say why,
+and the new proposal passes the policy gate like any other. At
 most two re-thinks per incident: after a third rejection Bounded Response stops proposing. Without a model, with the
 budget spent, or when the re-think fails, trusted code answers in a fixed order instead: the next
 less disruptive eligible response, then the same once more, then Bounded Response stops proposing.

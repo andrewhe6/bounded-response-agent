@@ -45,10 +45,12 @@ class DockerUnavailable(RuntimeError):
 
 @dataclass(frozen=True)
 class Project:
-    """One Compose project on this computer: its name, state and configuration files."""
+    """One Compose project on this computer: its name, state and configuration files, and the systems whose
+    override attach wrote it last ran with (FIX-8: a system attached before, by its folder's name)."""
     name: str
     status: str
     files: tuple[Path, ...]
+    overridden_by: tuple[str, ...] = ()
 
     @property
     def directory(self) -> Path:
@@ -119,9 +121,22 @@ def projects(runner: docker_local.Runner = docker_local.run) -> list[Project]:
         # A project last started with Bounded Response's own override lists that file too: it isn't the
         # project's, and attach adds the current one itself (found live, Q7).
         own = [Path(part.strip()) for part in files.split(",") if part.strip() and not agents_file(part.strip())]
+        overridden = tuple(dict.fromkeys(system for part in files.split(",") if part.strip()
+                                         for system in [overriding_system(part.strip())] if system))
         if own:
-            found.append(Project(name, str(item.get("Status") or "")[:40], tuple(own)))
+            found.append(Project(name, str(item.get("Status") or "")[:40], tuple(own), overridden))
     return sorted(found, key=lambda project: project.name)
+
+
+def overriding_system(path: str | Path) -> str | None:
+    """FIX-8: the system an override in the private folder belongs to (`systems/<system>/...`), or None."""
+    from product import paths
+
+    try:
+        parts = Path(path).expanduser().resolve().relative_to(paths.config_dir().resolve()).parts
+    except (OSError, ValueError):
+        return None
+    return parts[1] if len(parts) == 3 and parts[0] == "systems" and SERVICE.fullmatch(parts[1]) else None
 
 
 def agents_file(path: str | Path) -> bool:
@@ -188,14 +203,24 @@ def logs(project: str, service: str, *, runner: docker_local.Runner = docker_loc
 PREFIX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\s*\|\s?")
 
 
-def up_command(project: str, files: list[str], overrides: list[Path], *, build: bool = False) -> list[str]:
-    """`docker compose -p <project> -f <its files> -f <the agent's overrides> up -d [--build]`."""
+def up_tail(build: bool = False, recreate: tuple[str, ...] = ()) -> list[str]:
+    """What follows the files: `up -d`, `--build` for an adapter, and (D63, FIX-8) `--force-recreate` with the one
+    service whose mounted tokens attach replaced, when the project already ran with an override it wrote."""
+    return ["up", "-d", *(["--build"] if build else []), *(["--force-recreate", *recreate] if recreate else [])]
+
+
+def up_command(project: str, files: list[str], overrides: list[Path], *, build: bool = False,
+               recreate: tuple[str, ...] = ()) -> list[str]:
+    """`docker compose -p <project> -f <its files> -f <the agent's overrides> up -d [--build]
+    [--force-recreate <service>]`."""
     if not PROJECT.fullmatch(project or "") or not files or not overrides:
         raise ValueError("Starting a project needs its name, its Compose files and Bounded Response's override.")
+    if len(recreate) > 1 or any(not SERVICE.fullmatch(name) for name in recreate):
+        raise ValueError("Only the one service whose tokens attach mounts is recreated.")
     command = ["docker", "compose", "-p", project]
     for path in dict.fromkeys([*map(str, files), *map(str, overrides)]):  # each file once, in order
         command += ["-f", path]
-    return command + ["up", "-d", *(["--build"] if build else [])]
+    return command + up_tail(build, recreate)
 
 
 def shown(command: list[str]) -> str:
@@ -209,7 +234,7 @@ def run_visible(command: list[str], **options) -> subprocess.CompletedProcess:
 
 
 def up(command: list[str], directory: Path, *, runner: docker_local.Runner = docker_local.run,
-       visible: docker_local.Runner = run_visible) -> None:
+       visible: docker_local.Runner = run_visible, recreate: tuple[str, ...] = ()) -> None:
     """Run the `up` command attach printed, after the person confirmed it (D26, amended by Q7).
 
     It must have the shape `up_command` builds; the engine is checked as for the reads. Its output
@@ -219,7 +244,7 @@ def up(command: list[str], directory: Path, *, runner: docker_local.Runner = doc
     at = command.index("up") if "up" in command else -1
     files = command[4:at] if at > 4 else []
     if (command[:3] != ["docker", "compose", "-p"] or len(command) < 4 or not PROJECT.fullmatch(command[3])
-            or command[at:] not in (["up", "-d"], ["up", "-d", "--build"])
+            or command[at:] not in (up_tail(False, recreate), up_tail(True, recreate))
             or len(files) < 4 or len(files) % 2 or any(part != "-f" for part in files[0::2])):
         raise ValueError("attach runs only the docker compose up command it printed.")
     _check_engine(runner)

@@ -11,7 +11,7 @@ Each file keeps the words of its time. A task that would cross a decision stops 
 | [0003](0003-product.md) | From demo to product (D14–D17) |
 | [0004](0004-connectable-systems.md) | Connectable systems (D18–D24) |
 | [0005](0005-revisions-8-to-14.md) | Revisions 8 to 14: attaching, the loop, the cleanup, reliability, the decision history, attack knowledge, the range and hardening (D25–D55) |
-| [0006](0006-revision-15.md) | Revision 15: from a lab tool to a product (D56–D62) |
+| [0006](0006-revision-15.md) | Revision 15: from a lab tool to a product (D56–D62), and the FIX tasks' choices (D63–) |
 
 D1–D13 have their full text in [revision 7's checklist][rev7-decisions].
 
@@ -89,5 +89,11 @@ Full text: [0006](0006-revision-15.md).
 - **D60. Notifications, notify only.** They say what happened and link to the dashboard; they never answer a request.
 - **D61. Distribution.** Both repositories public at `v5.0.0`; still no registry.
 - **D62. Verification.** No CI; a local release gate.
+- **D63. Attach again over an earlier attach.** Amends D26: the earlier system's name, and `--force-recreate` for
+  the one service whose tokens attach mounts, when the project still runs with an override attach wrote.
+- **D64. One analysis for one activity.** An hourly cap of the watch's model calls (60), a flag on what waits joins
+  it, a waiting request keeps its ID, and a control in effect is never proposed again.
+- **D65. No heavier pick after a rejection.** Amends D41: a re-think never picks an option more disruptive than one
+  rejected, and a rejection's reason is a preference, never an order.
 
 [rev7-decisions]: https://github.com/andrewhe6/bounded-response-agent/blob/053760a535d6e67d204eb9e0458b2e7701b3d830/CHECKLIST.md#decisions-already-made-2026-11-09

@@ -44,7 +44,8 @@ class WatchWiring:
                                       start_analysis=self.watch_start_analysis,
                                       propose_undo=self.watch_propose_undo, incidents=self.incidents,
                                       store=self.store, settings=settings, detection=detection,
-                                      prepare=self.reconcile_operations, follow_up=self.watch_follow_up)
+                                      prepare=self.reconcile_operations, follow_up=self.watch_follow_up,
+                                      joins=self.joins_answered)
         self.app.state.watch = self.watch
         self.app.state.watch_task = None
 

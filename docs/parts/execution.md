@@ -64,7 +64,12 @@ flowchart TD
 - **What comes first.** An undo is refused while a later control in effect needs the control (an isolation
   needs the move to the backup), or stops everything it stops (so the undo could not be verified), or while
   the mission needs it. That is checked when it is proposed and again before the write.
-- **A temporary control** ends by itself, so its undo is never proposed. You can ask to lift it early.
+- **A temporary control** ends by itself, so its undo is never proposed. You can ask to lift it early; an undo
+  that comes after it ended says so, and sends nothing.
+- **When another control closes the same path.** An undo is checked by the manifest's probe expecting the path
+  open. While another control in effect still closes that path (the archive blocked, while the helper's
+  account is enabled again), the probe can't show it, so the undo's own event and the system's control state
+  are its check, the mission is read on `/health`, and the result names the control that still closes it.
 - **On a long run**, the control's own event may have left the system's log. The undo then needs the
   system's control state to name that event as the control's last change. A later change refuses it.
 - **A repair** restarts a failed service. It is proposed at once when the service fails.

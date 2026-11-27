@@ -29,10 +29,11 @@ def propose_a_disable(s):
 
 
 def keep_failing(s, **choice):
-    """The client keeps failing for another minute: a new flag, and a new analysis."""
+    """The client goes on for another minute, at another account: a new flag, and a new analysis. (The same
+    account's failures would join the request that waits, with no analysis: FIX-7.)"""
     s.choice.clear()
     s.choice.update(choice)
-    s.system.failures(ATTACKER, 65)
+    s.system.failures(ATTACKER, 65, user="erin")
     return analyze(s)
 
 
@@ -55,19 +56,23 @@ def test_a_waiting_request_lets_the_agent_go_on_and_is_approved_later(s):
     assert states == {"disable_account": "applied", "rate_limit_logins": "applied"}
 
 
-def test_a_rejected_request_changes_nothing_and_a_newer_one_replaces_the_older(s):
+def test_a_rejected_request_changes_nothing_and_a_newer_one_keeps_the_olders_id(s):
+    """FIX-7: found live, each new analysis replaced a waiting request with an identical one under a new ID, so the
+    ID a person was shown was gone. A newer proposal of the same action, target and values keeps it."""
     first = propose_a_disable(s)
-    keep_failing(s, action="disable_account", target="dana")   # the first moves to the inbox
+    keep_failing(s, action="disable_account", target="dana")   # the first moves to the inbox; the newer takes its ID
     second = s.browser.get("/api/response").json()["proposal"]
-    keep_failing(s, action="disable_account", target="dana")   # the second replaces it there
-    inbox = waiting(s)
-    assert [item["action_id"] for item in inbox] == [second["action_id"]] != [first["action_id"]]
-    assert s.browser.post("/api/inbox/review", json={"action_id": first["action_id"], "choice": "approve"}
-                          ).status_code == 409  # the replaced one is gone
-    reply = s.browser.post("/api/inbox/review", json={"action_id": second["action_id"], "choice": "reject"})
-    assert reply.status_code == 200 and reply.json()["waiting"] == [] and s.system.disabled == set()
+    assert second["action_id"] == first["action_id"] and second["proposal_id"] != first["proposal_id"]
+    assert waiting(s) == []  # one request, waiting on the card, on the newer evidence
+    keep_failing(s, action="disable_account", target="dana")   # and again
+    third = s.browser.get("/api/response").json()["proposal"]
+    assert third["action_id"] == first["action_id"] and waiting(s) == []
+    reply = s.browser.post("/api/response/review", json={**{key: third[key] for key in ("proposal_id", "action",
+                                                                                          "target")},
+                                                         "choice": "reject"})
+    assert reply.status_code == 200 and s.system.disabled == set()
     states = {item["action_id"]: item["state"] for item in s.app.state.store.requests()}
-    assert states[first["action_id"]] == "cleared" and states[second["action_id"]] == "rejected"
+    assert states[first["action_id"]] == "rejected"
 
 
 def state_of(s, made) -> tuple[str, str]:
@@ -101,7 +106,7 @@ def test_a_request_withdrawn_from_the_card_is_recorded_as_cleared(s):
 
 def test_observe_only_clears_the_inbox(s):
     made = propose_a_disable(s)
-    keep_failing(s, action="disable_account", target="dana")
+    keep_failing(s, action="disable_account", target="erin")
     assert [item["action_id"] for item in waiting(s)] == [made["action_id"]]
     reply = s.browser.post("/api/autonomy", json={"mode": "observe_only"})
     assert reply.status_code == 200, reply.text
@@ -113,7 +118,7 @@ def test_approving_from_the_inbox_moves_the_cards_waiting_proposal_there(s):
     """Found live (Q16): a request on the card and one in the inbox; approving the inbox's moves the
     card's into the inbox instead of refusing as busy."""
     made = propose_a_disable(s)
-    keep_failing(s, action="disable_account", target="dana")      # the first moves to the inbox
+    keep_failing(s, action="disable_account", target="erin")      # the first moves to the inbox
     second = s.browser.get("/api/response").json()["proposal"]      # the second waits on the card
     reply = s.browser.post("/api/inbox/review", json={"action_id": made["action_id"], "choice": "approve"})
     assert reply.status_code == 200, reply.text
@@ -124,7 +129,7 @@ def test_approving_from_the_inbox_moves_the_cards_waiting_proposal_there(s):
 
 def test_a_restart_expires_the_requests_left_waiting(s):
     propose_a_disable(s)
-    keep_failing(s, action="disable_account", target="dana")
+    keep_failing(s, action="disable_account", target="erin")
     store = s.app.state.store
     assert [item["state"] for item in store.requests(("waiting",))] == ["waiting"]
     s.app.state.dashboard.expire_after_restart()  # what a restarted server does at startup
@@ -146,3 +151,38 @@ def test_a_limit_autonomy_declines_is_saved_as_waiting_for_approval_and_a_restar
     assert [item["state"] for item in store.requests()] == ["approval"]
     s.app.state.dashboard.expire_after_restart()
     assert [(item["state"], "restarted" in item["reason"]) for item in store.requests()] == [("expired", True)]
+
+
+def test_a_request_on_the_card_expires_when_its_incident_closes(s):
+    """FIX-9: found live, a request outlived its incident (the follow-up had found the activity contained)."""
+    made = propose_a_disable(s)
+    s.app.state.incidents.close("contained", "the follow-up found it contained")
+    state, reason = state_of(s, made)
+    assert state == "expired" and reason == "its incident closed: the follow-up found it contained"
+    assert s.browser.get("/api/response").json()["proposal"] is None
+    assert s.browser.post("/api/inbox/review", json={"action_id": made["action_id"], "choice": "approve"}
+                          ).status_code == 409 and s.system.disabled == set()
+
+
+def test_a_request_in_the_inbox_expires_with_its_incident_and_no_other(s):
+    made = propose_a_disable(s)
+    keep_failing(s)  # it moves to the inbox; a rate limit answers the new flag
+    assert [item["action_id"] for item in waiting(s)] == [made["action_id"]]
+    (expire,) = s.app.state.incidents.closing
+    assert expire({"refs": {"proposals": ["DEC-000000000000"]}, "summary": "another incident"}) == 0
+    assert [item["action_id"] for item in waiting(s)] == [made["action_id"]]  # another incident's close leaves it
+    s.app.state.incidents.close("contained", "the follow-up found it contained")
+    assert waiting(s) == [] and state_of(s, made)[0] == "expired"
+
+
+def test_a_rejection_with_no_rethink_says_why_on_the_incident(s):
+    made = propose_a_disable(s)
+    keep_failing(s)
+    s.app.state.analysis_budget = None  # no model call left for a re-think
+    reply = s.browser.post("/api/inbox/review", json={"action_id": made["action_id"], "choice": "reject",
+                                                      "reason": "dana is at her desk"})
+    assert reply.status_code == 200, reply.text
+    incident = s.app.state.incidents.current or s.app.state.incidents.list(1)[0]
+    timeline = s.browser.get(f"/api/incidents/{incident['incident_id']}").json()["timeline"]
+    assert any("dana is at her desk" in entry["text"] and "nothing is re-thought: no model call is left" in entry["text"]
+               for entry in timeline), [entry["text"] for entry in timeline]

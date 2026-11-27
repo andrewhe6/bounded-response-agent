@@ -61,8 +61,15 @@ def write_override(record: Attached) -> Path:
     return path
 
 
+def recreated(record: Attached) -> tuple[str, ...]:
+    """D63 (FIX-8): the service recreated with the override, when the project already ran with one attach wrote:
+    Compose keeps the old tokens mounted otherwise, and the system refuses the new ones."""
+    return (record.service,) if record.overridden and record.service else ()
+
+
 def up_command(record: Attached, *overrides: Path, build: bool = False) -> list[str]:
     """The command that starts the project with Bounded Response's override(s), as an argument list."""
     from bounded_agent import compose
 
-    return compose.up_command(record.project or "", list(record.files), list(overrides), build=build)
+    return compose.up_command(record.project or "", list(record.files), list(overrides), build=build,
+                              recreate=recreated(record))

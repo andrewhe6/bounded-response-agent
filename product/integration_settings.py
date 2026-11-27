@@ -32,7 +32,9 @@ WATCH_LIMITS = {"scan_seconds": (2, 2, 30), "undo_quiet_seconds": (30, 10, 600),
                 # Q27a: how long a verified control or undo settles before its follow-up analysis.
                 "follow_up_seconds": (30, 10, 600),
                 # Z5b (D48): how much of a run an analysis compares, and an automatic action needs whole.
-                "window_minutes": (60, 5, 60)}
+                "window_minutes": (60, 5, 60),
+                # FIX-7 (D64): the model calls automatic analyses and follow-ups may spend in the last hour.
+                "model_calls_per_hour": (60, 5, 1000)}
 # The watch's switches, with their defaults (N8): an analysis may start with no dashboard open.
 WATCH_FLAGS = {"analyze_headless": False}
 # Keys an older template had, accepted and ignored so an existing file keeps working: the hourly
@@ -64,6 +66,7 @@ class WatchSettings:
     undo_quiet_seconds: int = WATCH_LIMITS["undo_quiet_seconds"][0]
     follow_up_seconds: int = WATCH_LIMITS["follow_up_seconds"][0]
     window_minutes: int = WATCH_LIMITS["window_minutes"][0]
+    model_calls_per_hour: int = WATCH_LIMITS["model_calls_per_hour"][0]
     retired: tuple[str, ...] = ()
     analyze_headless: bool = WATCH_FLAGS["analyze_headless"]
 

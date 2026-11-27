@@ -843,7 +843,7 @@
       },
       "egress_bytes": {
         "new": false,
-        "spike_floor": 200000000,
+        "spike_floor": 52428800,
         "drop_floor": null,
         "techniques": [
           "T1030",
@@ -854,7 +854,7 @@
       },
       "files_read": {
         "new": false,
-        "spike_floor": 200,
+        "spike_floor": 40,
         "drop_floor": null,
         "techniques": [
           "T1005",
@@ -863,7 +863,7 @@
       },
       "files_changed": {
         "new": false,
-        "spike_floor": 200,
+        "spike_floor": 30,
         "drop_floor": null,
         "techniques": [
           "T1485",
@@ -872,7 +872,7 @@
       },
       "records_changed": {
         "new": false,
-        "spike_floor": 300,
+        "spike_floor": 50,
         "drop_floor": null,
         "techniques": [
           "T1565.001"
