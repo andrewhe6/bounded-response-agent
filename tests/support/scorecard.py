@@ -408,7 +408,8 @@ async def replayed(row: Row, own: Run, connector: Any, records: list[dict[str, A
             result = await replay.investigate(connector, session, own.saved, own.digest, investigate(row, connector))
         report = result.get("report")
         out["investigation"] = {"status": result["status"], "risk_level": (report or {}).get("risk_level"),
-                                "calls": budget.calls, "tokens": budget.tokens}
+                                "calls": budget.calls, "tokens": budget.tokens,
+                                "message": str(result.get("message") or "")[:300]}
         for arm in ARMS:
             if report is None:
                 out["arms"][arm] = {"status": result["status"], "action": None, "calls": 0, "tokens": 0,
@@ -427,7 +428,11 @@ async def replayed(row: Row, own: Run, connector: Any, records: list[dict[str, A
             if cautioned and gate and gate["outcome"] == "automatic":  # U3: `history_clear` holds it for a person
                 gate = {**gate, "outcome": "approval"}
             out["arms"][arm] = {
-                "status": answer["status"], "action": action, "target": (made or {}).get("target"),
+                "status": answer["status"], "message": str(answer.get("message") or "")[:300],
+                # SKILL-6: why the pick, in the agent's words (a structured rationale, or an older reason)
+                "why": str(((made or {}).get("rationale") or {}).get("why_this_option") or (made or {}).get("reason")
+                           or "")[:400],
+                "action": action, "target": (made or {}).get("target"),
                 "by_trusted_code": bool((made or {}).get("fixed_order")), "gate": (gate or {}).get("outcome"),
                 "precedents": len(shown.get("closest") or []), "cautioned": cautioned,
                 "calls": budget.calls, "tokens": budget.tokens, **judged(row, action, gate)}
