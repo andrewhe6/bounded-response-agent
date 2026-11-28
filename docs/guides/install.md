@@ -1,8 +1,8 @@
 # Install Bounded Response
 
 Bounded Response installs like a program. You get one command, `bounded-agent`, in an environment
-of its own. The installer takes one line, and `bounded-agent setup` and
-[`bounded-agent attach`](attach.md) take it from there.
+of its own. The installer takes one line, and `bounded-agent setup`,
+[`bounded-agent attach`](attach.md) and its review take it from there, in one sitting.
 
 This is an educational program. Attach it only to local Docker Compose systems with synthetic data
 whose owners agreed. Never attach it to a real system, account, firewall or host.
@@ -140,7 +140,10 @@ For a script, give the answers as options: `bounded-agent setup --base-url <url>
 --key-file <a file holding the key>`, or `bounded-agent setup --no-model`. A script uses `OPENAI_API_KEY`
 only when its answers file says `"api_key_env": true`.
 
-Next: [attach a system](attach.md).
+On a first install, setup then names the running projects and, after one yes, goes on into
+[attach](attach.md) and its review: the whole first run in one sitting, as the
+[README](../../README.md#the-first-run-as-it-appears) shows it. Otherwise, next:
+[attach a system](attach.md).
 
 ## Where the files are
 

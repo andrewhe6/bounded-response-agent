@@ -170,7 +170,7 @@ def short_todo(text: str, folder: Path) -> list[str]:
         if heading and not heading.group(2).startswith("Pin it"):
             lines.append(f"  {heading.group(1)}. {heading.group(2).rstrip('.')}")
         elif re.match(r"^\s+- `[^`]+`: its target from", line):
-            lines.append("     " + line.strip().replace("`", ""))
+            lines.append("     " + line.strip().replace("`", "").rstrip(").") + ".")
     if not lines:
         return [text.strip()]
     return ["Before you say yes, check:", *lines, f"  (each item in full: {folder / 'TODO.md'})"]
