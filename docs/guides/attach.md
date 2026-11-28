@@ -64,25 +64,32 @@ publishes, attach asks which way they go. If this build ships a reviewed manifes
 whether to use it.
 
 **The system serves no contract.** Attach offers an **adapter**: one more service in the project that
-turns the app's output, health checks and admin calls into the contract. It asks:
+turns the app's output, health checks and admin calls into the contract. It proposes everything it can
+find, shows it, and asks one question, **Add this adapter to <project>?** Only what it can't find is
+asked: a service whose output no format reads, or a health URL when no health check names one.
 
-- **Which services' output to read.** The override sends each one's output to the adapter through
-  Docker's GELF logging driver, on loopback. `docker compose logs` keeps working.
-- **How each service writes its output.** Attach reads the service's last 50 lines and proposes the
+- **Which services' output to read**: those whose output a format reads. The override sends each one's
+  output to the adapter through Docker's GELF logging driver, on loopback. `docker compose logs` keeps
+  working.
+- **How each service writes its output.** Attach reads the service's last 50 lines and takes the
   format that reads the most of them, if it reads at least half:
   - **access**: web access lines, as nginx, Apache, gunicorn, uvicorn, Flask and Express write them.
     Each request becomes an `http_request` event. 401, 403 and 407 are *denied*, other 4xx and 5xx
     *failed*, 2xx and 3xx *allowed*. Query strings are never kept.
-  - **json**: one JSON object per line. You name the field that says what happened, the values that
-    become events, the field that says how it went, and the fields to keep.
+  - **json**: one JSON object per line: the field that says what happened, the values that become
+    events, the field that says how it went, and the fields to keep.
   - **auth**: Linux authentication lines (sshd's Failed password, Invalid user and Accepted). Each
     becomes a standard `login` event.
-  - **patterns**: other plain lines. You give a regular expression per kind of line.
-- **Which health URLs to poll.** Attach proposes the URLs the services' own health checks use. The
-  service that must keep working is the mission.
-- **Which controls may be proposed.** Each is a fixed call to the app's admin API that applies it,
-  one that lifts it and one that reads whether it is on, for one exact target. Attach asks for the
-  app's admin token without showing it. With no control, the system is observed only.
+  - **patterns**: other plain lines, a regular expression per kind of line, which you give.
+- **Which health URLs to poll**: the URLs the services' own health checks use. The first one's service
+  is the mission, the one that must keep working.
+- **Which controls may be proposed**: none at first, so the system is observed only. Each control is a
+  fixed call to the app's admin API that applies it, one that lifts it and one that reads whether it is
+  on, for one exact target; you add them to the adapter's `adapter.json` later, and `bounded-agent review`
+  applies them.
+
+A no writes nothing. To change what attach proposes, say yes and edit `adapter.json` afterwards, or
+give other answers with `--answers` (the keys are below).
 
 **Success looks like** `Attached <system>'s folder: ~/.bounded-response-conf/systems/<system>`.
 

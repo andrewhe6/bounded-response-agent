@@ -77,7 +77,7 @@ bounded-agent review <system>              # the review again, later: one confir
 ```
 
 1. **Attach** finds the system and reads its [agent contract](docs/contracts/agent-contract-v1/README.md),
-   or adds an adapter for an app that has none. It watches at once, and drafts what Bounded Response knows
+   or proposes an adapter for an app that has none, which you confirm once. It watches at once, and drafts what Bounded Response knows
    about the system. Your app's own files never change.
 2. **Review**, straight after at a terminal, shows the draft and asks one question: **Let Bounded Response
    act?** Until you say yes, it only watches, and refuses every control. `--yes` stops before the review.

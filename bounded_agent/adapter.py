@@ -2,7 +2,8 @@
 
 `bounded-agent attach` offers it when no service of a project answers the contract. From the
 project's `docker compose config` (compose.py: services, health checks, ports, networks; never its
-environment) it proposes, and the person confirms:
+environment) it proposes everything it can find, and the person confirms it once (EASE-6, D67); only
+what it can't find is asked, and no admin call, so the app is observed only until its adapter.json names one:
 
 - **logs**: which services' output the adapter reads. Their output reaches it through Docker's GELF
   logging driver, set for those services in the override, sent to the adapter's UDP port on
@@ -61,6 +62,33 @@ HEALTH_URL = re.compile(r"https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::(?P<
 KINDS = ["restrict_flow", "block_destination", "revoke_credential", "disable_account", "isolate_host", "failover",
          "degrade", "repair"]
 OUTCOMES = {"allowed", "denied", "failed", "observed"}
+
+
+class Defaults(Asker):
+    """EASE-6 (D67): how attach proposes an adapter. Every question with a default takes it unasked; one
+    without (what attach can't find) is asked of the person, or a script's answer is used. A script's answer
+    always counts. The person then confirms the whole proposal once."""
+
+    def __init__(self, person: Asker) -> None:  # noqa: D107 - the person's asker, shared answers
+        self.person, self.answers = person, person.answers
+        self.interactive, self.assume_yes, self.say = person.interactive, person.assume_yes, person.say
+
+    def text(self, key: str, question: str, *, default: str | None = None,
+             check: Callable[[str], str] | None = None) -> str:
+        if key in self.answers or default is None:
+            return self.person.text(key, question, default=default, check=check)
+        return (check or (lambda value: value))(default)
+
+    def yes(self, key: str, question: str, *, default: bool = False) -> bool:
+        return self.person.yes(key, question, default=default) if key in self.answers else default
+
+    def choose(self, key: str, question: str, options, *, default: str | None = None) -> str:
+        if key in self.answers or default is None:
+            return self.person.choose(key, question, options, default=default)
+        return default
+
+    def secret(self, key: str, question: str, *, check: Callable[[str], str]) -> str:
+        return self.person.secret(key, question, check=check)
 
 
 def template_module():
@@ -384,11 +412,15 @@ def _kinds(value: str) -> list[str]:
     return kinds
 
 
-def service_log(service: str, asker: Asker, guess: Guess | None = None) -> dict[str, Any]:
+def service_log(service: str, asker: Asker, guess: Guess | None = None,
+                formats: dict[str, str] | None = None) -> dict[str, Any]:
     """How the adapter reads one service's output: a format the person chooses, or their patterns.
-    The format its lines read as is proposed (Q18c); with none, a script must name it."""
+    The format its lines read as is proposed (Q18c); with none, a script must name it. `formats`
+    records the one chosen, for the proposal attach shows (EASE-6)."""
     chosen = asker.choose(f"log_format_{service}", f"How does {service} write its output?", FORMATS,
                           default=guess.format if guess else None)
+    if formats is not None:
+        formats[service] = chosen
     if chosen == "access":
         return access_log(service)
     if chosen == "json":
@@ -461,16 +493,20 @@ def ask_actions(asker: Asker) -> list[dict[str, Any]]:
 
 
 def plan(location: Location, asker: Asker, say: Callable[[str], None], system: str, *,
-         labeled: dict[str, str] | None = None, runner=None) -> dict[str, Any]:
+         labeled: dict[str, str] | None = None, runner=None, person: Asker | None = None,
+         formats: dict[str, str] | None = None) -> dict[str, Any]:
     """The adapter's configuration, from the project's config and the person's answers. `labeled`
     maps the services a Compose label names to their format (Q18d): they are read, and the label
-    adds no admin call. Otherwise each service's format is proposed from its own lines (Q18c)."""
+    adds no admin call. Otherwise each service's format is proposed from its own lines (Q18c). With
+    `asker` a proposal's (`Defaults`, EASE-6), `person` is asked what attach can't find: a service
+    whose format nothing proposes, and a health URL when no health check names one."""
+    person = person or asker
     names = sorted(location.summary.services)
     logs = asker.answers.get("logs")
     if logs is None and labeled:
         for service, form in labeled.items():  # the label answers the format question
             asker.answers.setdefault(f"log_format_{service}", form)
-        logs = [service_log(service, asker) for service in sorted(labeled)]
+        logs = [service_log(service, asker, formats=formats) for service in sorted(labeled)]
     elif logs is None:
         guesses: dict[str, Guess | None] = {}
 
@@ -486,7 +522,9 @@ def plan(location: Location, asker: Asker, say: Callable[[str], None], system: s
         chosen = _services(asker.text("log_services", f"Which services' output should the adapter read? "
                                                       f"({', '.join(names)}; comma-separated)",
                                       default=",".join(readable or names)), names)
-        logs = [service_log(service, asker, guessed(service)) for service in chosen]
+        # A service whose format no guess proposes is the person's to describe, every question of it.
+        logs = [service_log(service, asker if (guessed(service) or Guess(None, 0, 0)).format else person,
+                            guessed(service), formats) for service in chosen]
     counters = asker.answers.get("counters")
     if counters is None:  # the access format's request counter, which the anomaly detector learns
         counters = [REQUEST_COUNTER] if any(rule.get("event_type") == "http_request" for log in logs
@@ -496,9 +534,11 @@ def plan(location: Location, asker: Asker, say: Callable[[str], None], system: s
     if health is None:
         health = [{"service": service, "url": url} for service, url in proposed
                   if asker.yes(f"health_{service}", f"Poll {url} for {service}'s health?", default=True)]
-        while asker.yes("more_health", "Add a health URL?"):
-            service = asker.choose("health_service", "  For which service?", [(name, "") for name in names])
-            health.append({"service": service, "url": asker.text("health_url", f"  The URL (http://{service}:<port>/...)")})
+        # EASE-6: with none found, the person is asked for one (Enter adds it).
+        while (asker if health else person).yes("more_health", "Add a health URL?", default=not health):
+            service = person.choose("health_service", "  For which service?", [(name, "") for name in names])
+            health.append({"service": service, "url": person.text("health_url",
+                                                                  f"  The URL (http://{service}:<port>/...)")})
     if not health:
         raise ValueError("The adapter needs at least one health URL: the mission's service must say whether it works.")
     mission = asker.choose("mission_service", "Which service is the mission: the one that must keep working?",
@@ -535,10 +575,30 @@ def _is_access(log: dict[str, Any]) -> bool:
             and all(rule.get("event_type") == "http_request" for rule in rules.values()))
 
 
+def proposal(project: str, system: str, config: dict[str, Any], formats: dict[str, str],
+             services: list[str]) -> list[str]:
+    """EASE-6: the adapter attach proposes, as the person confirms it: what it reads and how, what it polls,
+    the mission, and that it is observed only until adapter.json names an admin call."""
+    read = [log["gelf"] for log in config["logs"] if "gelf" in log]
+    lines = [f"The adapter for {project} (system {system}):",
+             "  reads: " + ", ".join(f"{service} ({formats.get(service, 'as given')})" for service in read)]
+    unread = [service for service in services if service not in read]
+    if unread:
+        lines.append(f"  not read: {', '.join(unread)} (no format reads most of their output, or not chosen)")
+    lines += ["  health: " + ", ".join(f"{item['service']} {item['url']}" for item in config["health"]),
+              f"  mission: {config['mission']['requirement']} (business counted in {config['business']['unit']})",
+              f"  controls: {len(config['actions'])}" + ("" if config["actions"] else
+                                                         ": none, so Bounded Response only observes it until its "
+                                                         "adapter.json names an admin call")]
+    return lines
+
+
 def offer(location: Location, asker: Asker, say: Callable[[str], None], *, name: str | None,
           container: bool, labeled: dict[str, str] | None = None, runner=None) -> Attached | None:
-    """Attach's offer for a project that serves no contract: the adapter's record, or None. A project
-    whose services' labels name their log format (Q18d) gets one without the question."""
+    """Attach's offer for a project that serves no contract: the adapter's record, or None. Attach
+    proposes everything it can find and the person confirms it once (EASE-6, D67): only what it can't
+    find is asked, and no admin call, so the app is observed until its adapter.json names one (EASE-7). A
+    project whose services' labels name their log format (Q18d) was confirmed by attaching it."""
     project = location.project.name
     say(f"No service of {project} answers the agent contract. Bounded Response can add an adapter: one more service in "
         f"{project}'s project that turns its output, health checks and admin calls into the contract, without "
@@ -546,16 +606,24 @@ def offer(location: Location, asker: Asker, say: Callable[[str], None], *, name:
     if labeled:
         say(f"Its label names how to read {', '.join(f'{service} ({form})' for service, form in sorted(labeled.items()))}"
             ": the adapter watches only, with no admin call.")
-    elif not asker.yes("adapter", f"Write an adapter for {project}?", default=True):
+    if not labeled and asker.answers.get("adapter") is False:  # a script that wants none needs no proposal
         say("No adapter: serve the contract natively with contract_kit instead (docs/guides/attach.md).")
         return None
     from bounded_agent.attach import Stop, _not_elsewhere, _system
+    proposing, formats = Defaults(asker), {}
     # A project whose label names one service's output is named after that service (the SSH host's
     # `bastion`, say); any other after its project.
     named = system_name(next(iter(labeled))) if labeled and len(labeled) == 1 else system_name(project)
-    system = asker.text("system", "The system's short name", default=name or named, check=_system)
+    system = proposing.text("system", "The system's short name", default=name or named, check=_system)
     _not_elsewhere(system, location)
-    config = plan(location, asker, say, system, labeled=labeled, runner=runner)
+    config = plan(location, proposing, say, system, labeled=labeled, runner=runner, person=asker, formats=formats)
+    for line in proposal(project, system, config, formats, sorted(location.summary.services)):
+        say(line)
+    if not labeled and not asker.yes("adapter", f"Add this adapter to {project}?", default=True):
+        say(f"Nothing written. Say yes and edit {system}'s adapter.json afterwards (bounded-agent review {system} "
+            "applies it), give other answers in --answers (docs/guides/attach.md), or serve the contract natively "
+            "with contract_kit.")
+        return None
     ports = host_ports(system)
     # The adapter's listener checks the Host it is reached by against the port it listens on, so it
     # listens on the very ports it publishes (found live, Q7: 8790 inside, 8792 outside, every read

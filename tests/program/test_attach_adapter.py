@@ -274,3 +274,52 @@ def test_the_proposed_format_is_the_default_and_the_readable_services_are_read(h
     assert config["logs"][1]["type_field"] == "event"
     assert "db: no format reads at least half of its 1 lines." in said
     assert not any("ready to accept" in line or "bob" in line for line in said)
+
+
+# ----- EASE-6: an adapter in one confirmation (D67) -----
+
+def offered(home, monkeypatch, services, logs, reply=""):
+    """The adapter offered at a terminal: every question it asks, and what it said."""
+    found, docker = location(home, services=services)
+    docker.logs = logs
+    monkeypatch.setattr(adapter, "free_udp", lambda port: True)
+    monkeypatch.setattr(adapter.localhost, "listening", lambda port: False)
+    asked, said = [], []
+
+    def read(prompt):
+        asked.append(prompt)
+        if len(asked) > 12:
+            raise EOFError  # a question asked again and again ends the test
+        return reply(prompt) if callable(reply) else reply
+    asker = Asker(interactive=True, read=read, write=said.append)
+    record = adapter.offer(found, asker, said.append, name=None, container=False, runner=docker)
+    return record, asked, said
+
+
+def test_attach_proposes_the_adapter_and_asks_one_question(home, monkeypatch):
+    """What attach can find it proposes; the person confirms it once, and it observes only (no admin call)."""
+    record, asked, said = offered(home, monkeypatch, {"api": [port(9)], "worker": [], "db": []},
+                                  {"api": ACCESS * 3, "worker": AUTH, "db": ["ready to accept connections"]})
+    assert asked == ["Add this adapter to notes-demo? [Y/n]: "]
+    text = "\n".join(said)
+    assert "  reads: api (access), worker (auth)" in text and "  not read: db" in text
+    assert "  health: api http://api:8000/health, worker http://worker:8000/health" in text
+    assert "  mission: api keeps serving its users. (business counted in requests)" in text
+    assert "  controls: 0: none, so Bounded Response only observes it until its adapter.json names an admin call" in text
+    config = json.loads((record.folder / "adapter" / "adapter.json").read_text(encoding="utf-8"))
+    assert record.system == "notes_demo" and config["actions"] == [] and "admin_token" not in config["secrets"]
+    assert [log["gelf"] for log in config["logs"]] == ["api", "worker"] and config["mission"]["service"] == "api"
+    assert not (record.folder / "secrets" / adapter.ADMIN_TOKEN).exists()
+
+
+def test_only_what_attach_cant_find_is_asked_and_a_no_writes_nothing(home, monkeypatch):
+    """A service no format reads, alone, is the person's to describe; a no to the proposal writes nothing."""
+    replies = {"Choose 1-4: ": "1"}  # access lines, for the one service nothing proposes
+    record, asked, said = offered(home, monkeypatch, {"web": [port(9)]}, {"web": ["started", "ready"]},
+                                  reply=lambda prompt: replies.get(prompt, ""))
+    assert asked == ["Choose 1-4: ", "Add this adapter to notes-demo? [Y/n]: "]
+    assert record is not None and "  reads: web (access)" in "\n".join(said)
+    record, asked, said = offered(home, monkeypatch, {"api": [port(9)]}, {"api": ACCESS * 3},
+                                  reply=lambda prompt: "n" if prompt.startswith("Add this adapter") else "")
+    assert record is None and asked == ["Add this adapter to notes-demo? [Y/n]: "]
+    assert said[-1].startswith("Nothing written. Say yes and edit notes_demo's adapter.json afterwards")
