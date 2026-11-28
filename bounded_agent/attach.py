@@ -182,17 +182,24 @@ class Labeled:
         return locate.Location("compose", project=self.project, summary=self.summary)
 
 
-def label_of(service: compose.Service) -> tuple[str, str | int] | None:
-    """A service's `bounded-response.attach` label: ("contract", port) for a loopback port it
-    publishes, ("logs", format), or None when it has none or names something else (T39)."""
+def label_of(service: compose.Service) -> tuple[str, str | int] | tuple[str, int, str | None] | None:
+    """A service's `bounded-response.attach` label: ("contract", port, program) for a loopback port it
+    publishes, with the control program that runs in it when the label names one (`contract:8769
+    exec:contract-control`, EASE-5) or None; ("logs", format); or None when it has none. Anything else is
+    ("ignored", value) (T39)."""
     value = service.labels.get(LABEL)
     if value is None:
         return None
-    kind, _, rest = value.partition(":")
+    first, *more = value.split()
+    kind, _, rest = first.partition(":")
     if kind == "contract" and rest.isdigit() and any(
             port.published == int(rest) and port.loopback and port.protocol == "tcp" for port in service.ports):
-        return ("contract", int(rest))
-    if kind == "logs" and rest in LOG_FORMATS:
+        if not more:
+            return ("contract", int(rest), None)
+        program = more[0].partition(":")[2] if more[0].startswith("exec:") else ""
+        if len(more) == 1 and contract_settings.PROGRAM.fullmatch(program):
+            return ("contract", int(rest), program)
+    if kind == "logs" and rest in LOG_FORMATS and not more:
         return ("logs", rest)
     return ("ignored", value)
 
@@ -218,7 +225,7 @@ def labeled_projects(say: Callable[[str], None], *, runner=compose.docker_local.
                 logs[service.name] = label[1]
             else:
                 say(f"{project.name}: ignored {LABEL} on {service.name}; it is contract:<a loopback port the service "
-                    "publishes> or logs:access, logs:json or logs:auth.")
+                    "publishes>, with exec:<its control program> if it has one, or logs:access, logs:json or logs:auth.")
         if port is not None or logs:
             found.append(Labeled(project, summary, port, logs if port is None else {}))
     return found
@@ -257,6 +264,8 @@ def _not_elsewhere(system: str, location: locate.Location) -> None:
 def _controls(record: Attached, location: locate.Location, asker: Asker, say: Callable[[str], None], *,
               runner=compose.docker_local.run) -> None:
     default_service = record.service
+    program = None
+    question = ("control_via", f"How does Bounded Response send controls to {record.system}?", CONTROLS)
     if location.kind == "url":
         # FIX-11: found live, a contract URL got HTTP controls with tokens its system never holds (the warehouse's
         # adapter, whose controls go through contract-control). The project publishing the port, if one does, is
@@ -269,12 +278,23 @@ def _controls(record: Attached, location: locate.Location, asker: Asker, say: Ca
         say(f"{record.read_url} is published by the Compose project {location.project.name} (its service "
             f"{default_service}): its controls go over HTTP, with tokens it must hold, or through a program in one of "
             "its services.")
-    via = asker.choose("control_via", f"How does Bounded Response send controls to {record.system}?", CONTROLS,
-                       default="http")
+        via = asker.choose(*question, default="http")
+    else:
+        # EASE-5 (D67): a Compose project's controls go over HTTP unless the service's label names the control
+        # program that runs in it, or the answers say otherwise; nobody is asked.
+        service = location.summary.services.get(record.service or "")
+        label = label_of(service) if service is not None else None
+        program = label[2] if label is not None and label[0] == "contract" else None
+        via = asker.choose(*question) if asker.has("control_via") else "exec" if program else "http"
+        if program and via == "exec":
+            say(f"{record.service}'s label says its controls go through its program {program}.")
     record.control_via = via
     if via == "exec":
         if record.mode == "container":
             raise Stop("An instance in a container reaches no Docker: choose controls over HTTP for it.")
+        if program and not asker.has("exec_service") and not asker.has("exec_program"):
+            record.exec_service, record.exec_program = default_service, program
+            return
         if record.kind == "url":
             record.directory = str(location.project.directory)  # where `docker compose exec` runs (exec_dir)
         services = sorted(location.summary.services)

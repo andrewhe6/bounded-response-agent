@@ -49,6 +49,7 @@ a question that has none, and names its answers-file key.
 ```yaml
     labels:
       bounded-response.attach: "contract:8780"   # the agent contract, on this loopback port
+      # or "contract:8769 exec:contract-control": the contract, with the control program that runs here
       # or "logs:access", "logs:json", "logs:auth": its output, read through an adapter
 ```
 
@@ -56,9 +57,11 @@ With no name, attach lists the projects with a labeled service and asks one ques
 N projects, watching only?" A label never adds an action, automatic actions or a pin. Any other label
 value is ignored, with a note. With no labeled project, attach lists every project and asks which one.
 
-**The system serves the agent contract.** Attach says which port answers and for which system. Then
-it asks how controls are sent (over HTTP with the control token, or through the system's own control
-program). If this build ships a reviewed manifest for the system, it asks whether to use it.
+**The system serves the agent contract.** Attach says which port answers and for which system. Its
+controls go over HTTP, with the control token, unless the service's label names its own control program
+(`exec:<program>`), which attach then uses; nothing is asked. For a contract URL that a running project
+publishes, attach asks which way they go. If this build ships a reviewed manifest for the system, it asks
+whether to use it.
 
 **The system serves no contract.** Attach offers an **adapter**: one more service in the project that
 turns the app's output, health checks and admin calls into the contract. It asks:
@@ -202,7 +205,7 @@ give a file that holds it, as `<key>_file`.
 | --- | --- |
 | `attach_labeled` | Attach the labeled projects, watching only |
 | `project`, `system`, `read_url` | Which project, the system's short name, which listener serves reads |
-| `control_via` (`http` or `exec`), `control_url`, `exec_service`, `exec_program` | How controls reach the system. Asked for a Compose project, and for a contract URL that a running project publishes (attach finds it with its two read-only commands): `exec` runs a program in one of its services, as the warehouse lab's adapter does with `contract-control` |
+| `control_via` (`http` or `exec`), `control_url`, `exec_service`, `exec_program` | How controls reach the system. A Compose project's go over HTTP unless its label names a program or these keys say otherwise; asked only for a contract URL that a running project publishes (attach finds it with its two read-only commands): `exec` runs a program in one of its services, as the warehouse lab's adapter does with `contract-control` |
 | `committed_manifest` | Use the reviewed manifest this build ships for the system |
 | `model_provider` (`openai`, `gateway` or `none`), `base_url`, `model`, `api_key_file` | Setup's questions, when attach runs it first |
 | `adapter`, `log_services`, `logs`, `health`, `mission_service`, `mission_requirement`, `business_unit`, `actions`, `probes`, `counters`, `functions` | The adapter (`logs`, `health`, `actions` and `probes` take the template's `adapter.json` shapes) |

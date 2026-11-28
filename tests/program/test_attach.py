@@ -700,6 +700,43 @@ def test_several_systems_are_attached_then_reviewed_in_turn(home, monkeypatch):
     assert order == [("attach", "shop1"), ("attach", "shop2"), ("review", "shop1"), ("review", "shop2")]
 
 
+def test_a_label_may_name_the_control_program_and_nothing_else(home):
+    """EASE-5 (D67), T39: `contract:<port>` may add `exec:<program>`, the program that runs in the labeled
+    service; another word, a second program or a program name that isn't one is ignored with the label."""
+    published = (compose.Port("127.0.0.1", 8769, 8000, "tcp"),)
+
+    def labeled(value):
+        return attach.label_of(compose.Service("adapter", published, labels={attach.LABEL: value}))
+    assert labeled("contract:8769") == ("contract", 8769, None)
+    assert labeled("contract:8769 exec:contract-control") == ("contract", 8769, "contract-control")
+    for value in ("contract:8769 exec:Bad;rm", "contract:8769 exec:a exec:b", "contract:8769 run:contract-control",
+                  "contract:8769 exec:", "logs:access exec:contract-control", "contract:9999 exec:contract-control"):
+        assert labeled(value)[0] == "ignored", value
+
+
+def test_a_compose_projects_controls_go_over_http_unless_its_label_names_a_program(home, notes_listener):
+    """EASE-5 (D67): nobody is asked how a Compose project's controls go: over HTTP, unless the service's label
+    names its control program (or the answers say otherwise)."""
+    _, live = notes_listener
+    asked = []
+
+    def run(labels, answers=None):
+        asked.clear()
+        docker = FakeDocker(home / "project", {"api": [port(live)]}, labels=labels)
+        asker = Asker(answers or {}, interactive=True, read=lambda prompt: asked.append(prompt) or "",
+                      write=lambda text: None)
+        location = locate.resolve("notes-demo", asker, runner=docker, say=lambda text: None)
+        return attach.contract_step(location, asker, lambda text: None, name=None, container=False, runner=docker)
+    record = run({})
+    assert (record.control_via, record.exec_service, asked) == ("http", None, [])
+    record = run({"api": {attach.LABEL: f"contract:{live} exec:contract-control"}})
+    assert (record.control_via, record.exec_service, record.exec_program, asked) == ("exec", "api", "contract-control", [])
+    record = run({"api": {attach.LABEL: f"contract:{live} exec:contract-control"}}, {"control_via": "http"})
+    assert record.control_via == "http" and asked == []
+    record = run({}, {"control_via": "exec", "exec_service": "api", "exec_program": "notes-control"})
+    assert (record.control_via, record.exec_program) == ("exec", "notes-control")
+
+
 def test_a_labeled_system_is_drafted_even_when_this_build_ships_its_manifest(home, signin_listener):
     """Q18d: a label never adds a pin, so the sign-in app attached by its label is drafted and watched,
     though this build ships a pinned manifest for it."""

@@ -170,7 +170,8 @@ this section, these boundaries hold as written.
   container, and attach keeps only a project's services, loopback ports, health checks, networks and labels,
   never its environment, and of the logs only a count of the lines a format reads. A Compose label
   (`bounded-response.attach`) says only how a service attaches: it never adds an action, an automatic action
-  or a pin, and one that names anything but a loopback port the service publishes or a log format is ignored.
+  or a pin, and one that names anything but a loopback port the service publishes (with, beside it, the
+  control program that runs in that service, D67) or a log format is ignored.
   It writes only in the private and runtime folders, never in the attached project. It prints the
   `docker compose ... up -d` that starts the project with the override and runs exactly that command only
   after the person answers yes (D26 as amended for Q7; a script only with `run_up`); when the project already
