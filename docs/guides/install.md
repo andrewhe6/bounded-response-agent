@@ -1,8 +1,8 @@
 # Install Bounded Response
 
 Bounded Response installs like a program. You get one command, `bounded-agent`, in an environment
-of its own. The installer takes one line, and `bounded-agent setup` and
-[`bounded-agent attach`](attach.md) take it from there.
+of its own. The installer takes one line, and `bounded-agent setup`,
+[`bounded-agent attach`](attach.md) and its review take it from there, in one sitting.
 
 This is an educational program. Attach it only to local Docker Compose systems with synthetic data
 whose owners agreed. Never attach it to a real system, account, firewall or host.
@@ -93,7 +93,8 @@ Then run `bounded-agent setup`.
    lock's hash, so two installs of one release get the same bytes. A mismatch installs nothing.
 3. It checks that Docker with Compose v2 is there, and says so if it isn't.
 4. It runs `bounded-agent setup`. On a first install, when a Compose project is running, setup
-   offers to go on to `bounded-agent attach`.
+   names the projects that say how they attach (or the running ones) and offers to go on to
+   `bounded-agent attach`; that one yes is attach's too.
 
 It needs no administrator rights and changes nothing outside your user's folders.
 
@@ -116,8 +117,8 @@ bounded-agent setup
 
 It creates the private folder outside every repository. Then it asks which model to use:
 
-1. **openai**: OpenAI's API. Its URL is filled in. You give the model name (Enter takes
-   `gpt-4.1-nano`) and paste the API key.
+1. **openai** (Enter takes it): OpenAI's API, with `gpt-4.1-nano` (`--model` names another). You paste the
+   API key, or, when `OPENAI_API_KEY` is set in your shell, answer yes to use it.
 2. **gateway**: another OpenAI-compatible gateway that serves the Responses API. You give its base
    URL (HTTPS unless it is on `127.0.0.1`), the model name and the key.
 3. **none**: no model for now. Run `bounded-agent setup` again to add one.
@@ -129,16 +130,20 @@ computer. `aliases = true` in `overrides.toml` sends stable aliases instead of t
 computer (`127.0.0.1`) sends nothing anywhere. [What the model sees](../reference/model-inputs.md) lists every field.
 
 Setup takes the key without showing it, and never prints it. Then it makes the key that signs your
-reviews, and checks this computer. **Success looks like** `[ OK ]` on each check (`[WARN]` for no
-model) and `Setup OK.`
+reviews, and checks this computer, printing only the checks that warn or fail. **Success looks like**
+`5 check(s) passed.` (with no model, a `[WARN]` and 3) and `Setup OK.`
 
 Run again, setup keeps every file that exists. To change your model, edit or remove
 `overrides.toml` in the private folder and run setup again.
 
 For a script, give the answers as options: `bounded-agent setup --base-url <url> --model <name>
---key-file <a file holding the key>`, or `bounded-agent setup --no-model`.
+--key-file <a file holding the key>`, or `bounded-agent setup --no-model`. A script uses `OPENAI_API_KEY`
+only when its answers file says `"api_key_env": true`.
 
-Next: [attach a system](attach.md).
+On a first install, setup then names the running projects and, after one yes, goes on into
+[attach](attach.md) and its review: the whole first run in one sitting, as the
+[README](../../README.md#the-first-run-as-it-appears) shows it. Otherwise, next:
+[attach a system](attach.md).
 
 ## Where the files are
 

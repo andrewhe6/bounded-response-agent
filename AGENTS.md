@@ -64,7 +64,8 @@ this section, these boundaries hold as written.
 
 - This is an educational system. Execution may change only the local Docker labs, or another local Docker
   Compose project with synthetic data whose owner agreed, attached with `bounded-agent attach` (decision
-  D26): our own lab systems, other teams' Docker labs and off-the-shelf apps. Never connect controls to real
+  D26): our own lab systems, other teams' Docker labs and off-the-shelf apps; and the demo's synthetic sign-in
+  app, which `bounded-agent demo` runs in a loopback process of its own (D43). Never connect controls to real
   firewall, identity, endpoint, host or OT controls, or to a real system.
 - Never block real users, disable real accounts, terminate real sessions, alter real firewall rules, revoke
   real keys, kill real processes or modify another system.
@@ -154,7 +155,8 @@ this section, these boundaries hold as written.
 - The lab's read port (8765), control port (8766) and console (8767) bind to loopback only, and so do its
   agent-contract adapter (8769, lab 3.2.0) and the document portal's reads (8775), controls (8776, with
   provisioned tokens only) and console (8777), the sign-in app's contract (8780) and web app (8782), and the
-  range's contract (8785) and console (8787).
+  range's contract (8785) and console (8787), and so do the demo's sign-in app's contract (8771) and web app
+  (8773), which `bounded-agent demo` runs as a process, not in Docker.
 - No Docker socket mounts, privileged containers, host networking or unnecessary Linux capabilities.
 - Runtime credentials are generated at boot inside the lab and never returned to the host, the dashboard or a
   model. The adapter's scoped identity reaches `/control` and three verification steps only.
@@ -170,7 +172,8 @@ this section, these boundaries hold as written.
   container, and attach keeps only a project's services, loopback ports, health checks, networks and labels,
   never its environment, and of the logs only a count of the lines a format reads. A Compose label
   (`bounded-response.attach`) says only how a service attaches: it never adds an action, an automatic action
-  or a pin, and one that names anything but a loopback port the service publishes or a log format is ignored.
+  or a pin, and one that names anything but a loopback port the service publishes (with, beside it, the
+  control program that runs in that service, D67) or a log format is ignored.
   It writes only in the private and runtime folders, never in the attached project. It prints the
   `docker compose ... up -d` that starts the project with the override and runs exactly that command only
   after the person answers yes (D26 as amended for Q7; a script only with `run_up`); when the project already

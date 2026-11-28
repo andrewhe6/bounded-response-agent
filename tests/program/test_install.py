@@ -202,6 +202,46 @@ def test_setup_offers_openai_another_gateway_or_no_model_for_now(tmp_path, monke
     assert '"model_provider"' in capsys.readouterr().out
 
 
+def test_openai_asks_no_model_name_and_may_take_the_key_from_the_shell(tmp_path, monkeypatch, capsys):
+    """EASE-1 (D67): OpenAI takes the default model unasked, and the OPENAI_API_KEY this shell has set after one
+    yes, copied into the key file and never printed; the note on what a model is sent is one line."""
+    monkeypatch.setenv(paths.ENV, str(tmp_path / "conf"))
+    monkeypatch.setenv(firstrun.ENV_KEY, KEY)
+    asked = []
+    asker = Asker(interactive=True, read=lambda prompt: asked.append(prompt) or ("1" if prompt.startswith("Choose") else ""),
+                  secret=lambda prompt: pytest.fail("the key was asked for although the shell has it"),
+                  write=lambda text: None)
+    assert firstrun.main(asker=asker, check=False) == 0
+    assert asked == ["Choose 1-3 [openai]: ", f"Use the {firstrun.ENV_KEY} this shell has set? (copied into the key file, "
+                                              "never shown) [Y/n]: "]
+    folder = tmp_path / "conf"
+    overrides = (folder / "overrides.toml").read_text(encoding="utf-8")
+    assert f'model = "{firstrun.DEFAULT_MODEL}"' in overrides and f'base_url = "{firstrun.OPENAI}"' in overrides
+    assert (folder / "llm_gateway_key.txt").read_text(encoding="utf-8") == KEY + "\n"
+    out = capsys.readouterr().out
+    assert KEY not in out and firstrun.SENDS in out and "model-inputs.md" in firstrun.SENDS
+    assert "edit its model line" in out
+    # No to the shell's key: it is typed, without echo.
+    monkeypatch.setenv(paths.ENV, str(tmp_path / "typed"))
+    typed = Asker(interactive=True, read=lambda prompt: "1" if prompt.startswith("Choose") else "n",
+                  secret=lambda prompt: "typed-key-never-printed-0042", write=lambda text: None)
+    assert firstrun.main(asker=typed, check=False) == 0
+    assert (tmp_path / "typed" / "llm_gateway_key.txt").read_text(encoding="utf-8") == "typed-key-never-printed-0042\n"
+    # A script names another model with --model, and uses the shell's key only when its answers say so.
+    monkeypatch.setenv(paths.ENV, str(tmp_path / "script"))
+    assert firstrun.main(asker=Asker({"model_provider": "openai"}, interactive=False), check=False) == 1
+    assert '"api_key_file"' in capsys.readouterr().out and not (tmp_path / "script" / "overrides.toml").exists()
+    assert firstrun.main(asker=Asker({"model_provider": "openai", "model": "gpt-4.1-mini", "api_key_env": True},
+                                     interactive=False), check=False) == 0
+    assert 'model = "gpt-4.1-mini"' in (tmp_path / "script" / "overrides.toml").read_text(encoding="utf-8")
+    assert (tmp_path / "script" / "llm_gateway_key.txt").read_text(encoding="utf-8") == KEY + "\n"
+    # A gateway's key is never taken from OpenAI's variable.
+    monkeypatch.setenv(paths.ENV, str(tmp_path / "gateway"))
+    assert firstrun.main(asker=Asker({"base_url": "https://gateway.example.test/v1", "api_key_env": True},
+                                     interactive=False), check=False) == 1
+    assert KEY not in capsys.readouterr().out
+
+
 def test_a_setup_stopped_half_way_writes_no_model_settings(tmp_path, monkeypatch, capsys):
     """Found live (Q7): on Windows a closed input can look like a terminal. Setup then takes the
     defaults, stops at the key, and must leave no model settings without their key behind."""
@@ -282,17 +322,22 @@ def test_setup_runs_the_first_checks_and_says_what_comes_next(tmp_path, monkeypa
     from product.integration import Check
 
     monkeypatch.setenv(paths.ENV, str(tmp_path / "conf"))
-    monkeypatch.setattr(check_setup, "base_checks", lambda: [Check("OK", "Python", "3.14")])
+    monkeypatch.setattr(check_setup, "base_checks", lambda: [Check("OK", "Python", "3.14"),
+                                                             Check("WARN", "Model", "none set up", "bounded-agent setup")])
     answers = {"base_url": "https://gateway.example.test/v1", "api_key_file": str(tmp_path / "key.txt")}
     (tmp_path / "key.txt").write_text(KEY, encoding="utf-8")
     assert firstrun.main(asker=Asker(answers, interactive=False)) == 0
     out = capsys.readouterr().out
-    assert "[ OK ] Python: 3.14" in out and firstrun.NEXT in out and "bounded-agent attach" in firstrun.NEXT
+    assert firstrun.NEXT in out and "bounded-agent attach" in firstrun.NEXT
+    # EASE-1: only what warns or fails, and how many passed.
+    assert "[ OK ]" not in out and "[WARN] Model: none set up" in out and "1 check(s) passed." in out
+    assert "Setup OK." in out
 
 
-def first_install(tmp_path, monkeypatch, reply="", projects=("running(2)",), interactive=True):
+def first_install(tmp_path, monkeypatch, reply="", projects=("running(2)",), interactive=True, labeled=()):
     """`bounded-agent setup --offer-attach` as the installer runs it on a first install."""
     from bounded_agent import check_setup, compose
+    from bounded_agent.attach import Labeled
     from product.integration import Check
 
     monkeypatch.setenv(paths.ENV, str(tmp_path / "conf"))
@@ -302,16 +347,31 @@ def first_install(tmp_path, monkeypatch, reply="", projects=("running(2)",), int
                   read=lambda prompt: asked.append(prompt) or reply)
     found = [compose.Project(f"shop{index}", status, (tmp_path / "compose.yaml",))
              for index, status in enumerate(projects)]
-    status = firstrun.main(asker=asker, offer_attach=True, projects=lambda: found,
-                           attach=lambda location, asker: attached.append(location) or 0)
+    marked = [Labeled(project, compose.Summary(project.name, {}, ()), 8780) for project in found if project.name in labeled]
+    status = firstrun.main(asker=asker, offer_attach=True, projects=lambda: found, labeled=lambda: marked,
+                           attach=lambda location, onward: attached.append((location, onward.answers)) or 0)
     return status, asked, attached
 
 
 def test_a_first_install_offers_to_attach_a_running_project(tmp_path, monkeypatch, capsys):
     status, asked, attached = first_install(tmp_path, monkeypatch)
-    assert status == 0 and attached == [None]  # Enter takes yes: the guided attach, which asks which project
-    assert asked == ["A Compose project runs on this computer. Attach Bounded Response to it now? [Y/n]: "]
+    assert status == 0 and attached == [(None, {})]  # Enter takes yes: the guided attach, which asks which project
+    assert asked == ["A Compose project runs on this computer (shop0). Attach Bounded Response to it now? [Y/n]: "]
     assert firstrun.NEXT not in capsys.readouterr().out
+
+
+def test_one_yes_attaches_the_labeled_projects(tmp_path, monkeypatch, capsys):
+    """EASE-2 (D67): setup's offer names the projects that say how they attach, and its yes answers attach's
+    own "Attach these N projects, watching only?"."""
+    status, asked, attached = first_install(tmp_path, monkeypatch, projects=("running(2)", "running(1)"),
+                                            labeled=("shop0", "shop1"))
+    assert status == 0 and attached == [(None, {"attach_labeled": True})]
+    assert asked == ["2 Compose project(s) say how they attach (shop0, shop1). Attach Bounded Response to them now, "
+                     "watching only until you review? [Y/n]: "]
+    # No: nothing is attached, and nothing answers attach's question for a later run.
+    status, asked, attached = first_install(tmp_path, monkeypatch, reply="n", labeled=("shop0",))
+    assert status == 0 and attached == [] and len(asked) == 1 and "Attach Bounded Response to it now" in asked[0]
+    assert firstrun.NEXT in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("case", ["no", "nothing runs", "no terminal"])

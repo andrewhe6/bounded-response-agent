@@ -274,3 +274,156 @@ def test_the_proposed_format_is_the_default_and_the_readable_services_are_read(h
     assert config["logs"][1]["type_field"] == "event"
     assert "db: no format reads at least half of its 1 lines." in said
     assert not any("ready to accept" in line or "bob" in line for line in said)
+
+
+# ----- EASE-6: an adapter in one confirmation (D67) -----
+
+def offered(home, monkeypatch, services, logs, reply=""):
+    """The adapter offered at a terminal: every question it asks, and what it said."""
+    found, docker = location(home, services=services)
+    docker.logs = logs
+    monkeypatch.setattr(adapter, "free_udp", lambda port: True)
+    monkeypatch.setattr(adapter.localhost, "listening", lambda port: False)
+    asked, said = [], []
+
+    def read(prompt):
+        asked.append(prompt)
+        if len(asked) > 12:
+            raise EOFError  # a question asked again and again ends the test
+        return reply(prompt) if callable(reply) else reply
+    asker = Asker(interactive=True, read=read, write=said.append)
+    record = adapter.offer(found, asker, said.append, name=None, container=False, runner=docker)
+    return record, asked, said
+
+
+def test_attach_proposes_the_adapter_and_asks_one_question(home, monkeypatch):
+    """What attach can find it proposes; the person confirms it once, and it observes only (no admin call)."""
+    record, asked, said = offered(home, monkeypatch, {"api": [port(9)], "worker": [], "db": []},
+                                  {"api": ACCESS * 3, "worker": AUTH, "db": ["ready to accept connections"]})
+    assert asked == ["Add this adapter to notes-demo? [Y/n]: "]
+    text = "\n".join(said)
+    assert "  reads: api (access), worker (auth)" in text and "  not read: db" in text
+    assert "  health: api http://api:8000/health, worker http://worker:8000/health" in text
+    assert "  mission: api keeps serving its users. (business counted in requests)" in text
+    assert "  controls: 0: none, so Bounded Response only observes it until its adapter.json names an admin call" in text
+    config = json.loads((record.folder / "adapter" / "adapter.json").read_text(encoding="utf-8"))
+    assert record.system == "notes_demo" and config["actions"] == [] and "admin_token" not in config["secrets"]
+    assert [log["gelf"] for log in config["logs"]] == ["api", "worker"] and config["mission"]["service"] == "api"
+    assert not (record.folder / "secrets" / adapter.ADMIN_TOKEN).exists()
+
+
+def test_only_what_attach_cant_find_is_asked_and_a_no_writes_nothing(home, monkeypatch):
+    """A service no format reads, alone, is the person's to describe; a no to the proposal writes nothing."""
+    replies = {"Choose 1-4: ": "1"}  # access lines, for the one service nothing proposes
+    record, asked, said = offered(home, monkeypatch, {"web": [port(9)]}, {"web": ["started", "ready"]},
+                                  reply=lambda prompt: replies.get(prompt, ""))
+    assert asked == ["Choose 1-4: ", "Add this adapter to notes-demo? [Y/n]: "]
+    assert record is not None and "  reads: web (access)" in "\n".join(said)
+    record, asked, said = offered(home, monkeypatch, {"api": [port(9)]}, {"api": ACCESS * 3},
+                                  reply=lambda prompt: "n" if prompt.startswith("Add this adapter") else "")
+    assert record is None and asked == ["Add this adapter to notes-demo? [Y/n]: "]
+    assert said[-1].startswith("Nothing written. Say yes and edit notes_demo's adapter.json afterwards")
+
+
+# ----- EASE-7: controls from adapter.json, applied by a review (D67) -----
+
+TEMPLATE = Path(__file__).resolve().parents[2] / "templates" / "adapter"
+
+
+def wiki_with_an_adapter(home):
+    """A wiki attached through its adapter, reviewed, whose adapter was built from an adapter.json with one
+    admin call fewer than the one now in its folder."""
+    record = systems.Attached(system="wiki", kind="compose", read_url="http://127.0.0.1:8790",
+                              control_url="http://127.0.0.1:8791", project="wiki-demo",
+                              directory=str(home / "project"), files=[str(home / "project" / "compose.yaml")],
+                              service=adapter.SERVICE, read_identity="bearer", adapter=True, manifest="local",
+                              adapter_ports={"read": 8790, "control": 8791, "gelf": 12201}, log_services=["wiki"])
+    systems.save(record)
+    manifest = json.loads((TEMPLATE / "manifest.example.json").read_text(encoding="utf-8"))
+    manifest["actions"] = manifest["actions"][:2]  # the adapter it was built with declared two, and no repair
+    manifest.pop("repair_rules", None)
+    manifest["actions"][0]["label"] = "Reviewed wording"
+    reference = json.loads((TEMPLATE / "reference.example.json").read_text(encoding="utf-8"))
+    policy = reference["response_policies"][0]
+    policy["allowed_actions"].remove("restart_exporter")
+    policy["approval_required_for"].remove("restart_exporter")
+    (record.folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (record.folder / "reference.json").write_text(json.dumps(reference), encoding="utf-8")
+    config = json.loads((TEMPLATE / "adapter.example.json").read_text(encoding="utf-8"))
+    del config["secrets"]["admin_token"]  # the person added a call and forgot its secret
+    (record.folder / "adapter").mkdir()
+    adapter.config_path(record).write_text(json.dumps({**config, "actions": config["actions"][:2]}), encoding="utf-8")
+    adapter.mark_built(record)
+    adapter.config_path(record).write_text(json.dumps(config), encoding="utf-8")
+    fresh = json.loads((TEMPLATE / "manifest.example.json").read_text(encoding="utf-8"))
+    return record, fresh
+
+
+def test_a_review_applies_controls_added_to_adapter_json(home, monkeypatch):
+    from bounded_agent import attach, draft, review
+
+    record, fresh = wiki_with_an_adapter(home)
+    assert adapter.changed(record)
+    runs = []
+    monkeypatch.setattr(attach, "start_project", lambda record, commands, asker, say, **options: runs.append(commands)
+                        or True)
+    monkeypatch.setattr(draft, "draft", lambda client, **options: (fresh, {}))
+    (home / "admin.txt").write_text(ADMIN, encoding="utf-8")
+    said = []
+    asker = Asker({"app_admin_token_file": str(home / "admin.txt")}, interactive=False)
+    assert review.adapter_changes(record, asker, said.append) is None
+    text = "\n".join(said)
+    assert "adapter.json changed since its adapter was built" in text and ADMIN not in text
+    assert json.loads(adapter.config_path(record).read_text(encoding="utf-8"))["secrets"]["admin_token"] == \
+        "/run/secrets/app_admin_token"
+    assert (record.folder / "secrets" / adapter.ADMIN_TOKEN).read_text(encoding="utf-8").strip() == ADMIN
+    assert "app_admin_token" in (record.folder / adapter.OVERRIDE).read_text(encoding="utf-8")
+    assert runs and runs[0][0][-3:] == ["up", "-d", "--build"] and not adapter.changed(record)
+    manifest = json.loads((record.folder / "manifest.json").read_text(encoding="utf-8"))
+    assert [item["name"] for item in manifest["actions"]] == ["restrict_export_flow", "disable_account", "restart_exporter"]
+    assert manifest["actions"][0]["label"] == "Reviewed wording"  # what a person reviewed is kept
+    policy = json.loads((record.folder / "reference.json").read_text(encoding="utf-8"))["response_policies"][0]
+    assert "restart_exporter" in policy["allowed_actions"] and "restart_exporter" in policy["approval_required_for"]
+    assert "drafted: restart_exporter, each needing your approval" in said[-1]
+    assert review.adapter_changes(record, asker, said.append) is None  # unchanged now: nothing more to apply
+
+
+def test_a_no_to_the_rebuild_or_a_bad_adapter_json_changes_nothing(home, monkeypatch):
+    from bounded_agent import attach, review
+
+    record, _ = wiki_with_an_adapter(home)
+    before = (record.folder / "manifest.json").read_bytes()
+    monkeypatch.setattr(attach, "start_project", lambda *args, **options: False)
+    (home / "admin.txt").write_text(ADMIN, encoding="utf-8")
+    said = []
+    assert review.adapter_changes(record, Asker({"app_admin_token_file": str(home / "admin.txt")}, interactive=False),
+                                  said.append) == 1
+    assert adapter.changed(record) and (record.folder / "manifest.json").read_bytes() == before
+    assert "bounded-agent review wiki" in said[-1]
+    adapter.config_path(record).write_text('{"system": "wiki"}', encoding="utf-8")
+    said = []
+    assert review.adapter_changes(record, Asker({}, interactive=False), said.append) == 1
+    assert said[-1].startswith("adapter.json doesn't pass its check") and said[-1].endswith("Nothing changed.")
+    # A review of the system stops there too, before anything is shown or pinned.
+    said = []
+    assert review.review("wiki", Asker({"act": True}, interactive=False), said.append) == 1
+    assert said[-1].endswith("Nothing changed.")
+
+
+def test_merged_keeps_what_was_reviewed_and_drops_what_the_adapter_no_longer_declares():
+    from bounded_agent import review
+
+    manifest = json.loads((TEMPLATE / "manifest.example.json").read_text(encoding="utf-8"))
+    reference = json.loads((TEMPLATE / "reference.example.json").read_text(encoding="utf-8"))
+    policy = reference["response_policies"][0]
+    policy["autonomy"] = {"eligible_actions": ["restrict_export_flow"]}
+    manifest["actions"][1]["disruption"] = 7
+    fresh = json.loads(json.dumps(manifest))
+    fresh["actions"] = [item for item in fresh["actions"] if item["name"] != "restrict_export_flow"]
+    fresh["actions"][0]["target"], fresh["actions"][0]["disruption"] = "other-account", 2
+    out, ref, added, removed = review.merged(manifest, reference, fresh)
+    assert added == [] and removed == ["restrict_export_flow"]
+    assert out["actions"][0]["target"] == "other-account" and out["actions"][0]["disruption"] == 7
+    policy = ref["response_policies"][0]
+    assert "restrict_export_flow" not in policy["allowed_actions"] and "allow_export_flow" not in policy["allowed_actions"]
+    assert policy["autonomy"]["eligible_actions"] == []

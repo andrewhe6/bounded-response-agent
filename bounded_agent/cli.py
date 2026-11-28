@@ -4,6 +4,7 @@
     bounded-agent attach [LOCATION] [--yes]     attach Bounded Response to a system, guided (bounded_agent/attach.py);
                                                 runs setup first on a computer it hasn't prepared; with no
                                                 LOCATION, the projects whose labels say how they attach
+    bounded-agent demo [attack|stop]            try it with no Docker: a synthetic sign-in app on loopback (USE-1)
     bounded-agent list                          the attached systems, their instances and their pin state
     bounded-agent start SYSTEM | stop SYSTEM    one system's instance, in the background
     bounded-agent stop --all | start --again    every running instance, then the same ones again (the installer
@@ -15,6 +16,7 @@
     bounded-agent verify-system [SYSTEM]        attach's step: the system against the agent contract, read-only
     bounded-agent draft SYSTEM                  attach's step: a draft manifest from the system; never pinned
     bounded-agent review SYSTEM [--parts]       let it act: review the draft, pin it locally, give it its tokens
+                                                (--details, --edit, --reviewer NAME)
     bounded-agent requests [SYSTEM] [--dismiss ID]  what waits for you in each running instance (Q20), and what
                                                 expired unanswered
     bounded-agent approve ID [--yes]            approve one waiting request exactly, then its outcome
@@ -118,6 +120,13 @@ def parser() -> argparse.ArgumentParser:
     answers_option(attaching)
     folder_options(attaching, runtime=False)
 
+    trying = commands.add_parser("demo", help="try it with no Docker: a synthetic sign-in app on loopback, attached "
+                                              "with its shipped manifest (USE-1)")
+    trying.add_argument("step", nargs="?", choices=["start", "attack", "stop"], default="start",
+                        help="start it (the default), send failed sign-ins from a test client, or stop it and remove "
+                             "what it wrote")
+    folder_options(trying, runtime=False)
+
     commands.add_parser("list", help="the attached systems, their instances and their pin state")
     for verb, text in (("start", "start a system's instance in the background"), ("stop", "stop a system's instance"),
                        ("identities", "make a system's tokens and the override that mounts them"),
@@ -142,6 +151,12 @@ def parser() -> argparse.ArgumentParser:
         if verb == "review":
             command.add_argument("--parts", action="store_true",
                                  help="confirm each part of the draft in turn, instead of once for all")
+            command.add_argument("--details", action="store_true",
+                                 help="show every line of each part, instead of one summary line")
+            command.add_argument("--edit", action="store_true",
+                                 help="open the manifest and reference in an editor first")
+            command.add_argument("--reviewer", metavar="NAME",
+                                 help="the name the local lock records (default: this computer's user name)")
         folder_options(command, runtime=False)
 
     for verb, text in (("disable", "disable a system's instance in place: no scan, analysis or control"),
@@ -289,6 +304,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         from bounded_agent import firstrun
         return firstrun.main(base_url=args.base_url, model=args.model, key_file=args.key_file,
                              no_model=args.no_model, offer_attach=args.offer_attach)
+    if command == "demo":
+        from bounded_agent import demo
+        return {"start": demo.start, "attack": demo.attack, "stop": demo.stop}[args.step]()
     if command == "attach":
         from bounded_agent import attach
         return attach.attach(args.location, asker_for(args), name=args.name, port=args.port, container=args.container)
@@ -369,7 +387,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                                limit=max(1, args.limit))
     if command == "review":
         from bounded_agent import review
-        return review.review(args.system, asker_for(args), parts=args.parts)
+        return review.review(args.system, asker_for(args), parts=args.parts, details=args.details, edit=args.edit,
+                             reviewer=args.reviewer)
     if command == "check":
         from bounded_agent import check_setup
         return check_setup.main(["--no-lab"] if args.no_lab else [])

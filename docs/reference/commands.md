@@ -13,13 +13,14 @@ Every command but `list` and `version` takes `--config-dir DIR` (the private fol
 | `setup` | Creates the private folder, asks for a model, and checks this computer. Options: `--base-url`, `--model`, `--key-file FILE`, `--no-model`, `--offer-attach` |
 | `check [<system>]` | Checks this computer's setup, or one system's. It prints no secret, and says how to fix each problem. `--no-lab` skips the live checks; `--runtime-dir DIR` |
 | `version` | Prints the version, the private folder, the runtime folder and the dependency lock's digest |
+| `demo [attack\|stop]` | Try it with no Docker: runs a synthetic copy of the lab's sign-in app on loopback (127.0.0.1:8771, its web app on 8773), attaches to it with the manifest this build ships, and opens the dashboard. `attack` sends failed sign-ins from a test client; `stop` detaches it, stops the app and removes what the demo wrote |
 
 ## Attach a system
 
 | Command | What it does |
 | --- | --- |
 | `attach [<location>]` | Attaches a system: a Compose project, its folder, a loopback contract URL, or an attached system to go on with. With no location, every labeled project. Options: `--yes`, `--name NAME`, `--port N`, `--container`, `--answers FILE` |
-| `review <system>` | Reviews the draft, pins it and lets Bounded Response act, with one confirmation. Options: `--parts` (confirm each part), `--answers FILE` |
+| `review <system>` | Reviews the draft, pins it and lets Bounded Response act, with one confirmation. One line a part; options: `--details` (every line), `--parts` (confirm each part), `--edit` (open the files in an editor first), `--reviewer NAME` (default: this computer's user name), `--answers FILE` |
 | `detach <system>` | Stops its instance and, after asking, removes its folders; first it offers to keep a copy of its decision history. Option: `--answers FILE` |
 
 Attach's steps, each a command of its own:

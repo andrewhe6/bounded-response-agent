@@ -67,10 +67,16 @@ def test_nothing_is_pinned_until_every_part_is_confirmed(home):
     said = []
     assert pinned(record, said, act=False) == 1  # Q19a: one screen, one question, answered no
     text = "\n".join(said)
+    for part in ("Wording: Notes service", "Detection:", "Comparison:", "Reference:", "Policy:", "--details"):
+        assert part in text, part  # EASE-4: one line a part
+    assert "never proof of intent" not in text and "Title: Notes service" not in text
+    assert "Nothing pinned and nothing changed" in said[-1]
+    said = []
+    assert review.review(record.system, Asker({"act": False}, interactive=False), said.append, details=True) == 1
+    text = "\n".join(said)
     for part in ("Wording:", "Detection:", "Comparison:", "Reference:", "Policy:", "never proof of intent",
                  "Title: Notes service"):
         assert part in text, part
-    assert "Nothing pinned and nothing changed" in said[-1]
     assert {name: (record.folder / name).read_bytes() for name in before} == before
     said = []
     assert walked(record, said, confirm_comparison=False) == 1  # --parts walks, and stops where it isn't confirmed
@@ -163,18 +169,22 @@ def test_files_changed_during_the_review_are_not_pinned(home):
                             encoding="utf-8")
         return "y"
     said = []
-    asker = Asker({"open_editor": False, "reviewer": "Ana"}, interactive=True, read=read, write=said.append)
+    asker = Asker({"reviewer": "Ana"}, interactive=True, read=read, write=said.append)
     assert review.review("notes", asker, said.append, now=NOW) == 1
     assert "changed during the review" in said[-1] and not (home / "conf" / local_lock.LOCK).exists()
 
 
 def test_the_review_opens_the_editor_on_request_and_checks_the_draft(home):
     record = attached(home)
-    opened = []
-    replies = iter(["y", "", *["y"] * 5, "Ana"])
-    asker = Asker(interactive=True, read=lambda question: next(replies), write=lambda text: None)
-    assert review.review("notes", asker, lambda text: None, open_files=opened.extend, now=NOW) == 0
+    opened, asked = [], []
+    replies = iter(["", *["y"] * 6])
+    asker = Asker(interactive=True, read=lambda question: asked.append(question) or next(replies),
+                  write=lambda text: None)
+    assert review.review("notes", asker, lambda text: None, open_files=opened.extend, now=NOW, edit=True) == 0
     assert opened == [record.folder / "manifest.json", record.folder / "reference.json"]
+    # EASE-4: the editor only with --edit, and no name asked: the lock records this computer's user.
+    assert asked[0].startswith("Press Enter when you have saved") and not any("name" in item for item in asked)
+    assert local_lock.entries(home / "conf")[0]["notes"]["reviewer"] == review._user()
     broken = attached(home, "broken")
     (broken.folder / "manifest.json").write_text("{}", encoding="utf-8")
     said = []
@@ -274,7 +284,9 @@ def test_the_drafted_sign_in_apps_offers_let_one_confirmation_limit_a_client_on_
                            runner=docker, visible=visible, agent=agent)
     text = "\n".join(said)
     assert status == 0, text
-    assert "Never acted on (client): 127.0.0.1, ::1" in text and "Never acted on (account): admin" in text
+    # EASE-4: the policy's line says what may run on its own and what is never acted on.
+    assert "Policy: rate_limit_logins may run on its own within the automatic limits; 4 control(s) need your " \
+           "approval; never acted on: account admin; client 127.0.0.1, ::1" in text
     assert "rate_limit_logins may run on its own for one client outside the protected ones, for at most 300" in text
     override = record.folder / identities.OVERRIDE
     command = ["docker", "compose", "-p", "signin-demo", "-f", str(home / "project" / "compose.yaml"), "-f",
@@ -315,7 +327,7 @@ def test_a_no_writes_nothing_and_the_protected_targets_can_be_edited(home):
     asker = Asker({"act": False, "protected.client": "127.0.0.1, ::1, 198.51.100.99", "autonomy.rate_limit_logins": True},
                   interactive=False)
     assert review.review("signin", asker, said.append, now=NOW, visible=visible, agent=agent) == 1
-    assert "Never acted on (client): 127.0.0.1, ::1, 198.51.100.99" in "\n".join(said)  # shown, then declined
+    assert "client 127.0.0.1, ::1, 198.51.100.99" in "\n".join(said)  # shown, then declined
     assert {path.name: path.read_bytes() for path in record.folder.iterdir() if path.is_file()} == before
     assert not (record.folder / "secrets").exists() and not (home / "conf" / local_lock.LOCK).exists()
     assert visible.runs == [] and agent.calls == []
@@ -331,3 +343,23 @@ def test_a_no_writes_nothing_and_the_protected_targets_can_be_edited(home):
     policy = json.loads(load("signin", local=True).reference_path.read_text(encoding="utf-8"))["response_policies"][0]
     assert "autonomy" not in policy and "actions" not in policy["limits"] and visible.runs == []
     assert "Start its instance to let it act: bounded-agent start signin" in said[-1]
+
+
+def test_the_short_screen_never_hides_an_action_allowed_without_approval(home):
+    """EASE-4 (D67): one line a part, but the policy's line still says what runs without a person; `--reviewer`
+    names the lock's reviewer, and a bad one stops before anything is shown."""
+    record = attached(home)
+    manifest = json.loads((record.folder / "manifest.json").read_text(encoding="utf-8"))
+    reference = json.loads((record.folder / "reference.json").read_text(encoding="utf-8"))
+    policy = review._policy(manifest, reference)
+    first = next(item["name"] for item in manifest["actions"] if not item.get("autonomy"))
+    policy["approval_required_for"] = [name for name in policy.get("approval_required_for", []) if name != first]
+    line = review.summarize(manifest, reference)["policy"]
+    assert f"{first} allowed without approval: check this" in line and "never acted on:" in line
+    assert review.short_todo("no list here", record.folder) == ["no list here"]
+    said = []
+    assert review.review("notes", Asker({"act": True}, interactive=False), said.append, now=NOW, reviewer="Ana B") == 0
+    assert local_lock.entries(home / "conf")[0]["notes"]["reviewer"] == "Ana B"
+    said = []
+    assert review.review("notes", Asker({"act": True}, interactive=False), said.append, reviewer=" ") == 1
+    assert said == ["--reviewer: A name of up to 80 characters."]

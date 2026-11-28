@@ -2,7 +2,8 @@
 
 `bounded-agent attach` connects Bounded Response to a system in one command. It finds the system,
 checks it, drafts what Bounded Response knows about it, and starts an instance that watches it at
-once. `bounded-agent review` then lets Bounded Response act, with one confirmation.
+once. At a terminal it then goes straight on into the review, which lets Bounded Response act with one
+confirmation; `bounded-agent review` runs the review again at any time.
 
 [Attach: how it works](../parts/attach.md) explains what happens inside.
 
@@ -48,6 +49,7 @@ a question that has none, and names its answers-file key.
 ```yaml
     labels:
       bounded-response.attach: "contract:8780"   # the agent contract, on this loopback port
+      # or "contract:8769 exec:contract-control": the contract, with the control program that runs here
       # or "logs:access", "logs:json", "logs:auth": its output, read through an adapter
 ```
 
@@ -55,30 +57,39 @@ With no name, attach lists the projects with a labeled service and asks one ques
 N projects, watching only?" A label never adds an action, automatic actions or a pin. Any other label
 value is ignored, with a note. With no labeled project, attach lists every project and asks which one.
 
-**The system serves the agent contract.** Attach says which port answers and for which system. Then
-it asks how controls are sent (over HTTP with the control token, or through the system's own control
-program). If this build ships a reviewed manifest for the system, it asks whether to use it.
+**The system serves the agent contract.** Attach says which port answers and for which system. Its
+controls go over HTTP, with the control token, unless the service's label names its own control program
+(`exec:<program>`), which attach then uses; nothing is asked. For a contract URL that a running project
+publishes, attach asks which way they go. If this build ships a reviewed manifest for the system, it asks
+whether to use it.
 
 **The system serves no contract.** Attach offers an **adapter**: one more service in the project that
-turns the app's output, health checks and admin calls into the contract. It asks:
+turns the app's output, health checks and admin calls into the contract. It proposes everything it can
+find, shows it, and asks one question, **Add this adapter to <project>?** Only what it can't find is
+asked: a service whose output no format reads, or a health URL when no health check names one.
 
-- **Which services' output to read.** The override sends each one's output to the adapter through
-  Docker's GELF logging driver, on loopback. `docker compose logs` keeps working.
-- **How each service writes its output.** Attach reads the service's last 50 lines and proposes the
+- **Which services' output to read**: those whose output a format reads. The override sends each one's
+  output to the adapter through Docker's GELF logging driver, on loopback. `docker compose logs` keeps
+  working.
+- **How each service writes its output.** Attach reads the service's last 50 lines and takes the
   format that reads the most of them, if it reads at least half:
   - **access**: web access lines, as nginx, Apache, gunicorn, uvicorn, Flask and Express write them.
     Each request becomes an `http_request` event. 401, 403 and 407 are *denied*, other 4xx and 5xx
     *failed*, 2xx and 3xx *allowed*. Query strings are never kept.
-  - **json**: one JSON object per line. You name the field that says what happened, the values that
-    become events, the field that says how it went, and the fields to keep.
+  - **json**: one JSON object per line: the field that says what happened, the values that become
+    events, the field that says how it went, and the fields to keep.
   - **auth**: Linux authentication lines (sshd's Failed password, Invalid user and Accepted). Each
     becomes a standard `login` event.
-  - **patterns**: other plain lines. You give a regular expression per kind of line.
-- **Which health URLs to poll.** Attach proposes the URLs the services' own health checks use. The
-  service that must keep working is the mission.
-- **Which controls may be proposed.** Each is a fixed call to the app's admin API that applies it,
-  one that lifts it and one that reads whether it is on, for one exact target. Attach asks for the
-  app's admin token without showing it. With no control, the system is observed only.
+  - **patterns**: other plain lines, a regular expression per kind of line, which you give.
+- **Which health URLs to poll**: the URLs the services' own health checks use. The first one's service
+  is the mission, the one that must keep working.
+- **Which controls may be proposed**: none at first, so the system is observed only. Each control is a
+  fixed call to the app's admin API that applies it, one that lifts it and one that reads whether it is
+  on, for one exact target; you add them to the adapter's `adapter.json` later, and `bounded-agent review`
+  applies them ([controls from adapter.json](#controls-from-adapterjson)).
+
+A no writes nothing. To change what attach proposes, say yes and edit `adapter.json` afterwards, or
+give other answers with `--answers` (the keys are below).
 
 **Success looks like** `Attached <system>'s folder: ~/.bounded-response-conf/systems/<system>`.
 
@@ -124,11 +135,16 @@ once. With none, the instance maps the system the first time it starts with a mo
 
 ## 4. Let it act: review and pin
 
+At a terminal, attach goes on into the review once the instance runs and the Mapper agent has started; with
+several projects, it attaches every one first, then reviews each in turn. `--yes` and a script stop before the
+review, and so does a project you start yourself. Run it again, or later, with:
+
 ```
 bounded-agent review <system> [--parts]
 ```
 
-Read the draft's TODO list first; the review can open the files in your editor. Remove a rule that
+The review starts with the draft's TODO list, one line an item (`TODO.md` in the system's folder has each in
+full); `--edit` opens the files in your editor first. Remove a rule that
 would flag ordinary work, and fix any wording.
 
 **The comparison is the one part the draft leaves to you.** It says what activity groups into units,
@@ -143,7 +159,8 @@ Before the question, the review asks what a drafted policy lacks:
 - for each temporary rate limit on an address, **"May Bounded Response limit one client on its own,
   for at most 5 minutes?"** A yes allows it at most three times a client in 15 minutes.
 
-Then it shows five parts at once, the Mapper agent's map when there is one, and the saved options:
+Then it shows the five parts, one line each (`--details` shows every line), the Mapper agent's map when
+there is one, and the saved options:
 
 | Part | What you check |
 | --- | --- |
@@ -157,7 +174,8 @@ It asks one question: **Let Bounded Response act? [y/N]** (`--parts` confirms ea
 Nothing is written or pinned until you say yes. Then it:
 
 1. writes the files as you confirmed them, and pins their digests in the **local lock**, with your
-   name and the time, signed with the key that setup made;
+   name (this computer's user name, or the one `--reviewer` gives) and the time, signed with the key that
+   setup made;
 2. for a system watched without tokens, makes them and restarts your project once, after your yes;
 3. restarts the instance once, so it reads the pin.
 
@@ -167,8 +185,8 @@ instance for <system>`.
 
 ## 5. Run, watch, stop
 
-Attach ends by starting the instance in the background, on a free loopback port from 8001. It prints
-the dashboard's link and opens it. [commands.md](../reference/commands.md) lists every command; the
+Attach starts the instance in the background, on a free loopback port from 8001. After the review, it
+prints the dashboard's link and opens it. [commands.md](../reference/commands.md) lists every command; the
 ones you use every day are in the [README](../../README.md#every-day), and
 [answering requests](../parts/answering-requests.md) explains approvals.
 
@@ -194,7 +212,7 @@ give a file that holds it, as `<key>_file`.
 | --- | --- |
 | `attach_labeled` | Attach the labeled projects, watching only |
 | `project`, `system`, `read_url` | Which project, the system's short name, which listener serves reads |
-| `control_via` (`http` or `exec`), `control_url`, `exec_service`, `exec_program` | How controls reach the system. Asked for a Compose project, and for a contract URL that a running project publishes (attach finds it with its two read-only commands): `exec` runs a program in one of its services, as the warehouse lab's adapter does with `contract-control` |
+| `control_via` (`http` or `exec`), `control_url`, `exec_service`, `exec_program` | How controls reach the system. A Compose project's go over HTTP unless its label names a program or these keys say otherwise; asked only for a contract URL that a running project publishes (attach finds it with its two read-only commands): `exec` runs a program in one of its services, as the warehouse lab's adapter does with `contract-control` |
 | `committed_manifest` | Use the reviewed manifest this build ships for the system |
 | `model_provider` (`openai`, `gateway` or `none`), `base_url`, `model`, `api_key_file` | Setup's questions, when attach runs it first |
 | `adapter`, `log_services`, `logs`, `health`, `mission_service`, `mission_requirement`, `business_unit`, `actions`, `probes`, `counters`, `functions` | The adapter (`logs`, `health`, `actions` and `probes` take the template's `adapter.json` shapes) |
@@ -236,6 +254,39 @@ Gate. So you add a system by describing it, not by changing Bounded Response.
 
 A system the contract can't describe needs a Python connector of its own:
 [connectors.md](../reference/connectors.md).
+
+## Controls from adapter.json
+
+An app attached through the adapter starts with no control. To add one, edit
+`~/.bounded-response-conf/systems/<system>/adapter/adapter.json` and add an entry to `actions`: a fixed call
+to the app's admin API that applies the control, one that lifts it, and one that reads whether it is on,
+for one exact target. For example:
+
+```json
+{
+  "name": "disable_account", "kind": "disable_account", "target": "editor-17", "disruption": 3,
+  "description": "Disable one editor account.", "reversal": "enable_account",
+  "apply": {"method": "POST", "url": "http://web:8080/admin/users/editor-17/disable"},
+  "lift": {"method": "POST", "url": "http://web:8080/admin/users/editor-17/enable"},
+  "state": {"method": "GET", "url": "http://web:8080/admin/users/editor-17", "field": "disabled", "equals": true}
+}
+```
+
+`kind` is one of `restrict_flow`, `block_destination`, `revoke_credential`, `disable_account`,
+`isolate_host`, `failover`, `degrade` or `repair` (a repair has no `reversal`, `lift` or `state`). The URLs are
+on the project's own network. `templates/adapter/adapter.example.json` is a complete example.
+
+Then run `bounded-agent review <system>`. It sees that `adapter.json` changed since the adapter was built,
+and before the review:
+
+1. checks the file against the adapter, and stops with what is wrong, changing nothing;
+2. asks for the app's admin token (never shown) when an admin call needs one and none is kept;
+3. writes the override again, prints its `docker compose ... up -d --build`, and runs it only after you
+   answer yes;
+4. drafts the actions the rebuilt adapter now declares into the manifest: a new one needs your approval,
+   one you reviewed keeps your wording and rank, and one you removed leaves the policy.
+
+The review then goes on as usual, and nothing can act until you say yes.
 
 ## In a container
 
