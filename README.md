@@ -29,6 +29,18 @@ own) and needs no administrator rights. Before the release is public, or to read
 clone; [install.md](docs/guides/install.md) has that, a release's files and manual installs, how to upgrade and
 uninstall, and what to do when something goes wrong.
 
+### Try it first, with no Docker
+
+```
+bounded-agent demo                         # a synthetic sign-in app on loopback, attached, with its dashboard
+bounded-agent demo attack                  # failed sign-ins from a test client: watch what it does
+bounded-agent demo stop                    # stop it and remove what it wrote
+```
+
+The demo runs a copy of the labs' sign-in app in a process of its own, on 127.0.0.1 only, with synthetic
+accounts, and attaches to it with the manifest this build ships, reviewed and pinned. With a model, the whole
+loop runs: the analysis, the automatic rate limit its policy allows, and the follow-up. With none, the flag.
+
 ### What it asks
 
 ```mermaid

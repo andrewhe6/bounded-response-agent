@@ -4,6 +4,7 @@
     bounded-agent attach [LOCATION] [--yes]     attach Bounded Response to a system, guided (bounded_agent/attach.py);
                                                 runs setup first on a computer it hasn't prepared; with no
                                                 LOCATION, the projects whose labels say how they attach
+    bounded-agent demo [attack|stop]            try it with no Docker: a synthetic sign-in app on loopback (USE-1)
     bounded-agent list                          the attached systems, their instances and their pin state
     bounded-agent start SYSTEM | stop SYSTEM    one system's instance, in the background
     bounded-agent stop --all | start --again    every running instance, then the same ones again (the installer
@@ -118,6 +119,13 @@ def parser() -> argparse.ArgumentParser:
                            help="ask nothing: take every default, and stop at a question that has none")
     answers_option(attaching)
     folder_options(attaching, runtime=False)
+
+    trying = commands.add_parser("demo", help="try it with no Docker: a synthetic sign-in app on loopback, attached "
+                                              "with its shipped manifest (USE-1)")
+    trying.add_argument("step", nargs="?", choices=["start", "attack", "stop"], default="start",
+                        help="start it (the default), send failed sign-ins from a test client, or stop it and remove "
+                             "what it wrote")
+    folder_options(trying, runtime=False)
 
     commands.add_parser("list", help="the attached systems, their instances and their pin state")
     for verb, text in (("start", "start a system's instance in the background"), ("stop", "stop a system's instance"),
@@ -296,6 +304,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         from bounded_agent import firstrun
         return firstrun.main(base_url=args.base_url, model=args.model, key_file=args.key_file,
                              no_model=args.no_model, offer_attach=args.offer_attach)
+    if command == "demo":
+        from bounded_agent import demo
+        return {"start": demo.start, "attack": demo.attack, "stop": demo.stop}[args.step]()
     if command == "attach":
         from bounded_agent import attach
         return attach.attach(args.location, asker_for(args), name=args.name, port=args.port, container=args.container)

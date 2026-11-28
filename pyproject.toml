@@ -51,7 +51,7 @@ namespaces = true
 
 [tool.setuptools.package-data]
 webapp = ["static/*", "static/**/*"]
-bounded_agent = ["hub_static/*"]
+bounded_agent = ["hub_static/*", "demo_app/SOURCE.json"]
 "integrations.warehouse" = ["contract/*", "contract/**/*"]
 contract_kit = ["schemas/*.json"]
 manifests = ["*.json", "*.md", "*/*.json"]

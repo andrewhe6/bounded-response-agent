@@ -1,17 +1,33 @@
 # Run the demos
 
-Three demos, each with a lab system from
+Four demos, each with a lab system from
 [bounded-response-docker](https://github.com/andrewhe6/bounded-response-docker). Everything is
 synthetic: nothing here touches a real system.
 
 | Demo | What it shows | Needs |
 | --- | --- | --- |
+| [The built-in demo](#the-built-in-demo) | The loop on the sign-in app, in five minutes | Bounded Response installed; no Docker |
 | [The sign-in app and the SSH host](#the-sign-in-app-and-the-ssh-host) | Attach, the whole loop, the inbox, a protected target, an observed-only system | Bounded Response installed |
 | [The warehouse lab](#the-warehouse-lab) | The course demo: seven attacks, and a different answer to each | Clones of both repositories |
 | [The document portal](#the-document-portal) | A second system beside the first | A clone, or an install |
 
 To use Bounded Response on your own system, you need no clone: [install it](install.md) and
 [attach your system](attach.md).
+
+## The built-in demo
+
+The installed program carries a copy of the sign-in app. It needs no Docker and no clone:
+
+```
+bounded-agent demo            # the app on 127.0.0.1:8771 and :8773, attached with its shipped manifest
+bounded-agent demo attack     # eight failed sign-ins as dana from the test client 198.51.100.7
+bounded-agent demo stop       # detach it, stop the app, remove what the demo wrote
+```
+
+With a model, the attack is flagged, analyzed, and limited for at most five minutes on its own, as the
+shipped policy allows; the dashboard shows each stage, and the follow-up says whether it held. With none,
+it is flagged. The demo uses the system name `signin`, so it refuses to start while the Docker sign-in app
+is attached under that name.
 
 ## The sign-in app and the SSH host
 

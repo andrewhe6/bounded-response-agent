@@ -64,7 +64,8 @@ this section, these boundaries hold as written.
 
 - This is an educational system. Execution may change only the local Docker labs, or another local Docker
   Compose project with synthetic data whose owner agreed, attached with `bounded-agent attach` (decision
-  D26): our own lab systems, other teams' Docker labs and off-the-shelf apps. Never connect controls to real
+  D26): our own lab systems, other teams' Docker labs and off-the-shelf apps; and the demo's synthetic sign-in
+  app, which `bounded-agent demo` runs in a loopback process of its own (D43). Never connect controls to real
   firewall, identity, endpoint, host or OT controls, or to a real system.
 - Never block real users, disable real accounts, terminate real sessions, alter real firewall rules, revoke
   real keys, kill real processes or modify another system.
@@ -154,7 +155,8 @@ this section, these boundaries hold as written.
 - The lab's read port (8765), control port (8766) and console (8767) bind to loopback only, and so do its
   agent-contract adapter (8769, lab 3.2.0) and the document portal's reads (8775), controls (8776, with
   provisioned tokens only) and console (8777), the sign-in app's contract (8780) and web app (8782), and the
-  range's contract (8785) and console (8787).
+  range's contract (8785) and console (8787), and so do the demo's sign-in app's contract (8771) and web app
+  (8773), which `bounded-agent demo` runs as a process, not in Docker.
 - No Docker socket mounts, privileged containers, host networking or unnecessary Linux capabilities.
 - Runtime credentials are generated at boot inside the lab and never returned to the host, the dashboard or a
   model. The adapter's scoped identity reaches `/control` and three verification steps only.

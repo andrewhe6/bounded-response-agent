@@ -162,7 +162,8 @@ def setup(asker: Asker, *, say: Callable[[str], None] = print) -> int:
     return 0
 
 
-NEXT = "Next: start your system in Docker (docker compose up -d), then run: bounded-agent attach"
+NEXT = ("Next: try it on a demo with no Docker (bounded-agent demo), or start your system in Docker "
+        "(docker compose up -d), then run: bounded-agent attach")
 
 
 def running_projects(projects=None) -> list:

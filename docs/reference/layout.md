@@ -93,6 +93,8 @@ missing. Two rules shape the layout:
 | --- | --- |
 | `cli.py`, `__main__.py` | The command and its options |
 | `firstrun.py` | `setup` |
+| `demo.py` | `demo`: the lab's sign-in app on loopback, attached with its shipped manifest |
+| `bounded_agent/demo_app/signin.py` | The lab's sign-in app, vendored with its `SOURCE.json` (never edited: its bytes are pinned) |
 | `check_setup.py` | `check` |
 | `attach.py` | `attach` |
 | `locate.py` | Finds a project or a contract |
