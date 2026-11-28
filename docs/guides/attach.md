@@ -86,7 +86,7 @@ asked: a service whose output no format reads, or a health URL when no health ch
 - **Which controls may be proposed**: none at first, so the system is observed only. Each control is a
   fixed call to the app's admin API that applies it, one that lifts it and one that reads whether it is
   on, for one exact target; you add them to the adapter's `adapter.json` later, and `bounded-agent review`
-  applies them.
+  applies them ([controls from adapter.json](#controls-from-adapterjson)).
 
 A no writes nothing. To change what attach proposes, say yes and edit `adapter.json` afterwards, or
 give other answers with `--answers` (the keys are below).
@@ -254,6 +254,39 @@ Gate. So you add a system by describing it, not by changing Bounded Response.
 
 A system the contract can't describe needs a Python connector of its own:
 [connectors.md](../reference/connectors.md).
+
+## Controls from adapter.json
+
+An app attached through the adapter starts with no control. To add one, edit
+`~/.bounded-response-conf/systems/<system>/adapter/adapter.json` and add an entry to `actions`: a fixed call
+to the app's admin API that applies the control, one that lifts it, and one that reads whether it is on,
+for one exact target. For example:
+
+```json
+{
+  "name": "disable_account", "kind": "disable_account", "target": "editor-17", "disruption": 3,
+  "description": "Disable one editor account.", "reversal": "enable_account",
+  "apply": {"method": "POST", "url": "http://web:8080/admin/users/editor-17/disable"},
+  "lift": {"method": "POST", "url": "http://web:8080/admin/users/editor-17/enable"},
+  "state": {"method": "GET", "url": "http://web:8080/admin/users/editor-17", "field": "disabled", "equals": true}
+}
+```
+
+`kind` is one of `restrict_flow`, `block_destination`, `revoke_credential`, `disable_account`,
+`isolate_host`, `failover`, `degrade` or `repair` (a repair has no `reversal`, `lift` or `state`). The URLs are
+on the project's own network. `templates/adapter/adapter.example.json` is a complete example.
+
+Then run `bounded-agent review <system>`. It sees that `adapter.json` changed since the adapter was built,
+and before the review:
+
+1. checks the file against the adapter, and stops with what is wrong, changing nothing;
+2. asks for the app's admin token (never shown) when an admin call needs one and none is kept;
+3. writes the override again, prints its `docker compose ... up -d --build`, and runs it only after you
+   answer yes;
+4. drafts the actions the rebuilt adapter now declares into the manifest: a new one needs your approval,
+   one you reviewed keeps your wording and rank, and one you removed leaves the policy.
+
+The review then goes on as usual, and nothing can act until you say yes.
 
 ## In a container
 

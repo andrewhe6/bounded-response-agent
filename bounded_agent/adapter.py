@@ -33,6 +33,7 @@ a count. A Compose label (`bounded-response.attach: logs:<format>`, Q18d) names 
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import re
@@ -647,14 +648,73 @@ def offer(location: Location, asker: Asker, say: Callable[[str], None], *, name:
                                                 "(not shown)", check=_token)
         private.write(secrets_folder(record) / ADMIN_TOKEN, admin + "\n", replace=True, mode=0o644)
     else:
-        say("No admin call: Bounded Response will observe this system only, until you add controls to adapter.json "
-            "(or V3's container-level controls apply).")
+        say(f"No admin call: Bounded Response will observe this system only, until you add controls to its adapter.json; "
+            f"bounded-agent review {system} then applies them.")
     write(record, config)
     say(f"Wrote the adapter for {system} in {record.folder / 'adapter'}: {len(config['logs'])} log(s), "
         f"{len(config['health'])} health URL(s), {len(config['actions'])} control(s).")
     if not record.log_services:
         raise Stop("The adapter reads no service's output.")
     return record
+
+
+# ----- EASE-7 (D67): controls added to adapter.json later, applied by a review -----
+
+BUILT = "adapter.built"  # beside the adapter's folder: the SHA-256 of the adapter.json it was last built with
+
+
+def config_path(record: Attached) -> Path:
+    return record.folder / "adapter" / "adapter.json"
+
+
+def digest(record: Attached) -> str | None:
+    try:
+        return hashlib.sha256(config_path(record).read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def built(record: Attached) -> str | None:
+    """The digest of the adapter.json the running adapter was built from; None before attach knew it."""
+    try:
+        value = (record.folder / BUILT).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return value if re.fullmatch(r"[0-9a-f]{64}", value) else None
+
+
+def mark_built(record: Attached) -> None:
+    """The adapter now runs with this adapter.json: once its project started with `up --build`."""
+    found = digest(record)
+    if found is not None:
+        private.write(record.folder / BUILT, found + "\n", replace=True)
+
+
+def changed(record: Attached) -> bool:
+    """Whether adapter.json differs from the one the adapter was built with."""
+    before = built(record)
+    return before is not None and digest(record) not in (None, before)
+
+
+def admin_ready(config: dict[str, Any]) -> bool:
+    """A configuration with an admin call or probe names the admin token's secret; True when this added it."""
+    if not (config.get("actions") or config.get("probes")):
+        return False
+    secrets = config.setdefault("secrets", {})
+    if secrets.get("admin_token") == "/run/secrets/app_admin_token":
+        return False
+    secrets["admin_token"] = "/run/secrets/app_admin_token"
+    return True
+
+
+def admin_token(record: Attached, config: dict[str, Any], asker: Asker) -> bool:
+    """The app's admin token, asked without echo when an admin call needs it and none is kept; True when asked."""
+    if not (config.get("actions") or config.get("probes")) or (secrets_folder(record) / ADMIN_TOKEN).is_file():
+        return False
+    count = len(config.get("actions") or [])
+    value = asker.secret("app_admin_token", f"The app's admin token for {count} admin call(s) (not shown)", check=_token)
+    private.write(secrets_folder(record) / ADMIN_TOKEN, value + "\n", replace=True, mode=0o644)
+    return True
 
 
 def _token(value: str) -> str:

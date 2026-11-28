@@ -622,6 +622,10 @@ def _attach_one(text: str | None, asker: Asker, *, name: str | None, port: int |
             return 0
         if not check_step(record, say, client=client):
             raise Stop(f"Fix what the check reports, then: bounded-agent attach {record.system}")
+        if record.adapter:
+            from bounded_agent import adapter
+            if adapter.built(record) is None:  # EASE-7: the adapter.json the running adapter was built from
+                adapter.mark_built(record)
         manifest_step(record, say, client=client, asker=asker)
         state = run_step(record, say, port=port, start=start)
         if record.mode != "container":

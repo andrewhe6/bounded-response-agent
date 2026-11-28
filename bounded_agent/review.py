@@ -396,6 +396,87 @@ def pin_map_only(record: Attached, ready: dict[str, Any], asker: Asker, say: Cal
     return 0
 
 
+# ----- EASE-7 (D67): controls added to an adapter's adapter.json -----
+
+def merged(manifest: dict[str, Any], reference: dict[str, Any], fresh: dict[str, Any]
+           ) -> tuple[dict[str, Any], dict[str, Any], list[str], list[str]]:
+    """The reviewed manifest and reference with the actions a rebuilt adapter now declares: each action
+    kept as reviewed, a new one as drafted (it needs approval), one no longer declared removed with what
+    names it in the policy. Returns them with the names added and removed."""
+    manifest, reference = json.loads(json.dumps(manifest)), json.loads(json.dumps(reference))
+    before = {item["name"]: item for item in manifest["actions"]}
+    # What the system declares comes from the rebuilt adapter; what a person reviewed (wording, rank,
+    # autonomy, the comparison's fields) is kept.
+    declared = ("kind", "target", "reversal", "target_type", "target_format")
+    after = [{**before[item["name"]], **{key: item[key] for key in declared if key in item}}
+             if item["name"] in before else item for item in fresh["actions"]]
+    added = [item["name"] for item in fresh["actions"] if item["name"] not in before]
+    removed = [name for name in before if name not in {item["name"] for item in fresh["actions"]}]
+    manifest["actions"], manifest["probes"] = after, fresh["probes"]
+    gone = {name for name in removed} | {before[name].get("reversal") for name in removed if before[name].get("reversal")}
+    new = [name for item in after if item["name"] in added for name in (item["name"], item.get("reversal")) if name]
+    policy = _policy(manifest, reference)
+    for key in ("allowed_actions", "approval_required_for"):
+        policy[key] = [name for name in policy.get(key, []) if name not in gone] + \
+            [name for name in new if name not in policy.get(key, [])]
+    autonomy = policy.get("autonomy")
+    if type(autonomy) is dict:
+        autonomy["eligible_actions"] = [name for name in autonomy.get("eligible_actions", []) if name not in gone]
+    for name in gone:
+        ((policy.get("limits") or {}).get("actions") or {}).pop(name, None)
+    return manifest, reference, added, removed
+
+
+def adapter_changes(record: Attached, asker: Asker, say: Callable[[str], None], *, runner=None,
+                    visible=None) -> int | None:
+    """An adapter whose adapter.json changed since it was built (EASE-7): checked, its admin token asked when
+    a call needs one (never shown), its override written again, the project rebuilt with exactly the printed
+    command once the person says yes (D26), and the actions it then declares drafted into the manifest for
+    the review that follows. None to go on with the review; 1 when it stops."""
+    from bounded_agent import adapter, attach, draft
+    from integrations.contract.client import ContractClient, ContractProblem
+    from integrations.contract.manifest import validate
+
+    if not record.adapter or not adapter.changed(record):
+        return None
+    path = adapter.config_path(record)
+    say(f"{record.system}'s adapter.json changed since its adapter was built: it is applied before the review.")
+    try:
+        config = json.loads(path.read_text(encoding="utf-8"))
+        named = adapter.admin_ready(config)
+        adapter.check_config(config)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+        say(f"adapter.json doesn't pass its check: {str(error)[:300]}. Fix it, then run bounded-agent review "
+            f"{record.system} again. Nothing changed.")
+        return 1
+    if named:
+        path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8", newline="\n")
+        say("Named the app's admin token in adapter.json's secrets, as its admin calls need.")
+    adapter.admin_token(record, config, asker)
+    commands = adapter.commands(record, say)
+    if not attach.start_project(record, commands, asker, say, **({"runner": runner} if runner else {}),
+                                **({"visible": visible} if visible else {})):
+        say(f"Once {record.project} runs with its rebuilt adapter: bounded-agent review {record.system}")
+        return 1
+    adapter.mark_built(record)
+    try:
+        current = load(record.system, local=True)
+        reference = json.loads(current.reference_path.read_text(encoding="utf-8"))
+        fresh, _ = draft.draft(ContractClient(attach.contract_settings_for(record)), ask_target=lambda item: asker.text(
+            f"target_from.{item['name']}", draft.question(item), check=draft.answer_check(item)))
+        manifest, reference, added, removed = merged(current.data, reference, fresh)
+        validate(manifest)
+    except (OSError, ValueError, KeyError, StopIteration, ContractProblem) as error:
+        say(f"The rebuilt adapter's actions couldn't be drafted: {str(error)[:300]}. Nothing pinned.")
+        return 1
+    private.write(record.folder / "manifest.json", _json_bytes(manifest).decode(), replace=True)
+    private.write(current.reference_path, _json_bytes(reference).decode(), replace=True)
+    say(f"The manifest now has {len(manifest['actions'])} action(s)"
+        + (f"; drafted: {', '.join(added)}, each needing your approval" if added else "")
+        + (f"; removed: {', '.join(removed)}" if removed else "") + ".")
+    return None
+
+
 def review(system: str, asker: Asker, say: Callable[[str], None] = print, *, parts: bool = False,
            details: bool = False, edit: bool = False, reviewer: str | None = None,
            open_files: Callable[[list[Path]], None] = editor, now: Callable[[], datetime] | None = None,
@@ -422,6 +503,9 @@ def review(system: str, asker: Asker, say: Callable[[str], None] = print, *, par
     except ValueError as error:
         say(f"--reviewer: {error}")
         return 1
+    stopped = adapter_changes(record, asker, say, runner=runner, visible=visible)
+    if stopped is not None:
+        return stopped
     todo = folder / "TODO.md"
     if todo.is_file():
         text = todo.read_text(encoding="utf-8")
