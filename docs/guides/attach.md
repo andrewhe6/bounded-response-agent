@@ -2,7 +2,8 @@
 
 `bounded-agent attach` connects Bounded Response to a system in one command. It finds the system,
 checks it, drafts what Bounded Response knows about it, and starts an instance that watches it at
-once. `bounded-agent review` then lets Bounded Response act, with one confirmation.
+once. At a terminal it then goes straight on into the review, which lets Bounded Response act with one
+confirmation; `bounded-agent review` runs the review again at any time.
 
 [Attach: how it works](../parts/attach.md) explains what happens inside.
 
@@ -124,6 +125,10 @@ once. With none, the instance maps the system the first time it starts with a mo
 
 ## 4. Let it act: review and pin
 
+At a terminal, attach goes on into the review once the instance runs and the Mapper agent has started; with
+several projects, it attaches every one first, then reviews each in turn. `--yes` and a script stop before the
+review, and so does a project you start yourself. Run it again, or later, with:
+
 ```
 bounded-agent review <system> [--parts]
 ```
@@ -170,8 +175,8 @@ instance for <system>`.
 
 ## 5. Run, watch, stop
 
-Attach ends by starting the instance in the background, on a free loopback port from 8001. It prints
-the dashboard's link and opens it. [commands.md](../reference/commands.md) lists every command; the
+Attach starts the instance in the background, on a free loopback port from 8001. After the review, it
+prints the dashboard's link and opens it. [commands.md](../reference/commands.md) lists every command; the
 ones you use every day are in the [README](../../README.md#every-day), and
 [answering requests](../parts/answering-requests.md) explains approvals.
 

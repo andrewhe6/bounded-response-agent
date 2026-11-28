@@ -45,8 +45,8 @@ flowchart LR
 7. **Draft** the manifest and reference from the system's answers, or use the manifest this build ships.
 8. **Run.** It writes the settings, picks a free port from 8001, starts the instance in the background,
    and asks the Mapper agent for a map when a model is set up.
-9. **Review** (`bounded-agent review`). You read the draft and say yes once. That pins the files in the
-   local lock, makes any missing tokens, and restarts the instance once.
+9. **Review**, straight on at a terminal (`bounded-agent review` later). You read the draft and say yes once.
+   That pins the files in the local lock, makes any missing tokens, and restarts the instance once.
 
 ## What it reads and what it produces
 

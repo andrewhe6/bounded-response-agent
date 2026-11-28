@@ -71,16 +71,16 @@ something goes wrong.
 Start your system as you always do (`docker compose up -d` in its folder), then:
 
 ```
-bounded-agent attach --yes                 # every project that says how it attaches, watching at once
-bounded-agent attach my-project --yes      # or one project by name
-bounded-agent review <system>              # one confirmation lets Bounded Response act
+bounded-agent attach                       # every project that says how it attaches, then its review
+bounded-agent attach my-project            # or one project by name
+bounded-agent review <system>              # the review again, later: one confirmation lets it act
 ```
 
 1. **Attach** finds the system and reads its [agent contract](docs/contracts/agent-contract-v1/README.md),
    or adds an adapter for an app that has none. It watches at once, and drafts what Bounded Response knows
    about the system. Your app's own files never change.
-2. **Review** shows the draft and asks one question: **Let Bounded Response act?** Until you say yes, it
-   only watches, and refuses every control.
+2. **Review**, straight after at a terminal, shows the draft and asks one question: **Let Bounded Response
+   act?** Until you say yes, it only watches, and refuses every control. `--yes` stops before the review.
 
 The [attach guide](docs/guides/attach.md) walks through each step.
 

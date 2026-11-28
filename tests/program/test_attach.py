@@ -652,6 +652,54 @@ def test_labeled_projects_attach_watching_only_after_one_yes(home, signin_listen
     assert status == 0 and len(calls) == 2
 
 
+def test_attach_ends_in_the_review_in_one_sitting(home, signin_listener):
+    """EASE-3 (D67): at a terminal, attach goes on into the review of the draft it attached, a labeled one too:
+    the same questions with their defaults, the one "Let Bounded Response act?", the restart with the tokens
+    after its yes, and the dashboard opened only after."""
+    _, live = signin_listener
+    signin = FakeDocker(home / "signin", {"signin": [port(live)]}, name="signin-demo",
+                        labels={"signin": {attach.LABEL: f"contract:{live}"}})
+    asked, said, opened, visible = [], [], [], Visible()
+
+    def read(prompt):
+        asked.append(prompt)
+        if len(asked) > 20:
+            raise EOFError  # a question asked again and again would end the test, not hang it
+        return "y" if prompt.startswith("\nLet Bounded Response act") else ""
+    asker = Asker(interactive=True, read=read, write=said.append)
+    status = attach.attach(None, asker, say=said.append, runner=Projects(home, {"signin-demo": signin}),
+                           start=lambda record, port=None: agents.Status(True, 8001, "running"),
+                           reads=attach.reads_open, visible=visible, sleep=lambda seconds: None,
+                           open_page=lambda url: opened.append((url, len(said))))
+    text = "\n".join(said)
+    assert status == 0, text
+    assert asked[0] == "Attach these 1 projects, watching only? [Y/n]: "
+    assert asked[-2] == "\nLet Bounded Response act on signin? [y/N]: "
+    assert asked[-1] == "Restart signin-demo with its tokens now? [Y/n]: "
+    record = systems.load("signin")
+    assert detach.pin_state(record).startswith("pinned") and [run[0][-2:] for run in visible.runs] == [["up", "-d"]]
+    pinned_at = next(index for index, line in enumerate(said) if line.startswith("Pinned signin in the local lock"))
+    assert opened == [("http://127.0.0.1:8001", opened[0][1])] and opened[0][1] > pinned_at
+    assert said[-1].startswith("signin: manifest pinned in the local lock (reviewed by ") and said[-1].endswith(
+        "its controls run only after your approval, or automatically where its pinned policy allows it.")
+
+
+def test_several_systems_are_attached_then_reviewed_in_turn(home, monkeypatch):
+    """EASE-3: with several projects, every one is attached first, then each is reviewed, then each dashboard."""
+    order = []
+    projects = {f"shop{index}": FakeDocker(home / f"shop{index}", {"web": [port(9000 + index)]}, name=f"shop{index}",
+                                           labels={"web": {attach.LABEL: f"contract:{9000 + index}"}})
+                for index in (1, 2)}
+    monkeypatch.setattr(attach, "_attach_one", lambda text, asker, label=None, **options: order.append(
+        ("attach", text)) or attach.Attaching(systems.Attached(system=text, kind="compose", read_url="http://127.0.0.1:9000",
+                                                control_url="http://127.0.0.1:9000"), None, False))
+    monkeypatch.setattr(attach, "_finish", lambda done, asker, say, open_page, **options: order.append(
+        ("review", done.record.system)) or 0)
+    assert attach.attach(None, Asker({"attach_labeled": True}, interactive=True), say=lambda text: None,
+                         runner=Projects(home, projects)) == 0
+    assert order == [("attach", "shop1"), ("attach", "shop2"), ("review", "shop1"), ("review", "shop2")]
+
+
 def test_a_labeled_system_is_drafted_even_when_this_build_ships_its_manifest(home, signin_listener):
     """Q18d: a label never adds a pin, so the sign-in app attached by its label is drafted and watched,
     though this build ships a pinned manifest for it."""

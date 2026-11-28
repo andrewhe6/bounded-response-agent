@@ -635,12 +635,3 @@ def unpin(system: str) -> bool:
     del entries[system]
     private.write(folder / local_lock.LOCK, local_lock.serialize(entries), replace=True)
     return True
-
-
-def offer(record: Attached, asker: Asker, say: Callable[[str], None]) -> int | None:
-    """Attach's handover (Q2d): review now, or later with `bounded-agent review`."""
-    if asker.yes("review_now", f"Review {record.system}'s draft now? Until you pin it, Bounded Response observes "
-                               "only. A draft usually needs its TODO list done first.", default=False):
-        return review(record.system, asker, say)
-    say(f"Review it when it is ready: bounded-agent review {record.system}")
-    return None

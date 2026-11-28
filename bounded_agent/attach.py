@@ -513,23 +513,60 @@ def attach(text: str | None, asker: Asker, *, name: str | None = None, port: int
                 how = (f"contract on 127.0.0.1:{item.contract_port}" if item.contract_port is not None else
                        "output read as " + ", ".join(f"{service} {form}" for service, form in sorted(item.logs.items())))
                 say(f"  {item.project.name}: {how}")
+            # EASE-3: Enter takes yes at a terminal too, as attach's other questions do.
             if asker.yes("attach_labeled", f"Attach these {len(labeled)} projects, watching only?",
-                         default=asker.assume_yes):
-                results = [_attach_one(item.project.name, asker, label=item, **options) for item in labeled]
-                return max(results)
+                         default=asker.assume_yes or asker.interactive):
+                # EASE-3 (D67): every project attached first, then each reviewed in turn, then the dashboards.
+                done = [_attach_one(item.project.name, asker, label=item, **options) for item in labeled]
+                return max([_finish(item, asker, say, open_page, runner=runner, visible=visible)
+                            if type(item) is Attaching else item for item in done])
             if asker.assume_yes:
                 return 1
         elif asker.assume_yes:
             say(f"No Compose project on this computer has a {LABEL} label: name the project to attach, "
                 "such as bounded-agent attach <project> --yes.")
             return 1
-    return _attach_one(text, asker, **options)
+    done = _attach_one(text, asker, **options)
+    return _finish(done, asker, say, open_page, runner=runner, visible=visible) if type(done) is Attaching else done
+
+
+@dataclass(frozen=True)
+class Attaching:
+    """A system attach has attached, watched and asked the Mapper agent to map, before its review."""
+    record: Attached
+    state: agents.Status | None
+    watching: bool
+
+
+def _finish(done: Attaching, asker: Asker, say: Callable[[str], None], open_page: Callable[[str], object], *,
+            runner=None, visible=None) -> int:
+    """EASE-3 (D67): attach goes on into the review of a draft it attached, at a terminal: `--yes` and a
+    script stop before it, as before. Then the dashboard opens, and one line says where the system stands."""
+    from bounded_agent.detach import pin_state
+
+    record, state = done.record, done.state
+    pinned, reviewed = pin_state(record), False
+    if record.manifest == "local" and asker.interactive and not pinned.startswith("pinned"):
+        from bounded_agent import review
+        say(f"\nReview {record.system}'s draft: until you say yes, Bounded Response only watches it.")
+        reviewed = review.review(record.system, asker, say, runner=runner, visible=visible) == 0
+        pinned = pin_state(record)
+    if state is not None and state.running:
+        say(f"Dashboard: {state.url}")
+        if asker.interactive:
+            open_page(state.url)  # the dashboard, on loopback; its page carries no secret
+    if pinned.startswith("pinned") and (reviewed or not done.watching):
+        say(f"{record.system}: manifest {pinned}; its controls run only after your approval, or automatically "
+            "where its pinned policy allows it.")
+    else:
+        say(f"{record.system}: watching; not yet allowed to act. Let it act: bounded-agent review {record.system}")
+    return 0
 
 
 def _attach_one(text: str | None, asker: Asker, *, name: str | None, port: int | None, container: bool,
                 say: Callable[[str], None], runner, prober, start: Callable[..., agents.Status], client, visible,
                 sleep: Callable[[float], None], open_page: Callable[[str], object], reads: Callable[[str], bool],
-                label: Labeled | None = None) -> int:
+                label: Labeled | None = None) -> "int | Attaching":
     try:
         record = systems.load(text) if text and paths.SYSTEM_NAME.fullmatch(text) else None
     except ValueError as error:
@@ -566,9 +603,6 @@ def _attach_one(text: str | None, asker: Asker, *, name: str | None, port: int |
         if not check_step(record, say, client=client):
             raise Stop(f"Fix what the check reports, then: bounded-agent attach {record.system}")
         manifest_step(record, say, client=client, asker=asker)
-        if record.manifest == "local" and label is None and not asker.assume_yes:
-            from bounded_agent import review
-            review.offer(record, asker, say)
         state = run_step(record, say, port=port, start=start)
         if record.mode != "container":
             from bounded_agent import autostart
@@ -580,15 +614,4 @@ def _attach_one(text: str | None, asker: Asker, *, name: str | None, port: int |
     except (Stop, ValueError, compose.DockerUnavailable) as problem:
         say(str(problem))
         return 1
-    if state is not None and state.running:
-        say(f"Dashboard: {state.url}")
-        if asker.interactive:
-            open_page(state.url)  # the dashboard, on loopback; its page carries no secret
-    from bounded_agent.detach import pin_state
-    pinned = pin_state(record)
-    if pinned.startswith("pinned") and not watching:
-        say(f"{record.system}: manifest {pinned}; its controls run only after your approval, or automatically "
-            "where its pinned policy allows it.")
-    else:
-        say(f"{record.system}: watching; not yet allowed to act. Let it act: bounded-agent review {record.system}")
-    return 0
+    return Attaching(record, state, watching)
