@@ -3,7 +3,8 @@
 The review shows the draft's five parts at once (wording, detection, comparison, reference,
 policy): what each part says, what it lets Bounded Response do, and the reviewer's TODO list the draft came
 with, then the map and the drafted options, and asks one question: "Let Bounded Response act?" (Q19a;
-`--parts` walks the parts one by one, as before). It opens the files in an editor on request.
+`--parts` walks the parts one by one, as before), one line a part unless `--details` (EASE-4, D67). It opens
+the files in an editor first with `--edit`, and records this computer's user name unless `--reviewer` names another.
 Before that question it offers what a drafted policy lacks (Q19b): the targets Bounded Response never acts
 on, and a five-minute limit on one client Bounded Response may apply on its own. Nothing is written or
 pinned until the person says yes; then the edited files are pinned, and a system watched without
@@ -22,6 +23,7 @@ import getpass
 import hashlib
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -110,6 +112,74 @@ def describe(manifest: dict[str, Any], reference: dict[str, Any]) -> dict[str, l
                    f"{caution_seconds(policy) // 3600} hours"],
     }
     return parts
+
+
+def _few(names: list[str], most: int = 8) -> str:
+    return ", ".join(names[:most]) + (f" and {len(names) - most} more" if len(names) > most else "") if names else "none"
+
+
+def summarize(manifest: dict[str, Any], reference: dict[str, Any]) -> dict[str, str]:
+    """EASE-4 (D67): each part of the draft in one line, as the review shows it unless `--details` (or
+    `--parts`) asks for every line. What may run on its own, what is never acted on, and an action allowed
+    without approval are always in it."""
+    actions = manifest["actions"]
+    policy = next((item for item in reference["response_policies"]
+                   if item["id"] == manifest["reference"]["policy_id"]), {})
+    baseline = next((item for item in reference["baselines"] if item["id"] == manifest["reference"]["baseline_id"]), {})
+    approval = set(policy.get("approval_required_for", []))
+    autonomy_record = policy.get("autonomy")
+    eligible = set(autonomy_record.get("eligible_actions", [])) if type(autonomy_record) is dict else set()
+    automatic = [item["name"] for item in actions if item["name"] in eligible and item.get("autonomy")]
+    waits = [item["name"] for item in actions if item["name"] in approval and item["name"] not in automatic]
+    unchecked = [item["name"] for item in actions if item["name"] not in approval and item["name"] not in automatic]
+    counters = manifest.get("counters", {})
+    learned = sorted(counters.get("scope", {})) if type(counters) is dict else []
+    rules = [_shown(raw) for raw in manifest.get("rules", [])]
+    units = (manifest.get("comparison") or {}).get("units", {})
+    unit_names = sorted(units) if type(units) is dict else [str(item.get("id", "?")) for item in units
+                                                             if type(item) is dict]
+    protected = "; ".join(f"{target_type} {', '.join(targets)}" for target_type, targets in
+                          sorted(((policy.get("limits") or {}).get("protected") or {}).items()) if targets)
+    return {
+        "wording": f"{manifest['title']}: {manifest['mission']} {len(actions)} control(s): "
+                   f"{_few([item['name'] for item in actions])}.",
+        "detection": f"{len(rules)} rule(s) ({_few([str(rule.get('id', '?')) for rule in rules])}), "
+                     f"{len(manifest.get('checks', {}))} check(s), counters learned: {_few(learned)}.",
+        "comparison": (f"units {_few(unit_names)}; what each control stops and costs."
+                       if "comparison" in manifest else
+                       "none yet: Bounded Response proposes only continued monitoring and the controls whose target "
+                       "the evidence names."),
+        "reference": f"{len(reference.get('assets', []))} asset(s), baseline {baseline.get('id', '?')} (what is approved), "
+                     f"{len(reference.get('behavior_guides', []))} behavior guide(s).",
+        "policy": "; ".join(part for part in (
+            f"{_few(automatic)} may run on its own within the automatic limits" if automatic else "",
+            f"{len(waits)} control(s) need your approval" if waits else "",
+            f"{_few(unchecked)} allowed without approval: check this" if unchecked else "",
+            f"never acted on: {protected or 'nothing listed'}",
+            f"nothing automatic for {caution_seconds(policy) // 3600} hours after a rejection, failure or undo as wrong")
+            if part) + ".",
+    }
+
+
+def short_todo(text: str, folder: Path) -> list[str]:
+    """EASE-4: the draft's TODO list as short lines, each item's heading and the target fields it lists, with
+    where the whole list is; a list in another shape is shown as it is."""
+    lines = []
+    for line in text.splitlines():
+        heading = re.match(r"^(\d+)\. \*\*(.+?)\*\*", line)
+        if heading and not heading.group(2).startswith("Pin it"):
+            lines.append(f"  {heading.group(1)}. {heading.group(2).rstrip('.')}")
+        elif re.match(r"^\s+- `[^`]+`: its target from", line):
+            lines.append("     " + line.strip().replace("`", ""))
+    if not lines:
+        return [text.strip()]
+    return ["Before you say yes, check:", *lines, f"  (each item in full: {folder / 'TODO.md'})"]
+
+
+def reviewer_name(asker: Asker, given: str | None) -> str:
+    """EASE-4: the name the lock records, asked no more: `--reviewer`, else a script's answer, else this
+    computer's user name."""
+    return _reviewer(given if given is not None else str(asker.answers.get("reviewer") or _user()))
 
 
 def _digest(raw: bytes) -> str:
@@ -307,14 +377,14 @@ def show_map(draft: dict[str, Any], say: Callable[[str], None]) -> None:
 
 
 def pin_map_only(record: Attached, ready: dict[str, Any], asker: Asker, say: Callable[[str], None],
-                 now: Callable[[], datetime] | None, agent: Any) -> int:
+                 now: Callable[[], datetime] | None, agent: Any, given: str | None = None) -> int:
     """Q24b: the manifest is pinned already; the map the Mapper agent drafted since is reviewed alone, and
     the entry is signed again with it."""
     if not asker.yes("act", f"\nPin this map with {record.system}'s reviewed manifest?", default=False):
         say("Nothing pinned and nothing changed.")
         return 1
     entry = local_lock.entries(paths.config_dir())[0].get(record.system) or {}
-    reviewer = asker.text("reviewer", "Your name, for the lock", default=_user(), check=_reviewer)
+    reviewer = reviewer_name(asker, given)
     private.write(record.folder / MAP_FILE, _json_bytes(ready).decode(), replace=True)
     again = checked(record)
     stamp = (now or (lambda: datetime.now(timezone.utc)))().isoformat(timespec="seconds")
@@ -327,11 +397,14 @@ def pin_map_only(record: Attached, ready: dict[str, Any], asker: Asker, say: Cal
 
 
 def review(system: str, asker: Asker, say: Callable[[str], None] = print, *, parts: bool = False,
+           details: bool = False, edit: bool = False, reviewer: str | None = None,
            open_files: Callable[[list[Path]], None] = editor, now: Callable[[], datetime] | None = None,
            runner=None, visible=None, agent: Any = None, mapper: Any = None,
            sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic) -> int:
     """One screen and one confirmation (Q19a; `parts` walks them one by one), the drafted policy's
-    offers before it (Q19b), and once confirmed the pin, the tokens and one restart (Q19c)."""
+    offers before it (Q19b), and once confirmed the pin, the tokens and one restart (Q19c). The screen
+    has one line a part (EASE-4; `details` shows every line), the reviewer is this computer's user name
+    unless `reviewer` names another, and the files open in an editor first only with `edit`."""
     record = systems.load(system)
     if record is None:
         say(f"{system} isn't attached (bounded-agent list).")
@@ -344,12 +417,19 @@ def review(system: str, asker: Asker, say: Callable[[str], None] = print, *, par
     if not (folder / "manifest.json").exists():
         say(f"{system} has no manifest yet: bounded-agent draft {system}.")
         return 1
+    try:
+        reviewer = reviewer_name(asker, reviewer)
+    except ValueError as error:
+        say(f"--reviewer: {error}")
+        return 1
     todo = folder / "TODO.md"
     if todo.is_file():
-        say(todo.read_text(encoding="utf-8").strip())
+        text = todo.read_text(encoding="utf-8")
+        for line in (text.strip().splitlines() if details else short_todo(text, folder)):
+            say(line)
     files = [folder / "manifest.json", folder / "reference.json",
              *([folder / MAP_FILE] if (folder / MAP_FILE).is_file() else [])]
-    if asker.interactive and asker.yes("open_editor", "Open the manifest and reference in an editor first?"):
+    if edit and asker.interactive:
         open_files(files)
         asker.text("edited", "Press Enter when you have saved your changes", default="")
     try:
@@ -361,7 +441,7 @@ def review(system: str, asker: Asker, say: Callable[[str], None] = print, *, par
         drafted = wait_for_map(record, say, mapper=mapper, sleep=sleep, clock=clock)
         if drafted is not None:
             show_map(drafted[0], say)
-            return pin_map_only(record, drafted[1], asker, say, now, agent)
+            return pin_map_only(record, drafted[1], asker, say, now, agent, reviewer)
     try:
         manifest, reference = offers(found["manifest"].data, found["reference"], asker, say)
         from integrations.contract.manifest import validate
@@ -375,7 +455,12 @@ def review(system: str, asker: Asker, say: Callable[[str], None] = print, *, par
     shown = describe(manifest, reference)
     nothing = (f"Nothing pinned and nothing changed. Edit the files in {folder}, then run bounded-agent review "
                f"{system} again. Bounded Response watches only.")
-    for part in local_lock.PARTS:
+    if not (parts or details):  # EASE-4: one line a part
+        say("")
+        for part, line in summarize(manifest, reference).items():
+            say(f"{part.capitalize()}: {line}")
+        say(f"(bounded-agent review {system} --details shows every line of each part.)")
+    for part in local_lock.PARTS if parts or details else ():
         say(f"\n{part.capitalize()}:")
         for line in shown[part]:
             say(f"  {line}")
@@ -401,7 +486,6 @@ def review(system: str, asker: Asker, say: Callable[[str], None] = print, *, par
             or again["map"] != found["map"]:
         say("The files changed during the review: run it again, so you confirm what is pinned. Nothing pinned.")
         return 1
-    reviewer = asker.text("reviewer", "Your name, for the lock", default=_user(), check=_reviewer)
     stamp = (now or (lambda: datetime.now(timezone.utc)))().isoformat(timespec="seconds")
     if manifest != found["manifest"].data or reference != found["reference"]:
         private.write(folder / "manifest.json", _json_bytes(manifest).decode(), replace=True)

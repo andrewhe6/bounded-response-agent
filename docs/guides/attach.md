@@ -128,7 +128,8 @@ once. With none, the instance maps the system the first time it starts with a mo
 bounded-agent review <system> [--parts]
 ```
 
-Read the draft's TODO list first; the review can open the files in your editor. Remove a rule that
+The review starts with the draft's TODO list, one line an item (`TODO.md` in the system's folder has each in
+full); `--edit` opens the files in your editor first. Remove a rule that
 would flag ordinary work, and fix any wording.
 
 **The comparison is the one part the draft leaves to you.** It says what activity groups into units,
@@ -143,7 +144,8 @@ Before the question, the review asks what a drafted policy lacks:
 - for each temporary rate limit on an address, **"May Bounded Response limit one client on its own,
   for at most 5 minutes?"** A yes allows it at most three times a client in 15 minutes.
 
-Then it shows five parts at once, the Mapper agent's map when there is one, and the saved options:
+Then it shows the five parts, one line each (`--details` shows every line), the Mapper agent's map when
+there is one, and the saved options:
 
 | Part | What you check |
 | --- | --- |
@@ -157,7 +159,8 @@ It asks one question: **Let Bounded Response act? [y/N]** (`--parts` confirms ea
 Nothing is written or pinned until you say yes. Then it:
 
 1. writes the files as you confirmed them, and pins their digests in the **local lock**, with your
-   name and the time, signed with the key that setup made;
+   name (this computer's user name, or the one `--reviewer` gives) and the time, signed with the key that
+   setup made;
 2. for a system watched without tokens, makes them and restarts your project once, after your yes;
 3. restarts the instance once, so it reads the pin.
 

@@ -15,6 +15,7 @@
     bounded-agent verify-system [SYSTEM]        attach's step: the system against the agent contract, read-only
     bounded-agent draft SYSTEM                  attach's step: a draft manifest from the system; never pinned
     bounded-agent review SYSTEM [--parts]       let it act: review the draft, pin it locally, give it its tokens
+                                                (--details, --edit, --reviewer NAME)
     bounded-agent requests [SYSTEM] [--dismiss ID]  what waits for you in each running instance (Q20), and what
                                                 expired unanswered
     bounded-agent approve ID [--yes]            approve one waiting request exactly, then its outcome
@@ -142,6 +143,12 @@ def parser() -> argparse.ArgumentParser:
         if verb == "review":
             command.add_argument("--parts", action="store_true",
                                  help="confirm each part of the draft in turn, instead of once for all")
+            command.add_argument("--details", action="store_true",
+                                 help="show every line of each part, instead of one summary line")
+            command.add_argument("--edit", action="store_true",
+                                 help="open the manifest and reference in an editor first")
+            command.add_argument("--reviewer", metavar="NAME",
+                                 help="the name the local lock records (default: this computer's user name)")
         folder_options(command, runtime=False)
 
     for verb, text in (("disable", "disable a system's instance in place: no scan, analysis or control"),
@@ -369,7 +376,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                                limit=max(1, args.limit))
     if command == "review":
         from bounded_agent import review
-        return review.review(args.system, asker_for(args), parts=args.parts)
+        return review.review(args.system, asker_for(args), parts=args.parts, details=args.details, edit=args.edit,
+                             reviewer=args.reviewer)
     if command == "check":
         from bounded_agent import check_setup
         return check_setup.main(["--no-lab"] if args.no_lab else [])
