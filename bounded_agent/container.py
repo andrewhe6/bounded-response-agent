@@ -23,7 +23,7 @@ from bounded_agent.systems import Attached
 from product import __version__, paths
 
 OVERRIDE = "compose.agent.yaml"
-COPIED = ["server.py", "product", "integrations", "webapp", "contract_kit", "manifests", "reference"]
+COPIED = ["server.py", "product", "integrations", "webapp", "contract_kit", "manifests", "reference", "skills"]
 # The local lock and the key that checks it (D27), read-only: Bounded Response never writes either.
 LOCK_FILES = ["lock.json", "lock.key"]
 

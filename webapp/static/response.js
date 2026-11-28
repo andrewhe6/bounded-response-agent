@@ -185,13 +185,49 @@ function pastNotice(lines, proposal, act) {
     h('p', { class: 'muted' }, 'Past decisions are records to weigh, never an approval.'));
 }
 
-function investigationView(report) {
+// The events a fact or an explanation rests on, each a link to the Evidence tab.
+function cited(ids, act) {
+  return (ids || []).length ? [' ', h('span', { class: 'cites' }, ids.map((id) => h('button', { type: 'button', class: 'link',
+    onclick: () => act.showEvents([id]) }, shortId(id))))] : null;
+}
+
+// SKILL-2: a report's facts, each with its events, and the routine and concerning explanations it weighed. An
+// older report has only its observations.
+function investigationView(report, act) {
   if (!report) return null;
+  const facts = report.facts || null;
+  const explanations = report.explanations || [];
+  const weighed = ['routine', 'concerning'].map((kind) => [kind, explanations.filter((item) => item.kind === kind)]);
   return h('div', null, h('h4', null, "Investigation's assessment"),
     h('p', null, h('span', { class: 'chip' }, humanize(report.risk_level)), ' ', h('span', { class: 'muted' }, `${report.confidence} confidence`)),
     h('p', null, report.assessment),
-    (report.observations || []).length ? h('details', null, h('summary', null, 'Observations'),
-      h('ul', null, report.observations.map((line) => h('li', null, line)))) : null);
+    facts ? (facts.length ? h('details', null, h('summary', null, `Facts (${facts.length})`),
+      h('ul', null, facts.map((item) => h('li', null, item.text, cited(item.event_ids, act))))) : null)
+      : (report.observations || []).length ? h('details', null, h('summary', null, 'Observations'),
+        h('ul', null, report.observations.map((line) => h('li', null, line)))) : null,
+    explanations.length ? h('details', null, h('summary', null, 'Explanations weighed'),
+      weighed.map(([kind, items]) => items.length ? [h('p', { class: 'muted' }, humanize(kind)),
+        h('ul', null, items.map((item) => h('li', null, item.text, cited(item.event_ids, act))))] : null)) : null,
+    (report.missing_evidence || []).length ? h('details', null, h('summary', null, "What it couldn't see"),
+      h('ul', null, report.missing_evidence.map((line) => h('li', null, line)))) : null);
+}
+
+// SKILL-3: what the pick stops, with its events, what it leaves open and why; why not each other option; and what
+// is unsure, with what would settle it. An older proposal has only its reason.
+function whyView(proposal, act) {
+  const rationale = proposal.rationale;
+  if (!rationale) return h('p', null, proposal.reason);
+  const others = proposal.other_options || [];
+  const questions = proposal.open_questions || [];
+  return [h('p', null, h('strong', null, 'Stops: '), rationale.stops, cited(rationale.stops_event_ids, act)),
+    rationale.leaves_open ? h('p', null, h('strong', null, 'Leaves open: '), rationale.leaves_open) : null,
+    h('p', null, rationale.why_this_option),
+    others.length ? h('details', null, h('summary', null, `Why not the others (${others.length})`),
+      h('ul', null, others.map((item) => h('li', null, h('strong', null, actionLabel(item.action)),
+        ` would stop: ${item.would_stop} Not picked: ${item.why_not}`)))) : null,
+    questions.length ? h('details', null, h('summary', null, `Open questions (${questions.length})`),
+      h('ul', null, questions.map((item) => h('li', null, item.question,
+        item.settled_by ? h('span', { class: 'muted' }, ` Settled by: ${item.settled_by}`) : null)))) : null];
 }
 
 export function renderResponse(overview, act) {
@@ -201,7 +237,7 @@ export function renderResponse(overview, act) {
   const body = byId('response-body');
   if (response.status === 'running') {
     chip('Deciding', 'info');
-    fill(body, h('p', null, 'The Response agent is comparing the options…'), investigationView(report));
+    fill(body, h('p', null, 'The Response agent is comparing the options…'), investigationView(report, act));
     return;
   }
   if (!proposal) {
@@ -258,11 +294,11 @@ export function renderResponse(overview, act) {
       h('button', { type: 'button', id: 'response-approve', onclick: () => act.approve(proposal) }, `Approve and execute: ${actionLabel(proposal.action)}`),
       h('button', { type: 'button', class: 'ghost', id: 'response-reject', onclick: () => act.reject(proposal) }, 'Reject'),
       h('span', { class: 'muted' }, 'Expires in ', countdownSpan(proposal.expires_at))) : null,
-    h('h3', null, 'Why'), h('p', null, proposal.reason),
+    h('h3', null, 'Why'), whyView(proposal, act),
     h('h3', null, 'Impact'), h('p', null, proposal.mission_impact),
     monitoring ? null : h('p', { class: 'muted' }, `Business cost: ${functions(candidate)}.`),
     h('details', { class: 'more' }, h('summary', null, 'Evidence and all options'),
-      investigationView(report),
+      investigationView(report, act),
       h('h4', null, 'All options'), comparisonTable(proposal, act, eligible),
       h('h4', null, 'Cited events'),
       h('p', { class: 'cites' }, (proposal.event_ids || []).map((id) => h('button', { type: 'button', class: 'link', onclick: () => act.showEvents([id]) }, shortId(id)))),

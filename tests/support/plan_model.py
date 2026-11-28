@@ -21,10 +21,13 @@ class PlanModel:
         plan = sent["techniques"]["plans"][0]
         first = plan["steps"][0]
         missing = sent["techniques"]["missing"][0]["countermeasures"][0]
-        body = {"action": first["operation"], "target": first["target"], "reason": plan["why"],
-                "alternatives": [{"action": name, "tradeoff": "synthetic"} for name in sent["exact_targets"]
-                                 if name != first["operation"]],
-                "mission_impact": "One client and one account only.", "uncertainties": ["Intent is not established."],
+        body = {"action": first["operation"], "target": first["target"],
+                "rationale": {"stops": "The flagged sign-ins.", "stops_event_ids": [], "leaves_open": "",
+                              "why_this_option": plan["why"]},
+                "other_options": [{"action": name, "would_stop": "synthetic", "why_not": "synthetic"}
+                                  for name in sent["exact_targets"] if name != first["operation"]],
+                "mission_impact": "One client and one account only.",
+                "open_questions": [{"question": "Intent is not established.", "settled_by": "What happens next."}],
                 "preconditions": ["Recheck the evidence."], "event_ids": sent["allowed_citations"]["event_ids"][-4:],
                 "reference_ids": ["BASE-SIGNIN", "POL-SIGNIN-RESPONSE"], "anomaly_ids": [], "plan_next": None,
                 "parameters": first["parameters"], "duration_seconds": first["duration_seconds"], "option": "own",

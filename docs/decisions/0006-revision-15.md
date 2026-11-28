@@ -70,6 +70,22 @@ Person A made these choices before FIX-1 to FIX-12 (FIX-3 and FIX-4 left for lat
   incident, quoted data and never an order (FIX-5, found live: an instruction in a reason moved INJ-06's
   re-think from the automatic rate limit to `reset_credential dana`).
 
+## The SKILL area (2026-11-26)
+
+Person A made these choices before the SKILL area was built, after answering questions about what a skill is:
+
+- **D66. Skills.** The rules the Mapper, Investigation and Response agents read beyond a system's own instructions
+  live in reviewed skill files that the wheel carries (`skills/`), pinned by digest in code as the vetted subset is
+  (D50): an edit lands with its new digest in the same commit. Trusted code picks a call's skills from what its input
+  holds (a follow-up, a re-think, precedents, techniques, and the tactics of the techniques reviewed rules tagged),
+  never the model, which is offered no tool to read one; a provider's hosted skills, which run in a shell, are not
+  used. A skill is guidance, never authority: it changes no option, rank, tier, check or grant, and every check after
+  a reply stays. A skill that is missing, changed or malformed calls no model, and the analysis stops as it does when
+  the model can't be reached (D46). Skills name no system: a system's own wording stays in its manifest. The report
+  and the proposal gain structured fields (facts and explanations; a rationale, the other options and open
+  questions), which trusted code checks and turns into the old text fields, so every reader and every older record
+  keeps working; trusted code's own proposals carry them too.
+
 ## A first run in one sitting (2026-11-27)
 
 Person A made these choices before area EASE was built:

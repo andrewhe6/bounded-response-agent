@@ -120,6 +120,12 @@ def test_a_routine_report_gets_monitoring_from_trusted_code(kind):
             "restrict_network_flow", "block_one_destination", "disable_account", "activate_backup",
             "isolate_workstation"]
         assert len(p["observed_comparison"]["candidates"]) == 6
+        # SKILL-3: trusted code's own monitoring carries the structured fields too, the text written from them.
+        assert p["rationale"]["stops_event_ids"] == [] and p["rationale"]["leaves_open"] == ""
+        assert "model was not called" in p["rationale"]["why_this_option"]
+        assert [item["action"] for item in p["other_options"]] == [item["action"] for item in p["alternatives"]]
+        assert all(item["would_stop"] and item["why_not"] for item in p["other_options"])
+        assert p["uncertainties"] == [item["question"] for item in p["open_questions"]]
         assert {"POL-WH-RESPONSE", "BASE-WH-ORDERS"} <= set(p["reference_ids"])
         stages = [entry["stage"] for entry in result["trace"]]
         assert "model_skipped" in stages and "model_request" not in stages

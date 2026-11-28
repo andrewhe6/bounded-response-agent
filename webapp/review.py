@@ -28,6 +28,7 @@ from product import decision_history
 from product import response as response_module
 from product.approvals import approvals
 from product.comparison import less_disruptive_eligible
+from product.response import options_by_code, questions_by_code, rationale_by_code, written
 from webapp import deps
 
 # What belongs to the replaced proposal alone: its request, the gate's answer to it, its plan and who chose it.
@@ -64,10 +65,12 @@ class Review:
         the grant authority checks it exactly as it checks a model's proposal.
         """
         comparison = proposal["observed_comparison"]
-        others = [item for item in comparison["candidates"] if item["action"] != candidate["action"]]
         affected = "; ".join(f"{item['function']}: {item['effect']}" for item in candidate["affected_functions"])
         kept = {key: value for key, value in proposal.items() if key not in OWN_FIELDS}
-        return {**kept, "proposal_id": "DEC-" + secrets.token_hex(6).upper(),
+        support = (candidate["supporting_event_ids"] or proposal["event_ids"])[:12]
+        # SKILL-3 (D66): its rationale, the other options and its open questions come from the comparison, never
+        # from the replaced proposal, and the text fields are written from them.
+        return written({**kept, "proposal_id": "DEC-" + secrets.token_hex(6).upper(),
                 "created_at": datetime.now(timezone.utc).isoformat(),
                 "action_id": "OP-" + secrets.token_hex(6).upper(),  # its own request: its own operation ID
                 "action": candidate["action"], "target": candidate["target"],
@@ -75,11 +78,13 @@ class Review:
                 "parameters": dict(candidate.get("parameters") or {}),
                 "duration_seconds": candidate.get("duration_seconds"), "option": "listed", "steps": [],
                 "recommendations": [], "why_more_disruptive": None,
-                "reason": reason[:2000],
+                "rationale": rationale_by_code(candidate, reason, events=candidate["supporting_event_ids"][-6:]),
                 "mission_impact": f"{candidate['mission_disruption']} Affected functions: {affected or 'none'}."[:1000],
-                "alternatives": [{"action": item["action"], "tradeoff": item["mission_disruption"][:300]}
-                                 for item in others],
-                "event_ids": (candidate["supporting_event_ids"] or proposal["event_ids"])[:12],
+                "other_options": options_by_code(comparison, candidate["action"],
+                                                 [item["action"] for item in comparison["candidates"]]),
+                "open_questions": questions_by_code(comparison, "No model weighed this option: trusted code built "
+                                                                "it from the comparison."),
+                "event_ids": support,
                 "preconditions": ["The fresh system state still equals the approved capture.",
                                   f"{candidate['action']} is not already in effect.",
                                   "The Execution agent rechecks the policy, the grant and this action's own "
@@ -90,7 +95,7 @@ class Review:
                 "replaces_proposal_id": proposal["proposal_id"],
                 "less_disruptive_eligible": less_disruptive_eligible(
                     comparison, candidate["action"]),
-                **fields}
+                **fields})
 
     def after_rejection(self, proposal: dict[str, Any]) -> dict[str, Any] | None:
         """What Bounded Response proposes when the operator rejects a control, or None to stop proposing.

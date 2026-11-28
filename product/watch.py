@@ -57,7 +57,7 @@ from product.events import common
 from product.flowgraph import FlowGraph
 from product.integration import served_system
 from product.integration_settings import WatchSettings
-from product import techniques
+from product import skills, techniques
 
 # The defaults; the private settings' [watch] table may change the two marked (M1f).
 SCAN_SECONDS = 2                           # [watch] scan_seconds (Q10c: events as they arrive)
@@ -72,6 +72,9 @@ RETRY_REFUSED = timedelta(seconds=30)      # a refused automatic analysis keeps 
 # so that is tried once more only.
 PAUSES = tuple(timedelta(seconds=seconds) for seconds in (30, 60, 120, 240, 480, 900))
 UNREACHABLE = "model_unavailable"
+# Why an analysis that ended UNREACHABLE couldn't call the model: the model itself, or, under D66, the skills
+# it would read, which a run then says (`skills.UNAVAILABLE`). Either way the flags are kept and tried again.
+UNREACHED, NO_SKILLS = "the model can't be reached", "the agents' skills can't be used"
 ANSWERED_BADLY = {"model_output_invalid", "model_refused", "budget_exhausted", "tool_limit_reached",
                   "api_round_limit_reached"}
 SETTLED = {"completed", "reviewed", "denied", "recommended"}  # Response ended with an answer of its own
@@ -195,6 +198,7 @@ class Watch:
         self.agent_controls: dict[str, dict[str, Any]] = {}  # from the server: its verified controls
         self.handed: list[dict[str, Any]] = []  # every flag the latest analysis covers, to keep if it fails (Z1b)
         self.tries = 0                        # tries in a row that couldn't reach the model
+        self.kept_why = UNREACHED              # why they couldn't: the model, or its skills (D66)
         self.retried = 0                      # how many flags the analysis that is tried once more covered
         self.gave_up: dict[str, Any] | None = None  # flags that got no analysis, and why, until the next one
         self.analysis_inflight = False        # an automatic analysis this watch started
@@ -320,8 +324,10 @@ class Watch:
 
     # ----- tries again (Z1b) -----
 
-    def _keep(self, now: datetime) -> None:
-        """The model couldn't be reached: the flags its analysis covered wait again, after a growing pause."""
+    def _keep(self, now: datetime, stopped: dict[str, Any] | None = None) -> None:
+        """The model couldn't be reached, or its skills couldn't be used (D66): the flags its analysis covered wait
+        again, after a growing pause."""
+        self.kept_why = NO_SKILLS if skills.UNAVAILABLE in str((stopped or {}).get("message") or "") else UNREACHED
         held = {item["id"] for item in self.pending}
         self.pending[:0] = [item for item in self.handed if item["id"] not in held]
         self.handed = []
@@ -330,7 +336,7 @@ class Watch:
         pause = PAUSES[min(self.tries, len(PAUSES) - 1)]
         self.tries += 1
         self.retry_at = now + pause
-        line = (f"the model can't be reached, so nothing is proposed: {len(self.pending)} flagged event(s) are kept and "
+        line = (f"{self.kept_why}, so nothing is proposed: {len(self.pending)} flagged event(s) are kept and "
                 f"tried again in {int(pause.total_seconds())} seconds (try {self.tries + 1})")
         self.note("warn", line)
         if self.tries == 1:
@@ -361,7 +367,7 @@ class Watch:
             return
         self.pending = [item for item in self.pending if item not in gone]
         self._give_up(len(gone), "they left the evidence window while " + (
-            "the model couldn't be reached" if self.tries else f"no analysis could start: {self.refusal[:100]}"), now)
+            self.kept_why.replace("can't be", "couldn't be") if self.tries else f"no analysis could start: {self.refusal[:100]}"), now)
         if not self.pending:
             self.tries, self.retry_at, self.refusal = 0, None, None
 
@@ -370,14 +376,14 @@ class Watch:
         if self.retry_at is None or not self.pending:
             return None
         return {"at": self.retry_at.isoformat(), "tries": self.tries, "kept": len(self.pending),
-                "why": "the model can't be reached" if self.tries else self.refusal or "the analysis did not finish"}
+                "why": self.kept_why if self.tries else self.refusal or "the analysis did not finish"}
 
     def follow_up_failed(self, stopped: dict[str, Any]) -> None:
         """A follow-up that got no report (Z1b): Detection's check alone decided it, and the flags it covered
         wait for an analysis of their own."""
         self.analyzed = []
         if stopped.get("status") == UNREACHABLE:
-            self._keep(self.clock())
+            self._keep(self.clock(), stopped)
             return
         self.give_back(lambda item: True)
         if self.pending:
@@ -537,7 +543,7 @@ class Watch:
         view = self.retry_view()
         if not self.tries or view is None:
             return "Flagged activity can't be analyzed yet; retrying every 30 seconds"
-        return (f"The model can't be reached: {view['kept']} flagged event(s) are kept and tried again at "
+        return (f"{self.kept_why[0].upper()}{self.kept_why[1:]}: {view['kept']} flagged event(s) are kept and tried again at "
                 f"{view['at'][11:19]} UTC (try {self.tries + 1})")
 
     # ----- one tick -----
@@ -611,7 +617,7 @@ class Watch:
             self.tries, self.handed = 0, []
             return
         if stopped["status"] == UNREACHABLE:
-            self._keep(now)
+            self._keep(now, stopped)
             return
         self.tries = 0  # the model answered, or wasn't what failed
         early = stopped is snap["investigation"]  # it stopped before Response
@@ -647,7 +653,7 @@ class Watch:
         calls, stopped = self._outcome(snap)
         self.ledger.record(self.clock(), calls)
         if stopped is not None and stopped["status"] == UNREACHABLE:
-            self._keep(self.clock())
+            self._keep(self.clock(), stopped)
         else:
             self.tries, self.handed = 0, []
 

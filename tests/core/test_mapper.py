@@ -18,7 +18,7 @@ from mcp import Client
 from fakes import FakeModel, final, settings, tool_call
 from lab_fixture import start_lab, tick
 from integrations.warehouse.connector import WarehouseConnector
-from product import flowgraph, mapper
+from product import flowgraph, mapper, skills
 from product.investigation import RunBudget
 from webapp.mcp_tools import mcp_for
 from mapper_graph import flow_ids, naming, portal_graph
@@ -46,7 +46,8 @@ def test_the_mapper_names_the_portal_graph_in_one_call(tmp_path, monkeypatch):
     assert named["partner-sync"]["criticality"] == "business" and named["partner-sync"]["flows"]
     assert result["graph_digest"] == graph["digest"]
     request = model.requests[0]
-    assert request["instructions"] == mapper.INSTRUCTIONS
+    assert request["instructions"] == skills.instructions("mapper", "")[0]
+    assert request["instructions"].startswith(skills.text("mapper")) and skills.text("map-draft") in request["instructions"]
     assert [tool["name"] for tool in request["tools"]] == ["get_flow_item"]
     prompt = json.loads(request["input"])
     assert {item["id"] for item in prompt["system"]["functions"]} >= {"partner-sync", "document-reading"}

@@ -89,13 +89,14 @@ fails gives the flags it covered back. A reply of the Response agent that can't 
 | --- | --- |
 | `assessment` | What happened, in words |
 | `risk_level`, `confidence` | `routine`, `needs_review` or `insufficient_evidence`; `low`, `medium` or `high` |
-| `observations`, `hypotheses`, `missing_evidence` | What it saw, the explanations it weighed, and what it couldn't see |
+| `facts`, `explanations` | What it saw, each fact with its events; the routine and concerning explanations it weighed, each on its events. Trusted code writes `observations` and `hypotheses` from them, as older reports hold them |
+| `missing_evidence` | What it couldn't see |
 | `response_review` | Whether the Response agent should look |
 | `event_ids`, `reference_ids`, `anomaly_ids` | The evidence it cites, at most 12 events |
 | `techniques` | Up to four ATT&CK techniques of the vetted subset the cited events are consistent with, each with its events and why; one no rule tagged is marked as a hypothesis |
 | `follow_up` | Only in a follow-up: the finding, its units, its evidence and a summary |
 
-A deviation alone doesn't prove intent, and the instructions say so. Missing or cut-off evidence is
+A deviation alone doesn't prove intent, and [its skills](../reference/model-inputs.md#the-skills-each-call-reads) say so. Missing or cut-off evidence is
 reported as missing. Its input holds what the reviewed rules tagged the flags as consistent with, each
 technique's vetted description and countermeasures, and the list it may name; a tag is evidence, never proof.
 
@@ -115,7 +116,7 @@ technique's vetted description and countermeasures, and the list it may name; a 
 | Output tokens per call | `max_output_tokens` in `overrides.toml`, 300–8,000 |
 | Rounds per agent in an automatic analysis | 2 |
 | Capture window | `[watch] window_minutes`: 60 minutes (5–60) |
-| Size limits | 64 KiB per tool result, 12 KiB per model reply |
+| Size limits | 64 KiB per tool result, 16 KiB per model reply |
 
 A spent budget stops the analysis (`budget_exhausted`) with no proposal, and never becomes something you
 can approve.
@@ -137,11 +138,11 @@ can approve.
 
 | Part | Code |
 | --- | --- |
-| The Investigation agent, the budget, the report's checks | `product/investigation.py` |
+| The Investigation agent, the budget, the report's checks; its skills | `product/investigation.py`; `product/skills.py` |
 | Starting an analysis | `webapp/analysis.py` |
 | Captures and tools | `integrations/contract/evidence.py`, `tools.py`; `integrations/warehouse/adapter.py`, `read_tools.py` |
 | Journals | `product/runtime_store.py` |
-| Tests | `tests/core/test_investigation.py`, `test_model_calls.py`; `tests/contract/test_long_runs.py`; `tests/webapp/test_model_down.py`; `tests/warehouse/test_warehouse_analysis.py` |
+| Tests | `tests/core/test_investigation.py`, `test_model_calls.py`, `test_skills.py`; `tests/contract/test_long_runs.py`; `tests/webapp/test_model_down.py`; `tests/warehouse/test_warehouse_analysis.py` |
 
 ## Related docs
 

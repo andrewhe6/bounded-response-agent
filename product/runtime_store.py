@@ -15,7 +15,8 @@ from product import chain, paths
 
 
 RUNTIME_DIR = paths.runtime_dir()  # BRA_RUNTIME_DIR, else the clone's runtime/ (O2a)
-MAX_RECORD_BYTES = 8192
+# A report with its structured facts and explanations (SKILL-2, D66) beside their text; 8 KiB before.
+MAX_RECORD_BYTES = 16 * 1024
 # An audit entry's JSON details; an approval naming the flow target with every binding needs ~520.
 MAX_DETAILS_CHARS = 1000
 SCHEMAS = {
@@ -38,8 +39,9 @@ class RuntimeJournal:
             raise ValueError("Unknown journal kind.")
         fields, prefix = SCHEMAS[kind]
         # Q27b: a follow-up's finding; T3 (D50): the techniques the report names and the ones the rules tagged.
-        optional = ({"mode", "event_sequence", "evidence_digest", "anomaly_ids", "follow_up", "techniques", "techniques_seen"}
-                    if kind == "reports" else set())
+        # SKILL-2 (D66): the facts and explanations the text fields were written from; older reports have none.
+        optional = ({"mode", "event_sequence", "evidence_digest", "anomaly_ids", "follow_up", "techniques", "techniques_seen",
+                     "facts", "explanations"} if kind == "reports" else set())
         if type(record) is not dict or not fields <= set(record) or set(record) - fields - optional:
             raise ValueError("Invalid journal record fields.")
         identifier = record["report_id" if kind == "reports" else "audit_id"]
@@ -64,6 +66,10 @@ class RuntimeJournal:
                 if type(value) is not list or len(value) > 4 or any(type(item) is not dict for item in value) \
                         or len(json.dumps(value)) > 3000:
                     raise ValueError("Invalid journal techniques.")
+            elif key in {"facts", "explanations"}:  # SKILL-2: checked by the report's own validation first
+                if (type(value) is not list or len(value) > 12 or any(type(item) is not dict for item in value)
+                        or len(json.dumps(value)) > 8000):
+                    raise ValueError(f"Invalid journal field: {key}.")
             elif key == "techniques_seen":
                 if type(value) is not list or len(value) > 24 or any(type(item) is not str or len(item) > 12
                                                                      for item in value):

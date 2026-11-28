@@ -116,7 +116,7 @@ def observed(home, tmp_path, monkeypatch):
         chosen = proposal(action="continue_monitoring", target="",
                           event_ids=[event["event_id"] for event in client.evidence.data["events"][-6:]],
                           reference_ids=[connector.baseline_id, connector.policy_id])
-        chosen["alternatives"] = []
+        chosen["other_options"] = []
         return await ResponseRunner(FakeModel(final(chosen)), client, investigation.capped(
             replace(settings(), max_api_rounds=8)), progress).run(report=report, evidence_digest=digest)
 
