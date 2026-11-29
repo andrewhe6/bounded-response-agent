@@ -245,10 +245,12 @@ def test_an_undos_probe_is_not_the_activity_going_on(lab, watched, monkeypatch):
              if event["event_id"] in app.state.watch.skipped and event["detail"].get("process") == "warehouse-helper"]
     probe = probe[-2:]  # the undo's probe runs the helper's upload once (the restriction's probe came before)
     assert len(probe) == 2
-    seen = []
+    seen, usual = [], deps.run_live_investigation
 
     async def misread(client, run_id, minutes, progress):  # what the live model said of the probe
         follow = investigation.FOLLOW_UP.get()
+        if follow is None:
+            return await usual(client, run_id, minutes, progress)
         seen.append(follow)
         claim = {"finding": "continuing", "units": [follow["target"]], "evidence_ids": probe,
                  "summary": "A helper upload completed after the allow change, so the activity goes on."}
@@ -276,6 +278,17 @@ def test_an_undos_probe_is_not_the_activity_going_on(lab, watched, monkeypatch):
     assert [name for name, *_ in caps].count("response") == 1  # nothing proposed again
     tick(browser, app)
     assert browser.get("/api/watch").json()["last_scan"]["controls"]["flow"]["restricted"] is False
+    # Nor does the decision history say the activity came back, when the next analysis's capture holds the probe.
+    lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "stager"})
+    tick(browser, app)
+    tick(browser, app)
+    assert [name for name, *_ in caps].count("response") == 2
+    restriction = app.state.store.decision(proposal["proposal_id"])
+    assert restriction["undo"]["status"] == "restored" and restriction["came_back"] is None
+    (latest,) = app.state.store.decisions(limit=1)
+    assert latest["decision_id"] != restriction["decision_id"]
+    # Its capture holds the restriction's and the undo's own control events: neither is "a control changed outside".
+    assert not any(flag["rule"] == "R5" for flag in latest["flags"]), latest["flags"]
 
 
 def test_a_failed_capture_keeps_the_flags_and_retries(lab, watched, monkeypatch):
