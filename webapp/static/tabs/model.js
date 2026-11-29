@@ -1,5 +1,5 @@
-// Model use: the current analysis's own cap, the calls of the last hour (a record, not a cap), and
-// the automatic actions' budget.
+// Model use: the current analysis's own cap, the calls of the last hour against the hourly cap at which
+// the watch starts no analysis (D64), and the automatic actions' budget.
 
 import { get } from '../api.js';
 import { byId, fill, h } from '../dom.js';
@@ -9,6 +9,14 @@ function meter(used, limit) {
   const ratio = limit ? Math.min(1, used / limit) : 0;
   // A meter's width comes from a class step, never a style attribute (the CSP forbids them).
   return h('progress', { class: ratio >= 1 ? 'meter-bar full' : 'meter-bar', max: limit || 1, value: Math.min(used, limit || 1) });
+}
+
+// Pure: the last hour's calls in words, with the cap when the instance has one.
+export function hourly(recent) {
+  const calls = `${recent.used} model call(s) in the last ${recent.window_minutes} minutes`;
+  return recent.cap
+    ? `${calls}, of ${recent.cap} an hour: at ${recent.cap} the watch starts no analysis or follow-up until calls age out.`
+    : `${calls}.`;
 }
 
 export async function loadModelUse() {
@@ -24,7 +32,8 @@ export async function loadModelUse() {
           + (data.analysis.model ? ` · ${data.analysis.model}` : ''))]
         : h('p', { class: 'muted' }, 'No analysis has run since the server started.')),
     h('div', { class: 'card' }, h('h3', null, 'Last hour'),
-      h('p', null, `${recent.used} model call(s) in the last ${recent.window_minutes} minutes. There is no hourly cap.`),
+      h('p', null, hourly(recent)),
+      recent.cap ? meter(recent.used, recent.cap) : null,
       recent.entries.length ? h('ul', { class: 'checks' }, recent.entries.slice(-10).reverse().map((entry) =>
         h('li', null, `${localTime(entry.at)}: ${entry.calls} call(s)`))) : h('p', { class: 'muted' }, 'None.')),
     h('div', { class: 'card' }, h('h3', null, 'Bounded autonomy'),

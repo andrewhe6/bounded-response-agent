@@ -136,7 +136,8 @@ def test_model_use_reports_the_analysis_the_last_hour_and_autonomy(review):
     browser, *_ = review
     data = browser.get("/api/model-use").json()
     assert set(data) == {"last_hour", "analysis", "autonomy"}
-    assert set(data["last_hour"]) == {"used", "window_minutes", "entries"}  # a record: no limit
+    assert set(data["last_hour"]) == {"used", "window_minutes", "cap", "entries"}
+    assert data["last_hour"]["cap"] == 60  # [watch] model_calls_per_hour (D64): the tab no longer says there is none
     assert data["analysis"]["investigation_rounds"] == 1 and data["autonomy"]["mode"] == "bounded_autonomy"
     assert data["autonomy"]["ledger"] == [] and "grant" not in json.dumps(data)
 

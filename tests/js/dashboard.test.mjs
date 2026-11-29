@@ -13,6 +13,7 @@ import { pageTitle, waitingCount } from '../../webapp/static/inbox.js';
 import { mapModel } from '../../webapp/static/map.js';
 import { nextStep, pipelineSteps } from '../../webapp/static/pipeline.js';
 import { decisionModel } from '../../webapp/static/tabs/history.js';
+import { hourly } from '../../webapp/static/tabs/model.js';
 import { flowmapModel, historyModel, systemModel } from '../../webapp/static/tabs/system.js';
 
 // A connector's map as the overview carries it (N9): the topology, and the state now and after.
@@ -100,6 +101,13 @@ test('one line says what happens next', () => {
   // In order, the offer after the control is what comes next.
   assert.match(nextStep({ status: 'open', stages: { detected: '2026-11-29T22:45:55Z', verified: '2026-11-29T22:46:26Z',
     undo_proposed: '2026-11-29T22:47:28Z' } }), /^Next: your answer to the undo/);
+});
+
+test('the model use tab names the hourly cap the instance has (D64), never that there is none', () => {
+  const line = hourly({ used: 10, window_minutes: 60, cap: 60 });
+  assert.match(line, /^10 model call\(s\) in the last 60 minutes, of 60 an hour/);
+  assert.doesNotMatch(line, /no hourly cap/);
+  assert.equal(hourly({ used: 0, window_minutes: 60 }), '0 model call(s) in the last 60 minutes.');
 });
 
 test('the incident summary follows the current activity even without an open incident', () => {

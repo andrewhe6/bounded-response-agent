@@ -244,8 +244,8 @@ class Overview:
         return JSONResponse({"entries": entries, "available": True}, headers=NO_STORE)
 
     async def model_use(self, request: Request) -> Any:
-        """Model calls: the current analysis's own budget, the calls of the last hour (a record, not
-        a cap), and what bounded autonomy did."""
+        """Model calls: the current analysis's own budget, the calls of the last hour with the hourly cap at
+        which the watch starts no analysis (`[watch] model_calls_per_hour`, D64), and what bounded autonomy did."""
         if not self.authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
         watch, now = self.watch, self.watch.clock()
@@ -253,6 +253,7 @@ class Overview:
         used = watch.ledger.used(now)  # also drops calls older than the window
         return JSONResponse({
             "last_hour": {"used": used, "window_minutes": int(watch.ledger.window.total_seconds() // 60),
+                          "cap": watch.settings.model_calls_per_hour,
                           "entries": [{"at": at.isoformat(), "calls": calls} for at, calls in watch.ledger.entries]},
             "analysis": {"usage": budget.view() if budget is not None else None,
                          "investigation_rounds": self.investigation_state.get("api_rounds", 0),
