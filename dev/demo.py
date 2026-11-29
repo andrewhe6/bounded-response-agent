@@ -4,6 +4,7 @@ Run it from the repository root with any Python 3.14:
 
     python dev/demo.py setup     # the virtual environment, its packages, and the private files
     python dev/demo.py up        # the connected system, then the dashboard; opens both in the browser
+    python dev/demo.py up --fresh  # the same, its instance in a new runtime folder (runtime/runs/<time>)
     python dev/demo.py status    # what is running
     python dev/demo.py down      # stops the dashboard, then the system (--volumes deletes its state)
 
@@ -12,7 +13,10 @@ what to fill in. `up` starts the system the private settings name through its co
 (O1c; for the warehouse lab, `docker compose` in the `lab_dir` of integrations.toml, its console
 port chosen and recorded in runtime/lab.json), then `server.py` in the background (its log and
 process ID in `runtime/`). The dashboard prefers port 8000; a busy port is skipped automatically,
-and --port requires an exact one. The chosen port is recorded in runtime/dashboard.json. A system's
+and --port requires an exact one. The chosen port is recorded in runtime/dashboard.json. `up --fresh`
+starts the instance with a store and journals of its own, in a new folder under runtime/runs/, so a
+rehearsal's decisions (the decision history's 24-hour caution) don't carry into the next demo; nothing
+is deleted, and the folder is recorded beside the port for `status`. A system's
 console link may carry a per-boot token: it is opened, never printed. No command calls a model,
 and none sends an operator action (attack, scenario, fault) to the system: those stay in the
 system's own console and CLI.
@@ -27,6 +31,7 @@ import shutil
 import subprocess
 import sys
 import webbrowser
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -137,11 +142,28 @@ def setup(_args) -> int:
     return localhost.run([str(venv_python()), str(ROOT / "dev" / "check_setup.py"), "--no-lab"]).returncode
 
 
+def fresh_runtime() -> Path:
+    """A new, empty runtime folder for one demo run: runtime/runs/<UTC time>, never one that exists."""
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    for suffix in ("", *(f"-{n}" for n in range(2, 100))):
+        folder = RUNTIME / "runs" / (stamp + suffix)
+        try:
+            folder.mkdir(parents=True)
+        except FileExistsError:
+            continue
+        return folder
+    raise SystemExit(f"No new runtime folder could be made in {shown(RUNTIME / 'runs')}.")
+
+
 def up(args) -> int:
+    record = dashboard_record()
+    if args.fresh and record and dashboard_answers(record["port"]):
+        say(f"The dashboard already runs at {dashboard_url(record['port'])} with its own runtime folder. "
+            "Stop it first (python dev/demo.py down), then run up --fresh.")
+        return 1
     launcher = system_launcher()
     if not launcher.start(say):
         return 1
-    record = dashboard_record()
     if record and dashboard_answers(record["port"]):
         say(f"The dashboard already runs at {dashboard_url(record['port'])}")
         port = record["port"]
@@ -154,10 +176,17 @@ def up(args) -> int:
             say(f"The dashboard uses port {port} ({why}).")
         RUNTIME.mkdir(exist_ok=True)
         options = ({"creationflags": DETACHED} if os.name == "nt" else {"start_new_session": True})
+        entry = {"pid": 0, "port": port}
+        if args.fresh:
+            folder = fresh_runtime()
+            options["env"] = {**os.environ, paths.RUNTIME_ENV: str(folder)}
+            entry["runtime"] = str(folder)
+            say(f"The instance starts with a new runtime folder: {shown(folder)}")
         with LOG_FILE.open("ab") as log:
             process = subprocess.Popen([agent_python(), str(ROOT / "server.py"), "--port", str(port)], cwd=ROOT,
                                        stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, **options)
-        PID_FILE.write_text(json.dumps({"pid": process.pid, "port": port}), encoding="utf-8")
+        entry["pid"] = process.pid
+        PID_FILE.write_text(json.dumps(entry), encoding="utf-8")
         if not localhost.wait(lambda: dashboard_answers(port), DASHBOARD_WAIT):
             say(f"The dashboard didn't answer; see {shown(LOG_FILE)}")
             return 1
@@ -204,6 +233,9 @@ def status(_args) -> int:
     record = dashboard_record()
     if record and dashboard_answers(record["port"]):
         say(f"Dashboard: running at {dashboard_url(record['port'])}")
+        if type(record.get("runtime")) is str:
+            folder = shown(Path(record["runtime"]))
+            say(f"Its runtime folder: {folder} (check it with: bounded-agent check --runtime-dir {folder})")
     else:
         say("Dashboard: not running (start both with: python dev/demo.py up)")
     return 0 if ready else 1
@@ -216,6 +248,8 @@ def main(argv: list[str] | None = None) -> int:
     start = commands.add_parser("up", help="start the system and the dashboard, and open both")
     start.add_argument("--port", type=int, help="require this dashboard port (default: choose a free port, preferring 8000)")
     start.add_argument("--no-browser", action="store_true", help="don't open the browser")
+    start.add_argument("--fresh", action="store_true",
+                       help="start the instance in a new runtime folder, so no earlier run's decisions carry over")
     stop = commands.add_parser("down", help="stop the dashboard and the system")
     stop.add_argument("--volumes", action="store_true", help="also delete the system's state")
     commands.add_parser("status", help="say what is running")

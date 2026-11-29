@@ -205,6 +205,36 @@ def test_up_reuses_a_running_dashboard_and_stops_when_the_lab_has_no_run(launche
     assert launcher.demo.main(["up"]) == 1
 
 
+def test_up_fresh_starts_the_instance_in_a_new_runtime_folder_and_status_names_it(launcher, capsys):
+    write_settings(launcher)
+    earlier = launcher.demo.RUNTIME / "runs"
+    earlier.mkdir(parents=True)
+    (earlier / "kept.txt").write_text("an earlier run", encoding="utf-8")
+    assert launcher.demo.main(["up", "--fresh", "--no-browser", "--port", "8010"]) == 0
+    (command, options), = launcher.started
+    folder = Path(options["env"]["BRA_RUNTIME_DIR"])
+    assert folder.parent == earlier and folder.is_dir() and list(folder.iterdir()) == []
+    assert (earlier / "kept.txt").read_text(encoding="utf-8") == "an earlier run"  # nothing is deleted
+    assert json.loads(launcher.demo.PID_FILE.read_text()) == {"pid": 4242, "port": 8010, "runtime": str(folder)}
+    assert launcher.demo.main(["status"]) == 0
+    assert f"Its runtime folder: {folder}" in capsys.readouterr().out
+    # Each fresh start gets a folder of its own, even within the same second.
+    launcher.demo.PID_FILE.unlink()
+    launcher.started.clear()
+    assert launcher.demo.main(["up", "--fresh", "--no-browser"]) == 0
+    assert Path(launcher.started[0][1]["env"]["BRA_RUNTIME_DIR"]) != folder
+
+
+def test_up_fresh_refuses_while_a_dashboard_runs(launcher, capsys):
+    write_settings(launcher)
+    launcher.demo.RUNTIME.mkdir()
+    launcher.demo.PID_FILE.write_text(json.dumps({"pid": 1, "port": 8000}))
+    launcher.state.dashboard = launcher.state.lab_running = True
+    assert launcher.demo.main(["up", "--fresh"]) == 1
+    assert "Stop it first" in capsys.readouterr().out
+    assert launcher.started == [] and launcher.commands == [] and not (launcher.demo.RUNTIME / "runs").exists()
+
+
 def test_down_stops_only_the_dashboard_it_started_then_the_lab(launcher, monkeypatch):
     write_settings(launcher)
     assert launcher.demo.main(["down"]) == 0  # nothing recorded: no process is touched
