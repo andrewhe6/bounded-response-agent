@@ -177,6 +177,44 @@ def test_rollback_stays_requestable_after_a_later_automatic_analysis(lab, watche
     assert proposed.status_code == 200 and proposed.json()["status"] == "proposed"
 
 
+def test_an_undo_waiting_when_a_new_control_runs_is_withdrawn_and_says_so(lab, watched):
+    """Found in the demo's rehearsal: an undo offered, then new activity approved and applied; the undo was
+    cleared without a word, and the incident still asked for an answer to it."""
+    browser, app, caps, choices = watched
+    choices.extend(["restrict_network_flow", "disable_account"])
+    tick(browser, app)
+    tick(browser, app)
+    proposal = browser.get("/api/response").json()["proposal"]
+    exact = {k: proposal[k] for k in ("proposal_id", "action", "target")}
+    assert browser.post("/api/response/review", json={**exact, "choice": "approve", "execute": True}).status_code == 200
+    browser.portal.call(lambda: app.state.executor_task)
+    tick(browser, app)  # past the Execution agent's own probe events
+    source = browser.get("/api/rollback").json()["source"]
+    undo = browser.post("/api/rollback/request", json={k: source[k] for k in ("key", "action", "target")}).json()
+    assert undo["status"] == "proposed"
+    undo = undo["proposal"]
+    lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "drop"})  # not covered by the restriction
+    tick(browser, app)
+    tick(browser, app)
+    second = browser.get("/api/response").json()["proposal"]
+    assert second["action"] == "disable_account" and len(caps) == 4
+    assert browser.get("/api/rollback").json()["status"] == "proposed"  # still waiting while nothing new runs
+    exact = {k: second[k] for k in ("proposal_id", "action", "target")}
+    assert browser.post("/api/response/review", json={**exact, "choice": "approve", "execute": True}).status_code == 200
+    browser.portal.call(lambda: app.state.executor_task)
+    state = browser.get("/api/rollback").json()
+    assert state["status"] != "proposed" and state["proposal"] is None
+    why = "disable_account -> svc-warehouse-helper runs first"
+    assert any(f"the proposed {undo['action']} was withdrawn unanswered: {why}" in text for text in log(browser, "info"))
+    incident = app.state.incidents.get(app.state.incidents.current["incident_id"])
+    withdrawn = [entry for entry in incident["timeline"] if entry["kind"] == "undo_withdrawn"]
+    assert len(withdrawn) == 1 and undo["rollback_id"] in withdrawn[0]["text"] and why in withdrawn[0]["text"]
+    assert undo["rollback_id"] in withdrawn[0]["refs"]["proposals"]
+    expired = [item for item in app.state.store.requests(("expired",), limit=20) if item["action_id"] == undo["rollback_id"]]
+    assert len(expired) == 1 and expired[0]["reason"] == f"withdrawn unanswered: {why}"
+    assert expired[0]["operation"] == undo["action"] and expired[0]["target"] == undo["target"]
+
+
 def test_a_failed_capture_keeps_the_flags_and_retries(lab, watched, monkeypatch):
     browser, app, caps, _ = watched
     real = warehouse_deps.WarehouseEvidence

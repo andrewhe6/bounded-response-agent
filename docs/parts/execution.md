@@ -60,7 +60,9 @@ flowchart TD
   can ask for any (`bounded-agent undo`, or the dashboard).
 - **By itself**, Bounded Response proposes the undo of each lasting control once, newest first, one at a time,
   after a quiet period of 30 seconds, or at once while the mission is down. If you keep one, the next older
-  one follows after the next quiet period.
+  one follows after the next quiet period. One still waiting when a new control runs no longer describes the
+  system: it is withdrawn unanswered, and the log, the incident and the request's record say which control ran
+  first. You can ask for it again.
 - **What comes first.** An undo is refused while a later control in effect needs the control (an isolation
   needs the move to the backup), or stops everything it stops (so the undo could not be verified), or while
   the mission needs it. That is checked when it is proposed and again before the write.

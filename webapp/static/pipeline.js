@@ -36,17 +36,26 @@ export function nextStep(incident, activity = {}) {
   if (['down', 'off', 'busy'].includes(activity.kind)) return activity.text || 'Check the status above.';
   if (!incident) return 'Nothing needs a response. Bounded Response keeps watching.';
   if (incident.status !== 'open') return `Closed: ${humanize(incident.outcome).toLowerCase()}. Bounded Response keeps watching.`;
-  const reached = pipelineSteps(incident).filter((step) => step.reached).pop();
+  const reached = pipelineSteps(incident).find((step) => step.current);
   return (reached && NEXT[reached.key]) || '';
 }
 
-// Pure: the steps of one incident (or none), with what was reached, when, and which is current.
+// Pure: the steps of one incident (or none), with what was reached, when, and which is current: the one
+// reached last. Stages are reached in order, except when new activity joins an incident whose undo was
+// offered: then its control is verified after the offer, and the offer no longer says what comes next.
 export function pipelineSteps(incident) {
   const stages = (incident && incident.stages) || {};
   let last = -1;
+  let lastAt = -Infinity;
   const steps = STEPS.map((step, index) => {
     const reached = step.keys.find((key) => stages[key]);
-    if (reached) last = index;
+    if (reached) {
+      const at = Date.parse(stages[reached]);
+      if (!(at < lastAt)) {  // a later step, unless its time is earlier than one reached already
+        last = index;
+        if (!Number.isNaN(at)) lastAt = at;
+      }
+    }
     return {
       key: reached || step.keys[0],
       label: (reached && step.labels && step.labels[reached]) || step.label,
