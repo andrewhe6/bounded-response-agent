@@ -235,6 +235,19 @@ SCOPES = {"restrict_network_flow": {"host": WORKSTATION, "process": "warehouse-h
           "isolate_workstation": {"host": WORKSTATION, "process": None, "account": None, "destination": None}}
 
 
+# Each control that refuses the helper's way to the archive, which a helper probe takes.
+HELPER_PATH = ("restrict_network_flow", "block_one_destination", "disable_account", "isolate_workstation")
+
+
+def holding(reverses, reversal, controls):
+    """FIX-12, as the contract executor has it: the other controls in effect that still refuse the helper's
+    path, so a reversal's helper probe couldn't show its own control lifted. Found in the demo's rehearsal: the
+    account was enabled again while the archive stayed blocked, and the undo read as unverified."""
+    if "helper" not in reversal.probes:
+        return []
+    return [name for name in HELPER_PATH if name != reverses and in_effect(name, controls)]
+
+
 def needed_by(action, applied):
     """Z4a: the controls in effect (`applied`, each with its event's number) that stand in the way of undoing
     this one: the isolation needs order intake on the backup, and a later control that stops everything it
@@ -404,6 +417,17 @@ class WarehouseExecutor:
             current = results[activity]["after"]
         return results, current
 
+    async def lifted(self, proposal, reversal, reverses, reversed_, baseline):
+        """A reversal's verification: (path, mission, held_by). Its probes expect the path open, unless another
+        control in effect still refuses it (FIX-12): then its own control event and the read-back, which
+        control() checked, are its verification, and the mission is read in /health."""
+        held = holding(reverses, reversal, reversed_["controls"])
+        if held:
+            self.audit(proposal, "probe_skipped", probe="helper", held_by=held)
+            return True, mission_healthy(reversed_["health"], reversed_["controls"]), held
+        results, _ = await self.probes(proposal, reversal, reversed_, baseline, expect=reversal.name)
+        return CHECKS[reverses].restored(results), all(result["mission"] for result in results.values()), []
+
     async def recover(self, proposal, initial, entry):
         """At most one rollback: the registry's reversal of this instance's own control."""
         try:
@@ -418,9 +442,7 @@ class WarehouseExecutor:
                 return "rollback_inconclusive"
             self.audit(proposal, "rollback_started", action=reversal.name)
             reversed_ = await self.control(proposal, reversal.name, current)
-            results, _ = await self.probes(proposal, reversal, reversed_, current, expect=reversal.name)
-            path = CHECKS[entry.name].restored(results)
-            mission = all(result["mission"] for result in results.values())
+            path, mission, _ = await self.lifted(proposal, reversal, entry.name, reversed_, current)
             return ("restored" if mission else "path_restored_mission_not_restored") if path else "path_unverified"
         except Exception as error:
             return "rollback_apply_failed" if str(error) == "apply_failed" else "rollback_inconclusive"
@@ -551,6 +573,7 @@ class WarehouseExecutor:
         record = {"proposal_id": rollback.get("rollback_id"), "run_id": rollback.get("run_id")}
         attempted = False
         path = mission = None
+        held = []
         reason = "denied_precondition"
         try:
             valid_run(rollback.get("run_id"))
@@ -570,9 +593,7 @@ class WarehouseExecutor:
                 raise Stopped("denied_grant_expired")
             attempted = True
             reversed_ = await self.control(record, reversal.name, current)
-            results, _ = await self.probes(record, reversal, reversed_, current, expect=reversal.name)
-            path = CHECKS[rollback["reverses"]].restored(results)
-            mission = all(result["mission"] for result in results.values())
+            path, mission, held = await self.lifted(record, reversal, rollback["reverses"], reversed_, current)
             reason = ("restored" if mission else "path_restored_mission_not_restored") if path else "path_unverified"
         except Exception as error:
             reason = str(error) if isinstance(error, Stopped) else "inconclusive_execution_error"
@@ -580,7 +601,9 @@ class WarehouseExecutor:
                 reason = "denied_precondition"
         status = ("denied" if reason.startswith("denied") else reason
                   if reason in {"restored", "path_restored_mission_not_restored"} else "failed")
-        message = ("Path and mission restored." if status == "restored" else
+        message = (f"Its control lifted, and the mission holds; the path stays closed by {', '.join(held)}."
+                   if status == "restored" and held else
+                   "Path and mission restored." if status == "restored" else
                    "Path restored, mission not restored. Trusted operator recovery required."
                    if status == "path_restored_mission_not_restored" else
                    "No warehouse write authorized." if status == "denied" else
@@ -593,7 +616,7 @@ class WarehouseExecutor:
         return {"status": status, "message": message, "reason": reason,
                 "action": rollback.get("action"), "target": rollback.get("target"),
                 "reverses": rollback.get("reverses"), "path_restored": path,
-                "mission_requirements_met": mission, "audit_persisted": not self.audit_failed}
+                "mission_requirements_met": mission, "held_by": held, "audit_persisted": not self.audit_failed}
 
 
     # Repair (lab contract 2.2): restart a failed order service after an exact operator approval.
