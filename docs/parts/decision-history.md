@@ -32,7 +32,9 @@ flowchart LR
 2. **Settle.** Each later step is added to the record: the gate's and the automatic checks' answer; yours, with
    where from and why; the outcome; the follow-up's finding; an undo.
 3. **Watch for a return.** When the same unit is flagged after the control, within an hour of its verification
-   (of its end, for a temporary one), the record says that it came back.
+   (of its end, for a temporary one), the record says that it came back. Bounded Response's own events (its
+   controls', and the Execution agent's probes, such as an undo's check that runs the path once) never count,
+   and are never a record's flags.
 4. **Look up.** For the next comparison, trusted code scores each record: its units' attributes weigh most (0.6),
    then its flags (0.25), then the options that were eligible (0.15). At most five that reach 0.3 are precedents.
 5. **Give and show.** The Response agent reads them through `get_decision_precedents`, a read-only tool that answers

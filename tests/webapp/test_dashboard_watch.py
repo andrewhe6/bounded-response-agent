@@ -6,7 +6,12 @@ from dataclasses import replace
 from starlette.testclient import TestClient
 
 import server
+from fakes import settings
+from product import investigation
 from product import watch as watch_core
+from product.investigation import InvestigationRunner
+from warehouse_reads import model_for
+from webapp import deps
 from warehouse_lab import lab  # noqa: F401 - a fixture
 from integrations.warehouse.executor import WarehouseExecutor
 from integrations.warehouse import deps as warehouse_deps
@@ -175,6 +180,115 @@ def test_rollback_stays_requestable_after_a_later_automatic_analysis(lab, watche
     assert state["available"] is True and state["source"] == source
     proposed = browser.post("/api/rollback/request", json={k: source[k] for k in ("key", "action", "target")})
     assert proposed.status_code == 200 and proposed.json()["status"] == "proposed"
+
+
+def test_an_undo_waiting_when_a_new_control_runs_is_withdrawn_and_says_so(lab, watched):
+    """Found in the demo's rehearsal: an undo offered, then new activity approved and applied; the undo was
+    cleared without a word, and the incident still asked for an answer to it."""
+    browser, app, caps, choices = watched
+    choices.extend(["restrict_network_flow", "disable_account"])
+    tick(browser, app)
+    tick(browser, app)
+    proposal = browser.get("/api/response").json()["proposal"]
+    exact = {k: proposal[k] for k in ("proposal_id", "action", "target")}
+    assert browser.post("/api/response/review", json={**exact, "choice": "approve", "execute": True}).status_code == 200
+    browser.portal.call(lambda: app.state.executor_task)
+    tick(browser, app)  # past the Execution agent's own probe events
+    source = browser.get("/api/rollback").json()["source"]
+    undo = browser.post("/api/rollback/request", json={k: source[k] for k in ("key", "action", "target")}).json()
+    assert undo["status"] == "proposed"
+    undo = undo["proposal"]
+    lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "drop"})  # not covered by the restriction
+    tick(browser, app)
+    tick(browser, app)
+    second = browser.get("/api/response").json()["proposal"]
+    assert second["action"] == "disable_account" and len(caps) == 4
+    assert browser.get("/api/rollback").json()["status"] == "proposed"  # still waiting while nothing new runs
+    exact = {k: second[k] for k in ("proposal_id", "action", "target")}
+    assert browser.post("/api/response/review", json={**exact, "choice": "approve", "execute": True}).status_code == 200
+    browser.portal.call(lambda: app.state.executor_task)
+    state = browser.get("/api/rollback").json()
+    assert state["status"] != "proposed" and state["proposal"] is None
+    why = "disable_account -> svc-warehouse-helper runs first"
+    assert any(f"the proposed {undo['action']} was withdrawn unanswered: {why}" in text for text in log(browser, "info"))
+    incident = app.state.incidents.get(app.state.incidents.current["incident_id"])
+    withdrawn = [entry for entry in incident["timeline"] if entry["kind"] == "undo_withdrawn"]
+    assert len(withdrawn) == 1 and undo["rollback_id"] in withdrawn[0]["text"] and why in withdrawn[0]["text"]
+    assert undo["rollback_id"] in withdrawn[0]["refs"]["proposals"]
+    expired = [item for item in app.state.store.requests(("expired",), limit=20) if item["action_id"] == undo["rollback_id"]]
+    assert len(expired) == 1 and expired[0]["reason"] == f"withdrawn unanswered: {why}"
+    assert expired[0]["operation"] == undo["action"] and expired[0]["target"] == undo["target"]
+
+
+def test_an_undos_probe_is_not_the_activity_going_on(lab, watched, monkeypatch):
+    """Found in the demo's rehearsal: the warehouse's undo checks the helper's path open by running its upload
+    once; the undo's follow-up read that upload as the activity continuing, and the restriction was applied again
+    automatically, a minute after the person approved its undo."""
+    browser, app, caps, _ = watched
+    dashboard = app.state.dashboard
+    tick(browser, app)
+    tick(browser, app)
+    proposal = browser.get("/api/response").json()["proposal"]
+    exact = {k: proposal[k] for k in ("proposal_id", "action", "target")}
+    assert browser.post("/api/response/review", json={**exact, "choice": "approve", "execute": True}).status_code == 200
+    browser.portal.call(lambda: app.state.executor_task)
+    tick(browser, app)  # past the Execution agent's own probe events
+    dashboard.follow_ups.clear()  # the control's own follow-up isn't what this test is about
+    source = browser.get("/api/rollback").json()["source"]
+    undo = browser.post("/api/rollback/request", json={k: source[k] for k in ("key", "action", "target")}).json()
+    review = {k: undo["proposal"][k] for k in ("rollback_id", "action", "target")}
+    assert browser.post("/api/rollback/review", json={**review, "choice": "approve"}).status_code == 202
+    browser.portal.call(lambda: app.state.rollback_task)
+    assert browser.get("/api/rollback").json()["status"] == "restored"
+    tick(browser, app)  # the scan after the undo leaves its probe out
+    probe = [event["event_id"] for event in lab.transport.reader("/events?limit=100&after=0")["events"]
+             if event["event_id"] in app.state.watch.skipped and event["detail"].get("process") == "warehouse-helper"]
+    probe = probe[-2:]  # the undo's probe runs the helper's upload once (the restriction's probe came before)
+    assert len(probe) == 2
+    seen, usual = [], deps.run_live_investigation
+
+    async def misread(client, run_id, minutes, progress):  # what the live model said of the probe
+        follow = investigation.FOLLOW_UP.get()
+        if follow is None:
+            return await usual(client, run_id, minutes, progress)
+        seen.append(follow)
+        claim = {"finding": "continuing", "units": [follow["target"]], "evidence_ids": probe,
+                 "summary": "A helper upload completed after the allow change, so the activity goes on."}
+        model = model_for(follow_up=claim)
+        return await InvestigationRunner(model, client, investigation.capped(replace(settings(), max_api_rounds=8)),
+                                         progress).run(run_id=run_id, minutes=minutes)
+    monkeypatch.setattr(deps, "run_live_investigation", misread)
+    (entry,) = dashboard.follow_ups
+    assert entry["kind"] == "undo"
+    # The system's clock a little ahead of the instance's, as a container's can be: its probe's events then read
+    # as later than the undo. Only their being Bounded Response's own leaves them out.
+    events = lab.transport.reader("/events?limit=100&after=0")["events"]
+    entry["applied_at"] = [event for event in events if event["event_type"] == "control_changed"][-1]["timestamp"]
+    entry["due_at"] = app.state.watch.clock().isoformat()
+    tick(browser, app)  # the follow-up starts, and runs to its end
+    task = getattr(app.state, "analysis_task", None)
+    if task is not None and not task.done():
+        browser.portal.call(lambda: task)
+    (context,) = seen
+    assert set(probe) <= set(context["made_by_bounded_response"])  # the model is told they are its own
+    assert any("the follow-up's finding 'continuing' was refused" in line for line in log(browser, "agent")), (
+        dashboard.last_follow_up, log(browser, "agent")[-6:], app.state.investigation_state.get("status"),
+        app.state.investigation_state.get("message"))
+    assert dashboard.last_follow_up["kind"] == "undo" and dashboard.last_follow_up["finding"] == "contained"
+    assert [name for name, *_ in caps].count("response") == 1  # nothing proposed again
+    tick(browser, app)
+    assert browser.get("/api/watch").json()["last_scan"]["controls"]["flow"]["restricted"] is False
+    # Nor does the decision history say the activity came back, when the next analysis's capture holds the probe.
+    lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "stager"})
+    tick(browser, app)
+    tick(browser, app)
+    assert [name for name, *_ in caps].count("response") == 2
+    restriction = app.state.store.decision(proposal["proposal_id"])
+    assert restriction["undo"]["status"] == "restored" and restriction["came_back"] is None
+    (latest,) = app.state.store.decisions(limit=1)
+    assert latest["decision_id"] != restriction["decision_id"]
+    # Its capture holds the restriction's and the undo's own control events: neither is "a control changed outside".
+    assert not any(flag["rule"] == "R5" for flag in latest["flags"]), latest["flags"]
 
 
 def test_a_failed_capture_keeps_the_flags_and_retries(lab, watched, monkeypatch):

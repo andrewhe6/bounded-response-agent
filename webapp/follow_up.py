@@ -7,9 +7,13 @@ with the action as its `follow_up` context and reports a finding (contained, con
 effect), which trusted code checks against Detection, run again over the events since the action:
 
 - not `contained` while the Detection agent still flags the action's target since it;
-- not `side_effect` without a unit other than the action's target and an event of the capture.
+- not `side_effect` without a unit other than the action's target and an event of the capture;
+- not `continuing` while the Detection agent flags nothing since it, unless it cites an event since it.
 
-A finding that fails a check becomes `continuing`, with the reason. With the analysis's budget spent
+Bounded Response's own events (the control's, and the Execution agent's probes, which the watch leaves out
+after a write) are never "since the action", and the follow-up's input names them. A finding that fails a
+check becomes `continuing`, with the reason; a `continuing` that fails its check becomes `contained`, as the
+Detection agent's check alone would decide. With the analysis's budget spent
 (or no model), Detection's check alone decides, and says so. Then: contained closes the incident (a
 lasting control is offered for undo after the quiet period, as before); continuing lets Response
 propose the next step through the gate; a side effect has the undo proposed, which waits for an
@@ -28,6 +32,7 @@ from webapp import deps
 from webapp.state import ANSWERED_SETTING
 
 MAX_FOLLOW_UPS = 3
+OWN_EVENTS = 40  # the newest of Bounded Response's own events a follow-up names
 
 
 class FollowUp:
@@ -76,9 +81,12 @@ class FollowUp:
         self.follow_ups.clear()
 
     def follow_up_context(self, entry: dict[str, Any]) -> dict[str, Any]:
-        """What Investigation is told of the action: never a grant, token or operation ID."""
-        return {key: entry[key] for key in ("kind", "action", "target", "parameters", "duration_seconds", "applied_at",
-                                            "verification", "ends_at")}
+        """What Investigation is told of the action: never a grant, token or operation ID. The events Bounded
+        Response made itself (its controls' events and the Execution agent's probes) are named, so a probe that
+        runs a path again to check it isn't read as the activity going on."""
+        return {**{key: entry[key] for key in ("kind", "action", "target", "parameters", "duration_seconds",
+                                               "applied_at", "verification", "ends_at")},
+                "made_by_bounded_response": sorted(self.watch.skipped)[-OWN_EVENTS:]}
 
     async def watch_follow_up(self, now: datetime) -> bool | str:
         """The watch's hook, each scan: start the oldest due follow-up when nothing else runs. True when
@@ -140,15 +148,17 @@ class FollowUp:
         path, event = targeting.get("target_from"), item.get("event")
         return event is None or (path is not None and lookup(event, path) != entry["target"])
 
-    def flagged_since(self, entry: dict[str, Any], events: list[dict[str, Any]]) -> list[str]:
-        """Detection, run again over the events since the action: the IDs of those it still flags at
-        the action's target (any flag, for an action with an exact target)."""
+    def events_since(self, entry: dict[str, Any], events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The events since the action, without Bounded Response's own: the control's event and the Execution
+        agent's probes, which the watch left out after the write (FIX-2). Found in the demo's rehearsal: an
+        undo's probe ran the flagged path once to check it was open again, and its follow-up read that as the
+        activity continuing, so the control was applied again."""
         since, after = datetime.fromisoformat(entry["applied_at"]), entry.get("after_sequence")
-        view = self.connector.baseline_view(self.watch.baseline())
-        targeting = getattr(self.connector.catalog.forward(entry["action"]), "targeting", None) or {}
-        path = targeting.get("target_from")
+        own = self.watch.skipped
         found = []
         for event in events:
+            if event.get("event_id") in own:
+                continue
             if type(after) is int and type(event.get("sequence")) is int:
                 if event["sequence"] <= after:
                     continue
@@ -159,6 +169,17 @@ class FollowUp:
                     continue
                 if when < since:
                     continue
+            found.append(event)
+        return found
+
+    def flagged_since(self, entry: dict[str, Any], events: list[dict[str, Any]]) -> list[str]:
+        """Detection, run again over the events since the action: the IDs of those it still flags at
+        the action's target (any flag, for an action with an exact target)."""
+        view = self.connector.baseline_view(self.watch.baseline())
+        targeting = getattr(self.connector.catalog.forward(entry["action"]), "targeting", None) or {}
+        path = targeting.get("target_from")
+        found = []
+        for event in self.events_since(entry, events):
             match = self.connector.classify(event, view)
             if match is None or match[1] != "alert":
                 continue
@@ -196,7 +217,18 @@ class FollowUp:
                     refusal = "a side effect names a unit other than the action's target"
                 elif not set(claimed["evidence_ids"]) & captured:
                     refusal = "a side effect cites an event of the capture"
-            if refusal:
+            elif finding == "continuing" and not flagged:
+                later = {event.get("event_id") for event in self.events_since(entry, events)}
+                if not set(claimed["evidence_ids"]) & later:
+                    refusal = ("continuing cites an event since the action other than Bounded Response's own control "
+                               "and probes")
+            if refusal and finding == "continuing":
+                # Nothing since the action shows it continuing, and Detection flags nothing since: its check
+                # decides, as it does with no finding at all.
+                self.watch.note("agent", f"the follow-up's finding 'continuing' was refused: {refusal}; the Detection "
+                                         "agent's check decides: nothing is flagged since the action")
+                finding, summary = "contained", f"Refused 'continuing': {refusal}. {summary}"
+            elif refusal:
                 self.watch.note("agent", f"the follow-up's finding '{finding}' was refused: {refusal}; it counts as "
                                          "continuing")
                 finding, summary = "continuing", f"Refused '{claimed['finding']}': {refusal}. {summary}"

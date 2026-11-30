@@ -207,6 +207,12 @@ This starts the lab and an instance, and opens two browser tabs:
 `up --port 8001` asks for an exact dashboard port, and `$env:LAB_CONSOLE_PORT = "8768"` for an exact
 console port. Running `up` again reuses the running demo; `dev\demo.py status` says what runs.
 
+`up --fresh` starts the instance with a store and journals of its own, in a new folder under
+`runtime\runs\`, so nothing an earlier run decided carries over: the
+[decision history](../parts/decision-history.md) keeps an undone or rejected control waiting for you for a
+day, and a fresh folder starts that history empty. Nothing is deleted; `status` names the folder. Run
+`down` first if a demo runs, so the lab starts a new run too.
+
 ### Try it
 
 In the lab console, click an attack under **Attacks**. Within seconds the dashboard flags it, and
@@ -229,13 +235,16 @@ after about 20 seconds there is an answer. Read the dashboard from the top:
 | `tamper` | Offers to lift a block applied outside Bounded Response |
 | `covered-burst` | Nothing: an approved change covers the activity |
 | `siphon` | No rule matches; the volume is an anomaly, and it proposes blocking the archive |
+| `masquerade` | Flags a process named like the approved reconciler, under the helper's account; proposes continued monitoring, since its uploads ride an approved flow, and names what the lab doesn't offer |
 
 Switch the **Mode** in the header at any time. Turn on **Explain** for a description of every panel.
 
 ### Present it
 
 About 25 minutes, for an audience. The model's wording varies from run to run; trusted code's checks don't, and
-the offline suite runs every step without Docker or a model (`tests/warehouse/test_matrix.py`).
+the offline suite runs every step without Docker or a model (`tests/warehouse/test_matrix.py`). A 10-minute version
+(`exfil`, `stager` and `drop`, with their undos) was rehearsed live on 2026-11-29: its timings and what it found are
+in [the record](../releases/DEMO-rehearsal.md).
 
 **Before the audience arrives.** Put the dashboard and the lab console side by side, and check the header:
 **System** healthy, **Active controls** none, **Mode** Bounded autonomy. Let ordinary traffic run for two
@@ -243,7 +252,11 @@ minutes, until the **System** tab's detection reads **ready**, before `siphon`. 
 **More** and click **New run**. If you rehearsed the failure step in the last 24 hours, or undid or rejected the
 restriction yourself, `exfil`'s restriction will wait for you: the
 [decision history](../parts/decision-history.md) remembers it across runs. Point at the reason on the card, or
-start the instance with a fresh runtime folder.
+start with `dev\demo.py down`, then `dev\demo.py up --fresh`.
+
+Answer an offered undo before you launch the next attack. Activity flagged while an undo waits joins that
+undo's incident, so the next control shares its title, and the undo is withdrawn unanswered once a new control
+runs.
 
 Then, in this order:
 

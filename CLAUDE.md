@@ -32,7 +32,7 @@ The examples are for Windows PowerShell; on bash use `.venv/bin/python`.
 | The release gate (SHIP-3, D62): every local check a release needs, stopping at the first failure | `.venv\Scripts\python.exe dev\release_check.py` (the suite, ruff, the lock, its audit, the wheel installed in a scratch folder); `--labs ..\bounded-response-docker` adds each lab's tests and `verify.py` in process and `--local`; `--docker` adds each lab in Docker as its own project, taken down after (where another program holds 8767, set `$env:LAB_CONSOLE_PORT = "8768"` first) |
 | The `bounded-agent` command in the clone | `.venv\Scripts\python.exe -m pip install -e .`, then `bounded-agent ...` |
 | Setup check from a clone, without or with the lab | `.venv\Scripts\python.exe dev\check_setup.py --no-lab` |
-| Warehouse lab and an instance together | `.venv\Scripts\python.exe dev\demo.py up`, then `status` and `down` |
+| Warehouse lab and an instance together | `.venv\Scripts\python.exe dev\demo.py up`, then `status` and `down`; `up --fresh` gives the instance a new runtime folder, so no earlier run's decisions carry over |
 | Attach, then let it act | `bounded-agent attach --yes`, `bounded-agent review <system>` |
 | Build the release wheel, from a copy of the tree | as `tests/program/test_install.py` does: `setuptools.build_meta.build_wheel` in the copy (it writes beside its sources); `powershell -ExecutionPolicy ByPass -File install\install.ps1 <wheel>` installs it with uv, and with no wheel named it builds and installs this clone; `uv tool uninstall bounded-response-agent` removes it |
 | A vendored copy of the contract kit | `.venv\Scripts\python.exe dev\vendor_kit.py --check <folder>` |

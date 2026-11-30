@@ -43,13 +43,20 @@ class DecisionHistory:
             self.watch.note("warn", f"the decision history couldn't record {what}; nothing runs automatically until this "
                                     "instance is restarted")
 
+    def not_own(self, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """A capture's events without Bounded Response's own (its controls' events and the Execution agent's
+        probes, which the watch left out after each write). Found in the demo's rehearsal: an undo's probe ran
+        the flagged path once, and the history said the activity came back."""
+        own = self.watch.skipped
+        return [event for event in events if event.get("event_id") not in own]
+
     def flagged_in(self, evidence: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
         """What Detection flags in a capture: the rules with their counts, the alert anomalies, and the
         flagged events."""
         if evidence is None:
             return [], [], []
         view, rules, events = self.connector.baseline_view(self.watch.baseline()), {}, []
-        for event in evidence.data.get("events") or []:
+        for event in self.not_own(evidence.data.get("events") or []):
             match = self.connector.classify(event, view)
             if match is not None and match[1] == "alert":
                 rules[match[0]] = rules.get(match[0], 0) + 1
@@ -106,7 +113,9 @@ class DecisionHistory:
         """Whether the unit of an earlier verified control shows up again in this capture."""
         records = self.store.decisions(limit=200) or []
         comparison = proposal.get("observed_comparison") or {}
-        flows = decision_history.flows_of(comparison, flagged, self.connector.catalog, lookup)
+        own = self.watch.skipped  # Bounded Response's own events never show a unit coming back
+        flows = [{**unit, "event_ids": [event_id for event_id in unit.get("event_ids") or [] if event_id not in own]}
+                 for unit in decision_history.flows_of(comparison, flagged, self.connector.catalog, lookup)]
         for decision_id in decision_history.returned(records, decision_history.units_of(comparison),
                                                      (evidence.data.get("events") or []) if evidence is not None else [],
                                                      flows):

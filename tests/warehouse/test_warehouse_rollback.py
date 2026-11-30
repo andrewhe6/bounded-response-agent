@@ -74,6 +74,32 @@ def test_each_verified_action_rolls_back_with_path_and_mission_verified_separate
     assert lab.service.token() not in json.dumps(outcome) + json.dumps(records)
 
 
+def test_an_undo_while_another_control_closes_the_path_is_verified_by_its_own_effect(lab):
+    """FIX-12 on the warehouse, found in the demo's rehearsal: with the archive blocked, the account's undo probed
+    the helper's path, which the block refused, and read as unverified though the account was enabled."""
+    async def run():
+        await verified(lab, "block_one_destination")
+        lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "drop"})  # the demo's third attack
+        executor, result, references = await verified(lab, "disable_account")
+        rollback = rollback_for(result)
+        assert await executor.check_rollback(rollback) is None
+        grant = executor.grants.issue_rollback(rollback, references)
+        sent = len(lab.transport.sent)
+        return await executor.rollback(grant, rollback), lab.transport.sent[sent:]
+    outcome, sent = asyncio.run(run())
+    assert outcome["status"] == "restored" and outcome["held_by"] == ["block_one_destination"], outcome
+    assert outcome["path_restored"] is True and outcome["mission_requirements_met"] is True
+    assert outcome["message"] == ("Its control lifted, and the mission holds; the path stays closed by "
+                                  "block_one_destination.")
+    assert [operation for operation, _ in sent] == ["enable_account"]  # no probe the block would refuse
+    controls = lab.transport.reader("/controls")
+    assert controls["account"]["enabled"] is True and controls["destination"]["blocked"] is True
+    records = [json.loads(line) for line in (lab.journal.directory / "audit.jsonl").read_text().splitlines()]
+    skipped = [json.loads(r["details"]) for r in records if r["subject_id"] == "RBK-TEST01"
+               and json.loads(r["details"])["phase"] == "probe_skipped"]
+    assert len(skipped) == 1 and skipped[0]["held_by"] == ["block_one_destination"]
+
+
 def test_a_failed_mission_is_reported_apart_from_the_restored_path(lab):
     def fail_orders(lab, executor, rollback):
         lab.orders.fault = True  # the order service fails after the verified block

@@ -64,7 +64,7 @@ refused. Hosts, processes, destinations and IDs stay as they are. `dev/scorecard
 | `environment` | The system's name, mission, health, controls in effect, the counters' anomalies, what the capture covers of its window, and the business functions' dependencies |
 | `techniques` | The ATT&CK techniques the reviewed rules tagged, as evidence |
 | `vetted_techniques` | The vetted subset's techniques, which a hypothesis may name |
-| `follow_up` | *On a follow-up only:* the control applied, its target and when |
+| `follow_up` | *On a follow-up only:* the control applied, its target and when, and the IDs of the events Bounded Response made itself (`made_by_bounded_response`: its controls' events and the Execution agent's probes) |
 
 ## The Response agent
 

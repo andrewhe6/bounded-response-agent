@@ -33,12 +33,17 @@ flowchart LR
 2. **Start.** The watch starts it on a later scan, with nothing else running. It runs with no dashboard
    open, too.
 3. **Investigate.** The Investigation agent gets a fresh capture and the action, its values and its
-   verification. It reports one finding with the units and events that show it.
-4. **Check the finding** against the Detection agent's view of the events since the action:
+   verification, and the events Bounded Response made itself: its controls' events and the Execution
+   agent's probes. It reports one finding with the units and events that show it.
+4. **Check the finding** against the Detection agent's view of the events since the action. Bounded
+   Response's own events are never "since the action": a probe that runs a path again to check it (the
+   warehouse's undo uploads once to see the flow open) is the action, not the activity.
    - *contained* is refused while the action's target is still flagged;
-   - *side effect* is refused without another unit and an event of the capture.
+   - *side effect* is refused without another unit and an event of the capture;
+   - *continuing* is refused when nothing is flagged since the action and it cites no event since.
 
-   A refused finding becomes *continuing*, with the reason.
+   A refused *contained* or *side effect* becomes *continuing*, with the reason. A refused *continuing*
+   becomes *contained*, as the Detection agent's check alone would decide.
 5. **Act on it**, as the table below says, and note it on the incident.
 
 | Finding | What happens next |

@@ -89,10 +89,29 @@ def test_a_continuing_finding_proposes_the_next_step(limited, monkeypatch):
     s, seen = limited, []
     monkeypatch.setattr(deps, "run_live_investigation", follow_investigation([{"finding": "continuing"}], seen))
     s.choice.update(action="disable_account", target="dana")
+    s.system.failures(ATTACKER, 2)  # the client goes on, below what a rule flags: the finding cites it
     follow_up_now(s)
     response = s.browser.get("/api/response").json()
     assert s.calls.count("response") == 2 and response["proposal"]["action"] == "disable_account"
     assert response["proposal"]["gate"]["outcome"] == "approval"  # the next step waits for a person
+
+
+def test_continuing_needs_an_event_since_the_action_other_than_bounded_responses_own(limited, monkeypatch):
+    """Found in the demo's rehearsal: a follow-up read the Execution agent's own probe as the activity going on."""
+    s, seen = limited, []
+    dashboard = s.app.state.dashboard
+    tick(s.browser, s.app)  # the scan after the write leaves Bounded Response's own events out
+    own = sorted(s.app.state.watch.skipped)
+    assert own  # the limit's own control event, at least
+    before = s.browser.get("/api/evidence").json()["events"][0]["event_id"]  # from before the action
+    finding = {"finding": "continuing", "evidence_ids": [own[-1], before]}
+    monkeypatch.setattr(deps, "run_live_investigation", follow_investigation([finding], seen))
+    follow_up_now(s)
+    (context,) = seen
+    assert context["made_by_bounded_response"] == own  # named for the model, as its own
+    assert any("the follow-up's finding 'continuing' was refused: continuing cites an event since the action other "
+               "than Bounded Response's own control and probes" in line for line in log(s.browser, "agent"))
+    assert dashboard.last_follow_up["finding"] == "contained" and s.calls.count("response") == 1  # nothing re-proposed
 
 
 def test_at_most_three_follow_ups_per_incident_and_a_pause_drops_a_due_one(limited, monkeypatch):

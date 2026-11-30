@@ -18,6 +18,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from product.approvals import denied, desk
+from product.integration import served_system
 from webapp import deps
 
 NOT_RECORDED = ("The operation could not be recorded before it was sent, or an earlier one is not settled yet; "
@@ -277,13 +278,33 @@ class Execution:
             self.incident("execution_" + status, f"Execution: {status}: {self.executor_state.get('message', '')}",
                           refs=refs)
 
+    def withdraw_restore(self, undo: dict[str, Any], proposal: dict[str, Any]) -> None:
+        """Record an undo or repair proposal withdrawn unanswered because a new control runs first."""
+        why = f"{proposal['action']} -> {proposal['target']} runs first"
+        try:
+            self.store.save_request({"action_id": undo["rollback_id"], "connector": served_system(self.connector),
+                                     "operation": undo["action"], "target": undo["target"], "parameters": {},
+                                     "duration_seconds": None, "reason": f"withdrawn unanswered: {why}",
+                                     "ended_at": datetime.now(timezone.utc).isoformat()}, "expired")
+        except Exception:  # noqa: BLE001 - recording describes what happened; it never stops the control
+            pass
+        self.watch.note("info", f"the proposed {undo['action']} was withdrawn unanswered: {why}, so it no longer "
+                                "describes the system; it can be asked for again")
+        self.incident("undo_withdrawn", f"{undo['rollback_id']} ({undo['action']}) was withdrawn unanswered: {why}",
+                      refs={"proposals": [undo["rollback_id"]]})
+
     def start_execution(self, proposal: dict[str, Any], *, authorized_by: str = "operator") -> None:
         """Called under review_lock after an exact approval, or bounded autonomy's policy
         authorization (`authorized_by="policy"`), is established."""
         grant, self.grant = self.grant, None
-        # A pending undo or repair proposal no longer describes the system once a new control runs.
+        # A pending undo or repair proposal no longer describes the system once a new control runs: it is
+        # withdrawn unanswered, and the incident and the watch say so (found in the demo's rehearsal, where
+        # the incident still asked for an answer to an undo that was gone).
+        pending = self.rollback_state["proposal"] if self.rollback_state["status"] == "proposed" else None
         self.rollback_state.update({"status": "idle", "proposal": None, "result": None,
                                     "message": "Nothing to undo or repair."})
+        if pending is not None:
+            self.withdraw_restore(pending, proposal)
         self.executor_state.update({"status": "running", "message": f"Checking {self.connector.id} approval and readiness.",
                                     "trace": [], "result": None, "authorized_by": authorized_by})
         self.watch.mark_resync()

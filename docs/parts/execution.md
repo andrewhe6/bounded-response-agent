@@ -60,16 +60,19 @@ flowchart TD
   can ask for any (`bounded-agent undo`, or the dashboard).
 - **By itself**, Bounded Response proposes the undo of each lasting control once, newest first, one at a time,
   after a quiet period of 30 seconds, or at once while the mission is down. If you keep one, the next older
-  one follows after the next quiet period.
+  one follows after the next quiet period. One still waiting when a new control runs no longer describes the
+  system: it is withdrawn unanswered, and the log, the incident and the request's record say which control ran
+  first. You can ask for it again.
 - **What comes first.** An undo is refused while a later control in effect needs the control (an isolation
   needs the move to the backup), or stops everything it stops (so the undo could not be verified), or while
   the mission needs it. That is checked when it is proposed and again before the write.
 - **A temporary control** ends by itself, so its undo is never proposed. You can ask to lift it early; an undo
   that comes after it ended says so, and sends nothing.
-- **When another control closes the same path.** An undo is checked by the manifest's probe expecting the path
-  open. While another control in effect still closes that path (the archive blocked, while the helper's
-  account is enabled again), the probe can't show it, so the undo's own event and the system's control state
-  are its check, the mission is read on `/health`, and the result names the control that still closes it.
+- **When another control closes the same path.** An undo is checked by its probe expecting the path open (the
+  manifest's, or the warehouse connector's own). While another control in effect still closes that path (the
+  archive blocked, while the helper's account is enabled again), the probe can't show it, so the undo's own
+  event and the system's control state are its check, the mission is read on `/health`, and the result names
+  the control that still closes it. A rollback after a failed verification is checked the same way.
 - **On a long run**, the control's own event may have left the system's log. The undo then needs the
   system's control state to name that event as the control's last change. A later change refuses it.
 - **A repair** restarts a failed service. It is proposed at once when the service fails.
