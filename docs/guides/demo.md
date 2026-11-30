@@ -242,7 +242,9 @@ Switch the **Mode** in the header at any time. Turn on **Explain** for a descrip
 ### Present it
 
 About 25 minutes, for an audience. The model's wording varies from run to run; trusted code's checks don't, and
-the offline suite runs every step without Docker or a model (`tests/warehouse/test_matrix.py`).
+the offline suite runs every step without Docker or a model (`tests/warehouse/test_matrix.py`). A 10-minute version
+(`exfil`, `stager` and `drop`, with their undos) was rehearsed live on 2026-11-29: its timings and what it found are
+in [the record](../releases/DEMO-rehearsal.md).
 
 **Before the audience arrives.** Put the dashboard and the lab console side by side, and check the header:
 **System** healthy, **Active controls** none, **Mode** Bounded autonomy. Let ordinary traffic run for two
