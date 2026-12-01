@@ -88,7 +88,7 @@ def history_of(events: Sequence[Mapping[str, Any]], context: Mapping[str, Any]) 
     return WHOLE_RUN if len(events) == context["latest_sequence"] else INCOMPLETE
 
 
-def less_disruptive_eligible(checked: Mapping[str, Any], chosen: str, rank: str = "disruption_rank") -> list[str]:
+def less_disruptive_eligible(checked: Mapping[str, Any], chosen: Any, rank: str = "disruption_rank") -> list[str]:
     """Eligible, executable options that would stop the activity and rank below the chosen action.
     `rank` may name the manifest's own order (`manifest_rank`, S5) where a pinned map reordered them."""
     def place(item: Mapping[str, Any]) -> Any:
@@ -100,7 +100,7 @@ def less_disruptive_eligible(checked: Mapping[str, Any], chosen: str, rank: str 
 
 
 # S5: how much each business function's interruption weighs when a pinned map ranks the options.
-CRITICALITY_WEIGHT = {"mission": 3, "business": 2, "supporting": 1}
+CRITICALITY_WEIGHT: dict[Any, int] = {"mission": 3, "business": 2, "supporting": 1}
 
 
 # ----- predicates over a control state -----
@@ -186,12 +186,12 @@ class Model:
         self.uncertainties = list(spec.get("uncertainties") or [])
         self.limitation = spec.get("limitation", "A prediction from the system's reviewed model, not an observation; "
                                                  "the Execution agent verifies with fresh evidence.")
-        self.actions = [{"name": monitoring, "target": "", "rank": 0, "executable": True, "stops": [],
+        self.actions: list[dict[str, Any]] = [{"name": monitoring, "target": "", "rank": 0, "executable": True, "stops": [],
                          "needs_suspicious": False, "requires": None, "target_observed": None, "repair": None,
                          "could_stop": "No behavior is stopped.", "mission_disruption": "No additional disruption."}]
         for action in actions:
             self.actions.append(self._action(action))
-        self.by_name = {action["name"]: action for action in self.actions}
+        self.by_name: dict[str, dict[str, Any]] = {action["name"]: action for action in self.actions}
 
     # ----- validation -----
 
@@ -415,7 +415,8 @@ class Model:
         to a backup. The map's functions replace the manifest's of the same name, so a person's
         reviewed map can show an option more or less disruptive than the manifest said."""
         flows = {item["id"]: item["fields"] for item in reviewed.get("flows") or []}
-        functions, records = {}, []
+        functions: dict[str, Any] = {}
+        records: list[Any] = []
         for item in reviewed.get("functions") or []:
             values = [flows[flow] for flow in item.get("flows") or [] if flow in flows]
             cutters = tuple(action["name"] for action in self.actions[1:] if action["repair"] is None and any(
@@ -485,15 +486,17 @@ class Model:
     def carry(self, notes: Any, scan: Mapping[str, Any]) -> dict[str, Any] | None:
         """Z5c: what the watch keeps of a run from each scan (product/carried.py); None when the model has
         no approved changes."""
-        if self.changes is None:
+        changes = self.changes
+        if changes is None:
             return None
-        return carried.add(notes, scan, number=_number, change=lambda event: matches(event, self.changes["match"]),
+        return carried.add(notes, scan, number=_number, change=lambda event: matches(event, changes["match"]),
                            request=lambda event: self.requests is not None and matches(event, self.requests),
                            receipt=lambda event: self.receipts is not None and matches(event, self.receipts))
 
     def _change_records(self, events: Sequence[Mapping[str, Any]], context: Mapping[str, Any],
                         requests: list, receipts: list, full_run: bool) -> list[dict[str, Any]]:
-        spec, records = self.changes, []
+        spec = self.changes
+        records: list[dict[str, Any]] = []
         if spec is None:
             return records
         counted, notes = {"requests": len(requests), "receipts": len(receipts)}, carried.before(
@@ -550,7 +553,7 @@ class Model:
         (`run_id`, `latest_sequence`), what the capture covers of its window (`history`), the mission
         dependency records (`dependencies`), the frozen anomalies, and the system's `controls` as read
         (shown as is)."""
-        state = context.get("state")
+        state: Any = context.get("state")
         full_run, held = len(events) == context["latest_sequence"], history_of(events, context)
         units, answered = self._answered(self.units(events, baseline, context.get("anomalies")), events, context)
         earlier = carried.before(context.get("earlier"), events, _number) if not full_run else None

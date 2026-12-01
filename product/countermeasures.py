@@ -25,7 +25,7 @@ doesn't declare are never in one.
 
 from __future__ import annotations
 
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Mapping, Sequence
 
 from product import techniques
 from product.gate import protected
@@ -72,7 +72,8 @@ def techniques_of(seen: Iterable[Mapping[str, Any]], report: Mapping[str, Any] |
 
 
 def _parameters(candidate: Mapping[str, Any]) -> list[dict[str, Any]]:
-    values = candidate.get("parameters") if type(candidate.get("parameters")) is dict else {}
+    given = candidate.get("parameters")
+    values: dict[str, Any] = given if type(given) is dict else {}
     return [{"name": name, "value": value} for name, value in sorted(values.items()) if type(value) is int]
 
 
@@ -111,7 +112,7 @@ def _plan(kind: str, steps: list[dict[str, Any]], options: Mapping[str, Any], id
             "needs_approval": "a plan you propose is your own option: the operator approves it the first time"}
 
 
-def _together(usable: list[Mapping[str, Any]], options: Mapping[str, Any], ids: list[str],
+def _together(usable: Sequence[Mapping[str, Any]], options: Mapping[str, Any], ids: list[str],
               ranks: Mapping[str, int]) -> list[Mapping[str, Any]]:
     """Two to four options that together counter the most techniques seen, in full, at the least combined
     disruption: when no one option counters them all, or when only one heavier than each of the steps does.
@@ -192,7 +193,8 @@ def derive(comparison: Mapping[str, Any], options: Mapping[str, Any], found: lis
                            f"{item['action']} first, the least disruptive, though {option['partial'] or 'it only limits'}; "
                            f"{further['action']} only if the activity goes on within {ESCALATE_WITHIN // 60} minutes."))
     limit = ((policy.get("limits") or {}).get("plans") or {}).get("max_disruption", 36) if type(policy) is dict else 36
-    out, seen = [], set()
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[tuple[Any, Any, Any], ...]] = set()
     for plan in plans:
         key = tuple((step["operation"], step["target"], step["when"]) for step in plan["steps"])
         if key in seen or plan["disruption"] > limit:

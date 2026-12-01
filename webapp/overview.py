@@ -18,6 +18,7 @@ from starlette.responses import JSONResponse
 
 from product import techniques
 from webapp import deps
+from webapp.state import Stage
 
 NO_STORE = {"Cache-Control": "no-store"}
 ID = re.compile(r"[A-Z]{3}-[A-Z0-9]{4,24}")  # DEC-, RBK-, RPR-, INC- and AUD- record IDs
@@ -30,7 +31,7 @@ REPORT_FIELDS = ("report_id", "created_at", "run_id", "risk_level", "confidence"
                  "techniques_seen", "facts", "explanations")
 
 
-class Overview:
+class Overview(Stage):
     """`/api/overview`, `/api/incidents`, `/api/incidents/{id}` and `/api/evidence`."""
 
     _currency: tuple[tuple[str, str | None], bool] | None = None

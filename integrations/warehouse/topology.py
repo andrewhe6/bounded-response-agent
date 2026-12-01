@@ -21,7 +21,7 @@ WORKSTATION, BACKUP = "workstation-07", "backup-station-01"
 # paths cross. Coordinates are in the view box; every node is NODE_SIZE.
 VIEW_BOX = "0 0 960 400"
 NODE_SIZE = (152, 66)
-NODES = {
+NODES: dict[str, dict[str, Any]] = {
     "workstation-08": {"label": "Workstation 08", "x": 20, "y": 20},
     "order-service": {"label": "Order service", "x": 280, "y": 20},
     BACKUP: {"label": "Backup station", "x": 540, "y": 20},
@@ -132,7 +132,8 @@ def layout(controls: Mapping[str, Any] | None, *, components: Any = None, flagge
     if service_down:
         nodes["order-service"]["classes"].append("down")
         nodes["order-service"]["badges"].append("unavailable")
-    edges = {edge: {"classes": [], "label": label} for edge, _start, _end, label, _sides in EDGES}
+    edges: dict[str, dict[str, Any]] = {edge: {"classes": [], "label": label}
+                                        for edge, _start, _end, label, _sides in EDGES}
     edges["lane-a"]["classes"].append("idle" if on_backup else "stopped" if isolated else "active")
     if isolated and not on_backup:
         edges["lane-a"]["label"] = "lane A stopped"
@@ -188,7 +189,8 @@ def map_view(*, scan: Mapping[str, Any] | None, components: Any, flagged: list, 
     scan = scan or {}
     down = bool(scan.get("service_down_event"))
     now = layout(scan.get("controls"), components=components, flagged=flagged, proposal=proposal, service_down=down)
-    view = {"now": {"nodes": now["nodes"], "edges": now["edges"], "summary": summarize(now, orders_per_minute)},
+    view: dict[str, Any] = {"now": {"nodes": now["nodes"], "edges": now["edges"],
+                                    "summary": summarize(now, orders_per_minute)},
             "after": None, "caption": None}
     if not effect or not isinstance(effect.get("controls_after"), Mapping):
         return view

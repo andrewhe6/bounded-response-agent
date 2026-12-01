@@ -21,9 +21,10 @@ from starlette.responses import JSONResponse
 from product import autonomy
 from product import watch as watch_loop
 from webapp import deps
+from webapp.state import Stage
 
 
-class WatchWiring:
+class WatchWiring(Stage):
     """`/api/watch` and `/api/detection`; the stage snapshot and the hooks the watch calls."""
 
     def start_watch_loop(self) -> None:

@@ -131,7 +131,7 @@ class WarehouseGrantChecks:
     def rollback_current(self, rollback: dict, references) -> bool:
         try:
             forward = actions.forward(rollback.get("reverses"))
-            reversal = actions.REGISTRY.get(rollback.get("action"))
+            reversal = actions.registered(rollback.get("action"))
             catalog = references.catalog()
             policy = references.lookup("response_policies", POLICY_ID)
             return (rollback.get("mode") == "warehouse" and rollback.get("kind") == "rollback"

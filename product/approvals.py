@@ -112,7 +112,7 @@ class ApprovalRequests:
         with self._lock:
             current = self._current
             view = self._view(current, proposal_id)
-            if view["status"] != "pending" or current["status"] == "pending":
+            if current is None or view["status"] != "pending" or current["status"] == "pending":
                 return view
             try:
                 self._journal.append("audit", {

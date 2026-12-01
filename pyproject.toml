@@ -34,7 +34,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest==9.1.1", "setuptools==84.2.1", "ruff==0.17.6", "pip-audit==2.10.1"]
+test = ["pytest==9.1.1", "setuptools==84.2.1", "ruff==0.17.6", "pip-audit==2.10.1", "mypy==2.4.1"]
 
 [project.scripts]
 bounded-agent = "bounded_agent.cli:main"
@@ -82,3 +82,31 @@ ignore = ["E701", "E731"]
 [tool.ruff.lint.per-file-ignores]
 # A pytest fixture imported by name is redefined by each test that takes it as an argument.
 "tests/**" = ["F811"]
+
+# The type checker (CODE-1), for development only: the wheel doesn't depend on it. Basic for the code the wheel
+# ships, strict for the trusted code that decides. Vendored copies keep the bytes their SOURCE.json hashes; the
+# contract kit is checked here, where it is written, and vendored from here.
+#     python -m mypy
+[tool.mypy]
+python_version = "3.14"
+files = ["product", "webapp", "bounded_agent", "integrations", "contract_kit", "templates", "server.py"]
+exclude = ["^bounded_agent/demo_app/", "^integrations/warehouse/contract/"]
+warn_unused_configs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+
+# Strict: the Policy Gate, the grants, the automatic checks, the operations journal and the chains. mypy takes
+# `strict = true` for every module or none, so these are its flags, one by one (tests/repository/test_types.py).
+[[tool.mypy.overrides]]
+module = ["product.gate", "product.grants", "product.autonomy", "product.operations", "product.chain"]
+disallow_any_generics = true
+disallow_subclassing_any = true
+disallow_untyped_calls = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+disallow_untyped_decorators = true
+warn_return_any = true
+no_implicit_reexport = true
+strict_equality = true
+extra_checks = true

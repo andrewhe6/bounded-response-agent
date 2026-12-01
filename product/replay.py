@@ -18,7 +18,8 @@ from product.precedents import TOOL, views
 
 def flags_of(connector: Any, evidence: Any) -> list[dict[str, Any]]:
     """The rules Detection raises over a capture, with their counts."""
-    view, counts = connector.baseline_view(connector.reviewed_baseline()), {}
+    view = connector.baseline_view(connector.reviewed_baseline())
+    counts: dict[str, int] = {}
     for event in evidence.data.get("events") or []:
         match = connector.classify(event, view)
         if match is not None and match[1] == "alert":

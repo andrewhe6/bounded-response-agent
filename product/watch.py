@@ -144,14 +144,14 @@ class Watch:
 
     def __init__(self, *, connector: Any, stages: Callable[[], dict[str, Any]],
                  start_analysis: Callable[[], Awaitable[bool | str]],
-                 propose_undo: Callable[[], Awaitable[str | None]] | None = None,
+                 propose_undo: Callable[[str], Awaitable[str | None]] | None = None,
                  reader: Callable[[str], dict] | None = None,
                  clock: Callable[[], datetime] = now_utc, incidents: Any = None, store: Any = None,
                  settings: WatchSettings | None = None,
                  baseline: Callable[[], dict[str, Any] | None] | None = None,
                  detection: DetectionSettings | None = None,
                  prepare: Callable[[], Awaitable[None]] | None = None,
-                 follow_up: Callable[[datetime], Awaitable[bool]] | None = None,
+                 follow_up: Callable[[datetime], Awaitable[bool | str]] | None = None,
                  joins: Callable[[list[dict[str, Any]]], list[tuple[dict[str, Any], str]]] | None = None) -> None:
         self.connector, self.words = connector, connector.wording
         self.follow_up = follow_up  # Q27: the server's follow-up of its last action, started from a scan
@@ -367,7 +367,7 @@ class Watch:
             return
         self.pending = [item for item in self.pending if item not in gone]
         self._give_up(len(gone), "they left the evidence window while " + (
-            self.kept_why.replace("can't be", "couldn't be") if self.tries else f"no analysis could start: {self.refusal[:100]}"), now)
+            self.kept_why.replace("can't be", "couldn't be") if self.tries else f"no analysis could start: {(self.refusal or '')[:100]}"), now)
         if not self.pending:
             self.tries, self.retry_at, self.refusal = 0, None, None
 

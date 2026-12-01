@@ -129,9 +129,9 @@ def _actions(actions: list[dict[str, Any]]) -> Check:
         return Check("FAIL", "Actions", f"{', '.join(sorted(problems)[:4])} break the 1.1.0 rules",
                      "A targeted action and its reversal name a target type and format; a parameter's minimum is at "
                      "most its maximum.")
-    targeted = sum(1 for action in forward.values() if "target_type" in action)
+    with_target = sum(1 for action in forward.values() if "target_type" in action)
     temporary = sum(1 for action in forward.values() if "max_duration_seconds" in action)
-    return Check("OK", "Actions", f"{len(forward)} forward action(s): {targeted} targeted, {temporary} temporary")
+    return Check("OK", "Actions", f"{len(forward)} forward action(s): {with_target} targeted, {temporary} temporary")
 
 
 def _protected(actions: list[dict[str, Any]], controls: dict[str, Any] | None) -> Check | None:

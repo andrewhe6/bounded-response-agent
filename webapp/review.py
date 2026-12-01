@@ -30,6 +30,7 @@ from product.approvals import approvals
 from product.comparison import less_disruptive_eligible
 from product.response import options_by_code, questions_by_code, rationale_by_code, written
 from webapp import deps
+from webapp.state import Stage
 
 # What belongs to the replaced proposal alone: its request, the gate's answer to it, its plan and who chose it.
 OWN_FIELDS = ("selected_by", "replaces_selected_by", "after_rejection", "agent_note", "rejected_actions",
@@ -50,7 +51,7 @@ def clean_reason(value: Any) -> str | None:
     return text[:MAX_REASON] or None
 
 
-class Review:
+class Review(Stage):
     """`/api/response/review` and `/api/response/choose`."""
 
     async def response_review(self, request: Request) -> Any:
@@ -167,7 +168,7 @@ class Review:
                 return JSONResponse({"error": f"No pending {self.connector.id} proposal to choose from."}, status_code=409)
             comparison = proposal["observed_comparison"]
             candidate = next((item for item in comparison["candidates"] if item["action"] == data["action"]), None)
-            policy = self.proposal_evidence.references.lookup("response_policies", self.connector.policy_id) \
+            policy: Any = self.proposal_evidence.references.lookup("response_policies", self.connector.policy_id) \
                 if self.proposal_evidence is not None else {}
             # A targeted option may be aimed at any target the evidence names for it.
             named = (candidate or {}).get("targets") or [(candidate or {}).get("target")]
@@ -291,7 +292,7 @@ class Review:
             "policy": self.connector.policy_id, "version": proposal["policy_version"],
             "sha256": proposal["policy_sha256"], "policy_reviewed": True,
             "grant_issued": control_approval,
-            "grant_expires_at": self.grants.expiry(self.grant) if control_approval else None,
+            "grant_expires_at": self.grants.expiry(self.grant) if control_approval and self.grant else None,
             "source": source, **({"reason": data["reason"]} if data.get("reason") else {}),
             **({"selected_by": "operator"} if proposal.get("selected_by") == "operator" else {})},
             separators=(",", ":"))

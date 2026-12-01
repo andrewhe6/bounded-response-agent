@@ -201,7 +201,7 @@ def clip(text: Any, limit: int) -> str:
 def options_by_code(comparison: dict[str, Any], picked: str, actions: Any, why_not: str | None = None) -> list[dict[str, Any]]:
     """SKILL-3: each other option as trusted code's comparison says it: what it would stop, and why trusted code
     didn't pick it (`why_not`, or its eligibility and cost)."""
-    out = []
+    out: list[dict[str, Any]] = []
     for item in comparison["candidates"]:
         if item["action"] == picked or item["action"] not in actions or item["action"] in {o["action"] for o in out}:
             continue
@@ -248,7 +248,8 @@ def written(proposal: dict[str, Any]) -> dict[str, Any]:
 def routine_selection(report: dict[str, Any], comparison: dict[str, Any],
                       events: list[dict[str, Any]], profile: Any) -> dict[str, Any]:
     """Continued monitoring, built by trusted code from the comparison; no model is called."""
-    monitoring = next((item for item in comparison["candidates"] if item["action"] == profile.monitoring_action), {})
+    monitoring: dict[str, Any] = next((item for item in comparison["candidates"]
+                                       if item["action"] == profile.monitoring_action), {})
     return {"action": profile.monitoring_action, "target": "",
             "rationale": rationale_by_code({**monitoring, "could_stop": monitoring.get("could_stop") or "No behavior is "
                                             "stopped."}, profile.routine_reason + report["assessment"], leaves_open=""),
@@ -454,7 +455,7 @@ def _own_option(proposal: dict[str, Any], comparison: dict[str, Any], profile: A
         proposal["option_name"] = saved["name"]
 
 
-def rank_of(comparison: dict[str, Any], action: str) -> int | None:
+def rank_of(comparison: dict[str, Any], action: Any) -> int | None:
     """An option's disruption rank in the comparison (lower is less disruptive)."""
     found = next((item for item in comparison.get("candidates") or [] if item.get("action") == action), None)
     rank = (found or {}).get("disruption_rank")
@@ -523,7 +524,7 @@ def rethink_refusal(selection: dict[str, Any], rejections: list[dict[str, Any]],
     unknown = [str(name) for name, rank in ranks.items() if rank is None]
     if unknown:
         return f"{', '.join(unknown)} has no disruption rank to compare with the options the operator rejected"
-    heavier = [str(name) for name, rank in ranks.items() if rank > least]
+    heavier = [str(name) for name, rank in ranks.items() if rank is not None and rank > least]
     if heavier:
         return (f"{', '.join(heavier)} is more disruptive than an option the operator rejected, and a re-think never "
                 "picks a heavier one")
@@ -716,7 +717,8 @@ class ResponseRunner:
         model_tool_calls = 0
         try:
             # The capture names its connector (`mode`) and brings that system's analysis profile.
-            mode, profile = getattr(self.mcp_client, "mode", None), getattr(self.mcp_client, "profile", None)
+            mode = getattr(self.mcp_client, "mode", None)
+            profile: Any = getattr(self.mcp_client, "profile", None)
             if (type(mode) is not str or not mode or report.get("mode") != mode
                     or getattr(profile, "mode", None) != mode):
                 return self._result("stale_evidence", "Investigation and Response modes do not match.")
@@ -799,7 +801,9 @@ class ResponseRunner:
             past = None
             if PRECEDENTS.get() is not None:
                 try:
-                    past = await asyncio.wait_for(PRECEDENTS.get()(comparison), TOOL_TIMEOUT_SECONDS)
+                    precedents = PRECEDENTS.get()
+                    if precedents is not None:
+                        past = await asyncio.wait_for(precedents(comparison), TOOL_TIMEOUT_SECONDS)
                 except (ValueError, TimeoutError, OSError, KeyError, TypeError):
                     self._record({"stage": "precedents_unavailable"})
             precedents, read = (past or {}).get("shown"), (past or {}).get("read")

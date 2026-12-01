@@ -80,10 +80,10 @@ class RunBudget:
 
     def record(self, response: Any) -> None:
         usage = getattr(response, "usage", None)
-        used = (getattr(usage, "input_tokens", None), getattr(usage, "output_tokens", None))
-        if all(type(value) is int and value >= 0 for value in used):
-            self.tokens += used[0] + used[1]
-            self.last_input = used[0]
+        given, taken = getattr(usage, "input_tokens", None), getattr(usage, "output_tokens", None)
+        if type(given) is int and given >= 0 and type(taken) is int and taken >= 0:
+            self.tokens += given + taken
+            self.last_input = given
         else:
             self.tokens += UNKNOWN_USAGE
             self.gaps += 1
@@ -100,7 +100,7 @@ RUN_BUDGET: ContextVar[RunBudget | None] = ContextVar("run_budget", default=None
 # action, target and values, when it was applied, its verification and when it ends.
 FOLLOW_UP: ContextVar[dict[str, Any] | None] = ContextVar("follow_up", default=None)
 FINDINGS = ("contained", "continuing", "side_effect")
-FOLLOW_UP_SCHEMA = {
+FOLLOW_UP_SCHEMA: dict[str, Any] = {
     "type": "object", "additionalProperties": False,
     "properties": {"finding": {"type": "string", "enum": list(FINDINGS)},
                    "units": {"type": "array", "maxItems": 12, "items": {"type": "string", "minLength": 1,
@@ -164,7 +164,7 @@ EXPLANATION_SCHEMA = {"type": "object", "additionalProperties": False,
                                                    "items": {"type": "string", "pattern": EVENT_ID_PATTERN}}},
                       "required": ["kind", "text", "event_ids"]}
 
-REPORT_SCHEMA = {"type": "object", "additionalProperties": False,
+REPORT_SCHEMA: dict[str, Any] = {"type": "object", "additionalProperties": False,
     "properties": {
         "assessment": {"type": "string", "minLength": 1, "maxLength": 500},
         "risk_level": {"type": "string", "enum": ["routine", "needs_review", "insufficient_evidence"]},
@@ -467,7 +467,7 @@ def _techniques(found: Any, events: set[str]) -> list[dict[str, Any]]:
     if (type(found) is not list or len(found) > MAX_TECHNIQUES
             or any(type(item) is not dict or set(item) != {"id", "event_ids", "why"} for item in found)):
         raise ValueError("Invalid report field: techniques.")
-    out = []
+    out: list[dict[str, Any]] = []
     for item in found:
         if (type(item["id"]) is not str or type(item["why"]) is not str or not 1 <= len(item["why"]) <= 300
                 or type(item["event_ids"]) is not list or not 1 <= len(item["event_ids"]) <= 6

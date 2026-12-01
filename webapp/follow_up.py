@@ -29,13 +29,13 @@ from typing import Any
 from product import autonomy, investigation
 from product.detection.rules import lookup
 from webapp import deps
-from webapp.state import ANSWERED_SETTING
+from webapp.state import ANSWERED_SETTING, Stage
 
 MAX_FOLLOW_UPS = 3
 OWN_EVENTS = 40  # the newest of Bounded Response's own events a follow-up names
 
 
-class FollowUp:
+class FollowUp(Stage):
     def init_follow_up(self) -> None:
         self.follow_ups: list[dict[str, Any]] = []      # due, oldest first
         self.following: dict[str, Any] | None = None    # the follow-up running now (Q25's stage)
@@ -178,7 +178,7 @@ class FollowUp:
         view = self.connector.baseline_view(self.watch.baseline())
         targeting = getattr(self.connector.catalog.forward(entry["action"]), "targeting", None) or {}
         path = targeting.get("target_from")
-        found = []
+        found: list[Any] = []
         for event in self.events_since(entry, events):
             match = self.connector.classify(event, view)
             if match is None or match[1] != "alert":

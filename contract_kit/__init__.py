@@ -39,12 +39,14 @@ STANDARD_EVENTS: dict[str, dict[str, Any]] = {
 
 def standard_problem(event: dict[str, Any]) -> str | None:
     """Why an event of a standard type breaks its shape, or None (also for any other type)."""
-    shape = STANDARD_EVENTS.get(event.get("event_type"))
+    event_type = event.get("event_type")
+    shape = STANDARD_EVENTS.get(event_type) if type(event_type) is str else None
     if shape is None:
         return None
     if event.get("outcome") not in shape["outcomes"]:
         return f"a {event['event_type']} event's outcome is one of {', '.join(shape['outcomes'])}"
-    detail = event.get("detail") if type(event.get("detail")) is dict else {}
+    given = event.get("detail")
+    detail: dict[str, Any] = given if type(given) is dict else {}
     for name, types in shape["detail"].items():
         if name not in detail or type(detail[name]) not in types:
             return f"a {event['event_type']} event's detail names {', '.join(shape['detail'])}"

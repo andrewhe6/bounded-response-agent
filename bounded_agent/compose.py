@@ -165,7 +165,7 @@ def config(*, project: Project | None = None, directory: Path | None = None,
     if project is None and directory is None:
         raise ValueError("Name a project or a folder.")
     _check_engine(runner)
-    folder = project.directory if project is not None else Path(directory)
+    folder = project.directory if project is not None else Path(directory or "")
     if not folder.is_dir():
         raise DockerUnavailable(f"{folder} isn't a folder on this computer.")
     try:
@@ -293,7 +293,8 @@ def summarize(data: Any) -> Summary:
             (str(test)[:300],) if type(test) is str else ())
         networks = spec.get("networks") or {}
         labels = spec.get("labels") or {}
-        logging = spec.get("logging") if type(spec.get("logging")) is dict else {}
+        given = spec.get("logging")
+        logging: dict[str, Any] = given if type(given) is dict else {}
         services[service] = Service(
             name=service, ports=tuple(ports),
             health_test=test, networks=tuple(sorted(networks)) if type(networks) in (dict, list) else (),

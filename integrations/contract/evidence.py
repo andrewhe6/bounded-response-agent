@@ -301,7 +301,7 @@ class ContractEvidence:
         return SimpleNamespace(is_error=False, structured_content=deepcopy(result))
 
 
-class Replayed:
+class Replayed(ContractEvidence):
     """A capture rebuilt from what `export` kept (U5), for a replay: it reads no system, and is current while
     the reviewed reference is the one it was taken with."""
 

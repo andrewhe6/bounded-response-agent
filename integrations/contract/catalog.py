@@ -51,9 +51,10 @@ class Catalog:
         self._labels = {MONITORING: "keep monitoring"}
         for action in manifest.actions:
             repair = action["kind"] == "repair"
-            targeting = ({key: action[key] for key in ("target_type", "target_format", "target_from", "parameters",
-                                                       "max_duration_seconds", "default_duration_seconds")
-                          if key in action} if "target_type" in action else None)
+            targeting: dict[str, Any] | None = (
+                {key: action[key] for key in ("target_type", "target_format", "target_from", "parameters",
+                                              "max_duration_seconds", "default_duration_seconds")
+                 if key in action} if "target_type" in action else None)
             entries.append(Entry(action["name"], action["target"], action["name"], action["reversal"], None,
                                  None if repair else action["disruption"], action["executable"], repair,
                                  action["kind"], targeting))

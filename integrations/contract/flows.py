@@ -58,7 +58,8 @@ def evidence(model: Model | None, baseline: Any, references: Any, events: Sequen
     if model is None:
         tally = Tally()
         for event in events:
-            detail = event.get("detail") if type(event.get("detail")) is dict else {}
+            given = event.get("detail")
+            detail: dict[str, Any] = given if type(given) is dict else {}
             if (event.get("event_type") == "login" and type(detail.get("address")) is str
                     and type(event.get("source_asset")) is str):
                 tally.add({"source": detail["address"], "target": event["source_asset"]},
@@ -80,9 +81,9 @@ def evidence(model: Model | None, baseline: Any, references: Any, events: Sequen
     metered = None
     if type(metrics) is dict and type(metrics.get("series")) is list:
         metered = []
-        spec = model.anomalies
+        spec: dict[str, Any] = model.anomalies or {}
         rows = model.approved_rows(baseline)
-        for series in metrics["series"] if spec is not None else []:
+        for series in metrics["series"] if model.anomalies is not None else []:
             if (type(series) is not dict or series.get("name") not in spec["series"]
                     or type(series.get("labels")) is not dict or type(series.get("value")) not in (int, float)
                     or series["value"] <= 0

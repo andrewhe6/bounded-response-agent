@@ -19,6 +19,7 @@ Nothing here decides or changes anything: it records what the other parts did.
 
 from __future__ import annotations
 
+import builtins
 import secrets
 from collections import OrderedDict
 from datetime import datetime, timezone
@@ -77,7 +78,7 @@ class IncidentLog:
         self._memory: OrderedDict[str, tuple[dict[str, Any], list[dict[str, Any]]]] = OrderedDict()
         self.current: dict[str, Any] | None = None
         # FIX-9: told of each incident as it closes, after it is saved (the inbox expires its waiting requests).
-        self.closing: list[Callable[[dict[str, Any]], None]] = []
+        self.closing: list[Callable[[dict[str, Any]], object]] = []
         resumed = store.open_incident() if store is not None else None
         if resumed is not None:
             self.current = resumed
@@ -88,7 +89,7 @@ class IncidentLog:
     def open(self, *, kind: str, title: str, run_id: str | None = None) -> dict[str, Any]:
         """Open a new incident, closing any open one first as superseded by the new run or activity."""
         at = self.clock().isoformat()
-        incident = {"incident_id": "INC-" + secrets.token_hex(4).upper(), "kind": kind,
+        incident: dict[str, Any] = {"incident_id": "INC-" + secrets.token_hex(4).upper(), "kind": kind,
                     "title": title[:120], "run_id": run_id, "status": "open", "opened_at": at,
                     "closed_at": None, "outcome": None, "summary": title[:MAX_TEXT], "stages": {},
                     "refs": {name: [] for name in REF_KINDS}, "action": None, "event_count": 0}
@@ -108,16 +109,17 @@ class IncidentLog:
         """
         if self.current is not None and run_id and self.current.get("run_id") and self.current["run_id"] != run_id:
             self.close("run_changed", "the system started a new run")
-        if self.current is None:
+        incident = self.current
+        if incident is None:
             if open_as is None:
                 return None
-            self.open(kind=open_as, title=title or text, run_id=run_id)
-        incident = self.current
+            incident = self.open(kind=open_as, title=title or text, run_id=run_id)
         if run_id and not incident.get("run_id"):
             incident["run_id"] = run_id
         at = self.clock().isoformat()
         role = role_of(kind)
-        entry = {"at": at, "kind": kind, "text": text[:MAX_TEXT], "stage": stage if stage in STAGES else None,
+        entry: dict[str, Any] = {"at": at, "kind": kind, "text": text[:MAX_TEXT],
+                                 "stage": stage if stage in STAGES else None,
                  "refs": self._clean(refs), "role": role,
                  # Q25: who answered, for a person's step (the dashboard, the terminal or the hub, Q20a)
                  **({"source": source if source in SOURCES else "dashboard"} if role == "person" else {})}
@@ -186,20 +188,20 @@ class IncidentLog:
         return {**record, "stages": {stage: stages[stage] for stage in STAGES if stage in stages}}
 
     @staticmethod
-    def _clean(refs: dict[str, list[str]] | None) -> dict[str, list[str]]:
-        cleaned: dict[str, list[str]] = {}
+    def _clean(refs: dict[str, builtins.list[str]] | None) -> dict[str, builtins.list[str]]:
+        cleaned: dict[str, builtins.list[str]] = {}
         for name, values in (refs or {}).items():
             if name in REF_KINDS:
                 cleaned[name] = [str(value)[:60] for value in values if value][:MAX_REFS]
         return cleaned
 
-    def _remember(self, incident: dict[str, Any], events: list[dict[str, Any]]) -> None:
+    def _remember(self, incident: dict[str, Any], events: builtins.list[dict[str, Any]]) -> None:
         self._memory[incident["incident_id"]] = (incident, list(events))
         while len(self._memory) > MEMORY_INCIDENTS:
             self._memory.popitem(last=False)
 
-    def _memory_events(self, incident_id: str) -> list[dict[str, Any]]:
-        if incident_id not in self._memory:
+    def _memory_events(self, incident_id: str) -> builtins.list[dict[str, Any]]:
+        if incident_id not in self._memory and self.current is not None:
             self._remember(self.current, [])
         return self._memory[incident_id][1]
 

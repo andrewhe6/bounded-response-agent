@@ -49,6 +49,8 @@ def app_module(state: Path) -> Any:
     os.environ["SIGNIN_STATE_DIR"] = str(state)
     os.environ["SIGNIN_SECRETS_DIR"] = str(state / "none")
     spec = importlib.util.spec_from_file_location("bounded_agent_demo_signin", APP)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"{APP} can't be loaded")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -166,7 +168,7 @@ def start(say: Callable[[str], None] = print, *, asker: Asker | None = None, att
     if done != 0 or state is None or not state.running:
         say("The demo didn't start: see above. bounded-agent demo stop removes what it wrote.")
         return 1
-    if (asker or Asker()).interactive:  # attach printed its link
+    if (asker or Asker()).interactive and state.url:  # attach printed its link
         open_page(state.url)  # the dashboard, on loopback; its page carries no secret
     say("Next: bounded-agent demo attack sends failed sign-ins from a test client; bounded-agent demo stop ends it.")
     return 0

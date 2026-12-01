@@ -20,12 +20,16 @@ from starlette.responses import JSONResponse
 from product.approvals import denied, desk
 from product.integration import served_system
 from webapp import deps
+from webapp.state import Stage
 
+# What an execution's result says, in the log's words: a value that isn't true or false is unknown.
+TOOK_EFFECT: dict[Any, str] = {True: "took effect", False: "did not take effect"}
+MISSION_MET: dict[Any, str] = {True: "met", False: "not met"}
 NOT_RECORDED = ("The operation could not be recorded before it was sent, or an earlier one is not settled yet; "
                 "nothing changed.")
 
 
-class Execution:
+class Execution(Stage):
     """`/api/executor` and its start; the control-tool handlers bound to the MCP desk."""
 
     def bind_desk(self) -> None:
@@ -141,7 +145,7 @@ class Execution:
                 f"stopped server: {verdict.replace('_', ' ')}: {fields['detail']}"
                 + ("; it counts as a control outside Bounded Response, which you may lift" if outside else "")
                 + "; nothing was sent again")
-        audit_id = "AUD-" + secrets.token_hex(6).upper()
+        audit_id: str | None = "AUD-" + secrets.token_hex(6).upper()
         try:
             deps.RuntimeJournal().append("audit", {
                 "audit_id": audit_id, "created_at": datetime.now(timezone.utc).isoformat(),
@@ -262,8 +266,8 @@ class Execution:
         status = self.executor_state["status"]
         refs = {"proposals": [proposal["proposal_id"]],
                 "events": [result["control_event_id"]] if result.get("control_event_id") else []}
-        effect = {True: "took effect", False: "did not take effect"}.get(result.get("control_took_effect"), "unknown")
-        mission = {True: "met", False: "not met"}.get(result.get("mission_requirements_met"), "unknown")
+        effect = TOOK_EFFECT.get(result.get("control_took_effect"), "unknown")
+        mission = MISSION_MET.get(result.get("mission_requirements_met"), "unknown")
         self.note_request(proposal, "applied" if status == "verified" else "failed")
         self.history_outcome(proposal, status, result)
         if status == "verified":

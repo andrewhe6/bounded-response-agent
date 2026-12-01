@@ -211,7 +211,7 @@ class ContractExecutor:
         return held
 
     async def lifted(self, record: Mapping[str, Any], name: str, after: Mapping[str, Any], operation: str
-                     ) -> tuple[dict[str, Any], list[str]]:
+                     ) -> tuple[Mapping[str, Any], list[str]]:
         """The undo's verification: its own control event and the readback, which `send` checked, then the
         manifest's probe expecting the path open, unless another control in effect still closes it (FIX-12); then
         the undo's own effect is its verification, the mission is read on `/health`, and the result says which."""
@@ -268,7 +268,7 @@ class ContractExecutor:
         return after, own[0]["event_id"]
 
     async def probe(self, record: Mapping[str, Any], name: str | None, expect: str | None, before: Mapping[str, Any],
-                    operation: str) -> dict[str, Any]:
+                    operation: str) -> Mapping[str, Any]:
         """The manifest's probe, once, expecting its outcome; it may change no control."""
         if name is None or expect is None:
             return before
@@ -295,7 +295,8 @@ class ContractExecutor:
     # ----- a forward control -----
 
     async def execute(self, grant_id: str, proposal: dict, report: dict, evidence: Any) -> dict[str, Any]:
-        entry = initial = control_event = None
+        entry: Any = None
+        initial = control_event = None
         attempted = False
         took = met = rollback = None
         reason = "denied_precondition"
@@ -384,7 +385,8 @@ class ContractExecutor:
                 or not reversal.executable or not self.catalog.target_ok(forward.name, rollback.get("target"))
                 or reversal.target != forward.target or not self.connector.manifest.pinned):
             return "denied_precondition"
-        target, control_event = rollback.get("target"), rollback.get("control_event_id")
+        target = rollback.get("target")
+        control_event: Any = rollback.get("control_event_id")
         events = snapshot["data"]["events"]
         own = [event for event in events if event["event_id"] == control_event]
         if not own and self.left_the_log(control_event, events):
@@ -445,7 +447,8 @@ class ContractExecutor:
         # A targeted control's undo names the target it was applied to (found by Q21b).
         record = {"proposal_id": rollback.get("rollback_id"), "run_id": rollback.get("run_id"),
                   "target": rollback.get("target")}
-        attempted, path, mission, held = False, None, None, []
+        attempted, path, mission = False, None, None
+        held: list[str] = []
         reason = "denied_precondition"
         try:
             if not RUN.fullmatch(str(rollback.get("run_id"))):

@@ -51,7 +51,7 @@ import argparse
 import os
 import sys
 from pathlib import Path
-from typing import Sequence
+from typing import Callable, Sequence
 
 from product import __version__, paths
 
@@ -283,7 +283,7 @@ def lines_as_they_come() -> None:
     wrote nothing until it ended), and escape a character the file's encoding lacks instead of stopping."""
     for stream in (sys.stdout, sys.stderr):
         try:
-            stream.reconfigure(line_buffering=True, errors="backslashreplace")
+            getattr(stream, "reconfigure")(line_buffering=True, errors="backslashreplace")
         except (AttributeError, ValueError, OSError):
             pass  # not a text stream of the interpreter's own
 
@@ -306,7 +306,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                              no_model=args.no_model, offer_attach=args.offer_attach)
     if command == "demo":
         from bounded_agent import demo
-        return {"start": demo.start, "attack": demo.attack, "stop": demo.stop}[args.step]()
+        steps: dict[str, Callable[[], int]] = {"start": demo.start, "attack": demo.attack, "stop": demo.stop}
+        return steps[args.step]()
     if command == "attach":
         from bounded_agent import attach
         return attach.attach(args.location, asker_for(args), name=args.name, port=args.port, container=args.container)

@@ -23,9 +23,10 @@ from product import autonomy, response, flowgraph, flowmap, investigation
 from product import watch as watch_loop
 from product.approvals import approvals
 from webapp import deps
+from webapp.state import Stage
 
 
-class Analysis:
+class Analysis(Stage):
     """Investigation and Response over a capture; the routes `/api/investigation`, `/api/response` and the start."""
 
     def reviewed_map(self) -> dict[str, Any] | None:
@@ -82,7 +83,7 @@ class Analysis:
     def stale_reason(self, proposal: dict[str, Any] | None) -> str:
         """Why a proposal stopped being current: its time ran out, or the evidence under it changed."""
         try:
-            expired = datetime.now(timezone.utc) >= datetime.fromisoformat(proposal["expires_at"])
+            expired = datetime.now(timezone.utc) >= datetime.fromisoformat((proposal or {})["expires_at"])
         except (KeyError, TypeError, ValueError):
             expired = False
         return "expired" if expired else "evidence_changed"

@@ -27,6 +27,7 @@ import sys
 import tempfile
 from importlib import metadata
 from pathlib import Path
+from typing import Any
 
 # The standard library only, so these load before the requirements are installed.
 from product import localhost, paths
@@ -162,7 +163,7 @@ def check_config_dir() -> Result:
     return Result("OK", "Config folder", f"{CONFIG_HINT}, outside every repository")
 
 
-def connector_setup() -> tuple[Result, object | None]:
+def connector_setup() -> tuple[Result, Any]:
     """Which connector integrations.toml names (its one connector table), whether this build can
     run it (known, and built for this connector interface), and whether its table is valid. Also
     returns the connector's setup hooks, whose own checks follow."""

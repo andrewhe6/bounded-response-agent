@@ -24,14 +24,17 @@ runtime folder. The OS releases the lock when the process ends, so a crash leave
 from __future__ import annotations
 
 import hashlib
-import os
 import re
 import secrets
+import sys
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import TYPE_CHECKING, Any, Callable, Mapping
 
 from product.timeutil import now_utc
+
+if TYPE_CHECKING:
+    from product.agent_store import AgentStore
 
 LEASE_NAME = "writer"
 LEASE_TTL = timedelta(seconds=30)
@@ -77,7 +80,7 @@ class SystemLock:
             return False
         try:
             handle.seek(0)
-            if os.name == "nt":
+            if sys.platform == "win32":
                 import msvcrt
                 msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
             else:
@@ -95,7 +98,7 @@ class SystemLock:
             return
         try:
             handle.seek(0)
-            if os.name == "nt":
+            if sys.platform == "win32":
                 import msvcrt
                 msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
             else:
@@ -111,7 +114,7 @@ class Lease:
     """This instance's claim to be the one that writes: the store's lease for its system and,
     when given, the system lock that keeps other instances for the same system out."""
 
-    def __init__(self, store: Any, *, clock: Callable[[], datetime] = now_utc, ttl: timedelta = LEASE_TTL,
+    def __init__(self, store: AgentStore | None, *, clock: Callable[[], datetime] = now_utc, ttl: timedelta = LEASE_TTL,
                  name: str = LEASE_NAME, lock: SystemLock | None = None) -> None:
         self.store, self.clock, self.ttl, self.name, self.lock = store, clock, ttl, name, lock
         self.holder = secrets.token_hex(8)
@@ -126,22 +129,24 @@ class Lease:
         if (self.expires_at is not None and self.renewed_at is not None and now < self.expires_at
                 and now - self.renewed_at < RENEW_EVERY):
             return True
-        claimed = self.store.claim_lease(self.name, self.holder, now, self.ttl) if self.store is not None else None
+        store = self.store
+        claimed = store.claim_lease(self.name, self.holder, now, self.ttl) if store is not None else None
         self.locked_out = False
-        if claimed is None:
+        if store is None or claimed is None:
             self.expires_at = self.renewed_at = None
             self.other_expires_at = None
             return False
         held, _holder, expires = claimed
+        other: str | None = expires
         if held and self.lock is not None and not self.lock.acquire():
             # The store's lease is free, but another instance (another runtime folder) writes to this system.
-            self.store.release_lease(self.name, self.holder)
-            held, expires, self.locked_out = False, None, True
+            store.release_lease(self.name, self.holder)
+            held, other, self.locked_out = False, None, True
         if held:
             self.expires_at, self.renewed_at, self.other_expires_at = datetime.fromisoformat(expires), now, None
         else:
             self.expires_at = self.renewed_at = None
-            self.other_expires_at = expires
+            self.other_expires_at = other
             if self.lock is not None and not self.locked_out:
                 self.lock.release()  # another instance on this store writes; let it keep the system
         return held
@@ -160,7 +165,7 @@ class Lease:
     def view(self) -> dict[str, Any]:
         held = self.expires_at is not None and self.clock() < self.expires_at
         return {"held": held, "instance": self.holder[:6],
-                "expires_at": self.expires_at.isoformat() if held else None,
+                "expires_at": self.expires_at.isoformat() if held and self.expires_at is not None else None,
                 "other_expires_at": None if held else self.other_expires_at,
                 "other_agent": bool(self.locked_out and not held)}
 
@@ -168,8 +173,15 @@ class Lease:
 class OperationLog:
     """The operations journal over the store, for one instance and its lease."""
 
-    def __init__(self, store: Any, lease: Lease, *, clock: Callable[[], datetime] = now_utc) -> None:
+    def __init__(self, store: AgentStore | None, lease: Lease, *, clock: Callable[[], datetime] = now_utc) -> None:
         self.store, self.lease, self.clock = store, lease, clock
+
+    def _journal(self) -> AgentStore:
+        """The store that holds the journal. An operation exists only where there is one: `begin`
+        writes none without it."""
+        if self.store is None:
+            raise RuntimeError("no store holds the operations journal")
+        return self.store
 
     def begin(self, *, kind: str, subject_id: str, action: str, target: str, run_id: Any,
               authorized_by: str, operation_id: str | None = None) -> str | None:
@@ -181,7 +193,7 @@ class OperationLog:
             return None
         if operation_id is None or not OPERATION_ID.fullmatch(str(operation_id)):
             operation_id = "OP-" + secrets.token_hex(6).upper()
-        record = {"operation_id": operation_id, "created_at": self.clock().isoformat(), "kind": kind,
+        record: dict[str, Any] = {"operation_id": operation_id, "created_at": self.clock().isoformat(), "kind": kind,
                   "subject_id": str(subject_id)[:64], "action": str(action)[:64], "target": str(target)[:200],
                   "run_id": run_id if type(run_id) is str else None, "authorized_by": str(authorized_by)[:16],
                   "instance": self.lease.holder[:6], "dispatched_at": None, "dispatches": []}
@@ -193,10 +205,10 @@ class OperationLog:
         def before_write(action: str, sequence: int) -> bool:
             now = self.clock()
             step = {"action": str(action)[:64], "sequence": int(sequence), "at": now.isoformat()}
-            return self.store.dispatch_operation(operation_id, step, self.lease.binding(), now) is True
+            return self._journal().dispatch_operation(operation_id, step, self.lease.binding(), now) is True
         # A system that is idempotent on an operation ID (the agent contract) is sent this one, so a
         # lost answer is reconciled by it (O8).
-        before_write.operation_id = operation_id
+        setattr(before_write, "operation_id", operation_id)
         return before_write
 
     def finish(self, operation_id: str, result: Mapping[str, Any] | None) -> bool:
@@ -206,10 +218,11 @@ class OperationLog:
                   "reason": str(result.get("reason") or "")[:80] or None,
                   "control_event_id": result.get("control_event_id")
                   if type(result.get("control_event_id")) is str else None}
-        record = next((row for row in self.store.unsettled_operations() if row.get("operation_id") == operation_id),
+        journal = self._journal()
+        record = next((row for row in journal.unsettled_operations() if row.get("operation_id") == operation_id),
                       None)
         state = "abandoned" if record is not None and not record.get("dispatches") else "finished"
-        return self.store.settle_operation(operation_id, state, fields)
+        return journal.settle_operation(operation_id, state, fields)
 
     def unsettled(self) -> list[dict[str, Any]]:
         return self.store.unsettled_operations() if self.store is not None else []
@@ -220,7 +233,7 @@ class OperationLog:
         if not operation.get("dispatches"):
             fields = {"outcome": "not_dispatched", "verdict": "not_applied",
                       "detail": "written, but never sent: nothing reached the system", "control_event_id": None}
-            self.store.settle_operation(operation["operation_id"], "abandoned", fields)
+            self._journal().settle_operation(operation["operation_id"], "abandoned", fields)
             return fields
         found = found or {}
         verdict = found.get("verdict") if found.get("verdict") in VERDICTS else "unknown"
@@ -229,7 +242,7 @@ class OperationLog:
                   "control_event_id": found.get("control_event_id")
                   if type(found.get("control_event_id")) is str else None,
                   "in_effect": found.get("in_effect") if type(found.get("in_effect")) is bool else None}
-        self.store.settle_operation(operation["operation_id"], "reconciled", fields)
+        self._journal().settle_operation(operation["operation_id"], "reconciled", fields)
         return fields
 
     def recent(self, limit: int = 10) -> list[dict[str, Any]]:

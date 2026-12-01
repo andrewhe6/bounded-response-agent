@@ -30,7 +30,7 @@ import secrets
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Callable, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping, TypeGuard
 
 STATES = ("learning", "ready")
 MIN_INTERVALS = 6            # a warm-up needs at least this many scan intervals
@@ -80,7 +80,7 @@ def fresh_profile() -> dict[str, Any]:
     return {"state": "learning", "intervals": 0, "seconds": 0.0, "series": {}, "ready_at": None, "late": {}}
 
 
-def valid_profile(value: Any) -> bool:
+def valid_profile(value: Any) -> TypeGuard[dict[str, Any]]:
     """A stored profile: each series `[sum, sum of squares, intervals, peak]` of its learned rates, or, as stored
     before FIX-1, `[sum, sum of squares]` over all the warm-up's intervals (with no `late` table then); `late`,
     the series first seen after the warm-up that are still learning, with their intervals so far."""
@@ -117,7 +117,7 @@ class AnomalyDetector:
         self.settings = settings or DetectionSettings()
         self.store, self.key = store, key
         stored = store.load_profile(key) if store is not None else None
-        self.profile = stored if valid_profile(stored) else fresh_profile()
+        self.profile: dict[str, Any] = stored if valid_profile(stored) else fresh_profile()
         self.run_id: str | None = None
         self.last: dict[str, int] | None = None
         self.last_at: datetime | None = None
@@ -316,9 +316,9 @@ class AnomalyDetector:
             self._save()
         for key in list(self.profile["series"]):
             name, labels = split_key(key)
-            rule = self.scope.get(name)
-            if rule is None or rule.drop_floor is None or key in self.profile["late"] \
-                    or self._stats(key)[0] < rule.drop_floor:
+            dropping = self.scope.get(name)
+            if dropping is None or dropping.drop_floor is None or key in self.profile["late"] \
+                    or self._stats(key)[0] < dropping.drop_floor:
                 continue
             if watched.get(key, 0) > 0:
                 self.empty[key] = 0
@@ -368,6 +368,7 @@ class AnomalyDetector:
         elif rule == "A3":
             summary = f"{subject} stopped, against a learned {unit_text(learned or 0.0, unit)} a minute"
         else:
+            assert limit is not None  # A4 is a limit's
             summary = (f"{subject} reached {unit_text(observed, unit)} a minute, over the reviewed limit "
                        f"{limit['id']} of {unit_text(float(limit['max_per_minute']), unit)}")
         scope = self.scope.get(name)

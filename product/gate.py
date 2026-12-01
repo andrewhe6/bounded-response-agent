@@ -50,6 +50,8 @@ MAX_PATTERNS = 32
 # D46: a request that isn't the Response agent's own pick waits for a person whatever its limits.
 CHOSEN = {"trusted_code": "trusted code chose it, so it needs your approval",
           "operator": "you chose it, so it waits for your approval"}
+# Who chose a proposal's option, by its `selected_by`, when the Response agent didn't (D46).
+SELECTED_BY: dict[Any, str] = {"application": "trusted_code", "operator": "operator"}
 
 
 def _patterns(value: Any) -> bool:
@@ -140,9 +142,10 @@ def judge(request: Mapping[str, Any], *, catalog: Any, policy: Any, history: Ite
     if operation not in (policy.get("allowed_actions") or []):
         return _outcome("denied", [f"the reviewed policy doesn't allow {operation}"])
     target_ok = getattr(catalog, "target_ok", None)
-    if not (target_ok(operation, target) if target_ok else target == entry.target):
+    if type(target) is not str or not (target_ok(operation, target) if target_ok else target == entry.target):
         return _outcome("denied", [f"{str(target)[:60]} isn't a target {operation} takes"])
-    limits = policy.get("limits") if type(policy.get("limits")) is dict else {}
+    declared_limits = policy.get("limits")
+    limits: dict[str, Any] = declared_limits if type(declared_limits) is dict else {}
     rules = (limits.get("actions") or {}).get(operation) or {}
     automatic_rules, hard = rules.get("automatic") or {}, rules.get("hard") or {}
     targeting = getattr(entry, "targeting", None)
@@ -218,7 +221,8 @@ def judge(request: Mapping[str, Any], *, catalog: Any, policy: Any, history: Ite
 def protected(policy: Any, entry: Any, target: str) -> bool:
     """Whether the policy protects this target of a targeted action: the gate denies it."""
     targeting = getattr(entry, "targeting", None)
-    limits = policy.get("limits") if type(policy) is dict and type(policy.get("limits")) is dict else {}
+    declared = policy.get("limits") if type(policy) is dict else None
+    limits: dict[str, Any] = declared if type(declared) is dict else {}
     return targeting is not None and matches(target, (limits.get("protected") or {}).get(targeting["target_type"]) or [],
                                              targeting["target_format"])
 
@@ -254,8 +258,9 @@ def plan_context(proposal: Mapping[str, Any]) -> dict[str, Any]:
     combined disruption, whether the Response agent made the option itself (its own plan's later
     steps too, until a person pins it as a listed option), and who chose it when the Response agent
     didn't (D46)."""
-    steps = proposal.get("steps") if type(proposal.get("steps")) is list else []
+    listed = proposal.get("steps")
+    steps: list[Any] = listed if type(listed) is list else []
     return {"steps": max(1, len(steps)),
             "plan_disruption": sum(int(step.get("disruption") or 0) for step in steps) if steps else None,
             "own_option": proposal.get("option") == "own" or proposal.get("plan_own") is True,
-            "chosen_by": {"application": "trusted_code", "operator": "operator"}.get(proposal.get("selected_by"))}
+            "chosen_by": SELECTED_BY.get(proposal.get("selected_by"))}

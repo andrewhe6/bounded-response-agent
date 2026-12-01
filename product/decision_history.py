@@ -43,6 +43,12 @@ SUGGEST_VERIFIED, SUGGEST_INCIDENTS, SUGGEST_CLEAR = 5, 3, timedelta(days=30)
 # What became of a decision's control. `pending`: an operation a stopped or failed run left to reconcile;
 # `applied`: reconciled as applied, and never verified.
 VERIFIED, APPLIED, NOT_SENT, PENDING = "verified", "applied", "not_sent", "pending"
+# A record's answer in words, else its state's (outcome_words).
+ANSWER_WORDS: dict[Any, str] = {"approved": "you approved it", "rejected": "you rejected it",
+                                "automatic": "ran automatically"}
+STATE_WORDS: dict[Any, str] = {"denied": "denied by the Policy Gate", "expired": "expired unanswered",
+                               "cleared": "replaced or withdrawn", "recommendation": "saved as a recommendation"}
+SELECTED_BY: dict[Any, str] = {"application": "trusted_code", "operator": "operator"}  # who chose, when no model did
 OUTCOME_WORDS = {VERIFIED: "verified", ROLLED_BACK: "rolled back", FAILED: "failed", UNKNOWN: "outcome unconfirmed",
                  APPLIED: "applied, not verified", NOT_SENT: "not sent", PENDING: "outcome pending"}
 
@@ -107,7 +113,8 @@ def units_of(comparison: Mapping[str, Any]) -> list[dict[str, Any]]:
 def acts_on(comparison: Mapping[str, Any], action: Any, target: Any) -> list[dict[str, Any]]:
     """The units one option concerns: a targeted option's target; else the suspicious units its own
     supporting events belong to; else (an option that stops nothing itself) every suspicious unit."""
-    item = next((entry for entry in comparison.get("candidates") or [] if entry.get("action") == action), {})
+    item: dict[str, Any] = next((entry for entry in comparison.get("candidates") or []
+                                 if entry.get("action") == action), {})
     if item.get("target_type"):
         return [{str(item["target_type"]): _plain(target)}]
     support = set(item.get("supporting_event_ids") or [])
@@ -118,7 +125,8 @@ def acts_on(comparison: Mapping[str, Any], action: Any, target: Any) -> list[dic
 
 def options_of(proposal: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Every option with its checked fields, as the comparison had it."""
-    review = proposal.get("flow_review") if type(proposal.get("flow_review")) is dict else {}
+    flow_review = proposal.get("flow_review")
+    review: dict[str, Any] = flow_review if type(flow_review) is dict else {}
     out = []
     for item in (proposal.get("observed_comparison") or {}).get("candidates") or []:
         flows = ((review.get("options") or {}).get(item.get("action")) or {}).get("flows") or []
@@ -138,7 +146,8 @@ def record(proposal: Mapping[str, Any], *, system: str, incident_id: str | None,
            techniques: Sequence[str] = (), now: datetime | None = None) -> dict[str, Any]:
     """One decision's record, as it starts: the proposal, what it rests on, and no answer yet."""
     comparison, report = proposal.get("observed_comparison") or {}, report or {}
-    shown = proposal.get("precedents") if type(proposal.get("precedents")) is dict else {}
+    precedents = proposal.get("precedents")
+    shown: dict[str, Any] = precedents if type(precedents) is dict else {}
     return {
         "decision_id": proposal["proposal_id"], "created_at": (now or now_utc()).isoformat(),
         "system": text(system, 80), "incident_id": incident_id, "run_id": text(proposal.get("run_id"), 80),
@@ -164,7 +173,7 @@ def record(proposal: Mapping[str, Any], *, system: str, incident_id: str | None,
         "option": text(proposal.get("option"), 20) or "listed",
         "steps": [{"operation": text(step.get("operation"), 40), "target": text(step.get("target"))}
                   for step in (proposal.get("steps") or [])[:4]],
-        "selected_by": {"application": "trusted_code", "operator": "operator"}.get(proposal.get("selected_by"), "model"),
+        "selected_by": SELECTED_BY.get(proposal.get("selected_by"), "model"),
         "reason": text(proposal.get("reason"), 300), "replaces": text(proposal.get("replaces_proposal_id"), 60),
         "precedents": [item["decision_id"] for item in shown.get("closest") or []][:MAX_CLOSEST],
         # T8 (D51): what the chosen option or plan counters, and the plan trusted code worked out, if it is one.
@@ -178,7 +187,8 @@ def record(proposal: Mapping[str, Any], *, system: str, incident_id: str | None,
 
 def countered(proposal: Mapping[str, Any]) -> dict[str, Any]:
     """What a proposal's option, or its derived plan, counters and leaves open, from the view beside it."""
-    found = proposal.get("techniques") if type(proposal.get("techniques")) is dict else {}
+    techniques = proposal.get("techniques")
+    found: dict[str, Any] = techniques if type(techniques) is dict else {}
     plan = next((item for item in found.get("plans") or [] if type(item) is dict
                  and item.get("plan_id") == proposal.get("derived_plan")), None)
     option = plan or (found.get("options") or {}).get(proposal.get("action")) or {}
@@ -271,8 +281,9 @@ def returned(records: Iterable[Mapping[str, Any]], units: Sequence[Mapping[str, 
         if window is None or item.get("came_back") is not None:
             continue
         after = order.get(control, -1) if control else -1
-        if after >= 0 and times.get(control) is not None:
-            window = (times[control], times[control] + (window[1] - window[0]))
+        at = times.get(control) if after >= 0 else None
+        if at is not None:
+            window = (at, at + (window[1] - window[0]))
         for unit in flows:
             fields = {key: _plain(value) for key, value in unit.items() if key != "event_ids"}
             if not any(same_unit(fields, mine) for mine in item.get("acts_on") or []):
@@ -295,8 +306,9 @@ def counts(records: Iterable[Mapping[str, Any]]) -> dict[str, int]:
                                   "unknown", "undone", "came_back")}
     for item in records:
         total["proposed"] += 1
-        if answered(item) in ("approved", "automatic", "rejected"):
-            total[answered(item)] += 1
+        choice = answered(item)
+        if choice in ("approved", "automatic", "rejected"):
+            total[choice] += 1
         status = (item.get("outcome") or {}).get("status")
         if status in (VERIFIED, FAILED, ROLLED_BACK, UNKNOWN):
             total[status] += 1
@@ -363,9 +375,7 @@ def outcome_words(item: Mapping[str, Any], now: datetime) -> str:
     choice, status = answered(item), (item.get("outcome") or {}).get("status")
     if item.get("state") == "monitoring":
         return "continued monitoring"
-    parts.append({"approved": "you approved it", "rejected": "you rejected it", "automatic": "ran automatically"}.get(
-        choice, {"denied": "denied by the Policy Gate", "expired": "expired unanswered", "cleared": "replaced or withdrawn",
-                 "recommendation": "saved as a recommendation"}.get(item.get("state"), "not answered")))
+    parts.append(ANSWER_WORDS.get(choice, STATE_WORDS.get(item.get("state"), "not answered")))
     if status:
         parts.append(OUTCOME_WORDS.get(status, str(status)))
     if (item.get("undo") or {}).get("status"):

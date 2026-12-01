@@ -80,7 +80,7 @@ def free_port(system: str, preferred: int | None = None) -> int:
 def status(record: Attached) -> Status:
     port = _state(record.system).get("port") or record.port
     if record.mode == "container":
-        return Status(bool(port) and answers_as(port, record.system), port,
+        return Status(answers_as(port, record.system) if port else False, port,
                       "runs in a container on the system's network (docker compose ps says more)")
     if not port:
         return Status(False, None, "not started")
@@ -165,29 +165,30 @@ def exited(pid: int, seconds: float) -> bool:
 def stop(record: Attached, *, wait: float = 20.0) -> Status:
     """Ask Bounded Response to stop, and wait; end it only if the same instance still answers after the wait."""
     current = status(record)
-    if not current.running:
+    port = current.port
+    if not current.running or port is None:
         return Status(False, current.port, "not running")
     folder = runtime(record.system)
     (folder / STOP).write_text("stop\n", encoding="utf-8")
     deadline = time.monotonic() + wait
     pid = _state(record.system).get("pid")
     while time.monotonic() < deadline:
-        if not localhost.listening(current.port):
+        if not localhost.listening(port):
             # Found live (revision 12): the port closes a moment before the process ends and releases
             # the program's files, which an upgrade then can't replace; wait for the process too.
             if type(pid) is int and pid > 0:
                 exited(pid, max(1.0, deadline - time.monotonic()))
-            return Status(False, current.port, "stopped")
+            return Status(False, port, "stopped")
         time.sleep(0.5)
-    if type(pid) is int and pid > 0 and answers_as(current.port, record.system):
+    if type(pid) is int and pid > 0 and answers_as(port, record.system):
         try:
             os.kill(pid, signal.SIGTERM)  # on Windows, TerminateProcess
         except OSError:
             pass
         time.sleep(1.0)
-    stopped = not localhost.listening(current.port)
-    return Status(not stopped, current.port, "stopped (ended after the wait)" if stopped else
-                  f"still running on port {current.port}: stop it from its terminal or task manager")
+    stopped = not localhost.listening(port)
+    return Status(not stopped, port, "stopped (ended after the wait)" if stopped else
+                  f"still running on port {port}: stop it from its terminal or task manager")
 
 
 # `stop --all` remembers what it stopped, so `start --again` (the installer, after an upgrade)

@@ -65,9 +65,10 @@ def _shown(rule: Any) -> Any:
 def describe(manifest: dict[str, Any], reference: dict[str, Any]) -> dict[str, list[str]]:
     """What each part of the draft says, in a few lines."""
     actions = manifest["actions"]
-    policy = next((item for item in reference["response_policies"]
-                   if item["id"] == manifest["reference"]["policy_id"]), {})
-    baseline = next((item for item in reference["baselines"] if item["id"] == manifest["reference"]["baseline_id"]), {})
+    policy: dict[str, Any] = next((item for item in reference["response_policies"]
+                                   if item["id"] == manifest["reference"]["policy_id"]), {})
+    baseline: dict[str, Any] = next((item for item in reference["baselines"]
+                                     if item["id"] == manifest["reference"]["baseline_id"]), {})
     approval = set(policy.get("approval_required_for", []))
     autonomy_record = policy.get("autonomy")
     autonomy = set(autonomy_record.get("eligible_actions", [])) if type(autonomy_record) is dict else set()
@@ -123,9 +124,10 @@ def summarize(manifest: dict[str, Any], reference: dict[str, Any]) -> dict[str, 
     `--parts`) asks for every line. What may run on its own, what is never acted on, and an action allowed
     without approval are always in it."""
     actions = manifest["actions"]
-    policy = next((item for item in reference["response_policies"]
-                   if item["id"] == manifest["reference"]["policy_id"]), {})
-    baseline = next((item for item in reference["baselines"] if item["id"] == manifest["reference"]["baseline_id"]), {})
+    policy: dict[str, Any] = next((item for item in reference["response_policies"]
+                                   if item["id"] == manifest["reference"]["policy_id"]), {})
+    baseline: dict[str, Any] = next((item for item in reference["baselines"]
+                                     if item["id"] == manifest["reference"]["baseline_id"]), {})
     approval = set(policy.get("approval_required_for", []))
     autonomy_record = policy.get("autonomy")
     eligible = set(autonomy_record.get("eligible_actions", [])) if type(autonomy_record) is dict else set()
@@ -261,8 +263,10 @@ def offers(manifest: dict[str, Any], reference: dict[str, Any], asker: Asker, sa
     formats = {item["target_type"]: item["target_format"] for item in targeted}
     for target_type, target_format in sorted(formats.items()):
         current = ", ".join(protected.get(target_type, []))
+        def listed(value: str, form: str = target_format) -> str:
+            return ",".join(_targets(value, form))
         chosen = asker.text(f"protected.{target_type}", f"The {target_type}s Bounded Response never acts on (comma-separated)",
-                            default=current, check=lambda value, form=target_format: ",".join(_targets(value, form)))
+                            default=current, check=listed)
         protected[target_type] = [item for item in chosen.split(",") if item]
     protected = {key: value for key, value in protected.items() if value}
     limits["protected"] = protected
@@ -345,6 +349,8 @@ def wait_for_map(record: Attached, say: Callable[[str], None], *, mapper: Any = 
     agent = mapper if mapper is not None else terminal.connect(record)
 
     def running() -> bool:
+        if agent is None:
+            return False
         try:
             return bool(agent.get("/api/map")["mapper"]["running"])
         except (terminal.Unreachable, KeyError, TypeError):

@@ -35,7 +35,7 @@ def lookup(reader: Callable[[str], dict], operation: Mapping[str, Any]) -> dict[
     rather than settle the operation on a guess.
     """
     run, steps = operation.get("run_id"), operation.get("dispatches") or []
-    first = actions.REGISTRY.get(steps[0].get("action")) if steps and type(steps[0]) is dict else None
+    first = actions.registered(steps[0].get("action")) if steps and type(steps[0]) is dict else None
     if type(run) is not str or first is None:
         return {"verdict": "unknown", "detail": "the record names no registered write to look for",
                 "control_event_id": None, "in_effect": None}
@@ -59,7 +59,7 @@ def lookup(reader: Callable[[str], dict], operation: Mapping[str, Any]) -> dict[
         return {"verdict": "not_applied", "detail": f"the lab shows no {first.name} after it was dispatched",
                 "control_event_id": None, "in_effect": False if holds is not None else None}
     reversal = next((step for step in steps[1:] if type(step) is dict
-                     and actions.REGISTRY.get(step.get("action")) is not None
+                     and actions.registered(step.get("action")) is not None
                      and actions.REGISTRY[step["action"]].reverses == first.name), None)
     if reversal is not None and effect(reversal["action"], events, int(reversal["sequence"])):
         return {"verdict": "reversed", "detail": f"{first.name} took effect ({applied}) and its own rollback "

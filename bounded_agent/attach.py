@@ -39,7 +39,7 @@ import time
 import webbrowser
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from bounded_agent import agents, compose, draft, identities, locate, systems
 from bounded_agent.ask import Asker
@@ -85,8 +85,9 @@ def locate_step(text: str | None, asker: Asker, say: Callable[[str], None],
                 runner=compose.docker_local.run) -> locate.Location:
     location = locate.resolve(text, asker, runner=runner, say=say)
     if location.kind == "compose":
-        say(f"Found the Compose project {location.project.name} ({location.project.status}): "
-            f"{len(location.summary.services)} services, in {location.project.directory}.")
+        project, summary = location.compose_parts()
+        say(f"Found the Compose project {project.name} ({project.status}): "
+            f"{len(summary.services)} services, in {project.directory}.")
     else:
         say(f"Looking for the agent contract at {location.url}.")
     return location
@@ -102,7 +103,7 @@ def contract_step(location: locate.Location, asker: Asker, say: Callable[[str], 
         url = f"http://127.0.0.1:{label.contract_port}"
         found = [item for item in found if item.url == url]
         if not found:
-            raise Stop(f"{location.project.name}'s label says its contract is on port {label.contract_port}, but nothing "
+            raise Stop(f"{location.compose_parts()[0].name}'s label says its contract is on port {label.contract_port}, but nothing "
                        f"there answers the agent contract's GET /ready. Start the project, or fix the label.")
     if not found:
         if location.kind == "compose":
@@ -133,12 +134,13 @@ def contract_step(location: locate.Location, asker: Asker, say: Callable[[str], 
                       service=chosen.service, read_identity=(chosen.ready or {}).get("read_identity", "bearer"),
                       mode="container" if container else "host")
     if location.kind == "compose":
-        record.project = location.project.name
-        record.directory = str(location.project.directory)
-        record.files = [str(path) for path in location.project.files]
-        record.overridden = bool(location.project.overridden_by) and location.project.status.startswith("running")
-        if any(service.labels.get(OPT_IN[0]) == OPT_IN[1] for service in location.summary.services.values()):
-            record.docker_project = location.project.name
+        project, summary = location.compose_parts()
+        record.project = project.name
+        record.directory = str(project.directory)
+        record.files = [str(path) for path in project.files]
+        record.overridden = bool(project.overridden_by) and project.status.startswith("running")
+        if any(service.labels.get(OPT_IN[0]) == OPT_IN[1] for service in summary.services.values()):
+            record.docker_project = project.name
             say(f"The project opted in to read-only container counters ({OPT_IN[0]}={OPT_IN[1]}): Bounded Response reads them.")
     _controls(record, location, asker, say, runner=runner)
     if location.kind == "compose":
@@ -182,7 +184,7 @@ class Labeled:
         return locate.Location("compose", project=self.project, summary=self.summary)
 
 
-def label_of(service: compose.Service) -> tuple[str, str | int] | tuple[str, int, str | None] | None:
+def label_of(service: compose.Service) -> tuple[Any, ...] | None:
     """A service's `bounded-response.attach` label: ("contract", port, program) for a loopback port it
     publishes, with the control program that runs in it when the label names one (`contract:8769
     exec:contract-control`, EASE-5) or None; ("logs", format); or None when it has none. Anything else is
@@ -214,7 +216,8 @@ def labeled_projects(say: Callable[[str], None], *, runner=compose.docker_local.
             summary = compose.config(project=project, runner=runner)
         except compose.DockerUnavailable:
             continue
-        port, logs = None, {}
+        port: int | None = None
+        logs: dict[str, str] = {}
         for service in sorted(summary.services.values(), key=lambda item: item.name):
             label = label_of(service)
             if label is None:
@@ -233,7 +236,7 @@ def labeled_projects(say: Callable[[str], None], *, runner=compose.docker_local.
 
 def internal(record: Attached, location: locate.Location) -> None:
     """The contract's URLs on the project's own network, for an instance in a container (Q2e)."""
-    service = location.summary.services.get(record.service or "")
+    service = location.compose_parts()[1].services.get(record.service or "")
     if service is None:
         return
     record.networks = list(service.networks)
@@ -255,7 +258,7 @@ def _not_elsewhere(system: str, location: locate.Location) -> None:
     record = systems.load(system)
     if record is None:
         return
-    here = location.project.name if location.kind == "compose" else location.url
+    here = location.compose_parts()[0].name if location.kind == "compose" else location.url
     there = record.project if record.kind == "compose" else record.read_url
     if here != there:
         raise Stop(f"{system} is already attached, at {there}. Detach it first: bounded-agent detach {system}.")
@@ -275,14 +278,14 @@ def _controls(record: Attached, location: locate.Location, asker: Asker, say: Ca
             record.control_via = "http"
             return
         location, default_service = published
-        say(f"{record.read_url} is published by the Compose project {location.project.name} (its service "
+        say(f"{record.read_url} is published by the Compose project {location.compose_parts()[0].name} (its service "
             f"{default_service}): its controls go over HTTP, with tokens it must hold, or through a program in one of "
             "its services.")
         via = asker.choose(*question, default="http")
     else:
         # EASE-5 (D67): a Compose project's controls go over HTTP unless the service's label names the control
         # program that runs in it, or the answers say otherwise; nobody is asked.
-        service = location.summary.services.get(record.service or "")
+        service = location.compose_parts()[1].services.get(record.service or "")
         label = label_of(service) if service is not None else None
         program = label[2] if label is not None and label[0] == "contract" else None
         via = asker.choose(*question) if asker.has("control_via") else "exec" if program else "http"
@@ -296,8 +299,8 @@ def _controls(record: Attached, location: locate.Location, asker: Asker, say: Ca
             record.exec_service, record.exec_program = default_service, program
             return
         if record.kind == "url":
-            record.directory = str(location.project.directory)  # where `docker compose exec` runs (exec_dir)
-        services = sorted(location.summary.services)
+            record.directory = str(location.compose_parts()[0].directory)  # where `docker compose exec` runs (exec_dir)
+        services = sorted(location.compose_parts()[1].services)
         record.exec_service = asker.choose("exec_service", "Which service runs the control program?",
                                            [(name, "") for name in services], default=default_service)
         record.exec_program = asker.text("exec_program", "The control program's name", default="contract-control",
@@ -500,7 +503,7 @@ def map_step(record: Attached, say: Callable[[str], None], *, connect=None, mode
 
 class NoContract(Stop):
     def __init__(self, location: locate.Location) -> None:
-        super().__init__(f"No service of {location.project.name} answers the agent contract.")
+        super().__init__(f"No service of {location.compose_parts()[0].name} answers the agent contract.")
         self.location = location
 
 
@@ -537,9 +540,9 @@ def attach(text: str | None, asker: Asker, *, name: str | None = None, port: int
             if asker.yes("attach_labeled", f"Attach these {len(labeled)} projects, watching only?",
                          default=asker.assume_yes or asker.interactive):
                 # EASE-3 (D67): every project attached first, then each reviewed in turn, then the dashboards.
-                done = [_attach_one(item.project.name, asker, label=item, **options) for item in labeled]
+                attached = [_attach_one(item.project.name, asker, label=item, **options) for item in labeled]
                 return max([_finish(item, asker, say, open_page, runner=runner, visible=visible)
-                            if type(item) is Attaching else item for item in done])
+                            if isinstance(item, Attaching) else item for item in attached])
             if asker.assume_yes:
                 return 1
         elif asker.assume_yes:
@@ -547,7 +550,7 @@ def attach(text: str | None, asker: Asker, *, name: str | None = None, port: int
                 "such as bounded-agent attach <project> --yes.")
             return 1
     done = _attach_one(text, asker, **options)
-    return _finish(done, asker, say, open_page, runner=runner, visible=visible) if type(done) is Attaching else done
+    return _finish(done, asker, say, open_page, runner=runner, visible=visible) if isinstance(done, Attaching) else done
 
 
 @dataclass(frozen=True)
@@ -573,7 +576,7 @@ def _finish(done: Attaching, asker: Asker, say: Callable[[str], None], open_page
         pinned = pin_state(record)
     if state is not None and state.running:
         say(f"Dashboard: {state.url}")
-        if asker.interactive:
+        if asker.interactive and state.url:
             open_page(state.url)  # the dashboard, on loopback; its page carries no secret
     if pinned.startswith("pinned") and (reviewed or not done.watching):
         say(f"{record.system}: manifest {pinned}; its controls run only after your approval, or automatically "

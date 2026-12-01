@@ -176,7 +176,7 @@ missing. Two rules shape the layout:
 | `dev/skills.py` | Checks the skills' digests, or writes them and the pin after a reviewed edit |
 | `dev/coverage.py` | Writes each shipped system's technique coverage to `docs/systems/coverage.md` |
 | `dev/lock.py` | Writes the dependency lock, checks it offline, and audits it against known vulnerabilities |
-| `dev/release_check.py` | The release gate (D62): the suite, ruff, the lock, its audit, the wheel installed in a scratch folder, and each lab's checks |
+| `dev/release_check.py` | The release gate (D62): the suite, ruff, the types (CODE-1), the lock, its audit, the wheel installed in a scratch folder, and each lab's checks |
 | `dev/resilience.py` | An instance with one fault, for live runs |
 
 ## `tests/`
@@ -189,7 +189,7 @@ missing. Two rules shape the layout:
 | `tests/warehouse/` | The warehouse connector and its matrix |
 | `tests/program/` | The `bounded-agent` command, the installers and the wheel |
 | `tests/systems/` | The portal, the sign-in app, the SSH host and the whole loop |
-| `tests/repository/` | Rules of the repository: words, docs, layout, the core's boundary |
+| `tests/repository/` | Rules of the repository: words, docs, layout, the core's boundary, the type checker's configuration |
 | `tests/support/` | Shared helpers: systems run in process, fake model replies, dashboards |
 | `tests/js/` | The dashboard's pure functions, with Node when it is installed |
 | `tests/fixtures/` | Vendored lab code and test manifests, pinned by `SOURCE.json` or a lock |

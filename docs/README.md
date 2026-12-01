@@ -84,5 +84,6 @@ each old task ID went.
   [L: the attack range](releases/L-range.md), [H: hardening](releases/H-hardening.md),
   [SHIP: the v5.0.0 release](releases/SHIP-v5.md), [LIVE: the live milestone](releases/LIVE-milestone.md),
   [FIX: the live checks](releases/FIX-checks.md), [SKILL: skills, measured live](releases/SKILL-skills.md),
-  [DEMO: the 10-minute demo, rehearsed live](releases/DEMO-rehearsal.md)
+  [DEMO: the 10-minute demo, rehearsed live](releases/DEMO-rehearsal.md),
+  [CODE: checks that find mistakes first](releases/CODE-health.md)
 - [The scorecard](evaluation/scorecard.md): decisions with and without precedents, and prompt injection

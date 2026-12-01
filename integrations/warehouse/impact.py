@@ -135,7 +135,7 @@ def open_under(flow: dict[str, Any], controls: dict[str, Any]) -> bool:
 
 
 # Every control open: the lab's state after a reset.
-OPEN_CONTROLS = {"destination": {"name": actions.DESTINATION, "blocked": False},
+OPEN_CONTROLS: dict[str, dict[str, Any]] = {"destination": {"name": actions.DESTINATION, "blocked": False},
                  "flow": {"id": actions.FLOW, "restricted": False},
                  "account": {"id": actions.ACCOUNT, "enabled": True},
                  "workstation": {"id": WORKSTATION, "connected": True},
@@ -186,7 +186,7 @@ def probe(activity: str, controls: dict[str, Any], available: bool) -> dict[str,
     if station == WORKSTATION and not connected:
         return {"orders_accepted": 0, "order_station": None, "requests": [], "receipts": 0,
                 "denial": "workstation isolated"}
-    result = {"orders_accepted": 2 if available else 0, "order_station": station,
+    result: dict[str, Any] = {"orders_accepted": 2 if available else 0, "order_station": station,
               "requests": [], "receipts": 0, "denial": None}
     if activity == "orders":
         return result

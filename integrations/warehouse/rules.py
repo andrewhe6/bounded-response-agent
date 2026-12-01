@@ -87,7 +87,7 @@ def read_unallowed(event: Mapping[str, Any], view: BaselineView) -> str | None:
 CHECKS = {"process_unexpected": process_unexpected, "flow_unapproved": flow_unapproved,
           "read_unallowed": read_unallowed}
 FIELD_NAMES = ("as_account", "outcome_text", "action_label")
-OUTCOME_TEXT = {"observed": "went through", "denied": "was denied at the gateway"}
+OUTCOME_TEXT: dict[Any, str] = {"observed": "went through", "denied": "was denied at the gateway"}
 
 
 def fields(event: Mapping[str, Any]) -> dict[str, str]:

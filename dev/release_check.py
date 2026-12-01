@@ -1,7 +1,7 @@
 """The release gate (decision D62): every local check a release needs, in order, stopping at the first that fails.
 Run it from a clone:
 
-    python dev/release_check.py                             the suite, ruff, the lock, its audit and the wheel
+    python dev/release_check.py                             the suite, ruff, the types, the lock, its audit and the wheel
     python dev/release_check.py --labs ../bounded-response-docker
                                                             and each lab's own tests, and verify.py in process and --local
     python dev/release_check.py --labs ../bounded-response-docker --docker
@@ -122,6 +122,12 @@ def check_ruff(runner: Runner) -> Result:
     return Result(code == 0, "clean" if code == 0 else last_line(output), output)
 
 
+def check_types(runner: Runner) -> Result:
+    """The type checker (CODE-1), as pyproject.toml configures it: strict for the trusted code that decides."""
+    code, output = runner([sys.executable, "-m", "mypy"])
+    return Result(code == 0, last_line(output), output)
+
+
 def check_lock(runner: Runner) -> Result:
     code, output = runner([sys.executable, str(ROOT / "dev" / "lock.py"), "--check"])
     return Result(code == 0, last_line(output), output)
@@ -234,6 +240,7 @@ def plan(args: argparse.Namespace, runner: Runner, work: Path) -> list[tuple[str
     steps: list[tuple[str, Callable[[], Result]]] = [
         ("offline suite", lambda: check_suite(runner)),
         ("ruff", lambda: check_ruff(runner)),
+        ("types", lambda: check_types(runner)),
         ("lock", lambda: check_lock(runner)),
         ("audit", lambda: check_audit(runner)),
         ("wheel", lambda: check_wheel(runner, work)),

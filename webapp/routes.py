@@ -74,8 +74,8 @@ def static_files() -> dict[str, Path]:
             if path.is_file() and path.suffix in TYPES}
 
 
-class Dashboard(State, Analysis, Review, Execution, Restore, WatchWiring, AutonomyWiring, Mapping, Overview, Inbox,
-                Pause, FollowUp, DecisionHistory):
+class Dashboard(Analysis, Review, Execution, Restore, WatchWiring, AutonomyWiring, Mapping, Overview, Inbox, Pause,
+                FollowUp, DecisionHistory, State):
     """One dashboard app: the shared state with every stage's behavior."""
 
     def __init__(self, app: Any, port: int, watch_loop: bool, connector: Any, mcp: Any) -> None:
@@ -229,7 +229,7 @@ def create_app(*, port: int = 8000, watch_loop: bool = True, connector: Any = No
     dashboard = Dashboard(app, port, watch_loop, connector, server)
     app.state.dashboard = dashboard
     for route in app.router.routes:
-        if route.path == MCP_PATH:
+        if isinstance(route, Route) and route.path == MCP_PATH:
             route.app = behind_token(route.app, dashboard)
     app.router.routes.extend(dashboard.routes())
     original = app.router.lifespan_context

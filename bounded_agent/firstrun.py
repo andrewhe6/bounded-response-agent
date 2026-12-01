@@ -143,14 +143,14 @@ def setup(asker: Asker, *, say: Callable[[str], None] = print) -> int:
             text = render(paths.shipped(TEMPLATE).read_text(encoding="utf-8"), base_url, model)
             key = key_path(overrides, text)
             # Every answer first, the key included: a setup stopped half way writes nothing.
-            value = None if key.exists() else key_value(asker, openai=base_url == OPENAI)
+            new_key = None if key.exists() else key_value(asker, openai=base_url == OPENAI)
             private.write(overrides, text)
             say(f"Wrote overrides.toml: model {model} at {base_url}"
                 + ("; to use another, edit its model line." if base_url == OPENAI else "."))
-            if value is None:
+            if new_key is None:
                 say(f"Kept the key file {key.name} (never shown or overwritten).")
             else:
-                private.write(key, value + "\n")
+                private.write(key, new_key + "\n")
                 say(f"Wrote the key file {key.name} (not shown).")
     from bounded_agent import review
     from integrations.contract import local_lock

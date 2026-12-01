@@ -703,9 +703,9 @@ def status(say: Callable[[str], None] = print, *, connect: Callable[[Attached], 
         say("  ".join(parts))
         if row["notice"]:
             say(f"  {row['notice']}")
-        records = records_line(record)
-        if records:
-            say(f"  {records}")
+        kept = records_line(record)
+        if kept:
+            say(f"  {kept}")
     return 0
 
 

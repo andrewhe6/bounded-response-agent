@@ -79,7 +79,7 @@ def evidence(events: Sequence[Mapping[str, Any]], metrics: Mapping[str, Any] | N
             if type(series) is not dict or type(series.get("labels")) is not dict:
                 continue
             name, labels, value = series.get("name"), series["labels"], series.get("value")
-            if type(value) not in (int, float) or value <= 0:
+            if type(value) not in (int, float) or value is None or value <= 0:
                 continue
             if name == "gateway_bytes_total" and labels.get("outcome") == "observed":
                 host, process, destination = labels.get("host"), labels.get("process"), labels.get("destination")

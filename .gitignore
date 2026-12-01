@@ -3,6 +3,7 @@
 __pycache__/
 .pytest_cache/
 .pytest-tmp/
+.mypy_cache/
 runtime/
 secrets/
 # What a build from this clone leaves (install/install.ps1 or install.sh, pip install -e .)

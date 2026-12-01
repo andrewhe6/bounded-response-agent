@@ -39,6 +39,7 @@ class Fake:
 
 
 GOOD = [(("pytest",), 0, "....\n2417 passed in 150.00s\n"), (("ruff",), 0, "All checks passed!\n"),
+        (("mypy",), 0, "Success: no issues found in 130 source files\n"),
         (("lock.py", "--check"), 0, "config/requirements.lock is current: sha256 abc.\n"),
         (("lock.py", "--audit"), 0, "No known vulnerabilities found\n"),
         (("rev-parse",), 0, "abc1234\n")]
@@ -74,8 +75,9 @@ def test_the_steps_run_in_order_and_each_prints_its_count(no_wheel, capsys):
     assert "bounded-response-agent" in printed and "abc1234" in printed
     lines = [line for line in printed.splitlines() if line.startswith("[")]
     assert [line.split("]")[1].split(":")[0].strip() for line in lines] == [
-        "offline suite", "ruff", "lock", "audit", "wheel"]
-    assert "2417 passed" in lines[0] and "No known vulnerabilities found" in lines[3]
+        "offline suite", "ruff", "types", "lock", "audit", "wheel"]
+    assert "2417 passed" in lines[0] and "no issues found in 130 source files" in lines[2]
+    assert "No known vulnerabilities found" in lines[4]
     assert printed.rstrip().endswith("Release check passed.")
 
 
@@ -84,8 +86,17 @@ def test_the_first_failure_stops_the_rest(no_wheel, capsys):
     assert gate.main([], runner=fake) == 1
     printed = capsys.readouterr().out
     assert "[FAIL] ruff: Found 1 error." in printed and "E501 line too long" in printed
-    assert not fake.ran("lock.py")
+    assert not fake.ran("mypy") and not fake.ran("lock.py")
     assert "Release check failed" in printed
+
+
+def test_a_type_error_fails_the_gate(no_wheel, capsys):
+    fake = Fake([(("mypy",), 1, 'product/gate.py:9: error: Incompatible return value type  [return-value]\n'
+                                "Found 1 error in 1 file (checked 130 source files)\n"), *GOOD])
+    assert gate.main([], runner=fake) == 1
+    printed = capsys.readouterr().out
+    assert "[FAIL] types: Found 1 error in 1 file (checked 130 source files)" in printed
+    assert "gate.py:9" in printed and not fake.ran("lock.py")
 
 
 def test_docker_needs_the_labs_and_the_labs_must_be_a_clone(tmp_path):

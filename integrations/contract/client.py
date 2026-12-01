@@ -25,6 +25,9 @@ MAX_ANSWER = 256 * 1024
 MAX_PAGES = 11              # 1,100 events per scan; more waits for the next scan
 SCHEMAS = {"/ready": "ready", "/capabilities": "capabilities", "/health": "health", "/controls": "controls",
            "/metrics": "metrics"}
+# The HTTP status a control program's error answer stands for; any other error is the system unavailable.
+ERROR_STATUS: dict[Any, int] = {"stale_run": 409, "operation_conflict": 409, "invalid_target": 422, "unknown_action": 422,
+                                "invalid_parameters": 422, "forbidden": 403, "unauthorized": 401}
 KINDS = frozenset({"unreachable", "unauthorized", "invalid", "incompatible", "no_run", "between_runs", "settings"})
 
 # (method, url, headers, body) -> (status, parsed JSON answer or None)
@@ -33,6 +36,8 @@ Transport = Callable[[str, str, dict[str, str], bytes], tuple[int, Any]]
 
 class ContractProblem(ValueError):
     """A read or a control that failed, classified; the message is safe to show."""
+
+    fix: str  # what to do about it, set where the problem is reported (scan.problem)
 
     def __init__(self, kind: str, message: str) -> None:
         super().__init__(message)
@@ -118,6 +123,7 @@ class ContractClient:
             if not page["truncated"] or not page["events"]:
                 break
             after = page["events"][-1]["sequence"]
+        assert merged is not None  # the first page always is read
         return merged
 
     def held_events(self, run_id: str) -> dict[str, Any]:
@@ -167,8 +173,7 @@ class ContractClient:
         if result.returncode == 0:
             return 200, answer
         code = answer.get("error") if type(answer) is dict else None
-        return {"stale_run": 409, "operation_conflict": 409, "invalid_target": 422, "unknown_action": 422,
-                "invalid_parameters": 422, "forbidden": 403, "unauthorized": 401}.get(code, 503), answer
+        return ERROR_STATUS.get(code, 503), answer
 
     @staticmethod
     def _failure(status: int, answer: Any) -> ContractProblem:

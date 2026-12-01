@@ -42,6 +42,7 @@ from product.approvals import approvals
 from product.timeutil import timestamp
 from webapp import deps
 from webapp.review import clean_reason
+from webapp.state import Stage
 
 MAX_WAITING = 5
 EXPIRED_FOR = timedelta(hours=24)  # Z1d: how long an undismissed expired request is listed
@@ -52,7 +53,7 @@ HOLD_GAP_SECONDS = 10   # the hold lapses this long after the approval's last tr
 HOLD_MAX_SECONDS = 315  # and lasts at most this long in all: the senders give up after five minutes
 
 
-class Inbox:
+class Inbox(Stage):
     def hold_for_approval(self, action_id: str) -> None:
         """An approval was answered `busy`: the watch starts nothing new while it is being sent again. Tries
         that keep coming don't stretch the hold past HOLD_MAX_SECONDS; a new one starts after a pause."""
@@ -235,7 +236,8 @@ class Inbox:
         decided = [{key: item.get(key) for key in ("action_id", "operation", "target", "state", "proposal_id")}
                    | {"reason": (item.get("gate") or {}).get("reason") or item.get("reason")}
                    for item in self.store.requests(("denied", "recommendation"), limit=10)]
-        approving = self.approval_hold["action_id"] if self.approval_held() else None
+        hold = self.approval_hold
+        approving = hold["action_id"] if hold is not None and self.approval_held() else None
         return {"waiting": waiting, "limit": MAX_WAITING, "decided": decided, "expired": self.expired_view(),
                 "approving": approving}
 

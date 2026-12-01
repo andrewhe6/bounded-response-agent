@@ -354,7 +354,7 @@ def draft(client: Any, *, ask_target: Callable[[dict[str, Any]], str] | None = N
     if "counters" in detection:
         manifest["counters"] = detection["counters"]
     names = ["continue_monitoring", *(name for action in actions for name in (action["name"], action["reversal"]) if name)]
-    reference = {
+    reference: dict[str, Any] = {
         "schema_version": 1, "dataset_id": f"{system}-draft", "version": "0.0.0-draft", "synthetic": True,
         "reviewed_on": date.today().isoformat(), "organization": title[:120],
         "assets": [{"id": f"ASSET-{upper}-{name.upper()}", "kind": "service", "name": name}
