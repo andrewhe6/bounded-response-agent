@@ -47,7 +47,7 @@ SOURCE = "terminal"
 POLL_SECONDS = 2.0
 OUTCOME_SECONDS = 90         # how long approve waits for the control's verified outcome
 ANALYSIS_SECONDS = 600       # how long analyze and map wait for theirs
-BUSY_SECONDS = 60            # FIX-10: how long an approval waits for a stage that is running
+BUSY_SECONDS = 300           # FIX-10: how long an approval waits for a stage that is running (a whole analysis)
 BUSY_POLL_SECONDS = 2
 MONITORING = "continue_monitoring"
 Transport = Callable[[str, str, dict[str, str], bytes | None], tuple[int, Any]]
@@ -280,10 +280,11 @@ def send_when_free(agent: Agent, row: dict[str, Any], choice: str, reason: str |
         if not (status == 409 and type(reply) is dict and reply.get("busy") is True):
             return status, reply
         if waited >= seconds:
-            return status, {**reply, "error": f"Bounded Response was still busy with another stage after {seconds} s, "
-                                              "so nothing was approved: approve it again when that stage ends."}
+            return status, {**reply, "error": f"Bounded Response was still busy with another stage after {seconds // 60} "
+                                              "minutes, so nothing was approved: approve it again when that stage ends."}
         if say is not None and waited == 0:
-            say(f"Bounded Response is busy with another stage: the approval waits for it, at most {seconds} s ...")
+            say(f"Bounded Response is busy with another stage: the approval waits for it, at most {seconds // 60} "
+                "minutes, and goes as soon as it ends ...")
         sleep(BUSY_POLL_SECONDS)
         waited += BUSY_POLL_SECONDS
 

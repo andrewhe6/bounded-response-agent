@@ -36,9 +36,11 @@ export function renderInbox(overview, act) {
     (item.why || []).length ? h('p', { class: 'muted' }, item.why.join('; ')) : null,
     (item.past || []).length ? h('ul', { class: 'muted' }, item.past.map((line) => h('li', null, line))) : null,
     (item.techniques || []).length ? h('ul', { class: 'muted' }, item.techniques.map((line) => h('li', null, line))) : null,
-    h('div', { class: 'actions' },
-      h('button', { type: 'button', onclick: () => act.inbox(item, 'approve') }, 'Approve'),
-      h('button', { type: 'button', class: 'ghost', onclick: () => act.inbox(item, 'reject') }, 'Reject')))))
+    item.action_id === inbox.approving
+      ? h('p', { class: 'notice' }, 'Approved: it goes as soon as the stage that runs now ends.')
+      : h('div', { class: 'actions' },
+        h('button', { type: 'button', onclick: () => act.inbox(item, 'approve') }, 'Approve'),
+        h('button', { type: 'button', class: 'ghost', onclick: () => act.inbox(item, 'reject') }, 'Reject')))))
     : h('p', { class: 'muted' }, 'Nothing waits for you.');
   const decided = (inbox.decided || []).length ? h('details', null, h('summary', null, 'Denied and recommended'),
     h('ul', null, inbox.decided.map((item) => h('li', null,

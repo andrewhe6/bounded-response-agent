@@ -85,7 +85,8 @@ const actions = {
         ...(approve ? [] : note.parts)] });
     if (!ok) return;
     await postWhenFree('/api/inbox/review', { action_id: item.action_id, choice, ...(approve ? {} : note.value()) },
-      { onWait: () => flash(`Bounded Response is busy with another stage: the approval waits for it, at most ${BUSY_SECONDS} s.`) });
+      { onWait: () => flash('Bounded Response is busy with another stage: the approval waits for it, at most '
+        + `${BUSY_SECONDS / 60} minutes, and goes as soon as it ends.`) });
   }),
   dismiss: (id) => act(async () => {
     await post('/api/inbox/dismiss', { action_id: id });

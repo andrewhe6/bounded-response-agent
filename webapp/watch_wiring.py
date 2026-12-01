@@ -98,7 +98,7 @@ class WatchWiring:
 
     async def watch_start_analysis(self) -> bool | str:
         """True if an automatic analysis started; False if a stage is busy; a refusal's reason otherwise."""
-        if self.stage_start_lock.locked():
+        if self.stage_start_lock.locked() or self.approval_held():
             return False
         async with self.stage_start_lock:
             if (self.analysis_running() or self.investigation_state["status"] == "running"

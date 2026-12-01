@@ -95,7 +95,7 @@ class FollowUp:
         if not self.follow_ups or getattr(self, "paused", False):
             return False
         due = next((item for item in self.follow_ups if now >= datetime.fromisoformat(item["due_at"])), None)
-        if (due is None or self.stage_start_lock.locked() or self.analysis_running()
+        if (due is None or self.stage_start_lock.locked() or self.approval_held() or self.analysis_running()
                 or self.investigation_state["status"] == "running" or self.response_state["status"] == "running"
                 or self.executor_state["status"] in {"running", "ready"} or self.rollback_state["status"] == "running"):
             return False

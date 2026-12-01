@@ -56,6 +56,7 @@ class State:
         self.proposal_evidence = None  # the capture the waiting proposal is bound to
         self.analysis_evidence = None  # the capture the current analysis's Investigation read (Q16)
         self.inbox: list[dict[str, Any]] = []  # Q12: requests parked to wait for the operator
+        self.approval_hold: dict[str, Any] | None = None  # an approval being sent again goes first (Inbox)
         self.plan_progress: dict[str, Any] | None = None  # Q13: an approved plan's next step, if any
         self.analysis_anomalies: list[dict[str, Any]] = []  # frozen into the running analysis (N5c)
         self.analysis_carried: dict[str, Any] = {}  # and what was carried over from earlier in the run (D48)
