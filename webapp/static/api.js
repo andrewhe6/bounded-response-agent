@@ -36,8 +36,9 @@ export function post(path, body) {
   return request(path, { method: 'POST', body: JSON.stringify(body) });
 }
 
-// FIX-10: an approval given while another stage runs waits for it, at most a minute, then is sent again.
-export const BUSY_SECONDS = 60;
+// FIX-10: an approval given while another stage runs waits for it, then is sent again. Five minutes covers a
+// whole analysis; meanwhile Bounded Response starts no new one, so the approval goes as soon as it ends.
+export const BUSY_SECONDS = 300;
 
 export async function postWhenFree(path, body, { onWait = () => {}, pause = (ms) => new Promise((done) => setTimeout(done, ms)) } = {}) {
   for (let waited = 0; ; waited += 2) {
@@ -46,8 +47,8 @@ export async function postWhenFree(path, body, { onWait = () => {}, pause = (ms)
     } catch (error) {
       if (!(error.data && error.data.busy === true)) throw error;
       if (waited >= BUSY_SECONDS) {
-        throw new Error(`Bounded Response was still busy with another stage after ${BUSY_SECONDS} s, so nothing was `
-          + 'approved: approve it again when that stage ends.');
+        throw new Error(`Bounded Response was still busy with another stage after ${BUSY_SECONDS / 60} minutes, so `
+          + 'nothing was approved: approve it again when that stage ends.');
       }
       if (waited === 0) onWait();
       await pause(2000);

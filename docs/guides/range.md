@@ -133,8 +133,8 @@ The model's wording varies from run to run; trusted code's checks don't. These s
 - Keep the computer awake: an analysis that starts before it sleeps finishes only after it wakes, by which time
   its request may have expired.
 - A technique keeps going for up to two minutes, and each new flag is analyzed again. So a request can be replaced
-  by an identical one with a new ID. Answer the one `bounded-agent requests` lists now, and when an approval says
-  Bounded Response is busy with another stage, give it again a moment later.
+  by an identical one with a new ID. Answer the one `bounded-agent requests` lists now. An approval given while an
+  analysis runs waits for it, at most five minutes, and no new analysis starts before it goes.
 
 **Then, in this order:**
 

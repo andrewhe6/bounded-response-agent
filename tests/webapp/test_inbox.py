@@ -9,9 +9,12 @@ request for the same action and target replaces the older; Observe only clears t
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 from dashboard import tick
 from signin_dashboard import analyze, ATTACKER
 from signin_dashboard import s  # noqa: F401 - a fixture
+from webapp import inbox
 
 
 def waiting(s):
@@ -173,6 +176,59 @@ def test_a_request_in_the_inbox_expires_with_its_incident_and_no_other(s):
     assert [item["action_id"] for item in waiting(s)] == [made["action_id"]]  # another incident's close leaves it
     s.app.state.incidents.close("contained", "the follow-up found it contained")
     assert waiting(s) == [] and state_of(s, made)[0] == "expired"
+
+
+class Running:
+    """An analysis that hasn't ended."""
+
+    def done(self) -> bool:
+        return False
+
+
+def test_an_approval_that_waits_for_a_stage_goes_before_the_next_analysis(s):
+    """Found live with the range: flags kept coming and each analysis began within a scan of the last one's end,
+    so an approval sent again every 2 s (FIX-10) found a stage running at every try until its minute ran out."""
+    made = propose_a_disable(s)
+    keep_failing(s)  # it moves to the inbox; a rate limit answers the new flag, and its follow-up is due later
+    dashboard = s.app.state.dashboard
+    body = {"action_id": made["action_id"], "choice": "approve"}
+    s.app.state.analysis_task = Running()
+    reply = s.browser.post("/api/inbox/review", json=body)
+    assert reply.status_code == 409 and reply.json()["busy"] is True
+    assert s.browser.get("/api/inbox").json()["approving"] == made["action_id"]  # no page offers to answer it again
+    s.app.state.analysis_task = None  # that analysis ends: the next scan would start another, but the approval waits
+    calls = list(s.calls)
+    assert dashboard.approval_held()
+    assert s.browser.portal.call(dashboard.watch_start_analysis) is False
+    assert dashboard.follow_ups  # the rate limit's follow-up, due by then
+    later = datetime.now(timezone.utc) + timedelta(hours=1)
+    assert s.browser.portal.call(dashboard.watch_follow_up, later) is False
+    assert s.calls == calls  # no model was called
+    reply = s.browser.post("/api/inbox/review", json=body)  # sent again: it goes now
+    assert reply.status_code == 200, reply.text
+    s.browser.portal.call(lambda: s.app.state.executor_task)
+    assert s.system.disabled == {"dana"} and not dashboard.approval_held()
+    assert s.browser.get("/api/inbox").json()["approving"] is None
+
+
+def test_a_hold_lapses_once_its_approval_stops_trying_and_never_outlasts_the_wait(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(inbox, "monotonic", lambda: clock[0])
+
+    class Holder(inbox.Inbox):
+        approval_hold = None
+
+    holder = Holder()
+    holder.hold_for_approval("OP-1")
+    clock[0] += inbox.HOLD_GAP_SECONDS - 1
+    assert holder.approval_held()
+    clock[0] += 1
+    assert not holder.approval_held()  # no try since: nothing is being sent again
+    holder.hold_for_approval("OP-1")  # tried again later: a new hold
+    for second in range(2, 401, 2):  # tries every 2 s, past the senders' five minutes: they never stretch it
+        clock[0] += 2
+        holder.hold_for_approval("OP-1")
+        assert holder.approval_held() is (second < inbox.HOLD_MAX_SECONDS), second
 
 
 def test_a_rejection_with_no_rethink_says_why_on_the_incident(s):

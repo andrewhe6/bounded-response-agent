@@ -167,14 +167,15 @@ def test_an_approval_waits_for_a_running_stage_then_is_sent_again():
     agent, said, slept = Answers([BUSY, BUSY, (200, {"status": "ok"})]), [], []
     assert terminal.send_when_free(agent, ROW, "approve", say=said.append, sleep=slept.append) == (200, {"status": "ok"})
     assert agent.calls == 3 and slept == [2, 2]
-    assert len(said) == 1 and "busy with another stage" in said[0] and "60 s" in said[0]
+    assert len(said) == 1 and "busy with another stage" in said[0] and "5 minutes" in said[0]
 
 
-def test_an_approval_still_busy_after_a_minute_approves_nothing():
+def test_an_approval_still_busy_after_five_minutes_approves_nothing():
+    """Five minutes covers a whole analysis: found live with the range, one took nearly two."""
     agent = Answers([BUSY])
     status, reply = terminal.send_when_free(agent, ROW, "approve", sleep=lambda seconds: None)
-    assert status == 409 and "nothing was approved" in reply["error"] and "after 60 s" in reply["error"]
-    assert agent.calls == 31  # at 0, 2, ... 60 seconds
+    assert status == 409 and "nothing was approved" in reply["error"] and "after 5 minutes" in reply["error"]
+    assert agent.calls == 151  # at 0, 2, ... 300 seconds
 
 
 def test_a_refusal_that_isnt_busy_is_answered_at_once():

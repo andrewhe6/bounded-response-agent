@@ -17,6 +17,13 @@ autonomy answers the new activity as before.
 Every move is saved on the request's record (`waiting`, `approved`, `rejected`, `expired`,
 `cleared`). A request or an undo that expired unanswered is listed (Z1d) until a person dismisses it,
 at most 24 hours; the list is in the store, so it survives a restart.
+
+An approval given while another stage runs is answered `busy`, and the terminal, the hub and the dashboard send
+it again (FIX-10). Until it goes, the watch starts no new analysis or follow-up (`approval_held`): found live with
+the range, flags kept coming and each analysis began within a scan of the last one's end, so the approval found a
+stage running at every try until its minute ran out. The hold lasts only while the approval is being sent again,
+and never longer than that wait. That wait covers a whole analysis (one took nearly two minutes live), and the
+inbox says which request is being approved, so no page offers to answer it again meanwhile.
 """
 
 from __future__ import annotations
@@ -24,6 +31,7 @@ from __future__ import annotations
 import json
 import secrets
 from datetime import datetime, timedelta, timezone
+from time import monotonic
 from typing import Any
 
 from starlette.requests import Request
@@ -40,9 +48,24 @@ EXPIRED_FOR = timedelta(hours=24)  # Z1d: how long an undismissed expired reques
 BY_A_PERSON = {"paused"}           # expired because a person disabled the instance: they know
 SUMMARY_KEYS = ("action_id", "proposal_id", "action", "target", "parameters", "duration_seconds", "expires_at",
                 "event_ids", "reason")
+HOLD_GAP_SECONDS = 10   # the hold lapses this long after the approval's last try (the senders try every 2 s)
+HOLD_MAX_SECONDS = 315  # and lasts at most this long in all: the senders give up after five minutes
 
 
 class Inbox:
+    def hold_for_approval(self, action_id: str) -> None:
+        """An approval was answered `busy`: the watch starts nothing new while it is being sent again. Tries
+        that keep coming don't stretch the hold past HOLD_MAX_SECONDS; a new one starts after a pause."""
+        now, hold = monotonic(), self.approval_hold
+        if hold is None or hold["action_id"] != action_id or now >= hold["last"] + HOLD_GAP_SECONDS:
+            hold = self.approval_hold = {"action_id": action_id, "since": now}
+        hold["last"] = now
+
+    def approval_held(self) -> bool:
+        """An approval waits for the running stage, and goes before the watch's next analysis or follow-up."""
+        hold = self.approval_hold
+        return hold is not None and monotonic() < min(hold["last"] + HOLD_GAP_SECONDS, hold["since"] + HOLD_MAX_SECONDS)
+
     def waiting_now(self) -> bool:
         """The slot holds a proposal that waits for the operator."""
         proposal = self.response_state.get("proposal")
@@ -212,7 +235,9 @@ class Inbox:
         decided = [{key: item.get(key) for key in ("action_id", "operation", "target", "state", "proposal_id")}
                    | {"reason": (item.get("gate") or {}).get("reason") or item.get("reason")}
                    for item in self.store.requests(("denied", "recommendation"), limit=10)]
-        return {"waiting": waiting, "limit": MAX_WAITING, "decided": decided, "expired": self.expired_view()}
+        approving = self.approval_hold["action_id"] if self.approval_held() else None
+        return {"waiting": waiting, "limit": MAX_WAITING, "decided": decided, "expired": self.expired_view(),
+                "approving": approving}
 
     def expired_view(self) -> list[dict[str, Any]]:
         """Z1d: what expired unanswered in the last day and nobody dismissed yet, newest first."""
@@ -336,9 +361,12 @@ class Inbox:
             return JSONResponse(self.inbox_view(), headers={"Cache-Control": "no-store"})
         if (self.analysis_running() or self.executor_state["status"] in {"running", "ready"}
                 or self.rollback_state["status"] == "running"):
-            # FIX-10: `busy` lets the terminal, the hub and the dashboard wait for the stage and send it again.
+            # FIX-10: `busy` lets the terminal, the hub and the dashboard wait for the stage and send it again;
+            # meanwhile the watch starts nothing new, so the stage that runs is the last one before it.
+            self.hold_for_approval(data["action_id"])
             return JSONResponse({"error": "Bounded Response is busy with another stage; approve it again in a moment.",
                                  "busy": True}, status_code=409)
+        self.approval_hold = None
         self.inbox.remove(entry)  # out of the inbox first: the card's proposal may be the same request
         if self.waiting_now():
             self.park_waiting()  # the card's waiting proposal joins the inbox (found live, Q16)
