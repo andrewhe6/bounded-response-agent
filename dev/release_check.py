@@ -1,7 +1,8 @@
 """The release gate (decision D62): every local check a release needs, in order, stopping at the first that fails.
 Run it from a clone:
 
-    python dev/release_check.py                             the suite, ruff, the types, the lock, its audit and the wheel
+    python dev/release_check.py                             the suite and its coverage, ruff, the types, the lock, its
+                                                            audit and the wheel
     python dev/release_check.py --labs ../bounded-response-docker
                                                             and each lab's own tests, and verify.py in process and --local
     python dev/release_check.py --labs ../bounded-response-docker --docker
@@ -114,7 +115,15 @@ def lab_result(code: int, output: str) -> Result:
 
 
 def check_suite(runner: Runner) -> Result:
-    return suite_result(*runner([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]))
+    """The offline suite, under coverage.py (CODE-2): the next step reports what it ran."""
+    return suite_result(*runner([sys.executable, "-m", "coverage", "run",
+                                 "-m", "pytest", "-q", "-p", "no:cacheprovider"]))
+
+
+def check_coverage(runner: Runner) -> Result:
+    """The suite's branch coverage by area, and every branch of the trusted code that decides run or explained."""
+    code, output = runner([sys.executable, str(ROOT / "dev" / "branch_coverage.py"), "--report"], timeout=600)
+    return Result(code == 0, last_line(output), output)
 
 
 def check_ruff(runner: Runner) -> Result:
@@ -239,6 +248,7 @@ def plan(args: argparse.Namespace, runner: Runner, work: Path) -> list[tuple[str
     """The steps, in the order they run."""
     steps: list[tuple[str, Callable[[], Result]]] = [
         ("offline suite", lambda: check_suite(runner)),
+        ("coverage", lambda: check_coverage(runner)),
         ("ruff", lambda: check_ruff(runner)),
         ("types", lambda: check_types(runner)),
         ("lock", lambda: check_lock(runner)),

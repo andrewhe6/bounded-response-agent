@@ -80,10 +80,10 @@ class SystemLock:
             return False
         try:
             handle.seek(0)
-            if sys.platform == "win32":
+            if sys.platform == "win32":  # pragma: no cover - Windows only: a run measures one platform's branch
                 import msvcrt
                 msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
+            else:  # pragma: no cover - Linux and macOS: the suite on Linux (CODE-3) runs it
                 import fcntl
                 fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
@@ -98,10 +98,10 @@ class SystemLock:
             return
         try:
             handle.seek(0)
-            if sys.platform == "win32":
+            if sys.platform == "win32":  # pragma: no cover - Windows only: a run measures one platform's branch
                 import msvcrt
                 msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
+            else:  # pragma: no cover - Linux and macOS: the suite on Linux (CODE-3) runs it
                 import fcntl
                 fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
         except OSError:

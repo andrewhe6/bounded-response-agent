@@ -34,7 +34,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest==9.1.1", "setuptools==84.2.1", "ruff==0.17.6", "pip-audit==2.10.1", "mypy==2.4.1"]
+test = ["pytest==9.1.1", "setuptools==84.2.1", "ruff==0.17.6", "pip-audit==2.10.1", "mypy==2.4.1",
+        "coverage==7.18.0"]
 
 [project.scripts]
 bounded-agent = "bounded_agent.cli:main"
@@ -110,3 +111,16 @@ warn_return_any = true
 no_implicit_reexport = true
 strict_equality = true
 extra_checks = true
+
+# Branch coverage of the offline suite (CODE-2), for development only: `python dev/branch_coverage.py` runs the
+# suite under it and reports by area. Its data and reports stay in build/coverage/, which git ignores.
+[tool.coverage.run]
+branch = true
+source = ["product", "webapp", "bounded_agent", "integrations", "contract_kit", "templates"]
+source_pkgs = ["server"]
+omit = ["bounded_agent/demo_app/*", "integrations/warehouse/contract/*"]
+data_file = "build/coverage/.coverage"
+
+[tool.coverage.report]
+# What runs only for the type checker never runs at all.
+exclude_also = ["if TYPE_CHECKING:"]

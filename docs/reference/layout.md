@@ -174,9 +174,10 @@ missing. Two rules shape the layout:
 | `dev/scorecard.py` | The scorecard: each row's decision with and without precedents, scored |
 | `dev/attack_knowledge.py` | Checks the vetted subset of ATT&CK and D3FEND, or trims it again from the releases |
 | `dev/skills.py` | Checks the skills' digests, or writes them and the pin after a reviewed edit |
-| `dev/coverage.py` | Writes each shipped system's technique coverage to `docs/systems/coverage.md` |
+| `dev/coverage.py` | Writes each shipped system's technique coverage to `docs/systems/coverage.md` (not the suite's: that is `dev/branch_coverage.py`) |
 | `dev/lock.py` | Writes the dependency lock, checks it offline, and audits it against known vulnerabilities |
-| `dev/release_check.py` | The release gate (D62): the suite, ruff, the types (CODE-1), the lock, its audit, the wheel installed in a scratch folder, and each lab's checks |
+| `dev/branch_coverage.py` | The suite's branch coverage by area, and every branch of the trusted code that decides run or explained (CODE-2) |
+| `dev/release_check.py` | The release gate (D62): the suite and its coverage (CODE-2), ruff, the types (CODE-1), the lock, its audit, the wheel installed in a scratch folder, and each lab's checks |
 | `dev/resilience.py` | An instance with one fault, for live runs |
 
 ## `tests/`

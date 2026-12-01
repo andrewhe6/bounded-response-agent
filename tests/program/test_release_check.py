@@ -38,7 +38,10 @@ class Fake:
         return any(all(word in " ".join(map(str, call)) for word in words) for call in self.calls)
 
 
-GOOD = [(("pytest",), 0, "....\n2417 passed in 150.00s\n"), (("ruff",), 0, "All checks passed!\n"),
+GOOD = [(("pytest",), 0, "....\n2417 passed in 150.00s\n"),
+        (("branch_coverage.py", "--report"), 0, "Every deciding line and branch is covered or explained (230 of 230 "
+                                                "branches run); in all, lines 90% and branches 80%.\n"),
+        (("ruff",), 0, "All checks passed!\n"),
         (("mypy",), 0, "Success: no issues found in 130 source files\n"),
         (("lock.py", "--check"), 0, "config/requirements.lock is current: sha256 abc.\n"),
         (("lock.py", "--audit"), 0, "No known vulnerabilities found\n"),
@@ -75,9 +78,10 @@ def test_the_steps_run_in_order_and_each_prints_its_count(no_wheel, capsys):
     assert "bounded-response-agent" in printed and "abc1234" in printed
     lines = [line for line in printed.splitlines() if line.startswith("[")]
     assert [line.split("]")[1].split(":")[0].strip() for line in lines] == [
-        "offline suite", "ruff", "types", "lock", "audit", "wheel"]
-    assert "2417 passed" in lines[0] and "no issues found in 130 source files" in lines[2]
-    assert "No known vulnerabilities found" in lines[4]
+        "offline suite", "coverage", "ruff", "types", "lock", "audit", "wheel"]
+    assert "2417 passed" in lines[0] and "230 of 230 branches run" in lines[1]
+    assert "no issues found in 130 source files" in lines[3] and "No known vulnerabilities found" in lines[5]
+    assert fake.ran("coverage", "run", "-m", "pytest")  # the suite runs once, under coverage.py
     assert printed.rstrip().endswith("Release check passed.")
 
 
@@ -88,6 +92,16 @@ def test_the_first_failure_stops_the_rest(no_wheel, capsys):
     assert "[FAIL] ruff: Found 1 error." in printed and "E501 line too long" in printed
     assert not fake.ran("mypy") and not fake.ran("lock.py")
     assert "Release check failed" in printed
+
+
+def test_a_missed_deciding_branch_fails_the_gate(no_wheel, capsys):
+    fake = Fake([(("branch_coverage.py",), 1, "  product/gate.py: 140 of 141 lines: branches missed: 146->-122\n"
+                                              "A deciding line or branch is missed: cover it with a test, or leave it "
+                                              "out with its reason beside it.\n"), *GOOD])
+    assert gate.main([], runner=fake) == 1
+    printed = capsys.readouterr().out
+    assert "[FAIL] coverage: A deciding line or branch is missed" in printed and "146->-122" in printed
+    assert not fake.ran("ruff")
 
 
 def test_a_type_error_fails_the_gate(no_wheel, capsys):

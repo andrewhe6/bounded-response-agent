@@ -45,3 +45,50 @@ link) now say so instead of failing on `None`.
 
 The offline suite: 2585 passed before, 2589 after (four new tests: the configuration's three and the gate's type
 step). Ruff passed.
+
+## Coverage (CODE-2)
+
+`python dev/branch_coverage.py`, coverage.py 7.18.0 with branch coverage, configured in `pyproject.toml`: it runs
+the offline suite under coverage.py and reports each area's lines and branches, then holds the trusted code that
+decides to every line and branch run, or left out with `# pragma: no cover` and the reason beside it; it fails
+otherwise, and on a pragma without a reason. `--report` reports the last run again; `--html` writes the pages. The
+data and the reports stay in `build/coverage/`, which git ignores. It runs coverage.py as `python -m coverage`: in
+`dev/`, the techniques' `dev/coverage.py` would stand in for the package. The release gate now runs the suite once,
+under coverage.py, and then this report. Under Python 3.14 the suite takes about as long under coverage.py as
+without it (178 seconds, against 167).
+
+By area, no percentage to meet (lines, then branches):
+
+| Area | Before (at CODE-1) | After |
+| --- | --- | --- |
+| `product` | 93% of 6479, 86% of 2410 | 94% of 6469, 87% of 2406 |
+| `webapp` | 91% of 2743, 87% of 848 | the same |
+| `bounded_agent` | 85% of 4497, 79% of 1436 | the same |
+| `integrations/contract` | 86% of 2371, 75% of 790 | the same |
+| `integrations/warehouse` | 94% of 2487, 88% of 796 | the same |
+| `contract_kit` | 93% of 694, 87% of 274 | the same |
+| `templates` (the adapter) | 80% of 261, 81% of 86 | the same |
+| `server.py` | 68% of 62, 80% of 10 | the same |
+| In all | 90% of 19594, 84% of 6650 | 90% of 19584, 84% of 6646 |
+
+The trusted code that decides:
+
+| Module | Before (at CODE-1): lines, branches | After |
+| --- | --- | --- |
+| `product/gate.py` | 138 of 150, 78 of 86 | every one |
+| `product/grants.py` | 108 of 123, 16 of 18 | every one |
+| `product/autonomy.py` | 105 of 108, 15 of 16 | every one |
+| `product/operations.py` | 133 of 144, 26 of 30 | every one, and the system lock's two platform branches left out with their reason: a run measures one platform's (Windows here; the suite on Linux, CODE-3, runs the other) |
+| `product/chain.py` | 132 of 149, 43 of 50 | every one |
+
+What the suite hadn't run, now each in `tests/core/test_deciding_branches.py`, and none lets anything more run:
+limits of another shape refused; a target or a range that isn't an address matching nothing; the gate denying
+without the reviewed policy or its allowance, past the hard limit on a duration, and with parameters or a duration
+for an action with an exact target; a history entry with an unreadable time not counted; each grant check that
+fails issuing no grant, an expired proposal getting none, an unreadable grant never consumed, a held grant of
+another kind never available, and a repair only under its own grant; an unreadable review date refusing autonomy
+and an unreadable ledger entry skipped; the system lock failing closed, and closed even when it can't unlock; no
+journal without a store; a records key that can't be read or made, and one another process made first; and each
+way a journal's head, a line, or the decision history's chain can break.
+
+The offline suite under coverage.py: 2626 passed. Ruff and mypy passed.
