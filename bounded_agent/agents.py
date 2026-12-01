@@ -142,7 +142,7 @@ def start(record: Attached, *, port: int | None = None, wait: float = 30.0,
 def exited(pid: int, seconds: float) -> bool:
     """Wait up to `seconds` for a process to end; True once it has (or can't be found)."""
     deadline = time.monotonic() + seconds
-    if os.name == "nt":
+    if sys.platform == "win32":
         import ctypes
 
         synchronize = 0x00100000
@@ -154,6 +154,13 @@ def exited(pid: int, seconds: float) -> bool:
         finally:
             ctypes.windll.kernel32.CloseHandle(handle)
     while time.monotonic() < deadline:
+        # CODE-3, found on Linux: a process this one started stays a zombie once it ends, which a signal still
+        # reaches, until it is reaped; reap it here. Another's process is reaped by its own parent.
+        try:
+            if os.waitpid(pid, os.WNOHANG)[0] == pid:
+                return True
+        except ChildProcessError:
+            pass
         try:
             os.kill(pid, 0)
         except OSError:

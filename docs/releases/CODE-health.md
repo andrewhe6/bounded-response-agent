@@ -92,3 +92,37 @@ journal without a store; a records key that can't be read or made, and one anoth
 way a journal's head, a line, or the decision history's chain can break.
 
 The offline suite under coverage.py: 2626 passed. Ruff and mypy passed.
+
+## The suite on Linux (CODE-3)
+
+`python dev/linux_suite.py` copies the tree as git sees it (the tracked files and the new ones git doesn't ignore,
+with LF endings), builds a throwaway image `FROM python:3.14` that installs the release's lock against its hashes and
+then requirements.txt's development pins within the lock's versions (the only step that reads the network), runs the
+suite there with `--network none` as an ordinary user (uid 1000), and removes the image. Words after `--` go to
+pytest. The release gate runs it with `--linux`.
+
+| Run | Result |
+| --- | --- |
+| Before: a trial in `python:3.14-slim`, as root, on `ff1bacd` | 2206 passed, 7 failed, and 2 files not collected: the image has no git, which the docs' tests use |
+| The first run of `dev/linux_suite.py` (Python 3.14.10, uid 1000) | 2605 passed, 7 failed, 21 skipped |
+| After | 2614 passed, 21 skipped in 92 seconds |
+
+What differed, and how it was answered:
+
+- **Five warehouse tests passed on Windows for a reason that wasn't theirs.** Their "the reviewed reference changed"
+  fault replaced a version, `0.6.0-reviewed`, that the reference no longer holds (it names `0.9.0-reviewed`), and
+  wrote the text back. On Windows that write turned every line ending into CRLF, which changed the digest, so the
+  grant and the proposal were refused as the tests expect; on Linux the bytes stayed the same and nothing was
+  refused. The product was right on both: a reference whose digest changes is refused. The tests now change the
+  version itself (`change_reference` in `tests/support/warehouse_lab.py`) and write the bytes as they are, so they
+  test the same thing on both.
+- **`stop` waited out its whole wait on Linux and macOS for an instance the same command had started.** A process
+  that ends stays a zombie until its parent reaps it, and the signal `stop`'s wait sends still reaches it; so when
+  attach went on into the review and the review restarted the instance it had started, `stop` waited the full 20
+  seconds. `agents.exited` now reaps a process of its own (`waitpid`, without blocking); another command's is reaped
+  by its own parent, as before. On Windows nothing changed.
+- **The new script itself** wasn't in [layout.md](../reference/layout.md) yet.
+
+The rest ran the same: the local API token's 0600 mode and the other file modes, as an ordinary user; paths; the
+installers' tests under `sh`; and line endings, since the copy is LF as git stores it. Of the 21 tests skipped on
+Linux, one needs Windows PowerShell and twenty need Node, which the image doesn't have; on Windows none is skipped.

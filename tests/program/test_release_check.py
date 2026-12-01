@@ -174,3 +174,19 @@ def test_its_sources_are_the_ones_the_install_test_copies():
               if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
               and node.targets[0].id in ("PACKAGES", "DATA", "TOP_FILES")}
     assert copied == {"PACKAGES": list(gate.PACKAGES), "DATA": list(gate.DATA), "TOP_FILES": list(gate.TOP_FILES)}
+
+
+def test_with_linux_the_suite_runs_again_in_a_container(no_wheel, capsys):
+    fake = Fake([(("linux_suite.py",), 0, "Copied 685 files ...\nOn Linux (Python 3.14.10, uid 1000, no network): "
+                                          "2600 passed, 21 skipped in 99.00s\n"), *GOOD])
+    assert gate.main(["--linux"], runner=fake) == 0
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("[")]
+    assert lines[-1].startswith("[ OK ] suite on Linux: 2600 passed, 21 skipped")
+    assert gate.main([], runner=Fake(GOOD)) == 0 and "Linux" not in capsys.readouterr().out
+
+
+def test_a_failure_on_linux_fails_the_gate(no_wheel, capsys):
+    fake = Fake([(("linux_suite.py",), 1, "FAILED tests/x.py::test_y\nOn Linux (Python 3.14.10, uid 1000, no network): "
+                                          "1 failed, 2599 passed in 99.00s\n"), *GOOD])
+    assert gate.main(["--linux"], runner=fake) == 1
+    assert "[FAIL] suite on Linux" in capsys.readouterr().out
