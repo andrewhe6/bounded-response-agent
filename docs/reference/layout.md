@@ -37,7 +37,13 @@ missing. Two rules shape the layout:
 | `paths.py` | The private folder, the runtime folder and the system locks' folder |
 | `localhost.py` | Loopback ports and fixed local commands |
 | `events.py` | The common event format |
-| `watch.py` | The watch: scans, flags, when an analysis starts |
+| `watch.py` | The watch: every few seconds, a scan and then what comes of it |
+| `watch_state.py` | The watch's timings and words, and the state its parts share, with what survives a restart |
+| `watch_scan.py` | The watch's scan: one read, the new events flagged by the rules and the anomalies, the run they belong to |
+| `watch_settle.py` | The watch's settling: a follow-up, a restore, a join, a wait, or an automatic analysis |
+| `watch_retries.py` | The watch's tries again: flags kept after a model that couldn't be reached, until they leave the window |
+| `watch_activity.py` | The watch's activity line, log and status, the incidents' timeline, and the business rate |
+| `watch_ledger.py` | The call ledger: the last hour's model calls, which bound what the watch starts |
 | `detection/rules.py` | Evaluates reviewed detection rules |
 | `detection/predicates.py` | The predicates that checks and comparisons combine |
 | `detection/anomaly.py` | The anomaly detector |

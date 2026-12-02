@@ -126,3 +126,28 @@ What differed, and how it was answered:
 The rest ran the same: the local API token's 0600 mode and the other file modes, as an ordinary user; paths; the
 installers' tests under `sh`; and line endings, since the copy is LF as git stores it. Of the 21 tests skipped on
 Linux, one needs Windows PowerShell and twenty need Node, which the image doesn't have; on Windows none is skipped.
+
+## Smaller modules (CODE-4)
+
+Each of the six modules is split along its jobs, one commit each, with [layout.md](../reference/layout.md) naming the
+new modules in the same commit. The code moved as it was, and each original module imports back what it and its
+callers use, so every import and attribute they name works as before. A name a test replaces stays where the code that
+reads it is: `response.load_settings`, `load_api_key` and `AsyncOpenAI`; `investigation.CONFIG_PATH` and `RunBudget`;
+`terminal.connect`; the store's schema version, default path and limits; the watch's `monotonic`. Where a class is
+split, its jobs are mixins it lists as its bases, and a state class declares, for the type checker only, what one
+part reads of another, as the dashboard's `State` does since CODE-1; no name is defined twice, so every lookup finds
+what it found before.
+
+| Module | Lines before | After | Its jobs, now each in a module of its own |
+| --- | --- | --- | --- |
+| `product/watch.py` | 1065 | 114 | `watch_scan.py` (241: the scan), `watch_settle.py` (179: settling), `watch_retries.py` (100: tries again), `watch_activity.py` (295: the activity line, the log, the status, the incidents' timeline), `watch_ledger.py` (38: the call ledger), `watch_state.py` (232: the timings and words, and the state the parts share, with what survives a restart). The 260-line tick is now its three phases as methods, `_read`, `_take` and `_settle`, their code as it was |
+| `product/response.py` | 1079 | 468 | `response_shape.py` (134: what a reply may hold), `response_options.py` (165: trusted code's own picks and words), `response_rethink.py` (84: re-thinks), `response_check.py` (295: the check of a reply) |
+| `bounded_agent/terminal.py` | 799 | 524 | `terminal_client.py` (75: reaching an instance), `terminal_requests.py` (234: what waits, an answer and its outcome, an undo asked for) |
+| `product/agent_store.py` | 789 | 441 | `store_rows.py` (115: the tables' migrations, a row's values), `store_operations.py` (192: the writer lease, the operations journal, what the watch keeps), `store_chain.py` (107: the decision history's chain) |
+| `product/investigation.py` | 741 | 457 | `model_calls.py` (116: a model call's bounds, which every agent keeps), `investigation_report.py` (216: the report's schema and check) |
+| `product/comparison.py` | 676 | 458 | `comparison_units.py` (92: the units), `comparison_predictions.py` (116: the predictions), `comparison_state.py` (80: what every part reads) |
+
+Two tests changed, each for where code now is: `test_parity` reads the POSTs the terminal sends from
+`terminal_requests.py` too, and the store's value-size test sets `MAX_VALUE_BYTES` in `store_rows.py`, where a row's
+value is written. The offline suite passed after each split: 2639, 2641, 2642, 2646, 2649 and 2655 tests, the count
+growing with the docs' and terms' tests of each new module. Ruff and mypy passed after each.
