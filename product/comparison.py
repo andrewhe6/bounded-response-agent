@@ -48,21 +48,25 @@ works while its services are available and no control that may cut one of its fl
 Each option's rank then moves by what the map changes in its business cost (a map that agrees
 with the manifest changes none), and each keeps the manifest's as `manifest_rank`; bounded
 autonomy's least-disruptive check must hold by both rankings. An unreviewed map never reaches the engine.
+
+**Where the engine is (CODE-4).** `Model` is here: it validates its reviewed data and computes the comparison. Its
+units are `comparison_units.py`, its predictions `comparison_predictions.py`, and what every part reads (predicates
+over a control state, event matches, the model's validated data, declared for the type checker)
+`comparison_state.py`.
 """
 
 from __future__ import annotations
 
-import re
-from copy import deepcopy
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Mapping, Sequence
 
 from product import carried
 from product.detection.predicates import predicate as event_predicate
-from product.detection.rules import PATH, lookup, same
-from product.flowgraph import may_match
+from product.detection.rules import PATH, lookup
+# The engine's shared language, the units and the predictions are in modules of their own (CODE-4).
+from product.comparison_predictions import ModelPredictions
+from product.comparison_state import NAME, State, _match, _number, matches, state_predicate
+from product.comparison_units import ModelUnits
 
-NAME = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
-State = Mapping[str, Any]
 # What a capture covers of its window (D45): every event of the run; every event of the window, of a
 # longer run; only the window's newest events, because the system no longer holds its oldest; or
 # not enough to say.
@@ -105,50 +109,8 @@ CRITICALITY_WEIGHT: dict[Any, int] = {"mission": 3, "business": 2, "supporting":
 
 # ----- predicates over a control state -----
 
-def state_predicate(spec: Any, depth: int = 0) -> Callable[[State], bool]:
-    """A validated predicate over a state. ValueError if it is outside the language."""
-    if depth > 6 or type(spec) is not dict or len(spec) != 1:
-        raise ValueError("A state predicate is control, service, healthy, not, any or all.")
-    (kind, body), = spec.items()
-    if kind in {"any", "all"}:
-        if type(body) is not list or not 1 <= len(body) <= 8:
-            raise ValueError(f"{kind} combines 1 to 8 state predicates.")
-        parts = [state_predicate(item, depth + 1) for item in body]
-        return (lambda state: any(part(state) for part in parts)) if kind == "any" else (
-            lambda state: all(part(state) for part in parts))
-    if kind == "not":
-        inner = state_predicate(body, depth + 1)
-        return lambda state: not inner(state)
-    if kind == "healthy" and body is True:
-        return lambda state: state.get("healthy") is True
-    if kind in {"control", "service"} and type(body) is str and NAME.fullmatch(body):
-        part = "controls" if kind == "control" else "services"
-        return lambda state: (state.get(part) or {}).get(body) is True
-    raise ValueError(f"Unknown state predicate {kind!r}.")
 
-
-def _number(event: Mapping[str, Any]) -> int:
-    return event["sequence"]
-
-
-def _match(spec: Any, key: str) -> dict[str, Any]:
-    """An event match: dotted paths with one value or a list of values."""
-    if type(spec) is not dict or not 1 <= len(spec) <= 6 or not all(type(path) is str and PATH.fullmatch(path)
-                                                                   for path in spec):
-        raise ValueError(f"{key} is a match of 1 to 6 event paths.")
-    return dict(spec)
-
-
-def matches(event: Mapping[str, Any], match: Mapping[str, Any]) -> bool:
-    return all(any(same(lookup(event, path), value) for value in (expected if type(expected) is list else [expected]))
-               for path, expected in match.items())
-
-
-def _unknown(text: Any, fallback: str) -> str:
-    return fallback if text is None else str(text)
-
-
-class Model:
+class Model(ModelUnits, ModelPredictions):
     """One system's comparison model, validated once from its reviewed data."""
 
     def __init__(self, spec: Mapping[str, Any], actions: Sequence[Mapping[str, Any]], *, monitoring: str,
@@ -297,189 +259,6 @@ class Model:
                 "run_path": spec["run_path"],
                 "fixed": {name: (body["path"], body["value"]) for name, body in spec["fixed"].items()},
                 "scope": dict(spec["scope"]), "bound": bound, "limitation": spec["limitation"]}
-
-    # ----- units -----
-
-    def approved_rows(self, baseline: Any) -> list[tuple]:
-        """The baseline's approved units, as tuples of the approved table's fields."""
-        baseline = baseline if type(baseline) is dict else {}
-        if self.approved is None:
-            return []
-        return [tuple(row.get(field) for field in self.approved["fields"])
-                for row in baseline.get(self.approved["table"]) or [] if type(row) is dict]
-
-    def approves(self, values: Mapping[str, Any], rows: Sequence[tuple]) -> bool:
-        """Whether an approved row agrees with every approved field these values know (a metered
-        flow may not know them all); False when they know none."""
-        if self.approved is None:
-            return False
-        known = [(index, values.get(field)) for index, field in enumerate(self.approved["fields"])
-                 if values.get(field) is not None]
-        return bool(known) and any(all(row[index] == value for index, value in known) for row in rows)
-
-    def units(self, events: Sequence[Mapping[str, Any]], baseline: Any, anomalies: Any) -> list[dict[str, Any]]:
-        """The run's suspicious units, in order of first use, each with its events."""
-        units: dict[tuple, dict[str, Any]] = {}
-        for event, values, approved, flagged in self.walk(events, baseline, anomalies):
-            if approved and not flagged:
-                continue
-            unit = units.setdefault(tuple(values.get(field) for field in self.unit_fields),
-                                    {**{field: values.get(field) for field in self.unit_fields}, "event_ids": []})
-            unit["event_ids"].append(event["event_id"])
-        return list(units.values())
-
-    def walk(self, events: Sequence[Mapping[str, Any]], baseline: Any, anomalies: Any = None):
-        """Every event a unit comes from, in order, as (event, its unit's values, whether the
-        baseline approves the unit, whether an alert anomaly names it). The flow graph (S1) reads
-        them all; `units` keeps the suspicious ones."""
-        baseline = baseline if type(baseline) is dict else {}
-        approved = set(self.approved_rows(baseline))
-        flagged = set()
-        if self.anomalies is not None:
-            for anomaly in anomalies or ():
-                labels = anomaly.get("labels") if type(anomaly) is dict else None
-                if (type(labels) is dict and anomaly.get("kind") == "alert" and anomaly.get("series")
-                        in self.anomalies["series"] and all(labels.get(k) == v for k, v in
-                                                           self.anomalies["labels"].items())):
-                    flagged.add(tuple(labels.get(label) for label in self.anomalies["fields"].values()))
-        seen: dict[str, dict[tuple, Any]] = {name: {} for name in self.enrich}
-        for event in events:
-            for name, (source, _) in self.enrich.items():
-                if source is not None and matches(event, source["match"]):
-                    value = lookup(event, source["value"])
-                    if type(value) is str:
-                        seen[name][tuple(lookup(event, path) for path in source["key"].values())] = value
-            source = next((paths for match, paths in self.sources if matches(event, match)), None)
-            if source is None:
-                continue
-            values = {name: path["value"] if type(path) is dict else lookup(event, path) for name, path in source.items()}
-            is_approved = (self.approved is not None
-                           and tuple(values.get(field) for field in self.approved["fields"]) in approved)
-            is_flagged = (self.anomalies is not None
-                          and tuple(values.get(field) for field in self.anomalies["fields"]) in flagged)
-            for name, (source, table) in self.enrich.items():
-                found = seen[name].get(tuple(values.get(field) for field in source["key"])) if source else None
-                if not found and table is not None:
-                    rows = [row for row in baseline.get(table["table"]) or [] if type(row) is dict and all(
-                        row.get(column) == values.get(field) for field, column in table["key"].items())]
-                    found = rows[-1].get(table["value"]) if rows else None
-                values[name] = found or None
-            yield event, {field: values.get(field) for field in self.unit_fields}, is_approved, is_flagged
-
-    def unit_label(self, unit: Mapping[str, Any]) -> str:
-        return re.sub(r"\{([a-z_]+)\}", lambda found: _unknown(unit.get(found[1]), self.unknown), self.label)
-
-    def stops(self, name: str, unit: Mapping[str, Any]) -> bool:
-        return any(all(unit.get(field) == value for field, value in item.items())
-                   for item in self.by_name[name]["stops"])
-
-    def open_under(self, unit: Mapping[str, Any], state: State) -> bool:
-        return not any((state.get("controls") or {}).get(action["name"]) is True and self.stops(action["name"], unit)
-                       for action in self.actions)
-
-    # ----- predictions -----
-
-    def simulate(self, name: Any, state: State | None, units: Any = None) -> dict[str, Any]:
-        """Predict the state and the mission after one action, and, given the run's units, which
-        stay open. It changes nothing."""
-        action = self.by_name.get(name) if type(name) is str else None
-        if action is None:
-            return {"status": "limitation", "action": name if type(name) is str else None, "target": None,
-                    "limitations": ["Unknown action: no prediction is made."]}
-        if state is None:
-            return {"status": "limitation", "action": name, "target": action["target"],
-                    "limitations": ["The control state is incomplete or malformed."]}
-        after = deepcopy(dict(state))
-        if action["repair"] is not None:
-            after.setdefault("services", {})[action["repair"]] = True
-        elif name != self.monitoring:
-            after.setdefault("controls", {})[name] = True
-        result = {"status": "ok", "action": name, "target": action["target"],
-                  "already_in_effect": name != self.monitoring and after == dict(state),
-                  "state_before": dict(state), "state_after": after,
-                  "mission_requirement_met": self.mission(after), "limitations": [self.limitation]}
-        if units is not None:
-            outcomes = [{"flow": self.unit_label(unit), "event_ids": list(unit["event_ids"][:12]),
-                         "open_before": self.open_under(unit, state), "open_after": self.open_under(unit, after)}
-                        for unit in units]
-            result["flows"] = outcomes
-            result["stops_observed_flows"] = (any(item["open_before"] for item in outcomes)
-                                              and not any(item["open_after"] for item in outcomes))
-        return result
-
-    def mapped(self, reviewed: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-        """S5: a pinned map's business functions as this model's own, with their dependency records.
-        A function works while the services it needs are available (those the system reports) and
-        no control in effect may cut one of its flows (an action's `stops` matching the flow, where
-        a key the flow lacks counts as a match); a function the manifest also models keeps its move
-        to a backup. The map's functions replace the manifest's of the same name, so a person's
-        reviewed map can show an option more or less disruptive than the manifest said."""
-        flows = {item["id"]: item["fields"] for item in reviewed.get("flows") or []}
-        functions: dict[str, Any] = {}
-        records: list[Any] = []
-        for item in reviewed.get("functions") or []:
-            values = [flows[flow] for flow in item.get("flows") or [] if flow in flows]
-            cutters = tuple(action["name"] for action in self.actions[1:] if action["repair"] is None and any(
-                may_match(stop, fields) for stop in action["stops"] for fields in values))
-            services = tuple(item.get("services") or ())
-
-            def works(state: State, services: tuple = services, cutters: tuple = cutters) -> bool:
-                known = state.get("services") or {}
-                return (all(known[name] is True for name in services if name in known)
-                        and not any((state.get("controls") or {}).get(name) is True for name in cutters))
-            moved = (self.functions.get(item["function"]) or (None, None))[1]
-            functions[item["function"]] = (works, moved, "map")
-            records.append({"id": "DEP-MAP-" + item["function"].upper(), "function": item["function"],
-                            "criticality": item["criticality"]})
-        return functions, records
-
-    def _effective(self, dependencies: Any, reviewed: Mapping[str, Any] | None) -> tuple[dict[str, Any], Any]:
-        """The functions and dependency records a comparison uses: the manifest's, or with a pinned
-        map's in place of the ones it names."""
-        if not reviewed:
-            return self.functions, dependencies
-        functions, records = self.mapped(reviewed)
-        if type(dependencies) is list:
-            dependencies = [record for record in dependencies
-                            if not (type(record) is dict and record.get("function") in functions)] + records
-        return {**self.functions, **functions}, dependencies
-
-    def impact(self, name: Any, state: State | None, dependencies: Any,
-               reviewed: Mapping[str, Any] | None = None) -> dict[str, Any]:
-        """Each business function's effect from one action: interrupted, moved, none, or unknown.
-        With a pinned map (`reviewed`, S5), its functions stand in for the manifest's."""
-        prediction = self.simulate(name, state)
-        if prediction["status"] != "ok":
-            return prediction
-        functions, dependencies = self._effective(dependencies, reviewed)
-        if (type(dependencies) is not list or not dependencies
-                or any(type(record) is not dict or not {"id", "function", "criticality"} <= set(record)
-                       for record in dependencies)):
-            return {"status": "limitation", "action": name, "target": prediction["target"],
-                    "limitations": ["The mission dependency records are missing or malformed."]}
-        before, after = prediction["state_before"], prediction["state_after"]
-        affected, limitations = [], list(prediction["limitations"])
-        for record in dependencies:
-            model = functions.get(record["function"])
-            if model is None:
-                effect = None
-                limitations.append(f"No impact model for function {str(record['function'])[:60]}; effect unknown.")
-            else:
-                works, moved = model[0], model[1]
-                if len(model) > 2 and moved and moved[1](after):
-                    # A mapped function on its backup no longer needs the primary's flows.
-                    effect = moved[2] if moved[0](before) else "none"
-                elif works(before) and not works(after):
-                    effect = "interrupted"
-                elif moved and moved[0](before) and moved[1](after):
-                    effect = moved[2]
-                else:
-                    effect = "none"
-            affected.append({"id": record["id"], "function": record["function"],
-                             "criticality": record["criticality"], "effect": effect})
-        return {"status": "ok", "action": name, "target": prediction["target"],
-                "disruption_rank": self.by_name[name]["rank"], "dependencies": affected,
-                "mission_requirement_met": prediction["mission_requirement_met"], "limitations": limitations}
 
     # ----- the comparison -----
 

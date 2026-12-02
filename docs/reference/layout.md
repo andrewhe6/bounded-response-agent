@@ -52,7 +52,10 @@ missing. Two rules shape the layout:
 | `replay.py` | A kept capture through Investigation and Response again |
 | `precedents.py` | The Response agent's read-only tool over one comparison's precedents |
 | `carried.py` | What is carried over from earlier in a run: answered units, approved changes |
-| `comparison.py` | The comparison, and the engine that computes it from a manifest |
+| `comparison.py` | The comparison, and the engine that computes it from a manifest: its validation and the comparison itself |
+| `comparison_state.py` | What the engine's parts read: predicates over a control state, event matches, the model's validated data |
+| `comparison_units.py` | The engine's units: what the events and the baseline make of suspicious activity, and what each action stops |
+| `comparison_predictions.py` | The engine's predictions: the state each action would leave, and the functions it would interrupt |
 | `techniques.py` | The vetted subset of ATT&CK and D3FEND, read strictly: tags, countermeasures, coverage |
 | `skills.py` | The skills, read strictly, and the ones each model call reads |
 | `technique_tool.py` | The read-only MCP tool over one vetted technique |
