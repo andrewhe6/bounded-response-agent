@@ -55,7 +55,11 @@ missing. Two rules shape the layout:
 | `skills.py` | The skills, read strictly, and the ones each model call reads |
 | `technique_tool.py` | The read-only MCP tool over one vetted technique |
 | `countermeasures.py` | Beside the comparison: what each option counters, the plans trusted code works out, and what is missing |
-| `response.py` | The Response agent |
+| `response.py` | The Response agent: its run, its model calls and its tools |
+| `response_shape.py` | What a Response agent's reply may hold, and its schema |
+| `response_options.py` | The options trusted code writes itself: its own pick (D46), monitoring, and each option's words |
+| `response_rethink.py` | A re-think after a rejection: what it is shown, and the picks trusted code refuses |
+| `response_check.py` | The check of a reply: its fields, citations, and an own option's steps |
 | `gate.py` | The Policy Gate |
 | `autonomy.py` | The modes and the automatic checks |
 | `approvals.py` | Approval requests, and the control desk |
