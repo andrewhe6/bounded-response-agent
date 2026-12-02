@@ -12,6 +12,7 @@ Each file keeps the words of its time. A task that would cross a decision stops 
 | [0004](0004-connectable-systems.md) | Connectable systems (D18–D24) |
 | [0005](0005-revisions-8-to-14.md) | Revisions 8 to 14: attaching, the loop, the cleanup, reliability, the decision history, attack knowledge, the range and hardening (D25–D55) |
 | [0006](0006-revision-15.md) | Revision 15: from a lab tool to a product (D56–D62), the FIX tasks' choices (D63–D65), skills (D66) and a first run in one sitting (D67) |
+| [0007](0007-revision-16.md) | Revision 16: faster and clearer (D68–D71), and contain first, proposed |
 
 D1–D13 have their full text in [revision 7's checklist][rev7-decisions].
 
@@ -57,10 +58,10 @@ Full text: [0005](0005-revisions-8-to-14.md).
 - **D33. Rate-limit autonomy.** A second kind that may run automatically: one client, at most 300 seconds, lifted by the system.
 - **D34. One Policy Gate.** Automatic, approval, denied or recommendation, for every request.
 - **D35. Own options.** The Response agent may make a plan; it needs approval the first time, and a person may pin it. *Amended by D51.*
-- **D36. The inbox.** A request waits while the instance goes on, and is judged again when approved.
+- **D36. The inbox.** A request waits while the instance goes on, and is judged again when approved. *Amended by D69: answered only once its incident is decided.*
 - **D37. The agents' names.** Detection, Investigation, Response and Mapper.
 - **D38. The simplest connection.** Attach watches at once; one confirmation lets it act; a Compose label says how a service attaches.
-- **D39. Approve anywhere.** The dashboard, the terminal and the hub, with the same checks and record; analyses with no dashboard open, for an attached system. *Amended by D60: notifications, notify only.*
+- **D39. Approve anywhere.** The dashboard, the terminal and the hub, with the same checks and record; analyses with no dashboard open, for an attached system. *Amended by D60: notifications, notify only; and by D69.*
 - **D40. Disable, enable, detach.** In place, persistently, offering the undo of what it left.
 - **D41. One loop.** Mapping at attach, at most two re-thinks per incident, one follow-up per action and three per incident.
 - **D42. Clean up.** One glossary, one index, one style; nothing behaves differently.
@@ -68,7 +69,7 @@ Full text: [0005](0005-revisions-8-to-14.md).
 - **D44. Declared protected targets.** Agent contract 1.2.0.
 - **D45. Evidence on a long run.** Evidence is the window, not the whole run. *Amended by D48.*
 - **D46. Every flag has an answer.** Trusted code answers a reply that can't be used, for approval; a model that can't be reached is tried again until the flags leave the window; with no model, nothing is proposed.
-- **D47. Undo what is in effect, from every place.** Each control in effect can be undone; what a dashboard does works from the terminal; `/mcp` needs the local API token.
+- **D47. Undo what is in effect, from every place.** Each control in effect can be undone; what a dashboard does works from the terminal; `/mcp` needs the local API token. *Amended by D71: every action in both places.*
 - **D48. The rest of a long run.** The warehouse connector and the window as a setting; approved changes and answered activity carried over; options reviewed against the run's flows.
 - **D49. How the history counts.** Six things make an option wait for a person for at least 24 hours; nothing in the history makes one more permissive.
 - **D50. Techniques are evidence.** ATT&CK 20.1 and D3FEND 1.6.0, pinned; tags from reviewed rules and the Investigation agent's hypotheses, beside the comparison; none changes an action, a rank, a tier or a grant.
@@ -83,7 +84,7 @@ Full text: [0005](0005-revisions-8-to-14.md).
 Full text: [0006](0006-revision-15.md).
 
 - **D56. Change control: Person A alone.** Every change, the safety boundaries included once their decision is recorded; one branch per area, one commit per task; a stacked pull request retargeted to `main` before its base merges.
-- **D57. Tiers and areas.** Open work in five tiers by priority, each task named by its area; the orders platform retired; `v2.0.0`–`v4.0.0` never tagged, `v5.0.0` next; one live milestone.
+- **D57. Tiers and areas.** Open work in five tiers by priority, each task named by its area; the orders platform retired; `v2.0.0`–`v4.0.0` never tagged, `v5.0.0` next; one live milestone. *Amended by D68.*
 - **D58. Real systems.** Own Compose apps, then Linux hosts, remote Docker hosts and Kubernetes; Observe only first, Approval only after a reviewed observation period, automatic actions only after their own opt-in; the boundaries hold as written until task REAL-1.
 - **D59. Operators.** Several operators, each signed in and named in the record; the hub stays on loopback, reached through a tunnel.
 - **D60. Notifications, notify only.** They say what happened and link to the dashboard; they never answer a request.
@@ -100,5 +101,20 @@ Full text: [0006](0006-revision-15.md).
   old text fields.
 - **D67. A first run in one sitting.** Amends D38: attach ends in the review, setup and the review ask less, and a
   label may name the control program.
+
+## Revision 16 (2026-12-02)
+
+Full text: [0007](0007-revision-16.md).
+
+- **D68. Fewer areas.** Amends D57: five tiers (ship, faster and clearer, robust, small teams, later) and fourteen
+  areas; done tasks leave the checklist; a task that moves to another area takes its next number.
+- **D69. Decide once the Response agent is done.** Amends D36 and D39: a request is answerable, from every place,
+  only while nothing is being decided for its incident, and its lifetime doesn't run until then.
+- **D70. The agents' steps on the page.** What trusted code records of each agent's steps, live and kept with the
+  incident; text only, no prompt, secret or label, and no extra model call.
+- **D71. Every action in both places.** Amends D47: every command has a control and every view a command; the model
+  key, `serve`, `history --reseal` and `demo attack` stay in the terminal, shown on the page as their commands.
+- *Proposed, not in force:* contain first, an automatic action as soon as a reviewed rule flags, before the
+  analysis (task SPEED-5 asks first).
 
 [rev7-decisions]: https://github.com/andrewhe6/bounded-response-agent/blob/053760a535d6e67d204eb9e0458b2e7701b3d830/CHECKLIST.md#decisions-already-made-2026-11-09

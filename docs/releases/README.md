@@ -24,6 +24,20 @@ with its ticks and evidence links, is in the checklist it merged with.
 | L. The attack range | D54, D55: a fifth lab system whose console launches any of 58 simulated techniques, a random one or several at once, with lookalikes, protected targets and faults; its reviewed manifest; its matrix ([the tasks][l-full]) | #24 (`9ff44e5`) | #14 (`ae9df40`), #15 (`b30ea3a`): `range-v1.0.0` | [L-range.md](L-range.md) |
 | H. Hardening | D53: prompt injection measured, what reaches the model said plainly (and aliases as a choice), a hashed dependency lock installed and audited, and chained journals and decision history ([the tasks][h-full]) | #25 (merged into `range`), #26 (to `main`) | None | [H-hardening.md](H-hardening.md) |
 
+Revision 15 (D56–D67) named its tasks by area. Each area below is built as far as its tasks are listed; [revision
+15's last checklist][rev15] has them with their ticks and evidence links, and the open ones moved as revision 16 says
+[below](#where-the-old-task-ids-went).
+
+| Area | What it built | Agent pull request | Lab pull request and releases | Record |
+| --- | --- | --- | --- | --- |
+| SHIP. One public release | SHIP-1 to SHIP-4: section H on `main`, `range-v1.0.0`, a local release gate (D62) and `v5.0.0` | #26 (`794d17b`), #28 (`a27f7b3`) | #15 (`b30ea3a`): `range-v1.0.0` | [SHIP-v5.md](SHIP-v5.md) |
+| LIVE. The live milestone | LIVE-1 to LIVE-9 and LIVE-11: every live check the built sections had left, on `v5.0.0`, and the range's presenter's script | #29 (`0bfe241`) | None | [LIVE-milestone.md](LIVE-milestone.md) |
+| FIX. Gaps the live runs found | FIX-1, FIX-2 and FIX-5 to FIX-12 (D63–D65): counters on a sparse system, only its own writes left out of the scan after them, a re-think never heavier, attach's target fields, one analysis for one activity, attach again, requests that close with their incident, refusals that say why, controls through a program, an undo checked on its own | #30 (`42ebeff`) | None | [FIX-checks.md](FIX-checks.md) |
+| SKILL. Skills | SKILL-1 to SKILL-6 (D66): reviewed skill files pinned by digest, a structured report and proposal, the Mapper agent's skill, playbooks by tactic, measured live | #31 (`fc9ae12`) | None | [SKILL-skills.md](SKILL-skills.md) |
+| EASE. A first run in one sitting | EASE-1 to EASE-4, EASE-6 to EASE-8 and USE-1 (D67): setup and the review ask less, one yes to attach, attach ends in the review, an adapter in one confirmation, controls from `adapter.json`, and `bounded-agent demo` | #32 (`e9c801b`) | #16 (`43985b3`): the warehouse adapter's label, tagged by SHIP-7 | None yet: its live check is LIVE-12 |
+| DEMO. The 10-minute demo | No checklist task: `demo.py up --fresh`, the fixes four live rehearsals found, and an approval that waits for a running analysis goes before the next one | #33 (`6111074`), #34 (`ff1bacd`) | None | [DEMO-rehearsal.md](DEMO-rehearsal.md) |
+| CODE. Checks that find mistakes first | CODE-1 to CODE-5: types, branch coverage of the deciding code, the suite on Linux, and the largest modules split | #35 (`b74ae3d`) | None | [CODE-health.md](CODE-health.md) |
+
 ## Releases
 
 | Version | Where | State |
@@ -38,8 +52,26 @@ Nothing is published to a registry (D24). The lab's releases are listed in its r
 
 ## Where the old task IDs went
 
-Revision 15 (D57) gave every open task a new ID: its area and a number, which it keeps when it moves between
-tiers. [Revision 14's checklist][rev14] has the old tasks as they were written.
+Revision 16 (D68) took the done tasks off the checklist (the areas above list them) and merged areas: a task that
+moved to another area took that area's next number. [Revision 15's last checklist][rev15] has the old tasks as they
+were written.
+
+| Old ID | New ID |
+| --- | --- |
+| EASE-5 (the adapter's label; its tag left) | SHIP-7 |
+| EASE-9 (the first run, live) | LIVE-12 |
+| SKILL-7 (steady picks) | LIVE-13; a wording change it calls for becomes a FIX task |
+| FAULT-1, FAULT-2, FAULT-3 | RUN-4, RUN-5, RUN-6 |
+| USE-7, USE-8 | DASH-7, DASH-8 |
+| NOTIFY-1, NOTIFY-2, EXPORT-1 | OUT-1, OUT-2, OUT-3 |
+| TEAM-1, SIGN-1, SIGN-2 | TRUST-1, TRUST-2, TRUST-3 |
+| TRAFFIC-1, TRAFFIC-2, TRAFFIC-3 | GRADE-4, GRADE-5, GRADE-6 |
+| The range demo's rejection with no re-think (2026-12-01) | FIX-14 |
+| [The demo record's "Found, and left"](DEMO-rehearsal.md#found-and-left) | FIX-15 to FIX-18; its refused replies, SPEED-3d |
+| New in revision 16 | SHIP-8, SPEED-1 to SPEED-6, DASH-1 to DASH-6 and DASH-9 |
+
+Every other open task kept its ID. Revision 15 (D57) gave every open task a new ID: its area and a number, which it
+keeps when it moves between tiers. [Revision 14's checklist][rev14] has the old tasks as they were written.
 
 | Old ID | New ID |
 | --- | --- |
@@ -70,7 +102,8 @@ tiers. [Revision 14's checklist][rev14] has the old tasks as they were written.
 ## Naming
 
 A section's record is `<section>-<topic>.md`, and so is a new one: `<area>-<topic>.md` for a checklist area
-(`LIVE-milestone.md`, `CODE-health.md`), and `SHIP-v5.md` for the release. RC keeps its name.
+(`LIVE-milestone.md`, `CODE-health.md`), and `SHIP-v5.md` for the release. RC keeps its name. DEMO, which had no
+checklist area, follows the same rule.
 
 Removed from the docs, and kept in git: the warehouse lab's superseded contract v1 ([at the last commit that had
 it][warehouse-v1]) and the orders platform's revision 3 draft ([at the same commit][orders-v1]).
@@ -87,5 +120,6 @@ it][warehouse-v1]) and the orders platform's revision 3 draft ([at the same comm
 [l-full]: https://github.com/andrewhe6/bounded-response-agent/blob/9ff44e586106cb6382af865c45a63b16ce513825/CHECKLIST.md#l-the-attack-range
 [h-full]: https://github.com/andrewhe6/bounded-response-agent/blob/d6e07a28157fa9be9e29ba18003ec03387ea7878/CHECKLIST.md#h-hardening
 [rev14]: https://github.com/andrewhe6/bounded-response-agent/blob/d6e07a28157fa9be9e29ba18003ec03387ea7878/CHECKLIST.md
+[rev15]: https://github.com/andrewhe6/bounded-response-agent/blob/b74ae3de4034555f140cf1765f1b2cd47aa19d94/CHECKLIST.md
 [warehouse-v1]: https://github.com/andrewhe6/bounded-response-agent/tree/d6e07a28157fa9be9e29ba18003ec03387ea7878/docs/contracts/warehouse-v1
 [orders-v1]: https://github.com/andrewhe6/bounded-response-agent/tree/d6e07a28157fa9be9e29ba18003ec03387ea7878/docs/contracts/orders-v1

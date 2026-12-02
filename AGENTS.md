@@ -59,7 +59,7 @@ is retired and preserved at the `legacy-main` tag.
 
 ## Safety boundaries
 
-Decision D58 plans real systems (the checklist's tier 4). Until task REAL-1 builds their safeguards and rewrites
+Decision D58 plans real systems (the checklist's area REAL). Until task REAL-1 builds their safeguards and rewrites
 this section, these boundaries hold as written.
 
 - This is an educational system. Execution may change only the local Docker labs, or another local Docker
