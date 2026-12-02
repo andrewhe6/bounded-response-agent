@@ -68,6 +68,8 @@ line for each decision in force.
   attack knowledge, the range and hardening
 - [0006](decisions/0006-revision-15.md): from a lab tool to a product: real systems, operators, notifications and
   the release
+- [0007](decisions/0007-revision-16.md): faster and clearer: fewer areas, a decision only once the Response agent
+  is done, the agents' steps on the page, and every action in both places
 
 [CHECKLIST.md](../CHECKLIST.md) is the plan: open work only, by priority.
 

@@ -1,6 +1,6 @@
 # CODE: checks that find mistakes first, record
 
-The CODE area of [the checklist](../../CHECKLIST.md#code-checks-that-find-mistakes-first), built on the `code`
+The CODE area of [the checklist](https://github.com/andrewhe6/bounded-response-agent/blob/b74ae3de4034555f140cf1765f1b2cd47aa19d94/CHECKLIST.md#code-checks-that-find-mistakes-first), built on the `code`
 branch from `main` at `ff1bacd` on 2026-12-01 and 2026-12-02: one commit per task, and one per module CODE-4 split.
 Nothing behaves differently, but for the one fault the suite on Linux found (below): every test passes unchanged, or
 changes with the reason in its commit. Each check is a development tool, pinned in `requirements.txt` and the `test`
