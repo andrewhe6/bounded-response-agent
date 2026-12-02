@@ -70,7 +70,10 @@ missing. Two rules shape the layout:
 | `approvals.py` | Approval requests, and the control desk |
 | `grants.py` | One-use grants |
 | `operations.py` | The operations journal, the writer lease and the system lock |
-| `agent_store.py` | The SQLite store |
+| `agent_store.py` | The SQLite store: its connection and migrations, settings, decisions, captures, requests, graphs and incidents |
+| `store_rows.py` | The store's tables (their migrations) and how a row's values are written and read |
+| `store_operations.py` | In the store: the writer lease, the operations journal, and what the watch keeps across a restart |
+| `store_chain.py` | In the store: the decision history's chain, its sealed head and its check |
 | `runtime_store.py` | The JSONL journals |
 | `chain.py` | The hash chains over the journals and the decision history, and their seals |
 | `aliases.py` | Aliases for client addresses, account names and document names, in what a model reads |

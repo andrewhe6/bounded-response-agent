@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from product import agent_store
+from product import agent_store, store_rows
 from product.agent_store import AgentStore
 
 NOW = datetime(2026, 11, 15, 12, 0, tzinfo=timezone.utc)
@@ -105,7 +105,7 @@ def test_a_newer_schema_is_refused(tmp_path):
 def test_a_value_too_large_to_store_changes_nothing(monkeypatch):
     store = AgentStore.in_memory()
     store.set_setting("small", 1)
-    monkeypatch.setattr(agent_store, "MAX_VALUE_BYTES", 16)
+    monkeypatch.setattr(store_rows, "MAX_VALUE_BYTES", 16)  # where a row's value is written (CODE-4)
     assert store.set_setting("large", "x" * 100) is False
     assert store.available and store.get_setting("large") is None and store.get_setting("small") == 1
 

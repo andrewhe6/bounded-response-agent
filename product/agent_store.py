@@ -22,6 +22,10 @@ Grants are never stored: they live only in server memory, and a restart drops th
 report journals stay JSONL (`product/runtime_store.py`). If the database can't be opened or written, the
 store says why (`problem`) and every call becomes a no-op that reads as empty; the server then
 runs without persistence and with bounded autonomy off.
+
+The store is one class built of parts (CODE-4): the tables and how a row's values are written are
+`store_rows.py`, the lease, the operations journal and what the watch keeps `store_operations.py`, and the
+decision history's chain `store_chain.py`.
 """
 
 from __future__ import annotations
@@ -35,88 +39,19 @@ from pathlib import Path
 from typing import Any
 
 from product import chain, decision_history, paths
+# The tables and a row's values, the operations journal with what the watch keeps, and the decision history's chain
+# are each in a module of their own (CODE-4); the store is all of them.
+from product.store_chain import StoreChain
+from product.store_chain import history_verdict as history_verdict
+from product.store_operations import StoreOperations
+from product.store_rows import MIGRATIONS, _dump, _load, _now, _short
 
 DEFAULT_PATH = paths.runtime_dir() / "agent.sqlite3"  # BRA_RUNTIME_DIR, else the clone's runtime/ (O2a)
 SCHEMA_VERSION = 8
 MAX_GRAPHS = 4                 # the newest runs' flow graphs kept
 MAX_INCIDENTS = 200            # newest kept; older ones and their timelines are pruned
 MAX_INCIDENT_EVENTS = 200      # per incident
-LEDGER_RETENTION = timedelta(days=2)
-AUTONOMY_RETENTION = timedelta(days=7)
-MAX_VALUE_BYTES = 256 * 1024   # a JSON value in any column
-MAX_OPERATIONS = 500           # settled operations kept, newest first
-UNSETTLED = ("started", "dispatched")  # an operation's states before it is settled
 
-MIGRATIONS = {
-    1: [
-        """CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)""",
-        """CREATE TABLE watch_cursor (run_id TEXT PRIMARY KEY, sequence INTEGER NOT NULL,
-                                      pending TEXT NOT NULL, resync INTEGER NOT NULL DEFAULT 0,
-                                      updated_at TEXT NOT NULL)""",
-        """CREATE TABLE restore_offered (run_id TEXT NOT NULL, key TEXT NOT NULL, offered_at TEXT NOT NULL,
-                                         PRIMARY KEY (run_id, key))""",
-        """CREATE TABLE agent_controls (id INTEGER PRIMARY KEY CHECK (id = 1), controls TEXT NOT NULL,
-                                        executions TEXT NOT NULL, updated_at TEXT NOT NULL)""",
-        """CREATE TABLE model_ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL,
-                                      kind TEXT NOT NULL, calls INTEGER NOT NULL)""",
-        """CREATE TABLE autonomy_ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL,
-                                         proposal_id TEXT NOT NULL, action TEXT NOT NULL, outcome TEXT NOT NULL)""",
-        """CREATE TABLE incidents (incident_id TEXT PRIMARY KEY, run_id TEXT, opened_at TEXT NOT NULL,
-                                   closed_at TEXT, status TEXT NOT NULL, record TEXT NOT NULL)""",
-        """CREATE TABLE incident_events (id INTEGER PRIMARY KEY AUTOINCREMENT, incident_id TEXT NOT NULL,
-                                         at TEXT NOT NULL, kind TEXT NOT NULL, record TEXT NOT NULL)""",
-        "CREATE INDEX incident_events_by_incident ON incident_events (incident_id, id)",
-        "CREATE INDEX model_ledger_by_time ON model_ledger (kind, at)",
-    ],
-    # N5c: the anomaly detector's learned rates, one profile per connector.
-    2: [
-        """CREATE TABLE metric_profiles (connector TEXT PRIMARY KEY, profile TEXT NOT NULL,
-                                         updated_at TEXT NOT NULL)""",
-    ],
-    # N7: the operations journal and the single-writer lease.
-    3: [
-        """CREATE TABLE operations (operation_id TEXT PRIMARY KEY, created_at TEXT NOT NULL,
-                                    state TEXT NOT NULL, record TEXT NOT NULL)""",
-        "CREATE INDEX operations_by_state ON operations (state, created_at)",
-        """CREATE TABLE lease (name TEXT PRIMARY KEY, holder TEXT NOT NULL, acquired_at TEXT NOT NULL,
-                               renewed_at TEXT NOT NULL, expires_at TEXT NOT NULL)""",
-    ],
-    # S1: the flow graph of each recent run, built by the watch from its scans.
-    4: [
-        """CREATE TABLE flow_graphs (run_id TEXT PRIMARY KEY, saved_at TEXT NOT NULL, graph TEXT NOT NULL)""",
-    ],
-    # Q11: every action request and the policy gate's outcome, saved before anything is decided;
-    # Q12's inbox and Q13's recommendations read them.
-    5: [
-        """CREATE TABLE action_requests (action_id TEXT PRIMARY KEY, created_at TEXT NOT NULL,
-                                         state TEXT NOT NULL, record TEXT NOT NULL)""",
-        "CREATE INDEX action_requests_by_state ON action_requests (state, created_at)",
-    ],
-    # Q20a, Q26a: who answered a request (the dashboard, the terminal or the hub) and a rejection's reason.
-    6: [
-        "ALTER TABLE action_requests ADD COLUMN source TEXT",
-        "ALTER TABLE action_requests ADD COLUMN reason TEXT",
-    ],
-    # U1 (D49): the decision history, and the captures a replay reads. `caution_at` is when a record last
-    # counted against its option (product/decision_history.py): within the longest window it is never pruned.
-    7: [
-        """CREATE TABLE decisions (decision_id TEXT PRIMARY KEY, created_at TEXT NOT NULL, action TEXT NOT NULL,
-                                   state TEXT NOT NULL, caution_at TEXT, record TEXT NOT NULL)""",
-        "CREATE INDEX decisions_by_time ON decisions (created_at)",
-        "CREATE INDEX decisions_by_action ON decisions (action, created_at)",
-        """CREATE TABLE decision_captures (decision_id TEXT PRIMARY KEY, saved_at TEXT NOT NULL,
-                                           digest TEXT NOT NULL, capture BLOB NOT NULL)""",
-    ],
-    # H4 (T50): the decision history's chain. Every record saved, every later step and every record pruned
-    # adds an entry with the digest of the record as it then is; the head, sealed, is a setting.
-    8: [
-        """CREATE TABLE decision_chain (seq INTEGER PRIMARY KEY AUTOINCREMENT, decision_id TEXT NOT NULL,
-                                        kind TEXT NOT NULL, record_digest TEXT NOT NULL, prev TEXT NOT NULL,
-                                        digest TEXT NOT NULL)""",
-    ],
-}
-CHAIN_HEAD = "decision_chain_head"
-CHAIN_LIMIT = 20000            # entries kept; older ones of records no longer kept go, and the base moves on
 MAX_ACTION_REQUESTS = 500      # kept, newest first
 MAX_DECISIONS, MAX_MONITORING = 1000, 200   # decisions kept, newest first; of continued monitoring, fewer
 DECISION_LIMIT = 5000          # with every record that still counts: past it no new one is taken (and no
@@ -129,53 +64,8 @@ REQUEST_STATES = ("requested", "automatic", "approval", "denied", "recommendatio
                   "rejected", "expired", "applied", "failed", "cleared")
 
 
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
 
-
-def _short(value: Any) -> str | None:
-    return value[:300] if type(value) is str else None
-
-
-def history_verdict(path: Path, secret: bytes | None = None) -> chain.Verdict:
-    """H4: a store file's decision history against its chain, read only; nothing is created or changed."""
-    from contextlib import closing
-    if not Path(path).is_file():
-        return chain.Verdict("absent")
-    try:
-        with closing(sqlite3.connect(f"file:{Path(path).as_posix()}?mode=ro", uri=True, timeout=2)) as db:
-            names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-            if "decisions" not in names:
-                return chain.Verdict("absent")
-            records = dict(db.execute("SELECT decision_id, record FROM decisions").fetchall())
-            row = db.execute("SELECT value FROM settings WHERE key = ?", (CHAIN_HEAD,)).fetchone()
-            if "decision_chain" not in names or row is None:
-                return chain.Verdict("unsigned", 0, "", "no chain yet: the instance begins one with the records it "
-                                                         "holds at its next start" if records else "")
-            entries = db.execute("SELECT seq, decision_id, kind, record_digest, prev, digest FROM decision_chain "
-                                 "ORDER BY seq").fetchall()
-    except sqlite3.Error as error:
-        return chain.Verdict("broken", 0, "the store", f"it can't be read ({type(error).__name__})")
-    return chain.verify_entries(entries, records, _load(row[0]), "decisions", secret)
-
-
-def _dump(value: Any) -> str:
-    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
-    if len(text.encode("utf-8")) > MAX_VALUE_BYTES:
-        raise ValueError("Stored value exceeds its size limit.")
-    return text
-
-
-def _load(text: str | None, default: Any = None) -> Any:
-    if text is None:
-        return default
-    try:
-        return json.loads(text)
-    except ValueError:
-        return default
-
-
-class AgentStore:
+class AgentStore(StoreOperations, StoreChain):
     """One SQLite database, opened once; every method is safe to call from any thread."""
 
     def __init__(self, path: Path | str | None = DEFAULT_PATH) -> None:
@@ -317,72 +207,6 @@ class AgentStore:
         db.execute("DELETE FROM decision_captures WHERE decision_id NOT IN (SELECT decision_id FROM decisions)")
 
     # ----- the decision history's chain (H4) -----
-
-    def _chain_head(self, db: sqlite3.Connection) -> dict[str, Any]:
-        """The chain's head; a history from before the chain begins it with the records it holds."""
-        row = db.execute("SELECT value FROM settings WHERE key = ?", (CHAIN_HEAD,)).fetchone()
-        head = None if row is None else _load(row[0])
-        if type(head) is dict:
-            return head
-        head = {"base": chain.GENESIS, "head": chain.GENESIS, "count": 0}
-        for decision_id, text in db.execute("SELECT decision_id, record FROM decisions ORDER BY created_at, rowid"
-                                            ).fetchall():
-            head = self._chain_add(db, head, decision_id, "existing", chain.record_digest(text), keep=False)
-        return self._keep_head(db, head)
-
-    def _chain_add(self, db: sqlite3.Connection, head: dict[str, Any], decision_id: str, kind: str, digest: str,
-                   *, keep: bool = True) -> dict[str, Any]:
-        following = chain.link(head["head"], chain.entry_payload(decision_id, kind, digest))
-        db.execute("INSERT INTO decision_chain (decision_id, kind, record_digest, prev, digest) VALUES (?, ?, ?, ?, ?)",
-                   (decision_id, kind, digest, head["head"], following))
-        head = {"base": head["base"], "head": following, "count": head["count"] + 1}
-        if keep:
-            self._keep_head(db, head)
-        return head
-
-    def _keep_head(self, db: sqlite3.Connection, head: dict[str, Any]) -> dict[str, Any]:
-        if head["count"] > CHAIN_LIMIT:
-            head = self._trim_chain(db, head)
-        sealed = {**head, "seal": chain.seal(self._seal, "decisions", head)}
-        db.execute("INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) "
-                   "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-                   (CHAIN_HEAD, _dump(sealed), _now()))
-        return sealed
-
-    @staticmethod
-    def _trim_chain(db: sqlite3.Connection, head: dict[str, Any]) -> dict[str, Any]:
-        """Drop the oldest entries, up to the first that is still a kept record's last; the base moves on."""
-        kept_last = db.execute("SELECT MIN(last) FROM (SELECT MAX(seq) AS last FROM decision_chain WHERE decision_id "
-                               "IN (SELECT decision_id FROM decisions) GROUP BY decision_id)").fetchone()[0]
-        first = db.execute("SELECT MIN(seq) FROM decision_chain").fetchone()[0]
-        cut = min(kept_last - 1 if kept_last else head["count"], first + head["count"] - CHAIN_LIMIT // 2)
-        row = db.execute("SELECT digest FROM decision_chain WHERE seq = ?", (cut,)).fetchone()
-        if row is None:
-            return head
-        removed = db.execute("DELETE FROM decision_chain WHERE seq <= ?", (cut,)).rowcount
-        return {"base": row[0], "head": head["head"], "count": head["count"] - removed}
-
-    def history_check(self) -> dict[str, Any]:
-        """H4: whether the decision history is the one its chain records (intact, unsigned, broken)."""
-        def work(db: sqlite3.Connection) -> dict[str, Any]:
-            return self._verify_chain(db).view()
-        return self._run(None, work) or {"status": "unavailable", "count": 0, "where": "", "detail": ""}
-
-    def _verify_chain(self, db: sqlite3.Connection) -> chain.Verdict:
-        head = self._chain_head(db)
-        entries = db.execute("SELECT seq, decision_id, kind, record_digest, prev, digest FROM decision_chain "
-                             "ORDER BY seq").fetchall()
-        records = dict(db.execute("SELECT decision_id, record FROM decisions").fetchall())
-        return chain.verify_entries(entries, records, head, "decisions", self._seal)
-
-    def reseal_history(self) -> dict[str, Any] | None:
-        """After a person looked at a broken history: its records, as they are, begin a new chain."""
-        def work(db: sqlite3.Connection) -> dict[str, Any]:
-            db.execute("DELETE FROM decision_chain")
-            db.execute("DELETE FROM settings WHERE key = ?", (CHAIN_HEAD,))
-            self._chain_head(db)
-            return self._verify_chain(db).view()
-        return self._run(None, work)
 
     def save_decision(self, record: dict[str, Any]) -> bool:
         """Add one decision's record. False when it can't be kept (then nothing runs automatically on it)."""
@@ -563,185 +387,13 @@ class AgentStore:
 
     # ----- the write lease (N7) -----
 
-    @staticmethod
-    def _claim(db: sqlite3.Connection, name: str, holder: str, now: datetime, ttl: timedelta) -> tuple[bool, str, str]:
-        """Acquire or renew the lease inside the caller's transaction: (held, holder, expires_at)."""
-        row = db.execute("SELECT holder, acquired_at, expires_at FROM lease WHERE name = ?", (name,)).fetchone()
-        if row is not None and row[0] != holder and datetime.fromisoformat(row[2]) > now:
-            return False, row[0], row[2]
-        acquired = row[1] if row is not None and row[0] == holder else now.isoformat()
-        expires = (now + ttl).isoformat()
-        db.execute("INSERT INTO lease (name, holder, acquired_at, renewed_at, expires_at) VALUES (?, ?, ?, ?, ?) "
-                   "ON CONFLICT(name) DO UPDATE SET holder = excluded.holder, acquired_at = excluded.acquired_at, "
-                   "renewed_at = excluded.renewed_at, expires_at = excluded.expires_at",
-                   (name, holder, acquired, now.isoformat(), expires))
-        return True, holder, expires
-
-    def claim_lease(self, name: str, holder: str, now: datetime, ttl: timedelta) -> tuple[bool, str, str] | None:
-        """Take the lease if it is free or expired, or renew it if `holder` has it. None without a store."""
-        return self._run(None, lambda db: self._claim(db, name, holder, now, ttl))
-
-    def release_lease(self, name: str, holder: str) -> bool:
-        def work(db):
-            return db.execute("DELETE FROM lease WHERE name = ? AND holder = ?", (name, holder)).rowcount == 1
-        return self._run(False, work)
-
     # ----- the operations journal (N7) -----
-
-    def begin_operation(self, record: dict[str, Any]) -> str | None:
-        """Write an operation before anything is dispatched. Refused (None) while another operation
-        is unsettled: nothing new goes out until an earlier one is accounted for. An operation ID the
-        journal already holds (an action request's, Q11) is refused too: the same request never goes
-        out twice."""
-        def work(db):
-            if db.execute("SELECT 1 FROM operations WHERE state IN (?, ?) LIMIT 1", UNSETTLED).fetchone():
-                return None
-            if db.execute("SELECT 1 FROM operations WHERE operation_id = ?", (record["operation_id"],)).fetchone():
-                return None
-            db.execute("INSERT INTO operations (operation_id, created_at, state, record) VALUES (?, ?, ?, ?)",
-                       (record["operation_id"], record["created_at"], "started", _dump({**record, "state": "started"})))
-            return record["operation_id"]
-        return self._run(None, work)
-
-    def dispatch_operation(self, operation_id: str, step: dict[str, Any], lease: tuple[str, str, timedelta],
-                           now: datetime) -> bool:
-        """Record one write as dispatched, in the same transaction that renews the lease: False (and
-        nothing written) unless this instance still holds the lease and no other operation is unsettled."""
-        name, holder, ttl = lease
-
-        def work(db):
-            if not self._claim(db, name, holder, now, ttl)[0]:
-                return False
-            if db.execute("SELECT 1 FROM operations WHERE state IN (?, ?) AND operation_id != ? LIMIT 1",
-                          (*UNSETTLED, operation_id)).fetchone():
-                return False
-            row = db.execute("SELECT record FROM operations WHERE operation_id = ? AND state IN (?, ?)",
-                             (operation_id, *UNSETTLED)).fetchone()
-            record = None if row is None else _load(row[0])
-            if type(record) is not dict:
-                return False
-            record = {**record, "state": "dispatched", "dispatched_at": record.get("dispatched_at") or now.isoformat(),
-                      "dispatches": [*(record.get("dispatches") or []), step][:8]}
-            db.execute("UPDATE operations SET state = 'dispatched', record = ? WHERE operation_id = ?",
-                       (_dump(record), operation_id))
-            return True
-        return self._run(False, work)
-
-    def settle_operation(self, operation_id: str, state: str, fields: dict[str, Any]) -> bool:
-        """Settle an operation once: as it ended, or as reconciliation found it."""
-        def work(db):
-            row = db.execute("SELECT record FROM operations WHERE operation_id = ? AND state IN (?, ?)",
-                             (operation_id, *UNSETTLED)).fetchone()
-            record = None if row is None else _load(row[0])
-            if type(record) is not dict:
-                return False
-            db.execute("UPDATE operations SET state = ?, record = ? WHERE operation_id = ?",
-                       (state, _dump({**record, **fields, "state": state, "ended_at": _now()}), operation_id))
-            stale = db.execute("SELECT operation_id FROM operations WHERE state NOT IN (?, ?) "
-                               "ORDER BY created_at DESC LIMIT -1 OFFSET ?", (*UNSETTLED, MAX_OPERATIONS)).fetchall()
-            for (identifier,) in stale:
-                db.execute("DELETE FROM operations WHERE operation_id = ?", (identifier,))
-            return True
-        return self._run(False, work)
-
-    def unsettled_operations(self) -> list[dict[str, Any]]:
-        rows = self._run([], lambda db: db.execute(
-            "SELECT record FROM operations WHERE state IN (?, ?) ORDER BY created_at", UNSETTLED).fetchall())
-        return [record for record in (_load(row[0]) for row in rows) if type(record) is dict]
-
-    def recent_operations(self, limit: int = 20) -> list[dict[str, Any]]:
-        rows = self._run([], lambda db: db.execute(
-            "SELECT record FROM operations ORDER BY created_at DESC LIMIT ?", (max(1, min(limit, 100)),)).fetchall())
-        return [record for record in (_load(row[0]) for row in rows) if type(record) is dict]
 
     # ----- the watch -----
 
-    def load_cursor(self) -> dict[str, Any] | None:
-        """The newest saved cursor: {run_id, sequence, pending, resync}, or None.
-
-        `resync` means Bounded Response's own control or probe ran after `sequence`: the next scan skips
-        the events that came in between instead of flagging them.
-        """
-        row = self._run(None, lambda db: db.execute(
-            "SELECT run_id, sequence, pending, resync FROM watch_cursor ORDER BY updated_at DESC LIMIT 1"
-        ).fetchone())
-        if row is None:
-            return None
-        return {"run_id": row[0], "sequence": int(row[1]), "pending": _load(row[2], []), "resync": bool(row[3])}
-
-    def save_cursor(self, run_id: str, sequence: int, pending: list[dict[str, Any]], resync: bool = False) -> bool:
-        def work(db):
-            db.execute("DELETE FROM watch_cursor WHERE run_id != ?", (run_id,))
-            db.execute("INSERT INTO watch_cursor (run_id, sequence, pending, resync, updated_at) "
-                       "VALUES (?, ?, ?, ?, ?) ON CONFLICT(run_id) DO UPDATE SET sequence = excluded.sequence, "
-                       "pending = excluded.pending, resync = excluded.resync, updated_at = excluded.updated_at",
-                       (run_id, int(sequence), _dump(pending), int(bool(resync)), _now()))
-            return True
-        return self._run(False, work)
-
-    def load_offered(self, run_id: str) -> set[str]:
-        rows = self._run([], lambda db: db.execute(
-            "SELECT key FROM restore_offered WHERE run_id = ?", (run_id,)).fetchall())
-        return {row[0] for row in rows}
-
-    def add_offered(self, run_id: str, key: str) -> bool:
-        def work(db):
-            db.execute("DELETE FROM restore_offered WHERE run_id != ?", (run_id,))
-            db.execute("INSERT OR IGNORE INTO restore_offered (run_id, key, offered_at) VALUES (?, ?, ?)",
-                       (run_id, key, _now()))
-            return True
-        return self._run(False, work)
-
-    def record_calls(self, at: datetime, calls: int, kind: str = "watch") -> bool:
-        if calls <= 0:
-            return True
-        def work(db):
-            db.execute("INSERT INTO model_ledger (at, kind, calls) VALUES (?, ?, ?)", (at.isoformat(), kind, calls))
-            db.execute("DELETE FROM model_ledger WHERE at < ?", ((at - LEDGER_RETENTION).isoformat(),))
-            return True
-        return self._run(False, work)
-
-    def calls_since(self, since: datetime, kind: str = "watch") -> list[tuple[datetime, int]]:
-        rows = self._run([], lambda db: db.execute(
-            "SELECT at, calls FROM model_ledger WHERE kind = ? AND at >= ? ORDER BY at",
-            (kind, since.isoformat())).fetchall())
-        return [(datetime.fromisoformat(at), int(calls)) for at, calls in rows]
-
     # ----- Bounded Response's own controls -----
 
-    def load_controls(self) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-        row = self._run(None, lambda db: db.execute(
-            "SELECT controls, executions FROM agent_controls WHERE id = 1").fetchone())
-        if row is None:
-            return {}, []
-        controls, executions = _load(row[0], {}), _load(row[1], [])
-        return (controls if type(controls) is dict else {}), (executions if type(executions) is list else [])
-
-    def save_controls(self, controls: dict[str, Any], executions: list[dict[str, Any]]) -> bool:
-        def work(db):
-            db.execute("INSERT INTO agent_controls (id, controls, executions, updated_at) VALUES (1, ?, ?, ?) "
-                       "ON CONFLICT(id) DO UPDATE SET controls = excluded.controls, "
-                       "executions = excluded.executions, updated_at = excluded.updated_at",
-                       (_dump(controls), _dump(executions), _now()))
-            return True
-        return self._run(False, work)
-
     # ----- bounded autonomy -----
-
-    def record_autonomy(self, at: datetime, proposal_id: str, action: str, outcome: str) -> bool:
-        def work(db):
-            db.execute("INSERT INTO autonomy_ledger (at, proposal_id, action, outcome) VALUES (?, ?, ?, ?)",
-                       (at.isoformat(), proposal_id, action, outcome))
-            db.execute("DELETE FROM autonomy_ledger WHERE at < ?", ((at - AUTONOMY_RETENTION).isoformat(),))
-            return True
-        return self._run(False, work)
-
-    def autonomy_since(self, since: datetime) -> list[dict[str, Any]]:
-        rows = self._run([], lambda db: db.execute(
-            "SELECT at, proposal_id, action, outcome FROM autonomy_ledger WHERE at >= ? ORDER BY at",
-            (since.isoformat(),)).fetchall())
-        return [{"at": at, "proposal_id": proposal, "action": action, "outcome": outcome}
-                for at, proposal, action, outcome in rows]
 
     # ----- incidents -----
 
