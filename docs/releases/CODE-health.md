@@ -1,10 +1,27 @@
 # CODE: checks that find mistakes first, record
 
 The CODE area of [the checklist](../../CHECKLIST.md#code-checks-that-find-mistakes-first), built on the `code`
-branch from `main` at `ff1bacd` on 2026-12-01, one commit per task. Nothing behaves differently: every test passes
-unchanged, or changes with the reason in its commit. Each check is a development tool, pinned in
-`requirements.txt` and the `test` extra and never in the wheel, and none is a workflow (D12): the release gate
-(`dev/release_check.py`, D62) runs them.
+branch from `main` at `ff1bacd` on 2026-12-01 and 2026-12-02: one commit per task, and one per module CODE-4 split.
+Nothing behaves differently, but for the one fault the suite on Linux found (below): every test passes unchanged, or
+changes with the reason in its commit. Each check is a development tool, pinned in `requirements.txt` and the `test`
+extra and never in the wheel, and none is a workflow (D12): the release gate (`dev/release_check.py`, D62) runs them.
+No model was called.
+
+## Each check, before and after
+
+| Check | Before, on `ff1bacd` | After |
+| --- | --- | --- |
+| The offline suite, Windows | 2585 passed | 2655 passed, under coverage.py too |
+| Ruff | Passed | Passed |
+| The type checker, `python -m mypy` (CODE-1) | None; with its configuration, 1382 errors in 66 of 130 files | No error in 150 files |
+| Branch coverage, `python dev/branch_coverage.py` (CODE-2) | None; measured at CODE-1, the deciding code ran 178 of its 200 branches | Every deciding line and branch runs or carries its reason (196 of 196 branches); in all, 90% of lines and 84% of branches |
+| The suite on Linux, `python dev/linux_suite.py` (CODE-3) | Never run; a trial as root found 7 failures and 2 files not collected | 2614 passed, 21 skipped (Windows PowerShell's one, Node's twenty) |
+| The largest modules (CODE-4) | Six of 676 to 1079 lines | None over 524 lines; 20 new modules of 38 to 295 |
+| `dev/lock.py --check` and the setup check's requirements | Passed | Passed, with mypy and coverage.py installed beside the lock |
+
+Not run here: the whole release gate, whose audit and wheel install read the package index; and the labs, which this
+area doesn't change. The lab apps that vendor the contract kit (the portal, the range, the sign-in app and the
+warehouse's adapter) keep their copies until their next release, which takes the typed kit.
 
 ## Types (CODE-1)
 
