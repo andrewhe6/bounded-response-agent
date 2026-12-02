@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from product.investigation import MAX_MODEL_JSON_BYTES, _json_object
+from product.model_calls import MAX_MODEL_JSON_BYTES, _json_object
 from product import techniques
 from product.response_shape import (ANOMALY_ID_RE, captured_anomalies, FIELDS, LEAVES_OPEN_MAX, MAX_QUESTIONS,
                                     MAX_RECOMMENDATIONS, MAX_STEPS, MAX_STOPS_CITED, MISSION_IMPACT_MAX_CHARS,

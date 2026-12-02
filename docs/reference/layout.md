@@ -45,7 +45,9 @@ missing. Two rules shape the layout:
 | `flowgraph.py` | The flow graph |
 | `flowmap.py` | Drafts, the pinned map, caution and drift |
 | `mapper.py` | The Mapper agent |
-| `investigation.py` | The Investigation agent, and an analysis's budget |
+| `investigation.py` | The Investigation agent's run and tools, and the model settings every agent reads |
+| `investigation_report.py` | The Investigation agent's report: its schema, and the check of every citation in it |
+| `model_calls.py` | A model call's bounds: timeouts and sizes, an analysis's budget, errors worth another try, a reply's JSON |
 | `decision_history.py` | The decision history: its records, precedents, cautions and policy suggestions |
 | `replay.py` | A kept capture through Investigation and Response again |
 | `precedents.py` | The Response agent's read-only tool over one comparison's precedents |
