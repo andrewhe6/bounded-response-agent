@@ -190,7 +190,7 @@ def test_every_button_of_the_dashboard_has_a_command(s):
         text = "".join((REPO / name).read_text(encoding="utf-8") for name in files)
         return set(re.findall(r"post\('(/api/[a-z/-]+)'", text)) | set(re.findall(r'"POST", "(/api/[a-z/-]+)"', text))
     page = posted("webapp/static/app.js", "webapp/static/tabs/system.js")
-    commands = posted("bounded_agent/terminal.py", "bounded_agent/pausing.py")
+    commands = posted("bounded_agent/terminal.py", "bounded_agent/terminal_requests.py", "bounded_agent/pausing.py")
     assert page and page <= commands, page - commands
     # And each POST route there is has one of the two.
     routes = {route.path for route in s.app.state.dashboard.routes() if "POST" in (route.methods or ())}
