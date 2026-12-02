@@ -83,6 +83,17 @@ def lab(tmp_path, monkeypatch):
                            journal=RuntimeJournal(tmp_path / "audit"), refs=tmp_path / "reference.json")
 
 
+def change_reference(path: Path) -> None:
+    """Make a reviewed reference another one: its version, and so its digest, changes. The bytes are written as they
+    are, so on every platform the version is all that changes (CODE-3: writing the text back once replaced a version
+    the reference no longer held, and changed it only on Windows, by its line endings)."""
+    text = path.read_text(encoding="utf-8")
+    version = json.loads(text)["version"]
+    changed = text.replace(f'"version": "{version}"', '"version": "9.9.9-test"', 1)
+    assert changed != text, "the reference names no version to change"
+    path.write_bytes(changed.encode("utf-8"))
+
+
 async def approved(lab):
     lab.refs.write_bytes(Path("reference/warehouse_reference.json").read_bytes())
     refs = ReferenceStore(lab.refs)

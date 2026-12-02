@@ -18,6 +18,7 @@ from warehouse_grants import WarehouseGrantAuthority
 from pathlib import Path
 from warehouse_reviews import audit, propose
 from warehouse_reviews import review  # noqa: F401 - a fixture
+from warehouse_lab import change_reference
 
 
 @pytest.mark.parametrize("action", ["block_one_destination", "continue_monitoring"])
@@ -149,7 +150,7 @@ def test_grant_claim_fails_closed_and_consumes_on_mismatch(review, fault):
         app.state.grants._grants[grant_id]["expires_at"] = "2000-01-01T00:00:00+00:00"
     elif fault == "events": reads.events["latest_sequence"] += 1
     elif fault == "health": reads.health["order_service"]["available"] = False
-    else: ref.write_text(ref.read_text().replace("0.6.0-reviewed", "9.9.9-test"))
+    else: change_reference(ref)
     assert asyncio.run(app.state.grants.consume(grant_id, proposal, report, evidence)) is False
     assert asyncio.run(app.state.grants.consume(grant_id, app.state.response_state["proposal"],
                                                      app.state.investigation_state["report"], evidence)) is False
@@ -181,7 +182,7 @@ def test_stale_incomplete_unavailable_and_cross_mode_reviews_denied(review, monk
     elif fault == "captured_event": reads.events["events"][0]["detail"]["accepted"] = False
     elif fault == "health": reads.health["order_service"]["available"] = False
     elif fault == "rules": reads.rules["blocked"] = True
-    elif fault == "policy": ref.write_text(ref.read_text().replace("0.6.0-reviewed", "9.9.9-test"))
+    elif fault == "policy": change_reference(ref)
     elif fault == "unavailable_policy": ref.write_text("{}")
     elif fault == "unavailable_reads":
         def unavailable(*_): raise OSError("Unavailable")

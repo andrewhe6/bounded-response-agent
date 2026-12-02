@@ -170,13 +170,14 @@ def review(comparison: Mapping[str, Any], graph: Mapping[str, Any] | None,
         return {"status": "unavailable", "graph_digest": None, "pinned_map": None, "options": {}, "unreviewed": None,
                 "limitation": "The flow graph is unavailable, so the flows each option would cut are unknown."}
     covered = covered_flows(reviewed)
-    flows = {edge["id"]: edge for edge in graph["edges"] if edge["kind"] == "flow"}
+    by_id = {edge["id"]: edge for edge in graph["edges"] if edge["kind"] == "flow"}
     earlier = run is not None and run.get("run_id") == graph.get("run_id")
-    for edge in run["edges"] if earlier else ():
+    for edge in run["edges"] if run is not None and earlier else ():
         if edge["kind"] == "flow":
-            flows.setdefault(edge["id"], edge)  # what the capture says of a flow it holds stands
-    flows = list(flows.values())
-    options, unreviewed_total = {}, set()
+            by_id.setdefault(edge["id"], edge)  # what the capture says of a flow it holds stands
+    flows = list(by_id.values())
+    options: dict[str, Any] = {}
+    unreviewed_total: set[str] = set()
     for candidate in comparison.get("candidates") or []:
         action = candidate.get("action")
         scope = graph.get("scopes", {}).get(action, [])
@@ -254,7 +255,7 @@ def layout(graph: Mapping[str, Any], flows: Sequence[Mapping[str, Any]], functio
         nodes[ids[name]] = {"label": name[:60], "x": 20 + column * COLUMN, "y": 20 + rows[column] * ROW,
                             "external": name in external}
         rows[column] += 1
-    edges = []
+    edges: list[dict[str, Any]] = []
     for (start, end), pair in pairs.items():
         if start in ids and end in ids and len(edges) < MAX_DRAWN_EDGES:
             words = ", ".join(pair["labels"]) or ", ".join(pair["others"][:2]) or "flow"

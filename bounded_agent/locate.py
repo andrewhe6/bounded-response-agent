@@ -32,6 +32,12 @@ class Location:
     summary: compose.Summary | None = None
     url: str | None = None
 
+    def compose_parts(self) -> tuple[compose.Project, compose.Summary]:
+        """A Compose location's project and its summary; a URL's has none."""
+        if self.project is None or self.summary is None:
+            raise ValueError(f"{self.url} isn't in a Compose project")
+        return self.project, self.summary
+
 
 @dataclass(frozen=True)
 class Found:
@@ -63,8 +69,8 @@ def resolve(text: str | None, asker: Asker, *, runner=compose.docker_local.run,
         return Location("url", url=loopback_url(text))
     if text and Path(text).expanduser().is_dir():
         summary = compose.config(directory=Path(text).expanduser(), runner=runner)
-        listed = {project.name: project for project in compose.projects(runner)}
-        project = listed.get(summary.project) or compose.Project(
+        by_name = {project.name: project for project in compose.projects(runner)}
+        project = by_name.get(summary.project) or compose.Project(
             summary.project, "not created", tuple(sorted(Path(text).expanduser().resolve().glob("*compose*.y*ml")))[:1]
             or (Path(text).expanduser().resolve() / "compose.yaml",))
         return Location("compose", project=project, summary=summary)
@@ -121,10 +127,10 @@ def find_contract(location: Location, token: str | None = None,
                   prober: Callable[[str, str | None], Found | None] = probe) -> list[Found]:
     """The contract listeners of a location: the URL itself, or each loopback port a project publishes."""
     if location.kind == "url":
-        found = prober(location.url, token)
+        found = prober(location.url or "", token)
         return [found] if found else []
     results = []
-    for service in location.summary.services.values():
+    for service in location.compose_parts()[1].services.values():
         for port in service.ports:
             if port.protocol != "tcp" or not port.loopback:
                 continue
@@ -158,6 +164,6 @@ def other_ports(location: Location, service: str | None, read_url: str) -> list[
     """The service's other loopback URLs: where its controls may listen."""
     if location.kind != "compose" or service is None:
         return []
-    ports = location.summary.services[service].ports
+    ports = location.compose_parts()[1].services[service].ports
     return [f"http://127.0.0.1:{port.published}" for port in ports
             if port.loopback and port.protocol == "tcp" and f"http://127.0.0.1:{port.published}" != read_url]

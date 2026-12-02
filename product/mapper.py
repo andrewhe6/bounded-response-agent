@@ -67,7 +67,8 @@ class MapCaptures:
     trusted server code registers one."""
 
     def __init__(self, limit: int = 4) -> None:
-        self._limit, self._captures = limit, OrderedDict()
+        self._limit = limit
+        self._captures: OrderedDict[str, dict[str, Any]] = OrderedDict()
 
     def register(self, graph: dict[str, Any], context: dict[str, Any]) -> str:
         map_id = "MAP-" + secrets.token_hex(8).upper()

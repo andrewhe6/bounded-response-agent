@@ -102,7 +102,7 @@ def _attribute(path: str) -> Any:
     return getattr(importlib.import_module(module_name), attribute)
 
 
-def connector_class(name: str | None = None) -> type:
+def connector_class(name: str | None = None) -> type[Any]:
     """The named (or configured) connector's class, once it declares this build's interface."""
     name = name or configured_name()
     path = _path(name)

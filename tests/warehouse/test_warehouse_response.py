@@ -21,6 +21,7 @@ from webapp import deps
 from integrations.warehouse import deps as warehouse_deps
 from pathlib import Path
 from warehouse_selection import capture, selection
+from warehouse_lab import change_reference
 
 
 @pytest.mark.parametrize("kind,count,action", [("suspicious", 21, "block_one_destination"),
@@ -205,7 +206,7 @@ def test_changes_during_response_invalidate_proposal(change, tmp_path):
                 elif change == "events": reads.events["latest_sequence"] += 1
                 elif change == "health": reads.health["order_service"]["available"] = False
                 elif change == "rules": reads.rules["blocked"] = True
-                else: ref.write_text(ref.read_text().replace('0.6.0-reviewed', '9.9.9-test'))
+                else: change_reference(ref)
                 return await super().create(**request)
         result = await ResponseRunner(ChangingModel(final(selection())), client, settings()).run(
             report=report, evidence_digest=client.digest())

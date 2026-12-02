@@ -36,6 +36,7 @@ from product.approvals import approvals
 from product.integration import served_system
 from webapp import deps
 from webapp.pause import PAUSE_REFUSAL
+from webapp.state import Stage
 
 NO_STORE = {"Cache-Control": "no-store"}
 LEDGER_VIEW = timedelta(days=1)  # the ledger entries `GET /api/autonomy` lists
@@ -49,7 +50,7 @@ MODE_NOTES = {
 }
 
 
-class AutonomyWiring:
+class AutonomyWiring(Stage):
     """`/api/autonomy`, the overview's autonomy view, and the gate after each Response."""
 
     def init_autonomy(self) -> None:
@@ -261,7 +262,7 @@ class AutonomyWiring:
             return withdrawn
         subject = (proposal["proposal_id"] if proposal is not None else
                    undo["rollback_id"] if undo is not None and undo["rollback_id"] in withdrawn else "pending_authority")
-        audit_id = "AUD-" + secrets.token_hex(6).upper()
+        audit_id: str | None = "AUD-" + secrets.token_hex(6).upper()
         try:
             deps.RuntimeJournal().append("audit", {
                 "audit_id": audit_id, "created_at": datetime.now(timezone.utc).isoformat(),
@@ -455,7 +456,7 @@ class AutonomyWiring:
                 or proposal["action"] == self.connector.catalog.MONITORING or proposal.get("approval_required") is not True):
             return False
         async with self.review_lock:
-            if self.response_state.get("proposal") is not proposal or self.response_state["operator_choice"] is not None:
+            if self.response_state["proposal"] is not proposal or self.response_state["operator_choice"] is not None:
                 return False
             now = datetime.now(timezone.utc)
             evidence, report = self.proposal_evidence, self.investigation_state.get("report") or {}

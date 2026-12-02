@@ -38,7 +38,11 @@ class Fake:
         return any(all(word in " ".join(map(str, call)) for word in words) for call in self.calls)
 
 
-GOOD = [(("pytest",), 0, "....\n2417 passed in 150.00s\n"), (("ruff",), 0, "All checks passed!\n"),
+GOOD = [(("pytest",), 0, "....\n2417 passed in 150.00s\n"),
+        (("branch_coverage.py", "--report"), 0, "Every deciding line and branch is covered or explained (230 of 230 "
+                                                "branches run); in all, lines 90% and branches 80%.\n"),
+        (("ruff",), 0, "All checks passed!\n"),
+        (("mypy",), 0, "Success: no issues found in 130 source files\n"),
         (("lock.py", "--check"), 0, "config/requirements.lock is current: sha256 abc.\n"),
         (("lock.py", "--audit"), 0, "No known vulnerabilities found\n"),
         (("rev-parse",), 0, "abc1234\n")]
@@ -74,8 +78,10 @@ def test_the_steps_run_in_order_and_each_prints_its_count(no_wheel, capsys):
     assert "bounded-response-agent" in printed and "abc1234" in printed
     lines = [line for line in printed.splitlines() if line.startswith("[")]
     assert [line.split("]")[1].split(":")[0].strip() for line in lines] == [
-        "offline suite", "ruff", "lock", "audit", "wheel"]
-    assert "2417 passed" in lines[0] and "No known vulnerabilities found" in lines[3]
+        "offline suite", "coverage", "ruff", "types", "lock", "audit", "wheel"]
+    assert "2417 passed" in lines[0] and "230 of 230 branches run" in lines[1]
+    assert "no issues found in 130 source files" in lines[3] and "No known vulnerabilities found" in lines[5]
+    assert fake.ran("coverage", "run", "-m", "pytest")  # the suite runs once, under coverage.py
     assert printed.rstrip().endswith("Release check passed.")
 
 
@@ -84,8 +90,27 @@ def test_the_first_failure_stops_the_rest(no_wheel, capsys):
     assert gate.main([], runner=fake) == 1
     printed = capsys.readouterr().out
     assert "[FAIL] ruff: Found 1 error." in printed and "E501 line too long" in printed
-    assert not fake.ran("lock.py")
+    assert not fake.ran("mypy") and not fake.ran("lock.py")
     assert "Release check failed" in printed
+
+
+def test_a_missed_deciding_branch_fails_the_gate(no_wheel, capsys):
+    fake = Fake([(("branch_coverage.py",), 1, "  product/gate.py: 140 of 141 lines: branches missed: 146->-122\n"
+                                              "A deciding line or branch is missed: cover it with a test, or leave it "
+                                              "out with its reason beside it.\n"), *GOOD])
+    assert gate.main([], runner=fake) == 1
+    printed = capsys.readouterr().out
+    assert "[FAIL] coverage: A deciding line or branch is missed" in printed and "146->-122" in printed
+    assert not fake.ran("ruff")
+
+
+def test_a_type_error_fails_the_gate(no_wheel, capsys):
+    fake = Fake([(("mypy",), 1, 'product/gate.py:9: error: Incompatible return value type  [return-value]\n'
+                                "Found 1 error in 1 file (checked 130 source files)\n"), *GOOD])
+    assert gate.main([], runner=fake) == 1
+    printed = capsys.readouterr().out
+    assert "[FAIL] types: Found 1 error in 1 file (checked 130 source files)" in printed
+    assert "gate.py:9" in printed and not fake.ran("lock.py")
 
 
 def test_docker_needs_the_labs_and_the_labs_must_be_a_clone(tmp_path):
@@ -149,3 +174,19 @@ def test_its_sources_are_the_ones_the_install_test_copies():
               if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
               and node.targets[0].id in ("PACKAGES", "DATA", "TOP_FILES")}
     assert copied == {"PACKAGES": list(gate.PACKAGES), "DATA": list(gate.DATA), "TOP_FILES": list(gate.TOP_FILES)}
+
+
+def test_with_linux_the_suite_runs_again_in_a_container(no_wheel, capsys):
+    fake = Fake([(("linux_suite.py",), 0, "Copied 685 files ...\nOn Linux (Python 3.14.10, uid 1000, no network): "
+                                          "2600 passed, 21 skipped in 99.00s\n"), *GOOD])
+    assert gate.main(["--linux"], runner=fake) == 0
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("[")]
+    assert lines[-1].startswith("[ OK ] suite on Linux: 2600 passed, 21 skipped")
+    assert gate.main([], runner=Fake(GOOD)) == 0 and "Linux" not in capsys.readouterr().out
+
+
+def test_a_failure_on_linux_fails_the_gate(no_wheel, capsys):
+    fake = Fake([(("linux_suite.py",), 1, "FAILED tests/x.py::test_y\nOn Linux (Python 3.14.10, uid 1000, no network): "
+                                          "1 failed, 2599 passed in 99.00s\n"), *GOOD])
+    assert gate.main(["--linux"], runner=fake) == 1
+    assert "[FAIL] suite on Linux" in capsys.readouterr().out

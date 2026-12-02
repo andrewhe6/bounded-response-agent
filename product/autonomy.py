@@ -66,7 +66,7 @@ def eligible_actions(policy: Any, catalog: Any) -> list[str]:
 
 def review_due(policy: Any) -> date | None:
     try:
-        return date.fromisoformat(limits(policy)["review_due"])
+        return date.fromisoformat((limits(policy) or {})["review_due"])
     except (KeyError, TypeError, ValueError):
         return None
 
@@ -142,7 +142,7 @@ def gate(*, mode: str, store_available: bool, policy: Any, policy_pinned: bool, 
 
     action = proposal.get("action")
     comparison = proposal.get("observed_comparison") or {}
-    candidate = next((item for item in comparison.get("candidates") or [] if item.get("action") == action), {})
+    candidate: dict[str, Any] = next((item for item in comparison.get("candidates") or [] if item.get("action") == action), {})
     rules = limits(policy) or {}
     check("mode", store_available and mode == ON, "Bounded autonomy is on",
           "Bounded Response observes only, so no control runs" if mode == OBSERVE else
@@ -186,7 +186,8 @@ def gate(*, mode: str, store_available: bool, policy: Any, policy_pinned: bool, 
           "a less disruptive eligible option exists: " + ", ".join(lesser))
     # S4 (decision D28): an option that may cut a flow no reviewed baseline or pinned map covers waits
     # for a person. Without the flow graph's review, whether it does is unknown: the gate fails closed.
-    flow_review = proposal.get("flow_review") if type(proposal.get("flow_review")) is dict else {}
+    reviewed_flows = proposal.get("flow_review")
+    flow_review: dict[str, Any] = reviewed_flows if type(reviewed_flows) is dict else {}
     reviewed = flow_review.get("status") == "ok"
     unreviewed = ((flow_review.get("options") or {}).get(action) or {}).get("flows")
     check("flows_reviewed", reviewed and unreviewed == [],

@@ -206,6 +206,11 @@ this section, these boundaries hold as written.
 ## Tests and verification
 
 - Run the offline suite with nothing deselected, with Python 3.14: `python -m pytest -q -p no:cacheprovider`.
+- With it, the checks that find mistakes first (the CODE area): ruff; the type checker, `python -m mypy`, strict
+  for the Policy Gate, the grants, the automatic checks, the operations journal and the chains, and basic for the
+  rest of the code the wheel ships; and branch coverage, `python dev/branch_coverage.py`, where every line and
+  branch of that deciding code runs, or carries its reason beside it. `python dev/linux_suite.py` runs the suite on
+  Linux in a throwaway container, for a change that may behave differently there (file modes, processes, paths).
 - There is no CI (decision D12): every GitHub Actions run failed on the account's billing. Never add a
   workflow or a local action; `tests/repository/test_ci_workflows.py` fails if `.github/workflows/` or
   `.github/actions/` holds a file. Verification is local: this suite, the lab's `verify.py` in Docker, with

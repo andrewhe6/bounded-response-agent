@@ -237,7 +237,7 @@ class WarehouseLauncher:
         if not localhost.wait(lambda: lab_run(self.read_url), 60):
             say("The lab answers but has no run yet; check: docker compose ps")
             return False
-        say(f"Lab ready: run {lab_run(self.read_url)[:8]}...")
+        say(f"Lab ready: run {(lab_run(self.read_url) or '')[:8]}...")
         return True
 
     def stop(self, *, volumes: bool, say: Callable[[str], None]) -> bool:

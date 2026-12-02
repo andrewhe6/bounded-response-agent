@@ -113,7 +113,7 @@ def check_config(config: dict[str, Any]) -> None:
 def health_urls(location: Location) -> list[tuple[str, str]]:
     """The HTTP URLs the services' own health checks call, as the adapter reaches them on the project's network."""
     found = []
-    for service in location.summary.services.values():
+    for service in location.compose_parts()[1].services.values():
         for part in service.health_test:
             match = HEALTH_URL.search(part)
             if match:
@@ -502,7 +502,7 @@ def plan(location: Location, asker: Asker, say: Callable[[str], None], system: s
     `asker` a proposal's (`Defaults`, EASE-6), `person` is asked what attach can't find: a service
     whose format nothing proposes, and a health URL when no health check names one."""
     person = person or asker
-    names = sorted(location.summary.services)
+    names = sorted(location.compose_parts()[1].services)
     logs = asker.answers.get("logs")
     if logs is None and labeled:
         for service, form in labeled.items():  # the label answers the format question
@@ -514,7 +514,7 @@ def plan(location: Location, asker: Asker, say: Callable[[str], None], system: s
         def guessed(service: str) -> Guess | None:
             if service not in guesses:
                 guesses[service] = (None if f"log_format_{service}" in asker.answers
-                                    else read_guess(location.project.name, service, say, runner))
+                                    else read_guess(location.compose_parts()[0].name, service, say, runner))
             return guesses[service]
         if "log_services" not in asker.answers:
             for service in names:
@@ -600,7 +600,8 @@ def offer(location: Location, asker: Asker, say: Callable[[str], None], *, name:
     proposes everything it can find and the person confirms it once (EASE-6, D67): only what it can't
     find is asked, and no admin call, so the app is observed until its adapter.json names one (EASE-7). A
     project whose services' labels name their log format (Q18d) was confirmed by attaching it."""
-    project = location.project.name
+    compose_project, summary = location.compose_parts()
+    project = compose_project.name
     say(f"No service of {project} answers the agent contract. Bounded Response can add an adapter: one more service in "
         f"{project}'s project that turns its output, health checks and admin calls into the contract, without "
         "changing any file of the app's.")
@@ -611,14 +612,15 @@ def offer(location: Location, asker: Asker, say: Callable[[str], None], *, name:
         say("No adapter: serve the contract natively with contract_kit instead (docs/guides/attach.md).")
         return None
     from bounded_agent.attach import Stop, _not_elsewhere, _system
-    proposing, formats = Defaults(asker), {}
+    proposing = Defaults(asker)
+    formats: dict[str, str] = {}
     # A project whose label names one service's output is named after that service (the SSH host's
     # `bastion`, say); any other after its project.
     named = system_name(next(iter(labeled))) if labeled and len(labeled) == 1 else system_name(project)
     system = proposing.text("system", "The system's short name", default=name or named, check=_system)
     _not_elsewhere(system, location)
     config = plan(location, proposing, say, system, labeled=labeled, runner=runner, person=asker, formats=formats)
-    for line in proposal(project, system, config, formats, sorted(location.summary.services)):
+    for line in proposal(project, system, config, formats, sorted(summary.services)):
         say(line)
     if not labeled and not asker.yes("adapter", f"Add this adapter to {project}?", default=True):
         say(f"Nothing written. Say yes and edit {system}'s adapter.json afterwards (bounded-agent review {system} "
@@ -632,11 +634,11 @@ def offer(location: Location, asker: Asker, say: Callable[[str], None], *, name:
     config["listen"].update(read=ports["read"], control=ports["control"])
     # The adapter joins the networks of the services it reads and polls.
     reached = {log["gelf"] for log in config["logs"] if "gelf" in log} | {item["service"] for item in config["health"]}
-    networks = sorted({network for service in reached if service in location.summary.services
-                       for network in location.summary.services[service].networks}) or ["default"]
+    networks = sorted({network for service in reached if service in summary.services
+                       for network in summary.services[service].networks}) or ["default"]
     record = Attached(system=system, kind="compose", read_url=f"http://127.0.0.1:{ports['read']}",
                       control_url=f"http://127.0.0.1:{ports['control']}", project=project,
-                      directory=str(location.project.directory), files=[str(path) for path in location.project.files],
+                      directory=str(compose_project.directory), files=[str(path) for path in compose_project.files],
                       service=SERVICE, read_identity="bearer", control_via="http", adapter=True, manifest="local",
                       docker_project=project, mode="container" if container else "host",
                       agent_read_url=f"http://{SERVICE}:{ports['read']}",

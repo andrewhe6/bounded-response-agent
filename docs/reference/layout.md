@@ -37,7 +37,13 @@ missing. Two rules shape the layout:
 | `paths.py` | The private folder, the runtime folder and the system locks' folder |
 | `localhost.py` | Loopback ports and fixed local commands |
 | `events.py` | The common event format |
-| `watch.py` | The watch: scans, flags, when an analysis starts |
+| `watch.py` | The watch: every few seconds, a scan and then what comes of it |
+| `watch_state.py` | The watch's timings and words, and the state its parts share, with what survives a restart |
+| `watch_scan.py` | The watch's scan: one read, the new events flagged by the rules and the anomalies, the run they belong to |
+| `watch_settle.py` | The watch's settling: a follow-up, a restore, a join, a wait, or an automatic analysis |
+| `watch_retries.py` | The watch's tries again: flags kept after a model that couldn't be reached, until they leave the window |
+| `watch_activity.py` | The watch's activity line, log and status, the incidents' timeline, and the business rate |
+| `watch_ledger.py` | The call ledger: the last hour's model calls, which bound what the watch starts |
 | `detection/rules.py` | Evaluates reviewed detection rules |
 | `detection/predicates.py` | The predicates that checks and comparisons combine |
 | `detection/anomaly.py` | The anomaly detector |
@@ -45,23 +51,35 @@ missing. Two rules shape the layout:
 | `flowgraph.py` | The flow graph |
 | `flowmap.py` | Drafts, the pinned map, caution and drift |
 | `mapper.py` | The Mapper agent |
-| `investigation.py` | The Investigation agent, and an analysis's budget |
+| `investigation.py` | The Investigation agent's run and tools, and the model settings every agent reads |
+| `investigation_report.py` | The Investigation agent's report: its schema, and the check of every citation in it |
+| `model_calls.py` | A model call's bounds: timeouts and sizes, an analysis's budget, errors worth another try, a reply's JSON |
 | `decision_history.py` | The decision history: its records, precedents, cautions and policy suggestions |
 | `replay.py` | A kept capture through Investigation and Response again |
 | `precedents.py` | The Response agent's read-only tool over one comparison's precedents |
 | `carried.py` | What is carried over from earlier in a run: answered units, approved changes |
-| `comparison.py` | The comparison, and the engine that computes it from a manifest |
+| `comparison.py` | The comparison, and the engine that computes it from a manifest: its validation and the comparison itself |
+| `comparison_state.py` | What the engine's parts read: predicates over a control state, event matches, the model's validated data |
+| `comparison_units.py` | The engine's units: what the events and the baseline make of suspicious activity, and what each action stops |
+| `comparison_predictions.py` | The engine's predictions: the state each action would leave, and the functions it would interrupt |
 | `techniques.py` | The vetted subset of ATT&CK and D3FEND, read strictly: tags, countermeasures, coverage |
 | `skills.py` | The skills, read strictly, and the ones each model call reads |
 | `technique_tool.py` | The read-only MCP tool over one vetted technique |
 | `countermeasures.py` | Beside the comparison: what each option counters, the plans trusted code works out, and what is missing |
-| `response.py` | The Response agent |
+| `response.py` | The Response agent: its run, its model calls and its tools |
+| `response_shape.py` | What a Response agent's reply may hold, and its schema |
+| `response_options.py` | The options trusted code writes itself: its own pick (D46), monitoring, and each option's words |
+| `response_rethink.py` | A re-think after a rejection: what it is shown, and the picks trusted code refuses |
+| `response_check.py` | The check of a reply: its fields, citations, and an own option's steps |
 | `gate.py` | The Policy Gate |
 | `autonomy.py` | The modes and the automatic checks |
 | `approvals.py` | Approval requests, and the control desk |
 | `grants.py` | One-use grants |
 | `operations.py` | The operations journal, the writer lease and the system lock |
-| `agent_store.py` | The SQLite store |
+| `agent_store.py` | The SQLite store: its connection and migrations, settings, decisions, captures, requests, graphs and incidents |
+| `store_rows.py` | The store's tables (their migrations) and how a row's values are written and read |
+| `store_operations.py` | In the store: the writer lease, the operations journal, and what the watch keeps across a restart |
+| `store_chain.py` | In the store: the decision history's chain, its sealed head and its check |
 | `runtime_store.py` | The JSONL journals |
 | `chain.py` | The hash chains over the journals and the decision history, and their seals |
 | `aliases.py` | Aliases for client addresses, account names and document names, in what a model reads |
@@ -113,6 +131,8 @@ missing. Two rules shape the layout:
 | `container.py` | An instance in a container |
 | `pausing.py` | `disable` and `enable` |
 | `terminal.py` | `requests`, `approve`, `reject`, `undo`, `follow`, `status` |
+| `terminal_client.py` | Reaches one instance on loopback with its local API token |
+| `terminal_requests.py` | What waits in an instance, an answer sent and its real outcome, and an undo asked for |
 | `hub.py` | `dashboard`: the hub |
 | `systems.py` | An attached system's folder and record |
 | `private.py` | Private files and folders |
@@ -174,9 +194,11 @@ missing. Two rules shape the layout:
 | `dev/scorecard.py` | The scorecard: each row's decision with and without precedents, scored |
 | `dev/attack_knowledge.py` | Checks the vetted subset of ATT&CK and D3FEND, or trims it again from the releases |
 | `dev/skills.py` | Checks the skills' digests, or writes them and the pin after a reviewed edit |
-| `dev/coverage.py` | Writes each shipped system's technique coverage to `docs/systems/coverage.md` |
+| `dev/coverage.py` | Writes each shipped system's technique coverage to `docs/systems/coverage.md` (not the suite's: that is `dev/branch_coverage.py`) |
 | `dev/lock.py` | Writes the dependency lock, checks it offline, and audits it against known vulnerabilities |
-| `dev/release_check.py` | The release gate (D62): the suite, ruff, the lock, its audit, the wheel installed in a scratch folder, and each lab's checks |
+| `dev/linux_suite.py` | The offline suite on Linux, in a throwaway `python:3.14` container, with no network and as an ordinary user (CODE-3) |
+| `dev/branch_coverage.py` | The suite's branch coverage by area, and every branch of the trusted code that decides run or explained (CODE-2) |
+| `dev/release_check.py` | The release gate (D62): the suite and its coverage (CODE-2), ruff, the types (CODE-1), the lock, its audit, the wheel installed in a scratch folder, and each lab's checks |
 | `dev/resilience.py` | An instance with one fault, for live runs |
 
 ## `tests/`
@@ -189,7 +211,7 @@ missing. Two rules shape the layout:
 | `tests/warehouse/` | The warehouse connector and its matrix |
 | `tests/program/` | The `bounded-agent` command, the installers and the wheel |
 | `tests/systems/` | The portal, the sign-in app, the SSH host and the whole loop |
-| `tests/repository/` | Rules of the repository: words, docs, layout, the core's boundary |
+| `tests/repository/` | Rules of the repository: words, docs, layout, the core's boundary, the type checker's configuration |
 | `tests/support/` | Shared helpers: systems run in process, fake model replies, dashboards |
 | `tests/js/` | The dashboard's pure functions, with Node when it is installed |
 | `tests/fixtures/` | Vendored lab code and test manifests, pinned by `SOURCE.json` or a lock |

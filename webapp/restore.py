@@ -19,9 +19,10 @@ from starlette.responses import JSONResponse
 from product.integration import served_system
 from product.timeutil import timestamp
 from webapp import deps
+from webapp.state import Stage
 
 
-class Restore:
+class Restore(Stage):
     """`/api/rollback`, its request and its review; the undo and repair runs."""
 
     def audit_rollback(self, event_type: str, rollback: dict[str, Any], **details: Any) -> None:

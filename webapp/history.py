@@ -19,6 +19,7 @@ from product import autonomy, decision_history, techniques
 from product.detection.rules import lookup
 from product.integration import served_system
 from product.precedents import TOOL, views
+from webapp.state import Stage
 
 NO_STORE = {"Cache-Control": "no-store"}
 LISTED = 50  # decisions `/api/history` lists at most at once
@@ -26,7 +27,7 @@ LISTED = 50  # decisions `/api/history` lists at most at once
 ANSWERS = {"approved": "approved", "rejected": decision_history.REJECTED}
 
 
-class DecisionHistory:
+class DecisionHistory(Stage):
     """`/api/history`; the records, precedents and cautions the stages use."""
 
     def init_history(self) -> None:
@@ -55,7 +56,9 @@ class DecisionHistory:
         flagged events."""
         if evidence is None:
             return [], [], []
-        view, rules, events = self.connector.baseline_view(self.watch.baseline()), {}, []
+        view = self.connector.baseline_view(self.watch.baseline())
+        rules: dict[str, Any] = {}
+        events: list[dict[str, Any]] = []
         for event in self.not_own(evidence.data.get("events") or []):
             match = self.connector.classify(event, view)
             if match is not None and match[1] == "alert":

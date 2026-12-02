@@ -6,9 +6,13 @@ uvicorn==0.54.0
 # Everything they depend on at the versions the release's lock names (section H, H3a; python dev/lock.py).
 -c config/requirements.lock
 
-# Local verification only: the suite, building the wheel it checks (Q1b), the linter (X5), and the lock's audit
-# against the public advisory database before a release (H3b: dev/lock.py --audit; never in the wheel).
+# Local verification only: the suite, building the wheel it checks (Q1b), the linter (X5), the lock's audit
+# against the public advisory database before a release (H3b: dev/lock.py --audit), the type checker
+# (CODE-1: python -m mypy, strict for the trusted code that decides) and branch coverage (CODE-2: python
+# dev/branch_coverage.py). Never in the wheel.
 pytest==9.1.1
 setuptools==84.2.1
 ruff==0.17.6
 pip-audit==2.10.1
+mypy==2.4.1
+coverage==7.18.0

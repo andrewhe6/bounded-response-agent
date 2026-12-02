@@ -19,13 +19,14 @@ from typing import Any
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse
+from webapp.state import Stage
 
 PAUSED = "paused"  # the store's setting
 PAUSE_REFUSAL = "This instance is disabled: no scan, analysis or control runs until you enable it."
 NO_STORE = {"Cache-Control": "no-store"}
 
 
-class Pause:
+class Pause(Stage):
     def init_pause(self) -> None:
         self.paused = self.store.get_setting(PAUSED, False) is True
         if self.paused:
@@ -78,14 +79,16 @@ class Pause:
         scan = self.watch.last_scan or {}
         live = self.connector.live_executions(scan, self.executions) if scan else list(self.executions)
         applied = {item.get("proposal_id"): item for item in self.store.requests(("applied",), limit=200)}
-        held = scan.get("controls") if type(scan.get("controls")) is dict else {}
+        controls = scan.get("controls")
+        held: dict[Any, Any] = controls if type(controls) is dict else {}
         found = []
         for record in live:
             entry = self.connector.catalog.forward(record.get("action"))
             request = applied.get(record.get("proposal_id")) or {}
             # A targeted control's record names what it may take; its request names the target it took.
             aimed = request.get("target") or record.get("target")
-            state = held.get(record.get("action")) if type(held.get(record.get("action"))) is dict else {}
+            listed = held.get(record.get("action"))
+            state: dict[str, Any] = listed if type(listed) is dict else {}
             target = next((item for item in state.get("targets") or [] if item.get("target") == aimed), state)
             found.append({"action_id": request.get("action_id"), "proposal_id": record.get("proposal_id"),
                           "action": record.get("action"), "target": aimed,

@@ -1,11 +1,13 @@
 """The release gate (decision D62): every local check a release needs, in order, stopping at the first that fails.
 Run it from a clone:
 
-    python dev/release_check.py                             the suite, ruff, the lock, its audit and the wheel
+    python dev/release_check.py                             the suite and its coverage, ruff, the types, the lock, its
+                                                            audit and the wheel
     python dev/release_check.py --labs ../bounded-response-docker
                                                             and each lab's own tests, and verify.py in process and --local
     python dev/release_check.py --labs ../bounded-response-docker --docker
                                                             and each lab's verify.py in Docker
+    python dev/release_check.py --linux                     and the suite on Linux, in a container (CODE-3)
 
 Each step prints one line with what it counted; together they are the numbers a release record names. The audit and
 the wheel's install read the package index (uv's cache first). The wheel is built from a copy of the tree, as
@@ -16,7 +18,9 @@ In Docker, each lab runs as a Compose project of its own (`<app>-release-check`,
 checked, and is taken down with its volumes and the images it built. A lab project that is already running stops the
 gate before anything starts: stop it first. The environment reaches each lab, so a port another program holds can be
 moved the lab's own way (`LAB_CONSOLE_PORT=8768` for the warehouse's console). Without the identities attach
-provisions, a lab's control checks say they were skipped, and the gate counts them. Never a workflow (D12).
+provisions, a lab's control checks say they were skipped, and the gate counts them. With --linux, the suite runs
+again in a throwaway python:3.14 container (dev/linux_suite.py), whose image build reads the package index. Never a
+workflow (D12).
 """
 
 from __future__ import annotations
@@ -114,12 +118,26 @@ def lab_result(code: int, output: str) -> Result:
 
 
 def check_suite(runner: Runner) -> Result:
-    return suite_result(*runner([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]))
+    """The offline suite, under coverage.py (CODE-2): the next step reports what it ran."""
+    return suite_result(*runner([sys.executable, "-m", "coverage", "run",
+                                 "-m", "pytest", "-q", "-p", "no:cacheprovider"]))
+
+
+def check_coverage(runner: Runner) -> Result:
+    """The suite's branch coverage by area, and every branch of the trusted code that decides run or explained."""
+    code, output = runner([sys.executable, str(ROOT / "dev" / "branch_coverage.py"), "--report"], timeout=600)
+    return Result(code == 0, last_line(output), output)
 
 
 def check_ruff(runner: Runner) -> Result:
     code, output = runner([sys.executable, "-m", "ruff", "check", "."])
     return Result(code == 0, "clean" if code == 0 else last_line(output), output)
+
+
+def check_types(runner: Runner) -> Result:
+    """The type checker (CODE-1), as pyproject.toml configures it: strict for the trusted code that decides."""
+    code, output = runner([sys.executable, "-m", "mypy"])
+    return Result(code == 0, last_line(output), output)
 
 
 def check_lock(runner: Runner) -> Result:
@@ -229,15 +247,24 @@ def check_docker(runner: Runner, labs: Path, lab: Lab) -> Result:
         runner(base + ["down", "--volumes", "--rmi", "local"], cwd=folder, timeout=600)
 
 
+def check_linux(runner: Runner) -> Result:
+    """The offline suite on Linux (CODE-3): its last line, as pytest printed it there."""
+    return suite_result(*runner([sys.executable, str(ROOT / "dev" / "linux_suite.py")], timeout=3600))
+
+
 def plan(args: argparse.Namespace, runner: Runner, work: Path) -> list[tuple[str, Callable[[], Result]]]:
     """The steps, in the order they run."""
     steps: list[tuple[str, Callable[[], Result]]] = [
         ("offline suite", lambda: check_suite(runner)),
+        ("coverage", lambda: check_coverage(runner)),
         ("ruff", lambda: check_ruff(runner)),
+        ("types", lambda: check_types(runner)),
         ("lock", lambda: check_lock(runner)),
         ("audit", lambda: check_audit(runner)),
         ("wheel", lambda: check_wheel(runner, work)),
     ]
+    if args.linux:
+        steps.append(("suite on Linux", lambda: check_linux(runner)))
     if args.labs:
         labs = args.labs.resolve()
         steps.append(("lab: its own tests", lambda: check_lab_tests(runner, labs)))
@@ -264,6 +291,7 @@ def main(argv: list[str] | None = None, runner: Runner = run) -> int:
     parser.add_argument("--labs", type=Path, metavar="FOLDER",
                         help="a bounded-response-docker clone: its tests and each lab's verify.py too")
     parser.add_argument("--docker", action="store_true", help="also each lab's verify.py in Docker (needs --labs)")
+    parser.add_argument("--linux", action="store_true", help="also the offline suite on Linux, in a container")
     args = parser.parse_args(argv)
     if args.docker and not args.labs:
         parser.error("--docker needs --labs")

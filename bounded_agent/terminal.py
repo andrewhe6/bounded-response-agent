@@ -23,91 +23,29 @@ it stops) and names itself (`X-Bounded-Source: terminal`). It sends only what th
 send, so the policy gate and the review run again before any grant, and the grant never leaves Bounded
 Response. A request is named by its action ID (`OP-...`, the operations journal's ID), an undo by its
 own (`RBK-...`). Nothing here prints a token or calls a model.
+
+This module is the commands. Reaching an instance is `terminal_client.py`; what waits in it, an answer and its
+outcome, and an undo asked for are `terminal_requests.py` (CODE-4).
 """
 
 from __future__ import annotations
 
-import json
 import time
-import urllib.error
-import urllib.request
-from dataclasses import dataclass
 from typing import Any, Callable
 
 from bounded_agent import agents, systems
 from bounded_agent.ask import Asker
 from bounded_agent.systems import Attached
-from product import countermeasures
-from product.decision_history import card_lines
-from product.gate import why_waiting
 from product.paths import SYSTEM_NAME
+# Reaching an instance, and what waits in it with its answers, are in modules of their own (CODE-4); what this module
+# and its callers use of them is imported here, as before. `connect` stays here, where the tests replace it.
+from bounded_agent.terminal_client import SOURCE, Agent, Unreachable, http_transport, token_of
+from bounded_agent.terminal_requests import (MONITORING, _find, _values, answer, dismiss_expired, refusal,
+                                             request_undo, show, undo_key, undoable, waiting, waiting_in)
+from bounded_agent.terminal_requests import send_when_free as send_when_free
 
-TOKEN_FILE = "agent.token"
-SOURCE = "terminal"
 POLL_SECONDS = 2.0
-OUTCOME_SECONDS = 90         # how long approve waits for the control's verified outcome
 ANALYSIS_SECONDS = 600       # how long analyze and map wait for theirs
-BUSY_SECONDS = 300           # FIX-10: how long an approval waits for a stage that is running (a whole analysis)
-BUSY_POLL_SECONDS = 2
-MONITORING = "continue_monitoring"
-Transport = Callable[[str, str, dict[str, str], bytes | None], tuple[int, Any]]
-
-
-class Unreachable(Exception):
-    """Bounded Response didn't answer as it should."""
-
-
-def http_transport(port: int) -> Transport:
-    """Loopback HTTP to one instance's port, no proxy, bounded."""
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-
-    def call(method: str, path: str, headers: dict[str, str], body: bytes | None) -> tuple[int, Any]:
-        request = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=body, method=method, headers=headers)
-        try:
-            with opener.open(request, timeout=15) as response:
-                return response.status, json.loads(response.read(2 * 1024 * 1024) or b"null")
-        except urllib.error.HTTPError as error:
-            try:
-                return error.code, json.loads(error.read(64 * 1024) or b"null")
-            except ValueError:
-                return error.code, None
-        except (OSError, ValueError):
-            return 0, None
-    return call
-
-
-@dataclass
-class Agent:
-    """One running instance, reached with its local API token (never shown)."""
-    record: Attached
-    transport: Transport
-    token: str
-    source: str = SOURCE
-
-    @property
-    def system(self) -> str:
-        return self.record.system
-
-    def call(self, method: str, path: str, body: dict[str, Any] | None = None) -> tuple[int, Any]:
-        headers = {"X-Dashboard-Token": self.token, "X-Bounded-Source": self.source}
-        if body is not None:
-            headers["Content-Type"] = "application/json"
-        return self.transport(method, path, headers, json.dumps(body).encode() if body is not None else None)
-
-    def get(self, path: str) -> Any:
-        status, data = self.call("GET", path)
-        if status != 200 or type(data) is not dict:
-            raise Unreachable(f"{self.system}'s instance didn't answer {path.split('?')[0]} ({status or 'no answer'}).")
-        return data
-
-
-def token_of(record: Attached) -> str | None:
-    """The running instance's local API token, from its runtime folder; None when it isn't there."""
-    try:
-        token = (agents.runtime(record.system) / TOKEN_FILE).read_text(encoding="utf-8").strip()
-    except OSError:
-        return None
-    return token if 16 <= len(token) <= 200 and token.isprintable() and " " not in token else None
 
 
 def connect(record: Attached, *, source: str = SOURCE) -> Agent | None:
@@ -144,57 +82,6 @@ def running(system: str | None = None, say: Callable[[str], None] = print) -> li
 
 # ----- what waits -----
 
-def _values(item: dict[str, Any]) -> str:
-    parts = [f"{name} {value}" for name, value in sorted((item.get("parameters") or {}).items())]
-    if item.get("duration_seconds"):
-        parts.append(f"for {item['duration_seconds']} s")
-    return ", ".join(parts) or "no values"
-
-
-def waiting(system: str, response: dict[str, Any], inbox: dict[str, Any], restore: dict[str, Any]
-            ) -> list[dict[str, Any]]:
-    """What waits for a person in one instance: the card's proposal, the inbox and an undo."""
-    rows = []
-    proposal = response.get("proposal")
-    if (response.get("status") == "completed" and proposal and proposal.get("approval_required")
-            and response.get("operator_choice") is None and proposal.get("action") != MONITORING
-            and proposal.get("action_id")):
-        rows.append({"system": system, "id": proposal["action_id"], "where": "card", "proposal": proposal,
-                     "action": proposal["action"], "target": proposal["target"], "values": _values(proposal),
-                     "why": "; ".join(why_waiting(proposal, response.get("autonomy")))
-                     or "it needs your exact approval",
-                     "past": card_lines(proposal.get("precedents"), proposal["action"], proposal["target"]),
-                     "techniques": countermeasures.lines(proposal),
-                     "events": [*proposal.get("event_ids", []), *proposal.get("anomaly_ids", [])][:5],
-                     "expires_at": proposal.get("expires_at")})
-    for item in inbox.get("waiting") or []:
-        rows.append({"system": system, "id": item["action_id"], "where": "inbox", "proposal": item,
-                     "action": item["action"], "target": item["target"], "values": _values(item),
-                     "why": "; ".join(item.get("why") or []) or "it needs your exact approval",
-                     "past": list(item.get("past") or []), "techniques": list(item.get("techniques") or []),
-                     "events": list(item.get("event_ids") or [])[:5], "expires_at": item.get("expires_at")})
-    undo = restore.get("proposal")
-    if restore.get("status") == "proposed" and undo:
-        rows.append({"system": system, "id": undo["rollback_id"], "where": "undo", "proposal": undo,
-                     "action": undo["action"], "target": undo["target"], "values": "no values",
-                     "why": "every undo needs your exact approval", "past": [], "techniques": [], "events": [],
-                     "expires_at": undo.get("expires_at")})
-    return rows
-
-
-def waiting_in(agent: Agent) -> list[dict[str, Any]]:
-    return waiting(agent.system, agent.get("/api/response"), agent.get("/api/inbox"), agent.get("/api/rollback"))
-
-
-def show(row: dict[str, Any], say: Callable[[str], None]) -> None:
-    say(f"{row['system']}  {row['id']}  {row['action']} -> {row['target']}  ({row['values']})")
-    say(f"  why you: {row['why']}")
-    for line in row.get("past") or []:  # U2: what came of it before
-        say(f"  {line}")
-    for line in row.get("techniques") or []:  # T8: what it counters, from D3FEND
-        say(f"  {line}")
-    say(f"  evidence: {', '.join(row['events']) or 'none named'}; expires {row['expires_at'] or 'with its evidence'}")
-
 
 def requests(system: str | None, say: Callable[[str], None] = print, *, found: list[Agent] | None = None,
              dismiss: str | None = None) -> int:
@@ -223,107 +110,7 @@ def requests(system: str | None, say: Callable[[str], None] = print, *, found: l
     return 0
 
 
-def dismiss_expired(action_id: str, found: list[Agent], say: Callable[[str], None]) -> int:
-    """You have seen an expired request (or `all` of them): it leaves the list, and nothing else changes."""
-    done = False
-    for agent in found:
-        status, reply = agent.call("POST", "/api/inbox/dismiss", {"action_id": action_id})
-        if status == 200:
-            done = True
-            say(f"{agent.system}: dismissed; {len((reply or {}).get('expired') or [])} expired request(s) still listed.")
-        elif status != 409:
-            say(f"{agent.system}: {(reply or {}).get('error', 'refused') if type(reply) is dict else 'no answer'}")
-    if found and not done:
-        say(f"No expired request has the ID {action_id[:40]}.")
-    return 0 if done else 1
-
-
-def _find(action_id: str, found: list[Agent], say: Callable[[str], None]) -> tuple[Agent, dict[str, Any]] | None:
-    for agent in found:
-        try:
-            row = next((item for item in waiting_in(agent) if item["id"] == action_id), None)
-        except Unreachable as problem:
-            say(str(problem))
-            continue
-        if row is not None:
-            return agent, row
-    if found:
-        say(f"Nothing waits with the ID {action_id[:40]}: it was answered, replaced or expired (bounded-agent requests).")
-    return None
-
-
 # ----- answering -----
-
-def send(agent: Agent, row: dict[str, Any], choice: str, reason: str | None = None) -> tuple[int, Any]:
-    """What the dashboard's buttons send, for one waiting request."""
-    item = row["proposal"]
-    if row["where"] == "card":
-        body = {"proposal_id": item["proposal_id"], "action": item["action"], "target": item["target"],
-                "choice": choice, **({"execute": True} if choice == "approve" else {}),
-                **({"reason": reason} if reason and choice == "reject" else {})}
-        return agent.call("POST", "/api/response/review", body)
-    if row["where"] == "inbox":
-        return agent.call("POST", "/api/inbox/review", {"action_id": row["id"], "choice": choice,
-                                                        **({"reason": reason} if reason and choice == "reject" else {})})
-    return agent.call("POST", "/api/rollback/review", {"rollback_id": item["rollback_id"], "action": item["action"],
-                                                        "target": item["target"], "choice": choice})
-
-
-def send_when_free(agent: Agent, row: dict[str, Any], choice: str, reason: str | None = None, *,
-                   sleep: Callable[[float], None] = time.sleep, say: Callable[[str], None] | None = None,
-                   seconds: int = BUSY_SECONDS) -> tuple[int, Any]:
-    """`send`, and while Bounded Response is busy with another stage (FIX-10), wait for it and send it again,
-    for at most `seconds`; past that, nothing is approved and the answer says so."""
-    waited = 0
-    while True:
-        status, reply = send(agent, row, choice, reason)
-        if not (status == 409 and type(reply) is dict and reply.get("busy") is True):
-            return status, reply
-        if waited >= seconds:
-            return status, {**reply, "error": f"Bounded Response was still busy with another stage after {seconds // 60} "
-                                              "minutes, so nothing was approved: approve it again when that stage ends."}
-        if say is not None and waited == 0:
-            say(f"Bounded Response is busy with another stage: the approval waits for it, at most {seconds // 60} "
-                "minutes, and goes as soon as it ends ...")
-        sleep(BUSY_POLL_SECONDS)
-        waited += BUSY_POLL_SECONDS
-
-
-def outcome(agent: Agent, row: dict[str, Any], say: Callable[[str], None], *, sleep: Callable[[float], None],
-            seconds: float = OUTCOME_SECONDS) -> int:
-    """The approved control's real outcome: applied and verified, failed, or still unknown."""
-    path = "/api/rollback" if row["where"] == "undo" else "/api/executor"
-    deadline = time.monotonic() + seconds
-    while True:
-        state = agent.get(path)
-        if state.get("status") not in {"ready", "running", "proposed"}:
-            break
-        if time.monotonic() > deadline:
-            say(f"Still running after {seconds:.0f} s: bounded-agent follow {agent.system} shows its outcome.")
-            return 1
-        sleep(0.5)
-    status, message = state.get("status"), state.get("message", "")
-    if status in ("verified", "restored"):
-        say(f"{'Undone' if status == 'restored' else 'Applied'} and verified: {message}")
-        return 0
-    say(f"{str(status).replace('_', ' ').capitalize()}: {message}")
-    return 1
-
-
-def answer(agent: Agent, row: dict[str, Any], choice: str, say: Callable[[str], None], *,
-           reason: str | None = None, sleep: Callable[[float], None] = time.sleep) -> int:
-    status, reply = send_when_free(agent, row, choice, reason, sleep=sleep, say=say)
-    if status not in (200, 202):
-        say(f"Refused: {(reply or {}).get('error', 'Bounded Response refused it') if type(reply) is dict else 'no answer'}")
-        return 1
-    if choice == "approve":
-        return outcome(agent, row, say, sleep=sleep)
-    say("Rejected: nothing changes." if row["where"] != "undo" else "Rejected: the control stays in effect.")
-    if row["where"] == "card" and type(reply) is dict and (reply.get("proposal") or {}).get("proposal_id") \
-            not in (None, row["proposal"]["proposal_id"]) and reply.get("status") == "completed":
-        again = reply["proposal"]
-        say(f"Bounded Response proposes instead: {again['action']} -> {again['target']} (bounded-agent requests).")
-    return 0
 
 
 def approve(action_id: str, asker: Asker, say: Callable[[str], None] = print, *, found: list[Agent] | None = None,
@@ -354,68 +141,6 @@ def reject(action_id: str, asker: Asker, say: Callable[[str], None] = print, *, 
         say("Left it waiting.")
         return 1
     return answer(agent, row, "reject", say, reason=reason)
-
-
-def request_undo(agent: Agent, action_id: str, *, cleanup: bool = False) -> tuple[dict[str, Any] | None, str]:
-    """Ask one instance for the undo of the verified control an action ID applied: the waiting undo's
-    row, or None and why. The undo then waits for an exact approval, like any undo. `cleanup` says that it is
-    part of disabling or detaching, so the decision history doesn't count it against the control (U3)."""
-    try:
-        state = agent.get("/api/rollback")
-    except Unreachable as problem:
-        return None, str(problem)
-    candidates = state.get("candidates") or []
-    candidate = next((item for item in candidates if item.get("action_id") == action_id), None)
-    if candidate is None:
-        return None, "no control it applied with that ID can be undone now"
-    pending = state.get("proposal") if state.get("status") == "proposed" else None
-    if pending and pending.get("source_proposal_id") == candidate.get("proposal_id"):
-        # Bounded Response proposed this undo itself after its quiet period (found live, revision 12): that one waits.
-        return waiting(agent.system, {}, {}, state)[0], ""
-    status, reply = agent.call("POST", "/api/rollback/request", {
-        **{key: candidate[key] for key in ("key", "action", "target")}, **({"cleanup": True} if cleanup else {})})
-    if status != 200 or type(reply) is not dict or not reply.get("proposal"):
-        return None, (reply or {}).get("error", "no undo could be proposed") if type(reply) is dict else "no answer"
-    return waiting(agent.system, {}, {}, reply)[0], ""
-
-
-def undoable(agent: Agent, say: Callable[[str], None]) -> int:
-    """`bounded-agent undo SYSTEM`: what can be undone or repaired there now, and how to ask for each."""
-    rows = agent.get("/api/rollback").get("candidates") or []
-    if not rows:
-        say(f"{agent.system}: nothing can be undone or repaired now.")
-    for row in rows:
-        if row["kind"] == "repair":
-            what = f"a failed service: {row['action']} on {row['target']}"
-        else:
-            what = (f"{row['reverses']} on {row['target']}, applied "
-                    + ("outside Bounded Response" if row["origin"] == "outside" else "by Bounded Response")
-                    + (f" ({row['action_id']})" if row.get("action_id") else "")
-                    + (f"; ends by itself at {row['ends_at']}" if row.get("ends_at") else ""))
-        say(f"{agent.system}  {row['key']}  {what}")
-        say(f"  not yet: {', '.join(row['needed_by'])} needs it" if row.get("needed_by") else
-            f"  ask: bounded-agent undo {agent.system} {row['key']}")
-    return 0
-
-
-def undo_key(agent: Agent, key: str, say: Callable[[str], None]) -> int:
-    """`bounded-agent undo SYSTEM EVENT-ID`: ask for that undo or repair, whoever applied the control."""
-    row = next((item for item in agent.get("/api/rollback").get("candidates") or [] if item["key"] == key), None)
-    if row is None:
-        say(f"Nothing named {key[:40]} can be undone or repaired in {agent.system} (bounded-agent undo {agent.system}).")
-        return 1
-    status, reply = agent.call("POST", "/api/rollback/request", {name: row[name] for name in ("key", "action", "target")})
-    made = (reply or {}).get("proposal") if type(reply) is dict else None
-    if status != 200 or not made:
-        say(f"Refused: {refusal(reply)}")
-        return 1
-    say(f"The {'repair' if made['kind'] == 'repair' else 'undo'} {made['rollback_id']} ({made['action']} on {made['target']}) "
-        f"waits for your approval: bounded-agent approve {made['rollback_id']}")
-    return 0
-
-
-def refusal(reply: Any) -> str:
-    return reply.get("error", "Bounded Response refused it") if type(reply) is dict else "no answer"
 
 
 def undo(action_id: str, say: Callable[[str], None] = print, *, found: list[Agent] | None = None,
@@ -703,9 +428,9 @@ def status(say: Callable[[str], None] = print, *, connect: Callable[[Attached], 
         say("  ".join(parts))
         if row["notice"]:
             say(f"  {row['notice']}")
-        records = records_line(record)
-        if records:
-            say(f"  {records}")
+        kept = records_line(record)
+        if kept:
+            say(f"  {kept}")
     return 0
 
 

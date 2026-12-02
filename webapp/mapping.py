@@ -30,13 +30,14 @@ from product import flowgraph, flowmap, mapper, paths
 from product import watch as watch_loop
 from product.investigation import RunBudget
 from webapp import deps
+from webapp.state import Stage
 
-IDLE = {"status": "idle", "message": "", "usage": None, "functions": [], "todo": 0, "finished_at": None,
+IDLE: dict[str, Any] = {"status": "idle", "message": "", "usage": None, "functions": [], "todo": 0, "finished_at": None,
         "draft": None}
 MAP_SETTING = "map_at_attach"  # "wanted" by attach with no model yet; "ran" once a mapping started
 
 
-class Mapping:
+class Mapping(Stage):
     """`/api/map`, `/api/map/start`, and the map view the overview carries."""
 
     def init_mapping(self) -> None:

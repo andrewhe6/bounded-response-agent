@@ -116,7 +116,9 @@ class Knowledge:
         """Which observed techniques an option's D3FEND techniques counter, counter in part (the kind says
         it only limits), or leave open. Knowledge, never a check: it ranks nothing and allows nothing."""
         applied = set(applies)
-        counters, in_part, open_ = [], [], []
+        counters: list[str] = []
+        in_part: list[str] = []
+        open_: list[str] = []
         for technique in dict.fromkeys(techniques):
             if not self.is_attack(technique):
                 continue
@@ -422,7 +424,7 @@ def view(seen: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
         return []
     out = []
     for item in list(seen)[:MAX_SEEN]:
-        entry = vetted.technique(item.get("id")) if type(item) is dict else None
+        entry = vetted.technique(item["id"]) if type(item) is dict and type(item.get("id")) is str else None
         if entry is None:
             continue
         out.append({"id": entry["id"], "name": entry["name"], "tactics": entry["tactics"],

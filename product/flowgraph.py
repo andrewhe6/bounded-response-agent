@@ -166,7 +166,7 @@ def check_evidence(evidence: Any) -> dict[str, Any]:
     if metered is not None:
         if type(metered) is not list or len(metered) > MAX_FLOWS_IN:
             raise ValueError("Metered flows are a list, or None when the counters weren't read.")
-        kept = []
+        kept: list[dict[str, Any]] = []
         for raw in metered:
             if type(raw) is not dict or set(raw) != METERED_KEYS or type(raw["series"]) is not str \
                     or not SERIES.fullmatch(raw["series"]) or type(raw["approved"]) is not bool \
@@ -183,27 +183,27 @@ def check_evidence(evidence: Any) -> dict[str, Any]:
     if entities is not None:
         if type(entities) is not list or len(entities) > 64:
             raise ValueError("Entities are a list of at most 64, or None when they weren't read.")
-        kept = []
+        named: list[tuple[str, str]] = []
         for raw in entities:
             try:
-                kept.append(_entity(raw))
+                named.append(_entity(raw))
             except ValueError:
                 dropped += 1
-        entities = kept
+        entities = named
     links = evidence.get("links")
     if links is not None:
         if type(links) is not list or len(links) > 128:
             raise ValueError("Links are a list of at most 128, or None when they weren't read.")
-        kept = []
+        linked: list[tuple[str, tuple[str, str], tuple[str, str]]] = []
         for raw in links:
             if type(raw) is not dict or set(raw) != {"kind", "from", "to"} or type(raw["kind"]) is not str \
                     or not KEY.fullmatch(raw["kind"]):
                 raise ValueError("A link has a kind, from and to.")
             try:
-                kept.append((raw["kind"], _entity(raw["from"]), _entity(raw["to"])))
+                linked.append((raw["kind"], _entity(raw["from"]), _entity(raw["to"])))
             except ValueError:
                 dropped += 1
-        links = kept
+        links = linked
     external = evidence.get("external") or []
     if type(external) is not list or len(external) > 64:
         raise ValueError("External names at most 64 targets.")
@@ -387,7 +387,7 @@ class FlowGraph:
                            if key not in (source, target) and values.get(key) is not None]
         for kind, name in self.entities:
             node(kind, name)
-        links = []
+        links: list[dict[str, Any]] = []
         for kind, first, second in self.links:
             if len(flows) + len(links) >= MAX_EDGES:
                 dropped_edges += 1

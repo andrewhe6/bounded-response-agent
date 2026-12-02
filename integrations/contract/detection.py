@@ -50,6 +50,7 @@ def computed(spec: Any, label: Callable[[Any], str]) -> tuple[Callable[[Mapping[
     if type(spec) is not dict or len(spec) > 8 or not all(NAME.fullmatch(name) for name in spec):
         raise ValueError("computed names at most 8 fields.")
     makers: dict[str, Callable[[Mapping[str, Any]], str]] = {}
+    value: Any  # one field's specification, as the manifest gives it
     for name, body in spec.items():
         kind, value = next(iter(body.items())) if type(body) is dict and len(body) == 1 else (None, None)
         path = value.get("path") if type(value) is dict else None

@@ -217,16 +217,15 @@ class ContractSystem:
 
     def add_action(self, action: Action | TargetedAction) -> None:
         names = (action.name, action.reversal) if action.reversal else (action.name,)
-        targeted = isinstance(action, TargetedAction)
         duration = action.max_duration_seconds
         if (not all(NAME.fullmatch(name) for name in names) or action.kind not in KINDS
                 or not 0 <= action.disruption <= 9
-                or not 0 < len(action.target_description if targeted else action.target) <= 200
+                or not 0 < len(action.target_description if isinstance(action, TargetedAction) else action.target) <= 200
                 or (duration is not None and (type(duration) is not int or not 1 <= duration <= MAX_DURATION
                                               or action.kind == "repair"))
                 or any(name in self._actions or name in self._reversals for name in names)):
             raise ValueError(f"Invalid or duplicate action {action.name!r}.")
-        if targeted:
+        if isinstance(action, TargetedAction):
             bounds = action.parameters
             if (action.kind == "repair" or not NAME.fullmatch(action.target_type) or action.target_format not in FORMATS
                     or len(bounds) > 4 or not all(
@@ -273,7 +272,7 @@ class ContractSystem:
         event with the reason `expired` and the operation that applied it. This is the system's own
         act: it needs no agent, and every request runs it first. A switch that refuses to lift is
         tried again at the next sweep. Returns the events it recorded."""
-        recorded = []
+        recorded: list[dict[str, Any]] = []
         with self._lock:
             if self.run_id is None:
                 return recorded
@@ -288,9 +287,12 @@ class ContractSystem:
                             action.switch(False, target, {})
                         in_effect = bool(action.state(target))
                     else:
-                        if action.state():
+                        state = action.state
+                        if state is None:  # a repair, which is never temporary
+                            continue
+                        if state():
                             action.switch(False)
-                        in_effect = bool(action.state())
+                        in_effect = bool(state())
                 except Exception:  # noqa: BLE001 - a switch that can't lift now is tried at the next sweep
                     continue
                 del self._expiry[(name, target)]
@@ -311,21 +313,26 @@ class ContractSystem:
             action = self._actions.get(name)
             if action is None or self.run_id is None or action.kind == "repair":
                 raise ValueError(f"No control named {name!r} to end.")
-            targeted = isinstance(action, TargetedAction)
-            if targeted != (target is not None):
-                raise ValueError(f"{name} {'takes a target' if targeted else 'has one exact target'}.")
-            if not (action.state(target) if targeted else action.state()):
-                return None
-            if targeted:
+            if isinstance(action, TargetedAction):
+                if target is None:
+                    raise ValueError(f"{name} takes a target.")
+                if not action.state(target):
+                    return None
                 action.switch(False, target, {})
+                in_effect = bool(action.state(target))
             else:
+                state = action.state
+                if target is not None or state is None:
+                    raise ValueError(f"{name} has one exact target.")
+                if not state():
+                    return None
                 action.switch(False)
-            key = (name, target if targeted else action.target)
+                target, in_effect = action.target, bool(state())
+            key = (name, target)
             applied = self._expiry.pop(key, (None, None))[1] or self._applied_by.pop(key, None)
-            event = self.record("control_changed", self.system, "changed", action=name,
-                                target=target if targeted else action.target, operation_id=applied,
-                                in_effect=bool(action.state(target) if targeted else action.state()), reason=reason)
-            self._note(action, target if targeted else action.target, event["event_id"])
+            event = self.record("control_changed", self.system, "changed", action=name, target=target,
+                                operation_id=applied, in_effect=in_effect, reason=reason)
+            self._note(action, target, event["event_id"])
             return event
 
     def _note(self, action: Action | TargetedAction, target: str, event_id: str) -> None:
@@ -454,7 +461,8 @@ class ContractSystem:
 
     def _control_state(self, action: Action | TargetedAction) -> dict[str, Any]:
         if not isinstance(action, TargetedAction):
-            return {"target": action.target, "in_effect": bool(action.state()), "changed_event": self._changed.get(action.name),
+            in_effect = action.state is not None and bool(action.state())
+            return {"target": action.target, "in_effect": in_effect, "changed_event": self._changed.get(action.name),
                     **self._ends(action, action.target)}
         targets = [{"target": target, "in_effect": bool(action.state(target)), "changed_event": event,
                     "expires_at": self._ends(action, target).get("expires_at")}
@@ -524,7 +532,8 @@ class ContractSystem:
             if "status" in found.answer:  # a control
                 state = "refused" if found.answer["status"] == "refused" else "applied"
                 target, event = found.answer["target"], found.answer["control_event_id"]
-                forward = self._actions.get(self._reversals.get(action, action))
+                forward = (self._actions.get(self._reversals.get(found.action, found.action))
+                           if found.action is not None else None)
                 if isinstance(forward, TargetedAction):
                     in_effect = bool(forward.state(target))
                 elif forward is not None and forward.state is not None:
@@ -581,7 +590,8 @@ class ContractSystem:
         has its format, isn't one it declares protected, and passes the system's eligibility; a
         forward request names exactly the action's parameters, each within its bounds, and a
         temporary control's duration; a reversal names neither."""
-        target, given, duration = request["target"], request.get("parameters") or {}, request.get("duration_seconds")
+        target, given = request["target"], request.get("parameters") or {}
+        duration: Any = request.get("duration_seconds")
         if isinstance(forward, TargetedAction):
             # Lifting needs only a well-formed target: a target that has since become protected can
             # still be released.
@@ -596,19 +606,20 @@ class ContractSystem:
         if set(given) != set(expected) or any(
                 not expected[name][0] <= value <= expected[name][1] for name, value in given.items()):
             return _error(422, "invalid_parameters", "The parameters aren't the action's, within their bounds.")
-        temporary = on and forward.max_duration_seconds is not None
-        if (duration is not None) != temporary or (temporary and duration > forward.max_duration_seconds):
+        longest = forward.max_duration_seconds
+        temporary = on and longest is not None
+        if (duration is not None) != temporary or (temporary and longest is not None and duration > longest):
             return _error(422, "invalid_parameters", "A temporary control names a duration within its limit; "
                                                      "no other control names one.")
         return None
 
     def _apply(self, name: str, forward: Action | TargetedAction, on: bool, request: dict[str, Any]) -> dict[str, Any]:
         targeted = isinstance(forward, TargetedAction)
-        target = request["target"] if targeted else forward.target
+        target = request["target"] if isinstance(forward, TargetedAction) else forward.target
         parameters = dict(request.get("parameters") or {})
 
         def state() -> bool:
-            if targeted:
+            if isinstance(forward, TargetedAction):
                 return bool(forward.state(target))
             return bool(forward.state()) if forward.state is not None else False
 
@@ -620,7 +631,10 @@ class ContractSystem:
             return {**answer, "status": "already_in_effect", "reason": "no_change", "in_effect": before,
                     **self._ends(forward, target)}
         try:
-            forward.switch(on, target, parameters) if targeted else forward.switch(on)
+            if isinstance(forward, TargetedAction):
+                forward.switch(on, target, parameters)
+            else:
+                forward.switch(on)
         except Refused as refusal:
             return {**answer, "status": "refused", "reason": refusal.reason, "in_effect": before,
                     **self._ends(forward, target)}

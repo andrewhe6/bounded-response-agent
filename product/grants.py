@@ -35,7 +35,7 @@ class GrantAuthority:
     def __init__(self, checks: Any) -> None:
         self.checks = checks
         self._lock = Lock()
-        self._grants: dict[str, dict] = {}
+        self._grants: dict[str, dict[str, Any]] = {}
         # Bounded autonomy's mode check, set by the server. It is read when a policy grant is
         # issued and once more in consume(), immediately before the Execution agent dispatches the
         # control. Unset, no policy grant is issued or consumed.
@@ -50,7 +50,7 @@ class GrantAuthority:
         except Exception:
             return False
 
-    def _policy_grantable(self, proposal: dict, evidence: Any) -> bool:
+    def _policy_grantable(self, proposal: dict[str, Any], evidence: Any) -> bool:
         """A policy grant's own conditions: the registry and the reviewed policy both let this
         action run under bounded autonomy, before its review date, and the switch is on."""
         try:
@@ -71,13 +71,13 @@ class GrantAuthority:
             grant = self._grants.get(grant_id)
             return grant["expires_at"] if grant else None
 
-    async def _current(self, proposal: dict, report: dict, evidence: Any) -> bool:
+    async def _current(self, proposal: dict[str, Any], report: dict[str, Any], evidence: Any) -> bool:
         try:
             return await self.checks.current(proposal, report, evidence) is True
         except Exception:
             return False
 
-    async def issue(self, proposal: dict, report: dict, evidence: Any, *, kind: str = "human") -> str | None:
+    async def issue(self, proposal: dict[str, Any], report: dict[str, Any], evidence: Any, *, kind: str = "human") -> str | None:
         if kind not in GRANT_KINDS or not self._writable() or not await self._current(proposal, report, evidence):
             return None
         if kind == "policy" and not self._policy_grantable(proposal, evidence):
@@ -98,7 +98,7 @@ class GrantAuthority:
             grant = self._grants.get(grant_id)
             return grant.get("kind") if grant and "proposal" in grant else None
 
-    async def consume(self, grant_id: str, proposal: dict, report: dict, evidence: Any) -> bool:
+    async def consume(self, grant_id: str, proposal: dict[str, Any], report: dict[str, Any], evidence: Any) -> bool:
         with self._lock:
             grant = self._grants.pop(grant_id, None)
         if grant is None:
@@ -119,13 +119,13 @@ class GrantAuthority:
     # trusted code built from a verified execution record; it can't execute a forward action, and
     # a forward grant can't execute a rollback.
 
-    def _rollback_current(self, rollback: dict, references: Any) -> bool:
+    def _rollback_current(self, rollback: dict[str, Any], references: Any) -> bool:
         try:
             return self.checks.rollback_current(rollback, references) is True
         except Exception:
             return False
 
-    def issue_rollback(self, rollback: dict, references: Any) -> str | None:
+    def issue_rollback(self, rollback: dict[str, Any], references: Any) -> str | None:
         if not self._writable() or not self._rollback_current(rollback, references):
             return None
         expires = min(timestamp(rollback["expires_at"]), datetime.now(timezone.utc) + GRANT_LIFETIME)
@@ -136,7 +136,7 @@ class GrantAuthority:
                                       "expires_at": expires.isoformat()}
         return grant_id
 
-    async def consume_rollback(self, grant_id: str, rollback: dict) -> bool:
+    async def consume_rollback(self, grant_id: str, rollback: dict[str, Any]) -> bool:
         with self._lock:
             grant = self._grants.pop(grant_id, None)
         if grant is None or "rollback" not in grant:
@@ -151,13 +151,13 @@ class GrantAuthority:
     # Repair: a one-use grant for one exact repair proposal that trusted code built; it runs
     # neither a forward action nor a rollback, and their grants can't run it.
 
-    def _repair_current(self, repair: dict, references: Any) -> bool:
+    def _repair_current(self, repair: dict[str, Any], references: Any) -> bool:
         try:
             return self.checks.repair_current(repair, references) is True
         except Exception:
             return False
 
-    def issue_repair(self, repair: dict, references: Any) -> str | None:
+    def issue_repair(self, repair: dict[str, Any], references: Any) -> str | None:
         if not self._writable() or not self._repair_current(repair, references):
             return None
         expires = min(timestamp(repair["expires_at"]), datetime.now(timezone.utc) + GRANT_LIFETIME)
@@ -168,7 +168,7 @@ class GrantAuthority:
                                       "expires_at": expires.isoformat()}
         return grant_id
 
-    async def consume_repair(self, grant_id: str, repair: dict) -> bool:
+    async def consume_repair(self, grant_id: str, repair: dict[str, Any]) -> bool:
         with self._lock:
             grant = self._grants.pop(grant_id, None)
         if grant is None or "repair" not in grant:
@@ -180,7 +180,7 @@ class GrantAuthority:
         except (KeyError, TypeError, ValueError):
             return False
 
-    async def available(self, grant_id: str, proposal: dict, report: dict, evidence: Any) -> bool:
+    async def available(self, grant_id: str, proposal: dict[str, Any], report: dict[str, Any], evidence: Any) -> bool:
         """Revalidate a held grant without exposing its ID or spending it."""
         with self._lock:
             grant = self._grants.get(grant_id)

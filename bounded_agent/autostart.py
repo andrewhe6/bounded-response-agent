@@ -20,7 +20,7 @@ import os
 import shutil
 import sys
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Mapping
 from xml.sax.saxutils import escape
 
 from bounded_agent import private, systems
@@ -38,7 +38,7 @@ def program() -> list[str]:
     return [str(Path(sys.executable).resolve()), "-m", "bounded_agent"]
 
 
-def entry_path(home: Path | None = None, platform: str | None = None, environ: dict | None = None) -> Path:
+def entry_path(home: Path | None = None, platform: str | None = None, environ: Mapping[str, str] | None = None) -> Path:
     environ = os.environ if environ is None else environ
     other = environ.get(HOME_ENV)
     home = Path(home or other or Path.home())

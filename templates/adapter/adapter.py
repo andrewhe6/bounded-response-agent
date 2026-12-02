@@ -150,7 +150,8 @@ class Adapter:
                 raise ValueError("A log is a file (\"path\") or one service's output (\"gelf\"), with its map.")
         self.patterns = {id(log): _patterns(log) for log in config["logs"]}
         # GELF: each service's lines, queued by the listener thread until the next poll.
-        self.gelf = {log["gelf"]: collections.deque(maxlen=MAX_QUEUED) for log in config["logs"] if "gelf" in log}
+        self.gelf: dict[str, collections.deque[bytes]] = {log["gelf"]: collections.deque(maxlen=MAX_QUEUED)
+                                                          for log in config["logs"] if "gelf" in log}
         mapped = {rule["event_type"] for log in config["logs"] for rule in log["map"].values()}
         self.contract = ContractSystem(
             system=config["system"], event_prefix=config["event_prefix"], deployment_id=self.deployment_id,

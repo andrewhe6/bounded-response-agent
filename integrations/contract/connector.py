@@ -371,7 +371,7 @@ class ContractConnector:
             action = next((item for item in self.targeted if item["name"] == record["action"]), None)
             aimed = [] if action is None else [event for event in flagged
                                                if lookup(event, action["target_from"]) == record["target"]]
-            if aimed and all(event["sequence"] < record["sequence"] for event in aimed):
+            if action is not None and aimed and all(event["sequence"] < record["sequence"] for event in aimed):
                 answered.append({"action": record["action"], "target": record["target"],
                                  "unit": f"{action['target_type']} {record['target']}",
                                  "control_event_id": record["control_event_id"],
@@ -539,8 +539,9 @@ class ContractConnector:
         """Z4a: what stands in the way of undoing this control now: a control in effect whose own
         requirement it meets (`requires`), a later one in effect that stops everything it stops (so its
         undo could not be verified), or the `mission`. `changed` names each control's last event."""
-        mine = self.model.by_name.get(name) if self.model else None
-        if mine is None or mine["repair"] is not None:
+        model = self.model
+        mine = model.by_name.get(name) if model else None
+        if model is None or mine is None or mine["repair"] is not None:
             return []
         controls = state.get("controls") or {}
         after, found = {**state, "controls": {**controls, name: False}}, []
@@ -548,7 +549,7 @@ class ContractConnector:
         def event(other: str) -> int:
             value = changed.get(other)
             return scanning.sequence(value) if type(value) is str else 0
-        for other in self.model.actions[1:]:
+        for other in model.actions[1:]:
             if other["name"] == name or controls.get(other["name"]) is not True:
                 continue
             requires = other["requires"]
@@ -557,7 +558,7 @@ class ContractConnector:
             if (requires and requires["check"](state) and not requires["check"](after)) or (
                     covers and event(other["name"]) > event(name)):
                 found.append(other["name"])
-        if self.model.mission(state) and not self.model.mission(after):
+        if model.mission(state) and not model.mission(after):
             found.append("mission")
         return found
 
@@ -566,15 +567,17 @@ class ContractConnector:
         undo of each lasting control, Bounded Response's own newest first, then those applied outside it,
         target by target (Z4). A temporary control ends by itself, so it comes last and is offered only
         when a person asks (`auto` is false). `needed_by` names what stands in the way of an undo now."""
-        run, found, temporary = scan.get("run_id"), [], []
+        run = scan.get("run_id")
+        found: list[dict[str, Any]] = []
+        temporary: list[dict[str, Any]] = []
         held = {name: entry for name, entry in (scan.get("controls") or {}).items() if type(entry) is dict}
         state = {"controls": {name: entry.get("in_effect") is True for name, entry in held.items()},
                  "services": _Available(), "healthy": scan.get("healthy") is True}
         changed = {name: entry.get("changed_event") for name, entry in held.items()}
 
         def offer(entry: Any, item: dict[str, Any]) -> None:
-            target = next((each for each in held.get(entry.name, {}).get("targets") or []
-                           if each.get("target") == item["target"]), {})
+            target: dict[str, Any] = next((each for each in held.get(entry.name, {}).get("targets") or []
+                                           if each.get("target") == item["target"]), {})
             (temporary if entry.temporary else found).append({
                 **item, "auto": not entry.temporary, "ends_at": target.get("expires_at") if entry.temporary else None,
                 "needed_by": [] if entry.targeted else self.needed_by(entry.name, state, changed)})
@@ -583,9 +586,9 @@ class ContractConnector:
             found.append({"key": scan["service_down_event"], "kind": "repair", "origin": "agent", "action": entry.name,
                           "target": entry.target, "reverses": None, "run_id": run, "proposal_id": None})
         for record in reversed(executions):
-            entry = self.catalog.forward(record["action"])
-            if entry is not None and record["reversal"]:
-                offer(entry, {"key": record["control_event_id"], "kind": "rollback", "origin": "agent",
+            forward = self.catalog.forward(record["action"])
+            if forward is not None and record["reversal"]:
+                offer(forward, {"key": record["control_event_id"], "kind": "rollback", "origin": "agent",
                               "action": record["reversal"], "target": record["target"], "reverses": record["action"],
                               "run_id": record["run_id"], "proposal_id": record["proposal_id"]})
         mine = {(record["action"], record["target"]) for record in executions}

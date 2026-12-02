@@ -264,10 +264,10 @@ class WarehouseConnector:
                           "auto": True, "ends_at": None, "needed_by": needed_by(record["action"], applied)})
         mine = {record["action"] for record in executions}
         for name, event_id in (scan.get("outside_events") or {}).items():
-            entry = actions.forward(name)
-            if event_id and entry is not None and name not in mine:
+            outside = actions.forward(name)
+            if event_id and outside is not None and name not in mine:
                 found.append({"key": event_id, "kind": "rollback", "origin": "outside",
-                              "action": entry.reversal, "target": entry.target, "reverses": name,
+                              "action": outside.reversal, "target": outside.target, "reverses": name,
                               "run_id": run, "proposal_id": None, "auto": True, "ends_at": None,
                               "needed_by": needed_by(name, applied)})
         return found

@@ -104,6 +104,11 @@ def label(name) -> str:
     return known or (str(name)[:60] if name is not None else "?")
 
 
+def registered(name) -> Action | None:
+    """The registered action of that name, whatever its kind, or None."""
+    return REGISTRY.get(name)
+
+
 def forward(name) -> Action | None:
     """The registered forward action of that name, or None. A reversal or a repair never is one."""
     entry = REGISTRY.get(name) if type(name) is str else None
