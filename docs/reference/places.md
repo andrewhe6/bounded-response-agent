@@ -7,14 +7,14 @@ here, or a row has no place.
 
 A place is named by its view in the sidebar (DASH-10). On a system's dashboard: *Now*, the bar above it with the mode,
 the records (*Incidents*, *Decision history*, *Evidence*, *Activity log*, *Audit*) and the system (*Controls*, *Policy*,
-*Map*, *Model use*, *Connection*). On the hub: *Waiting for you*, each system's own view, *Attach a system* and
-*Built-in demo*.
+*Map*, *Model use*, *Connection*). On the hub, one attached system at a time: its view, picked in the sidebar, then
+*Attach a system* and *Built-in demo*.
 
 | Command | What it does | Dashboard | Hub | Route |
 | --- | --- | --- | --- | --- |
 | `setup` | Creates the private folder and asks for the model key | Terminal only: shown with why | Terminal only | none: a key never passes through a browser |
 | `check` | The setup and the system check, read-only | Controls: *Check the system* | A system's view: *Check* | `GET /api/system-check`; hub `POST /api/check` |
-| `version` | The version, the folders, the lock's digest | The hub shows it | Footer | hub `GET /api/systems` |
+| `version` | The version, the folders, the lock's digest | The hub shows it | The sidebar's foot | hub `GET /api/systems` |
 | `demo` | The built-in demo, started; `demo stop` stops it | | Built-in demo: *Start the built-in demo*, *Stop the built-in demo* | hub `POST /api/demo` |
 | `demo attack` | The built-in demo's attack | Terminal only: a lab operator's action | Shown as its command | none |
 | `attach` | Attaches a system | | *Attach a system*: its questions asked on the page; compose runs only with the box ticked | hub `POST /api/attach` |
@@ -23,7 +23,7 @@ the records (*Incidents*, *Decision history*, *Evidence*, *Activity log*, *Audit
 | `draft` | A manifest from a running system (review drafts it when it has none) | | *Review* | hub `POST /api/review` |
 | `verify-system` | Checks a running system against the agent contract, read-only | Controls: *Check the system* | A system's view: *Check* | `GET /api/system-check` |
 | `detach` | Stops its instance and removes its folders, after asking | | *Detach*, with the same two questions | hub `POST /api/detach` |
-| `list`, `status` | The attached systems, their instances and stages | | *Every system*, and the sidebar | hub `GET /api/systems` |
+| `list`, `status` | The attached systems, their instances and stages | | The sidebar: each system, with what waits there | hub `GET /api/systems` |
 | `start`, `stop` | Its instance in the background | | *Start its instance*, *Stop its instance* | hub `POST /api/lifecycle` |
 | `serve` | Runs an instance in this terminal | Terminal only: shown with why | Terminal only | none |
 | `disable`, `enable` | Disables an instance in place, or enables it | Controls: *Disable*, *Enable* | A system's view: *Disable*, *Enable* | `POST /api/agent/pause` |
@@ -31,7 +31,7 @@ the records (*Incidents*, *Decision history*, *Evidence*, *Activity log*, *Audit
 | `dashboard` | The hub | | The hub itself | |
 | `history` | Its decisions, one, or an export (`--export`, `--captures`) | Decision history, with *Download the decisions* | | `GET /api/history`, `/api/history/export` |
 | `history --reseal` | A new chain, once you looked at what changed | Terminal only: shown with why | | none |
-| `requests` | What waits, what expired; `--dismiss`; `--details` | Now: *Your turn*, *Dismiss*, *Dismiss all*, a request's *Details* | *Waiting for you* | `GET /api/inbox`, `POST /api/inbox/dismiss`, `GET /api/response` |
+| `requests` | What waits, what expired; `--dismiss`; `--details` | Now: *Your turn*, *Dismiss*, *Dismiss all*, a request's *Details* | A system's view: *Waiting for you* | `GET /api/inbox`, `POST /api/inbox/dismiss`, `GET /api/response` |
 | `approve`, `reject` | Answers one request exactly | *Your turn*: *Approve*, *Reject* | *Approve*, *Reject* | `POST /api/response/review`, `/api/inbox/review`, `/api/rollback/review` |
 | `undo` | Asks for an undo or a repair | Now: *In effect*, *Propose* | A system's view: *Propose its undo* | `POST /api/rollback/request` |
 | `choose` | Another eligible option | A request's *Details*: the comparison's *Choose* | A system's view: *Choose* | `POST /api/response/choose` |

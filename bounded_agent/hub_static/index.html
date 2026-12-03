@@ -13,11 +13,8 @@
     <nav class="sidebar" aria-label="Systems">
       <div class="side-brand">
         <h1>Bounded Response</h1>
-        <p class="side-system">All systems</p>
+        <p class="side-system">Attached systems</p>
       </div>
-      <ul class="side-nav">
-        <li><a href="#waiting" data-view="waiting">Waiting for you <span class="count" id="nav-waiting" hidden></span></a></li>
-      </ul>
       <p class="side-group" id="nav-systems">Systems</p>
       <ul class="side-nav" id="nav-system-list" aria-labelledby="nav-systems"></ul>
       <p class="side-group" id="nav-add">Add</p>
@@ -34,19 +31,8 @@
     <main class="content">
       <p id="problem" class="problem" role="status" hidden></p>
 
-      <section class="view" id="view-waiting" aria-labelledby="waiting-title">
-        <h2 class="view-title" id="waiting-title" tabindex="-1">Waiting for you</h2>
-        <p class="view-note">What every attached system asks of you. Each answer goes through that system's own checks, as on its
-          own dashboard.</p>
-        <div class="groups-one" id="waiting" aria-live="polite"><p class="muted">Reading the agents…</p></div>
-        <section class="panel" aria-labelledby="every-title">
-          <h3 id="every-title">Every system</h3>
-          <div id="overview-table"></div>
-        </section>
-      </section>
-
-      <section class="view" id="view-system" aria-labelledby="system-title" hidden>
-        <div id="system-view"></div>
+      <section class="view" id="view-system" aria-labelledby="system-title">
+        <div id="system-view"><p class="muted">Reading the agents…</p></div>
       </section>
 
       <section class="view" id="view-attach" aria-labelledby="attach-title" hidden>

@@ -1,7 +1,8 @@
 // The hub (Q22a): every attached system's instance on one page. It reads /api/systems every two seconds and
 // sends only Approve, Reject (with an optional reason), Dismiss, Choose, Undo, Analyze now, Map again, the mode and
 // Disable or Enable; the hub reaches each instance with that instance's own token, which never comes to this page.
-// DASH-10: a sidebar moves between what waits on every system, one system's own view, attaching and the demo.
+// DASH-10: one attached system at a time. The sidebar lists them, each with what waits there; picking one shows it
+// alone. Attaching and the demo have views of their own.
 
 const TOKEN = document.querySelector('meta[name="hub-token"]').content;
 const HEADERS = { 'X-Hub-Token': TOKEN, 'Content-Type': 'application/json' };
@@ -194,8 +195,9 @@ function systemView(row) {
     h('h2', { class: 'view-title', id: 'system-title', tabindex: '-1' }, row.system),
     h('p', { class: 'view-note' }, h('span', { class: `state ${row.state === 'paused' ? 'paused' : ''}` }, stateWords(row)),
       row.mode ? ` · mode: ${modeWords(row.mode)}` : '',
-      row.stage ? ` · stage: ${row.stage === 'paused' ? 'disabled' : row.stage.replace(/_/g, ' ')}` : '',
-      row.link ? [' · ', h('a', { href: row.link, target: '_blank', rel: 'noopener noreferrer' }, 'its dashboard')] : null),
+      row.stage ? ` · stage: ${row.stage === 'paused' ? 'disabled' : row.stage.replace(/_/g, ' ')}` : ''),
+    row.link ? h('p', null, h('a', { class: 'button-link', href: row.link, target: '_blank', rel: 'noopener noreferrer' },
+      'Open its dashboard'), h('span', { class: 'muted' }, ' its incidents, records, map and controls')) : null,
     row.problem ? h('p', { class: 'problem' }, row.problem) : null,
     row.notice ? h('p', { class: 'problem' }, row.notice) : null,
     h('div', { class: 'groups' },
@@ -213,30 +215,6 @@ function systemView(row) {
   ];
 }
 
-// What waits on every system: a card for each system that asks something; what lapsed, folded below.
-function waitingView() {
-  const asking = rows.filter((row) => row.waiting.length);
-  const cleared = rows.filter((row) => (row.expired || []).length);
-  return [...(asking.length ? asking.map((row) => group(row.system,
-    h('p', { class: 'muted' }, h('a', { href: `#system/${encodeURIComponent(row.system)}` }, `${row.system}'s own view`),
-      row.link ? [' · ', h('a', { href: row.link, target: '_blank', rel: 'noopener noreferrer' }, 'its dashboard')] : null),
-    ...row.waiting.map((item) => request(row.system, item))))
-    : [h('p', { class: 'calm' }, rows.length ? 'Nothing waits for you on any system.' : 'No system is attached yet: Attach a system.')]),
-  ...cleared.map((row) => h('div', { class: 'lapsed-of' }, h('span', { class: 'muted' }, `${row.system}: `), lapsed(row)))];
-}
-
-function overviewTable() {
-  if (!rows.length) return h('p', { class: 'muted' }, 'No system is attached yet.');
-  return h('div', { class: 'table-wrap' }, h('table', { class: 'table' },
-    h('thead', null, h('tr', null, ['System', 'State', 'Mode', 'Stage', 'Waiting', 'Its dashboard']
-      .map((name) => h('th', { scope: 'col' }, name)))),
-    h('tbody', null, rows.map((row) => h('tr', null,
-      h('td', null, h('a', { href: `#system/${encodeURIComponent(row.system)}` }, row.system)),
-      h('td', null, stateWords(row)), h('td', null, row.mode ? modeWords(row.mode) : '–'),
-      h('td', null, row.stage ? row.stage.replace(/_/g, ' ') : '–'), h('td', null, String(row.waiting.length)),
-      h('td', null, row.link ? h('a', { href: row.link, target: '_blank', rel: 'noopener noreferrer' }, 'open') : '–'))))));
-}
-
 let rows = [];
 const drawn = {};
 
@@ -248,19 +226,21 @@ function once(name, data, draw) {
   draw();
 }
 
-// The address names the view: #waiting, #system/<name>, #attach or #demo.
+// The address names the view: #system/<name>, #attach or #demo.
 function route() {
   const hash = decodeURIComponent(window.location.hash.replace(/^#/, ''));
   if (hash.startsWith('system/')) return { view: 'system', system: hash.slice('system/'.length) };
-  return { view: ['attach', 'demo'].includes(hash) ? hash : 'waiting', system: null };
+  return { view: ['attach', 'demo'].includes(hash) ? hash : 'system', system: null };
+}
+
+// The system the hub opens on: one with something waiting, else the first; none: attach one.
+function first() {
+  const pick = rows.find((row) => row.waiting.length) || rows[0];
+  return pick ? `#system/${encodeURIComponent(pick.system)}` : '#attach';
 }
 
 function renderNav() {
   const at = route();
-  const total = rows.reduce((sum, row) => sum + row.waiting.length, 0);
-  const count = document.getElementById('nav-waiting');
-  count.hidden = total === 0;
-  count.replaceChildren(String(total), h('span', { class: 'sr-only' }, ' waiting'));
   once('nav', [rows.map((row) => [row.system, row.state, row.waiting.length]), at], () => {
     document.getElementById('nav-system-list').replaceChildren(...rows.map((row) => h('li', null,
       h('a', { href: `#system/${encodeURIComponent(row.system)}`, 'aria-current': at.system === row.system ? 'page' : null },
@@ -275,13 +255,10 @@ function renderNav() {
 }
 
 function render() {
+  if (route().view === 'system' && !route().system) window.history.replaceState(null, '', first());  // the address keeps it
   const at = route();
-  for (const view of ['waiting', 'system', 'attach', 'demo']) document.getElementById(`view-${view}`).hidden = view !== at.view;
+  for (const view of ['system', 'attach', 'demo']) document.getElementById(`view-${view}`).hidden = view !== at.view;
   renderNav();
-  once('waiting', rows.map((row) => [row.system, row.link, row.waiting, row.expired]), () =>
-    document.getElementById('waiting').replaceChildren(...waitingView()));
-  once('overview', rows.map((row) => [row.system, row.state, row.mode, row.stage, row.waiting.length, row.link]), () =>
-    document.getElementById('overview-table').replaceChildren(overviewTable()));
   if (at.view === 'system') {
     const row = rows.find((item) => item.system === at.system);
     once('system', [at.system, row || null], () => document.getElementById('system-view').replaceChildren(

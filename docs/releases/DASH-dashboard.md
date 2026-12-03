@@ -222,10 +222,12 @@ What changed:
   *Analyses*, *The watch*, *This instance*, *Unusual activity in the counters*, *The system check*, and what is *Kept in
   the terminal*. **Policy** explains the three modes and holds the suggestions and the draft editor. **Map** holds the
   map and the flows. **Connection** holds the connected system and the operations journal with the writer lease.
-- **The hub** has the same sidebar: **Waiting for you** (every system's requests, what expired folded per system, and a
-  table of every system), one link per system with its state and count, **Attach a system** and **Built-in demo**. A
-  system's own view groups *Waiting for you*, *Mode*, *Analyses*, *Its instance*, *Review and pin* and *Detach*, the
-  last on its own. A view is redrawn only when what it shows changed, so a button keeps its focus, and a check's lines
+- **The hub** has the same sidebar and shows one attached system at a time (Person A asked for that once they had tried
+  it, over a first version with a combined *Waiting for you* view and a table of every system). The sidebar lists the
+  systems, each with its state and how many requests wait there; the hub opens on one that has something waiting, else
+  the first, and stays there until you pick another. A system's view has *Open its dashboard* at the top, then
+  *Waiting for you*, *Mode*, *Analyses*, *Its instance*, *Review and pin* and *Detach*, the last on its own.
+  **Attach a system** and **Built-in demo** have views of their own. A view is redrawn only when what it shows changed, so a button keeps its focus, and a check's lines
   and a review's flow stay on the page (before, the two-second redraw wiped them).
 
 Nothing a person can do changed: every button posts to the same route with the same confirmation, the parity test
@@ -234,10 +236,11 @@ route, check, grant or record changed.
 
 Screenshots, with a request waiting: [before (DASH-4)](DASH-screens/dashboard-after-light.png),
 [after](DASH-screens/sidebar-now-light.png), [after, dark](DASH-screens/sidebar-now-dark.png),
-[Controls](DASH-screens/sidebar-controls.png), [a narrow window](DASH-screens/sidebar-narrow.png); the hub's
-[Waiting for you](DASH-screens/hub-sidebar-waiting.png) and [a system's view](DASH-screens/hub-sidebar-system.png).
+[Controls](DASH-screens/sidebar-controls.png), [a narrow window](DASH-screens/sidebar-narrow.png); the hub, showing
+[one system](DASH-screens/hub-sidebar-system.png).
 
-Checks: `tests/browser/` 12 in Chromium (a new one walks every view: one shows at a time, the sidebar marks it, the
-address names it, Back returns, the Now link counts what waits, a card's Details show its comparison), with axe-core's
-rules on every view in both themes and on the hub; the Node tests (32) for the address-to-view mapping and when the
-steps show. No live model call.
+Checks: `tests/browser/` 13 in Chromium (one walks every view of the dashboard: one shows at a time, the sidebar marks
+it, the address names it, Back returns, the Now link counts what waits, a card's Details show its comparison; one
+shows the hub opening on the system that has something waiting, alone), with axe-core's rules on every view in both
+themes and on the hub; the Node tests (32) for the address-to-view mapping and when the steps show. No live model
+call.
