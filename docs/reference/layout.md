@@ -218,6 +218,7 @@ missing. Two rules shape the layout:
 | `tests/repository/` | Rules of the repository: words, docs, layout, the core's boundary, the type checker's configuration |
 | `tests/support/` | Shared helpers: systems run in process, fake model replies, dashboards |
 | `tests/js/` | The dashboard's pure functions, with Node when it is installed |
+| `tests/browser/` | The dashboard and the hub in Chromium, with Playwright when it is installed (DASH-1) |
 | `tests/fixtures/` | Vendored lab code and test manifests, pinned by `SOURCE.json` or a lock |
 | `tests/warehouse_evidence/` | The recorded warehouse evidence (W01 to W09) that tests and replays read, under neutral labels, kept apart from the answer keys |
 | `tests/warehouse_evaluation/`, `tests/portal_evaluation/`, `tests/signin_evaluation/`, `tests/range_evaluation/` | Answer keys, which nothing a model sees may read |

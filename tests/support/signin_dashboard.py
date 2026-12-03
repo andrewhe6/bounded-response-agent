@@ -41,10 +41,9 @@ def connect(tmp_path: Path, system: SignInSystem | None = None) -> SimpleNamespa
                                                                       manifests=MANIFESTS))
 
 
-@pytest.fixture
-def s(tmp_path, monkeypatch):
-    env = connect(tmp_path)
-    journal = RuntimeJournal(tmp_path / "journal")
+def scripted(env: SimpleNamespace, journal: RuntimeJournal, monkeypatch) -> tuple[list, dict]:
+    """The dashboard's agents with scripted models over `env`'s sign-in app: the calls made, and the choice the
+    Response agent's model makes (a test sets `action`, `target` and the rest)."""
     calls, choice = [], {}
 
     async def fake_investigation(client, run_id, minutes, progress):
@@ -86,6 +85,13 @@ def s(tmp_path, monkeypatch):
     monkeypatch.setattr(deps, "run_live_response", fake_response)
     monkeypatch.setattr(deps, "load_settings", settings)
     monkeypatch.setattr(deps, "RuntimeJournal", lambda: journal)
+    return calls, choice
+
+
+@pytest.fixture
+def s(tmp_path, monkeypatch):
+    env = connect(tmp_path)
+    calls, choice = scripted(env, RuntimeJournal(tmp_path / "journal"), monkeypatch)
     app = create_app(watch_loop=False, connector=env.connector)
     app.state.watch.reader = env.connector.reader()
     contract_tools.captures._captures.clear()

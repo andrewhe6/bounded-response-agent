@@ -1,0 +1,22 @@
+# DASH: a dashboard that shows its work
+
+Tier 2's second area (revision 16, decisions D69–D71): the agents' steps on the page, a request answerable only once
+its incident is decided, one place for your turn on a cleaner page, its states, keys and accessibility, every action
+in both the page and the terminal, the hub's attach and review, and a policy editor that only drafts.
+
+## Checks in a browser (DASH-1, 2026-12-02)
+
+`tests/browser/` drives the dashboard and the hub in Chromium through Playwright for Python, against a dashboard
+served on a loopback port (`tests/support/served.py`: the in-process sign-in app and the suite's scripted agents
+under a real HTTP server) and a hub whose systems are stand-ins. Each check fails on a console error or a resource the
+page's content security policy refuses; Playwright's expectations read the page without running a script in it, so
+the policy needn't be loosened for the checks.
+
+**Why the dependency.** The suite checked the page's modules as pure functions (Node, `tests/js/`) and its routes
+(Starlette's test client), never the page itself: what a person sees after the modules run, what a button does
+through its confirmation, focus and keys. Playwright is the smallest dependable way to drive a real browser from
+Python: one package (`playwright==1.65.3`, which needs only `greenlet`) and a browser it downloads
+(`python -m playwright install chromium`, about 124 MB, outside the repository). It is pinned in
+`requirements.txt` and the `test` extra beside mypy and coverage.py, never in the wheel or the release's lock, and
+optional as Node is: without it or its browser, `tests/browser/` is skipped. `dev/release_check.py --browser`
+requires it.

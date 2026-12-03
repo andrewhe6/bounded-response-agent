@@ -35,7 +35,7 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest==9.1.1", "setuptools==84.2.1", "ruff==0.17.6", "pip-audit==2.10.1", "mypy==2.4.1",
-        "coverage==7.18.0"]
+        "coverage==7.18.0", "playwright==1.65.3"]
 
 [project.scripts]
 bounded-agent = "bounded_agent.cli:main"

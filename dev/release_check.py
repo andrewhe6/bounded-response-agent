@@ -8,6 +8,7 @@ Run it from a clone:
     python dev/release_check.py --labs ../bounded-response-docker --docker
                                                             and each lab's verify.py in Docker
     python dev/release_check.py --linux                     and the suite on Linux, in a container (CODE-3)
+    python dev/release_check.py --browser                   and the browser checks, which must run (DASH-1)
 
 Each step prints one line with what it counted; together they are the numbers a release record names. The audit and
 the wheel's install read the package index (uv's cache first). The wheel is built from a copy of the tree, as
@@ -19,8 +20,9 @@ checked, and is taken down with its volumes and the images it built. A lab proje
 gate before anything starts: stop it first. The environment reaches each lab, so a port another program holds can be
 moved the lab's own way (`LAB_CONSOLE_PORT=8768` for the warehouse's console). Without the identities attach
 provisions, a lab's control checks say they were skipped, and the gate counts them. With --linux, the suite runs
-again in a throwaway python:3.14 container (dev/linux_suite.py), whose image build reads the package index. Never a
-workflow (D12).
+again in a throwaway python:3.14 container (dev/linux_suite.py), whose image build reads the package index. With
+--browser, tests/browser/ runs on its own and fails when Playwright or its Chromium is missing, where the suite skips
+it. Never a workflow (D12).
 """
 
 from __future__ import annotations
@@ -247,6 +249,16 @@ def check_docker(runner: Runner, labs: Path, lab: Lab) -> Result:
         runner(base + ["down", "--volumes", "--rmi", "local"], cwd=folder, timeout=600)
 
 
+def check_browser(runner: Runner) -> Result:
+    """DASH-1: the dashboard and the hub in Chromium; a skip here is a failure, since --browser asked for them."""
+    code, output = runner([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(ROOT / "tests" / "browser")],
+                          timeout=1800)
+    result = suite_result(code, output)
+    if result.ok and "skipped" in result.summary:
+        return Result(False, f"{result.summary}: install Playwright and python -m playwright install chromium", output)
+    return result
+
+
 def check_linux(runner: Runner) -> Result:
     """The offline suite on Linux (CODE-3): its last line, as pytest printed it there."""
     return suite_result(*runner([sys.executable, str(ROOT / "dev" / "linux_suite.py")], timeout=3600))
@@ -263,6 +275,8 @@ def plan(args: argparse.Namespace, runner: Runner, work: Path) -> list[tuple[str
         ("audit", lambda: check_audit(runner)),
         ("wheel", lambda: check_wheel(runner, work)),
     ]
+    if args.browser:
+        steps.append(("browser checks", lambda: check_browser(runner)))
     if args.linux:
         steps.append(("suite on Linux", lambda: check_linux(runner)))
     if args.labs:
@@ -292,6 +306,7 @@ def main(argv: list[str] | None = None, runner: Runner = run) -> int:
                         help="a bounded-response-docker clone: its tests and each lab's verify.py too")
     parser.add_argument("--docker", action="store_true", help="also each lab's verify.py in Docker (needs --labs)")
     parser.add_argument("--linux", action="store_true", help="also the offline suite on Linux, in a container")
+    parser.add_argument("--browser", action="store_true", help="also the browser checks, which must run (DASH-1)")
     args = parser.parse_args(argv)
     if args.docker and not args.labs:
         parser.error("--docker needs --labs")

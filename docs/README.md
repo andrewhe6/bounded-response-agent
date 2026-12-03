@@ -89,5 +89,6 @@ each old task ID went.
   [FIX: the live checks](releases/FIX-checks.md), [SKILL: skills, measured live](releases/SKILL-skills.md),
   [DEMO: the 10-minute demo, rehearsed live](releases/DEMO-rehearsal.md),
   [CODE: checks that find mistakes first](releases/CODE-health.md),
-  [SPEED: stage times, before and after](releases/SPEED-timing.md)
+  [SPEED: stage times, before and after](releases/SPEED-timing.md),
+  [DASH: a dashboard that shows its work](releases/DASH-dashboard.md)
 - [The scorecard](evaluation/scorecard.md): decisions with and without precedents, and prompt injection
