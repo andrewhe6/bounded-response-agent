@@ -20,3 +20,7 @@ button.ghost { background: #fff; color: var(--accent); }
 dialog { max-width: 32rem; border: 1px solid var(--line); border-radius: 6px; }
 textarea { width: 100%; font: inherit; }
 menu { display: flex; justify-content: flex-end; gap: 0.5rem; padding: 0; }
+
+/* D69 (DASH-3): a request whose incident is still being decided */
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+.notice.deciding { font-style: italic; }

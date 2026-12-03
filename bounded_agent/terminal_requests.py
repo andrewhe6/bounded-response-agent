@@ -41,19 +41,20 @@ def waiting(system: str, response: dict[str, Any], inbox: dict[str, Any], restor
                      "past": card_lines(proposal.get("precedents"), proposal["action"], proposal["target"]),
                      "techniques": countermeasures.lines(proposal),
                      "events": [*proposal.get("event_ids", []), *proposal.get("anomaly_ids", [])][:5],
-                     "expires_at": proposal.get("expires_at")})
+                     "expires_at": proposal.get("expires_at"), "deciding": response.get("deciding")})
     for item in inbox.get("waiting") or []:
         rows.append({"system": system, "id": item["action_id"], "where": "inbox", "proposal": item,
                      "action": item["action"], "target": item["target"], "values": _values(item),
                      "why": "; ".join(item.get("why") or []) or "it needs your exact approval",
                      "past": list(item.get("past") or []), "techniques": list(item.get("techniques") or []),
-                     "events": list(item.get("event_ids") or [])[:5], "expires_at": item.get("expires_at")})
+                     "events": list(item.get("event_ids") or [])[:5], "expires_at": item.get("expires_at"),
+                     "deciding": item.get("deciding")})
     undo = restore.get("proposal")
     if restore.get("status") == "proposed" and undo:
         rows.append({"system": system, "id": undo["rollback_id"], "where": "undo", "proposal": undo,
                      "action": undo["action"], "target": undo["target"], "values": "no values",
                      "why": "every undo needs your exact approval", "past": [], "techniques": [], "events": [],
-                     "expires_at": undo.get("expires_at")})
+                     "expires_at": undo.get("expires_at"), "deciding": None})
     return rows
 
 
@@ -69,6 +70,8 @@ def show(row: dict[str, Any], say: Callable[[str], None]) -> None:
     for line in row.get("techniques") or []:  # T8: what it counters, from D3FEND
         say(f"  {line}")
     say(f"  evidence: {', '.join(row['events']) or 'none named'}; expires {row['expires_at'] or 'with its evidence'}")
+    if row.get("deciding"):  # D69: not answerable yet
+        say(f"  not yet: {row['deciding']} is still deciding this incident; answer it once it is done")
 
 
 def dismiss_expired(action_id: str, found: list[Agent], say: Callable[[str], None]) -> int:

@@ -51,7 +51,8 @@ class Contain(Stage):
                     or self.response_state["status"] == "running" or self.executor_state["status"] == "running"
                     or self.rollback_state["status"] == "running"):
                 return False
-            return await self.contain_now(rule, flags)
+            with self.deciding_incident(self.incidents.current_id(), "trusted code's contain first"):
+                return await self.contain_now(rule, flags)
 
     async def contain_now(self, rule: str, flags: list[dict[str, Any]]) -> bool:
         flagged_at = min((item["at"] for item in flags if item.get("at")), default=None)

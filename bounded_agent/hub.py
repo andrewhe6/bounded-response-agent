@@ -78,8 +78,8 @@ def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str
     row["timing"] = {"incident_id": timed.get("incident_id"), "lines": list(timed.get("lines") or [])[:20]} if timed else None
     waiting = terminal.waiting(record.system, overview.get("response") or {}, overview.get("inbox") or {},
                                overview.get("restore") or {})
-    row["waiting"] = [{key: item[key] for key in ("id", "where", "action", "target", "values", "why", "past", "techniques",
-                                                  "events", "expires_at")} for item in waiting]
+    row["waiting"] = [{key: item.get(key) for key in ("id", "where", "action", "target", "values", "why", "past",
+                                                      "techniques", "events", "expires_at", "deciding")} for item in waiting]
     return row
 
 

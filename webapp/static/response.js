@@ -3,6 +3,7 @@
 // under "Evidence and all options". Approval goes through an in-page confirmation that names the exact action
 // and target; the server then holds the one-use grant.
 
+import { decidingWords } from './inbox.js';
 import { byId, fill, h, show } from './dom.js';
 import { FUNCTIONS, actionLabel, humanize, localTime, preconditionLabel, shortFlow, shortId } from './format.js';
 
@@ -290,9 +291,10 @@ export function renderResponse(overview, act) {
     proposal.plan_next ? h('p', { class: 'notice info' }, `Step 1 of 2. Once this is verified, Bounded Response analyzes again and proposes ${actionLabel(proposal.plan_next)}, which the system's own rules allow only after this step.`) : null,
     (proposal.less_disruptive_eligible || []).length ? h('p', { class: 'notice warn' },
       `A less disruptive option would also stop the activity: ${proposal.less_disruptive_eligible.map(actionLabel).join(', ')}.`) : null,
+    awaiting && !monitoring && response.deciding ? h('p', { class: 'notice info deciding' }, decidingWords(response.deciding)) : null,
     awaiting && !monitoring ? h('div', { class: 'actions' },
-      h('button', { type: 'button', id: 'response-approve', onclick: () => act.approve(proposal) }, `Approve and execute: ${actionLabel(proposal.action)}`),
-      h('button', { type: 'button', class: 'ghost', id: 'response-reject', onclick: () => act.reject(proposal) }, 'Reject'),
+      h('button', { type: 'button', id: 'response-approve', disabled: Boolean(response.deciding), onclick: () => act.approve(proposal) }, `Approve and execute: ${actionLabel(proposal.action)}`),
+      h('button', { type: 'button', class: 'ghost', id: 'response-reject', disabled: Boolean(response.deciding), onclick: () => act.reject(proposal) }, 'Reject'),
       h('span', { class: 'muted' }, 'Expires in ', countdownSpan(proposal.expires_at))) : null,
     h('h3', null, 'Why'), whyView(proposal, act),
     h('h3', null, 'Impact'), h('p', null, proposal.mission_impact),

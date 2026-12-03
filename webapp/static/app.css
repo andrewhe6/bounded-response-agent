@@ -347,3 +347,4 @@ ul.inbox .actions { display: flex; gap: 0.5rem; }
 .agent-steps time { font-family: var(--mono); font-size: 0.76rem; }
 .agent-steps .chip { justify-self: start; }
 .agent-steps .step-text { overflow-wrap: anywhere; }
+.notice.deciding { font-style: italic; }

@@ -34,3 +34,15 @@ follow-up's finding. They are kept with their incident in the store (`incident_s
 pruned with their incident, so a closed incident shows them too (`/api/incidents/{id}`), and `follow <system>
 --steps` prints the same lines. Everything is written as text; a model's words are quoted; no prompt, skill text,
 token or grant is in a step, and showing them calls no model.
+
+## Decide once the Response agent is done (DASH-3, 2026-12-02)
+
+Every proposal carries its incident. While something decides an incident (the Response agent's stage with its rounds
+and a correction, a re-think, contain first's pick, the Policy Gate and the automatic checks after it), none of that
+incident's requests can be answered: the card's and the inbox's routes refuse with `deciding`, which the dashboard,
+the hub and the terminal show as a greyed-out request with the line "the Response agent is still deciding this
+incident", and the terminal's `requests` and `follow` say plainly. On the way out, each waiting request of the
+incident gets the time back, so its lifetime didn't run. Requests of other incidents stay answerable; an approval
+among them waits for the running stage (FIX-10), now its next boundary (SPEED-4). Tests:
+`tests/webapp/test_deciding.py` (the routes, the views, the terminal and the hub) and `tests/browser/` (no button
+decides while the Response agent works). MCP has no answer tool: approving is a person's.

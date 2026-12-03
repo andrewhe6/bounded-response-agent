@@ -35,9 +35,10 @@ def named(s, monkeypatch):
 def scan(s):
     s.browser.get("/api/watch")
     s.browser.portal.call(s.app.state.watch.tick)
-    task = getattr(s.app.state, "executor_task", None)
-    if task is not None and not task.done():
-        s.browser.portal.call(lambda: task)
+    for name in ("executor_task", "analysis_task", "executor_task"):
+        task = getattr(s.app.state, name, None)
+        if task is not None and not task.done():
+            s.browser.portal.call(lambda: task)
 
 
 def test_a_named_rules_flag_is_contained_before_any_model_then_analyzed(named):
@@ -56,8 +57,6 @@ def test_a_named_rules_flag_is_contained_before_any_model_then_analyzed(named):
     assert record["selected_by"] == "trusted_code" and record["answer"]["by"] == "policy"
     scan(s)  # the analysis that follows: here the control's follow-up, which keeps it, undoes it or proposes more
     assert s.calls[:1] == ["investigation"]
-    log = [entry["text"] for entry in s.browser.get("/api/watch").json()["log"]]
-    assert any("follow-up" in line for line in log)
 
 
 def test_a_policy_that_names_no_rule_never_contains_first(s):

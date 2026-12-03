@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import asyncio
 import secrets
-from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from contextlib import contextmanager
+from datetime import datetime, timedelta
+from time import monotonic
+from typing import TYPE_CHECKING, Any, Iterator
 
 from product import steps as agent_steps
 from product import timing
@@ -77,6 +79,7 @@ class State:
         self.analysis_evidence = None  # the capture the current analysis's Investigation read (Q16)
         self.analysis_incident: str | None = None  # SPEED-1: the incident the current analysis's times go to
         self.at_boundary = False  # SPEED-4: the analysis holds between its stages while an approval goes
+        self.deciding: dict[str, dict[str, Any]] = {}  # D69 (DASH-3): incident -> what decides it, since when
         self.inbox: list[dict[str, Any]] = []  # Q12: requests parked to wait for the operator
         self.approval_hold: dict[str, Any] | None = None  # an approval being sent again goes first (Inbox)
         self.plan_progress: dict[str, Any] | None = None  # Q13: an approved plan's next step, if any
@@ -209,6 +212,48 @@ class State:
     def trace_steps(self, agent: str, entry: dict[str, Any]) -> None:
         for words in agent_steps.trace_words(agent, entry):
             self.step(agent, words)
+
+    @contextmanager
+    def deciding_incident(self, incident_id: str | None, what: str) -> Iterator[None]:
+        """D69 (DASH-3): while `what` decides `incident_id` (a Response agent round, a correction or a re-think,
+        trusted code's answer, the gate), none of that incident's requests can be answered, and their lifetimes
+        don't run: on the way out each waiting request of it gets the time back."""
+        if not incident_id or incident_id in self.deciding:
+            yield
+            return
+        self.deciding[incident_id] = {"what": what, "since": monotonic()}
+        try:
+            yield
+        finally:
+            held = monotonic() - self.deciding.pop(incident_id)["since"]
+            for proposal in self.proposals_of(incident_id):
+                try:
+                    proposal["expires_at"] = (datetime.fromisoformat(proposal["expires_at"])
+                                              + timedelta(seconds=held)).isoformat()
+                except (KeyError, TypeError, ValueError):
+                    pass
+
+    def proposals_of(self, incident_id: str) -> list[dict[str, Any]]:
+        """The waiting proposals of one incident: the inbox's and the card's."""
+        found = [entry["proposal"] for entry in getattr(self, "inbox", []) if entry["proposal"].get("incident_id") == incident_id]
+        card = self.response_state.get("proposal")
+        if card and card.get("incident_id") == incident_id and card not in found:
+            found.append(card)
+        return found
+
+    def deciding_for(self, proposal: dict[str, Any] | None) -> str | None:
+        """D69: what still decides this request's incident, or None when it can be answered."""
+        found = self.deciding.get((proposal or {}).get("incident_id") or "")
+        return found["what"] if found else None
+
+    def refuse_deciding(self, proposal: dict[str, Any] | None) -> Any:
+        """D69: the answer a route gives while its request's incident is being decided, or None."""
+        what = self.deciding_for(proposal)
+        if what is None:
+            return None
+        from starlette.responses import JSONResponse
+        return JSONResponse({"error": f"{what} is still deciding this incident: answer it once it is done.",
+                             "deciding": what}, status_code=409)
 
     def time_trace(self, agent: str, entry: dict[str, Any]) -> None:
         """SPEED-1: a model round, a tool call or a correction, from an agent's trace entry as it arrives."""

@@ -308,6 +308,8 @@ class AutonomyWiring(Stage):
         the option the operator chose and the fixed order's answer all come here (Z1a)."""
         if not proposal.get("action_id"):
             proposal["action_id"] = "OP-" + secrets.token_hex(6).upper()
+        # D69: the incident it answers, which a request can't be answered for while it is being decided
+        proposal.setdefault("incident_id", self.analysis_incident or self.incidents.current_id())
         self.record_decision(proposal)  # U1: every decision has a record before it is judged
         self.store.save_request(gate.request(proposal, served_system(self.connector)), "requested")
         proposal["gate"] = self.judge_now(proposal)

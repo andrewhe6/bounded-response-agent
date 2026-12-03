@@ -121,6 +121,7 @@ class Overview(Stage):
                          "current": current, "stale_reason": self.response_state.get("stale_reason"),
                          "stale_awaiting": self.response_state.get("stale_awaiting", False),
                          "operator_choice": self.response_state.get("operator_choice"),
+                         "deciding": self.deciding_for(self.response_state.get("proposal")),
                          "autonomy": deepcopy(self.response_state.get("autonomy")),
                          "approval_request": deepcopy(self.response_state.get("approval_request")),
                          "effect": self.proposal_effect(),

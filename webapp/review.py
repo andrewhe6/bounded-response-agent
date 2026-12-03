@@ -166,6 +166,9 @@ class Review(Stage):
                     or self.rollback_state["status"] == "running"
                     or data["proposal_id"] != proposal["proposal_id"]):
                 return JSONResponse({"error": f"No pending {self.connector.id} proposal to choose from."}, status_code=409)
+            deciding = self.refuse_deciding(proposal)
+            if deciding is not None:
+                return deciding
             comparison = proposal["observed_comparison"]
             candidate = next((item for item in comparison["candidates"] if item["action"] == data["action"]), None)
             policy: Any = self.proposal_evidence.references.lookup("response_policies", self.connector.policy_id) \
@@ -254,6 +257,9 @@ class Review(Stage):
         if (self.response_state["status"] != "completed" or proposal is None
                 or self.response_state["operator_choice"] is not None):
             return JSONResponse({"error": "No pending Response proposal exists."}, status_code=409)
+        deciding = self.refuse_deciding(proposal)
+        if deciding is not None:
+            return deciding
         if any(data[key] != proposal[key] for key in ("proposal_id", "action", "target")):
             return JSONResponse({"error": "Operator decision does not match this proposal."}, status_code=409)
         if not await self.proposal_is_current():
@@ -394,9 +400,13 @@ class Review(Stage):
                                  f"({number} of {MAX_RETHINKS} re-thinks in this incident)")
         self.incident("rethinking", f"the Response agent re-thinks after the rejection of {proposal['action']} "
                                     f"(re-think {number} of {MAX_RETHINKS})")
-        task = asyncio.create_task(self.run_rethink(proposal, rejections, number))
+        task = asyncio.create_task(self.decided_rethink(proposal, rejections, number))
         self.app.state.analysis_task = task  # the watch starts no other analysis meanwhile
         self.watch.manual_seen = True  # Bounded Response's own analysis, not a manual one (found live)
+
+    async def decided_rethink(self, proposal: dict[str, Any], rejections: list[dict[str, Any]], number: int) -> None:
+        with self.deciding_incident(proposal.get("incident_id") or self.incidents.current_id(), "the Response agent's re-think"):
+            await self.run_rethink(proposal, rejections, number)
 
     async def run_rethink(self, proposal: dict[str, Any], rejections: list[dict[str, Any]], number: int) -> None:
         """Response again, on the same capture while it is current, else after a fresh Investigation;

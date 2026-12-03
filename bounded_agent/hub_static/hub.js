@@ -51,10 +51,11 @@ function request(system, item) {
       + `Expires ${item.expires_at || 'with its evidence'}.`),
     (item.past || []).length ? h('ul', { class: 'muted' }, item.past.map((line) => h('li', null, line))) : null,
     (item.techniques || []).length ? h('ul', { class: 'muted' }, item.techniques.map((line) => h('li', null, line))) : null,
+    item.deciding ? h('p', { class: 'notice deciding' }, `${item.deciding} is still deciding this incident: you can answer once it is done.`) : null,
     h('p', null,
-      h('button', { type: 'button', onclick: () => post('/api/answer', { system, id: item.id, choice: 'approve' }) },
+      h('button', { type: 'button', disabled: Boolean(item.deciding), onclick: () => post('/api/answer', { system, id: item.id, choice: 'approve' }) },
         'Approve'),
-      h('button', { type: 'button', class: 'ghost', onclick: async () => {
+      h('button', { type: 'button', class: 'ghost', disabled: Boolean(item.deciding), onclick: async () => {
         const reason = await askReason(item);
         if (reason === null) return;
         await post('/api/answer', { system, id: item.id, choice: 'reject', ...(reason ? { reason } : {}) });

@@ -48,7 +48,7 @@ MAX_WAITING = 5
 EXPIRED_FOR = timedelta(hours=24)  # Z1d: how long an undismissed expired request is listed
 BY_A_PERSON = {"paused"}           # expired because a person disabled the instance: they know
 SUMMARY_KEYS = ("action_id", "proposal_id", "action", "target", "parameters", "duration_seconds", "expires_at",
-                "event_ids", "reason")
+                "event_ids", "reason", "incident_id")
 HOLD_GAP_SECONDS = 10   # the hold lapses this long after the approval's last try (the senders try every 2 s)
 HOLD_MAX_SECONDS = 315  # and lasts at most this long in all: the senders give up after five minutes
 
@@ -232,7 +232,8 @@ class Inbox(Stage):
                             "why": gate.why_waiting(proposal, entry["autonomy"]),
                             "past": self.past_lines(proposal),
                             "techniques": countermeasures.lines(proposal),
-                            "parked_at": entry["parked_at"]})
+                            "parked_at": entry["parked_at"],
+                            "deciding": self.deciding_for(proposal)})
         decided = [{key: item.get(key) for key in ("action_id", "operation", "target", "state", "proposal_id")}
                    | {"reason": (item.get("gate") or {}).get("reason") or item.get("reason")}
                    for item in self.store.requests(("denied", "recommendation"), limit=10)]
@@ -348,6 +349,9 @@ class Inbox(Stage):
             return JSONResponse({"error": "No waiting request has that ID: it was answered, replaced or expired."},
                                 status_code=409)
         proposal = entry["proposal"]
+        deciding = self.refuse_deciding(proposal)  # D69: not while its incident is being decided
+        if deciding is not None:
+            return deciding
         if data["choice"] == "reject":
             rethought = await self.rethink_from_inbox(entry, reason, source)
             if rethought is True:

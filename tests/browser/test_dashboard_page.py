@@ -45,3 +45,36 @@ def test_the_agents_steps_show_as_they_happen_and_a_models_text_stays_text(dash,
     expect(steps).to_contain_text('<img src="x" id="injected">')  # shown, as text
     assert page.locator("#injected").count() == 0 and steps.locator("img").count() == 0
     assert page.problems == []
+
+
+def test_no_button_decides_while_the_response_agent_works(dash, page, monkeypatch):
+    """DASH-3 (D69): a request of the incident the Response agent is deciding shows greyed out, with why."""
+    import asyncio
+    import threading
+
+    from webapp import deps
+
+    page.goto(dash.url)
+    dash.tick()
+    dash.choice.update(action="disable_account", target="dana")
+    dash.system.failures(ATTACKER, 6)
+    dash.tick()
+    dash.tick()  # the disable waits for a person
+    gate, original = threading.Event(), deps.run_live_response
+
+    async def slow(*args):
+        while not gate.is_set():
+            await asyncio.sleep(0.05)
+        return await original(*args)
+    monkeypatch.setattr(deps, "run_live_response", slow)
+    dash.choice.update(action="rate_limit_logins", target=ATTACKER)
+    dash.system.failures(ATTACKER, 65, user="erin")  # the same incident goes on, and is decided again
+    for _ in range(2):
+        dash.run(dash.app.state.watch.tick())
+    inbox = page.locator("#inbox-body")
+    expect(inbox).to_contain_text("is still deciding this incident", timeout=15000)
+    for name in ("Approve", "Reject"):
+        expect(inbox.get_by_role("button", name=name)).to_be_disabled()
+    gate.set()
+    expect(inbox.get_by_role("button", name="Approve")).to_be_enabled(timeout=15000)
+    assert page.problems == []

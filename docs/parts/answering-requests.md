@@ -83,6 +83,7 @@ the runtime folder, for your user alone). They name themselves, and they never h
 | Request lifetime | 15 minutes, with its proposal |
 | A rejection's reason | At most 300 characters |
 | Answers | One at a time, each by its exact ID |
+| A request whose incident is being decided | Can't be answered from any place while the Response agent decides its incident (a round, a correction or a re-think, trusted code's answer, the gate): each place shows it greyed out with why, the routes answer `deciding`, and its lifetime doesn't run meanwhile (D69). Other incidents' requests stay answerable |
 | An approval while another stage runs | Waits for it, at most 5 minutes; meanwhile no new analysis or follow-up starts. A running analysis holds after its Investigation stage for it, and an undo or a repair too (SPEED-4): the approval goes there, and the analysis then reads the system again if the control changed it |
 
 ## What it never does

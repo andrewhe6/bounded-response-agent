@@ -177,6 +177,11 @@ class Analysis(Stage):
             self.time_follow_up(began)
         if not await self.boundary(evidence):
             return
+        with self.deciding_incident(self.analysis_incident, "the Response agent"):
+            await self.respond_and_decide()
+
+    async def respond_and_decide(self) -> None:
+        """The Response agent, then the Policy Gate, bounded autonomy and the request: what decides the incident."""
         began = timing.now_utc()
         try:
             reply = await self.begin_response()
@@ -436,7 +441,8 @@ class Analysis(Stage):
         # the proposal that was checked may be marked stale, never its successor (mark_stale checks).
         if self.response_state["status"] == "completed" and not await self.proposal_is_current():
             self.mark_stale(proposal)
-        return JSONResponse(deepcopy(self.response_state), headers={"Cache-Control": "no-store"})
+        return JSONResponse({**deepcopy(self.response_state), "deciding": self.deciding_for(self.response_state.get("proposal"))},
+                            headers={"Cache-Control": "no-store"})
 
     async def run_response_worker(self, report: dict[str, Any], digest: str, evidence) -> None:
         def on_progress(entry: dict[str, Any]) -> None:
