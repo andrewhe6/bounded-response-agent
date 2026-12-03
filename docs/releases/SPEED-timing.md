@@ -144,8 +144,12 @@ for: that one waits for a person. A control one analysis runs makes another wait
 system again if the control changed it. Threat-model T58 says what could go wrong and what stops it;
 `tests/webapp/test_side_by_side.py` holds it.
 
-What it saves is the whole analysis that separate activity waited behind: 35–50 s live (SPEED-6). Not measured
-live: the scripted scenarios run one activity at a time.
+What it saves is the whole analysis that separate activity waited behind: 35–50 s live (SPEED-6). The scripted
+scenarios run one activity at a time, so `dev/timing.py` doesn't measure it. It ran live once, in DASH-9's third
+round on the range: the transfers' process was flagged 12 s into the page's analysis, and its own analysis
+proposed 55 s later, at 21:22:38 UTC; behind the page's analysis it would have started only at 21:22:21, when
+that one proposed. Both proposed the same block, and one request waited
+([record](DASH-dashboard.md#measured-live-the-answers-dash-9-2026-12-03)).
 
 ## Measured live, after (SPEED-6, 2026-12-02)
 

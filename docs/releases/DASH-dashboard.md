@@ -142,12 +142,13 @@ included).
 
 Live model calls for DASH's model part: 6.
 
-## Measured live, the answers (DASH-9, 2026-12-03; open)
+## Measured live, the answers (DASH-9, 2026-12-03)
 
 On Docker this time: the warehouse lab with its agent-contract adapter (`warehouse-v3.4.0`) and the range
 (`range-v1.1.0`, project `range-demo` with the identities attach wrote), both attached, each with its instance from
 this branch in Bounded autonomy, and the hub. Attacks came from each lab's own CLI; every answer was Person A's.
-18 live calls, the same model.
+Three rounds, 28 live calls, the same model; between the second and the third the labs were taken down and started
+again, each in a new run.
 
 | Round | What waited | Answered | Outcome |
 | --- | --- | --- | --- |
@@ -157,6 +158,8 @@ this branch in Bounded autonomy, and the hub. Attacks came from each lab's own C
 | 1, range `T1567` | `block_destination` on `paste.example.test`, 54.3 s after the launch | Approved from the hub | Verified 1 s later; the offered undo expired unanswered |
 | 2, warehouse `stager` | `block_one_destination` on `archive.example.test` | Not answered | Expired |
 | 2, range `T1567.002` | `block_destination` on `storage.example.test`; five more flags of the same transfers joined it with no analysis (FIX-7) | Not answered | Expired |
+| 3, warehouse `stager` | `block_one_destination` on `archive.example.test` (`OP-A4EC2DA7529D`), 36 s after the launch | Approved from the terminal (`bounded-agent approve`) | Verified 2 s later |
+| 3, range `T1567.002` | `block_destination` on `storage.example.test` (`OP-7F0DADB42063`), 46 s after the launch; a second analysis ran beside it for the transfers' process (SPEED-4) and proposed the same block | Approved from the range's dashboard, as the transfers went on | Refused at its review: the system had changed under it, so it expired; the next analysis proposed the same block as `OP-F706C5332D24`, approved from the dashboard and verified the same second |
 
 What held live:
 
@@ -164,15 +167,22 @@ What held live:
   warehouse incident for `drop` (50 s) and for `compromise` (29 s), the request waiting in its inbox showed
   `deciding` at every sample, and answerable again once it was done. On the range, the request on the card showed
   `deciding` for about 2 s while the gate's checks ran, then answerable.
-- **The hub's answers.** Both went through the same review as any place: one-use grant, the Execution agent, verified
-  from the system; each incident records the person's step with `[hub]` as its source.
-
-Not exercised live: an answer from the dashboard and one from the terminal. No answer from either reached an
-instance in either round, so DASH-9 stays open. Those places are covered offline (`tests/browser/` drives the
-dashboard's Your turn in Chromium, and the terminal's `approve` and `reject` have their tests), not live.
+- **An answer from each place.** The hub (round 1), the dashboard and the terminal (round 3) each went through the
+  same review: the Policy Gate and the evidence checked again, a one-use grant, the Execution agent, verified from
+  the system. Each incident records the person's step with its place (`[hub]`, `[dashboard]`, `[terminal]`).
+- **The review checks again.** The range's first round-3 approval came while the transfers went on: the review found
+  the system changed under the request and issued no grant, and the request expired with that reason. Bounded
+  Response then proposed the same block from the newer evidence, and that one was approved. A request that is
+  refused this way leaves nothing waiting, so its re-proposal carries a new ID.
+- **No waiting behind an analysis (SPEED-4).** That approval was sent while the range's next analysis ran its
+  Investigation stage; it went at the boundary, one second after the stage ended, instead of after the whole
+  analysis.
+- **Side by side (SPEED-4).** In round 3 the range flagged the transfers' process while the page's analysis ran, and
+  a second analysis started beside it in an incident of its own. It proposed the same block; its request was
+  replaced by the page's identical one, so one request waited, and its incident closed.
 
 Found: a request that lapses on the card is recorded as expired when its currency is next checked, which a page's
 read of the overview does. With no page open, the incident's `expired` entry carries the time someone next opened
 the page (here 21:12 UTC for requests that lapsed at 12:40), not the time the request lapsed.
 
-Live model calls for DASH: 24 (the model's part 6, the answers 18). For tier 2 in all: 57 of the 100 Person A set.
+Live model calls for DASH: 34 (the model's part 6, the answers 28). For tier 2 in all: 67 of the 100 Person A set.
