@@ -1,12 +1,12 @@
 {
   "repository": "andrewhe6/bounded-response-docker",
   "path": "portal/",
-  "tag": "portal-v1.1.0",
-  "tag_status": "published 2026-11-25 on the commit below, the merge of lab pull request #13",
-  "commit": "f6e02a4236b6d229ef9e15ea2a57763a2e4a5894",
+  "tag": "portal-v1.2.0",
+  "tag_status": "published 2026-12-02 on the commit below, the merge of lab pull request #17",
+  "commit": "62ff78585277bccaa1b06463bed7d0f748219d87",
   "sha256_lf": {
     "net.py": "98e1077b899407a1f0e39017fa4e25372d9dfa407e788ac31263c288987e4446",
-    "portal.py": "7b53ef1eed41563fc5786224cd4f91714402d2a3562d5976dcdf80a57d50dead",
+    "portal.py": "6025985d67f374ddae2832fb277f4d3cc618bd66136826b8edb973523b08e12b",
     "worker.py": "a2ee0aa7fd7856d78452828c651b224747f694f3562ff02e8f750a07aa7ea5e6"
   }
 }
