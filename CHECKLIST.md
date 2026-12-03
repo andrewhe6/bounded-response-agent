@@ -16,8 +16,8 @@ running for weeks: first on local labs and apps with synthetic data, today's bou
 systems once REAL-1's safeguards are built (D58).
 
 **Where it stands.** Sections RC to H and revision 15's finished tasks (areas SHIP, LIVE, EASE, FIX, SKILL and CODE)
-are built and on `main` ([the records index](docs/releases/README.md#sections)). Tier 2 (SPEED and DASH) is built on
-branch `faster-clearer` but for SPEED-3c (measured, not built), SPEED-4's analyses side by side and DASH-9's answers,
+are built and on `main` ([the records index](docs/releases/README.md#sections)). Tier 2 (SPEED and DASH) is built in
+[#37](https://github.com/andrewhe6/bounded-response-agent/pull/37), branch `faster-clearer`, but for SPEED-3c (measured, not built), SPEED-4's analyses side by side and DASH-9's answers,
 which are Person A's; agent contract 1.4.0 is released in the lab (`portal-v1.2.0`, `signin-v1.2.0`, `range-v1.1.0`,
 `warehouse-v3.4.0`). The offline suite has 2740 tests, and `tests/browser/` 11 in Chromium.
 The latest release is [`v5.0.0`](https://github.com/andrewhe6/bounded-response-agent/releases/tag/v5.0.0) (SHIP-4),
