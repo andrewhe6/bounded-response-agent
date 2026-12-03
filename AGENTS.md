@@ -79,7 +79,8 @@ this section, these boundaries hold as written.
   system counts as asking (D41): attach asks for one mapping, or the instance's next start with a model runs
   it.
 - Every waiting request can be answered from the dashboard, the terminal or the hub
-  (`bounded-agent dashboard`) with the same Policy Gate, review, grant and record (D39). The terminal and the
+  (`bounded-agent dashboard`) with the same Policy Gate, review, grant and record (D39), and only once nothing is
+  being decided for its incident (D69). The terminal and the
   hub reach an instance on loopback with a per-run local API token in its runtime folder, for this user
   alone, and name themselves; they never hold a grant. `disable` stops an instance in place (D40): no scan,
   analysis or control, every grant refused. An attached system's instance may start when the user logs in,

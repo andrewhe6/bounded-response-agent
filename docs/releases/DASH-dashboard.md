@@ -122,3 +122,22 @@ past its hard limit or, for a rate limit, five minutes. The instance writes the 
 difference; the Policy Gate and the automatic checks never read it. `bounded-agent review <system>` shows the draft's
 difference and pins it with its one confirmation, then removes it. Threat-model T57: a draft pinned without its
 review.
+
+## Measured live, the model's part (DASH-9, 2026-12-02; open)
+
+Person A asked that every request be left for them to answer, so this check ran only the model's part, in process,
+with the live model of the private settings (`gpt-6-luna`), 6 calls of a cap of 24, and approved and rejected
+nothing. Two scenarios, each a first wave that ends in a request, then a second wave of the same incident analyzed
+while the first request waits:
+
+| Scenario | The first request | The agents' steps against the record | While the second wave was decided | Afterwards |
+| --- | --- | --- | --- | --- |
+| MX-05 (the stager, then the drop) | `block_one_destination` on `archive.example.test`, waiting | 79 steps; 2 "model round … answered" steps for its 2 rounds (Investigation 1, Response 1) | Of 224 samples, every one taken while the Response agent decided the incident showed the first request `deciding` (106); the 118 taken during the Investigation stage showed it answerable | Answerable again; the second wave's `activate_backup` waits beside it, and the terminal lists both |
+| RNG-02 (an exfiltration, launched twice) | `block_destination` on `paste.example.test`, waiting | 96 steps; 2 round steps for 2 rounds | The second launch joined the request that waits (FIX-7), so no analysis ran and nothing was held | Still waiting on the card |
+
+What is left for Person A: the warehouse demo's script and a range launch on Docker, each request answered from the
+dashboard, the hub and the terminal, and each action from each place ([places.md](../reference/places.md)). The
+browser checks: 11 in `tests/browser/`, all passing (the dashboard and the hub in Chromium, axe-core's rules
+included).
+
+Live model calls for DASH: 6. For tier 2 in all: 32 of the 100 Person A set.
