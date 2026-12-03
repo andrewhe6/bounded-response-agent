@@ -140,4 +140,39 @@ dashboard, the hub and the terminal, and each action from each place ([places.md
 browser checks: 11 in `tests/browser/`, all passing (the dashboard and the hub in Chromium, axe-core's rules
 included).
 
-Live model calls for DASH: 6. For tier 2 in all: 32 of the 100 Person A set.
+Live model calls for DASH's model part: 6.
+
+## Measured live, the answers (DASH-9, 2026-12-03; open)
+
+On Docker this time: the warehouse lab with its agent-contract adapter (`warehouse-v3.4.0`) and the range
+(`range-v1.1.0`, project `range-demo` with the identities attach wrote), both attached, each with its instance from
+this branch in Bounded autonomy, and the hub. Attacks came from each lab's own CLI; every answer was Person A's.
+18 live calls, the same model.
+
+| Round | What waited | Answered | Outcome |
+| --- | --- | --- | --- |
+| 1, warehouse `stager` | `block_one_destination` on `archive.example.test`, 29.6 s after the launch | Not answered | Expired |
+| 1, warehouse `drop` (the same incident) | The model proposed the same block again, which kept its request's ID | | |
+| 1, warehouse `compromise` | `activate_backup` on `order-intake` | Approved from the hub | Verified 2 s later; the plan's next step, `isolate_workstation`, then waited and expired unanswered; the follow-up found the activity contained; the offered undo expired unanswered |
+| 1, range `T1567` | `block_destination` on `paste.example.test`, 54.3 s after the launch | Approved from the hub | Verified 1 s later; the offered undo expired unanswered |
+| 2, warehouse `stager` | `block_one_destination` on `archive.example.test` | Not answered | Expired |
+| 2, range `T1567.002` | `block_destination` on `storage.example.test`; five more flags of the same transfers joined it with no analysis (FIX-7) | Not answered | Expired |
+
+What held live:
+
+- **Decide once the Response agent is done (D69).** Sampled every second: while the Response agent decided the
+  warehouse incident for `drop` (50 s) and for `compromise` (29 s), the request waiting in its inbox showed
+  `deciding` at every sample, and answerable again once it was done. On the range, the request on the card showed
+  `deciding` for about 2 s while the gate's checks ran, then answerable.
+- **The hub's answers.** Both went through the same review as any place: one-use grant, the Execution agent, verified
+  from the system; each incident records the person's step with `[hub]` as its source.
+
+Not exercised live: an answer from the dashboard and one from the terminal. No answer from either reached an
+instance in either round, so DASH-9 stays open. Those places are covered offline (`tests/browser/` drives the
+dashboard's Your turn in Chromium, and the terminal's `approve` and `reject` have their tests), not live.
+
+Found: a request that lapses on the card is recorded as expired when its currency is next checked, which a page's
+read of the overview does. With no page open, the incident's `expired` entry carries the time someone next opened
+the page (here 21:12 UTC for requests that lapsed at 12:40), not the time the request lapsed.
+
+Live model calls for DASH: 24 (the model's part 6, the answers 18). For tier 2 in all: 57 of the 100 Person A set.
