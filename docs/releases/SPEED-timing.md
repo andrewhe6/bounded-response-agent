@@ -90,3 +90,18 @@ SPEED-6 measures them again, live, beside this baseline.
   trusted code's pick (D46): only a citation error got a correction. Now a reply whose fields break their limits
   gets the same one correction, with the check's words; a reply the policy refuses gets none, and no check
   changes. SPEED-6's live runs count the corrections (each incident records them, SPEED-1).
+
+## No waiting behind an analysis (SPEED-4, 2026-12-02)
+
+An approval given while an analysis runs was answered `busy`, sent again every 2 s by every client (FIX-10), and
+held the watch (#34) until the whole analysis ended: up to 35–45 s live. Now a running analysis holds after its
+Investigation stage while such an approval (or an undo or a repair) waits: it keeps its own state aside, lets the
+approval go, and puts its state back. When the control changed the system under its capture, the analysis stops as
+stale and the watch reads again, as for any stale analysis. An approval sent during the Response stage still goes
+at the analysis's end, a few hundredths of a second after its round. So the wait is at most the stage that runs,
+10–24 s in the baseline, instead of the whole analysis. Writes still go one at a time, under the writer lease and
+through the operations journal; threat-model T55 says what could go wrong and what stops it.
+
+Not built: analyses of separate incidents side by side. The instance holds one Investigation and Response slot and
+one open incident, so two analyses at once need a slot each and per-incident state throughout; the checklist
+suggests it as a task of its own.

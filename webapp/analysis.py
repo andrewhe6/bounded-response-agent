@@ -12,6 +12,7 @@ import inspect
 import json
 import secrets
 from copy import deepcopy
+from time import monotonic
 from datetime import datetime, timezone
 from typing import Any
 
@@ -24,6 +25,9 @@ from product import watch as watch_loop
 from product.approvals import approvals
 from webapp import deps
 from webapp.state import Stage
+
+
+BOUNDARY_SECONDS = 5  # SPEED-4: how long an analysis holds at its boundary for an approval to be sent again
 
 
 class Analysis(Stage):
@@ -167,6 +171,8 @@ class Analysis(Stage):
             return
         if following is not None:
             self.time_follow_up(began)
+        if not await self.boundary(evidence):
+            return
         began = timing.now_utc()
         try:
             reply = await self.begin_response()
@@ -199,6 +205,45 @@ class Analysis(Stage):
             self.time_stage("automatic", began, timing.now_utc(), str((self.response_state.get("proposal") or {}).get("action")))
             return
         await self.request_approval()
+
+    async def boundary(self, evidence: Any) -> bool:
+        """SPEED-4: between the Investigation and the Response agents, an approval that waits for this analysis goes
+        first (FIX-10's hold, the clients sending it again every 2 s). This analysis's state is kept aside meanwhile
+        and put back after; when the control changed the system under its capture, the analysis stops as stale, and
+        the watch reads again. False when it stopped."""
+        if not self.approval_held():
+            return True
+        began, runs = timing.now_utc(), dict(self.control_runs)
+        kept = (deepcopy(self.investigation_state), deepcopy(self.response_state), self.proposal_evidence)
+        self.at_boundary = True
+        try:
+            deadline = monotonic() + BOUNDARY_SECONDS
+            while monotonic() < deadline or self.executor_state["status"] in {"running", "ready"}                     or self.rollback_state["status"] == "running":
+                if not self.approval_held() and self.executor_state["status"] not in {"running", "ready"}                         and self.rollback_state["status"] != "running":
+                    break
+                await asyncio.sleep(0.2)
+        finally:
+            self.at_boundary = False
+        for state, saved in zip((self.investigation_state, self.response_state), kept[:2]):
+            state.clear()
+            state.update(saved)
+        self.proposal_evidence = kept[2]
+        if self.control_runs == runs:
+            return True
+        self.time_stage("waited", began, timing.now_utc(), "the analysis, while an approved control ran")
+        try:
+            current = await evidence.is_current()
+        except Exception:
+            current = False
+        if current:
+            return True
+        self.investigation_state.update({"status": "stale_run", "report": None,
+                                         "message": "An approved control changed the system during this analysis; "
+                                                    "it is read again."})
+        self.response_state["message"] = "Analysis stopped: an approved control changed the system under it."
+        self.incident("investigation_stopped", "the analysis stopped after an approved control changed the system "
+                                               "under it; the watch reads it again")
+        return False  # the watch tries a stale analysis once more (watch_state.STALE)
 
     def time_follow_up(self, began: Any) -> None:
         """SPEED-1: a follow-up, from its analysis's start to its finding."""

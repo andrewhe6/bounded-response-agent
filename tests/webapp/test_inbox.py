@@ -242,3 +242,47 @@ def test_a_rejection_with_no_rethink_says_why_on_the_incident(s):
     timeline = s.browser.get(f"/api/incidents/{incident['incident_id']}").json()["timeline"]
     assert any("dana is at her desk" in entry["text"] and "nothing is re-thought: no model call is left" in entry["text"]
                for entry in timeline), [entry["text"] for entry in timeline]
+
+
+def test_an_approval_goes_between_the_stages_of_a_running_analysis(s, monkeypatch):
+    """SPEED-4: an approval sent while an analysis runs goes once its Investigation stage ends, before its Response
+    stage, instead of after the whole analysis; the analysis then finds that the control changed the system under
+    its capture, stops as stale, and the watch reads again."""
+    import threading
+    import time
+
+    from webapp import deps
+
+    made = propose_a_disable(s)
+    keep_failing(s)  # the disable waits in the inbox
+    dashboard, gate, original = s.app.state.dashboard, threading.Event(), deps.run_live_investigation
+
+    async def slow_investigation(*args):
+        import asyncio
+        while not gate.is_set():  # the Investigation agent's model call, still running
+            await asyncio.sleep(0.05)
+        return await original(*args)
+    monkeypatch.setattr(deps, "run_live_investigation", slow_investigation)
+    s.system.failures("203.0.113.9", 6, user="frank")  # another client at another account: a new analysis
+    for _ in range(2):  # flagged, then settled: the analysis starts and runs on
+        s.browser.get("/api/watch")
+        s.browser.portal.call(s.app.state.watch.tick)
+    task = s.app.state.analysis_task
+    assert task is not None and not task.done(), s.calls
+    body = {"action_id": made["action_id"], "choice": "approve"}
+    assert s.browser.post("/api/inbox/review", json=body).json()["busy"] is True  # held for the next boundary
+    gate.set()
+    for _ in range(100):
+        if dashboard.at_boundary:
+            break
+        time.sleep(0.05)
+    assert dashboard.at_boundary  # the Investigation stage ended; Response waits
+    reply = s.browser.post("/api/inbox/review", json=body)  # sent again, as every client does: it goes now
+    assert reply.status_code == 200, reply.text
+    s.browser.portal.call(lambda: task)
+    assert s.system.disabled == {"dana"} and not dashboard.at_boundary
+    assert s.calls[-1] == "investigation"  # its Response stage never ran on the stale capture
+    assert s.browser.get("/api/investigation").json()["status"] == "stale_run"  # read again, by the watch
+    incident = s.browser.get("/api/incidents").json()["incidents"][0]
+    notes = [item["note"] for item in incident["timing"] if item["stage"] == "waited"]
+    assert "the analysis, while an approved control ran" in notes

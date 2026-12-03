@@ -102,7 +102,9 @@ const actions = {
         h('p', { class: 'muted' }, approve ? 'The Execution agent applies it and verifies the path and the mission separately.'
           : 'Nothing changes; you can ask for it again later.')] });
     if (!ok) return;
-    await post('/api/rollback/review', { rollback_id: proposal.rollback_id, action: proposal.action, target: proposal.target, choice });
+    await postWhenFree('/api/rollback/review', { rollback_id: proposal.rollback_id, action: proposal.action, target: proposal.target, choice },
+      { onWait: () => flash('Bounded Response is busy with another stage: the undo waits for its next boundary, at most '
+        + `${BUSY_SECONDS / 60} minutes.`) });
   }),
   requestRestore: (source) => act(async () => {
     await post('/api/rollback/request', { key: source.key, action: source.action, target: source.target });

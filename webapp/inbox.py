@@ -361,10 +361,11 @@ class Inbox(Stage):
                                       f"{where}{noted}; nothing is re-thought: {rethought}",
                           refs={"proposals": [proposal["proposal_id"]]}, source=source)
             return JSONResponse(self.inbox_view(), headers={"Cache-Control": "no-store"})
-        if (self.analysis_running() or self.executor_state["status"] in {"running", "ready"}
+        if ((self.analysis_running() and not self.at_boundary) or self.executor_state["status"] in {"running", "ready"}
                 or self.rollback_state["status"] == "running"):
             # FIX-10: `busy` lets the terminal, the hub and the dashboard wait for the stage and send it again;
-            # meanwhile the watch starts nothing new, so the stage that runs is the last one before it.
+            # meanwhile the watch starts nothing new, and a running analysis holds at its next boundary between
+            # stages for it (SPEED-4).
             self.hold_for_approval(data["action_id"])
             return JSONResponse({"error": "Bounded Response is busy with another stage; approve it again in a moment.",
                                  "busy": True}, status_code=409)

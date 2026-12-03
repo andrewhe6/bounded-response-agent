@@ -40,8 +40,12 @@ class Restore(Stage):
 
     def rollback_busy(self) -> bool:
         return (self.rollback_state["status"] == "running" or self.executor_state["status"] == "running"
-                or self.analysis_running() or self.investigation_state["status"] == "running"
+                or self.analysis_between() or self.investigation_state["status"] == "running"
                 or self.response_state["status"] == "running")
+
+    def analysis_between(self) -> bool:
+        """An analysis runs and isn't holding at its boundary between stages (SPEED-4)."""
+        return self.analysis_running() and not self.at_boundary
 
     def restore_candidates(self) -> list[dict[str, Any]]:
         """What would bring the system back to normal, most urgent first; trusted code, no model.
@@ -263,8 +267,16 @@ class Restore(Stage):
             except (ValueError, TypeError, UnicodeError):
                 return JSONResponse({"error": "Invalid rollback review."}, status_code=400)
             rollback = self.rollback_state["proposal"]
-            if (rollback is None or self.rollback_state["status"] != "proposed" or self.rollback_busy()
-                    or any(data[key] != rollback[key] for key in ("rollback_id", "action", "target"))):
+            matching = (rollback is not None and self.rollback_state["status"] == "proposed"
+                        and all(data[key] == rollback[key] for key in ("rollback_id", "action", "target")))
+            if (matching and data["choice"] == "approve" and self.analysis_between()
+                    and self.executor_state["status"] != "running" and self.rollback_state["status"] != "running"):
+                # SPEED-4, as FIX-10 for a request: `busy`, sent again by every client, and the analysis holds at
+                # its next boundary between stages for it
+                self.hold_for_approval(data["rollback_id"])
+                return JSONResponse({"error": "Bounded Response is busy with another stage; approve it again in a "
+                                              "moment.", "busy": True}, status_code=409)
+            if not matching or self.rollback_busy():
                 return JSONResponse({"error": "No matching rollback proposal is pending."}, status_code=409)
             repair = rollback["kind"] == "repair"
             source = self.source_of(request)
