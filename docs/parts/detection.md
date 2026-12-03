@@ -41,8 +41,8 @@ flowchart LR
    the target of a request that waits, by a rule and techniques its analysis covered, starts no analysis.
 6. **Let it settle.** At the first scan with no new event, or once no flag came for `[watch] settle_seconds`; a
    rule the manifest lists in `analyze_at_once` doesn't wait. Contract 1.4.0's waiting read flags within a second (D72).
-7. **Start one analysis**, with the flags and their anomalies. While the mission is down, flags wait, and
-   the repair of the failed service is proposed instead.
+7. **Start one analysis** with the flags and their anomalies; separate activity flagged while one runs gets its own
+   beside it (SPEED-4). While the mission is down, flags wait, and the failed service's repair is proposed instead.
 
 ## The rules
 

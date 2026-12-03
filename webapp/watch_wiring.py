@@ -46,12 +46,14 @@ class WatchWiring(Stage):
                                       propose_undo=self.watch_propose_undo, incidents=self.incidents,
                                       store=self.store, settings=settings, detection=detection,
                                       prepare=self.reconcile_operations, follow_up=self.watch_follow_up,
-                                      joins=self.joins_answered, contain=self.watch_contain)
+                                      joins=self.joins_answered, contain=self.watch_contain,
+                                      start_side=self.watch_start_side)
         self.app.state.watch = self.watch
         self.app.state.watch_task = None
 
     def watch_stages(self) -> dict[str, Any]:
         self.check_authority()  # N6: a reference change revokes pending authority before anything reads it
+        self.sweep_side()  # SPEED-4: separate activity that was answered closes its incident
         report = self.investigation_state.get("report") or {}
         proposal = self.response_state.get("proposal") or {}
         self.sync_restore()

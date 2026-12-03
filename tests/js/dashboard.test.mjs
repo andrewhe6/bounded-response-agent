@@ -6,7 +6,7 @@ import { test } from 'node:test';
 
 import { BUSY_SECONDS, postWhenFree } from '../../webapp/static/api.js';
 import { actionLabel, countdown, localTime, preconditionLabel, rate, RULES, seconds, setLabels, shortId, zoneLabel } from '../../webapp/static/format.js';
-import { modeView, reviewDestination, stageText, writeState } from '../../webapp/static/header.js';
+import { besideText, modeView, reviewDestination, stageText, writeState } from '../../webapp/static/header.js';
 import { answeredNotice, choices, counters, evidenceNotice, listed, past, techniquesSeen, unreviewed, windowNotice } from '../../webapp/static/response.js';
 import { candidateWords } from '../../webapp/static/outcome.js';
 import { pageTitle, waitingCount } from '../../webapp/static/inbox.js';
@@ -187,6 +187,13 @@ test('the header names the step of the loop', () => {
   assert.equal(stageText('waiting'), 'waiting for you');
   assert.equal(stageText('following_up'), 'following up its last action');
   assert.equal(stageText(undefined), 'Detection watching');
+});
+
+test("the Now line names the analyses running beside the page's (SPEED-4)", () => {
+  assert.equal(besideText([]), '');
+  assert.equal(besideText(undefined), '');
+  assert.equal(besideText([{ incident_id: 'INC-1', agent: 'investigation' }, { incident_id: 'INC-2', agent: 'response' }]),
+    'Also analyzing, beside it: INC-1 (the Investigation agent); INC-2 (the Response agent)');
 });
 
 test('the system tab reads the connector, the watch, detection and the operations', () => {

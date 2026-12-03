@@ -9,13 +9,14 @@ from __future__ import annotations
 import asyncio
 import secrets
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timedelta
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Iterator
 
 from product import steps as agent_steps
 from product import timing
-from product.approvals import approvals
+from product.approvals import ApprovalRequests, approvals
 from product.incidents import IncidentLog
 from product.integration import served_system
 from product.operations import Lease, OperationLog, lease_name
@@ -33,6 +34,40 @@ ANSWERED_SETTING = "answered"  # the store's setting that keeps them (Z5f)
 EXECUTION_KEYS = ("proposal_id", "run_id", "action", "target", "reversal", "control_event_id")
 
 
+class Slot:
+    """One analysis's own state (SPEED-4): its Investigation and Response states, its captures, its incident and its
+    budget. The page's analysis is the primary slot; an analysis that runs beside it, for another incident, has a
+    slot of its own, which every stage it runs reads through SLOT."""
+
+    def __init__(self, investigation_state: dict[str, Any], response_state: dict[str, Any], *, side: bool = False) -> None:
+        self.investigation_state, self.response_state, self.side = investigation_state, response_state, side
+        self.proposal_evidence: Any = None
+        self.analysis_evidence: Any = None
+        self.analysis_incident: str | None = None
+        self.response_ready: dict[str, Any] | None = None
+        self.at_boundary = False
+        self.analysis_anomalies: list[dict[str, Any]] = []
+        self.analysis_carried: dict[str, Any] = {}
+        self.response_task: Any = None
+        self.budget: Any = None
+        self.task: Any = None
+        self.flags: list[dict[str, Any]] = []
+        self.desk: ApprovalRequests | None = ApprovalRequests() if side else None  # its own approval request
+
+
+# SPEED-4: the slot of the analysis this task belongs to; None outside any (a route, the watch): the primary slot.
+SLOT: ContextVar[Slot | None] = ContextVar("analysis_slot", default=None)
+
+
+def _in_slot(name: str) -> Any:
+    def read(self: Any) -> Any:
+        return getattr(SLOT.get() or self.primary, name)
+
+    def write(self: Any, value: Any) -> None:
+        setattr(SLOT.get() or self.primary, name, value)
+    return property(read, write)
+
+
 class State:
     """The state every stage of one dashboard app shares; the other modules' classes add behavior.
 
@@ -45,9 +80,26 @@ class State:
     autonomy_mode: str  # AutonomyWiring
     paused: bool  # Pause
     last_follow_up: dict[str, Any] | None  # FollowUp
+    # SPEED-4: what one analysis holds, its own in a slot (the page's is the primary one)
+    investigation_state = _in_slot("investigation_state")
+    response_state = _in_slot("response_state")
+    proposal_evidence = _in_slot("proposal_evidence")  # the capture the waiting proposal is bound to
+    analysis_evidence = _in_slot("analysis_evidence")  # the capture the analysis's Investigation read (Q16)
+    analysis_incident = _in_slot("analysis_incident")  # SPEED-1: the incident the analysis's times go to
+    response_ready = _in_slot("response_ready")  # SPEED-3c: Response's input, worked out early
+    at_boundary = _in_slot("at_boundary")  # SPEED-4: the analysis holds between its stages while an approval goes
+    analysis_anomalies = _in_slot("analysis_anomalies")  # frozen into the analysis (N5c)
+    analysis_carried = _in_slot("analysis_carried")  # and what was carried over from earlier in the run (D48)
 
     def __init__(self, app: Any, port: int, watch_loop: bool, connector: Any, mcp: Any) -> None:
         self.app, self.port, self.watch_loop = app, port, watch_loop
+        self.primary = Slot({"status": "idle",
+                             "message": "The watch starts the Investigation agent when something is flagged.",
+                             "trace": [], "report": None, "api_rounds": 0, "model_tool_calls": 0, "model": None},
+                            {"status": "idle", "message": "Run the Investigation agent before the Response agent.",
+                             "trace": [], "proposal": None, "operator_choice": None, "approval_request": None,
+                             "api_rounds": 0, "model_tool_calls": 0, "model": None})
+        self.side_slots: dict[str, Slot] = {}  # SPEED-4: analyses beside the primary one, by incident
         # The connected system (D15): everything this app does with it goes through the connector.
         self.connector, self.mcp = connector, mcp
         app.state.connector = connector
@@ -75,16 +127,10 @@ class State:
         self.reconcile_pending = bool(self.operations.unsettled())
         self.grants = deps.grant_authority(connector)
         self.grant: str | None = None
-        self.proposal_evidence = None  # the capture the waiting proposal is bound to
-        self.analysis_evidence = None  # the capture the current analysis's Investigation read (Q16)
-        self.analysis_incident: str | None = None  # SPEED-1: the incident the current analysis's times go to
-        self.at_boundary = False  # SPEED-4: the analysis holds between its stages while an approval goes
         self.deciding: dict[str, dict[str, Any]] = {}  # D69 (DASH-3): incident -> what decides it, since when
         self.inbox: list[dict[str, Any]] = []  # Q12: requests parked to wait for the operator
         self.approval_hold: dict[str, Any] | None = None  # an approval being sent again goes first (Inbox)
         self.plan_progress: dict[str, Any] | None = None  # Q13: an approved plan's next step, if any
-        self.analysis_anomalies: list[dict[str, Any]] = []  # frozen into the running analysis (N5c)
-        self.analysis_carried: dict[str, Any] = {}  # and what was carried over from earlier in the run (D48)
         # Z5f: verified controls whose follow-up found their unit contained; a new run starts without any.
         kept = self.store.get_setting(ANSWERED_SETTING, [])
         self.answered: list[dict[str, Any]] = [item for item in kept if type(item) is dict] if type(kept) is list else []
@@ -100,16 +146,8 @@ class State:
         self.allowed_origins = {f"http://{host}" for host in self.allowed_hosts}
         app.state.grants = self.grants
         app.state.dashboard_token = self.token
-        self.investigation_state: dict[str, Any] = {"status": "idle",
-                                              "message": "The watch starts the Investigation agent when something is flagged.",
-                                              "trace": [], "report": None, "api_rounds": 0,
-                                              "model_tool_calls": 0, "model": None}
-        app.state.investigation_state = self.investigation_state
-        self.response_state: dict[str, Any] = {"status": "idle", "message": "Run the Investigation agent before the Response agent.",
-                                               "trace": [], "proposal": None, "operator_choice": None,
-                                               "approval_request": None,
-                                               "api_rounds": 0, "model_tool_calls": 0, "model": None}
-        app.state.response_state = self.response_state
+        app.state.investigation_state = self.primary.investigation_state
+        app.state.response_state = self.primary.response_state
         self.executor_state: dict[str, Any] = {"status": "idle", "message": "Approve a Response proposal first.",
                                                "trace": [], "result": None}
         app.state.executor_state = self.executor_state
@@ -148,12 +186,22 @@ class State:
         task = getattr(self.app.state, "analysis_task", None)
         return task is not None and not task.done()
 
+    def slot(self) -> Slot:
+        """The analysis this code runs for (SPEED-4): a side analysis's slot, or the primary one."""
+        return SLOT.get() or self.primary
+
+    def side_running(self) -> list[Slot]:
+        """SPEED-4: the analyses running beside the primary one."""
+        return [slot for slot in self.side_slots.values() if slot.task is not None and not slot.task.done()]
+
     def clear_response(self, message: str) -> None:
-        self.grant = None
-        self.grants.clear()
-        approvals.clear()
-        self.executor_state.update({"status": "idle", "message": "Approve a Response proposal first.",
-                                    "trace": [], "result": None})
+        approvals.clear()  # this analysis's own request (SPEED-4: one beside the page's has its own)
+        running = self.executor_state["status"] == "running" or self.rollback_state["status"] == "running"
+        if not self.slot().side and not running:  # the grants and the Execution agent are the server's, one at a time
+            self.grant = None
+            self.grants.clear()
+            self.executor_state.update({"status": "idle", "message": "Approve a Response proposal first.",
+                                        "trace": [], "result": None})
         self.response_state.update({"status": "idle", "message": message, "trace": [],
                                     "retryable": False, "stale_reason": None, "stale_awaiting": False,
                                     "proposal": None, "operator_choice": None, "approval_request": None,
@@ -278,6 +326,7 @@ class State:
         def reviewed_map(self) -> dict[str, Any] | None: ...
         def flow_review(self, evidence: Any) -> Any: ...
         def carried(self) -> dict[str, Any]: ...
+        def takes_carried(self, capture: Any) -> dict[str, Any]: ...
         async def proposal_is_current(self) -> bool: ...
         def stale_reason(self, proposal: dict[str, Any] | None) -> str: ...
         def note_response_outcome(self) -> None: ...
@@ -324,6 +373,11 @@ class State:
         # Inbox
         def approval_held(self) -> bool: ...
         async def watch_contain(self, flags: list[dict[str, Any]]) -> bool: ...
+        async def watch_start_side(self, flags: list[dict[str, Any]]) -> bool: ...
+        def sweep_side(self) -> None: ...
+        def side_view(self) -> list[dict[str, Any]]: ...
+        async def run_analysis_worker(self, run_id: str, minutes: int, evidence: Any) -> None: ...
+        def waiting_now(self) -> bool: ...
         def hold_for_approval(self, action_id: str) -> None: ...
         def analysis_between(self) -> bool: ...
         def park_waiting(self) -> None: ...
@@ -347,6 +401,7 @@ class State:
         def record_decision(self, proposal: dict[str, Any], evidence: Any = None) -> bool: ...
         def history_request(self, proposal: dict[str, Any], state: str, fields: dict[str, Any]) -> None: ...
         def history_automatic(self, proposal: dict[str, Any], result: dict[str, Any]) -> None: ...
+        def history_follow_up(self, entry: dict[str, Any], finding: str, flagged: list[str]) -> None: ...
         def history_outcome(self, proposal: dict[str, Any], status: str, result: dict[str, Any]) -> None: ...
         def history_reconciled(self, operation: dict[str, Any], verdict: str) -> None: ...
         def history_undo_approved(self, rollback: dict[str, Any], source: str) -> None: ...

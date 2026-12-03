@@ -102,6 +102,7 @@ missing. Two rules shape the layout:
 | `inbox.py` | The inbox |
 | `autonomy_wiring.py` | The mode, the automatic checks and the policy grant |
 | `contain.py` | Contain first (D73): a named rule's flag answered at once with trusted code's pick, under the automatic checks |
+| `side.py` | Analyses side by side (SPEED-4): separate activity, flagged while an analysis runs, analyzed beside it in an incident of its own |
 | `execution.py` | Runs an approved control |
 | `restore.py` | Undo and repair |
 | `follow_up.py` | Follow-ups |

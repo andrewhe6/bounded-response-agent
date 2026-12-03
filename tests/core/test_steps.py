@@ -32,6 +32,7 @@ TRACED = {
     "fixed_order": {"reason": "invalid JSON", "action": "rate_limit_logins", "target": ATTACKER},
     "fixed_order_proposal": {"proposal_id": "DEC-1"}, "proposal_accepted": {"proposal_id": "DEC-1"},
     "model_needed": {"contested": ["rate_limit_logins"]}, "model_skipped": {"reason": "response_review is false"},
+    "preflight_ready": {"seconds": 0.05},
     "proposal_rejected": {"reason": "an open question is too long", "retrying": False},
     "rethink_refused": {"reason": "it repeats a rejected option"},
 }

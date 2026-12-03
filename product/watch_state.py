@@ -78,9 +78,11 @@ class WatchState:
                  prepare: Callable[[], Awaitable[None]] | None = None,
                  follow_up: Callable[[datetime], Awaitable[bool | str]] | None = None,
                  joins: Callable[[list[dict[str, Any]]], list[tuple[dict[str, Any], str]]] | None = None,
-                 contain: Callable[[list[dict[str, Any]]], Awaitable[bool]] | None = None) -> None:
+                 contain: Callable[[list[dict[str, Any]]], Awaitable[bool]] | None = None,
+                 start_side: Callable[[list[dict[str, Any]]], Awaitable[bool]] | None = None) -> None:
         self.connector, self.words = connector, connector.wording
         self.contain = contain  # D73 (SPEED-5): the server's contain first, for a reviewed rule's flag the policy names
+        self.start_side = start_side  # SPEED-4: an analysis of separate activity, beside the running one
         self.follow_up = follow_up  # Q27: the server's follow-up of its last action, started from a scan
         # FIX-7: which waiting flags join what is already answered (a request that waits for a person),
         # each with what it joins; they start no analysis.
@@ -125,6 +127,7 @@ class WatchState:
         self.last_flagged: datetime | None = None  # SPEED-2: when the last new flag came (settle_seconds)
         self.analyzed: list[dict[str, Any]] = []  # the flags the running analysis covers, for the map
         self.agent_controls: dict[str, dict[str, Any]] = {}  # from the server: its verified controls
+        self.sided: list[dict[str, Any]] = []  # SPEED-4: the flags analyses beside the running one cover
         self.handed: list[dict[str, Any]] = []  # every flag the latest analysis covers, to keep if it fails (Z1b)
         self.tries = 0                        # tries in a row that couldn't reach the model
         self.kept_why = UNREACHED              # why they couldn't: the model, or its skills (D66)

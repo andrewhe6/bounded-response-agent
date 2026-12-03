@@ -80,11 +80,10 @@ SPEED-6 measures them again, live, beside this baseline.
   baseline, records and exact targets), and the run's report and evidence last, so the provider's prompt cache
   can serve the prefix. The analysis's budget counts the input tokens the cache served, and the Model use tab
   shows them. [model-inputs.md](../reference/model-inputs.md) says the order.
-- **3c, the Response agent's input ready early: measured, not built.** In the live baseline the Response agent's
-  own work around its round (its capture, its tools, the comparison, the precedents, the techniques) took
-  0.04–0.05 s of its 12–24 s (its span less its round and tool call). Working it out while the Investigation agent
-  runs would save at most that, for a change to how the two agents' stages overlap; the task stays open for
-  Person A to close.
+- **3c, the Response agent's input ready early.** In the live baseline the Response agent's own work around its
+  round (its capture, its tools, the comparison, the precedents, the techniques) took 0.04–0.05 s of its 12–24 s
+  (its span less its round and tool call). Built after that measurement: see
+  [below](#the-response-agents-input-ready-early-speed-3c-2026-12-02).
 - **3d, fewer refused replies.** The demo's rehearsals had one reply in five refused for an open question that
   broke its check ([record](DEMO-rehearsal.md)), and a reply whose fields broke their limits went straight to
   trusted code's pick (D46): only a citation error got a correction. Now a reply whose fields break their limits
@@ -102,9 +101,51 @@ at the analysis's end, a few hundredths of a second after its round. So the wait
 10–24 s in the baseline, instead of the whole analysis. Writes still go one at a time, under the writer lease and
 through the operations journal; threat-model T55 says what could go wrong and what stops it.
 
-Not built: analyses of separate incidents side by side. The instance holds one Investigation and Response slot and
-one open incident, so two analyses at once need a slot each and per-incident state throughout; the checklist
-suggests it as a task of its own.
+## The Response agent's input, ready early (SPEED-3c, 2026-12-02)
+
+While the Investigation agent runs, trusted code takes the Response agent's capture of the same window and works
+out what doesn't depend on the report: the tool-listing check, the reads, the comparison of every option, the flow
+review, the precedents from the decision history and each option's Policy Gate outcome. The Response stage takes
+it when the accepted report binds the same evidence (its digest, run, window and end); otherwise it works it out
+as before. Every check that depends on the report (the reference's digest among them) still runs after it, and so
+does every check after the reply. The time it takes shows as `response_ready` in the incident's times, and the Response
+stage records `preflight_ready` when it used it.
+
+What it saves is the 0.04–0.05 s measured live, so it changes no target. It adds one thing to the Response agent's
+request: `gate_outcomes`, each option's outcome from the Policy Gate (automatic, approval, denied or a
+recommendation) with its reason, so the model sees what the gate would say before it picks
+([model-inputs.md](../reference/model-inputs.md)). The gate still judges the pick that comes back.
+
+Checked live on 2026-12-02 with `dev/timing.py --live`, the same model as SPEED-6: MX-02 and SGN-01 once (5 calls
+of a cap of 8), then SGN-01 again (2 calls of a cap of 4), 7 calls in all. The input was ready in 0.06–0.20 s, while
+the Investigation agent's round took 12.8–20.4 s, and the Response agent's request went 0.003–0.007 s after the
+Investigation agent ended. MX-02's control was verified automatically 44.0 s after its flag; SGN-01's request was
+left unanswered, as approving is Person A's. In the first SGN-01 run the Response agent's reply was refused once,
+for leaving out the other options, and corrected. The Response skill didn't say yet what `gate_outcomes` is, so now
+it does, and says that `other_options` still names every other action; in the second run the reply went through
+at once. One run each can't say more than that. The sign-in lab's own clock runs ten minutes behind, so its "first
+flagged event to its flag" reads about 600 s there; its activity to its flag was 0.00 s.
+
+## Analyses side by side (SPEED-4, 2026-12-02)
+
+Separate activity flagged while an analysis runs no longer waits for that analysis to end. When its flags have
+settled and their activity (the rule, and the client, account, host or source the event names) is not what a
+running analysis covers, it gets an analysis of its own beside the running one, in an incident of its own, up to
+`[watch] parallel_analyses` at once (2; 1 keeps one at a time). Each analysis runs in a slot of its own: its
+Investigation and Response states, its captures, its approval request and its model budget, every one within
+decision 0002's cap and all of them within the hourly cap (D64), which counts their calls. A request it ends in
+joins Your turn and is answered on its incident; it never holds up an approval of another. When it can't finish
+(the model can't be reached, the system changed), its flags go back to the watch. The same activity waits for the
+analysis that covers it, as before.
+
+Writes still go one at a time, under the writer lease and through the operations journal, and the automatic checks
+refuse while another control runs. No analysis acts automatically on a target another running analysis proposes
+for: that one waits for a person. A control one analysis runs makes another wait at its next boundary and read the
+system again if the control changed it. Threat-model T58 says what could go wrong and what stops it;
+`tests/webapp/test_side_by_side.py` holds it.
+
+What it saves is the whole analysis that separate activity waited behind: 35–50 s live (SPEED-6). Not measured
+live: the scripted scenarios run one activity at a time.
 
 ## Measured live, after (SPEED-6, 2026-12-02)
 

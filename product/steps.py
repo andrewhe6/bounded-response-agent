@@ -100,6 +100,10 @@ def trace_words(agent: str, entry: dict[str, Any]) -> list[str]:
                 f"trusted code's proposal {entry.get('proposal_id')} is ready"]
     if stage == "model_needed":
         return ["trusted code's checks disagree with a routine report, so the model reviews it"]
+    if stage == "preflight_ready":
+        seconds = entry.get("seconds")
+        return ["its evidence, comparison, precedents and the gate's outcome for each option were ready, worked out "
+                "while the Investigation agent ran" + (f" ({seconds:.2f} s)" if isinstance(seconds, (int, float)) else "")]
     if stage == "model_skipped":
         return ["no model call: the report needs no Response review"]
     if stage == "rethink_refused":

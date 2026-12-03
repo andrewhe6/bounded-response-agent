@@ -447,6 +447,17 @@ class AutonomyWiring(Stage):
         if following["when"] == "after":
             self.watch.continue_plan(proposal["proposal_id"], following["operation"])
 
+    def rival_proposal(self, proposal: dict[str, Any]) -> dict[str, Any] | None:
+        """SPEED-4: a proposal of another running analysis (the primary one, or one beside it) on the same target."""
+        mine = self.slot()
+        for slot in (self.primary, *self.side_running()):
+            other = slot.response_state.get("proposal") if slot is not mine else None
+            running = slot is self.primary and self.analysis_running() or slot is not self.primary
+            if (other and running and other is not proposal and other.get("target") and other.get("target") == proposal.get("target")
+                    and other.get("action") != self.connector.catalog.MONITORING):
+                return other
+        return None
+
     async def try_autonomy(self, contain_rule: str | None = None) -> bool:
         """After Response: run the proposal under a policy grant if every gate check passes.
 
@@ -474,6 +485,10 @@ class AutonomyWiring(Stage):
             refusal = self.write_refusal()
             if result["authorized"] and refusal is not None:
                 result = {**result, "authorized": False, "reason": refusal}
+            rival = self.rival_proposal(proposal)  # SPEED-4: two analyses, one target
+            if result["authorized"] and rival is not None:
+                result = {**result, "authorized": False, "reason": f"another analysis proposes {rival['action']} on the "
+                                                                   f"same target, {proposal['target']}: it waits for you"}
             passed = sum(1 for item in result["checks"] if item["passed"])
             self.step("gate", f"automatic checks: {passed} of {len(result['checks'])} passed"
                       + ("" if result["authorized"] else f"; it waits for a person: {str(result['reason'])[:140]}"))

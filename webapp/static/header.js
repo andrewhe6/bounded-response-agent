@@ -57,6 +57,13 @@ export function stageText(stage) {
   return STAGES[stage] || 'Detection watching';
 }
 
+// SPEED-4: the analyses running beside the page's, each for separate activity in an incident of its own.
+export function besideText(beside = []) {
+  if (!beside || !beside.length) return '';
+  const each = beside.map((item) => `${item.incident_id} (the ${item.agent === 'response' ? 'Response' : 'Investigation'} agent)`);
+  return `Also analyzing, beside it: ${each.join('; ')}`;
+}
+
 export function renderHeader(overview, now = new Date()) {
   const step = byId('loop-stage');
   if (step) step.textContent = stageText(overview.stage);
@@ -90,7 +97,9 @@ export function renderHeader(overview, now = new Date()) {
   bar.className = `now kind-${activity.kind}`;
   byId('now-tag').textContent = TAGS[activity.kind] || '…';
   const left = activity.expires_at ? countdown(activity.expires_at, now) : null;
-  byId('now-line').textContent = `${activity.text}${left && left !== 'expired' ? ` (expires in ${left})` : ''}`;
+  const also = besideText(overview.analysis && overview.analysis.beside);
+  byId('now-line').textContent = `${activity.text}${left && left !== 'expired' ? ` (expires in ${left})` : ''}`
+    + (also ? `. ${also}.` : '');
   const destination = reviewDestination(overview);
   const link = byId('review-action');
   show(link, Boolean(destination));

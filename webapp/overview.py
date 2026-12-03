@@ -118,7 +118,7 @@ class Overview(Stage):
             "incident": self.incidents.view_current(),
             "timing": self.incidents.latest_timing(),
             "steps": self.steps_view(),
-            "analysis": {"running": self.analysis_running(),
+            "analysis": {"running": self.analysis_running(), "beside": self.side_view(),
                          "investigation": {"status": self.investigation_state["status"],
                                      "message": self.investigation_state.get("message", ""),
                                      "api_rounds": self.investigation_state.get("api_rounds", 0),

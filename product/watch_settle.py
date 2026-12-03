@@ -11,6 +11,16 @@ from product.watch_state import BLOCKED, HEADLESS_WAIT, RETRY_REFUSED, SECOND_LO
 from product.watch_state import WatchState
 
 
+def activity(item: dict[str, Any]) -> tuple[str, str]:
+    """SPEED-4: what one flag is about, to tell separate activity apart: its rule, and the client, account, host or
+    source its event names."""
+    event = item.get("event") or {}
+    detail = event.get("detail") or {}
+    subject = next((str(detail[key]) for key in ("address", "client", "user", "account", "host", "destination")
+                    if detail.get(key)), str(event.get("source_asset") or ""))
+    return str(item.get("rule") or ""), subject
+
+
 class WatchSettle(WatchState):
     """What comes of flagged activity once it has settled."""
 
@@ -45,6 +55,8 @@ class WatchSettle(WatchState):
                 await self._offer_restore(now, urgent=False)
             return
         if not busy and await self._contain_first():
+            return
+        if busy and await self._beside(now, new):
             return
         if busy or (new and not self.settled(now) and not self.at_once()):
             self._set("settling", f"{len(self.pending)} flagged event(s); waiting for the activity to settle.")
@@ -81,6 +93,11 @@ class WatchSettle(WatchState):
             self._set("budget", f"This hour's model budget is spent ({self.ledger.used(now)} of "
                                 f"{self.settings.model_calls_per_hour} calls); {len(self.pending)} flagged event(s) "
                                 "wait.")
+            return
+        beside = {activity(item) for item in self.sided}
+        if beside and any(activity(item) in beside for item in self.pending if item.get("event") is not None):
+            # SPEED-4: the activity an analysis beside it covers waits for that analysis to end
+            self._set("settling", "Flags of the activity the analysis beside it covers wait for it to end.")
             return
         count = len(self.pending)
         # Only Bounded Response's own second look (a retry, a proposal the system changed under, or the next
@@ -122,6 +139,38 @@ class WatchSettle(WatchState):
         """SPEED-2: flagged activity has settled once no new flag came for `[watch] settle_seconds`, whatever routine
         events keep arriving; a scan with no new event at all settles it at once (see `_settle`)."""
         return self.last_flagged is None or now - self.last_flagged >= self.settle
+
+    async def _beside(self, now: datetime, new: list[dict[str, Any]]) -> bool:
+        """SPEED-4: flags of activity separate from what the running analyses cover, once settled as for any analysis,
+        start an analysis beside them (the server says whether there is room); flags of the same activity wait for
+        them, as before."""
+        settled = not new or self.settled(now) or self.at_once()
+        if (self.start_side is None or not self.pending or self.spent(now) or not settled
+                or not (self.dashboard_open(now) or self.settings.analyze_headless)):
+            return False
+        self._join(now)  # what joins a request that waits needs no analysis at all (FIX-7)
+        covered = {activity(item) for item in [*self.handed, *self.sided]}
+        fresh = [item for item in self.pending if not item["id"].startswith(SECOND_LOOK) and item.get("event") is not None
+                 and activity(item) not in covered]
+        if not fresh or not await self.start_side(fresh):
+            return False
+        gone = {item["id"] for item in fresh}
+        self.pending[:] = [item for item in self.pending if item["id"] not in gone]
+        self.sided.extend(fresh)
+        if not self.pending:
+            self._set("analyzing", "Analyses running side by side.")
+            return True
+        return False
+
+    def side_finished(self, flags: list[dict[str, Any]], *, again: bool) -> None:
+        """SPEED-4: an analysis beside the running one ended; flags it couldn't answer wait for the next analysis."""
+        gone = {item["id"] for item in flags}
+        self.sided = [item for item in self.sided if item["id"] not in gone]
+        if again:
+            held = {item["id"] for item in self.pending}
+            self.pending.extend(item for item in flags if item["id"] not in held)
+            self.note("agent", f"{len(flags)} flagged event(s) the analysis beside it couldn't answer wait for the next "
+                               "analysis")
 
     async def _contain_first(self) -> bool:
         """D73 (SPEED-5): new flags, each tried once, may contain first before the activity settles; the server says

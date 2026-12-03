@@ -91,6 +91,7 @@ In order (SPEED-3b): `policy`, `baseline`, `reference_records`, `exact_targets` 
 | `rejections` | *On a re-think:* the options you rejected, with your reason as data |
 | `remaining_options` | *On a re-think:* the options left |
 | `saved_options` | *When the system has reviewed saved options:* those |
+| `gate_outcomes` | *When* the server can judge them: the Policy Gate's outcome for each option on its usual target (automatic, approval, denied or a recommendation) and why; data, never a decision, since the proposal is judged again (SPEED-3c) |
 
 ## The Mapper agent
 

@@ -37,7 +37,7 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from product import autonomy, countermeasures, gate
+from product import autonomy, countermeasures, gate, incidents
 from product.approvals import approvals
 from product.timeutil import timestamp
 from webapp import deps
@@ -349,6 +349,17 @@ class Inbox(Stage):
             return JSONResponse({"error": "No waiting request has that ID: it was answered, replaced or expired."},
                                 status_code=409)
         proposal = entry["proposal"]
+        # SPEED-4: a request of an analysis beside the page's is answered on its own incident
+        side = proposal.get("incident_id") in self.incidents.side
+        token = incidents.ACTIVE.set(proposal["incident_id"]) if side else None
+        try:
+            return await self.answer_waiting(entry, proposal, data, reason, source, where)
+        finally:
+            if token is not None:
+                incidents.ACTIVE.reset(token)
+
+    async def answer_waiting(self, entry: dict[str, Any], proposal: dict[str, Any], data: dict[str, Any],
+                             reason: str | None, source: str, where: str) -> Any:
         deciding = self.refuse_deciding(proposal)  # D69: not while its incident is being decided
         if deciding is not None:
             return deciding
@@ -382,7 +393,10 @@ class Inbox(Stage):
         self.inbox.remove(entry)  # out of the inbox first: the card's proposal may be the same request
         if self.waiting_now():
             self.park_waiting()  # the card's waiting proposal joins the inbox (found live, Q16)
-        evidence = entry["evidence"]
+        return await self.approve_from_inbox(entry, proposal, entry["evidence"], source)
+
+    async def approve_from_inbox(self, entry: dict[str, Any], proposal: dict[str, Any], evidence: Any,
+                                 source: str) -> Any:
         result = self.judge_now(proposal, evidence)
         if result["outcome"] not in {"automatic", "approval"}:
             self.note_request({**proposal, "gate": result}, result["outcome"])

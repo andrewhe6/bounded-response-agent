@@ -57,6 +57,10 @@ APPROVED_PLAN: ContextVar[dict[str, Any] | None] = ContextVar("approved_plan", d
 # Each is {action, target, parameters, duration_seconds, disruption_rank, reason}; a reason is the
 # operator's note, handed to the model as quoted data in the input, never in its instructions.
 REJECTIONS: ContextVar[list[dict[str, Any]] | None] = ContextVar("rejections", default=None)
+# SPEED-3c: the Response agent's preflight, worked out while the Investigation agent ran (ResponseRunner.prepare), and
+# the server's Policy Gate outcome for each option of a comparison.
+PREPARED: ContextVar[dict[str, Any] | None] = ContextVar("prepared", default=None)
+GATE_VIEW: ContextVar[Callable[[dict[str, Any]], dict[str, Any]] | None] = ContextVar("gate_view", default=None)
 # D73 (SPEED-5): the reviewed rule whose flag contains first, set by the server around a run with no model: the run
 # then gives trusted code's pick (D46) from the comparison, as `fixed`, for the automatic checks.
 CONTAIN_FIRST: ContextVar[str | None] = ContextVar("contain_first", default=None)
@@ -103,6 +107,107 @@ class ResponseRunner:
                       "seconds": round(time.monotonic() - began, 3)})
         return result
 
+    async def prepare(self, *, minutes: int) -> dict[str, Any]:
+        """SPEED-3c: the Response agent's preflight on a capture, before the Investigation report exists: the reads, the
+        comparison, the flow review, the precedents and the Policy Gate's outcome for each option. The run takes it as
+        it is when its capture and window are the same; nothing in it depends on the report."""
+        began = time.monotonic()
+        mode = getattr(self.mcp_client, "mode", None)
+        profile: Any = getattr(self.mcp_client, "profile", None)
+        if type(mode) is not str or not mode or getattr(profile, "mode", None) != mode:
+            return {"failed": self._result("unavailable", "The capture names no connector.")}
+        try:
+            bundle = await self._preflight(minutes, profile)
+        except (ValueError, TimeoutError, OSError, KeyError, TypeError, AttributeError):
+            return {"failed": self._result("unavailable", "Response evidence or tool discovery was unavailable.")}
+        if "failed" not in bundle:
+            bundle.update(minutes=minutes, mode=mode, digest=self.mcp_client.digest(), trace=list(self.trace),
+                          seconds=round(time.monotonic() - began, 3))
+        return bundle
+
+    async def _preflight(self, minutes: int, profile: Any) -> dict[str, Any]:
+        """What the Response agent reads and works out before its model round, none of it from the report: the reads,
+        the complete window, the reviewed records, each option's impact and the comparison, the flow review, the
+        precedents and the Policy Gate's outcome for each option. A problem comes back as {"failed": result}."""
+        policy_id, baseline_id = profile.policy_id, profile.baseline_id
+        listing = await asyncio.wait_for(self.mcp_client.list_tools(), TOOL_TIMEOUT_SECONDS)
+        available = {item.name: item for item in listing.tools if item.name in RESPONSE_TOOLS}
+        analysis_tools = {item.name: item for item in listing.tools if item.name in profile.analysis_tools}
+        if (set(available) != set(RESPONSE_TOOLS) or set(analysis_tools) != set(profile.analysis_tools)
+                or any(item.annotations is None or item.annotations.read_only_hint is not True
+                       for item in (*available.values(), *analysis_tools.values()))):
+            return {"failed": self._result("unavailable", "The Response read-only tool set is unavailable.")}
+        context = await self._call("get_it_environment", {}, "response_preflight")
+        events_result = await self._call("get_it_recent_events", {"minutes": minutes, "limit": 100}, "response_preflight")
+        catalog = await self._call("get_reference_catalog", {}, "response_preflight")
+        policy_result = await self._call("get_response_policy", {"policy_id": policy_id}, "response_preflight")
+        baseline_result = await self._call("get_reference_baseline", {"baseline_id": baseline_id}, "response_preflight")
+        results = (context, events_result, catalog, policy_result, baseline_result)
+        if any(item.get("status") != "ok" for item in results):
+            return {"failed": self._result("insufficient_evidence", "Response evidence or policy is unavailable.")}
+        source_sha = catalog["sha256"]
+        if any(item.get("sha256") not in {None, source_sha} for item in results):
+            return {"failed": self._result("stale_evidence", "The Investigation report no longer matches this replay or "
+                                                             "policy.")}
+        captured = self.mcp_client.data
+        incomplete = not profile.history_complete(captured, context, events_result)
+        # The listing shows the window's newest 100 events; the comparison and the citations
+        # cover every event in the window, from the complete capture (M3d).
+        events = in_window(captured["events"], timestamp(events_result["window_start"]),
+                           timestamp(events_result["window_end"]))
+        if (incomplete or events_result["total_matching"] != len(events)
+                or events_result["events"] != events[-len(events_result["events"]):]):
+            return {"failed": self._result("insufficient_evidence", "The Response event history is incomplete.")}
+        references = {policy_result["record"]["id"], baseline_result["record"]["id"]}
+        # The assets and behavior guides come up front too, without a model round, so the
+        # model can usually propose in its first call.
+        reference_records = []
+        for name, category, argument in (("get_reference_asset", "assets", "asset_id"),
+                                         ("get_behavior_guide", "behavior_guides", "guide_id")):
+            for identifier in (catalog.get("ids") or {}).get(category, [])[:20]:
+                record = await self._call(name, {argument: identifier}, "response_preflight")
+                if record.get("status") == "ok" and type(record.get("record")) is dict:
+                    reference_records.append(record["record"])
+                    references.add(record["record"]["id"])
+        context["latest_sequence"] = events_result["latest_sequence"]
+        # C7a: the impact analysis and simulation of every comparable action come through the
+        # read-only MCP tools, recorded in the trace. No model round is used.
+        analyses = {}
+        for name in profile.actions:
+            for tool in profile.analysis_tools:
+                result = await self._call(tool, {"action": name}, "response_preflight")
+                if result.get("status") not in {"ok", "limitation"} or result.get("action") != name:
+                    return {"failed": self._result("insufficient_evidence", "Response impact analysis is unavailable.")}
+                analyses[(tool, name)] = result
+        comparison = profile.comparison(events, baseline_result["record"], context, analyses)
+        # S4: the server's flow review names, for each option, the flows it may cut that no
+        # reviewed baseline or pinned map covers. It sits beside the comparison, unchanged.
+        review = FLOW_REVIEW.get()
+        flow_review = review(comparison) if review is not None else None
+        # U2: what came of similar decisions, beside the comparison too, and never part of it. Without
+        # it the analysis goes on, and the automatic checks read the history themselves.
+        past = None
+        if PRECEDENTS.get() is not None:
+            try:
+                reader = PRECEDENTS.get()
+                if reader is not None:
+                    past = await asyncio.wait_for(reader(comparison), TOOL_TIMEOUT_SECONDS)
+            except (ValueError, TimeoutError, OSError, KeyError, TypeError):
+                self._record({"stage": "precedents_unavailable"})
+        # SPEED-3c: the Policy Gate's outcome for each option, as the server judges it (product/gate.py); data for the
+        # Response agent, never a decision: the proposal it makes is judged again.
+        gate_view, gate_outcomes = GATE_VIEW.get(), None
+        if gate_view is not None:
+            try:
+                gate_outcomes = gate_view(comparison)
+            except (ValueError, TypeError, KeyError, AttributeError):
+                gate_outcomes = None
+        return {"context": context, "events_result": events_result, "catalog": catalog, "policy_result": policy_result,
+                "baseline_result": baseline_result, "source_sha": source_sha, "events": events,
+                "reference_records": reference_records, "references": sorted(references), "comparison": comparison,
+                "flow_review": flow_review, "precedents": (past or {}).get("shown"), "read": (past or {}).get("read"),
+                "gate_outcomes": gate_outcomes}
+
     async def run(self, *, report: dict[str, Any], evidence_digest: str) -> dict[str, Any]:
         api_rounds = 0
         model_tool_calls = 0
@@ -118,41 +223,34 @@ class ResponseRunner:
             contain = CONTAIN_FIRST.get()  # D73: a reviewed rule's flag contains first, with trusted code's pick
             if application and not model_free(report, mode) and contain is None:
                 return self._result("unavailable", "This report needs the Response model.", retryable=False)
-            policy_id, baseline_id = profile.policy_id, profile.baseline_id
-            listing = await asyncio.wait_for(self.mcp_client.list_tools(), TOOL_TIMEOUT_SECONDS)
-            available = {item.name: item for item in listing.tools if item.name in RESPONSE_TOOLS}
-            analysis_tools = {item.name: item for item in listing.tools if item.name in profile.analysis_tools}
-            if (set(available) != set(RESPONSE_TOOLS) or set(analysis_tools) != set(profile.analysis_tools)
-                    or any(item.annotations is None or item.annotations.read_only_hint is not True
-                           for item in (*available.values(), *analysis_tools.values()))):
-                return self._result("unavailable", "The Response read-only tool set is unavailable.")
             if type(report["window_minutes"]) is not int or not 1 <= report["window_minutes"] <= 60:
                 return self._result("insufficient_evidence", "The Investigation window is invalid.")
             minutes = report["window_minutes"]
-            context = await self._call("get_it_environment", {}, "response_preflight")
-            events_result = await self._call("get_it_recent_events", {"minutes": minutes, "limit": 100}, "response_preflight")
-            catalog = await self._call("get_reference_catalog", {}, "response_preflight")
-            policy_result = await self._call("get_response_policy", {"policy_id": policy_id}, "response_preflight")
-            baseline_result = await self._call("get_reference_baseline", {"baseline_id": baseline_id}, "response_preflight")
-            results = (context, events_result, catalog, policy_result, baseline_result)
-            if any(item.get("status") != "ok" for item in results):
-                return self._result("insufficient_evidence", "Response evidence or policy is unavailable.")
-            source_sha = catalog["sha256"]
+            policy_id, baseline_id = profile.policy_id, profile.baseline_id
+            # SPEED-3c: the preflight the server worked out while the Investigation agent ran, on the same capture
+            # (its digest and window), is taken as it is, with its trace; otherwise it runs now.
+            ready = PREPARED.get()
+            if (type(ready) is dict and ready.get("minutes") == minutes and ready.get("mode") == mode
+                    and ready.get("digest") == self.mcp_client.digest()):
+                self.trace.extend(ready["trace"])  # its reads, kept in this run's trace as they were made
+                self._record({"stage": "preflight_ready", "seconds": ready.get("seconds", 0.0)})
+                bundle = ready
+            else:
+                bundle = await self._preflight(minutes, profile)
+                if "failed" in bundle:
+                    return bundle["failed"]
+            context, events_result, catalog = bundle["context"], bundle["events_result"], bundle["catalog"]
+            policy_result, baseline_result = bundle["policy_result"], bundle["baseline_result"]
+            source_sha, events = bundle["source_sha"], bundle["events"]
+            reference_records, references = bundle["reference_records"], set(bundle["references"])
+            comparison, flow_review = bundle["comparison"], bundle["flow_review"]
+            precedents, read, gate_outcomes = bundle["precedents"], bundle["read"], bundle.get("gate_outcomes")
+            policy = policy_result["record"]
             if (context["run_id"] != report["run_id"] or events_result["run_id"] != report["run_id"]
                     or events_result["window_end"] != report["window_end"]
                     or report["reference_sha256"] != source_sha
-                    or context.get("reference_sha256") != source_sha
-                    or any(item.get("sha256") not in {None, source_sha} for item in results)):
+                    or context.get("reference_sha256") != source_sha):
                 return self._result("stale_evidence", "The Investigation report no longer matches this replay or policy.")
-            captured = self.mcp_client.data
-            incomplete = not profile.history_complete(captured, context, events_result)
-            # The listing shows the window's newest 100 events; the comparison and the citations
-            # cover every event in the window, from the complete capture (M3d).
-            events = in_window(captured["events"], timestamp(events_result["window_start"]),
-                               timestamp(events_result["window_end"]))
-            if (incomplete or events_result["total_matching"] != len(events)
-                    or events_result["events"] != events[-len(events_result["events"]):]):
-                return self._result("insufficient_evidence", "The Response event history is incomplete.")
             if (report.get("evidence_digest") != self.mcp_client.digest()
                     or evidence_digest != self.mcp_client.digest()
                     or report.get("event_sequence") != str(events_result["latest_sequence"])
@@ -161,44 +259,6 @@ class ResponseRunner:
                                     f"{mode.capitalize()} Investigation state or fixed window changed; rerun Investigation.")
             if not events or not set(report["event_ids"]) <= {item["event_id"] for item in events}:
                 return self._result("insufficient_evidence", "The Investigation-cited events are unavailable.")
-            references = {policy_result["record"]["id"], baseline_result["record"]["id"]}
-            policy = policy_result["record"]
-            # The assets and behavior guides come up front too, without a model round, so the
-            # model can usually propose in its first call.
-            reference_records = []
-            for name, category, argument in (("get_reference_asset", "assets", "asset_id"),
-                                             ("get_behavior_guide", "behavior_guides", "guide_id")):
-                for identifier in (catalog.get("ids") or {}).get(category, [])[:20]:
-                    record = await self._call(name, {argument: identifier}, "response_preflight")
-                    if record.get("status") == "ok" and type(record.get("record")) is dict:
-                        reference_records.append(record["record"])
-                        references.add(record["record"]["id"])
-            context["latest_sequence"] = events_result["latest_sequence"]
-            # C7a: the impact analysis and simulation of every comparable action come through the
-            # read-only MCP tools, recorded in the trace. No model round is used.
-            analyses = {}
-            for name in profile.actions:
-                for tool in profile.analysis_tools:
-                    result = await self._call(tool, {"action": name}, "response_preflight")
-                    if result.get("status") not in {"ok", "limitation"} or result.get("action") != name:
-                        return self._result("insufficient_evidence", "Response impact analysis is unavailable.")
-                    analyses[(tool, name)] = result
-            comparison = profile.comparison(events, baseline_result["record"], context, analyses)
-            # S4: the server's flow review names, for each option, the flows it may cut that no
-            # reviewed baseline or pinned map covers. It sits beside the comparison, unchanged.
-            review = FLOW_REVIEW.get()
-            flow_review = review(comparison) if review is not None else None
-            # U2: what came of similar decisions, beside the comparison too, and never part of it. Without
-            # it the analysis goes on, and the automatic checks read the history themselves.
-            past = None
-            if PRECEDENTS.get() is not None:
-                try:
-                    precedents = PRECEDENTS.get()
-                    if precedents is not None:
-                        past = await asyncio.wait_for(precedents(comparison), TOOL_TIMEOUT_SECONDS)
-                except (ValueError, TimeoutError, OSError, KeyError, TypeError):
-                    self._record({"stage": "precedents_unavailable"})
-            precedents, read = (past or {}).get("shown"), (past or {}).get("read")
             # T4, T8 (D50, D51): what each option counters, the plans trusted code works out, and what is
             # missing, beside the comparison too, and never part of it. Without the vetted subset, nothing.
             seen: list[dict[str, Any]] = []
@@ -344,6 +404,7 @@ class ResponseRunner:
                                  **(rethink_view(comparison, rejections) if rejections else {}),
                                  "investigation_report": report_view(report), "environment": context,
                                  "observed_comparison": comparison, "flow_review": flow_review,
+                                 **({"gate_outcomes": gate_outcomes} if gate_outcomes else {}),
                                  **({"techniques": technique_view} if technique_view else {}),
                                  **({"precedents": read} if read is not None else {}),
                                  "allowed_citations": {"event_ids": citable,

@@ -24,6 +24,7 @@ import copy
 import secrets
 from collections import OrderedDict
 from datetime import datetime, timezone
+from contextvars import ContextVar
 from typing import Any, Callable
 
 from product import steps as agent_steps
@@ -37,6 +38,8 @@ REF_KINDS = ("events", "reports", "proposals", "audits", "rules", "anomalies", "
 MAX_REFS = 40          # per kind, per incident
 MAX_TEXT = 300
 MEMORY_INCIDENTS = 50  # kept in memory when the store is unavailable
+# SPEED-4: the incident an analysis beside the primary one belongs to, set for its task; None: the open incident.
+ACTIVE: ContextVar[str | None] = ContextVar("active_incident", default=None)
 MAX_STEPS = 160        # DASH-2: an incident's agent steps, the newest kept (the store keeps as many)
 
 
@@ -84,6 +87,7 @@ class IncidentLog:
         self._memory: OrderedDict[str, tuple[dict[str, Any], list[dict[str, Any]]]] = OrderedDict()
         self._steps: OrderedDict[str, list[dict[str, Any]]] = OrderedDict()  # DASH-2: without a store
         self.current: dict[str, Any] | None = None
+        self.side: dict[str, dict[str, Any]] = {}  # SPEED-4: incidents analyzed beside the open one, by ID
         # FIX-9: told of each incident as it closes, after it is saved (the inbox expires its waiting requests).
         self.closing: list[Callable[[dict[str, Any]], object]] = []
         resumed = store.open_incident() if store is not None else None
@@ -105,6 +109,26 @@ class IncidentLog:
         self._save(incident)
         return incident
 
+    def open_side(self, *, kind: str, title: str, run_id: str | None = None) -> dict[str, Any]:
+        """SPEED-4: an incident for separate activity analyzed beside the open one; the open one stays open."""
+        at = self.clock().isoformat()
+        incident: dict[str, Any] = {"incident_id": "INC-" + secrets.token_hex(4).upper(), "kind": kind,
+                                    "title": title[:120], "run_id": run_id, "status": "open", "opened_at": at,
+                                    "closed_at": None, "outcome": None, "summary": title[:MAX_TEXT], "stages": {},
+                                    "refs": {name: [] for name in REF_KINDS}, "action": None, "event_count": 0,
+                                    "timing": [], "beside": self.current_id()}
+        self.side[incident["incident_id"]] = incident
+        self._remember(incident, [])
+        self._save(incident)
+        return incident
+
+    def _here(self) -> dict[str, Any] | None:
+        """The incident this task records on: its own side incident (SPEED-4), else the open one."""
+        active = ACTIVE.get()
+        if active:  # never on the open one: a late record of a side incident that closed is dropped
+            return self.side.get(active)
+        return self.current
+
     def record(self, kind: str, text: str, *, stage: str | None = None, refs: dict[str, list[str]] | None = None,
                run_id: str | None = None, open_as: str | None = None, title: str | None = None,
                action: str | None = None, source: str | None = None) -> dict[str, Any] | None:
@@ -114,11 +138,12 @@ class IncidentLog:
         recorded (a late report about an incident that already closed). A different `run_id`
         than the open incident's closes that one as `run_changed` first.
         """
-        if self.current is not None and run_id and self.current.get("run_id") and self.current["run_id"] != run_id:
+        here = self._here()
+        if here is not None and run_id and here.get("run_id") and here["run_id"] != run_id:
             self.close("run_changed", "the system started a new run")
-        incident = self.current
+        incident = self._here()
         if incident is None:
-            if open_as is None:
+            if open_as is None or ACTIVE.get():  # a side task never opens an incident (SPEED-4)
                 return None
             incident = self.open(kind=open_as, title=title or text, run_id=run_id)
         if run_id and not incident.get("run_id"):
@@ -146,11 +171,16 @@ class IncidentLog:
         return entry
 
     def close(self, outcome: str, text: str, *, refs: dict[str, list[str]] | None = None) -> None:
-        """Close the open incident with its outcome; nothing happens when none is open."""
-        if self.current is None:
+        """Close the open incident (or this task's side incident, SPEED-4) with its outcome; nothing happens when none
+        is open."""
+        here = self._here()
+        if here is None:
             return
         self.record("closed", text, refs=refs)
-        incident, self.current = self.current, None
+        if here is self.current:
+            incident, self.current = self.current, None
+        else:
+            incident = self.side.pop(here["incident_id"])
         incident.update(status="closed", closed_at=self.clock().isoformat(),
                         outcome=outcome if outcome in OUTCOMES else "closed")
         self._save(incident)
@@ -167,7 +197,8 @@ class IncidentLog:
         item = timing.span(stage, began, ended, note)
         if item is None:
             return None
-        incident = self.current if incident_id is None or (self.current or {}).get("incident_id") == incident_id             else self._known(incident_id)
+        here = self._here()
+        incident = here if incident_id is None or (here or {}).get("incident_id") == incident_id             else self._known(incident_id)
         if incident is None:
             return None
         incident["timing"] = timing.add(list(incident.get("timing") or []), item)
@@ -199,7 +230,8 @@ class IncidentLog:
 
     def timed(self, stage: str) -> bool:
         """Whether the open incident has a span of this stage already."""
-        return self.current is not None and any(item.get("stage") == stage for item in self.current.get("timing") or [])
+        here = self._here()
+        return here is not None and any(item.get("stage") == stage for item in here.get("timing") or [])
 
     def timing_of(self, incident_id: str | None) -> dict[str, Any] | None:
         """SPEED-1: an incident's stage times, summed (product/timing.py); None when it has none."""
@@ -221,9 +253,12 @@ class IncidentLog:
         return {"incident_id": incident["incident_id"], "summary": timing.summary(spans), "lines": timing.lines(spans)}
 
     def current_id(self) -> str | None:
-        return self.current["incident_id"] if self.current is not None else None
+        here = self._here()
+        return here["incident_id"] if here is not None else None
 
     def _known(self, incident_id: str) -> dict[str, Any] | None:
+        if incident_id in self.side:
+            return self.side[incident_id]
         cached = self._memory.get(incident_id)
         if cached is not None:
             return cached[0]
@@ -232,7 +267,8 @@ class IncidentLog:
         return None
 
     def stage_reached(self, stage: str) -> bool:
-        return self.current is not None and stage in self.current["stages"]
+        here = self._here()
+        return here is not None and stage in here["stages"]
 
     # ----- reading -----
 

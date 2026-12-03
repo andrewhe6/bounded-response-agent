@@ -21,6 +21,7 @@ STAGES: dict[str, str] = {
     "investigation": "Investigation agent",
     "investigation_round": "Investigation model round",
     "investigation_tool": "Investigation tool call",
+    "response_ready": "Response's input, worked out beside the Investigation agent",
     "response": "Response agent",
     "response_round": "Response model round",
     "response_tool": "Response tool call",

@@ -51,7 +51,7 @@
     {
       "name": "response-proposal",
       "file": "response-proposal/SKILL.md",
-      "sha256": "c5852b1adb7317b12f928f538409b3c7294dbf5a81bdc624836980701d7b8649",
+      "sha256": "0e490c484129a507fb8b842747e143a2488b7dc524b2cb734ecd1e89752ca0ee",
       "agents": [
         "response"
       ],
