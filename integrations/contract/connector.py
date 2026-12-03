@@ -158,6 +158,11 @@ class ContractConnector:
     def scanner(self) -> scanning.Scanner:
         return scanning.Scanner(self.manifest, self.runtime)
 
+    def system_check(self) -> list[Any]:
+        """D71 (DASH-6a): the system check of the running system, read-only (conformance.py), for the dashboard."""
+        from integrations.contract import conformance
+        return conformance.verify(self.settings, self.client, self.manifest)
+
     def reader(self) -> ContractClient:
         return self.client
 

@@ -98,6 +98,13 @@ const actions = {
         + `${BUSY_SECONDS / 60} minutes, and goes as soon as it ends.`) });
     return approve ? `Approved: ${actionLabel(item.action)} on ${item.target}.` : `Rejected: ${actionLabel(item.action)} on ${item.target}.`;
   }),
+  watch: (enabled) => act(async () => {  // D71: `watch <system> on|off`
+    await post('/api/watch', { enabled });
+    return enabled ? 'The watch is on.' : 'The watch is off: nothing is scanned.';
+  }),
+  dismissAll: () => act(async () => {  // D71: `requests --dismiss all`
+    await post('/api/inbox/dismiss', { action_id: 'all' });
+  }),
   dismiss: (id) => act(async () => {
     await post('/api/inbox/dismiss', { action_id: id });
   }),

@@ -67,6 +67,11 @@ class WarehouseConnector:
     def scanner(self) -> watch.Scanner:
         return watch.Scanner()
 
+    def system_check(self) -> list[Any]:
+        """D71 (DASH-6a): the lab's live setup checks, read-only, as `bounded-agent check` runs them."""
+        from integrations.warehouse.setup import WarehouseSetup
+        return WarehouseSetup().checks(live=True)
+
     def reader(self):
         return deps.read_docker
 

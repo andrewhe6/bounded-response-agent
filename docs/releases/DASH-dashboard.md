@@ -80,3 +80,22 @@ Screenshots, before and after, with a request waiting: [before](DASH-screens/das
   MPL-2.0 license and hashes, used by the checks only) find no violation on the dashboard, light and dark, with the
   map and the details open, or on the hub; the three they found (a step's time in too little contrast, the theme
   button's name, the steps list not reachable by keyboard) are fixed.
+
+## Every action in both places (DASH-6, 2026-12-02)
+
+[places.md](../reference/places.md) lists every `bounded-agent` command with its dashboard or hub control and its
+route; `tests/repository/test_docs.py` fails when a command is missing or a row has no place.
+
+- **6a, on the page.** The System tab switches the watch (`watch on|off`), runs the system check read-only
+  (`check`, through the connector's new `system_check`: the agent contract's conformance checks, or the warehouse's
+  live setup checks), and lists the commands kept in the terminal; the History tab downloads the decisions as JSONL,
+  with or without their captures (`history --export`, `--captures`); *Your turn* dismisses every expired request
+  (`requests --dismiss all`). The hub starts and stops each instance, switches its watch and its start at log-in,
+  checks it, detaches it with the same two questions, starts and stops the built-in demo, and shows what `version`
+  prints.
+- **6b, in the terminal.** `incidents <system> [<incident>]`, `evidence <system> [<event-id>]`, `audit <system>`,
+  `usage <system>`, `suggestions <system>`, `map <system> --show` and `requests <system> --details`, each over the
+  route its tab reads.
+- **6c, kept in the terminal.** Setup's model key, `serve` and `history --reseal`, and the built-in demo's `demo
+  attack`, are shown on the page as their exact commands with the reason, never as buttons.
+- `attach`, `review`, `identities` and `draft` are the hub's attach and review page, DASH-7.

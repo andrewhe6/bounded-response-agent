@@ -136,6 +136,7 @@ missing. Two rules shape the layout:
 | `pausing.py` | `disable` and `enable` |
 | `terminal.py` | `requests`, `approve`, `reject`, `undo`, `follow`, `status` |
 | `terminal_client.py` | Reaches one instance on loopback with its local API token |
+| `terminal_views.py` | `incidents`, `evidence`, `audit`, `usage`, `suggestions`, `map --show`, `requests --details` (D71) |
 | `terminal_requests.py` | What waits in an instance, an answer sent and its real outcome, and an undo asked for |
 | `hub.py` | `dashboard`: the hub |
 | `systems.py` | An attached system's folder and record |

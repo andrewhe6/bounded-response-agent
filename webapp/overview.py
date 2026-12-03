@@ -8,6 +8,8 @@ poll. Approval always rechecks the proposal against a fresh read, whatever the o
 
 from __future__ import annotations
 
+import asyncio
+
 import re
 from copy import deepcopy
 from datetime import timedelta
@@ -17,6 +19,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from product import techniques
+from product.integration import served_system
 from webapp import deps
 from webapp.state import Stage
 
@@ -101,6 +104,7 @@ class Overview(Stage):
                        "traffic": deepcopy((watch.components or {}).get("traffic")),
                        "business_per_minute": watch.rate_per_minute(), "flagged": self.flagged()},
             "connector": self.connector.describe(watch.last_scan, watch.problem),
+            "served_system": served_system(self.connector).split("/")[-1],  # D71: the name the commands take
             "activity": watch.activity(snap),
             "watch": {"enabled": watch.enabled, "interval_seconds": watch.scan_seconds,
                       "undo_quiet_seconds": int(watch.undo_quiet.total_seconds()),
@@ -221,6 +225,22 @@ class Overview(Stage):
         if at_hand is None:
             return None
         return {"incident_id": at_hand, "items": self.incidents.steps(at_hand, STEPS_SHOWN)}
+
+    async def system_check(self, request: Request) -> Any:
+        """D71 (DASH-6a): the system check `check <system>` makes of the connected system, read-only: the connector's
+        live checks, each with its status, its detail and how to fix it. Never a secret."""
+        if not self.authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        check = getattr(self.connector, "system_check", None)
+        if check is None:
+            return JSONResponse({"checks": [], "error": "This system's connector has no system check of its own: "
+                                                         "bounded-agent check runs the setup's."}, headers=NO_STORE)
+        try:
+            found = await asyncio.to_thread(check)
+        except Exception:  # noqa: BLE001 - the page says so, never the exception's text
+            return JSONResponse({"checks": [], "error": "The system check couldn't run."}, headers=NO_STORE)
+        return JSONResponse({"checks": [{"status": item.status, "name": item.name, "detail": item.detail, "fix": item.fix}
+                                        for item in found]}, headers=NO_STORE)
 
     async def incidents_list(self, request: Request) -> Any:
         if not self.authorized(request):

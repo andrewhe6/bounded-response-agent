@@ -8,12 +8,15 @@ automatic checks fail closed), because the next decision couldn't know of it.
 
 from __future__ import annotations
 
+import base64
+import json
+import zlib
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 
 from product import autonomy, decision_history, techniques
 from product.detection.rules import lookup
@@ -330,6 +333,26 @@ class DecisionHistory(Stage):
                                                   "selected_by", "caution", "acts_on")},
                 "label": self.connector.catalog.label(item.get("action")),
                 "result": decision_history.outcome_words(item, now), "came_back": decision_history.came_back(item, now)}
+
+    async def history_export(self, request: Request) -> Any:
+        """D71 (DASH-6a): `history --export` as a download: every decision as one JSONL line, oldest first, the record's
+        own fields only (decision_history.exported); `?captures=1` adds each kept capture, as `--captures` does."""
+        if not self.authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        with_captures = request.query_params.get("captures") == "1"
+        found = self.store.decisions() or []
+        lines = []
+        for item in reversed(found):
+            text = decision_history.exported(item)
+            kept = self.store.capture(item["decision_id"]) if with_captures else None
+            if kept is not None:
+                packed = base64.b64encode(zlib.compress(json.dumps(kept.get("capture", kept)).encode("utf-8"))).decode("ascii")
+                text = json.dumps({**json.loads(text), "digest": kept.get("digest"), "capture_zlib_base64": packed},
+                                  ensure_ascii=False, separators=(",", ":"))
+            lines.append(text)
+        name = f"{served_system(self.connector).split('/')[-1]}-decisions{'-captures' if with_captures else ''}.jsonl"
+        return Response("".join(line + "\n" for line in lines), media_type="application/x-ndjson",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 
     async def history_list(self, request: Request) -> Any:
         """`?before=ID&action=NAME&limit=N`: the decisions, newest first."""

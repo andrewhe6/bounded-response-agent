@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from bounded_agent import agents, systems, terminal
+from product import paths
 
 STATIC = Path(__file__).resolve().parent / "hub_static"
 TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
@@ -43,13 +44,23 @@ def notice(watch: dict[str, Any]) -> str | None:
     return None
 
 
+def autostarts(system: str) -> bool:
+    """Whether its instance starts when you log in (`autostart on|off`)."""
+    try:
+        from bounded_agent import autostart
+        return system in autostart.wanted()
+    except Exception:  # noqa: BLE001 - unknown: the button offers to switch it on
+        return False
+
+
 def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str, Any]:
     """One system as the page shows it: never a token."""
     from bounded_agent.pausing import paused
 
     row: dict[str, Any] = {"system": record.system, "state": "not running", "mode": None, "waiting": [],
                            "link": None, "problem": None, "notice": None, "expired": [],
-                           "options": [], "undo": [], "analyzing": False, "mapping": False, "timing": None}
+                           "options": [], "undo": [], "analyzing": False, "mapping": False, "timing": None,
+                           "watch": False, "autostart": autostarts(record.system)}
     if agent is None:
         row["state"] = "disabled, not running" if paused(record) else "not running"
         return row
@@ -74,6 +85,7 @@ def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str
                    for item in (overview.get("restore") or {}).get("candidates") or []]
     row["analyzing"] = bool((overview.get("analysis") or {}).get("running"))
     row["mapping"] = bool(((overview.get("flowmap") or {}).get("mapper") or {}).get("running"))
+    row["watch"] = (overview.get("watch") or {}).get("enabled") is not False  # D71: its watch's switch
     timed = overview.get("timing") or {}  # SPEED-1: the newest incident's stage times, in words
     row["timing"] = {"incident_id": timed.get("incident_id"), "lines": list(timed.get("lines") or [])[:20]} if timed else None
     waiting = terminal.waiting(record.system, overview.get("response") or {}, overview.get("inbox") or {},
@@ -195,11 +207,90 @@ class Hub:
             409, {"error": (reply or {}).get("error", "Bounded Response refused it.") if type(reply) is dict
                   else "Bounded Response didn't answer."})
 
+    # ----- D71 (DASH-6a): what the terminal does for one system, here too, with the same functions and checks -----
+
+    def record_of(self, data: Any, *keys: str) -> systems.Attached | None:
+        if not self.named(data, *keys):
+            return None
+        return systems.load(data["system"])
+
+    def watch(self, data: Any) -> tuple[int, dict[str, Any]]:
+        """`watch <system> on|off`."""
+        if type(data) is not dict or set(data) != {"system", "enabled"} or type(data["enabled"]) is not bool:
+            return 400, {"error": "Name a listed system and whether its watch is on."}
+        return self.send(data["system"], "/api/watch", {"enabled": data["enabled"]},
+                         f"{data['system']}'s watch is {'on' if data['enabled'] else 'off'}.")
+
+    def lifecycle(self, data: Any) -> tuple[int, dict[str, Any]]:
+        """`start <system>` and `stop <system>`: its instance in the background."""
+        record = self.record_of(data, "act")
+        if record is None or data["act"] not in {"start", "stop"}:
+            return 400, {"error": "Name an attached system, and start or stop."}
+        from bounded_agent import agents
+        state = agents.start(record) if data["act"] == "start" else agents.stop(record)
+        words = getattr(state, "detail", None) or str(state)
+        return 200, {"system": record.system, "message": f"{record.system}: {words}"}
+
+    def autostart(self, data: Any) -> tuple[int, dict[str, Any]]:
+        """`autostart on|off <system>`."""
+        if type(data) is not dict or set(data) != {"system", "on"} or type(data["on"]) is not bool                 or type(data["system"]) is not str or systems.load(data["system"]) is None:
+            return 400, {"error": "Name an attached system and whether it starts when you log in."}
+        from bounded_agent import autostart
+        said: list[str] = []
+        code = autostart.set_for(data["system"], data["on"], said.append)
+        return (200 if code == 0 else 409), {"system": data["system"], "message": " ".join(said)[:400]}
+
+    def detach(self, data: Any) -> tuple[int, dict[str, Any]]:
+        """`detach <system>`, answered with the page's confirmation: it removes the system's folders, and keeps a copy
+        of its decisions first unless the person said not to."""
+        if type(data) is not dict or set(data) != {"system", "keep_copy"} or type(data["keep_copy"]) is not bool                 or type(data["system"]) is not str:
+            return 400, {"error": "Name an attached system, and whether to keep a copy of its decisions."}
+        from bounded_agent import detach
+        from bounded_agent.ask import Asker
+        said: list[str] = []
+        asker = Asker({"remove": True, "export": data["keep_copy"]}, interactive=False)
+        code = detach.detach(data["system"], asker, said.append)
+        return (200 if code == 0 else 409), {"system": data["system"], "message": " ".join(said)[-600:]}
+
+    @staticmethod
+    def demo(data: Any) -> tuple[int, dict[str, Any]]:
+        """`demo` and `demo stop`: the built-in demo's sign-in app and its instance, started (with the page's yes for
+        the question `demo` asks) or stopped. Its attack stays in the terminal (D71)."""
+        if type(data) is not dict or set(data) != {"act"} or data["act"] not in {"start", "stop"}:
+            return 400, {"error": "Start or stop the built-in demo."}
+        from bounded_agent import demo
+        from bounded_agent.ask import Asker
+        said: list[str] = []
+        code = (demo.start(said.append, asker=Asker({}, interactive=False, assume_yes=True)) if data["act"] == "start"
+                else demo.stop(said.append))
+        return (200 if code == 0 else 409), {"message": " ".join(said)[-400:]}
+
+    @staticmethod
+    def check(data: Any) -> tuple[int, dict[str, Any]]:
+        """`check <system>`: read-only, and it prints no secret; its lines as the terminal shows them."""
+        if type(data) is not dict or set(data) != {"system"} or type(data["system"]) is not str                 or systems.load(data["system"]) is None:
+            return 400, {"error": "Name an attached system."}
+        import contextlib
+        import io
+        from bounded_agent import cli
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = cli.main(["check", data["system"]])
+        return 200, {"system": data["system"], "passed": code == 0, "lines": out.getvalue().splitlines()[-60:]}
+
     def pause(self, data: Any) -> tuple[int, dict[str, Any]]:
         if (type(data) is not dict or set(data) != {"system", "paused"} or type(data["system"]) is not str
                 or type(data["paused"]) is not bool):
             return 400, {"error": "Name a listed system and whether to disable it."}
         return self.send(data["system"], "/api/agent/pause", {"paused": data["paused"]})
+
+
+def version_lines() -> list[str]:
+    """D71: what `bounded-agent version` prints, for the hub's page: never a secret."""
+    from bounded_agent import lockfile
+    from product import __version__
+    return [f"bounded-response-agent {__version__}", f"private folder: {paths.config_hint()}",
+            f"runtime folder: {paths.runtime_hint()}", lockfile.summary()]
 
 
 def create_app(hub: Hub) -> Any:
@@ -234,7 +325,7 @@ def create_app(hub: Hub) -> Any:
     async def listed(request: Request) -> Any:
         if not hub.authorized(request.headers):
             return refused
-        return JSONResponse({"systems": hub.systems_view()}, headers=HEADERS)
+        return JSONResponse({"systems": hub.systems_view(), "version": version_lines()}, headers=HEADERS)
 
     def posted(work: Callable[[Any], tuple[int, dict[str, Any]]]) -> Any:
         async def endpoint(request: Request) -> Any:
@@ -250,6 +341,12 @@ def create_app(hub: Hub) -> Any:
 
     return Starlette(routes=[Route("/", page), Route("/static/{name}", asset), Route("/api/systems", listed),
                              Route("/api/answer", posted(hub.answer), methods=["POST"]),
+                             Route("/api/watch", posted(hub.watch), methods=["POST"]),
+                             Route("/api/lifecycle", posted(hub.lifecycle), methods=["POST"]),
+                             Route("/api/autostart", posted(hub.autostart), methods=["POST"]),
+                             Route("/api/detach", posted(hub.detach), methods=["POST"]),
+                             Route("/api/demo", posted(hub.demo), methods=["POST"]),
+                             Route("/api/check", posted(hub.check), methods=["POST"]),
                              Route("/api/dismiss", posted(hub.dismiss), methods=["POST"]),
                              Route("/api/mode", posted(hub.mode), methods=["POST"]),
                              Route("/api/choose", posted(hub.choose), methods=["POST"]),

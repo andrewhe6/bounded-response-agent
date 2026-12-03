@@ -119,6 +119,37 @@ function steer(row) {
         ? post('/api/map', { system: row.system }) : null) }, row.mapping ? 'Mapping…' : 'Map again'));
 }
 
+// D71 (DASH-6a): what the terminal does for one system: start and stop its instance, its watch, starting at log-in,
+// the system check (read-only) and detach, each with the terminal's own confirmation.
+function lifecycle(row, running) {
+  const name = row.system;
+  return h('p', { class: 'lifecycle' },
+    running
+      ? h('button', { type: 'button', class: 'ghost', onclick: () => (window.confirm(`Stop ${name}'s instance? Nothing is watched or answered until it starts again.`)
+        ? post('/api/lifecycle', { system: name, act: 'stop' }) : null) }, 'Stop its instance')
+      : h('button', { type: 'button', onclick: () => post('/api/lifecycle', { system: name, act: 'start' }) }, 'Start its instance'),
+    running ? h('button', { type: 'button', class: 'ghost', onclick: () => (window.confirm(row.watch ? `Switch ${name}'s watch off? Nothing is scanned until you switch it on.` : `Switch ${name}'s watch on?`)
+      ? post('/api/watch', { system: name, enabled: !row.watch }) : null) }, row.watch ? 'Watch off' : 'Watch on') : null,
+    h('button', { type: 'button', class: 'ghost', onclick: () => post('/api/autostart', { system: name, on: !row.autostart }) },
+      row.autostart ? 'Don\u2019t start at log-in' : 'Start at log-in'),
+    h('button', { type: 'button', class: 'ghost', onclick: () => check(name) }, 'Check'),
+    h('button', { type: 'button', class: 'ghost', onclick: () => {
+      if (!window.confirm(`Detach ${name}? Its instance stops, and its folders (settings, tokens, manifest, store) are removed.`)) return null;
+      const keep = window.confirm('Keep a copy of its decisions first? (OK keeps one; Cancel removes them with the rest.)');
+      return post('/api/detach', { system: name, keep_copy: keep });
+    } }, 'Detach'),
+    h('pre', { class: 'check', id: `check-${name}`, hidden: '' }));
+}
+
+async function check(name) {
+  const reply = await fetch('/api/check', { method: 'POST', headers: HEADERS, body: JSON.stringify({ system: name }) });
+  const data = await reply.json().catch(() => ({}));
+  const box = document.getElementById(`check-${name}`);
+  if (!box) return;
+  box.textContent = reply.ok ? (data.lines || []).join('\n') : data.error || 'The check couldn\u2019t run.';
+  box.hidden = false;
+}
+
 function system(row) {
   const running = row.state === 'watching' || row.state === 'paused';
   return h('section', { class: 'system' },
@@ -130,6 +161,7 @@ function system(row) {
     row.notice ? h('p', { class: 'problem' }, row.notice) : null,
     running ? h('p', null, h('button', { type: 'button', class: 'ghost', onclick: () => post('/api/pause',
       { system: row.system, paused: row.state !== 'paused' }) }, row.state === 'paused' ? 'Enable' : 'Disable')) : null,
+    lifecycle(row, running),
     row.state === 'watching' ? [modes(row), steer(row)] : null,
     row.waiting.length ? row.waiting.map((item) => request(row.system, item))
       : h('p', { class: 'muted' }, running ? 'Nothing waits for you.' : `Start it: bounded-agent start ${row.system}`),
@@ -147,12 +179,18 @@ async function refresh() {
     const list = document.getElementById('systems');
     list.replaceChildren(...(data.systems.length ? data.systems.map(system)
       : [h('p', { class: 'muted' }, 'No system is attached yet: bounded-agent attach.')]));
+    document.getElementById('version').textContent = (data.version || []).join(' \u00b7 ');
   } catch (error) {
     say('The hub stopped answering.');
   }
 }
 
 refresh();
+document.getElementById('demo-stop').addEventListener('click', () => (window.confirm('Stop the built-in demo and its instance?')
+  ? post('/api/demo', { act: 'stop' }) : null));
+document.getElementById('demo-start').addEventListener('click', () => (window.confirm('Start the built-in demo? It runs a synthetic sign-in app on loopback and attaches an instance to it.')
+  ? post('/api/demo', { act: 'start' }) : null));
+
 // DASH-4: the dashboard's theme switch: auto (the computer's), light or dark, kept in this browser only.
 const THEMES = ['auto', 'light', 'dark'];
 function stored() {

@@ -38,6 +38,7 @@ Start with the [README](../README.md). Every word used here is in the
 | --- | --- |
 | [Glossary](reference/glossary.md) | Every term, and the words that are retired |
 | [Commands](reference/commands.md) | Every `bounded-agent` command |
+| [Every action in both places](reference/places.md) | Each command's dashboard or hub control, and its route (D71) |
 | [Settings](reference/settings.md) | Every setting, file, folder and port |
 | [API](reference/api.md) | The dashboard's local API and the MCP tools |
 | [Layout](reference/layout.md) | Every module in the repository |

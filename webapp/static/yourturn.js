@@ -109,6 +109,7 @@ export function renderYourTurn(overview, act) {
     : h('p', { class: 'muted' }, 'Nothing waits for you. Bounded Response keeps watching.');
   const lapsed = inbox.expired || [];
   const expired = lapsed.length ? h('details', { class: 'notice warn' }, h('summary', null, `Expired unanswered (${lapsed.length})`),
+    h('p', null, h('button', { type: 'button', class: 'ghost small', onclick: () => act.dismissAll() }, 'Dismiss all')),
     h('ul', { class: 'inbox' }, lapsed.map((item) => h('li', null,
       h('p', null, requestWords(item)), h('p', { class: 'muted' }, `${localTime(item.ended_at)}: ${item.reason}.`),
       h('div', { class: 'actions' }, h('button', { type: 'button', class: 'ghost', onclick: () => act.dismiss(item.action_id) }, 'Dismiss')))))) : null;

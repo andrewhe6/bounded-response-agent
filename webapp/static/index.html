@@ -149,6 +149,7 @@
       <div class="pane" role="tabpanel" id="pane-history" aria-labelledby="tab-history" hidden>
         <div class="filters"><label>Action <select id="history-action"></select></label>
           <span class="muted" id="history-note"></span></div>
+        <div id="history-export"></div>
         <div class="split">
           <div><ol class="list" id="history-list"></ol>
             <p><button type="button" class="ghost" id="history-more" hidden>Older decisions</button></p></div>
@@ -185,6 +186,7 @@
       </div>
       <div class="pane" role="tabpanel" id="pane-system" aria-labelledby="tab-system" hidden>
         <div id="system"></div>
+        <div id="places"></div>
         <p class="explain">The connected system, the watch, anomalies in the system's counters, the flows the watch
           has seen, the pinned map, and every control, undo and repair as the journal recorded it
           before it was sent. An anomaly is a measurement worth an analysis, never proof of intent; a map the Mapper agent

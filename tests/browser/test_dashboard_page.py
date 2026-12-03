@@ -78,3 +78,26 @@ def test_no_button_decides_while_the_response_agent_works(dash, page, monkeypatc
     gate.set()
     expect(inbox.get_by_role("button", name="Approve")).to_be_enabled(timeout=15000)
     assert page.problems == []
+
+
+def test_the_terminals_commands_have_their_places_on_the_page(dash, page):
+    """D71 (DASH-6): the watch's switch and the system check on the System tab, the four commands that stay in the
+    terminal shown as text with why (never as a button), and the history's download."""
+    page.goto(dash.url)
+    page.locator("#tabs-panel > summary").click()
+    page.get_by_role("tab", name="System").click()
+    places = page.locator("#places")
+    for command in ("bounded-agent setup", "bounded-agent serve signin", "bounded-agent history signin --reseal",
+                    "bounded-agent demo attack"):
+        expect(places).to_contain_text(command)
+    assert places.get_by_role("button", name="demo attack").count() == 0
+    page.get_by_role("button", name="Switch the watch off").click()
+    expect(page.locator("#notices")).to_contain_text("The watch is off")
+    assert dash.app.state.watch.enabled is False
+    page.get_by_role("button", name="Check the system").click()
+    expect(page.locator("#system-check-result")).to_contain_text("[OK]", timeout=15000)
+    page.get_by_role("tab", name="History").click()
+    with page.expect_download() as saved:
+        page.get_by_role("button", name="Download the decisions (JSONL)").click()
+    assert saved.value.suggested_filename == "signin-decisions.jsonl"
+    assert page.problems == []

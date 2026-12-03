@@ -40,3 +40,8 @@ menu { display: flex; justify-content: flex-end; gap: 0.5rem; padding: 0; }
 /* D69 (DASH-3): a request whose incident is still being decided */
 button:disabled { opacity: 0.5; cursor: not-allowed; }
 .notice.deciding { font-style: italic; }
+
+/* D71 (DASH-6a): a system's own commands, and the check's lines */
+.lifecycle button { margin-bottom: 0.3rem; }
+pre.check { white-space: pre-wrap; background: var(--soft); border-radius: 8px; padding: 0.5rem; font-size: 0.85rem; }
+footer { margin-top: 2rem; }

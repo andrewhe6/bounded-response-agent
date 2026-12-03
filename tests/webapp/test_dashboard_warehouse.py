@@ -85,7 +85,9 @@ def test_the_console_uses_the_routes_it_needs_and_no_removed_one():
                   "/api/rollback/review", "/api/analysis/start", "/api/autonomy", "/api/incidents", "/api/evidence",
                   "/api/audit", "/api/model-use", "/api/detection", "log_after="):
         assert route in script, route
-    for gone in ("/api/command", "/api/lab", "/api/state", "/api/investigation/start", "post('/api/watch'",
+    for route in ("/api/watch", "/api/history/export", "/api/system-check"):  # D71 (DASH-6a), in the page's modules
+        assert any(route in path.read_text(encoding="utf-8") for path in MODULES), route
+    for gone in ("/api/command", "/api/lab", "/api/state", "/api/investigation/start",
                  "demo.py attack", "8767", "console-token", "autonomy-switch", "mode: 'warehouse'"):
         assert gone not in script, gone
     # An approval names the exact proposal, action and target, after an in-page confirmation.

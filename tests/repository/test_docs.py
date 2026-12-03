@@ -159,3 +159,24 @@ def test_the_api_page_names_every_route():
 def test_agents_and_claude_point_at_the_index_and_the_words():
     for name in ("AGENTS.md", "CLAUDE.md"):
         assert "docs/README.md" in text(name) and "docs/reference/glossary.md" in text(name)
+
+
+def test_every_command_has_its_place_on_the_page_or_the_hub():
+    """D71 (DASH-6): the reference table names every `bounded-agent` command, and each row has a dashboard or hub
+    control, or says why it stays in the terminal; a row pending another task is allowed only while that task is open."""
+    page = text("docs/reference/places.md")
+    rows = [[cell.strip() for cell in line.strip("|").split("|")] for line in page.splitlines()
+            if line.startswith("| `")]
+    named = {match for row in rows for match in re.findall(r"`([a-z-]+)", row[0])}
+    commands = next(action for action in cli.parser()._actions if action.__class__.__name__ == "_SubParsersAction").choices
+    assert set(commands) <= named, set(commands) - named
+    checklist = text("CHECKLIST.md")
+    for command, _what, dashboard, on_hub, _route in rows:
+        places = f"{dashboard} {on_hub}"
+        pending = re.search(r"Pending: (DASH-\d+)", places)
+        if pending:
+            assert f"- [ ] **{pending[1]} " in checklist, f"{command}: {pending[1]} is done, so name its place"
+            continue
+        assert dashboard or on_hub, command
+        if "Terminal only" in places:
+            assert command in {"`setup`", "`serve`", "`history --reseal`", "`demo attack`"}, command

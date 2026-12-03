@@ -18,6 +18,13 @@
   <main>
     <p id="problem" class="problem" hidden></p>
     <div id="systems" aria-live="polite"><p class="muted">Reading the agents…</p></div>
+    <footer class="muted">
+      <p><button type="button" class="ghost" id="demo-start">Start the built-in demo</button>
+        <button type="button" class="ghost" id="demo-stop">Stop the built-in demo</button>
+        (<code>bounded-agent demo</code>, <code>demo stop</code>; its attack stays in the terminal, a lab operator's action:
+        <code>bounded-agent demo attack</code>)</p>
+      <p id="version"></p>
+    </footer>
   </main>
   <dialog id="reason-dialog">
     <form method="dialog">

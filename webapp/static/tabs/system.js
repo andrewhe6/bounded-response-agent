@@ -4,6 +4,7 @@
 
 import { byId, fill, h } from '../dom.js';
 import { actionLabel, localTime, shortId } from '../format.js';
+import { renderPlaces } from '../places.js';
 
 const RULE_NAMES = { A1: 'first seen', A2: 'spike', A3: 'stopped', A4: 'over a reviewed limit' };
 
@@ -132,6 +133,7 @@ function table(head, items, cells) {
 
 export function loadSystem(overview, actions) {
   const model = systemModel(overview);
+  renderPlaces(overview, actions);
   fill(byId('system'),
     h('section', { class: 'system-part' }, h('h3', null, 'Connected system'), rows(model.connector)),
     h('section', { class: 'system-part' }, h('h3', null, 'Watch'), rows(model.watch),
