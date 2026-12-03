@@ -30,6 +30,8 @@ contract = "3"
 scan_seconds = 2
 # Seconds with nothing flagged before Bounded Response proposes the undo of its control (10-600).
 undo_quiet_seconds = 30
+# Seconds with no new flag before flagged activity has settled and its analysis starts (0-60).
+settle_seconds = 3
 # Seconds a verified control or undo settles before Bounded Response's follow-up analysis of it (10-600).
 follow_up_seconds = 30
 # Minutes of the run an analysis compares, and an automatic action needs whole (5-60). A busy system whose

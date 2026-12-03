@@ -37,6 +37,7 @@ class WarehouseConnector:
     transient_problems = frozenset(watch.TRANSIENT)
     # R6, a failed order service, is answered by the repair, never by an analysis.
     repair_rules = frozenset({"R6"})
+    analyze_at_once: frozenset[str] = frozenset()  # SPEED-2: every flag settles first
     wording = watch.Wording()
 
     # ----- identity

@@ -59,16 +59,20 @@ def test_flagged_activity_runs_one_capped_analysis_and_waits_for_approval(lab, w
 
 def test_routine_activity_that_never_stops_still_lets_flagged_activity_settle(lab, watched):
     """Found live (Q7): a system's health checks or traffic write events every few seconds. Flagged
-    activity has settled once SETTLE_SCANS scans in a row bring no new flag, quiet or not."""
-    from product import watch as watch_loop
+    activity has settled once no new flag came for `[watch] settle_seconds` (SPEED-2), quiet or not."""
+    from datetime import datetime, timedelta, timezone
 
     browser, app, caps, _ = watched
+    watch, start = app.state.watch, datetime.now(timezone.utc)
+    now = [start]
+    watch.clock = lambda: now[0]
     tick(browser, app)  # the fixture's helper steps: flagged
-    for scan in range(1, watch_loop.SETTLE_SCANS + 1):
+    for seconds in (1, 2, 3):
+        now[0] = start + timedelta(seconds=seconds)
         lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "orders"})  # routine: nothing flagged
         tick(browser, app)
-        if scan < watch_loop.SETTLE_SCANS:
-            assert app.state.watch.status == "settling" and caps == [], scan  # new events: still settling
+        if seconds < watch.settings.settle_seconds:
+            assert watch.status == "settling" and caps == [], seconds  # new events: still settling
     assert caps == [("investigation", 2, 60), ("response", 2, None)]  # then one analysis, as on a quiet system
     assert browser.get("/api/response").json()["proposal"]["action"] == "restrict_network_flow"
 

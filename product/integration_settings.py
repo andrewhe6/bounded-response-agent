@@ -29,6 +29,8 @@ CORE_TABLES = frozenset({"watch", "detection"})
 CONNECTOR_NAME = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 # The watch's limits: (default, lowest, highest).
 WATCH_LIMITS = {"scan_seconds": (2, 2, 30), "undo_quiet_seconds": (30, 10, 600),
+                # SPEED-2: how long no new flag must come before flagged activity has settled.
+                "settle_seconds": (3, 0, 60),
                 # Q27a: how long a verified control or undo settles before its follow-up analysis.
                 "follow_up_seconds": (30, 10, 600),
                 # Z5b (D48): how much of a run an analysis compares, and an automatic action needs whole.
@@ -64,6 +66,7 @@ class WatchSettings:
     runs either way). `retired` names the ignored keys the file still holds."""
     scan_seconds: int = WATCH_LIMITS["scan_seconds"][0]
     undo_quiet_seconds: int = WATCH_LIMITS["undo_quiet_seconds"][0]
+    settle_seconds: int = WATCH_LIMITS["settle_seconds"][0]
     follow_up_seconds: int = WATCH_LIMITS["follow_up_seconds"][0]
     window_minutes: int = WATCH_LIMITS["window_minutes"][0]
     model_calls_per_hour: int = WATCH_LIMITS["model_calls_per_hour"][0]

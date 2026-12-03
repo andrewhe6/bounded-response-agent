@@ -32,7 +32,7 @@ def example(name: str) -> dict:
 
 
 def test_a_1_1_answer_stays_valid_and_the_1_2_example_validates():
-    assert contract_kit.CONTRACT_VERSION == "1.3.0"  # 1.3.0 (T9) adds kinds only
+    assert contract_kit.CONTRACT_VERSION == "1.4.0"  # 1.3.0 (T9) adds kinds only, 1.4.0 (SPEED-2) a waiting read
     assert contract_kit.check(example("capabilities.targeted.json"), "capabilities")  # 1.1.0, unchanged
     assert contract_kit.check(example("capabilities.json"), "capabilities")           # 1.0.0, unchanged
     protected = example("capabilities.protected.json")
@@ -105,7 +105,7 @@ def test_the_connector_reads_the_1_2_sign_in_app_and_the_check_passes_its_protec
     s = SignInSystem(read_token=NOTES_READ_TOKEN)
     s.sign_in("dana", "wrong-password", "198.51.100.7")
     settings, client = client_for(tmp_path, s.contract.handle)
-    assert client.read("/ready")["contract_version"] == "1.3.0"
+    assert client.read("/ready")["contract_version"] == "1.4.0"
     offered = {item["name"]: item.get("protected_targets") for item in client.read("/capabilities")["actions"]}
     assert offered["rate_limit_logins"] == ["127.0.0.1", "::1"] and offered["disable_account"] == ["admin"]
     checks = {check.name: check for check in verify(settings, client)}

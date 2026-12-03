@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from typing import Any
 
 import contract_kit
@@ -24,7 +25,7 @@ from contract_kit.system import FORMATS
 
 from integrations.contract.client import ContractClient, ContractProblem
 from integrations.contract.manifest import Manifest
-from integrations.contract.scan import compatible
+from integrations.contract.scan import compatible, waits_for_events
 from integrations.contract.settings import ContractSettings, read_token
 from product.integration import Check
 
@@ -59,6 +60,9 @@ def verify(settings: ContractSettings, client: ContractClient | None = None, man
                          f"run {(run or 'none')[:8]}" if not bound else f"{', '.join(bound)} name another deployment "
                          "or run", "Every answer names the deployment and the run it describes."))
     results.append(_paging(client, run))
+    waiting = _waiting(client, ready)
+    if waiting is not None:
+        results.append(waiting)
     host = re.sub(r"^http://|:[0-9]+$", "", settings.read_url)
     results.append(Check("OK", "Listener", f"reads on {host}") if host in {"127.0.0.1", "localhost"} or "." not in host
                    else Check("FAIL", "Listener", f"reads on {host}", "Serve the contract on loopback or a Compose network."))
@@ -189,3 +193,26 @@ def _paging(client: ContractClient, run: str | None) -> Check:
           and whole["first_retained"] <= first)
     return Check("OK" if ok else "FAIL", "Paging", "after, limit, truncated and the retention fields hold" if ok
                  else "a page broke the paging rules", "Page oldest first, after a sequence, at most limit events.")
+
+
+def _waiting(client: ContractClient, ready: dict[str, Any] | None) -> Check | None:
+    """SPEED-2: a system that serves contract 1.4.0 answers a read of /events that waits, at once when an event is
+    already there, and within its `wait` when none comes."""
+    if not ready or not waits_for_events(ready.get("contract_version")) or ready.get("run_id") is None:
+        return None
+    try:
+        latest = client.read("/events?after=0&limit=1")["latest_sequence"]
+        began = time.monotonic()
+        client.read(f"/events?after={latest}&limit=1&wait=1")  # nothing new, most likely: about one second
+        waited = time.monotonic() - began
+        began = time.monotonic()
+        answered = client.read("/events?after=0&limit=1&wait=1") if latest else None
+        at_once = time.monotonic() - began
+    except ContractProblem as problem:
+        return Check("FAIL", "Waiting reads", problem.kind.replace("_", " "), str(problem))
+    ok = waited <= 2.5 and (answered is None or (answered["events"] and at_once < 0.9))
+    return Check("OK" if ok else "FAIL", "Waiting reads",
+                 f"a read that waits answers within its wait ({waited:.1f} s)" if ok else
+                 "a read that waits took longer than its wait, or held back events that were there",
+                 "Contract 1.4.0: answer /events?wait=S as soon as an event after `after` exists, and after S seconds "
+                 "at most.")

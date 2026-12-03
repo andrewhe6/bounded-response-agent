@@ -322,6 +322,7 @@ class KioskConnector:
     problem_kinds = frozenset({"unreachable"})
     transient_problems = frozenset({"unreachable"})
     repair_rules = frozenset()
+    analyze_at_once = frozenset()
     wording = KioskWording()
 
     def __init__(self, system: KioskSystem | None = None) -> None:

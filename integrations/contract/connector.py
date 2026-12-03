@@ -69,6 +69,7 @@ class ContractConnector:
     problem_kinds = scanning.DOWN
     transient_problems = scanning.TRANSIENT
     repair_rules: frozenset[str] = frozenset()
+    analyze_at_once: frozenset[str] = frozenset()
 
     def __init__(self, settings: ContractSettings | None = None, *, transport: Transport = http_transport,
                  manifests: Path | None = None) -> None:
@@ -91,6 +92,7 @@ class ContractConnector:
         self.wording = scanning.Wording(self.manifest)
         # The rules a repair proposal answers at once, never an analysis (a failed service).
         self.repair_rules = frozenset(self.manifest.data.get("repair_rules", []))
+        self.analyze_at_once = frozenset(self.manifest.data.get("analyze_at_once", []))
         self.detection = Detection(self.manifest.data, self.catalog.label)
         self._references = ReferenceStore(self.manifest.reference_path, _records(self.manifest))
         # The comparison model (O7): without one, monitoring is the only option.

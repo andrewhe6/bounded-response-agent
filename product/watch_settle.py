@@ -7,7 +7,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from product.watch_state import BLOCKED, HEADLESS_WAIT, RETRY_REFUSED, SECOND_LOOK, SETTLE_SCANS
+from product.watch_state import BLOCKED, HEADLESS_WAIT, RETRY_REFUSED, SECOND_LOOK
 from product.watch_state import WatchState
 
 
@@ -44,7 +44,7 @@ class WatchSettle(WatchState):
             if not busy:
                 await self._offer_restore(now, urgent=False)
             return
-        if busy or (new and self.unflagged_scans < SETTLE_SCANS):
+        if busy or (new and not self.settled(now) and not self.at_once()):
             self._set("settling", f"{len(self.pending)} flagged event(s); waiting for the activity to settle.")
             return
         stopped = self.connector.contained(self.pending, self.connector.own_controls(self.agent_controls, scan),
@@ -109,6 +109,16 @@ class WatchSettle(WatchState):
             self._set("blocked", BLOCKED)
         else:
             self._set("settling", "Another stage is busy; the analysis starts when it finishes.")
+
+    def settled(self, now: datetime) -> bool:
+        """SPEED-2: flagged activity has settled once no new flag came for `[watch] settle_seconds`, whatever routine
+        events keep arriving; a scan with no new event at all settles it at once (see `_settle`)."""
+        return self.last_flagged is None or now - self.last_flagged >= self.settle
+
+    def at_once(self) -> bool:
+        """SPEED-2: a flag of a reviewed rule that says its flag starts an analysis without settling."""
+        rules: frozenset[str] = getattr(self.connector, "analyze_at_once", frozenset())
+        return any(item.get("rule") in rules for item in self.pending)
 
     def spent(self, now: datetime) -> bool:
         """FIX-7 (D64): the last hour's model calls reached `[watch] model_calls_per_hour`."""

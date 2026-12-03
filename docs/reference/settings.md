@@ -66,6 +66,7 @@ It holds exactly one connector table, and two optional tables of the core.
 | --- | --- | --- | --- |
 | `scan_seconds` | Seconds between scans | 2 | 2–30 |
 | `undo_quiet_seconds` | The quiet period before an undo is proposed | 30 | 10–600 |
+| `settle_seconds` | How long no new flag must come before flagged activity has settled (SPEED-2) | 3 | 0–60 |
 | `follow_up_seconds` | How long a control settles before its follow-up | 30 | 10–600 |
 | `window_minutes` | How much of a run an analysis compares, and an automatic action needs whole | 60 | 5–60 |
 | `analyze_headless` | Analyses with no dashboard open | `false`; `true` for an attached system | `true`, `false` |

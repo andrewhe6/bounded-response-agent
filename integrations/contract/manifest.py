@@ -23,6 +23,8 @@ The manifest, strictly validated here (unknown keys are refused, so is any scena
 - `checks`, `computed`, `rules`, `counters` (O6, detection.py): the named checks a rule pack may
   use, its computed summary fields, the default rule pack, and the anomaly detector's counters.
 - `repair_rules`: the rules a repair answers at once, with no analysis (a failed service).
+- `analyze_at_once` (SPEED-2): the reviewed rules whose flag starts an analysis without waiting for the
+  activity to settle (a burst a person wants answered within seconds); every other flag settles first.
 - `comparison`, and each action's `stops`, `needs_suspicious`, `requires` and `target_observed`
   (O7, product/comparison.py): the units suspicious activity groups into, what each control stops,
   needs and enables, the mission and the business functions, and covering changes.
@@ -58,7 +60,7 @@ from contract_kit.system import FORMATS  # noqa: E402 - a targeted action's targ
 TOP_KEYS = {"manifest_version", "system", "title", "contract_major", "event_id_pattern", "reference", "business",
             "mission", "instructions", "actions", "probes", "functions", "labels", "map"}
 # Optional sections: detection (O6).
-OPTIONAL_KEYS = {"map", "checks", "computed", "rules", "counters", "comparison", "repair_rules"}
+OPTIONAL_KEYS = {"map", "checks", "computed", "rules", "counters", "comparison", "repair_rules", "analyze_at_once"}
 ACTION_KEYS = {"name", "kind", "target", "reversal", "disruption", "executable", "autonomy", "label",
                "reversal_label", "could_stop", "mission_disruption"}
 # An action's effect for the comparison (O7, product/comparison.py): optional, with `comparison`.
@@ -184,6 +186,11 @@ def validate(data: Any) -> None:
                                                               for rule in repairs)
             or (repairs and not any(action["kind"] == "repair" for action in data["actions"]))):
         raise ValueError("repair_rules names the rules a repair answers, and needs a repair action.")
+    at_once = data.get("analyze_at_once", [])
+    if (type(at_once) is not list or len(at_once) > 8 or len(set(map(str, at_once))) != len(at_once)
+            or not all(type(rule) is str and re.fullmatch(r"[A-Z][0-9]{1,2}", rule) and rule not in repairs
+                       for rule in at_once)):
+        raise ValueError("analyze_at_once names at most 8 distinct rules, none a repair answers.")
     for action in data["actions"]:
         probe = (action.get("verify") or {}).get("probe")
         if probe is not None and probe not in data["probes"]:

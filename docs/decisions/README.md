@@ -13,6 +13,7 @@ Each file keeps the words of its time. A task that would cross a decision stops 
 | [0005](0005-revisions-8-to-14.md) | Revisions 8 to 14: attaching, the loop, the cleanup, reliability, the decision history, attack knowledge, the range and hardening (D25–D55) |
 | [0006](0006-revision-15.md) | Revision 15: from a lab tool to a product (D56–D62), the FIX tasks' choices (D63–D65), skills (D66) and a first run in one sitting (D67) |
 | [0007](0007-revision-16.md) | Revision 16: faster and clearer (D68–D71), and contain first, proposed |
+| [0008](0008-tier-2.md) | Tier 2's build: agent contract 1.4.0 (D72) |
 
 D1–D13 have their full text in [revision 7's checklist][rev7-decisions].
 
@@ -116,5 +117,13 @@ Full text: [0007](0007-revision-16.md).
   key, `serve`, `history --reseal` and `demo attack` stay in the terminal, shown on the page as their commands.
 - *Proposed, not in force:* contain first, an automatic action as soon as a reviewed rule flags, before the
   analysis (task SPEED-5 asks first).
+
+## Tier 2's build (2026-12-02)
+
+Full text: [0008](0008-tier-2.md).
+
+- **D72. Agent contract 1.4.0.** A read of `/events` may wait for new events; Bounded Response waits between its
+  scans on a system that serves it, settles flagged activity by quiet seconds, and starts an analysis at once for
+  a reviewed rule that says so.
 
 [rev7-decisions]: https://github.com/andrewhe6/bounded-response-agent/blob/053760a535d6e67d204eb9e0458b2e7701b3d830/CHECKLIST.md#decisions-already-made-2026-11-09

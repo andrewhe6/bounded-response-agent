@@ -39,8 +39,8 @@ flowchart LR
    warm-up, then judged. A series first seen after the warm-up is learned for as long, then judged too.
 5. **Skip echoes, and join what waits.** An echo (an attempt a verified control already stopped), or a flag on
    the target of a request that waits, by a rule and techniques its analysis covered, starts no analysis.
-6. **Let it settle.** An analysis starts at the first scan with no new event, or, on a system whose routine
-   events never stop, after three scans with no new flag.
+6. **Let it settle.** At the first scan with no new event, or once no flag came for `[watch] settle_seconds`; a
+   rule the manifest lists in `analyze_at_once` doesn't wait. Contract 1.4.0's waiting read flags within a second (D72).
 7. **Start one analysis**, with the flags and their anomalies. While the mission is down, flags wait, and
    the repair of the failed service is proposed instead.
 

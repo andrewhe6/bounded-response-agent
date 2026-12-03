@@ -201,6 +201,8 @@ class WatchScan(WatchState):
         if alerts:
             self.quiet_since = now
         self.unflagged_scans = 0 if alerts else self.unflagged_scans + 1
+        if alerts:
+            self.last_flagged = now
         for event, match in matches:
             if match is None:
                 continue
