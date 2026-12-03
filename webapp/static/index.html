@@ -36,7 +36,7 @@
         <dt class="sr-only">View</dt>
         <dd><button type="button" class="ghost" id="explain-toggle" aria-pressed="false">Explain</button>
           <button type="button" class="ghost" id="glossary-open">Glossary</button>
-          <button type="button" class="ghost" id="theme-toggle" aria-label="Theme: follows this computer">Theme: auto</button></dd>
+          <button type="button" class="ghost" id="theme-toggle" aria-label="Theme: auto, follows this computer">Theme: auto</button></dd>
       </div>
     </dl>
     <div class="now" id="now-bar">
@@ -54,9 +54,13 @@
   </header>
 
   <main>
+    <div class="notices" id="notices" role="status" aria-live="polite"></div>
+    <p class="sr-only" id="announcer" aria-live="assertive"></p>
     <section class="panel your-turn" id="your-turn-panel" aria-labelledby="your-turn-title" tabindex="-1">
       <div class="panel-head"><h2 id="your-turn-title">Your turn</h2><span class="chip warn" id="your-turn-chip" hidden></span></div>
       <div id="your-turn" aria-live="polite"><p class="muted">Nothing waits for you.</p></div>
+      <p class="keys muted" id="your-turn-keys">Keys: <kbd>N</kbd> next request, <kbd>A</kbd> approve it, <kbd>R</kbd> reject it,
+        each through its confirmation.</p>
       <p class="explain">Everything that waits for you: the proposal, the requests in the inbox, an undo or a repair.
         Approving checks it again, then the Execution agent applies exactly that, once.</p>
     </section>
@@ -70,7 +74,7 @@
       <ol class="pipeline timeline" id="pipeline" aria-label="The incident's stages and their times"></ol>
       <details id="agent-steps-box" open>
         <summary>What the agents are doing</summary>
-        <ol class="agent-steps" id="agent-steps"></ol>
+        <ol class="agent-steps" id="agent-steps" tabindex="0" aria-label="What the agents are doing"></ol>
       </details>
       <p class="explain">Flagged activity opens an incident. Open its steps to see what happened and when, and what each
         agent did, as trusted code recorded it: no model is asked to explain itself.</p>

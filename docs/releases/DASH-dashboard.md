@@ -63,3 +63,20 @@ decides while the Response agent works). MCP has no answer tool: approving is a 
 
 Screenshots, before and after, with a request waiting: [before](DASH-screens/dashboard-before-light.png),
 [after](DASH-screens/dashboard-after-light.png), [after, dark](DASH-screens/dashboard-after-dark.png).
+
+## States, keys and accessibility (DASH-5, 2026-12-02)
+
+- **States.** Every panel says when it has nothing (Your turn, the proposal, the result, the undo, the steps); a tab
+  is marked busy while it loads, and one that can't load says so in its pane and tries again in five seconds; the
+  header's banner says when the instance doesn't answer.
+- **Notices that stay until read.** Approved, rejected, applied and verified, rolled back, failed and refused each
+  leave a notice at the top, announced once to a screen reader and kept (in this browser tab) until you dismiss it.
+- **No layout shift on the one-second poll**: a panel is drawn again only when its data changed, and Your turn keeps
+  its height; a browser check measures the layout shift over four seconds of polling (under 0.01).
+- **Keys.** <kbd>N</kbd> moves to the next request, <kbd>A</kbd> approves it and <kbd>R</kbd> rejects it, each
+  through the same confirmation as the buttons; never while you type or while a dialog is open.
+- **Focus and names.** Your turn comes first in the page and in the focus order; a new request is announced
+  (`aria-live`); every control has a name. axe-core 4.14.1's rules (vendored under `tests/browser/axe/` with its
+  MPL-2.0 license and hashes, used by the checks only) find no violation on the dashboard, light and dark, with the
+  map and the details open, or on the hub; the three they found (a step's time in too little contrast, the theme
+  button's name, the steps list not reachable by keyboard) are fixed.

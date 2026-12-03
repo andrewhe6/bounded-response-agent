@@ -36,7 +36,7 @@ function applyTheme(theme) {
   const button = document.getElementById('theme-toggle');
   if (button) {
     button.textContent = themeLabel(theme);
-    button.setAttribute('aria-label', theme === 'auto' ? 'Theme: follows this computer' : `Theme: ${theme}`);
+    button.setAttribute('aria-label', theme === 'auto' ? 'Theme: auto, follows this computer' : `Theme: ${theme}`);
   }
 }
 

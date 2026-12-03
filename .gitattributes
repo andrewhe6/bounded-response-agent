@@ -20,3 +20,5 @@ tests/fixtures/portal/** text eol=lf
 tests/fixtures/warehouse_adapter/** text eol=lf
 # The installers are release assets: sh needs LF, and both stay byte-identical on every checkout.
 install/** text eol=lf
+# The accessibility rules the browser checks use (DASH-5): its bytes are hashed in its SOURCE.json
+tests/browser/axe/** -text

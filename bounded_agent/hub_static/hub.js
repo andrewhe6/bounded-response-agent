@@ -163,7 +163,7 @@ function applyTheme(theme) {
   else document.documentElement.dataset.theme = theme;
   const button = document.getElementById('theme-toggle');
   button.textContent = theme === 'auto' ? 'Theme: auto' : `Theme: ${theme}`;
-  button.setAttribute('aria-label', theme === 'auto' ? 'Theme: follows this computer' : `Theme: ${theme}`);
+  button.setAttribute('aria-label', theme === 'auto' ? 'Theme: auto, follows this computer' : `Theme: ${theme}`);
 }
 let theme = THEMES.includes(stored()) ? stored() : 'auto';
 applyTheme(theme);

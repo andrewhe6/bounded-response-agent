@@ -43,14 +43,57 @@ function answer(item, act, choice) {
   return act.restore(item.source, choice);
 }
 
+// DASH-5: what the keys act on, and which requests were announced.
+const state = { items: [], act: null, selectedId: null, seen: null };
+
+function selectedIndex() {
+  const index = state.items.findIndex((item) => item.id === state.selectedId);
+  return index >= 0 ? index : 0;
+}
+
+// The keys: N moves to the next request, A approves it and R rejects it, each through its confirmation; never
+// while you type, or while a dialog is open.
+export function setupKeys(act) {
+  state.act = act;
+  document.addEventListener('keydown', (event) => {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || !state.items.length) return;
+    const key = (event.key || '').toLowerCase();
+    if (!['a', 'r', 'n'].includes(key)) return;
+    if (event.target.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('dialog[open]')) return;
+    event.preventDefault();
+    if (key === 'n') {
+      const next = state.items[(selectedIndex() + 1) % state.items.length];
+      state.selectedId = next.id;
+      for (const node of document.querySelectorAll('#your-turn li.turn')) node.classList.toggle('selected', node.dataset.turn === next.id);
+      document.querySelector(`#your-turn li.turn[data-turn="${CSS.escape(next.id)}"]`)?.focus();
+      return;
+    }
+    const item = state.items[selectedIndex()];
+    if (!item.deciding && !item.approving) answer(item, state.act, key === 'a' ? 'approve' : 'reject');
+  });
+}
+
+function announce(items) {
+  const known = state.seen;
+  state.seen = new Set(items.map((item) => item.id));
+  if (known === null) return;  // the page's first look: nothing is new
+  const fresh = items.filter((item) => !known.has(item.id));
+  if (fresh.length) byId('announcer').textContent = `New, waiting for you: ${fresh.map((item) => item.words).join('; ')}.`;
+}
+
 export function renderYourTurn(overview, act) {
   const items = turnItems(overview);
+  state.items = items;
+  announce(items);
+  const selectedId = items.length ? items[selectedIndex()].id : null;
   const inbox = overview.inbox || {};
   const chipNode = byId('your-turn-chip');
   show(chipNode, items.length > 0);
   fill(chipNode, `${items.length} waiting`);
   byId('your-turn-panel').classList.toggle('waiting', items.length > 0);
-  const list = items.length ? h('ul', { class: 'turns' }, items.map((item) => h('li', { class: ['turn', item.deciding && 'held'] },
+  const list = items.length ? h('ul', { class: 'turns' }, items.map((item) => h('li', {
+    class: ['turn', item.deciding && 'held', item.id === selectedId && 'selected'], tabindex: '-1', 'data-turn': item.id,
+    'aria-label': `${KIND[item.kind]}: ${item.words}` },
     h('div', { class: 'turn-head' }, h('span', { class: 'chip' }, KIND[item.kind]), h('strong', null, item.words),
       item.expires ? h('span', { class: 'muted' }, ' expires in ', countdownSpan(item.expires)) : null),
     item.why ? h('p', { class: 'muted' }, `Why you: ${item.why}.`) : null,

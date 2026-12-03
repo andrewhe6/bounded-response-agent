@@ -9,6 +9,8 @@ import { setupExplain } from './explain.js';
 import { pageTitle, requestWords } from './inbox.js';
 import { renderYourTurn } from './yourturn.js';
 import { setupFolds, setupTheme } from './view.js';
+import { addNotice, outcomeNotices, setupNotices } from './notices.js';
+import { setupKeys } from './yourturn.js';
 import { actionLabel, countdown, setLabels, zoneLabel } from './format.js';
 import { MODES, renderHeader } from './header.js';
 import { renderMap } from './map.js';
@@ -53,9 +55,11 @@ function flash(message) {
 
 async function act(work) {
   try {
-    await work();
+    const done = await work();
+    if (typeof done === 'string') addNotice('ok', done);  // DASH-5: what was answered, until you dismiss it
   } catch (error) {
     flash(error.message || 'The request failed.');
+    addNotice('bad', `Refused: ${error.message || 'the request failed'}`);
   }
   poll();
 }
@@ -67,6 +71,7 @@ const actions = {
     if (!ok) return;
     await post('/api/response/review', { proposal_id: proposal.proposal_id, action: proposal.action,
       target: proposal.target, choice: 'approve', execute: true });
+    return `Approved: ${actionLabel(proposal.action)} on ${proposal.target}; the Execution agent applies it.`;
   }),
   reject: (proposal) => act(async () => {
     const note = reasonBox();
@@ -77,6 +82,7 @@ const actions = {
     if (!ok) return;
     await post('/api/response/review', { proposal_id: proposal.proposal_id, action: proposal.action,
       target: proposal.target, choice: 'reject', ...note.value() });
+    return `Rejected: ${actionLabel(proposal.action)} on ${proposal.target}.`;
   }),
   inbox: (item, choice) => act(async () => {
     const approve = choice === 'approve';
@@ -90,6 +96,7 @@ const actions = {
     await postWhenFree('/api/inbox/review', { action_id: item.action_id, choice, ...(approve ? {} : note.value()) },
       { onWait: () => flash('Bounded Response is busy with another stage: the approval waits for it, at most '
         + `${BUSY_SECONDS / 60} minutes, and goes as soon as it ends.`) });
+    return approve ? `Approved: ${actionLabel(item.action)} on ${item.target}.` : `Rejected: ${actionLabel(item.action)} on ${item.target}.`;
   }),
   dismiss: (id) => act(async () => {
     await post('/api/inbox/dismiss', { action_id: id });
@@ -108,6 +115,7 @@ const actions = {
     await postWhenFree('/api/rollback/review', { rollback_id: proposal.rollback_id, action: proposal.action, target: proposal.target, choice },
       { onWait: () => flash('Bounded Response is busy with another stage: the undo waits for its next boundary, at most '
         + `${BUSY_SECONDS / 60} minutes.`) });
+    return `${approve ? 'Approved' : 'Rejected'}: ${actionLabel(proposal.action)} on ${proposal.target}.`;
   }),
   requestRestore: (source) => act(async () => {
     await post('/api/rollback/request', { key: source.key, action: source.action, target: source.target });
@@ -202,7 +210,9 @@ async function poll() {
   window.clearTimeout(timer);
   try {
     const cursor = logCursor();
+    const before = overview;
     overview = await get(`/api/overview${cursor === null ? '' : `?log_after=${cursor}`}`);
+    if (before) for (const item of outcomeNotices(before, overview)) addNotice(item.tone, item.text);
     show(byId('server-banner'), false);
     render();
     if (TABS[activeTab] && Date.now() - tabLoaded > TAB_REFRESH_MS) refreshTab();
@@ -223,10 +233,19 @@ async function refreshTab() {
     return;
   }
   tabLoaded = Date.now();
+  const pane = byId(`pane-${activeTab}`);
+  pane.setAttribute('aria-busy', 'true');
   try {
     await load(overview);
+    byId(`pane-error-${activeTab}`)?.remove();
   } catch (error) {
-    flash(error.message || 'This tab could not load.');
+    // DASH-5: a tab that couldn't load says so in its pane, and the next refresh tries again
+    if (!byId(`pane-error-${activeTab}`)) {
+      pane.prepend(h('p', { class: 'notice warn', id: `pane-error-${activeTab}` },
+        `This tab couldn't load (${error.message || 'no answer'}); it tries again in ${TAB_REFRESH_MS / 1000} s.`));
+    }
+  } finally {
+    pane.removeAttribute('aria-busy');
   }
 }
 
@@ -291,6 +310,8 @@ function start() {
   header.append(h('p', { class: 'banner', id: 'server-banner', role: 'alert', hidden: true }),
     h('p', { class: 'banner', id: 'action-banner', role: 'alert', hidden: true }));
   setupTheme();
+  setupNotices();
+  setupKeys(actions);
   setupExplain();
   setupActivity();
   setupTabs();
