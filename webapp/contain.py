@@ -36,7 +36,7 @@ class Contain(Stage):
             policy = self.connector.pinned_policy(self.connector.references())
         except (ValueError, OSError, KeyError, TypeError, AttributeError):
             return None
-        named = set(autonomy.contain_rules(policy))
+        named = autonomy.contain_rules(policy)
         return next((item["rule"] for item in flags if item.get("rule") in named), None)
 
     async def watch_contain(self, flags: list[dict[str, Any]]) -> bool:

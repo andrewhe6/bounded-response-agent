@@ -105,3 +105,40 @@ through the operations journal; threat-model T55 says what could go wrong and wh
 Not built: analyses of separate incidents side by side. The instance holds one Investigation and Response slot and
 one open incident, so two analyses at once need a slot each and per-incident state throughout; the checklist
 suggests it as a task of its own.
+
+## Measured live, after (SPEED-6, 2026-12-02)
+
+`dev/timing.py --live` on the same in-process labs, now with the watch's own loop (as a server runs it, waiting for
+the next event between scans on a system that serves contract 1.4.0), model `gpt-6-luna`. Two runs: the analyses
+as they are now (16 model calls of a cap of 30), and contain first with every scenario's rule named, as a reviewed
+policy that named it would (2 model calls of a cap of 12, both the analysis that follows, begun before the run
+closed). Requests were left unanswered: approving is Person A's, so approval to a verified control isn't measured
+live here (SPEED-4's boundary is tested offline).
+
+| Scenario | Activity to flag | Settle | Investigation (round) | Response (round) | Flag to a decision | With contain first: flag to verified |
+| --- | --- | --- | --- | --- | --- | --- |
+| MX-02, the helper's upload | 0.03 s | 1.00 s | 28.4 s (28.0 s) | 14.7 s (14.6 s) | 44.2 s, verified 44.2 s | 0.60 s |
+| MX-05, the stager | 0.03 s | 1.00 s | 25.9 s (25.8 s) | 23.4 s (23.3 s) | 50.3 s | |
+| MX-06, the drop | 0.03 s | 1.00 s | 19.9 s (19.8 s) | 25.6 s (25.4 s) | 46.5 s | |
+| SGN-01, the burst | 0.00 s | 1.01 s | 12.3 s (12.3 s) | 25.7 s (25.6 s) | 39.1 s | 0.30 s |
+| RNG-01, brute force | 0.00 s | 1.01 s | 19.6 s (19.5 s) | 23.8 s (23.7 s) | 44.4 s | 0.35 s |
+| RNG-02, exfiltration | 0.00 s | 1.01 s | 17.2 s (17.1 s) | 20.8 s (20.7 s) | 39.0 s | |
+| RNG-03, ransomware | 0.00 s | 127 s | 85.2 s, two analyses (33.0 s a round) | 60.4 s, two (33.4 s) | 192.9 s | |
+
+Against the baseline and its targets:
+
+| What | Baseline | Target | After |
+| --- | --- | --- | --- |
+| Activity to its flag | up to one scan, 2 s | under 1 s | 0.00–0.03 s in process (SPEED-2's waiting read wakes the loop) |
+| The wait to settle | 2 s in process; about 6 s with ambient traffic | 3 s | 1.0 s in process; `settle_seconds` (3) bounds it with traffic |
+| Flag to a verified automatic action, contain first | 35 s | under 5 s | 0.30–0.60 s, no model call before it |
+| Flag to a decision after the analysis | 35–45 s | a median 20 % lower | 39–50 s: not met. The model's rounds took 12–28 s each this time against 9–24 s in the baseline; trusted code's part fell from about 2.2 s to about 1.2 s |
+| A reply refused, and corrected | one in five in the rehearsals | one correction enough | no reply was refused in these 10 analyses (and none in the baseline's 4): too few to show a change |
+
+RNG-03's launch keeps going for minutes: new flags kept coming, so it settled after 127 s and its incident took two
+analyses. The model's own time dominates every analysis: what this tier could cut around it (the scan, settling,
+trusted code's own work) is now about a second, and the large step is contain first, for the kinds and rules a
+reviewed policy allows. The prompt cache's effect (SPEED-3b) didn't show at this sample size: the round times moved
+more between runs than any saving.
+
+Live model calls for SPEED: 8 (baseline) + 16 + 2 = 26.

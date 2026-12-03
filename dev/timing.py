@@ -5,8 +5,10 @@
     .venv\\Scripts\\python.exe dev\\timing.py --scenarios MX-02,SGN-01 --live --cap 12   live model calls
 
 Each scenario starts its lab fresh (the warehouse, the sign-in app or the range, vendored under tests/), attaches
-an instance to it through a real dashboard, and drives the watch at its own pace, a scan every `[watch]
-scan_seconds`, with the dashboard open. The scripted models answer after `--delay` seconds a round, with what the
+an instance to it through a real dashboard, and lets the watch's own loop run, as a server does (`--ticks`: a scan
+every `[watch] scan_seconds` from here instead, as SPEED-1's baseline did), with the dashboard open. On a system that
+serves agent contract 1.4.0 the loop waits for the next event between scans (SPEED-2). `--contain-first` lets each
+flag's rule contain first (D73), as a reviewed policy that named it would. The scripted models answer after `--delay` seconds a round, with what the
 instructions ask for; `--live` calls the model of the private settings instead, never more than `--cap` calls in
 all (Person A's go-ahead first, and the record in docs/releases/SPEED-timing.md). A run ends at the decision: a
 verified automatic action, or a request that waits for a person, which is never answered here. Each stage's
@@ -70,12 +72,20 @@ def slowed(delay: float) -> None:
     FakeModel.create = create  # type: ignore[method-assign]
 
 
-def run_scenario(row: Any, *, live: bool, calls: Calls, say: Any) -> dict[str, Any] | None:
+class EveryRule(list):
+    """--contain-first: a policy that names every reviewed rule for contain first (D73), for the measurement only."""
+
+    def __contains__(self, rule: object) -> bool:
+        return type(rule) is str
+
+
+def run_scenario(row: Any, *, live: bool, calls: Calls, say: Any, ticks: bool = False,
+                 contain_first: bool = False) -> dict[str, Any] | None:
     """One scenario on its fresh lab: the incident's stage times, or None when it reached no decision."""
     import scorecard as cards
     from starlette.testclient import TestClient
 
-    from product import investigation, response
+    from product import autonomy, investigation, response
     from product.watch_state import SCAN_SECONDS
     from webapp import create_app, deps
 
@@ -88,20 +98,25 @@ def run_scenario(row: Any, *, live: bool, calls: Calls, say: Any) -> dict[str, A
         else:
             place.patch.setattr(deps, "run_live_investigation", cards.fake_investigation(row.risk))
             place.patch.setattr(deps, "run_live_response", cards.fake_response(place.connector))
-        app = create_app(watch_loop=False, connector=place.connector)
+        if contain_first:
+            place.patch.setattr(autonomy, "contain_rules", lambda policy: EveryRule())
+        app = create_app(watch_loop=not ticks, connector=place.connector)
         app.state.watch.reader = place.connector.reader()
         with TestClient(app, base_url="http://127.0.0.1:8000") as browser:
             browser.headers["X-Dashboard-Token"] = app.state.dashboard_token
 
             def scan() -> None:
                 browser.get("/api/watch")  # the dashboard is open
-                browser.portal.call(app.state.watch.tick)
+                if ticks:
+                    browser.portal.call(app.state.watch.tick)
 
             def latest() -> dict[str, Any] | None:
                 found = browser.get("/api/incidents").json().get("incidents") or []
                 return found[0] if found else None
 
             scan()  # the run's first scan: the counters' starting point
+            if not ticks:
+                time.sleep(SCAN_SECONDS + 0.5)  # the loop's own first scans
             triggered = datetime.now(timezone.utc)
             for step in row.steps:
                 cards.trigger(place, step)
@@ -113,7 +128,7 @@ def run_scenario(row: Any, *, live: bool, calls: Calls, say: Any) -> dict[str, A
                 stages = ((incident or {}).get("timing_summary") or {}).get("stages") or {}
                 if "request" in stages or "verified" in stages or (incident or {}).get("status") == "closed":
                     break
-                time.sleep(SCAN_SECONDS)
+                time.sleep(SCAN_SECONDS if ticks else 0.25)
             for name in ("analysis_task", "executor_task"):
                 task = getattr(app.state, name, None)
                 if task is not None and not task.done():
@@ -167,6 +182,8 @@ def main(argv: list[str] | None = None) -> int:
     top.add_argument("--live", action="store_true", help="call the model of the private settings")
     top.add_argument("--cap", type=int, default=None, help="the most model calls in all (needed with --live)")
     top.add_argument("--out", type=Path, help="a folder for timing.json and timing.md")
+    top.add_argument("--ticks", action="store_true", help="scan every scan_seconds from here, as the baseline did")
+    top.add_argument("--contain-first", action="store_true", help="let each flag's rule contain first (D73)")
     args = top.parse_args(argv)
     if args.live and (args.cap is None or args.cap < LIVE_RUN_CALLS):
         top.error(f"--live needs --cap, the most model calls it may make (at least {LIVE_RUN_CALLS})")
@@ -186,13 +203,15 @@ def main(argv: list[str] | None = None) -> int:
             if left is not None and left < LIVE_RUN_CALLS:
                 print(f"{name}: not run, {calls.used} of {args.cap} model calls used")
                 continue
-            found = run_scenario(known[name], live=args.live, calls=calls, say=print)
+            found = run_scenario(known[name], live=args.live, calls=calls, say=print, ticks=args.ticks,
+                                 contain_first=args.contain_first)
             if found is not None:
                 results.append(found)
                 print(f"{name} {found['incident_id']}: " + "; ".join(
                     f"{key} {value:.1f} s" for key, value in found["summary"].items() if key != "stages"))
     rows = table(results)
-    how = f"live, {calls.used} model calls" if args.live else f"scripted models, {args.delay:g} s a round"
+    how = (f"live, {calls.used} model calls" if args.live else f"scripted models, {args.delay:g} s a round") + (
+        ", scans from here" if args.ticks else ", the watch's own loop") + (", contain first" if args.contain_first else "")
     text = markdown(rows, f"Stage times ({how}; {len(results)} runs)")
     print(text)
     if args.out:
