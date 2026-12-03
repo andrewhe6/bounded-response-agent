@@ -44,6 +44,8 @@ CRITICALITIES = {"mission", "business"}
 AUTONOMY_LIMITS = {"max_in_flight": (1, 1), "max_per_window": (1, 10), "window_seconds": (60, 86400),
                    "cooldown_seconds": (0, 3600)}
 AUTONOMY_KEYS = {"eligible_actions", "review_due", *AUTONOMY_LIMITS}
+# D73 (SPEED-5): the reviewed rules whose flag may contain first, before any analysis; optional, off when absent.
+CONTAIN_FIRST = "contain_first_rules"
 # A detection rule's shape (product/detection/rules.py checks it against its connector's checks).
 RULE_KEYS, RULE_OPTIONAL_KEYS = {"id", "kind", "title", "match", "summary"}, {"check", "threshold", "techniques",
                                                                                   "after"}
@@ -125,7 +127,10 @@ def _metric_limits(value: Any) -> bool:
 
 
 def _autonomy(value: Any) -> bool:
-    if (type(value) is not dict or set(value) != AUTONOMY_KEYS
+    if (type(value) is not dict or not AUTONOMY_KEYS <= set(value) <= {*AUTONOMY_KEYS, CONTAIN_FIRST}
+            or (CONTAIN_FIRST in value and (not strings(value[CONTAIN_FIRST], maximum=8) or any(
+                not re.fullmatch(r"[A-Z][0-9]{1,2}", rule) for rule in value[CONTAIN_FIRST])
+                or len(set(value[CONTAIN_FIRST])) != len(value[CONTAIN_FIRST])))
             or not strings(value["eligible_actions"], maximum=4)
             or len(set(value["eligible_actions"])) != len(value["eligible_actions"])
             or any(type(value[key]) is not int or not low <= value[key] <= high

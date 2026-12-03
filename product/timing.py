@@ -17,6 +17,7 @@ from typing import Any, Iterable
 STAGES: dict[str, str] = {
     "flagged": "first flagged event to its flag",
     "settled": "waiting for the activity to settle",
+    "contained": "flag to the automatic action, before the analysis (contain first)",
     "investigation": "Investigation agent",
     "investigation_round": "Investigation model round",
     "investigation_tool": "Investigation tool call",
@@ -93,7 +94,7 @@ def summary(spans: Iterable[dict[str, Any]]) -> dict[str, Any]:
     flag = next((entry for entry in items if entry["stage"] == "flagged"), None)
     start = _instant(flag["ended"]) if flag else None
     if start is not None:
-        for name, stops in (("to_decision", ("request", "automatic")), ("to_verified", ("verified",))):
+        for name, stops in (("to_decision", ("request", "automatic", "contained")), ("to_verified", ("verified",))):
             end = next((_instant(entry["ended"]) for entry in items if entry["stage"] in stops), None)
             if end is not None:
                 out[name] = round(max(0.0, (end - start).total_seconds()), 3)

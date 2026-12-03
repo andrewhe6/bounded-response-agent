@@ -57,6 +57,9 @@ APPROVED_PLAN: ContextVar[dict[str, Any] | None] = ContextVar("approved_plan", d
 # Each is {action, target, parameters, duration_seconds, disruption_rank, reason}; a reason is the
 # operator's note, handed to the model as quoted data in the input, never in its instructions.
 REJECTIONS: ContextVar[list[dict[str, Any]] | None] = ContextVar("rejections", default=None)
+# D73 (SPEED-5): the reviewed rule whose flag contains first, set by the server around a run with no model: the run
+# then gives trusted code's pick (D46) from the comparison, as `fixed`, for the automatic checks.
+CONTAIN_FIRST: ContextVar[str | None] = ContextVar("contain_first", default=None)
 # FIX-5 (D65): found live, an instruction in a rejection's reason moved a re-think to a heavier option. What a
 # re-think is told is the `rethink` skill (D66).
 # U2 (D49): the server's read of the decision history for a comparison, set around the Response run it
@@ -112,7 +115,8 @@ class ResponseRunner:
                 return self._result("stale_evidence", "Investigation and Response modes do not match.")
             # Without a model client, only a report that needs no Response review is handled.
             application = self.model_client is None
-            if application and not model_free(report, mode):
+            contain = CONTAIN_FIRST.get()  # D73: a reviewed rule's flag contains first, with trusted code's pick
+            if application and not model_free(report, mode) and contain is None:
                 return self._result("unavailable", "This report needs the Response model.", retryable=False)
             policy_id, baseline_id = profile.policy_id, profile.baseline_id
             listing = await asyncio.wait_for(self.mcp_client.list_tools(), TOOL_TIMEOUT_SECONDS)
@@ -293,6 +297,11 @@ class ResponseRunner:
                                                 "leaves_open": pick["leaves_open"][:6]})
                 return {**failed, "fixed": made["proposal"]} if made["status"] == "completed" else made
 
+            if contain is not None:
+                return await answer_alone("contain_first", f"the reviewed rule {contain} flagged it, and trusted code "
+                                          "picked before any model (contain first, D73)",
+                                          message="Contain first: trusted code's pick, before any model.",
+                                          retryable=False)
             if application:
                 disputed = contested(comparison, profile.monitoring_action)
                 if disputed:

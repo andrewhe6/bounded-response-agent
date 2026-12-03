@@ -58,6 +58,12 @@ def limits(policy: Any) -> dict[str, Any] | None:
     return value if type(value) is dict else None
 
 
+def contain_rules(policy: Any) -> list[str]:
+    """D73 (SPEED-5): the reviewed rules whose flag the policy lets contain first; none when it names none."""
+    rules = (limits(policy) or {}).get("contain_first_rules")
+    return [rule for rule in rules if type(rule) is str] if type(rules) is list else []
+
+
 def eligible_actions(policy: Any, catalog: Any) -> list[str]:
     """The actions both this build's registry and the reviewed policy let run under a policy grant."""
     return [name for name in (limits(policy) or {}).get("eligible_actions") or []
@@ -126,7 +132,8 @@ def compared_minutes(proposal: dict[str, Any]) -> float:
 
 def gate(*, mode: str, store_available: bool, policy: Any, policy_pinned: bool, proposal: dict[str, Any],
          report: dict[str, Any], current: bool, executing: bool, ledger: list[dict[str, Any]],
-         now: datetime, catalog: Any, window_minutes: int = 0, history: dict[str, Any] | None = None) -> dict[str, Any]:
+         now: datetime, catalog: Any, window_minutes: int = 0, history: dict[str, Any] | None = None,
+         contain_rule: str | None = None) -> dict[str, Any]:
     """Every check bounded autonomy needs, in order, and whether all passed. `window_minutes` is the window
     the operator set ([watch] window_minutes): an analysis that compared less never acts by itself.
     `history` is what the decision history says of this option (webapp/history.py `history_check`); without
@@ -203,9 +210,15 @@ def gate(*, mode: str, store_available: bool, policy: Any, policy_pinned: bool, 
           "the decision history has nothing against it on this unit within the policy's window",
           f"{caution['text']}; it waits for your approval until {caution['until'][:16].replace('T', ' ')} UTC" if caution else
           past.get("problem") or "the decision history is unavailable")
-    check("investigation_needs_review", report.get("risk_level") == "needs_review",
-          "the Investigation agent assessed the activity as needing review",
-          f"the Investigation agent assessed the activity as {report.get('risk_level') or 'unknown'}, not needs_review")
+    if contain_rule is None:
+        check("investigation_needs_review", report.get("risk_level") == "needs_review",
+              "the Investigation agent assessed the activity as needing review",
+              f"the Investigation agent assessed the activity as {report.get('risk_level') or 'unknown'}, not needs_review")
+    else:  # D73: contain first, before any model: the reviewed rule's flag stands in for the assessment, and no more
+        check("contain_first", contain_rule in contain_rules(policy) and proposal.get("selected_by") == "application",
+              f"the reviewed rule {contain_rule} flagged it, and the reviewed policy lets its flag contain first with "
+              "trusted code's pick; no model has assessed it yet",
+              f"the reviewed policy doesn't let rule {contain_rule}'s flag contain first")
     # D45: an automatic action needs the whole window of evidence, and no approved change that could
     # have been recorded before it. A connector that doesn't say needs the whole run in the window.
     held = comparison.get("history") or (WHOLE_RUN if comparison.get("full_run_in_window") is True else INCOMPLETE)

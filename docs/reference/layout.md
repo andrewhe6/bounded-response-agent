@@ -73,6 +73,7 @@ missing. Two rules shape the layout:
 | `response_check.py` | The check of a reply: its fields, citations, and an own option's steps |
 | `gate.py` | The Policy Gate |
 | `autonomy.py` | The modes and the automatic checks |
+| `contain.py` | Contain first (D73): the record trusted code holds when a reviewed rule's flag contains first, before any model |
 | `approvals.py` | Approval requests, and the control desk |
 | `grants.py` | One-use grants |
 | `operations.py` | The operations journal, the writer lease and the system lock |
@@ -98,6 +99,7 @@ missing. Two rules shape the layout:
 | `review.py` | Approve, reject, choose another option, re-think |
 | `inbox.py` | The inbox |
 | `autonomy_wiring.py` | The mode, the automatic checks and the policy grant |
+| `contain.py` | Contain first (D73): a named rule's flag answered at once with trusted code's pick, under the automatic checks |
 | `execution.py` | Runs an approved control |
 | `restore.py` | Undo and repair |
 | `follow_up.py` | Follow-ups |

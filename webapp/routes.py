@@ -23,6 +23,7 @@ from starlette.routing import Route
 
 from webapp import deps
 from webapp.analysis import Analysis
+from webapp.contain import Contain
 from webapp.autonomy_wiring import AutonomyWiring
 from webapp.execution import Execution
 from webapp.follow_up import FollowUp
@@ -74,7 +75,7 @@ def static_files() -> dict[str, Path]:
             if path.is_file() and path.suffix in TYPES}
 
 
-class Dashboard(Analysis, Review, Execution, Restore, WatchWiring, AutonomyWiring, Mapping, Overview, Inbox, Pause,
+class Dashboard(Contain, Analysis, Review, Execution, Restore, WatchWiring, AutonomyWiring, Mapping, Overview, Inbox, Pause,
                 FollowUp, DecisionHistory, State):
     """One dashboard app: the shared state with every stage's behavior."""
 

@@ -44,6 +44,8 @@ class WatchSettle(WatchState):
             if not busy:
                 await self._offer_restore(now, urgent=False)
             return
+        if not busy and await self._contain_first():
+            return
         if busy or (new and not self.settled(now) and not self.at_once()):
             self._set("settling", f"{len(self.pending)} flagged event(s); waiting for the activity to settle.")
             return
@@ -114,6 +116,22 @@ class WatchSettle(WatchState):
         """SPEED-2: flagged activity has settled once no new flag came for `[watch] settle_seconds`, whatever routine
         events keep arriving; a scan with no new event at all settles it at once (see `_settle`)."""
         return self.last_flagged is None or now - self.last_flagged >= self.settle
+
+    async def _contain_first(self) -> bool:
+        """D73 (SPEED-5): new flags, each tried once, may contain first before the activity settles; the server says
+        whether the policy names their rule. The flags stay: the analysis that follows answers them."""
+        if self.contain is None:
+            return False
+        fresh = [item for item in self.pending if not item.get("contain_tried") and item.get("rule")
+                 and not item["id"].startswith(SECOND_LOOK)]
+        if not fresh:
+            return False
+        for item in fresh:
+            item["contain_tried"] = True
+        if not await self.contain(fresh):
+            return False
+        self._set("containing", "Contain first: the Execution agent applies trusted code's pick.")
+        return True
 
     def at_once(self) -> bool:
         """SPEED-2: a flag of a reviewed rule that says its flag starts an analysis without settling."""

@@ -37,8 +37,8 @@ force.
 
 ## Proposed: contain first
 
-Not in force, and not numbered until Person A accepts it. Task SPEED-5 writes it out in full before anything is
-built.
+*2026-12-02: accepted as D73 ([0008](0008-tier-2.md)) and built by task SPEED-5.* The text below is the proposal
+as it was written.
 
 For a flag from a reviewed rule that the policy names, on a kind that both the code registry (`AUTONOMY_ELIGIBLE`)
 and the pinned policy list as eligible, trusted code would send the automatic action through the Policy Gate as soon

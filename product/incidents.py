@@ -52,6 +52,7 @@ ROLE_OF = {
                      "closed", "joined"), "detection"),
     **dict.fromkeys(("analysis_started", "assessed", "investigation_stopped", "follow_up", "analysis_kept",
                      "not_analyzed"), "investigation"),
+    **dict.fromkeys(("contain_first", "contain_declined"), "gate"),
     **dict.fromkeys(("proposed", "followup", "rethinking", "response_stopped", "recommended", "monitoring",
                      "plan_continued", "undo_proposed", "stood_down"), "response"),
     **dict.fromkeys(("denied", "authorized", "autonomy_declined", "waiting", "revoked", "observed_only",

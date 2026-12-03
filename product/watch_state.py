@@ -77,8 +77,10 @@ class WatchState:
                  detection: DetectionSettings | None = None,
                  prepare: Callable[[], Awaitable[None]] | None = None,
                  follow_up: Callable[[datetime], Awaitable[bool | str]] | None = None,
-                 joins: Callable[[list[dict[str, Any]]], list[tuple[dict[str, Any], str]]] | None = None) -> None:
+                 joins: Callable[[list[dict[str, Any]]], list[tuple[dict[str, Any], str]]] | None = None,
+                 contain: Callable[[list[dict[str, Any]]], Awaitable[bool]] | None = None) -> None:
         self.connector, self.words = connector, connector.wording
+        self.contain = contain  # D73 (SPEED-5): the server's contain first, for a reviewed rule's flag the policy names
         self.follow_up = follow_up  # Q27: the server's follow-up of its last action, started from a scan
         # FIX-7: which waiting flags join what is already answered (a request that waits for a person),
         # each with what it joins; they start no analysis.

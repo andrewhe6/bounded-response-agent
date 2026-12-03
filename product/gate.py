@@ -123,14 +123,15 @@ def _outcome(outcome: str, reasons: list[str], **fields: Any) -> dict[str, Any]:
 
 def judge(request: Mapping[str, Any], *, catalog: Any, policy: Any, history: Iterable[Mapping[str, Any]] = (),
           now: datetime, steps: int = 1, plan_disruption: int | None = None, own_option: bool = False,
-          chosen_by: str | None = None) -> dict[str, Any]:
+          chosen_by: str | None = None, contain_first: str | None = None) -> dict[str, Any]:
     """The gate's outcome for one request: {"outcome", "reason", "reasons"}.
 
     `history` holds the requests already applied, each {"operation", "target", "at"} (ISO time);
     `steps` and `plan_disruption` describe the plan the request belongs to; `own_option` marks a
     request from an option the Response agent made itself, which never runs without a person the
     first time (D35); `chosen_by` marks one that isn't the Response agent's own pick (`trusted_code`,
-    D46, or the `operator`), which never runs without a person at all.
+    D46, or the `operator`), which never runs without a person at all, except trusted code's pick for a flag of a
+    reviewed rule that the policy names for contain first (`contain_first`, D73), judged as any other request.
     """
     operation, target = request.get("operation"), request.get("target")
     entry = catalog.forward(operation) if type(operation) is str else None
@@ -197,6 +198,8 @@ def judge(request: Mapping[str, Any], *, catalog: Any, policy: Any, history: Ite
         why_not.append(f"{operation} always needs your approval")
     if own_option:
         why_not.append("an option the Response agent made itself needs your approval the first time")
+    if chosen_by == "trusted_code" and contain_first is not None and contain_first in autonomy.contain_rules(policy):
+        chosen_by = None  # D73: contain first, with trusted code's pick, within the same limits
     if chosen_by in CHOSEN:
         why_not.append(CHOSEN[chosen_by])
     if steps > plans.get("automatic_steps", 1):
@@ -263,4 +266,5 @@ def plan_context(proposal: Mapping[str, Any]) -> dict[str, Any]:
     return {"steps": max(1, len(steps)),
             "plan_disruption": sum(int(step.get("disruption") or 0) for step in steps) if steps else None,
             "own_option": proposal.get("option") == "own" or proposal.get("plan_own") is True,
-            "chosen_by": SELECTED_BY.get(proposal.get("selected_by"))}
+            "chosen_by": SELECTED_BY.get(proposal.get("selected_by")),
+            "contain_first": proposal.get("contain_first") if type(proposal.get("contain_first")) is str else None}

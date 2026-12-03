@@ -445,7 +445,7 @@ class AutonomyWiring(Stage):
         if following["when"] == "after":
             self.watch.continue_plan(proposal["proposal_id"], following["operation"])
 
-    async def try_autonomy(self) -> bool:
+    async def try_autonomy(self, contain_rule: str | None = None) -> bool:
         """After Response: run the proposal under a policy grant if every gate check passes.
 
         Returns True when the Execution agent started. Otherwise the proposal waits for the operator, and
@@ -467,7 +467,8 @@ class AutonomyWiring(Stage):
                 policy_pinned=policy is not None, proposal=proposal, report=report, current=current,
                 executing=self.executor_state["status"] == "running" or self.rollback_state["status"] == "running",
                 ledger=self.autonomy_ledger(now, policy), now=now, catalog=self.connector.catalog,
-                window_minutes=self.watch.settings.window_minutes, history=self.history_check(proposal, policy))
+                window_minutes=self.watch.settings.window_minutes, history=self.history_check(proposal, policy),
+                contain_rule=contain_rule)
             refusal = self.write_refusal()
             if result["authorized"] and refusal is not None:
                 result = {**result, "authorized": False, "reason": refusal}
