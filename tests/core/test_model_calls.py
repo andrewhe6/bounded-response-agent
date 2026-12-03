@@ -35,7 +35,7 @@ def test_run_budget_reserves_then_records_what_the_api_reports():
     assert budget.reserve(4000)  # the first call reserves 20,000 tokens
     budget.record(used(30_000, 1_000))
     assert budget.view() == {"calls": 1, "call_limit": 8, "tokens": 31_000, "token_limit": 150_000,
-                             "accounting_gaps": 0}
+                             "accounting_gaps": 0, "cached_tokens": 0}
     budget.record(None)  # a failed call, or one without usage data: 25,000 tokens and a gap
     assert budget.tokens == 56_000 and budget.gaps == 1 and budget.last_input is None
     # The next reservation: max_output_tokens plus the previous input, or 20,000 if unknown.
@@ -276,3 +276,14 @@ def test_the_analysis_budget_is_shared_by_investigation_and_response(dashboard, 
     assert state["status"] == "budget_exhausted" and state["proposal"] is None
     assert "No proposal" not in state["message"]  # not a transient failure: no retry advice
     assert browser.get("/api/investigation").json()["usage"]["calls"] == 1
+
+
+def test_the_tokens_the_prompt_cache_served_are_counted():
+    """SPEED-3b: a reply's usage may say how many input tokens the provider's prompt cache served."""
+    budget = RunBudget()
+    assert budget.reserve(4000)
+    budget.record(SimpleNamespace(usage=SimpleNamespace(input_tokens=30_000, output_tokens=1_000,
+                                                        input_tokens_details=SimpleNamespace(cached_tokens=24_576))))
+    budget.record(SimpleNamespace(usage=SimpleNamespace(input_tokens=100, output_tokens=10,
+                                                        input_tokens_details=SimpleNamespace(cached_tokens=500))))
+    assert budget.view()["cached_tokens"] == 24_576 and budget.tokens == 31_110  # more than its input: not counted

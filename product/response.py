@@ -316,7 +316,15 @@ class ResponseRunner:
                              | set(comparison["suspicious_request_ids"]))
             plan = APPROVED_PLAN.get()
             rejections = REJECTIONS.get() or []
-            prompt = json.dumps({"task": "Independently review the Investigation report and propose one bounded action."
+            # SPEED-3b: what doesn't change between calls first (the reviewed policy, baseline and records, the exact
+            # targets), in a fixed order, and this run's report and evidence last, so the prompt cache serves the prefix.
+            prompt = json.dumps({"policy": policy_result, "baseline": baseline_result,
+                                 "reference_records": reference_records,
+                                 "exact_targets": {name: profile.catalog.REGISTRY[name].target
+                                                   for name in profile.actions},
+                                 **({"saved_options": profile.saved_options}
+                                    if getattr(profile, "saved_options", None) else {}),
+                                 "task": "Independently review the Investigation report and propose one bounded action."
                                          + (" An approved plan's next step is waiting for this analysis: propose it "
                                             "if the fresh evidence still calls for it." if plan else "")
                                          + (" The operator rejected the options under rejections: re-think and "
@@ -325,20 +333,14 @@ class ResponseRunner:
                                             if rejections else ""),
                                  **({"approved_plan": plan} if plan else {}),
                                  **(rethink_view(comparison, rejections) if rejections else {}),
-                                 **({"saved_options": profile.saved_options}
-                                    if getattr(profile, "saved_options", None) else {}),
                                  "investigation_report": report_view(report), "environment": context,
-                                 "events": events_result, "policy": policy_result,
-                                 "baseline": baseline_result, "observed_comparison": comparison,
-                                 "flow_review": flow_review,
+                                 "observed_comparison": comparison, "flow_review": flow_review,
                                  **({"techniques": technique_view} if technique_view else {}),
                                  **({"precedents": read} if read is not None else {}),
-                                 "reference_records": reference_records,
                                  "allowed_citations": {"event_ids": citable,
                                                        "opened_reference_ids": sorted(references),
                                                        "anomaly_ids": sorted(captured_anomalies(context))},
-                                 "exact_targets": {name: profile.catalog.REGISTRY[name].target
-                                                   for name in profile.actions}},
+                                 "events": events_result},
                                 ensure_ascii=False)
             next_input: Any = prompt
             hidden = aliases.table(self.settings)  # H2b: when the settings ask, the model reads aliases
@@ -441,7 +443,22 @@ class ResponseRunner:
                                               message=f"Response proposal rejected: {reason}")
                 except (ValueError, json.JSONDecodeError) as error:
                     reason = "Invalid JSON." if isinstance(error, json.JSONDecodeError) else str(error)
-                    self._record({"stage": "proposal_rejected", "reason": reason})
+                    # SPEED-3d: a reply whose fields break their limits (an open question too long, say: found in
+                    # the demo's rehearsals) gets the one correction a citation error gets, with the check's words;
+                    # a reply the policy refuses never does, and the check itself is unchanged.
+                    can_retry = (not isinstance(error, ResponsePolicyError) and not citation_correction_used
+                                 and api_rounds < self.settings.max_api_rounds
+                                 and type(response.id) is str and bool(response.id))
+                    self._record({"stage": "proposal_rejected", "reason": reason, "retrying": can_retry})
+                    if can_retry:
+                        citation_correction_used = True
+                        previous_id = response.id
+                        next_input = json.dumps({
+                            "task": "Return one complete proposal that corrects the error below and keeps every "
+                                    "field within the limits it names. Keep the same action and target unless the "
+                                    "error is about them; do not change the choice merely to satisfy a limit.",
+                            "error": reason}, ensure_ascii=False)
+                        continue
                     return await answer_alone("model_output_invalid", reason.rstrip("."),
                                               message=f"Response proposal rejected: {reason}",
                                               retryable=not isinstance(error, ResponsePolicyError))

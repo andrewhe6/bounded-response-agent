@@ -62,8 +62,8 @@ def analysis(monkeypatch, tmp_path):
             await control.gate.wait()
         outcomes = control.outcomes.get(stage, [])
         outcome = outcomes.pop(0) if outcomes else "success"
-        if outcome == "invalid":
-            return FakeModel(final({}))
+        if outcome == "invalid":  # SPEED-3d: a Response reply gets one correction, invalid too
+            return FakeModel(final({}), final({}))
         return success_model if outcome == "success" else FailingModel(outcome)
 
     async def investigation(client, run_id, minutes, progress):

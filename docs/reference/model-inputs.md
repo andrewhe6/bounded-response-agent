@@ -54,6 +54,8 @@ refused. Hosts, processes, destinations and IDs stay as they are. `dev/scorecard
 
 ## The Investigation agent
 
+In the order the request sends them (SPEED-3b): what doesn't change between calls first (`reference_catalog`, `reference_records`, `vetted_techniques`), and this run's evidence last, so the provider's prompt cache can serve the prefix. The Model use tab shows the input tokens it served.
+
 | Field | What it holds |
 | --- | --- |
 | `task` | One sentence: assess the capture |
@@ -67,6 +69,8 @@ refused. Hosts, processes, destinations and IDs stay as they are. `dev/scorecard
 | `follow_up` | *On a follow-up only:* the control applied, its target and when, and the IDs of the events Bounded Response made itself (`made_by_bounded_response`: its controls' events and the Execution agent's probes) |
 
 ## The Response agent
+
+In order (SPEED-3b): `policy`, `baseline`, `reference_records`, `exact_targets` and `saved_options` first, then the task, the report, the comparison and the rest, and `events` last.
 
 | Field | What it holds |
 | --- | --- |

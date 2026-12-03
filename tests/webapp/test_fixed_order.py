@@ -27,7 +27,7 @@ def replying(s, monkeypatch, *replies):
     """Response's model gives these replies, whatever they are."""
     async def run(client, report, digest, progress):
         s.calls.append("response")
-        model = FakeModel(*replies)
+        model = FakeModel(*replies, *replies[-1:] * 2)  # SPEED-3d: a correction gets the same reply again
         if replies and isinstance(replies[0], Exception):
             async def fail(**_):
                 raise replies[0]

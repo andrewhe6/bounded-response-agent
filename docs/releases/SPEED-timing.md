@@ -68,3 +68,25 @@ Person A asked for the targets to be set once the baseline was measured. From th
 | An approval given while an analysis runs, to its dispatch | up to a whole analysis | the running model call's end | SPEED-4 |
 
 SPEED-6 measures them again, live, beside this baseline.
+
+## Faster analyses (SPEED-3, 2026-12-02)
+
+- **3a, evidence in the first request.** Already the design: the Investigation agent's first request carries the
+  window's newest 100 events, every reviewed record and the environment, and offers no tool, so the usual
+  analysis is one round; every live run of the baseline was. A test now holds it
+  (`tests/core/test_model_inputs.py`). The Response agent's request carries its evidence the same way.
+- **3b, requests that cache.** Each request puts what doesn't change between calls first, in a fixed order
+  (the Investigation agent's reference catalog, records and vetted techniques; the Response agent's policy,
+  baseline, records and exact targets), and the run's report and evidence last, so the provider's prompt cache
+  can serve the prefix. The analysis's budget counts the input tokens the cache served, and the Model use tab
+  shows them. [model-inputs.md](../reference/model-inputs.md) says the order.
+- **3c, the Response agent's input ready early: measured, not built.** In the live baseline the Response agent's
+  own work around its round (its capture, its tools, the comparison, the precedents, the techniques) took
+  0.04–0.05 s of its 12–24 s (its span less its round and tool call). Working it out while the Investigation agent
+  runs would save at most that, for a change to how the two agents' stages overlap; the task stays open for
+  Person A to close.
+- **3d, fewer refused replies.** The demo's rehearsals had one reply in five refused for an open question that
+  broke its check ([record](DEMO-rehearsal.md)), and a reply whose fields broke their limits went straight to
+  trusted code's pick (D46): only a citation error got a correction. Now a reply whose fields break their limits
+  gets the same one correction, with the check's words; a reply the policy refuses gets none, and no check
+  changes. SPEED-6's live runs count the corrections (each incident records them, SPEED-1).

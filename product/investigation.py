@@ -294,11 +294,9 @@ class InvestigationRunner:
             window_args = {"minutes": minutes, "limit": 100}
             # Every reviewed reference record and the environment are read up front, without a model
             # round, so the model can usually report in its first call.
-            context: dict[str, Any] = {"task": "Assess this synthetic replay without a scenario answer key."
-                                               + (" Then say what the action under follow_up did." if follow_up
-                                                  else ""),
-                                       "run_id": run_id, "events": events_result, "reference_catalog": catalog,
-                                       **({"follow_up": follow_up} if follow_up else {})}
+            # SPEED-3b: what doesn't change between calls goes first, in a fixed order, and the run's evidence last
+            # (ordered below), so the provider's prompt cache can serve the prefix.
+            context: dict[str, Any] = {"reference_catalog": catalog}
             records = []
             for name, category in REFERENCE_TOOL_CATEGORIES.items():
                 argument = next(iter(INVESTIGATION_TOOLS[name]["parameters"]["properties"]))
@@ -310,12 +308,15 @@ class InvestigationRunner:
             environment = await self._call("get_it_environment", {}, "investigation_preflight")
             if environment.get("run_id") not in {None, run_id}:
                 return self._result("stale_run", "The simulation changed before monitoring began.")
-            context.update({"reference_records": records, "environment": environment})
             # T3 (D50): what the reviewed rules tagged the flagged activity as consistent with, and every
             # technique a hypothesis may name. Trusted code reads them from the vetted subset; no model chose them.
             seen = self._techniques_seen(profile, records, environment)
-            context.update({"techniques": {"note": techniques.NOTE, "seen": techniques.view(seen)},
-                            "vetted_techniques": techniques.catalog()})
+            context.update({"reference_records": records, "vetted_techniques": techniques.catalog(),
+                            "task": "Assess this synthetic replay without a scenario answer key."
+                                    + (" Then say what the action under follow_up did." if follow_up else ""),
+                            "run_id": run_id, "environment": environment,
+                            "techniques": {"note": techniques.NOTE, "seen": techniques.view(seen)},
+                            "events": events_result, **({"follow_up": follow_up} if follow_up else {})})
             # The anomalies the capture froze (N5c), which the report may cite.
             anomaly_ids = {item["anomaly_id"] for item in environment.get("anomalies") or []
                            if type(item) is dict and type(item.get("anomaly_id")) is str}

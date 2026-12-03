@@ -194,10 +194,38 @@ def test_a_proposal_in_the_old_shape_is_refused_and_trusted_code_answers(s, monk
     def old(body, cited):
         shaped = {key: value for key, value in body.items() if key not in {"rationale", "other_options", "open_questions"}}
         return {**shaped, "reason": "It stops them.", "alternatives": [], "uncertainties": ["None."]}
-    scripted_response(s, monkeypatch, old)
+    scripted_response(s, monkeypatch, old, old)  # SPEED-3d: its correction comes back in the old shape too
     s.system.failures(ATTACKER, 6)
     made = analyze(s)["response"]["proposal"]
     assert made is not None and made["selected_by"] == "application" and made["fixed_order"]
     assert made["rationale"]["why_this_option"].startswith("The Response agent's reply couldn't be used")
     assert made["open_questions"][0]["question"] == "No model weighed this option: trusted code chose it."
     assert made["other_options"] and made["reason"].startswith("Stops: ")
+
+
+def test_a_reply_whose_fields_break_their_limits_gets_one_correction(s, monkeypatch):
+    """SPEED-3d: found in the demo's rehearsals, a reply whose open question broke its check went straight to trusted
+    code's pick. Now it gets the one correction a citation error gets, with the check's words, and the check stays."""
+    def too_long(body, cited):
+        return {**body, "open_questions": [{"question": "Is it still going? " * 40, "settled_by": "The next scan."}]}
+
+    def fine(body, cited):
+        return body
+    models = scripted_response(s, monkeypatch, too_long, fine)
+    s.system.failures(ATTACKER, 6)
+    made = analyze(s)["response"]["proposal"]
+    assert made is not None and made.get("selected_by") != "application" and not made.get("fixed_order")
+    model = models[-1]
+    assert len(model.requests) == 2 and "open_questions" in model.requests[1]["input"]
+    assert "keeps every field within the limits" in model.requests[1]["input"]
+    incident = s.browser.get("/api/incidents").json()["incidents"][0]
+    assert any(item["stage"] == "correction" for item in incident["timing"])  # SPEED-1 counts it
+
+
+def test_a_reply_the_policy_refuses_gets_no_correction(s, monkeypatch):
+    def protected(body, cited):
+        return {**body, "action": "disable_account", "target": "admin"}
+    models = scripted_response(s, monkeypatch, protected, protected)
+    s.system.failures(ATTACKER, 6)
+    analyze(s)
+    assert len(models[-1].requests) == 1

@@ -89,3 +89,29 @@ def test_no_token_or_grant_is_ever_sent(r, monkeypatch):
     text = json.dumps(requests, default=str)
     for secret in (READ_TOKEN, CONTROL_TOKEN, r.app.state.dashboard_token, *[item for item in issued if item]):
         assert str(secret) not in text
+
+
+def test_what_doesnt_change_between_calls_comes_first(r, monkeypatch):
+    """SPEED-3b: each request puts the reviewed records first, in a fixed order, and the run's evidence last, so the
+    provider's prompt cache can serve the prefix; model-inputs.md says so."""
+    requests = [request for model in sent(r, monkeypatch) for request in model.requests]
+    inputs = [json.loads(request["input"]) for request in requests if isinstance(request["input"], str)]
+    investigation = next(item for item in inputs if item.get("task", "").startswith(TASKS["Investigation agent"]))
+    response = next(item for item in inputs if item.get("task", "").startswith(TASKS["Response agent"]))
+    assert list(investigation)[:3] == ["reference_catalog", "reference_records", "vetted_techniques"]
+    assert list(investigation)[-1] in {"events", "follow_up"} and list(investigation).index("events") > 5
+    assert list(response)[:4] == ["policy", "baseline", "reference_records", "exact_targets"]
+    assert list(response)[-1] == "events"
+    assert "prompt cache" in PAGE
+
+
+def test_the_first_request_carries_the_evidence_so_no_tool_round_is_needed(r, monkeypatch):
+    """SPEED-3a: the Investigation agent's first request holds the window's events (the flagged ones among them),
+    every reviewed record and the environment, and offers no tool, so the usual analysis is one round."""
+    models = sent(r, monkeypatch)
+    first = next(model.requests[0] for model in models if model.requests and isinstance(model.requests[0]["input"], str)
+                 and json.loads(model.requests[0]["input"]).get("task", "").startswith(TASKS["Investigation agent"]))
+    shown = json.loads(first["input"])
+    assert "tools" not in first and shown["events"]["events"] and shown["reference_records"] and shown["environment"]
+    launched = {event["event_id"] for event in shown["events"]["events"] if event["event_type"] != "control_changed"}
+    assert launched and len(next(model for model in models if model.requests[0] is first).requests) == 1
