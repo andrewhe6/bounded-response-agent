@@ -111,3 +111,43 @@ def test_the_hub_does_what_the_terminal_does_for_one_system(the_hub):
     assert page.post("/api/lifecycle", json={"system": "nobody", "act": "start"}).status_code == 400
     listed = page.get("/api/systems").json()
     assert listed["version"][0].startswith("bounded-response-agent ") and listed["systems"][0]["watch"] is True
+
+
+def test_attach_and_review_run_from_the_hub_with_the_persons_answers(the_hub):
+    """DASH-7: the hub runs the terminal's own flows; a question the page hasn't answered comes back to it, and the
+    compose command runs only with the person's yes (D26)."""
+    from bounded_agent import attach, review
+    page, _calls, monkeypatch = the_hub
+    seen = []
+
+    def fake_attach(text, asker, *, say=print, **options):
+        name = asker.text("system", "The system's short name")
+        say(f"Attaching {text} as {name}. To start it with Bounded Response's override: docker compose -p {name} up -d")
+        if asker.yes("run_up", "Run it now?", default=False):
+            seen.append(("up", name))
+            return 0
+        if asker.yes("started", "Has the project been started?", default=True):
+            seen.append(("assumed", name))
+        say(f"Run it, then: bounded-agent attach {name}")
+        return 1
+    monkeypatch.setattr(attach, "attach", fake_attach)
+    first = page.post("/api/attach", json={"location": "shop", "answers": {}}).json()
+    assert first["needs"] == {"key": "system", "question": "The system's short name"} and seen == []
+    second = page.post("/api/attach", json={"location": "shop", "answers": {"system": "shop"}}).json()
+    assert any("docker compose -p shop up -d" in line for line in second["lines"]) and seen == []  # shown, not run
+    third = page.post("/api/attach", json={"location": "shop", "answers": {"system": "shop", "run_up": True}}).json()
+    assert third["code"] == 0 and seen == [("up", "shop")]
+    assert page.post("/api/attach", json={"location": "x" * 301, "answers": {}}).status_code == 400
+
+    def fake_review(system, asker, say=print, **options):
+        say(f"1. What it watches: {system}")
+        if not asker.yes("act", f"Let Bounded Response act on {system}?", default=False):
+            say("Nothing pinned.")
+            return 1
+        seen.append(("pinned", system, asker.yes("restart", "Restart?", default=True)))
+        return 0
+    monkeypatch.setattr(review, "review", fake_review)
+    shown = page.post("/api/review", json={"system": "beta", "answers": {}}).json()
+    assert shown["lines"][-1] == "Nothing pinned." and ("pinned", "beta", False) not in seen
+    assert page.post("/api/review", json={"system": "beta", "answers": {"act": True}}).json()["code"] == 0
+    assert seen[-1] == ("pinned", "beta", False)  # the restart, only with its own yes

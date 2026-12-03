@@ -278,6 +278,66 @@ class Hub:
             code = cli.main(["check", data["system"]])
         return 200, {"system": data["system"], "passed": code == 0, "lines": out.getvalue().splitlines()[-60:]}
 
+    # ----- DASH-7: attach and review from the page, with the terminal's own flows, checks and questions -----
+
+    @staticmethod
+    def page_answers(data: Any, *keys: str) -> dict[str, Any] | None:
+        """The page's answers to the flow's questions: at most 40, each a short text or a yes/no."""
+        answers = data.get("answers", {}) if type(data) is dict else None
+        if (type(data) is not dict or set(data) - {"answers", *keys} or type(answers) is not dict or len(answers) > 40
+                or any(type(key) is not str or len(key) > 80 or type(value) not in (str, bool)
+                       or (type(value) is str and len(value) > 300) for key, value in answers.items())):
+            return None
+        return dict(answers)
+
+    @staticmethod
+    def run_flow(work: Callable[[Any, Callable[[str], None]], int], answers: dict[str, Any]) -> dict[str, Any]:
+        """One run of a terminal flow with the page's answers: what it said, how it ended, and the first question it
+        still needs answered (the page asks it, and runs the flow again with the answer)."""
+        from bounded_agent.ask import Asker
+
+        class PageAsker(Asker):
+            needed: tuple[str, str] | None = None
+
+            def _refuse(self, key: str, question: str) -> Any:
+                if self.needed is None:
+                    self.needed = (key, question)
+                return super()._refuse(key, question)
+        asker = PageAsker(answers, interactive=False)
+        said: list[str] = []
+        try:
+            code = work(asker, said.append)
+        except Exception as problem:  # noqa: BLE001 - the page shows what stopped it, as the terminal would
+            said.append(str(problem)[:300])
+            code = 1
+        needs = {"key": asker.needed[0], "question": asker.needed[1]} if asker.needed else None
+        return {"code": code, "lines": "\n".join(said).splitlines()[-200:], "needs": needs}
+
+    def attach_page(self, data: Any) -> tuple[int, dict[str, Any]]:
+        """`attach [<location>]` from the page. The page sends the person's answers; `run_up` is their yes to run the
+        `docker compose ... up -d` attach shows (D26), and without it attach stops before starting anything."""
+        answers = self.page_answers(data, "location")
+        location = data.get("location") if type(data) is dict else None
+        if answers is None or (location is not None and (type(location) is not str or not 0 < len(location) <= 300)):
+            return 400, {"error": "Name a Compose project, its folder or a loopback contract URL, and your answers."}
+        answers.setdefault("run_up", False)
+        if answers["run_up"] is not True:
+            answers.setdefault("started", False)  # nothing runs without the person's yes, and attach says what to run
+        from bounded_agent import attach
+        return 200, self.run_flow(lambda asker, say: attach.attach(location or None, asker, say=say,
+                                                                   open_page=lambda _url: None), answers)
+
+    def review_page(self, data: Any) -> tuple[int, dict[str, Any]]:
+        """`review <system>` from the page: its five parts as the terminal shows them, and the one confirmation, `act`,
+        which pins the manifest and lets Bounded Response act. `restart` is the person's yes to the restart it asks."""
+        answers = self.page_answers(data, "system")
+        if answers is None or type(data.get("system")) is not str or systems.load(data["system"]) is None:
+            return 400, {"error": "Name an attached system, and your answers."}
+        answers.setdefault("act", False)
+        answers.setdefault("restart", False)
+        from bounded_agent import review
+        return 200, self.run_flow(lambda asker, say: review.review(data["system"], asker, say), answers)
+
     def pause(self, data: Any) -> tuple[int, dict[str, Any]]:
         if (type(data) is not dict or set(data) != {"system", "paused"} or type(data["system"]) is not str
                 or type(data["paused"]) is not bool):
@@ -347,6 +407,8 @@ def create_app(hub: Hub) -> Any:
                              Route("/api/detach", posted(hub.detach), methods=["POST"]),
                              Route("/api/demo", posted(hub.demo), methods=["POST"]),
                              Route("/api/check", posted(hub.check), methods=["POST"]),
+                             Route("/api/attach", posted(hub.attach_page), methods=["POST"]),
+                             Route("/api/review", posted(hub.review_page), methods=["POST"]),
                              Route("/api/dismiss", posted(hub.dismiss), methods=["POST"]),
                              Route("/api/mode", posted(hub.mode), methods=["POST"]),
                              Route("/api/choose", posted(hub.choose), methods=["POST"]),

@@ -162,6 +162,7 @@ function system(row) {
     running ? h('p', null, h('button', { type: 'button', class: 'ghost', onclick: () => post('/api/pause',
       { system: row.system, paused: row.state !== 'paused' }) }, row.state === 'paused' ? 'Enable' : 'Disable')) : null,
     lifecycle(row, running),
+    reviewing(row),
     row.state === 'watching' ? [modes(row), steer(row)] : null,
     row.waiting.length ? row.waiting.map((item) => request(row.system, item))
       : h('p', { class: 'muted' }, running ? 'Nothing waits for you.' : `Start it: bounded-agent start ${row.system}`),
@@ -190,6 +191,50 @@ document.getElementById('demo-stop').addEventListener('click', () => (window.con
   ? post('/api/demo', { act: 'stop' }) : null));
 document.getElementById('demo-start').addEventListener('click', () => (window.confirm('Start the built-in demo? It runs a synthetic sign-in app on loopback and attaches an instance to it.')
   ? post('/api/demo', { act: 'start' }) : null));
+
+// DASH-7: attach and review from this page, through the terminal's own flows. The page shows what the flow says; when
+// it needs an answer, it asks that question here and runs the flow again with it.
+async function flow(path, body, box, answers = {}) {
+  box.replaceChildren(h('p', { class: 'muted' }, 'Running…'));
+  const reply = await fetch(path, { method: 'POST', headers: HEADERS, body: JSON.stringify({ ...body, answers }) });
+  const data = await reply.json().catch(() => ({}));
+  if (!reply.ok) {
+    box.replaceChildren(h('p', { class: 'problem' }, data.error || 'The hub refused it.'));
+    return data;
+  }
+  const parts = [h('pre', { class: 'check' }, (data.lines || []).join('\n') || '(nothing said)')];
+  if (data.needs) {
+    const id = `answer-${data.needs.key.replace(/[^a-z0-9]/gi, '-')}`;
+    const field = h('input', { id, maxlength: '300', autocomplete: 'off' });
+    parts.push(h('p', null, h('label', { for: id }, data.needs.question), ' ', field, ' ',
+      h('button', { type: 'button', onclick: () => flow(path, body, box, { ...answers, [data.needs.key]: field.value }) },
+        'Answer and go on')));
+  }
+  box.replaceChildren(...parts);
+  await refresh();
+  return data;
+}
+
+document.getElementById('attach-go').addEventListener('click', () => {
+  const location = document.getElementById('attach-location').value.trim();
+  const up = document.getElementById('attach-up').checked;
+  if (up && !window.confirm('Run the docker compose command attach shows? It starts the project with Bounded Response’s override on this computer.')) return;
+  flow('/api/attach', location ? { location } : {}, document.getElementById('attach-flow'), { run_up: up });
+});
+
+function reviewing(row) {
+  const name = row.system;
+  const box = h('div', { class: 'review-flow' });
+  const restart = h('input', { type: 'checkbox', id: `restart-${name}` });
+  return h('div', null,
+    h('p', null,
+      h('button', { type: 'button', class: 'ghost', onclick: () => flow('/api/review', { system: name }, box, { act: false }) },
+        'Review: show its five parts'),
+      h('button', { type: 'button', onclick: () => (window.confirm(`Pin ${name}'s reviewed manifest and let Bounded Response act on it?`)
+        ? flow('/api/review', { system: name }, box, { act: true, restart: restart.checked }) : null) }, 'Pin and let it act'),
+      h('label', { for: `restart-${name}` }, restart, ' restart its project with its tokens if the review asks')),
+    box);
+}
 
 // DASH-4: the dashboard's theme switch: auto (the computer's), light or dark, kept in this browser only.
 const THEMES = ['auto', 'light', 'dark'];

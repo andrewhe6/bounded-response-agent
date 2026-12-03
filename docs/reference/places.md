@@ -12,10 +12,10 @@ here, or a row has no place.
 | `version` | The version, the folders, the lock's digest | The hub shows it | Footer | hub `GET /api/systems` |
 | `demo` | The built-in demo, started; `demo stop` stops it | | *Start the built-in demo*, *Stop the built-in demo* | hub `POST /api/demo` |
 | `demo attack` | The built-in demo's attack | Terminal only: a lab operator's action | Shown as its command | none |
-| `attach` | Attaches a system | | Pending: DASH-7 | |
-| `review` | Pins a system's draft and lets Bounded Response act | | Pending: DASH-7 | |
-| `identities` | A system's tokens and the override that mounts them (attach runs it) | | Pending: DASH-7 | |
-| `draft` | A manifest from a running system (review reads it) | | Pending: DASH-7 | |
+| `attach` | Attaches a system | | *Attach a system*: its questions asked on the page; compose runs only with the box ticked | hub `POST /api/attach` |
+| `review` | Pins a system's draft and lets Bounded Response act | | *Review: show its five parts*, *Pin and let it act* | hub `POST /api/review` |
+| `identities` | A system's tokens and the override that mounts them (attach runs it) | | *Attach a system* | hub `POST /api/attach` |
+| `draft` | A manifest from a running system (review drafts it when it has none) | | *Review* | hub `POST /api/review` |
 | `verify-system` | Checks a running system against the agent contract, read-only | System tab: *Check the system* | *Check* | `GET /api/system-check` |
 | `detach` | Stops its instance and removes its folders, after asking | | *Detach*, with the same two questions | hub `POST /api/detach` |
 | `list`, `status` | The attached systems, their instances and stages | | The hub's page | hub `GET /api/systems` |

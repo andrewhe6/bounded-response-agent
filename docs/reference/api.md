@@ -60,6 +60,8 @@ names every route.
 | `POST /api/detach` | Detach one system, with the page's answers to detach's two questions |
 | `POST /api/demo` | Start or stop the built-in demo |
 | `POST /api/check` | The system check, read-only: its lines as the terminal prints them |
+| `POST /api/attach` | `attach`, with the page's answers; it returns what attach said and the next question it needs (DASH-7) |
+| `POST /api/review` | `review <system>`, with the page's answers: its five parts, and with `act` the one confirmation that pins it |
 
 The hub has its own token, and reaches each instance with that instance's token, which never comes to the
 page. Each request is one fixed request to that instance's own route, with the same checks and record.

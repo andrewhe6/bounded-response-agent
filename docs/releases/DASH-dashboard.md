@@ -99,3 +99,13 @@ route; `tests/repository/test_docs.py` fails when a command is missing or a row 
 - **6c, kept in the terminal.** Setup's model key, `serve` and `history --reseal`, and the built-in demo's `demo
   attack`, are shown on the page as their exact commands with the reason, never as buttons.
 - `attach`, `review`, `identities` and `draft` are the hub's attach and review page, DASH-7.
+
+## Attach and review from the hub (DASH-7, 2026-12-02)
+
+The hub's page attaches a system (*Attach a system*: a Compose project, its folder or a loopback contract URL) and
+reviews one (*Review: show its five parts*, then *Pin and let it act*) by running the terminal's own `attach` and
+`review` flows, with their checks and questions, and showing what they say. A question the page hasn't answered comes
+back as a field with the flow's own words, and the flow runs again with the answer. The `docker compose ... up -d`
+attach shows runs only when the person ticked *Run the docker compose command attach shows* and confirmed (D26);
+otherwise attach stops and says what to run. Review pins only with its one confirmation, and restarts a project with
+its tokens only with its own box ticked. Everything the page offers, the terminal offers too ([places.md](../reference/places.md)).
