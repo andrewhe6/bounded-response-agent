@@ -368,7 +368,12 @@ class Inbox(Stage):
             self.hold_for_approval(data["action_id"])
             return JSONResponse({"error": "Bounded Response is busy with another stage; approve it again in a moment.",
                                  "busy": True}, status_code=409)
-        self.approval_hold = None
+        hold, self.approval_hold = self.approval_hold, None
+        if hold is not None and hold["action_id"] == data["action_id"]:  # SPEED-1: the approval waited behind a stage
+            waited = monotonic() - hold["since"]
+            now = datetime.now(timezone.utc)
+            self.time_stage("waited", now - timedelta(seconds=waited), now, f"approval of {proposal['action']}",
+                            self.incidents.current_id())
         self.inbox.remove(entry)  # out of the inbox first: the card's proposal may be the same request
         if self.waiting_now():
             self.park_waiting()  # the card's waiting proposal joins the inbox (found live, Q16)

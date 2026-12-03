@@ -3,7 +3,7 @@
 // that says what happens next.
 
 import { byId, fill, h } from './dom.js';
-import { actionLabel, humanize, localTime } from './format.js';
+import { actionLabel, humanize, localTime, seconds } from './format.js';
 
 export const STEPS = [
   { keys: ['detected'], label: 'Flagged' },
@@ -72,13 +72,42 @@ export function pipelineSteps(incident) {
   return steps;
 }
 
+// SPEED-1: which recorded stages (product/timing.py) each step's time adds up, in the loop's order.
+const TIMED = {
+  detected: ['flagged'], assessed: ['settled', 'investigation'], proposed: ['response', 'gate'],
+  approved: ['waited'], authorized: ['automatic'], executing: ['applied'], verified: ['verified'],
+  rolled_back: ['verified'], restored: ['applied', 'verified'],
+};
+
+// Pure: how long each step took, from the incident's stage times, in words ('' when none was recorded).
+export function stepSeconds(incident, key) {
+  const totals = (incident && incident.timing_summary && incident.timing_summary.stages) || {};
+  const parts = (TIMED[key] || []).filter((stage) => typeof totals[stage] === 'number');
+  return parts.length ? seconds(parts.reduce((sum, stage) => sum + totals[stage], 0)) : '';
+}
+
+// Pure: the incident's totals in one line: from the first flag to a decision, and to a verified control.
+export function timingLine(incident) {
+  const summary = (incident && incident.timing_summary) || {};
+  const parts = [];
+  if (typeof summary.to_decision === 'number') parts.push(`flag to a decision in ${seconds(summary.to_decision)}`);
+  if (typeof summary.to_verified === 'number') parts.push(`to a verified control in ${seconds(summary.to_verified)}`);
+  return parts.length ? `Timing: ${parts.join(', ')}.` : '';
+}
+
 export function renderPipeline(incident, activity) {
   const steps = pipelineSteps(incident);
-  fill(byId('pipeline'), steps.map((step) => h('li', {
-    class: [step.reached && 'reached', step.current && 'current', step.failed && 'failed', step.skipped && 'skipped'],
-    'aria-current': step.current ? 'step' : null,
-  }, h('strong', null, step.label), h('span', null, step.reached ? localTime(step.at) : step.skipped ? 'skipped' : '–'))));
-  byId('incident-next').textContent = nextStep(incident, activity);
+  fill(byId('pipeline'), steps.map((step) => {
+    const took = step.reached ? stepSeconds(incident, step.key) : '';
+    return h('li', {
+      class: [step.reached && 'reached', step.current && 'current', step.failed && 'failed', step.skipped && 'skipped'],
+      'aria-current': step.current ? 'step' : null,
+    }, h('strong', null, step.label), h('span', null, step.reached ? localTime(step.at) : step.skipped ? 'skipped' : '–'),
+    took ? h('span', { class: 'took', title: 'How long this step took' }, took) : null);
+  }));
+  const next = nextStep(incident, activity);
+  const timed = timingLine(incident);
+  byId('incident-next').textContent = timed ? `${next} ${timed}` : next;
   const title = byId('incident-title');
   title.title = incident?.incident_id || '';
   if (!incident) {

@@ -84,6 +84,7 @@ missing. Two rules shape the layout:
 | `chain.py` | The hash chains over the journals and the decision history, and their seals |
 | `aliases.py` | Aliases for client addresses, account names and document names, in what a model reads |
 | `reference_store.py` | Reads a reviewed reference |
+| `timing.py` | Stage times: each incident's spans, what they add up to, and their words (SPEED-1) |
 | `timeutil.py` | Timestamps |
 
 ## `webapp/`: the dashboard and its API
@@ -200,6 +201,7 @@ missing. Two rules shape the layout:
 | `dev/branch_coverage.py` | The suite's branch coverage by area, and every branch of the trusted code that decides run or explained (CODE-2) |
 | `dev/release_check.py` | The release gate (D62): the suite and its coverage (CODE-2), ruff, the types (CODE-1), the lock, its audit, the wheel installed in a scratch folder, and each lab's checks |
 | `dev/resilience.py` | An instance with one fault, for live runs |
+| `dev/timing.py` | Each stage's time on the vendored labs in process, with scripted or live models (SPEED-1) |
 
 ## `tests/`
 

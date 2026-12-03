@@ -54,6 +54,11 @@ class WatchScan(WatchState):
         """Flagged activity, or Bounded Response's own second look, waits for an analysis."""
         self.pending.append({"id": identifier, "event": event, "at": self.clock().isoformat(), **fields})
 
+    def _time_flag(self, happened: Any, now: datetime, rule: str) -> None:
+        """SPEED-1: from the incident's first flagged event to its flag, once per incident."""
+        if self.incidents is not None and not self.incidents.timed("flagged"):
+            self._time("flagged", happened or now, now, rule)
+
     def mark_resync(self) -> None:
         """Bounded Response is about to write to the system: its probe events are its own, even across a restart."""
         self.resync = True
@@ -210,6 +215,7 @@ class WatchScan(WatchState):
                 self._incident("flagged", line, stage="detected", run_id=scan["run_id"],
                                open_as="activity", title=f"Flagged: {summary}",
                                refs={"events": [event["event_id"]], "rules": [rule], "techniques": tagged})
+                self._time_flag(event.get("timestamp"), now, rule)
         for anomaly in anomalies:
             # An anomaly in the counters (N5c): an alert waits for an analysis like a flagged event;
             # a note (a drop) is only logged.
@@ -224,6 +230,7 @@ class WatchScan(WatchState):
                                open_as="activity", title=f"Flagged: {anomaly['summary']}",
                                refs={"anomalies": [anomaly["anomaly_id"]], "rules": [anomaly["rule"]],
                                      "techniques": tagged})
+                self._time_flag(anomaly.get("at") or anomaly.get("timestamp") or now, now, anomaly["rule"])
         if self.healthy is not False and scan["healthy"] is False:
             # Not analyzed: with the mission down no control is eligible. The restore below answers it.
             self.note("alert", words.mission_unhealthy)

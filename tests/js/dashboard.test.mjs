@@ -5,13 +5,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { BUSY_SECONDS, postWhenFree } from '../../webapp/static/api.js';
-import { actionLabel, countdown, localTime, preconditionLabel, rate, RULES, setLabels, shortId, zoneLabel } from '../../webapp/static/format.js';
+import { actionLabel, countdown, localTime, preconditionLabel, rate, RULES, seconds, setLabels, shortId, zoneLabel } from '../../webapp/static/format.js';
 import { modeView, reviewDestination, stageText, writeState } from '../../webapp/static/header.js';
 import { answeredNotice, choices, counters, evidenceNotice, listed, past, techniquesSeen, unreviewed, windowNotice } from '../../webapp/static/response.js';
 import { candidateWords } from '../../webapp/static/outcome.js';
 import { pageTitle, waitingCount } from '../../webapp/static/inbox.js';
 import { mapModel } from '../../webapp/static/map.js';
-import { nextStep, pipelineSteps } from '../../webapp/static/pipeline.js';
+import { nextStep, pipelineSteps, stepSeconds, timingLine } from '../../webapp/static/pipeline.js';
 import { decisionModel } from '../../webapp/static/tabs/history.js';
 import { hourly } from '../../webapp/static/tabs/model.js';
 import { flowmapModel, historyModel, systemModel } from '../../webapp/static/tabs/system.js';
@@ -365,4 +365,20 @@ test('an approval given while another stage runs waits for it, then is sent agai
   answers.splice(1);
   await assert.rejects(postWhenFree('/api/inbox/review', {}, { pause: async () => {} }), /still busy/);
   assert.equal(calls, BUSY_SECONDS / 2 + 1);
+});
+
+test('SPEED-1: each step says how long it took, and the incident its totals', () => {
+  assert.equal(seconds(0.42), '0.4 s');
+  assert.equal(seconds(12.4), '12 s');
+  assert.equal(seconds(125), '2 min 05 s');
+  assert.equal(seconds(undefined), '');
+  const incident = { timing_summary: { stages: { flagged: 1.2, settled: 6, investigation: 9.5, response: 7, gate: 0.01 },
+    to_decision: 24.2, to_verified: 27 } };
+  assert.equal(stepSeconds(incident, 'detected'), '1.2 s');
+  assert.equal(stepSeconds(incident, 'assessed'), '16 s');
+  assert.equal(stepSeconds(incident, 'proposed'), '7.0 s');
+  assert.equal(stepSeconds(incident, 'executing'), '');
+  assert.equal(stepSeconds({}, 'detected'), '');
+  assert.equal(timingLine(incident), 'Timing: flag to a decision in 24 s, to a verified control in 27 s.');
+  assert.equal(timingLine({}), '');
 });

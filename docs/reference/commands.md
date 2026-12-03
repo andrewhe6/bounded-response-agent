@@ -37,7 +37,7 @@ Attach's steps, each a command of its own:
 | --- | --- |
 | `list` | The attached systems, their instances and their pin state |
 | `history <system> [<DEC-ID>]` | Its decisions and what came of each, newest first; with an ID, that decision's whole record. Reads the store, whether or not the instance runs. Options: `--limit N`, `--export FILE` (every record as JSONL), `--captures` (with `--export`: the kept captures too, which hold the system's own events); the export says whether the history's chain holds. `--reseal` (after you looked at a broken chain: a new chain begins with the records as they are; `--yes` asks nothing) |
-| `status` | One line for each attached system: enabled, disabled or not running, its mode, what waits, what expired unanswered, and its stage; and when a failed analysis is tried again |
+| `status` | One line for each attached system: enabled, disabled or not running, its mode, what waits, what expired unanswered, and its stage; when a failed analysis is tried again; and the newest incident's times, from its flag to a decision and to a verified control |
 | `start <system>`, `stop <system>` | Starts or stops one instance in the background. `start --port N`; `stop --all` stops every one; `start --again` starts the same ones again; `start --at-login` starts those that start when you log in |
 | `serve [<system>]` | Runs an instance in this terminal. Options: `--port N`, `--runtime-dir DIR` |
 | `disable <system>`, `enable <system>` | Disables an instance in place (offering to undo what it left), or enables it. Option of `disable`: `--answers FILE` |
@@ -54,7 +54,7 @@ Attach's steps, each a command of its own:
 | `undo <id>` | Asks for the undo of a control in effect, a temporary one early included; it then waits for your approval |
 | `undo <system> [<event-id>]` | What can be undone or repaired there, whoever applied it, or asks for one of them |
 | `choose <system> [<action>]` | The other eligible options of the proposal that waits, or chooses one; it then waits for your approval. Option: `--target TARGET` |
-| `follow <system>` | One line for each stage of its loop; it asks when a request starts to wait. Option: `--no-ask` |
+| `follow <system>` | One line for each stage of its loop, and an incident's stage times once it reaches a decision and a verified control; it asks when a request starts to wait. Option: `--no-ask` |
 
 ## Steer an instance
 

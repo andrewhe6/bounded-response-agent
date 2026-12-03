@@ -19,7 +19,7 @@ from mcp import Client
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from product import autonomy, response, flowgraph, flowmap, investigation
+from product import autonomy, response, flowgraph, flowmap, investigation, timing
 from product import watch as watch_loop
 from product.approvals import approvals
 from webapp import deps
@@ -99,6 +99,7 @@ class Analysis(Stage):
     async def run_investigation_worker(self, run_id: str, minutes: int, evidence) -> None:
         def on_progress(entry: dict[str, Any]) -> None:
             self.investigation_state["trace"].append(entry)
+            self.time_trace("investigation", entry)
             if entry.get("stage") == "model_request":
                 self.investigation_state["api_rounds"] = entry["round"]
                 self.investigation_state["message"] = f"Model round {entry['round']} is assessing evidence."
@@ -142,7 +143,10 @@ class Analysis(Stage):
         self.investigation_state.update({"status": "running", "trace": [], "api_rounds": 0, "model_tool_calls": 0,
                                    "message": "The Investigation agent is reading evidence."})
         following = self.last_follow_up if investigation.FOLLOW_UP.get() is not None else None
+        self.analysis_incident = self.incidents.current_id()  # SPEED-1: the incident this analysis's times go to
+        began = timing.now_utc()
         await self.run_investigation_worker(run_id, minutes, evidence)
+        self.time_stage("investigation", began, timing.now_utc(), str(self.investigation_state["status"]))
         self.note_investigation_outcome()
         if self.investigation_state["status"] != "completed" or self.investigation_state["report"] is None:
             self.no_retry(self.investigation_state)
@@ -152,13 +156,18 @@ class Analysis(Stage):
                 await self.decide_follow_up(following, None, "the analysis's model budget was spent"
                                             if self.investigation_state["status"] == "budget_exhausted"
                                             else f"the Investigation agent ended {self.investigation_state['status']}")
+                self.time_follow_up(began)
             return
         if following is not None and not await self.decide_follow_up(following, self.investigation_state["report"]):
+            self.time_follow_up(began)
             # Contained, or a side effect answered by the undo's proposal. A contained finding is about the
             # action's target alone, so what was flagged elsewhere gets an analysis of its own (Z1).
             if (self.last_follow_up or {}).get("finding") == "contained":
                 self.watch.give_back(lambda item: self.flagged_elsewhere(following, item))
             return
+        if following is not None:
+            self.time_follow_up(began)
+        began = timing.now_utc()
         try:
             reply = await self.begin_response()
             if reply.status_code == 202:
@@ -169,6 +178,7 @@ class Analysis(Stage):
             self.response_state.update({"status": "unavailable", "proposal": None,
                                         "message": "Analysis could not start Response. Analyze the current run again."})
             return
+        self.time_stage("response", began, timing.now_utc(), str(self.response_state["status"]))
         self.no_retry(self.response_state)
         self.note_response_outcome()
         # FIX-7: what it answers, for the flags that follow; nothing asked for a control that holds there now; and a
@@ -178,12 +188,21 @@ class Analysis(Stage):
             return
         self.keep_waiting_id()
         # Q11 (D34): one policy gate judges the request first; a denied one or a recommendation stops here.
-        if not self.judge_proposal():
+        began = timing.now_utc()
+        judged = self.judge_proposal()
+        self.time_stage("gate", began, timing.now_utc(), str((self.response_state.get("gate") or {}).get("outcome") or ""))
+        if not judged:
             return
         # Bounded autonomy (D11) acts only here, inside an analysis; otherwise the operator decides.
+        began = timing.now_utc()
         if await self.try_autonomy():
+            self.time_stage("automatic", began, timing.now_utc(), str((self.response_state.get("proposal") or {}).get("action")))
             return
         await self.request_approval()
+
+    def time_follow_up(self, began: Any) -> None:
+        """SPEED-1: a follow-up, from its analysis's start to its finding."""
+        self.time_stage("follow_up", began, timing.now_utc(), str((self.last_follow_up or {}).get("finding") or ""))
 
     def note_investigation_outcome(self) -> None:
         """Add Investigation's outcome to the open incident."""
@@ -241,6 +260,8 @@ class Analysis(Stage):
                       "limitations": ["The approval request could not be recorded."]}
         if self.response_state["proposal"] is proposal:
             self.response_state["approval_request"] = result
+        if result.get("status") != "unavailable":
+            self.time_stage("request", timing.now_utc(), None, proposal["action"])
 
     async def analysis_start(self, request: Request) -> Any:
         """Analyze now: Investigation, then Response, on the operator's click. The watch logs it."""
@@ -360,6 +381,7 @@ class Analysis(Stage):
     async def run_response_worker(self, report: dict[str, Any], digest: str, evidence) -> None:
         def on_progress(entry: dict[str, Any]) -> None:
             self.response_state["trace"].append(entry)
+            self.time_trace("response", entry)
             if entry.get("stage") == "model_request":
                 self.response_state["api_rounds"] = entry["round"]
                 self.response_state["message"] = f"Response model round {entry['round']} is comparing actions."

@@ -85,6 +85,7 @@ class WatchSettle(WatchState):
         # step of a plan): no new flag.
         again = all(item["id"].startswith(SECOND_LOOK) for item in self.pending)
         planned = any(item["id"].startswith("plan-") for item in self.pending)
+        flagged_at = min((item["at"] for item in self.pending if item.get("at")), default=None)
         started = await self.start_analysis()
         if started is True:
             self.analysis_inflight = True
@@ -96,6 +97,7 @@ class WatchSettle(WatchState):
                       else f"automatic analysis started for {count} flagged event(s): Investigation, then Response")
             self._incident("analysis_started", "automatic analysis started: Investigation, then Response",
                            open_as="activity", title="Analysis of flagged activity")
+            self._time("settled", flagged_at or now, now, "again" if again else f"{count} flag(s)")
             self._set("analyzing", "Automatic analysis running.")
         elif isinstance(started, str):
             # e.g. missing model settings, or a failed evidence capture: say so once, keep the flags,

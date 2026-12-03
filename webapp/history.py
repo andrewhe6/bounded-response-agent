@@ -87,6 +87,7 @@ class DecisionHistory(Stage):
                 proposal, system=served_system(self.connector), report=self.investigation_state.get("report"),
                 incident_id=(self.incidents.current or {}).get("incident_id"), flags=flags, anomalies=anomalies,
                 techniques=self.techniques_in(flags, anomalies), now=now)
+            record["timing"] = self.incidents.timing_of(record["incident_id"]) if record["incident_id"] else None
             monitoring = proposal.get("action") == self.connector.catalog.MONITORING
             if monitoring:
                 record["state"] = "monitoring"
@@ -193,6 +194,9 @@ class DecisionHistory(Stage):
             "control_event_id": decision_history.text(result.get("control_event_id"), 40)}}
         if found in (decision_history.FAILED, decision_history.ROLLED_BACK, decision_history.UNKNOWN):
             change["caution"] = {"kind": found, "at": now.isoformat()}
+        kept = self.store.decision(proposal["proposal_id"]) if proposal.get("proposal_id") else None
+        if kept and kept.get("incident_id"):  # SPEED-1: the stage times up to the control's outcome
+            change["timing"] = self.incidents.timing_of(kept["incident_id"])
         self.settle_decision(proposal.get("proposal_id"), change, proposal)
 
     def history_reconciled(self, operation: dict[str, Any], verdict: str) -> None:

@@ -49,7 +49,7 @@ def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str
 
     row: dict[str, Any] = {"system": record.system, "state": "not running", "mode": None, "waiting": [],
                            "link": None, "problem": None, "notice": None, "expired": [],
-                           "options": [], "undo": [], "analyzing": False, "mapping": False}
+                           "options": [], "undo": [], "analyzing": False, "mapping": False, "timing": None}
     if agent is None:
         row["state"] = "disabled, not running" if paused(record) else "not running"
         return row
@@ -74,6 +74,8 @@ def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str
                    for item in (overview.get("restore") or {}).get("candidates") or []]
     row["analyzing"] = bool((overview.get("analysis") or {}).get("running"))
     row["mapping"] = bool(((overview.get("flowmap") or {}).get("mapper") or {}).get("running"))
+    timed = overview.get("timing") or {}  # SPEED-1: the newest incident's stage times, in words
+    row["timing"] = {"incident_id": timed.get("incident_id"), "lines": list(timed.get("lines") or [])[:20]} if timed else None
     waiting = terminal.waiting(record.system, overview.get("response") or {}, overview.get("inbox") or {},
                                overview.get("restore") or {})
     row["waiting"] = [{key: item[key] for key in ("id", "where", "action", "target", "values", "why", "past", "techniques",

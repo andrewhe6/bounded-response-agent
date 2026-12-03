@@ -20,10 +20,13 @@ Nothing here decides or changes anything: it records what the other parts did.
 from __future__ import annotations
 
 import builtins
+import copy
 import secrets
 from collections import OrderedDict
 from datetime import datetime, timezone
 from typing import Any, Callable
+
+from product import timing
 
 STAGES = ("detected", "assessed", "proposed", "approved", "authorized", "executing", "verified",
           "rolled_back", "undo_proposed", "restored")
@@ -92,7 +95,7 @@ class IncidentLog:
         incident: dict[str, Any] = {"incident_id": "INC-" + secrets.token_hex(4).upper(), "kind": kind,
                     "title": title[:120], "run_id": run_id, "status": "open", "opened_at": at,
                     "closed_at": None, "outcome": None, "summary": title[:MAX_TEXT], "stages": {},
-                    "refs": {name: [] for name in REF_KINDS}, "action": None, "event_count": 0}
+                    "refs": {name: [] for name in REF_KINDS}, "action": None, "event_count": 0, "timing": []}
         self.current = incident
         self._remember(incident, [])
         self._save(incident)
@@ -153,6 +156,54 @@ class IncidentLog:
             except Exception:  # noqa: BLE001 - a listener never stops a close
                 pass
 
+    def time(self, stage: str, began: Any, ended: Any = None, *, note: str = "",
+             incident_id: str | None = None) -> dict[str, Any] | None:
+        """SPEED-1: one stage's span on an incident (product/timing.py): the open one, or the one named, which may
+        have closed since the stage began. Nothing is recorded for an unknown incident or stage."""
+        item = timing.span(stage, began, ended, note)
+        if item is None:
+            return None
+        incident = self.current if incident_id is None or (self.current or {}).get("incident_id") == incident_id             else self._known(incident_id)
+        if incident is None:
+            return None
+        incident["timing"] = timing.add(list(incident.get("timing") or []), item)
+        self._save(incident)
+        return item
+
+    def timed(self, stage: str) -> bool:
+        """Whether the open incident has a span of this stage already."""
+        return self.current is not None and any(item.get("stage") == stage for item in self.current.get("timing") or [])
+
+    def timing_of(self, incident_id: str | None) -> dict[str, Any] | None:
+        """SPEED-1: an incident's stage times, summed (product/timing.py); None when it has none."""
+        incident = (self.current if incident_id is None or (self.current or {}).get("incident_id") == incident_id
+                    else self._known(incident_id))
+        found = timing.summary((incident or {}).get("timing") or [])
+        return found or None
+
+    def view_current(self) -> dict[str, Any] | None:
+        """The open incident as the overview shows it: its stages in order, and its stage times summed."""
+        return self._ordered(copy.deepcopy(self.current)) if self.current is not None else None
+
+    def latest_timing(self) -> dict[str, Any] | None:
+        """SPEED-1: the newest incident's stage times, in words, for `status`, `follow` and the hub."""
+        incident = self.current or next(iter(self.list(1)), None)
+        spans = (incident or {}).get("timing") or []
+        if incident is None or not spans:
+            return None
+        return {"incident_id": incident["incident_id"], "summary": timing.summary(spans), "lines": timing.lines(spans)}
+
+    def current_id(self) -> str | None:
+        return self.current["incident_id"] if self.current is not None else None
+
+    def _known(self, incident_id: str) -> dict[str, Any] | None:
+        cached = self._memory.get(incident_id)
+        if cached is not None:
+            return cached[0]
+        if self.store is not None and self.store.available:
+            return next((item for item in self.store.incidents(200) if item["incident_id"] == incident_id), None)
+        return None
+
     def stage_reached(self, stage: str) -> bool:
         return self.current is not None and stage in self.current["stages"]
 
@@ -185,7 +236,8 @@ class IncidentLog:
     def _ordered(record: dict[str, Any]) -> dict[str, Any]:
         """A copy whose stages follow the pipeline's order (the store keeps JSON keys sorted)."""
         stages = record.get("stages") or {}
-        return {**record, "stages": {stage: stages[stage] for stage in STAGES if stage in stages}}
+        return {**record, "stages": {stage: stages[stage] for stage in STAGES if stage in stages},
+                "timing_summary": timing.summary(record.get("timing") or [])}
 
     @staticmethod
     def _clean(refs: dict[str, builtins.list[str]] | None) -> dict[str, builtins.list[str]]:

@@ -428,10 +428,19 @@ def status(say: Callable[[str], None] = print, *, connect: Callable[[Attached], 
         say("  ".join(parts))
         if row["notice"]:
             say(f"  {row['notice']}")
+        timed = timing_line(row.get("timing"))
+        if timed:
+            say(f"  {timed}")
         kept = records_line(record)
         if kept:
             say(f"  {kept}")
     return 0
+
+
+def timing_line(timed: Any) -> str | None:
+    """SPEED-1: the newest incident's totals, in one line (the overview's words)."""
+    lines = [line for line in (timed or {}).get("lines") or [] if line.startswith("flag to ")]
+    return f"{timed['incident_id']}: {'; '.join(lines)}" if lines and timed.get("incident_id") else None
 
 
 def records_line(record: Attached) -> str | None:
@@ -467,6 +476,7 @@ def follow(system: str, asker: Asker, say: Callable[[str], None] = print, *, ask
     proposals: set[str] = set()
     asked: set[str] = set()
     execution: tuple[Any, Any] | None = None
+    timed: tuple[Any, ...] | None = None
     try:
         while polls is None or polls > 0:
             polls = None if polls is None else polls - 1
@@ -496,6 +506,14 @@ def follow(system: str, asker: Asker, say: Callable[[str], None] = print, *, ask
                 judged = proposal.get("gate") or {}
                 say(f"proposal: {proposal.get('action')} -> {proposal.get('target')}"
                     + (f"; the gate: {judged.get('outcome')} ({judged.get('reason')})" if judged else ""))
+            times = data.get("timing") or {}
+            totals = (times.get("incident_id"), (times.get("summary") or {}).get("to_decision"),
+                      (times.get("summary") or {}).get("to_verified"))
+            if timed is None:  # the first poll: an incident's times already there aren't new
+                timed = totals
+            elif totals != timed and any(value is not None for value in totals[1:]):
+                say(f"times: {'; '.join(times.get('lines') or [])}")  # SPEED-1: at a decision, and at a verified control
+                timed = totals
             ran = data.get("execution") or {}
             if ran.get("status") not in (None, "idle") and (ran.get("status"), ran.get("message")) != execution:
                 execution = (ran.get("status"), ran.get("message"))

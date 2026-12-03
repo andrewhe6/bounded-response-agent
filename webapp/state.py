@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import asyncio
 import secrets
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
+from product import timing
 from product.approvals import approvals
 from product.incidents import IncidentLog
 from product.integration import served_system
@@ -72,6 +74,7 @@ class State:
         self.grant: str | None = None
         self.proposal_evidence = None  # the capture the waiting proposal is bound to
         self.analysis_evidence = None  # the capture the current analysis's Investigation read (Q16)
+        self.analysis_incident: str | None = None  # SPEED-1: the incident the current analysis's times go to
         self.inbox: list[dict[str, Any]] = []  # Q12: requests parked to wait for the operator
         self.approval_hold: dict[str, Any] | None = None  # an approval being sent again goes first (Inbox)
         self.plan_progress: dict[str, Any] | None = None  # Q13: an approved plan's next step, if any
@@ -183,6 +186,27 @@ class State:
             self.incidents.record(kind, text, **fields)
         except Exception:
             pass
+
+    def time_stage(self, stage: str, began: Any, ended: Any = None, note: str = "",
+                   incident_id: str | None = None) -> None:
+        """SPEED-1: one stage's span on the analysis's incident (product/timing.py); never stops the stage."""
+        try:
+            self.incidents.time(stage, began, ended, note=note,
+                                incident_id=incident_id or getattr(self, "analysis_incident", None))
+        except Exception:
+            pass
+
+    def time_trace(self, agent: str, entry: dict[str, Any]) -> None:
+        """SPEED-1: a model round, a tool call or a correction, from an agent's trace entry as it arrives."""
+        now, seconds = timing.now_utc(), entry.get("seconds")
+        took = (now - timedelta(seconds=float(seconds))
+                if isinstance(seconds, (int, float)) and not isinstance(seconds, bool) and seconds >= 0 else None)
+        if entry.get("stage") == "model_reply" and took is not None:
+            self.time_stage(f"{agent}_round", took, now, f"round {entry.get('round')}")
+        elif entry.get("stage") == "tool_result" and took is not None:
+            self.time_stage(f"{agent}_tool", took, now, str(entry.get("tool") or ""))
+        elif entry.get("stage") in {"report_rejected", "proposal_rejected"} and entry.get("retrying"):
+            self.time_stage("correction", now, None, f"{agent}: {entry.get('reason') or ''}")
 
     def close_incident(self, outcome: str, text: str, **fields: Any) -> None:
         try:

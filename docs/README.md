@@ -87,5 +87,6 @@ each old task ID went.
   [SHIP: the v5.0.0 release](releases/SHIP-v5.md), [LIVE: the live milestone](releases/LIVE-milestone.md),
   [FIX: the live checks](releases/FIX-checks.md), [SKILL: skills, measured live](releases/SKILL-skills.md),
   [DEMO: the 10-minute demo, rehearsed live](releases/DEMO-rehearsal.md),
-  [CODE: checks that find mistakes first](releases/CODE-health.md)
+  [CODE: checks that find mistakes first](releases/CODE-health.md),
+  [SPEED: stage times, before and after](releases/SPEED-timing.md)
 - [The scorecard](evaluation/scorecard.md): decisions with and without precedents, and prompt injection

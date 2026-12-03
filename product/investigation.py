@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 import secrets
 import tomllib
 from contextvars import ContextVar
@@ -222,6 +223,7 @@ class InvestigationRunner:
                 "model_tool_calls": model_tool_calls}
 
     async def _call(self, name: str, args: dict[str, Any], selected_by: str) -> dict[str, Any]:
+        began = time.monotonic()
         response = await asyncio.wait_for(self.mcp_client.call_tool(name, args), TOOL_TIMEOUT_SECONDS)
         if response.is_error or type(response.structured_content) is not dict:
             raise ValueError("An Investigation evidence tool returned an error.")
@@ -232,7 +234,8 @@ class InvestigationRunner:
         if len(json.dumps(result, ensure_ascii=False).encode("utf-8")) > MAX_TOOL_RESULT_BYTES:
             raise ValueError("An Investigation evidence result exceeded its size limit.")
         self._record({"stage": "tool_result", "selected_by": selected_by,
-                      "tool": name, "arguments": args, "result": result})
+                      "tool": name, "arguments": args, "result": result,
+                      "seconds": round(time.monotonic() - began, 3)})
         return result
 
     def _techniques_seen(self, profile: Any, records: list[dict[str, Any]],
@@ -350,10 +353,14 @@ class InvestigationRunner:
                 api_rounds += 1
                 self._record({"stage": "model_request", "round": api_rounds, "model": self.settings.model})
                 response = None
+                asked = time.monotonic()
                 try:
                     outgoing = aliases.hide_request(request, hidden)
                     response = await asyncio.wait_for(self.model_client.responses.create(**outgoing),
                                                       MODEL_TIMEOUT_SECONDS)
+                    # SPEED-1: how long the round took, for the incident's stage times
+                    self._record({"stage": "model_reply", "round": api_rounds,
+                                  "seconds": round(time.monotonic() - asked, 3)})
                 except (OpenAIError, TimeoutError) as error:
                     return self._result("model_unavailable", "The model request failed or timed out.",
                                         retryable=model_error_retryable(error),

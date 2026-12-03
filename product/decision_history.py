@@ -182,7 +182,9 @@ def record(proposal: Mapping[str, Any], *, system: str, incident_id: str | None,
         "gate": {"outcome": text((proposal.get("gate") or {}).get("outcome"), 20),
                  "reason": text((proposal.get("gate") or {}).get("reason"), 240)},
         "automatic": None, "state": "proposed", "answer": None, "outcome": None, "follow_up": None, "undo": None,
-        "came_back": None, "caution": None}
+        "came_back": None, "caution": None,
+        # SPEED-1: the incident's stage times (product/timing.py's summary), for USE-6's trends; evidence only
+        "timing": None}
 
 
 def countered(proposal: Mapping[str, Any]) -> dict[str, Any]:
@@ -533,7 +535,7 @@ EXPORTED = ("decision_id", "created_at", "system", "incident_id", "run_id", "rep
             "hypotheses", "countermeasures", "options", "action",
             "target", "acts_on", "parameters", "duration_seconds", "option", "steps", "selected_by", "reason", "replaces",
             "precedents", "cautioned", "gate", "automatic", "state", "answer", "outcome", "follow_up", "undo", "came_back",
-            "caution")
+            "caution", "timing")
 
 
 def exported(item: Mapping[str, Any]) -> str:
