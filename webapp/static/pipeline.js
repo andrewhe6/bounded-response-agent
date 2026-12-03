@@ -2,7 +2,7 @@
 // Verified or Rolled back → Undo offered → Undone, each with the time it was reached, and one line
 // that says what happens next.
 
-import { byId, fill, h } from './dom.js';
+import { byId, fill, h, show } from './dom.js';
 import { actionLabel, humanize, localTime, seconds } from './format.js';
 
 export const STEPS = [
@@ -25,8 +25,8 @@ const NEXT = {
   authorized: 'Next: the Execution agent applies the control and verifies it.',
   executing: 'Now: the Execution agent is applying the control and verifying it.',
   verified: 'Done: the control holds and the mission still holds. After a quiet period Bounded Response offers to undo it.',
-  rolled_back: 'The control did not hold, so it was rolled back at once. See Result.',
-  undo_proposed: 'Next: your answer to the undo, under Undo and repair.',
+  rolled_back: 'The control did not hold, so it was rolled back at once. See its Result below.',
+  undo_proposed: 'Next: your answer to the undo, under Your turn.',
   restored: 'Back to normal.',
 };
 
@@ -97,6 +97,7 @@ export function timingLine(incident) {
 
 export function renderPipeline(incident, activity) {
   const steps = pipelineSteps(incident);
+  show(byId('pipeline'), Boolean(incident));  // DASH-10: no empty stages when nothing is open
   fill(byId('pipeline'), steps.map((step) => {
     const took = step.reached ? stepSeconds(incident, step.key) : '';
     return h('li', {
@@ -110,8 +111,9 @@ export function renderPipeline(incident, activity) {
   byId('incident-next').textContent = timed ? `${next} ${timed}` : next;
   const title = byId('incident-title');
   title.title = incident?.incident_id || '';
+  show(title, Boolean(incident));
   if (!incident) {
-    title.textContent = 'None.';
+    title.textContent = '';
     return;
   }
   const parts = [incident.title];

@@ -12,7 +12,8 @@ import { candidateWords } from '../../webapp/static/outcome.js';
 import { pageTitle, waitingCount } from '../../webapp/static/inbox.js';
 import { mapModel } from '../../webapp/static/map.js';
 import { nextStep, pipelineSteps, stepSeconds, timingLine } from '../../webapp/static/pipeline.js';
-import { stepRows } from '../../webapp/static/steps.js';
+import { stepRows, stepsShown } from '../../webapp/static/steps.js';
+import { VIEW_NAMES, viewFor } from '../../webapp/static/views.js';
 import { turnItems } from '../../webapp/static/yourturn.js';
 import { nextTheme, themeLabel } from '../../webapp/static/view.js';
 import { decisionModel } from '../../webapp/static/tabs/history.js';
@@ -419,4 +420,21 @@ test('DASH-4: everything that waits, in one place, and the theme switch', () => 
   assert.deepEqual(turnItems({}), []);
   assert.deepEqual(['auto', 'light', 'dark', 'odd'].map(nextTheme), ['light', 'dark', 'auto', 'auto']);
   assert.equal(themeLabel('auto'), 'Theme: auto');
+});
+
+test('DASH-10: the address names a view, and an old tab or a panel goes to its view', () => {
+  assert.deepEqual(viewFor('#evidence'), { view: 'evidence', part: null });
+  assert.deepEqual(viewFor(''), { view: 'now', part: null });
+  assert.deepEqual(viewFor('#your-turn-panel'), { view: 'now', part: 'your-turn-panel' });
+  assert.deepEqual(viewFor('#system'), { view: 'controls', part: null });
+  assert.deepEqual(viewFor('#map-panel'), { view: 'map', part: 'map-panel' });
+  assert.deepEqual(viewFor('#nothing-here'), { view: 'now', part: null });
+  assert.equal(new Set(VIEW_NAMES).size, VIEW_NAMES.length);
+});
+
+test("DASH-10: the Now view shows an open incident's steps, and points to the last one's otherwise", () => {
+  const view = { incident_id: 'INC-1', items: [] };
+  assert.deepEqual(stepsShown(view, { incident_id: 'INC-1', status: 'open' }), { show: true, last: null });
+  assert.deepEqual(stepsShown(view, null), { show: false, last: 'INC-1' });
+  assert.deepEqual(stepsShown(null, null), { show: false, last: null });
 });

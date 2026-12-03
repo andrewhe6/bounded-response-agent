@@ -71,7 +71,7 @@ export function renderMap(overview, showEffect) {
   if (model.caption) svg.append(s('text', { x: 20, y: bottom - 8, class: 'caption' }, model.caption));
   fill(byId('map'), svg);
   byId('map-title').textContent = model.title;
-  byId('map-summary').textContent = model.summary;
+  byId('map-summary').textContent = model.summary || 'The system as its connector draws it: its parts and the paths between them.';
   fill(byId('map-legend'), model.legend.map((item) => h('li', null, h('span', { class: ['key', `key-${item.key}`] }),
     item.label)));
 }

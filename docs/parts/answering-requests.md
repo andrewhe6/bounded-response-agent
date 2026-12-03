@@ -21,11 +21,11 @@ flowchart LR
 
 ## What it does
 
-- A request stays on the Proposal card until new activity needs an analysis. Then it moves to the inbox, and
+- A request stays on its card under Your turn until new activity needs an analysis. Then it moves to the inbox, and
   the loop goes on.
 - Every answer records where it came from: the dashboard, the terminal or the hub.
 - A request says what came of the same option on the same unit before ("approved twice, verified twice; rejected
-  once"), with the reasons people gave. The dashboard's History tab has every decision.
+  once"), with the reasons people gave. The dashboard's Decision history has every decision.
 
 ## How it works, step by step
 
@@ -97,7 +97,7 @@ the runtime folder, for your user alone). They name themselves, and they never h
 
 - `bounded-agent status` counts what waits and what expired unanswered. The dashboard says YOUR TURN, and its
   title and the hub's count what waits.
-- The Audit tab keeps every answer with its source.
+- The dashboard's Audit keeps every answer with its source.
 
 ## Code and tests
 

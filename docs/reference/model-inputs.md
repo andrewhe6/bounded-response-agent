@@ -54,7 +54,7 @@ refused. Hosts, processes, destinations and IDs stay as they are. `dev/scorecard
 
 ## The Investigation agent
 
-In the order the request sends them (SPEED-3b): what doesn't change between calls first (`reference_catalog`, `reference_records`, `vetted_techniques`), and this run's evidence last, so the provider's prompt cache can serve the prefix. The Model use tab shows the input tokens it served.
+In the order the request sends them (SPEED-3b): what doesn't change between calls first (`reference_catalog`, `reference_records`, `vetted_techniques`), and this run's evidence last, so the provider's prompt cache can serve the prefix. The dashboard's Model use shows the input tokens it served.
 
 | Field | What it holds |
 | --- | --- |

@@ -9,33 +9,70 @@
   <script type="module" src="/static/hub.js"></script>
 </head>
 <body>
-  <header>
-    <p class="tools"><button type="button" class="ghost" id="theme-toggle" aria-label="Theme: auto, follows this computer">Theme: auto</button></p>
-    <h1>Bounded Response <span>all systems</span></h1>
-    <p class="muted">Every attached system, each with its own instance. What waits for you can be answered here,
-      with the same checks as on the system's own dashboard.</p>
-  </header>
-  <main>
-    <p id="problem" class="problem" hidden></p>
-    <section class="system" id="attach-box" aria-labelledby="attach-title">
-      <h2 id="attach-title">Attach a system</h2>
-      <p class="muted">As <code>bounded-agent attach</code> does, with its own checks and questions. Nothing starts a project
-        unless you tick the box: then attach runs exactly the <code>docker compose ... up -d</code> it shows.</p>
-      <p><label for="attach-location">A Compose project, its folder, or a loopback contract URL (empty: what this computer runs)</label>
-        <input id="attach-location" maxlength="300" autocomplete="off"></p>
-      <p><label><input type="checkbox" id="attach-up"> Run the <code>docker compose</code> command attach shows</label></p>
-      <p><button type="button" id="attach-go">Attach</button></p>
-      <div id="attach-flow"></div>
-    </section>
-    <div id="systems" aria-live="polite"><p class="muted">Reading the agents…</p></div>
-    <footer class="muted">
-      <p><button type="button" class="ghost" id="demo-start">Start the built-in demo</button>
-        <button type="button" class="ghost" id="demo-stop">Stop the built-in demo</button>
-        (<code>bounded-agent demo</code>, <code>demo stop</code>; its attack stays in the terminal, a lab operator's action:
-        <code>bounded-agent demo attack</code>)</p>
-      <p id="version"></p>
-    </footer>
-  </main>
+  <div class="shell">
+    <nav class="sidebar" aria-label="Systems">
+      <div class="side-brand">
+        <h1>Bounded Response</h1>
+        <p class="side-system">All systems</p>
+      </div>
+      <ul class="side-nav">
+        <li><a href="#waiting" data-view="waiting">Waiting for you <span class="count" id="nav-waiting" hidden></span></a></li>
+      </ul>
+      <p class="side-group" id="nav-systems">Systems</p>
+      <ul class="side-nav" id="nav-system-list" aria-labelledby="nav-systems"></ul>
+      <p class="side-group" id="nav-add">Add</p>
+      <ul class="side-nav" aria-labelledby="nav-add">
+        <li><a href="#attach" data-view="attach">Attach a system</a></li>
+        <li><a href="#demo" data-view="demo">Built-in demo</a></li>
+      </ul>
+      <div class="side-foot">
+        <button type="button" class="ghost small" id="theme-toggle" aria-label="Theme: auto, follows this computer">Theme: auto</button>
+        <p class="zone" id="version"></p>
+      </div>
+    </nav>
+
+    <main class="content">
+      <p id="problem" class="problem" role="status" hidden></p>
+
+      <section class="view" id="view-waiting" aria-labelledby="waiting-title">
+        <h2 class="view-title" id="waiting-title" tabindex="-1">Waiting for you</h2>
+        <p class="view-note">What every attached system asks of you. Each answer goes through that system's own checks, as on its
+          own dashboard.</p>
+        <div class="groups-one" id="waiting" aria-live="polite"><p class="muted">Reading the agents…</p></div>
+        <section class="panel" aria-labelledby="every-title">
+          <h3 id="every-title">Every system</h3>
+          <div id="overview-table"></div>
+        </section>
+      </section>
+
+      <section class="view" id="view-system" aria-labelledby="system-title" hidden>
+        <div id="system-view"></div>
+      </section>
+
+      <section class="view" id="view-attach" aria-labelledby="attach-title" hidden>
+        <h2 class="view-title" id="attach-title" tabindex="-1">Attach a system</h2>
+        <section class="panel" id="attach-box" aria-label="Attach">
+          <p class="muted">As <code>bounded-agent attach</code> does, with its own checks and questions. Nothing starts a project
+            unless you tick the box: then attach runs exactly the <code>docker compose ... up -d</code> it shows.</p>
+          <p><label for="attach-location">A Compose project, its folder, or a loopback contract URL (empty: what this computer runs)</label>
+            <input id="attach-location" maxlength="300" autocomplete="off"></p>
+          <p><label><input type="checkbox" id="attach-up"> Run the <code>docker compose</code> command attach shows</label></p>
+          <p><button type="button" id="attach-go">Attach</button></p>
+          <div id="attach-flow"></div>
+        </section>
+      </section>
+
+      <section class="view" id="view-demo" aria-labelledby="demo-title" hidden>
+        <h2 class="view-title" id="demo-title" tabindex="-1">Built-in demo</h2>
+        <section class="panel" aria-label="The built-in demo">
+          <p class="muted">A synthetic sign-in app on loopback, with an instance attached to it (<code>bounded-agent demo</code>,
+            <code>demo stop</code>). Its attack stays in the terminal, a lab operator's action: <code>bounded-agent demo attack</code>.</p>
+          <p><button type="button" class="ghost" id="demo-start">Start the built-in demo</button>
+            <button type="button" class="ghost" id="demo-stop">Stop the built-in demo</button></p>
+        </section>
+      </section>
+    </main>
+  </div>
   <dialog id="reason-dialog">
     <form method="dialog">
       <h2>Reject this request?</h2>

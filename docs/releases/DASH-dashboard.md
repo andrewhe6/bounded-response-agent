@@ -186,3 +186,58 @@ read of the overview does. With no page open, the incident's `expired` entry car
 the page (here 21:12 UTC for requests that lapsed at 12:40), not the time the request lapsed.
 
 Live model calls for DASH: 34 (the model's part 6, the answers 28). For tier 2 in all: 67 of the 100 Person A set.
+
+## A page you can find your way around (DASH-10, 2026-12-03)
+
+Person A tried the dashboard by hand after DASH-9 and asked for it to be organized more simply: they didn't know where
+to go, and the actions weren't grouped. What they found:
+
+- Everything was one long page. The mode was in the header, *Analyze now* in the Now bar, and *Disable*, *Switch the
+  watch off*, *Map again*, *Learn the rates again*, *Check the system* and the policy editor were in a System tab, inside
+  a folded *Activity and details* panel, among state readouts and an operations table.
+- With nothing happening, it still showed an empty Proposal, Result and Undo and repair card, eight empty stages, and
+  *Current incident: None* above the last incident's steps.
+- A request's buttons were under *Your turn*, its reasoning in a separate Proposal card.
+- The hub was one long page too: an attach form, then each system with about fifteen buttons in a row.
+
+Person A's answers before it was built: a sidebar on the left; one card per request; the dashboard and the hub both;
+committed to pull request #37 as DASH-10.
+
+What changed:
+
+- **A sidebar** moves between views, one at a time, each named in the address (`/#evidence`), so the browser's Back
+  returns to the last one and a view can be linked. **Now** counts what waits. **Records**: *Incidents*, *Decision
+  history*, *Evidence*, *Activity log*, *Audit*. **System**: *Controls*, *Policy*, *Map*, *Model use*, *Connection*.
+  Explain, the glossary and the theme are at its foot; on a narrow window it becomes a bar above the view.
+- **A slim bar** above every view says what the instance is doing now, with the shortcut to Your turn, and holds the
+  mode.
+- **Now** shows the system at a glance (its business rate, active controls, stage, writes and the automatic actions'
+  budget), then *Your turn*, then the *Current incident* with its *Decision* and *Result* inside it once there is one,
+  then *In effect*: the controls that hold now, each with *Propose* for its undo. A part with nothing to show isn't
+  shown; with no incident open, one line points to the last one under Incidents.
+- **One card per request**: what it is and when it expires, what it stops and what it costs, *Approve* and *Reject*,
+  and a *Details* fold with the gate's answer, why, every option (each one choosable) and the evidence. A fold you
+  open stays open across the page's once-a-second redraw. The keys (N, A, R) answer only on the Now view.
+- **Controls** groups what you can ask the instance to do, each with its button and the terminal command beside it:
+  *Analyses*, *The watch*, *This instance*, *Unusual activity in the counters*, *The system check*, and what is *Kept in
+  the terminal*. **Policy** explains the three modes and holds the suggestions and the draft editor. **Map** holds the
+  map and the flows. **Connection** holds the connected system and the operations journal with the writer lease.
+- **The hub** has the same sidebar: **Waiting for you** (every system's requests, what expired folded per system, and a
+  table of every system), one link per system with its state and count, **Attach a system** and **Built-in demo**. A
+  system's own view groups *Waiting for you*, *Mode*, *Analyses*, *Its instance*, *Review and pin* and *Detach*, the
+  last on its own. A view is redrawn only when what it shows changed, so a button keeps its focus, and a check's lines
+  and a review's flow stay on the page (before, the two-second redraw wiped them).
+
+Nothing a person can do changed: every button posts to the same route with the same confirmation, the parity test
+holds (each route the page posts to is one a command posts to), and `places.md` names each action's new place. No
+route, check, grant or record changed.
+
+Screenshots, with a request waiting: [before (DASH-4)](DASH-screens/dashboard-after-light.png),
+[after](DASH-screens/sidebar-now-light.png), [after, dark](DASH-screens/sidebar-now-dark.png),
+[Controls](DASH-screens/sidebar-controls.png), [a narrow window](DASH-screens/sidebar-narrow.png); the hub's
+[Waiting for you](DASH-screens/hub-sidebar-waiting.png) and [a system's view](DASH-screens/hub-sidebar-system.png).
+
+Checks: `tests/browser/` 12 in Chromium (a new one walks every view: one shows at a time, the sidebar marks it, the
+address names it, Back returns, the Now link counts what waits, a card's Details show its comparison), with axe-core's
+rules on every view in both themes and on the hub; the Node tests (32) for the address-to-view mapping and when the
+steps show. No live model call.

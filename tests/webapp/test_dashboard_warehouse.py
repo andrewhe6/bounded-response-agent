@@ -33,18 +33,20 @@ def test_the_page_is_the_console_shell_with_a_strict_csp(review):
     assert f'<meta name="dashboard-token" content="{app.state.dashboard_token}">' in html
     assert re.findall(r"<script\b[^>]*>", html) == ['<script type="module" src="/static/app.js">']
     assert "<style" not in html and " style=" not in html and not re.search(r"\son[a-z]+=", html)
-    for marker in ('id="status-strip"', 'id="system-health"', 'id="business-label"', 'id="business-rate"',
+    for marker in ('id="system-health"', 'id="business-label"', 'id="business-rate"',
                    'id="system-controls"', 'id="glossary-mission"', 'id="incident-next"',
                    'id="mode-group"', 'data-mode="observe_only"', 'id="write-state"', 'id="explain-toggle"',
-                   'id="now-line"', 'id="analyze-now"', 'id="tab-system"', 'id="system"', 'id="map-legend"',
+                   'id="now-line"', 'id="analyze-now"', 'id="controls"', 'id="places"', 'id="map-legend"',
                    'id="evidence-anomalies"',
                    'id="review-action"', 'id="your-turn"', 'id="your-turn-panel"', 'id="theme-toggle"',
-                   'id="agent-steps"', 'data-fold="map"', 'data-fold="details"',
+                   'id="agent-steps"', 'data-fold="steps"',
                    'id="pipeline"', 'id="map"', 'id="map-summary"', 'id="effect-toggle"', 'id="response-body"',
-                   'id="outcome-body"', 'id="restore-body"', 'id="tab-activity"', 'id="tab-incidents"',
-                   'id="tab-evidence"', 'id="tab-audit"', 'id="tab-model"', 'id="confirm-dialog"',
-                   'id="glossary-dialog"', 'class="explain"'):
+                   'id="outcome-body"', 'id="restore-body"', 'id="confirm-dialog"',
+                   'id="glossary-dialog"', 'class="explain"', '<nav class="sidebar" aria-label="Dashboard">'):
         assert marker in html, marker
+    # DASH-10: one view for each link of the sidebar
+    views = re.findall(r'<section class="view" id="view-([a-z]+)"', html)
+    assert views and sorted(views) == sorted(re.findall(r'<a href="#[a-z]+" data-view="([a-z]+)"', html))
     assert browser.get("/", headers={"host": "evil.example:8000"}).status_code == 403
     assert 'id="model-calls"' not in html  # no hourly cap to show
     icon = browser.get("/favicon.ico")  # no icon: an empty answer, not a 404

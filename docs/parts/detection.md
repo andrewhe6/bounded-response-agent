@@ -82,7 +82,7 @@ Without a readable baseline nothing counts as approved, so more is flagged, not 
 ### Techniques are evidence
 
 A tag says what was flagged is consistent with a technique: never proof of intent, and never authority. It
-changes no flag, action, tier or grant. The log, the incident, the Evidence tab and the decision record carry
+changes no flag, action, tier or grant. The log, the incident, the Evidence view and the decision record carry
 it. [Technique coverage](../systems/coverage.md) shows what each shipped system's rules can see.
 
 ## The anomaly detector
@@ -130,8 +130,8 @@ A refused analysis is retried every 30 seconds, and one that failed as
 
 ## Where to see it
 
-- The dashboard's Activity tab (FLAG lines, and SCAN lines when you tick SCAN), the Evidence tab (each event
-  with its rule, each anomaly), and the System tab (the detector's state, and *Learn the rates again*).
+- The dashboard's Activity log (FLAG lines, and SCAN lines when you tick SCAN), its Evidence (each event
+  with its rule, each anomaly), and its Controls (the detector's state, and *Learn the rates again*).
 - `bounded-agent follow <system>`; `watch <system>` switches it, and `relearn <system>` learns the rates again.
 
 ## Code and tests

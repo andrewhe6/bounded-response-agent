@@ -8,7 +8,7 @@ import { actionLabel, humanize, localTime } from './format.js';
 // Pure: one waiting request's words, for the list and the confirmation.
 // D69 (DASH-3): why a request can't be answered yet, in one line.
 export function decidingWords(what) {
-  return what ? `${what[0].toUpperCase()}${what.slice(1)} is still deciding this incident: you can answer once it is done (its steps show above).` : '';
+  return what ? `${what[0].toUpperCase()}${what.slice(1)} is still deciding this incident: you can answer once it is done (its steps show under Current incident).` : '';
 }
 
 export function requestWords(item) {

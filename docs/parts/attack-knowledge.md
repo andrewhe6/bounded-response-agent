@@ -82,7 +82,7 @@ a reviewer pins the new digest. `python dev/coverage.py` writes [coverage](../sy
 
 ## Where to see it
 
-- The Evidence tab (*Consistent with*), the log's flag lines, and the incident.
+- The dashboard's Evidence (*Consistent with*), the log's flag lines, and the incident.
 - The Proposal card: the techniques, a *Techniques* column, the plans and what isn't offered.
 - The inbox, `bounded-agent requests` and the hub: what a waiting request counters.
 

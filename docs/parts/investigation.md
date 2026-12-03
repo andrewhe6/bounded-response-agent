@@ -132,7 +132,7 @@ can approve.
 ## Where to see it
 
 - The dashboard's Proposal card, under *Evidence and all options*: the assessment and its citations.
-- The Evidence tab (*Cited only*), the Incidents tab, and the Model use tab.
+- The dashboard's Evidence (*Cited only*), Incidents and Model use.
 
 ## Code and tests
 

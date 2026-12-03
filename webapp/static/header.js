@@ -1,5 +1,6 @@
-// The header: the system's health, live business rate, active controls, what the instance is doing
-// now, its mode (Bounded autonomy, Approval only or Observe only) and whether it may write.
+// The bar and the glance (DASH-10): the system's health in the sidebar; what the instance is doing now and its mode
+// (Bounded autonomy, Approval only or Observe only) in the bar; the live business rate, active controls, the stage,
+// whether it may write and the automatic actions' budget at the top of the Now view.
 
 import { byId, show } from './dom.js';
 import { actionLabel, countdown, localTime, rate } from './format.js';
@@ -83,6 +84,7 @@ export function renderHeader(overview, now = new Date()) {
     health.title = `Run ${scan.run_id || ''}`;
     health.className = scan.healthy ? 'health-ok' : 'health-bad';
   }
+  byId('health-dot').className = `dot ${{ 'health-ok': 'ok', 'health-bad': 'bad', 'health-wait': 'wait' }[health.className] || ''}`;
   const traffic = system.traffic;
   const business = connector.business || {};
   byId('business-label').textContent = business.label || 'Business work per minute';

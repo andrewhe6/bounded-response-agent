@@ -1,6 +1,7 @@
-// D71 (DASH-6): what the page does that the terminal does too. The watch switch, the system check, the history's
-// export as a download, and the commands that stay in the terminal, shown as their exact text with the reason
-// (never a button: a model key never passes through a browser, and an operator's attack stays out of the page).
+// D71 (DASH-6): what the page does that the terminal does too. The system check, the history's export as a download,
+// and the commands that stay in the terminal, shown as their exact text with the reason (never a button: a model key
+// never passes through a browser, and an operator's attack stays out of the page). The watch switch is with the
+// other controls (tabs/system.js).
 
 import { download, get } from './api.js';
 import { byId, fill, h } from './dom.js';
@@ -17,22 +18,17 @@ export function terminalOnly(system) {
   ];
 }
 
-export function renderPlaces(overview, actions) {
+export function renderPlaces(overview) {
   const system = overview.served_system || '';
-  const watch = overview.watch || {};
-  const on = watch.enabled !== false && overview.stage !== 'off';
   fill(byId('places'),
-    h('section', { class: 'system-part' }, h('h3', null, 'The watch'),
-      h('p', null, on ? 'The watch scans the system every few seconds.' : 'The watch is off: nothing is scanned.'),
-      h('p', null, h('button', { type: 'button', class: 'ghost', id: 'watch-switch', onclick: () => actions.watch(!on) },
-        on ? 'Switch the watch off' : 'Switch the watch on'), ' ', h('span', { class: 'muted mono' }, `bounded-agent watch ${system} ${on ? 'off' : 'on'}`))),
-    h('section', { class: 'system-part' }, h('h3', null, 'The system check'),
+    h('section', { class: 'panel' }, h('h3', null, 'The system check'),
+      h('p', { class: 'group-note' }, 'A read-only check of the connection, the settings and the system against its contract.'),
       h('p', null, h('button', { type: 'button', class: 'ghost', id: 'system-check', onclick: () => runCheck() }, 'Check the system'),
-        ' ', h('span', { class: 'muted mono' }, `bounded-agent check ${system}`)),
+        ' ', h('span', { class: 'command' }, `bounded-agent check ${system}`)),
       h('div', { id: 'system-check-result' })),
-    h('section', { class: 'system-part' }, h('h3', null, 'Kept in the terminal'),
+    h('section', { class: 'panel' }, h('h3', null, 'Kept in the terminal'),
       h('ul', { class: 'checks' }, terminalOnly(system).map((item) => h('li', null, h('code', null, item.command), `: ${item.why}.`)))));
-  // drawn once, and again after a save: the tab's refresh never wipes what you are typing
+  // drawn once, and again after a save: the view's refresh never wipes what you are typing
   if (!byId('policy-editor').hasChildNodes()) renderPolicy(system);
 }
 

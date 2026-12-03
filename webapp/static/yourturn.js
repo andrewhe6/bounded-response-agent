@@ -1,11 +1,12 @@
 // Your turn (DASH-4): everything that waits for you, in one place at the top, with the page's only Approve and Reject
-// buttons: the Response agent's proposal, the requests waiting in the inbox, and an undo or a repair. Each is checked
-// again before anything runs; a request whose incident is still being decided shows greyed out, with why (D69).
+// buttons: the Response agent's proposal, the requests waiting in the inbox, and an undo or a repair. Each is one card
+// (DASH-10): what it is, what it stops and costs, the buttons, and a Details fold with why and every option. Each is
+// checked again before anything runs; a request whose incident is still being decided shows greyed out, with why (D69).
 
 import { byId, fill, h, show } from './dom.js';
 import { actionLabel, localTime } from './format.js';
 import { decidingWords, requestWords } from './inbox.js';
-import { countdownSpan } from './response.js';
+import { cardSummary, countdownSpan, proposalDetails } from './response.js';
 
 // Pure: what waits for you, oldest kind first: the card's proposal, the inbox, then an undo or a repair.
 export function turnItems(overview) {
@@ -15,7 +16,7 @@ export function turnItems(overview) {
   if (proposal && response.status === 'completed' && proposal.approval_required === true && !response.operator_choice
       && proposal.action !== 'continue_monitoring') {
     items.push({ kind: 'card', id: proposal.action_id || proposal.proposal_id, words: requestWords(proposal),
-      why: 'the Response agent’s proposal; its comparison is under Proposal', expires: proposal.expires_at,
+      why: 'the policy asks your approval for it', expires: proposal.expires_at,
       deciding: response.deciding || null, approving: false, source: proposal });
   }
   const inbox = overview.inbox || {};
@@ -43,8 +44,8 @@ function answer(item, act, choice) {
   return act.restore(item.source, choice);
 }
 
-// DASH-5: what the keys act on, and which requests were announced.
-const state = { items: [], act: null, selectedId: null, seen: null };
+// DASH-5: what the keys act on, and which requests were announced; DASH-10: when the keys apply at all.
+const state = { items: [], act: null, selectedId: null, seen: null, when: () => true };
 
 function selectedIndex() {
   const index = state.items.findIndex((item) => item.id === state.selectedId);
@@ -53,10 +54,11 @@ function selectedIndex() {
 
 // The keys: N moves to the next request, A approves it and R rejects it, each through its confirmation; never
 // while you type, or while a dialog is open.
-export function setupKeys(act) {
+export function setupKeys(act, when = () => true) {
   state.act = act;
+  state.when = when;
   document.addEventListener('keydown', (event) => {
-    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || !state.items.length) return;
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || !state.items.length || !state.when()) return;
     const key = (event.key || '').toLowerCase();
     if (!['a', 'r', 'n'].includes(key)) return;
     if (event.target.closest?.('input, textarea, select, [contenteditable]') || document.querySelector('dialog[open]')) return;
@@ -81,6 +83,39 @@ function announce(items) {
   if (fresh.length) byId('announcer').textContent = `New, waiting for you: ${fresh.map((item) => item.words).join('; ')}.`;
 }
 
+// The Details folds a viewer opened, kept open across the poll's redraws.
+const opened = new Set();
+
+function details(item, overview, act) {
+  const parts = item.kind === 'card' ? proposalDetails(overview, act)
+    : [(item.past || []).length ? h('ul', { class: 'muted' }, item.past.map((line) => h('li', null, line))) : null,
+      (item.techniques || []).length ? h('ul', { class: 'muted' }, item.techniques.map((line) => h('li', null, line))) : null];
+  if (!parts.some(Boolean)) return null;
+  const node = h('details', { class: 'turn-details', open: opened.has(item.id) },
+    h('summary', null, item.kind === 'card' ? 'Details: why, what it costs, every option' : 'Details: what came before, the techniques'),
+    parts);
+  node.addEventListener('toggle', () => (node.open ? opened.add(item.id) : opened.delete(item.id)));
+  return node;
+}
+
+function card(item, overview, act, selectedId) {
+  return h('li', {
+    class: ['turn', item.deciding && 'held', item.id === selectedId && 'selected'], tabindex: '-1', 'data-turn': item.id,
+    'aria-label': `${KIND[item.kind]}: ${item.words}` },
+  h('div', { class: 'turn-head' }, h('span', { class: 'chip' }, KIND[item.kind]), h('strong', null, item.words),
+    item.expires ? h('span', { class: 'muted' }, ' expires in ', countdownSpan(item.expires)) : null),
+  item.kind === 'card' ? cardSummary(overview) : null,
+  item.why ? h('p', { class: 'muted' }, `Why you: ${item.why}.`) : null,
+  item.deciding ? h('p', { class: 'notice info deciding' }, decidingWords(item.deciding)) : null,
+  item.approving ? h('p', { class: 'notice' }, 'Approved: it goes as soon as the stage that runs now ends.')
+    : h('div', { class: 'actions' },
+      h('button', { type: 'button', disabled: Boolean(item.deciding), 'data-answer': 'approve',
+        onclick: () => answer(item, act, 'approve') }, 'Approve'),
+      h('button', { type: 'button', class: 'ghost', disabled: Boolean(item.deciding), 'data-answer': 'reject',
+        onclick: () => answer(item, act, 'reject') }, 'Reject')),
+  details(item, overview, act));
+}
+
 export function renderYourTurn(overview, act) {
   const items = turnItems(overview);
   state.items = items;
@@ -90,25 +125,12 @@ export function renderYourTurn(overview, act) {
   const chipNode = byId('your-turn-chip');
   show(chipNode, items.length > 0);
   fill(chipNode, `${items.length} waiting`);
+  show(byId('your-turn-keys'), items.length > 0);
   byId('your-turn-panel').classList.toggle('waiting', items.length > 0);
-  const list = items.length ? h('ul', { class: 'turns' }, items.map((item) => h('li', {
-    class: ['turn', item.deciding && 'held', item.id === selectedId && 'selected'], tabindex: '-1', 'data-turn': item.id,
-    'aria-label': `${KIND[item.kind]}: ${item.words}` },
-    h('div', { class: 'turn-head' }, h('span', { class: 'chip' }, KIND[item.kind]), h('strong', null, item.words),
-      item.expires ? h('span', { class: 'muted' }, ' expires in ', countdownSpan(item.expires)) : null),
-    item.why ? h('p', { class: 'muted' }, `Why you: ${item.why}.`) : null,
-    (item.past || []).length ? h('ul', { class: 'muted' }, item.past.map((line) => h('li', null, line))) : null,
-    (item.techniques || []).length ? h('ul', { class: 'muted' }, item.techniques.map((line) => h('li', null, line))) : null,
-    item.deciding ? h('p', { class: 'notice info deciding' }, decidingWords(item.deciding)) : null,
-    item.approving ? h('p', { class: 'notice' }, 'Approved: it goes as soon as the stage that runs now ends.')
-      : h('div', { class: 'actions' },
-        h('button', { type: 'button', disabled: Boolean(item.deciding), 'data-answer': 'approve',
-          onclick: () => answer(item, act, 'approve') }, 'Approve'),
-        h('button', { type: 'button', class: 'ghost', disabled: Boolean(item.deciding), 'data-answer': 'reject',
-          onclick: () => answer(item, act, 'reject') }, 'Reject')))))
+  const list = items.length ? h('ul', { class: 'turns' }, items.map((item) => card(item, overview, act, selectedId)))
     : h('p', { class: 'muted' }, 'Nothing waits for you. Bounded Response keeps watching.');
   const lapsed = inbox.expired || [];
-  const expired = lapsed.length ? h('details', { class: 'notice warn' }, h('summary', null, `Expired unanswered (${lapsed.length})`),
+  const expired = lapsed.length ? h('details', { class: 'notice' }, h('summary', null, `Expired unanswered (${lapsed.length})`),
     h('p', null, h('button', { type: 'button', class: 'ghost small', onclick: () => act.dismissAll() }, 'Dismiss all')),
     h('ul', { class: 'inbox' }, lapsed.map((item) => h('li', null,
       h('p', null, requestWords(item)), h('p', { class: 'muted' }, `${localTime(item.ended_at)}: ${item.reason}.`),

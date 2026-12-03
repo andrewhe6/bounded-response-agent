@@ -107,7 +107,7 @@ and seal it again.
 
 ## Where to see it
 
-- The System tab: the store's state, the writer lease and the operations.
+- The dashboard's Connection view: the store's state, the writer lease and the operations.
 - `bounded-agent check <system>` opens the store read-only, and so does `bounded-agent history <system>`.
 
 ## Code and tests

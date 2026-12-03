@@ -1,7 +1,7 @@
-// The proposal card: what the Response agent proposes (its answer is under Your turn, DASH-4), then why and what it
-// costs; Investigation's assessment, the comparison with every other option and the cited events fold away
-// under "Evidence and all options". Approval goes through an in-page confirmation that names the exact action
-// and target; the server then holds the one-use grant.
+// The proposal: what the Response agent proposes, why and what it costs, Investigation's assessment, the comparison
+// with every other option and the cited events. A proposal that waits for you is one card under Your turn (DASH-10),
+// whose Details fold holds all of it; the incident's Decision shows what was decided otherwise. Approval goes through
+// an in-page confirmation that names the exact action and target; the server then holds the one-use grant.
 
 import { decidingWords } from './inbox.js';
 import { byId, fill, h, show } from './dom.js';
@@ -231,42 +231,40 @@ function whyView(proposal, act) {
         item.settled_by ? h('span', { class: 'muted' }, ` Settled by: ${item.settled_by}`) : null)))) : null];
 }
 
-export function renderResponse(overview, act) {
+function waitsForYou(response, proposal) {
+  return response.status === 'completed' && proposal.approval_required === true && !response.operator_choice;
+}
+
+function targetLine(proposal) {
+  return proposal.target ? h('p', { class: 'target' }, 'Target ', h('code', null, proposal.target),
+    Object.keys(proposal.parameters || {}).length ? [' · ', Object.entries(proposal.parameters).map(([name, value]) => `${humanize(name)} ${value}`).join(', ')] : null,
+    proposal.duration_seconds ? [' · for ', `${Math.round(proposal.duration_seconds / 60)} min`] : null) : null;
+}
+
+// What a proposal's card says before its Details: what it stops and what it costs, in a line each.
+export function cardSummary(overview) {
+  const proposal = (overview.response || {}).proposal;
+  if (!proposal) return [];
+  const candidate = ((proposal.observed_comparison || {}).candidates || []).find((item) => item.action === proposal.action) || {};
+  const rationale = proposal.rationale || {};
+  return [rationale.stops ? h('p', null, h('strong', null, 'Stops: '), rationale.stops) : null,
+    rationale.leaves_open ? h('p', null, h('strong', null, 'Leaves open: '), rationale.leaves_open) : null,
+    h('p', null, h('strong', null, 'Business cost: '), functions(candidate))];
+}
+
+// Everything about the proposal: the gate's answer, a plan's steps, the notes, why, its impact, and the evidence with
+// every option (each one choosable while it waits).
+export function proposalDetails(overview, act) {
   const response = overview.response || {};
   const proposal = response.proposal;
+  if (!proposal) return [];
   const report = overview.analysis && overview.analysis.investigation && overview.analysis.investigation.report;
-  const body = byId('response-body');
-  if (response.status === 'running') {
-    chip('Deciding', 'info');
-    fill(body, h('p', null, 'The Response agent is comparing the options…'), investigationView(report, act));
-    return;
-  }
-  if (!proposal) {
-    chip(STOPPED[response.status] ? humanize(response.status) : null, response.status === 'stale_evidence' ? 'warn' : 'bad');
-    const text = STOPPED[response.status] || (response.status === 'idle' ? 'No proposal. Flagged activity is analyzed once it settles.' : response.message);
-    fill(body, h('p', { class: 'muted' }, text || 'No proposal yet.'),
-      response.status === 'stale_evidence' && response.stale_awaiting
-        ? h('p', { class: 'notice warn' }, 'It was waiting for your answer. Bounded Response analyzes the run again if the system changed under it.') : null,
-      response.message && STOPPED[response.status] ? h('p', { class: 'muted' }, response.message) : null);
-    return;
-  }
-  const awaiting = response.status === 'completed' && proposal.approval_required === true && !response.operator_choice;
+  const awaiting = waitsForYou(response, proposal);
   const monitoring = proposal.action === 'continue_monitoring';
   const candidate = (proposal.observed_comparison.candidates || []).find((item) => item.action === proposal.action) || {};
-  if (response.operator_choice === 'policy') chip('Approved by policy', 'ok');
-  else if (response.operator_choice === 'approve') chip(monitoring ? 'Acknowledged' : 'Approved', 'ok');
-  else if (response.operator_choice === 'reject') chip('Rejected', 'bad');
-  else if (awaiting) chip('Waiting for you', 'warn', proposal.expires_at);
-  else if (response.status === 'denied') chip('Denied', 'bad');
-  else if (response.status === 'recommended') chip('Recommendation', 'info');
-  else chip(monitoring ? 'Monitoring' : humanize(response.status), null);
   const eligible = (item) => choices(item, proposal).length > 0 && item.action !== 'continue_monitoring' && item.preconditions_hold
     && item.executable && response.status === 'completed' && !response.operator_choice;
-  fill(body,
-    h('p', { class: 'lead' }, actionLabel(proposal.action)),
-    proposal.target ? h('p', { class: 'target' }, 'Target ', h('code', null, proposal.target),
-      Object.keys(proposal.parameters || {}).length ? [' · ', Object.entries(proposal.parameters).map(([name, value]) => `${humanize(name)} ${value}`).join(', ')] : null,
-      proposal.duration_seconds ? [' · for ', `${Math.round(proposal.duration_seconds / 60)} min`] : null) : null,
+  return [
     monitoring ? null : gateNotice(proposal.gate),
     (proposal.steps || []).length > 1 ? h('div', { class: 'notice info' },
       proposal.option === 'own' ? (proposal.derived_plan
@@ -291,11 +289,8 @@ export function renderResponse(overview, act) {
     proposal.plan_next ? h('p', { class: 'notice info' }, `Step 1 of 2. Once this is verified, Bounded Response analyzes again and proposes ${actionLabel(proposal.plan_next)}, which the system's own rules allow only after this step.`) : null,
     (proposal.less_disruptive_eligible || []).length ? h('p', { class: 'notice warn' },
       `A less disruptive option would also stop the activity: ${proposal.less_disruptive_eligible.map(actionLabel).join(', ')}.`) : null,
-    awaiting && !monitoring ? h('p', { class: 'notice' }, h('a', { href: '#your-turn-panel' }, 'Your turn'),
-      response.deciding ? `: ${decidingWords(response.deciding)}` : ': approve or reject it there. Expires in ',
-      response.deciding ? null : countdownSpan(proposal.expires_at)) : null,
-    h('h3', null, 'Why'), whyView(proposal, act),
-    h('h3', null, 'Impact'), h('p', null, proposal.mission_impact),
+    h('h4', null, 'Why'), whyView(proposal, act),
+    h('h4', null, 'Impact'), h('p', null, proposal.mission_impact),
     monitoring ? null : h('p', { class: 'muted' }, `Business cost: ${functions(candidate)}.`),
     h('details', { class: 'more' }, h('summary', null, 'Evidence and all options'),
       investigationView(report, act),
@@ -307,7 +302,53 @@ export function renderResponse(overview, act) {
         h('dt', null, 'Expires'), h('dd', null, localTime(proposal.expires_at)),
         h('dt', null, 'Policy'), h('dd', null, `${proposal.policy_version}`))),
     response.approval_request && response.approval_request.status === 'pending' && awaiting
-      ? h('p', { class: 'muted' }, 'The approval request is also open through MCP.') : null);
+      ? h('p', { class: 'muted' }, 'The approval request is also open through MCP.') : null,
+  ];
+}
+
+// The incident's Decision: what the Response agent is doing or decided. Shown only when there is one; a proposal that
+// waits for you points to its card under Your turn, which holds its details.
+export function renderResponse(overview, act) {
+  const response = overview.response || {};
+  const proposal = response.proposal;
+  const report = overview.analysis && overview.analysis.investigation && overview.analysis.investigation.report;
+  const body = byId('response-body');
+  const block = byId('response-panel');
+  if (response.status === 'running') {
+    show(block, true);
+    chip('Deciding', 'info');
+    fill(body, h('p', null, 'The Response agent is comparing the options…'), investigationView(report, act));
+    return;
+  }
+  if (!proposal) {
+    const stopped = STOPPED[response.status];
+    show(block, Boolean(stopped));
+    chip(stopped ? humanize(response.status) : null, response.status === 'stale_evidence' ? 'warn' : 'bad');
+    fill(body, h('p', { class: 'muted' }, stopped || ''),
+      response.status === 'stale_evidence' && response.stale_awaiting
+        ? h('p', { class: 'notice warn' }, 'It was waiting for your answer. Bounded Response analyzes the run again if the system changed under it.') : null,
+      response.message && stopped ? h('p', { class: 'muted' }, response.message) : null);
+    return;
+  }
+  show(block, true);
+  const awaiting = waitsForYou(response, proposal);
+  const monitoring = proposal.action === 'continue_monitoring';
+  if (response.operator_choice === 'policy') chip('Approved by policy', 'ok');
+  else if (response.operator_choice === 'approve') chip(monitoring ? 'Acknowledged' : 'Approved', 'ok');
+  else if (response.operator_choice === 'reject') chip('Rejected', 'bad');
+  else if (awaiting) chip('Waiting for you', 'warn', proposal.expires_at);
+  else if (response.status === 'denied') chip('Denied', 'bad');
+  else if (response.status === 'recommended') chip('Recommendation', 'info');
+  else chip(monitoring ? 'Monitoring' : humanize(response.status), null);
+  if (awaiting && !monitoring) {
+    fill(body, h('p', null, h('strong', null, actionLabel(proposal.action)), proposal.target ? ` · ${proposal.target}` : '',
+      ': it waits for you under ', h('a', { href: '#your-turn-panel' }, 'Your turn'),
+      response.deciding ? `, once it can be answered. ${decidingWords(response.deciding)}` : ', where its card shows why and every option.'));
+    return;
+  }
+  fill(body, h('p', { class: 'lead' }, actionLabel(proposal.action)), targetLine(proposal),
+    h('details', { class: 'more' }, h('summary', null, 'Details: why, what it costs, every option'),
+      proposalDetails(overview, act)));
 }
 
 export function approvalBody(proposal) {

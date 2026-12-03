@@ -50,7 +50,7 @@ no flow yet to name. Give ordinary work a minute, then map again (at most four m
 bounded-agent map range
 ```
 
-The dashboard's System tab shows the draft: the transfers out through the gateway (the updates, the reports to the
+The dashboard's Map view shows the draft: the transfers out through the gateway (the updates, the reports to the
 partner, the backups) and the business functions each serves. A draft changes nothing. The range uses a manifest
 this build ships, so its map is pinned the same way, in a pull request that adds `manifests/range/map.json`; on a
 system attached by its label (step 2's other way), `bounded-agent review range` pins it.
@@ -155,7 +155,7 @@ The model's wording varies from run to run; trusted code's checks don't. These s
    without the option you rejected; if the follow-up finds the activity contained first, there is nothing left to
    re-think.
 
-Finish on the dashboard's **History** tab: every decision, who answered it, from where, and what came of it.
+Finish on the dashboard's **Decision history**: every decision, who answered it, from where, and what came of it.
 
 ## Clean up
 

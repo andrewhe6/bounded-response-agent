@@ -52,13 +52,16 @@ def test_the_dashboard_has_no_accessibility_violation(dash, audited):
     audited.goto(dash.url)
     waiting_disable(dash)
     expect(audited.locator("#your-turn")).to_contain_text("Disable one account")
-    for fold in ("#map-panel", "#tabs-panel"):
-        audited.locator(f"{fold} > summary").click()
-    found = violations(audited)
-    assert found == [], json.dumps(found, indent=1)
-    audited.emulate_media(color_scheme="dark")
-    found = violations(audited)
-    assert found == [], json.dumps(found, indent=1)
+    audited.locator("#your-turn li.turn").get_by_text("Details: why, what it costs, every option").click()
+    # DASH-10: every view, in both themes
+    for view in ("now", "incidents", "history", "evidence", "activity", "audit", "controls", "policy", "map", "model",
+                 "connection"):
+        audited.locator(f'.side-nav a[data-view="{view}"]').click()
+        expect(audited.locator(f"#view-{view}")).to_be_visible()
+        for scheme in ("light", "dark"):
+            audited.emulate_media(color_scheme=scheme)
+            found = violations(audited)
+            assert found == [], (view, scheme, json.dumps(found, indent=1))
 
 
 def test_the_keys_answer_through_the_confirmation_and_a_notice_stays_until_read(dash, page):
@@ -99,9 +102,8 @@ def test_the_page_does_not_shift_on_its_poll(dash, audited):
 def test_a_tab_that_cant_load_says_so_in_its_pane(dash, page):
     page.route("**/api/model-use", lambda route: route.fulfill(status=503, body="{}", content_type="application/json"))
     page.goto(dash.url)
-    page.locator("#tabs-panel > summary").click()
-    page.get_by_role("tab", name="Model use").click()
-    expect(page.locator("#pane-model")).to_contain_text("This tab couldn't load")
+    page.get_by_role("link", name="Model use").click()
+    expect(page.locator("#view-model")).to_contain_text("This view couldn't load")
 
 
 def test_the_hub_has_no_accessibility_violation(chromium, tmp_path, monkeypatch):

@@ -70,7 +70,7 @@ restarts the instance. `bounded-agent status` then says *signin enabled*, with i
 docker compose exec -T signin python signin.py attack       # 8 failed sign-ins as dana from 198.51.100.7
 ```
 
-Within about a minute, the Activity tab flags *5 failed sign-ins from 198.51.100.7 within 60 seconds*
+Within about a minute, the Activity log flags *5 failed sign-ins from 198.51.100.7 within 60 seconds*
 (rule S1), the Investigation agent reads the evidence, and the Response agent proposes *Limit one
 client's sign-in attempts* on `198.51.100.7`, 3 a minute for 5 minutes. The card says *Within the
 policy's automatic limits* and *Approved by policy*. Check it in the app:
@@ -216,18 +216,20 @@ day, and a fresh folder starts that history empty. Nothing is deleted; `status` 
 ### Try it
 
 In the lab console, click an attack under **Attacks**. Within seconds the dashboard flags it, and
-after about 20 seconds there is an answer. Read the dashboard from the top:
+after about 20 seconds there is an answer. The sidebar on the left moves between views; start on **Now**:
 
-1. **Now**: one line that says what the instance is doing. **YOUR TURN** means it needs you, and a
-   shortcut takes you to **Your turn**.
-2. **Your turn**: everything that waits for you (the proposal, the requests, an undo or a repair), with the
-   page's only Approve and Reject buttons. A request whose incident the Response agent is still deciding is
-   greyed out until it is done.
-3. **Current incident**: its stages as a timeline with their times, and **What the agents are doing**, each
-   agent's steps as they happen.
-4. **Proposal**, **Result**, **Undo and repair**: check the exact target and the business impact.
-5. **Map**, and **Activity and details** (the log, incidents, history, evidence, audit, model use and the
-   system): folded until you open them; the page remembers. **Theme** switches light and dark.
+1. **The bar at the top**: one line that says what the instance is doing, and the **Mode**. **YOUR TURN** means
+   it needs you, and a shortcut takes you to **Your turn**. The sidebar's **Now** counts what waits.
+2. **Your turn**: everything that waits for you (a proposal, a request, an undo or a repair), one card each, with
+   the page's only Approve and Reject buttons. A card says what it stops and what it costs; its **Details** show why,
+   every option and the evidence. A request whose incident the Response agent is still deciding is greyed out until
+   it is done.
+3. **Current incident**: its stages with their times, its **Decision** and its **Result** once there is one, and
+   **What the agents are doing**, each agent's steps as they happen. **In effect** lists the controls that hold now.
+4. **Records** in the sidebar: the incidents, the decision history, the evidence, the activity log and the audit.
+5. **System** in the sidebar: **Controls** (analyze now, the watch, disable, the counters, the system check),
+   **Policy** (the modes, suggestions, a draft), **Map**, **Model use** and **Connection**. **Theme** switches light
+   and dark.
 
 | Attack | What Bounded Response does |
 | --- | --- |
@@ -240,7 +242,7 @@ after about 20 seconds there is an answer. Read the dashboard from the top:
 | `siphon` | No rule matches; the volume is an anomaly, and it proposes blocking the archive |
 | `masquerade` | Flags a process named like the approved reconciler, under the helper's account; proposes continued monitoring, since its uploads ride an approved flow, and names what the lab doesn't offer |
 
-Switch the **Mode** in the header at any time. Turn on **Explain** for a description of every panel.
+Switch the **Mode** in the bar at any time. Turn on **Explain**, in the sidebar, for a description of every panel.
 
 ### Present it
 
@@ -249,9 +251,9 @@ the offline suite runs every step without Docker or a model (`tests/warehouse/te
 (`exfil`, `stager` and `drop`, with their undos) was rehearsed live on 2026-11-29: its timings and what it found are
 in [the record](../releases/DEMO-rehearsal.md).
 
-**Before the audience arrives.** Put the dashboard and the lab console side by side, and check the header:
-**System** healthy, **Active controls** none, **Mode** Bounded autonomy. Let ordinary traffic run for two
-minutes, until the **System** tab's detection reads **ready**, before `siphon`. In the lab console, open
+**Before the audience arrives.** Put the dashboard and the lab console side by side, and check: **Healthy** in the
+sidebar, **Active controls** none on **Now**, **Mode** Bounded autonomy in the bar. Let ordinary traffic run for two
+minutes, until **Controls** shows the counters' learned rates **ready**, before `siphon`. In the lab console, open
 **More** and click **New run**. If you rehearsed the failure step in the last 24 hours, or undid or rejected the
 restriction yourself, `exfil`'s restriction will wait for you: the
 [decision history](../parts/decision-history.md) remembers it across runs. Point at the reason on the card, or
@@ -268,9 +270,9 @@ Then, in this order:
    model call.
 2. **`exfil`.** Two flags (R1, a new process; R2, an upload the baseline doesn't approve), then **Approved by
    policy**, **Applying** and **Verified**: the one action that may run without asking, within the limits
-   **Scope and limits** shows in the header. After 30 quiet seconds its undo is proposed; every undo needs you.
+   **Automatic actions** shows on **Now**. After 30 quiet seconds its undo is proposed; every undo needs you.
 3. **Approval only.** Switch the mode and click `burst`: the same restriction now waits under **Your turn**, with
-   why, and the proposal shows its business impact; open **Map** and **Preview: if you approve** shows it there.
+   why and its business impact on its card; open **Map** and **Preview: if you approve** shows it there.
 4. **`covered-burst`.** The same signals, plus an approved change that covers them: trusted code records
    **continue monitoring** with no model call. The rules flag; the checks decide.
 5. **`stager`, `drop`, `compromise`.** Different attacks, different answers, each with its business impact:
@@ -280,19 +282,19 @@ Then, in this order:
    proposed.
 7. **A failure, rolled back.** **More**, **Arm fault**, then `exfil`: verification fails, the Execution agent
    rolls its control back, and a repair is proposed, which always needs you. Click `exfil` again: the same
-   restriction now waits for you, and the **History** tab says why. What went wrong makes it more careful for a
+   restriction now waits for you, and its card and the **Decision history** say why. What went wrong makes it more careful for a
    day; nothing that went well makes it less careful.
 8. **`siphon`.** No rule matches; the counters do (A4 over the reviewed limit, or A2 far above the learned
    rate). An anomaly is a measurement worth an analysis, never proof.
 9. **Observe only, and a restart.** In Observe only, `exfil` is flagged, analyzed and proposed, and nothing runs.
-   Back in Bounded autonomy, stop the instance (Ctrl+C) during **Applying** and run `up` again: the System tab
+   Back in Bounded autonomy, stop the instance (Ctrl+C) during **Applying** and run `up` again: **Connection**
    shows the control **reconciled after a restart**, read from the lab and never sent again.
 10. **More systems.** The [document portal](#the-document-portal) beside it (`rogue-upload` restricted
     automatically; `key-scrape`, `mass-overwrite` and `tainted-upload` waiting for you), and the
     [sign-in app](#the-sign-in-app-and-the-ssh-host)'s plans worked out from ATT&CK and D3FEND. The core is the
     same for every system; what differs is reviewed data.
 
-Finish on the **Incidents**, **Audit**, **Evidence** and **System** tabs.
+Finish on **Incidents**, **Audit**, **Evidence** and **Connection**.
 
 ### Stop
 

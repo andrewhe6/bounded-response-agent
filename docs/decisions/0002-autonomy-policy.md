@@ -505,7 +505,7 @@ tab shows the last hour's, as a record. The month cap is unchanged (still not im
 **Third amendment (2026-11-19, Person A, section S, D28).** The Mapper gets its own cap: 4 model
 calls and 100,000 tokens a mapping, reserved and recorded with the rules above
 (`product/mapper.py`, a `RunBudget` of its own). It is never drawn from an analysis's budget, nor an
-analysis from it; the Mapper runs on demand from the System tab, never on a scan. Its calls are
+analysis from it; the Mapper runs on demand from the dashboard's Map view, never on a scan. Its calls are
 recorded in the agent store's model ledger like an analysis's.
 
 **Fourth amendment (2026-11-21, Person A, revisions 11 and 12, D41).** The loop spends within the

@@ -53,11 +53,14 @@ export function setupTheme() {
   }
 }
 
-// Panels that don't concern the moment start folded; each one's state is remembered. A link into one opens it.
+// A fold starts as the page sets it (open or folded) until this viewer opens or closes it; then that is remembered.
+// A link into one opens it.
 export function setupFolds(linked = '') {
   for (const fold of document.querySelectorAll('details[data-fold]')) {
     const key = `bra.fold.${fold.dataset.fold}`;
-    fold.open = stored(key) === 'open' || Boolean(linked && fold.querySelector(`#${CSS.escape(linked)}, #pane-${CSS.escape(linked)}`));
+    const kept = stored(key);
+    fold.open = (kept ? kept === 'open' : fold.hasAttribute('open'))
+      || Boolean(linked && fold.querySelector(`#${CSS.escape(linked)}`));
     fold.addEventListener('toggle', () => keep(key, fold.open ? 'open' : 'closed'));
   }
 }

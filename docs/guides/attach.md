@@ -314,4 +314,4 @@ only, and reads no container counters.
 - **Only monitoring is proposed.** The manifest has no comparison yet, and no targeted control fits
   what was flagged (step 4).
 - **The instance observes only.** The manifest isn't pinned, or a pinned file changed. Review it
-  again. `bounded-agent status` and the System tab say which.
+  again. `bounded-agent status` and the dashboard's Controls say which.
