@@ -217,6 +217,11 @@ def parser() -> argparse.ArgumentParser:
         if extra:
             viewing.add_argument(extra, nargs="?")
         folder_options(viewing, runtime=False)
+    drafting = commands.add_parser("policy", help="its policy's editable values, or a draft of them (review pins it)")
+    drafting.add_argument("system")
+    drafting.add_argument("--set", action="append", default=[], metavar="FIELD=VALUE",
+                          help="a change for the draft, such as max_per_window=3 or protected.client=127.0.0.1")
+    folder_options(drafting, runtime=False)
     moding = commands.add_parser("mode", help="an instance's mode, or switch it")
     moding.add_argument("system")
     moding.add_argument("mode", nargs="?", choices=["bounded", "approval", "observe"],
@@ -382,6 +387,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             return terminal.undo(args.action_id, key=args.key)
         from bounded_agent.ask import Asker
         return terminal.follow(args.system, Asker(), ask=not args.no_ask, steps=args.steps)
+    if command == "policy":
+        from bounded_agent import terminal_views
+        return terminal_views.policy(args.system, args.set)
     if command in {"incidents", "evidence", "audit", "usage", "suggestions"} or (command == "map" and args.show):
         from bounded_agent import terminal_views
         if command == "incidents":

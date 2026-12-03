@@ -85,6 +85,7 @@ missing. Two rules shape the layout:
 | `chain.py` | The hash chains over the journals and the decision history, and their seals |
 | `aliases.py` | Aliases for client addresses, account names and document names, in what a model reads |
 | `reference_store.py` | Reads a reviewed reference |
+| `policy_draft.py` | The policy editor's draft: what can change, the code's limits, the difference (DASH-8) |
 | `steps.py` | The agents' steps in words, from what trusted code records (DASH-2, D70) |
 | `timing.py` | Stage times: each incident's spans, what they add up to, and their words (SPEED-1) |
 | `timeutil.py` | Timestamps |

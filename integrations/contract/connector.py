@@ -158,6 +158,11 @@ class ContractConnector:
     def scanner(self) -> scanning.Scanner:
         return scanning.Scanner(self.manifest, self.runtime)
 
+    def policy_draft_path(self) -> Any:
+        """DASH-8: where the policy editor's draft goes, beside the pinned reference of a locally reviewed manifest;
+        None for a manifest this build ships, which changes only by a reviewed pull request."""
+        return self.manifest.folder / "policy.draft.json" if self.manifest.lock_name != "manifests/lock.json" else None
+
     def system_check(self) -> list[Any]:
         """D71 (DASH-6a): the system check of the running system, read-only (conformance.py), for the dashboard."""
         from integrations.contract import conformance

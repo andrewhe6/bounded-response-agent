@@ -178,3 +178,66 @@ def suggestions(system: str, say: Say = print, *, agent: Agent | None = None) ->
         say(f"{item.get('action')}: {item.get('words', '')}; to consider: {item.get('change', '')}"
             + (" (needs a decision)" if item.get("decision") else ""))
     return 0
+
+
+NUMBERS = {"max_per_window", "window_seconds", "cooldown_seconds"}
+LISTS = {"eligible_actions", "contain_first_rules"}
+
+
+def policy_changes(current: dict[str, Any], sets: list[str]) -> dict[str, Any]:
+    """`--set FIELD=VALUE` as the editor's changes: a number, a date, a comma-separated list, `protected.TYPE=a,b`, or
+    `automatic.ACTION.max_duration_seconds=N` and `automatic.ACTION.targets=a,b`. ValueError on anything else."""
+    changes: dict[str, Any] = {}
+    for item in sets:
+        field, _, value = item.partition("=")
+        parts = field.split(".")
+        listed = [part.strip() for part in value.split(",") if part.strip()]
+        if field in NUMBERS:
+            changes[field] = int(value)
+        elif field == "review_due":
+            changes[field] = value
+        elif field in LISTS:
+            changes[field] = listed
+        elif parts[0] == "protected" and len(parts) == 2:
+            changes.setdefault("protected", dict(current.get("protected") or {}))[parts[1]] = listed
+        elif parts[0] == "automatic" and len(parts) == 3 and parts[2] in {"max_duration_seconds", "targets"}:
+            entry = changes.setdefault("automatic", {}).setdefault(parts[1], {})
+            entry[parts[2]] = int(value) if parts[2] == "max_duration_seconds" else listed
+        else:
+            raise ValueError(f"{field} can't be set: see bounded-agent policy <system> for what can")
+    return changes
+
+
+def policy(system: str, sets: list[str] | None = None, say: Say = print, *, agent: Agent | None = None) -> int:
+    """`policy <system> [--set FIELD=VALUE ...]` (DASH-8): the pinned policy's editable values and the draft beside it;
+    with `--set`, a new draft, checked against the code's limits. Only `bounded-agent review` pins it."""
+    agent = _agent(system, say, agent)
+    data = _read(agent, "/api/policy", say) if agent else None
+    if data is None or agent is None:
+        return 1
+    if sets:
+        try:
+            changes = policy_changes((data.get("draft") or data.get("editable") or {}), sets)
+        except ValueError as error:
+            say(str(error))
+            return 1
+        status, reply = agent.call("POST", "/api/policy", {"changes": changes})
+        if status != 200 or type(reply) is not dict:
+            say((reply or {}).get("error", "Bounded Response refused it.") if type(reply) is dict else "No answer.")
+            return 1
+        data = reply
+        say(reply.get("message", ""))
+    if not data.get("editable"):
+        say(data.get("why") or "No policy to show.")
+        return 1
+    for key, value in data["editable"].items():
+        if key != "choices":
+            say(f"{key}: {json.dumps(value)}")
+    say(f"may run automatically: {', '.join(data['editable']['choices']['eligible_actions']) or 'nothing here'}")
+    if data.get("why"):
+        say(data["why"])
+    if data.get("difference"):
+        say(f"the draft changes (bounded-agent review {system} pins it):")
+        for line in data["difference"]:
+            say(f"  {line}")
+    return 0

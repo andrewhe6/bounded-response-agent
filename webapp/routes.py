@@ -107,6 +107,8 @@ class Dashboard(Contain, Analysis, Review, Execution, Restore, WatchWiring, Auto
                 Route("/api/history/export", self.history_export),
                 Route("/api/history/{decision_id}", self.history_detail),
                 Route("/api/system-check", self.system_check),
+                Route("/api/policy", self.policy_status),
+                Route("/api/policy", self.policy_draft, methods=["POST"]),
                 Route("/api/evidence", self.evidence),
                 Route("/api/audit", self.audit),
                 Route("/api/model-use", self.model_use),

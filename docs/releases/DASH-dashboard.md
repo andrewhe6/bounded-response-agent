@@ -109,3 +109,16 @@ back as a field with the flow's own words, and the flow runs again with the answ
 attach shows runs only when the person ticked *Run the docker compose command attach shows* and confirmed (D26);
 otherwise attach stops and says what to run. Review pins only with its one confirmation, and restarts a project with
 its tokens only with its own box ticked. Everything the page offers, the terminal offers too ([places.md](../reference/places.md)).
+
+## A policy editor that only drafts (DASH-8, 2026-12-02)
+
+The System tab's *Policy, as a draft* and `bounded-agent policy <system> [--set FIELD=VALUE]` edit a copy of the pinned
+policy: the automatic limits (how many in a window, the window, the cooldown, the review date, an eligible action's
+automatic duration and targets), the protected targets, which eligible kinds may run automatically, and the rules
+that may contain first (D73). `product/policy_draft.py` refuses anything past the code's own limits: an action the
+code registry doesn't list or the policy doesn't already ask approval for, the reference store's bounds, a duration
+past its hard limit or, for a rate limit, five minutes. The instance writes the draft beside the pinned reference
+(`policy.draft.json`, for a locally reviewed manifest; a shipped one changes by pull request) and shows the
+difference; the Policy Gate and the automatic checks never read it. `bounded-agent review <system>` shows the draft's
+difference and pins it with its one confirmation, then removes it. Threat-model T57: a draft pinned without its
+review.

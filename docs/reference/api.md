@@ -26,6 +26,7 @@ names every route.
 | `GET /api/history`, `/api/history/{decision_id}` | The decisions, newest first (`?action=`, `?before=ID`, `?limit=`, at most 50), and one with its whole record |
 | `GET /api/history/export` | Every decision as JSONL, oldest first, as a download (`?captures=1` adds each kept capture) |
 | `GET /api/system-check` | The connector's live system check, read-only: each check's status, detail and fix |
+| `GET /api/policy`, `POST /api/policy` | The pinned policy's editable values and its draft; a new draft, checked against the code's limits (DASH-8). Only a review pins it |
 | `GET /api/incidents`, `/api/incidents/{incident_id}` | The incidents, and one with its timeline |
 | `GET /api/evidence` | The run's events with their rules, and the anomalies |
 | `GET /api/audit` | The audit journal |

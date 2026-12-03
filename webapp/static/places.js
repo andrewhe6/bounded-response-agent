@@ -4,6 +4,7 @@
 
 import { download, get } from './api.js';
 import { byId, fill, h } from './dom.js';
+import { renderPolicy } from './policy.js';
 
 // Pure: the commands that stay in the terminal, for this system.
 export function terminalOnly(system) {
@@ -31,6 +32,8 @@ export function renderPlaces(overview, actions) {
       h('div', { id: 'system-check-result' })),
     h('section', { class: 'system-part' }, h('h3', null, 'Kept in the terminal'),
       h('ul', { class: 'checks' }, terminalOnly(system).map((item) => h('li', null, h('code', null, item.command), `: ${item.why}.`)))));
+  // drawn once, and again after a save: the tab's refresh never wipes what you are typing
+  if (!byId('policy-editor').hasChildNodes()) renderPolicy(system);
 }
 
 async function runCheck() {

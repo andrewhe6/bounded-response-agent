@@ -41,3 +41,4 @@ here, or a row has no place.
 | `audit` | The audit entries | Audit tab | | `GET /api/audit` |
 | `usage` | The model use | Model use tab | | `GET /api/model-use` |
 | `suggestions` | The policy suggestions | System tab: *Policy suggestions* | | `GET /api/overview` |
+| `policy` | Its policy's editable values, or a draft of them (`--set`); only `review` pins it | System tab: *Policy, as a draft* | | `GET /api/policy`, `POST /api/policy` |

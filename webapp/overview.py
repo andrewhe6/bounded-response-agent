@@ -9,16 +9,19 @@ poll. Approval always rechecks the proposal against a fresh read, whatever the o
 from __future__ import annotations
 
 import asyncio
+import json
+import secrets
 
 import re
 from copy import deepcopy
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from product import techniques
+from product import policy_draft, techniques
 from product.integration import served_system
 from webapp import deps
 from webapp.state import Stage
@@ -225,6 +228,57 @@ class Overview(Stage):
         if at_hand is None:
             return None
         return {"incident_id": at_hand, "items": self.incidents.steps(at_hand, STEPS_SHOWN)}
+
+    def policy_view(self) -> dict[str, Any]:
+        """DASH-8: the pinned policy's editable values, the code's choices, the draft beside it and what it changes."""
+        evidence_refs = self.connector.references()
+        pinned = self.connector.pinned_policy(evidence_refs)
+        where = getattr(self.connector, "policy_draft_path", lambda: None)()
+        if pinned is None:
+            return {"available": False, "why": "The system's policy isn't pinned: bounded-agent review pins it first."}
+        drafted = None
+        if where is not None and Path(where).is_file():
+            try:
+                drafted = json.loads(Path(where).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                drafted = None
+        return {"available": where is not None, "editable": policy_draft.editable(pinned, self.connector.catalog),
+                "why": None if where is not None else "This system's policy ships with Bounded Response: it changes "
+                                                      "only by a reviewed pull request.",
+                "draft": policy_draft.editable(drafted, self.connector.catalog) if drafted else None,
+                "difference": policy_draft.difference(pinned, drafted) if drafted else []}
+
+    async def policy_status(self, request: Request) -> Any:
+        if not self.authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        try:
+            return JSONResponse(self.policy_view(), headers=NO_STORE)
+        except (ValueError, OSError, KeyError, TypeError, AttributeError):
+            return JSONResponse({"available": False, "why": "The policy couldn't be read."}, headers=NO_STORE)
+
+    async def policy_draft(self, request: Request) -> Any:
+        """DASH-8: the editor's changes, checked against the code's limits, written as a draft beside the pinned policy.
+        Nothing is pinned here: only `bounded-agent review <system>` pins it."""
+        if not self.authorized(request):
+            return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        try:
+            data = await self.read_body(request, 16384)
+            if type(data) is not dict or set(data) != {"changes"}:
+                raise ValueError("Send {\"changes\": {...}}.")
+            pinned = self.connector.pinned_policy(self.connector.references())
+            where = getattr(self.connector, "policy_draft_path", lambda: None)()
+            if pinned is None or where is None:
+                raise ValueError("This system's policy can't be drafted here.")
+            drafted = policy_draft.apply(pinned, data["changes"], self.connector.catalog)
+        except (ValueError, TypeError, UnicodeError) as error:
+            return JSONResponse({"error": str(error)[:300] or "Invalid changes."}, status_code=400)
+        Path(where).write_text(json.dumps(drafted, indent=2) + "\n", encoding="utf-8", newline="\n")
+        deps.RuntimeJournal().append("audit", {
+            "audit_id": "AUD-" + secrets.token_hex(6).upper(), "created_at": datetime.now(timezone.utc).isoformat(),
+            "event_type": "policy_drafted", "subject_id": self.connector.policy_id,
+            "details": "; ".join(policy_draft.difference(pinned, drafted))[:400]})
+        return JSONResponse({**self.policy_view(), "message": "Saved as a draft: only bounded-agent review pins it."},
+                            headers=NO_STORE)
 
     async def system_check(self, request: Request) -> Any:
         """D71 (DASH-6a): the system check `check <system>` makes of the connected system, read-only: the connector's

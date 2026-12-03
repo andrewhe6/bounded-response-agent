@@ -67,6 +67,7 @@ Each reads the route its dashboard tab reads; nothing changes.
 | `audit <system>` | The newest audit entries |
 | `usage <system>` | The model use: this analysis, the last hour, the automatic actions |
 | `suggestions <system>` | The policy suggestions from the decision history; a person reviews each |
+| `policy <system>` | Its policy's editable values (the automatic limits, the protected targets, which eligible kinds may run automatically, the rules that may contain first) and the draft beside it; `--set FIELD=VALUE` writes a new draft, checked against the code's limits. Only `review` pins it (DASH-8) |
 
 [Every action in both places](places.md) lists where each command's control is.
 
