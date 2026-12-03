@@ -63,7 +63,12 @@
         <summary>Incident steps and times</summary>
         <ol class="pipeline" id="pipeline"></ol>
       </details>
-      <p class="explain">Flagged activity opens an incident. Open its steps to see what happened and when.</p>
+      <details id="agent-steps-box" open>
+        <summary>What the agents are doing</summary>
+        <ol class="agent-steps" id="agent-steps"></ol>
+      </details>
+      <p class="explain">Flagged activity opens an incident. Open its steps to see what happened and when, and what each
+        agent did, as trusted code recorded it: no model is asked to explain itself.</p>
     </section>
 
     <div class="columns">

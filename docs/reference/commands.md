@@ -54,7 +54,7 @@ Attach's steps, each a command of its own:
 | `undo <id>` | Asks for the undo of a control in effect, a temporary one early included; it then waits for your approval |
 | `undo <system> [<event-id>]` | What can be undone or repaired there, whoever applied it, or asks for one of them |
 | `choose <system> [<action>]` | The other eligible options of the proposal that waits, or chooses one; it then waits for your approval. Option: `--target TARGET` |
-| `follow <system>` | One line for each stage of its loop, and an incident's stage times once it reaches a decision and a verified control; it asks when a request starts to wait. Option: `--no-ask` |
+| `follow <system>` | One line for each stage of its loop, and an incident's stage times once it reaches a decision and a verified control; it asks when a request starts to wait. Options: `--no-ask`; `--steps`, each agent's steps as trusted code records them (D70) |
 
 ## Steer an instance
 

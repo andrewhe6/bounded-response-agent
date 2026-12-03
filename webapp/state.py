@@ -11,6 +11,7 @@ import secrets
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
+from product import steps as agent_steps
 from product import timing
 from product.approvals import approvals
 from product.incidents import IncidentLog
@@ -196,6 +197,18 @@ class State:
                                 incident_id=incident_id or getattr(self, "analysis_incident", None))
         except Exception:
             pass
+
+    def step(self, agent: str, text: str, incident_id: str | None = None) -> None:
+        """DASH-2 (D70): one agent step on the analysis's incident (or the open one); never stops the stage."""
+        try:
+            self.incidents.step(agent, text, incident_id=incident_id or getattr(self, "analysis_incident", None)
+                                or self.incidents.current_id())
+        except Exception:
+            pass
+
+    def trace_steps(self, agent: str, entry: dict[str, Any]) -> None:
+        for words in agent_steps.trace_words(agent, entry):
+            self.step(agent, words)
 
     def time_trace(self, agent: str, entry: dict[str, Any]) -> None:
         """SPEED-1: a model round, a tool call or a correction, from an agent's trace entry as it arrives."""

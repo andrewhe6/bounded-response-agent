@@ -437,6 +437,27 @@ def status(say: Callable[[str], None] = print, *, connect: Callable[[Attached], 
     return 0
 
 
+STEP_AGENTS = {"detection": "Detection", "investigation": "Investigation", "response": "Response",
+               "gate": "Policy Gate", "executor": "Execution"}
+
+
+def step_lines(view: Any, shown: dict[str, set[tuple[Any, ...]]]) -> list[str]:
+    """DASH-2 (D70): the incident's steps not printed yet, one line each: its time, its agent and its words."""
+    incident = view.get("incident_id")
+    if not incident:
+        return []
+    seen = shown.setdefault(incident, set())
+    lines = []
+    for item in view.get("items") or []:
+        key = (item.get("at"), item.get("agent"), item.get("text")) if type(item) is dict else None
+        if key is None or key in seen:
+            continue
+        seen.add(key)
+        lines.append(f"{str(item.get('at', ''))[11:19]}  {STEP_AGENTS.get(item.get('agent'), 'Bounded Response')}: "
+                     f"{item.get('text', '')}")
+    return lines
+
+
 def timing_line(timed: Any) -> str | None:
     """SPEED-1: the newest incident's totals, in one line (the overview's words)."""
     lines = [line for line in (timed or {}).get("lines") or [] if line.startswith("flag to ")]
@@ -457,7 +478,8 @@ def connect_terminal(record: Attached) -> Agent | None:
 # ----- following one instance's loop (Q20c) -----
 
 def follow(system: str, asker: Asker, say: Callable[[str], None] = print, *, ask: bool = True,
-           agent: Agent | None = None, polls: int | None = None, sleep: Callable[[float], None] = time.sleep) -> int:
+           agent: Agent | None = None, polls: int | None = None, sleep: Callable[[float], None] = time.sleep,
+           steps: bool = False) -> int:
     """One line for each new step of Bounded Response's loop; when a request starts waiting, it shows it and
     asks "approve, reject or leave it [a/r/L]" (`ask=False`: only prints). Ctrl+C leaves."""
     if agent is None:
@@ -477,6 +499,7 @@ def follow(system: str, asker: Asker, say: Callable[[str], None] = print, *, ask
     asked: set[str] = set()
     execution: tuple[Any, Any] | None = None
     timed: tuple[Any, ...] | None = None
+    shown: dict[str, set[tuple[Any, ...]]] = {}  # DASH-2: each incident's steps already printed
     try:
         while polls is None or polls > 0:
             polls = None if polls is None else polls - 1
@@ -506,6 +529,9 @@ def follow(system: str, asker: Asker, say: Callable[[str], None] = print, *, ask
                 judged = proposal.get("gate") or {}
                 say(f"proposal: {proposal.get('action')} -> {proposal.get('target')}"
                     + (f"; the gate: {judged.get('outcome')} ({judged.get('reason')})" if judged else ""))
+            if steps:
+                for line in step_lines(data.get("steps") or {}, shown):
+                    say(line)
             times = data.get("timing") or {}
             totals = (times.get("incident_id"), (times.get("summary") or {}).get("to_decision"),
                       (times.get("summary") or {}).get("to_verified"))

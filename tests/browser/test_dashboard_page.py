@@ -29,3 +29,19 @@ def test_a_waiting_request_is_approved_from_the_page(dash, page):
     expect(page.locator("#outcome-body")).to_contain_text("verified", ignore_case=True, timeout=15000)
     assert dash.system.disabled == {"dana"}
     assert page.problems == []
+
+
+def test_the_agents_steps_show_as_they_happen_and_a_models_text_stays_text(dash, page):
+    """DASH-2 (D70): the steps panel lists each agent's steps; a model's words that look like markup are text."""
+    page.goto(dash.url)
+    dash.tick()
+    dash.choice.update(assessment='<img src="x" id="injected"> Repeated failures from one client.')
+    dash.system.failures(ATTACKER, 6)
+    dash.tick()
+    dash.tick()
+    steps = page.locator("#agent-steps")
+    expect(steps).to_contain_text("flagged by rule S1")
+    expect(steps).to_contain_text("journal entry OP-")
+    expect(steps).to_contain_text('<img src="x" id="injected">')  # shown, as text
+    assert page.locator("#injected").count() == 0 and steps.locator("img").count() == 0
+    assert page.problems == []

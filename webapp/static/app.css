@@ -338,3 +338,12 @@ ul.inbox { list-style: none; margin: 0; padding: 0; }
 ul.inbox > li { border-top: 1px solid var(--line, #d8dde3); padding: 0.6rem 0; }
 ul.inbox > li:first-child { border-top: 0; }
 ul.inbox .actions { display: flex; gap: 0.5rem; }
+
+/* ----- the agents' steps (DASH-2) ----- */
+.agent-steps { list-style: none; margin: 0.5rem 0 0; padding: 0; max-height: 18rem; overflow-y: auto; }
+.agent-steps li { display: grid; grid-template-columns: 5.5rem 7.5rem 1fr; gap: 0.5rem; align-items: baseline;
+  padding: 0.2rem 0; border-bottom: 1px solid var(--line); font-size: 0.85rem; }
+.agent-steps li.muted { display: block; }
+.agent-steps time { font-family: var(--mono); font-size: 0.76rem; }
+.agent-steps .chip { justify-self: start; }
+.agent-steps .step-text { overflow-wrap: anywhere; }

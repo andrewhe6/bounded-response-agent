@@ -12,6 +12,7 @@ import { MODES, renderHeader } from './header.js';
 import { renderMap } from './map.js';
 import { renderOutcome, renderRestore } from './outcome.js';
 import { renderPipeline } from './pipeline.js';
+import { renderSteps } from './steps.js';
 import { addLog, logCursor, setupActivity } from './tabs/activity.js';
 import { loadAudit } from './tabs/audit.js';
 import { highlight, loadEvidence } from './tabs/evidence.js';
@@ -180,6 +181,7 @@ function render() {
   document.title = pageTitle(overview);  // Z1d: the tab counts what waits
   once('pipeline', [overview.incident, overview.activity],
     () => renderPipeline(overview.incident, overview.activity));
+  once('steps', overview.steps, () => renderSteps(overview.steps));
   const response = overview.response || {};
   const previewable = Boolean(overview.map && overview.map.after);
   show(byId('effect-toggle-label'), previewable);

@@ -234,6 +234,7 @@ def parser() -> argparse.ArgumentParser:
     following = commands.add_parser("follow", help="follow one instance's loop, and answer what waits")
     following.add_argument("system")
     following.add_argument("--no-ask", action="store_true", help="only print; never ask")
+    following.add_argument("--steps", action="store_true", help="also each agent's steps, as trusted code records them")
     folder_options(following, runtime=False)
 
     checking = commands.add_parser("check", help="check this computer's setup; prints no secret")
@@ -364,7 +365,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if command == "undo":
             return terminal.undo(args.action_id, key=args.key)
         from bounded_agent.ask import Asker
-        return terminal.follow(args.system, Asker(), ask=not args.no_ask)
+        return terminal.follow(args.system, Asker(), ask=not args.no_ask, steps=args.steps)
     if command in {"mode", "choose", "analyze", "map", "watch", "relearn"}:
         from bounded_agent import terminal
         try:

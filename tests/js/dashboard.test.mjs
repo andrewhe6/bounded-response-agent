@@ -12,6 +12,7 @@ import { candidateWords } from '../../webapp/static/outcome.js';
 import { pageTitle, waitingCount } from '../../webapp/static/inbox.js';
 import { mapModel } from '../../webapp/static/map.js';
 import { nextStep, pipelineSteps, stepSeconds, timingLine } from '../../webapp/static/pipeline.js';
+import { stepRows } from '../../webapp/static/steps.js';
 import { decisionModel } from '../../webapp/static/tabs/history.js';
 import { hourly } from '../../webapp/static/tabs/model.js';
 import { flowmapModel, historyModel, systemModel } from '../../webapp/static/tabs/system.js';
@@ -381,4 +382,13 @@ test('SPEED-1: each step says how long it took, and the incident its totals', ()
   assert.equal(stepSeconds({}, 'detected'), '');
   assert.equal(timingLine(incident), 'Timing: flag to a decision in 24 s, to a verified control in 27 s.');
   assert.equal(timingLine({}), '');
+});
+
+test('DASH-2: the agents’ steps, as rows of plain text', () => {
+  const rows = stepRows({ incident_id: 'INC-1', items: [
+    { at: '2026-12-02T12:00:00+00:00', agent: 'detection', text: 'flagged by rule S1' },
+    { at: '2026-12-02T12:00:01+00:00', agent: 'nobody', text: '<b>x</b>' },
+    { at: '2026-12-02T12:00:02+00:00', agent: 'gate', text: 42 }] });
+  assert.deepEqual(rows.map((row) => [row.agent, row.text]), [['Detection', 'flagged by rule S1'], ['Bounded Response', '<b>x</b>']]);
+  assert.deepEqual(stepRows(null), []);
 });

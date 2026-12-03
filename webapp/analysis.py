@@ -21,6 +21,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from product import autonomy, response, flowgraph, flowmap, investigation, timing
+from product import steps as agent_steps
 from product import watch as watch_loop
 from product.approvals import approvals
 from webapp import deps
@@ -104,6 +105,7 @@ class Analysis(Stage):
         def on_progress(entry: dict[str, Any]) -> None:
             self.investigation_state["trace"].append(entry)
             self.time_trace("investigation", entry)
+            self.trace_steps("investigation", entry)
             if entry.get("stage") == "model_request":
                 self.investigation_state["api_rounds"] = entry["round"]
                 self.investigation_state["message"] = f"Model round {entry['round']} is assessing evidence."
@@ -151,6 +153,8 @@ class Analysis(Stage):
         began = timing.now_utc()
         await self.run_investigation_worker(run_id, minutes, evidence)
         self.time_stage("investigation", began, timing.now_utc(), str(self.investigation_state["status"]))
+        for words in agent_steps.report_words(self.investigation_state.get("report") or {}):
+            self.step("investigation", words)
         self.note_investigation_outcome()
         if self.investigation_state["status"] != "completed" or self.investigation_state["report"] is None:
             self.no_retry(self.investigation_state)
@@ -185,6 +189,9 @@ class Analysis(Stage):
                                         "message": "Analysis could not start Response. Analyze the current run again."})
             return
         self.time_stage("response", began, timing.now_utc(), str(self.response_state["status"]))
+        if self.response_state["status"] == "completed" and self.response_state.get("proposal"):
+            for words in agent_steps.proposal_words(self.response_state["proposal"]):
+                self.step("response", words)
         self.no_retry(self.response_state)
         self.note_response_outcome()
         # FIX-7: what it answers, for the flags that follow; nothing asked for a control that holds there now; and a
@@ -197,6 +204,9 @@ class Analysis(Stage):
         began = timing.now_utc()
         judged = self.judge_proposal()
         self.time_stage("gate", began, timing.now_utc(), str((self.response_state.get("gate") or {}).get("outcome") or ""))
+        verdict = (self.response_state.get("proposal") or {}).get("gate") or self.response_state.get("gate") or {}
+        if verdict.get("outcome"):
+            self.step("gate", f"the Policy Gate judged it {verdict['outcome']}: {str(verdict.get('reason') or '')[:160]}")
         if not judged:
             return
         # Bounded autonomy (D11) acts only here, inside an analysis; otherwise the operator decides.
@@ -246,7 +256,12 @@ class Analysis(Stage):
         return False  # the watch tries a stale analysis once more (watch_state.STALE)
 
     def time_follow_up(self, began: Any) -> None:
-        """SPEED-1: a follow-up, from its analysis's start to its finding."""
+        """SPEED-1: a follow-up, from its analysis's start to its finding (and DASH-2's step)."""
+        found = self.last_follow_up or {}
+        if found.get("finding"):
+            self.step("investigation", f"follow-up of {found.get('action')} on {found.get('target')}: "
+                                       f"{found['finding']}" + (f": {agent_steps.quoted(found['summary'])}"
+                                                               if found.get("summary") else ""))
         self.time_stage("follow_up", began, timing.now_utc(), str((self.last_follow_up or {}).get("finding") or ""))
 
     def note_investigation_outcome(self) -> None:
@@ -427,6 +442,7 @@ class Analysis(Stage):
         def on_progress(entry: dict[str, Any]) -> None:
             self.response_state["trace"].append(entry)
             self.time_trace("response", entry)
+            self.trace_steps("response", entry)
             if entry.get("stage") == "model_request":
                 self.response_state["api_rounds"] = entry["round"]
                 self.response_state["message"] = f"Response model round {entry['round']} is comparing actions."

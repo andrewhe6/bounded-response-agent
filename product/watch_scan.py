@@ -54,6 +54,15 @@ class WatchScan(WatchState):
         """Flagged activity, or Bounded Response's own second look, waits for an analysis."""
         self.pending.append({"id": identifier, "event": event, "at": self.clock().isoformat(), **fields})
 
+    def _step_flag(self, rule: str, summary: str) -> None:
+        """DASH-2: the Detection agent's flag, as a step on its incident."""
+        if self.incidents is not None:
+            try:
+                self.incidents.step("detection", f"flagged by rule {rule}: {summary}; it waits for the activity to "
+                                                 "settle")
+            except Exception:
+                pass
+
     def _time_flag(self, happened: Any, now: datetime, rule: str) -> None:
         """SPEED-1: from the incident's first flagged event to its flag, once per incident."""
         if self.incidents is not None and not self.incidents.timed("flagged"):
@@ -218,6 +227,7 @@ class WatchScan(WatchState):
                                open_as="activity", title=f"Flagged: {summary}",
                                refs={"events": [event["event_id"]], "rules": [rule], "techniques": tagged})
                 self._time_flag(event.get("timestamp"), now, rule)
+                self._step_flag(rule, summary)
         for anomaly in anomalies:
             # An anomaly in the counters (N5c): an alert waits for an analysis like a flagged event;
             # a note (a drop) is only logged.
@@ -233,6 +243,7 @@ class WatchScan(WatchState):
                                refs={"anomalies": [anomaly["anomaly_id"]], "rules": [anomaly["rule"]],
                                      "techniques": tagged})
                 self._time_flag(anomaly.get("at") or anomaly.get("timestamp") or now, now, anomaly["rule"])
+                self._step_flag(anomaly["rule"], anomaly["summary"])
         if self.healthy is not False and scan["healthy"] is False:
             # Not analyzed: with the mission down no control is eligible. The restore below answers it.
             self.note("alert", words.mission_unhealthy)

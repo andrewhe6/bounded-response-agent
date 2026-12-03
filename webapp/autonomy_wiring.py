@@ -472,6 +472,9 @@ class AutonomyWiring(Stage):
             refusal = self.write_refusal()
             if result["authorized"] and refusal is not None:
                 result = {**result, "authorized": False, "reason": refusal}
+            passed = sum(1 for item in result["checks"] if item["passed"])
+            self.step("gate", f"automatic checks: {passed} of {len(result['checks'])} passed"
+                      + ("" if result["authorized"] else f"; it waits for a person: {str(result['reason'])[:140]}"))
             if not result["authorized"]:
                 self.decline_autonomy(proposal, result, policy)
                 return False

@@ -31,6 +31,8 @@ REPORT_FIELDS = ("report_id", "created_at", "run_id", "risk_level", "confidence"
                  "techniques_seen", "facts", "explanations")
 
 
+STEPS_SHOWN = 60  # DASH-2: the newest steps the overview carries
+
 class Overview(Stage):
     """`/api/overview`, `/api/incidents`, `/api/incidents/{id}` and `/api/evidence`."""
 
@@ -108,6 +110,7 @@ class Overview(Stage):
             "budgets": {"analysis": budget.view() if budget is not None else None},
             "incident": self.incidents.view_current(),
             "timing": self.incidents.latest_timing(),
+            "steps": self.steps_view(),
             "analysis": {"running": self.analysis_running(),
                          "investigation": {"status": self.investigation_state["status"],
                                      "message": self.investigation_state.get("message", ""),
@@ -208,6 +211,15 @@ class Overview(Stage):
             effect = None
         self._effect = (key, effect)
         return deepcopy(effect)
+
+    def steps_view(self) -> dict[str, Any] | None:
+        """DASH-2 (D70): the steps of the incident at hand (the running analysis's, else the open one, else the
+        newest), the newest STEPS_SHOWN of them; a page or a terminal shows them as text."""
+        at_hand = (getattr(self, "analysis_incident", None) if self.analysis_running() else None) \
+            or self.incidents.current_id() or next((item["incident_id"] for item in self.incidents.list(1)), None)
+        if at_hand is None:
+            return None
+        return {"incident_id": at_hand, "items": self.incidents.steps(at_hand, STEPS_SHOWN)}
 
     async def incidents_list(self, request: Request) -> Any:
         if not self.authorized(request):

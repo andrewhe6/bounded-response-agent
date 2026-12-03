@@ -26,6 +26,7 @@ from collections import OrderedDict
 from datetime import datetime, timezone
 from typing import Any, Callable
 
+from product import steps as agent_steps
 from product import timing
 
 STAGES = ("detected", "assessed", "proposed", "approved", "authorized", "executing", "verified",
@@ -36,6 +37,7 @@ REF_KINDS = ("events", "reports", "proposals", "audits", "rules", "anomalies", "
 MAX_REFS = 40          # per kind, per incident
 MAX_TEXT = 300
 MEMORY_INCIDENTS = 50  # kept in memory when the store is unavailable
+MAX_STEPS = 160        # DASH-2: an incident's agent steps, the newest kept (the store keeps as many)
 
 
 def now_utc() -> datetime:
@@ -80,6 +82,7 @@ class IncidentLog:
     def __init__(self, store: Any, clock: Callable[[], datetime] = now_utc) -> None:
         self.store, self.clock = store, clock
         self._memory: OrderedDict[str, tuple[dict[str, Any], list[dict[str, Any]]]] = OrderedDict()
+        self._steps: OrderedDict[str, list[dict[str, Any]]] = OrderedDict()  # DASH-2: without a store
         self.current: dict[str, Any] | None = None
         # FIX-9: told of each incident as it closes, after it is saved (the inbox expires its waiting requests).
         self.closing: list[Callable[[dict[str, Any]], object]] = []
@@ -171,6 +174,29 @@ class IncidentLog:
         self._save(incident)
         return item
 
+    def step(self, agent: str, text: str, *, incident_id: str | None = None) -> dict[str, Any] | None:
+        """DASH-2 (D70): one agent step on the open incident, or the one named; nothing without an incident."""
+        item = agent_steps.step(agent, text)
+        target = incident_id or self.current_id()
+        if item is None or target is None:
+            return None
+        kept = self._steps.setdefault(target, [])
+        kept.append(item)
+        del kept[:-MAX_STEPS]
+        while len(self._steps) > MEMORY_INCIDENTS:
+            self._steps.popitem(last=False)
+        if self.store is not None:
+            self.store.add_incident_step(target, item)
+        return item
+
+    def steps(self, incident_id: str | None, limit: int = MAX_STEPS) -> list[dict[str, Any]]:
+        """An incident's steps, oldest first: from the store when it works, else from memory."""
+        if not incident_id:
+            return []
+        if self.store is not None and self.store.available:
+            return self.store.incident_steps(incident_id)[-limit:]
+        return list(self._steps.get(incident_id, []))[-limit:]
+
     def timed(self, stage: str) -> bool:
         """Whether the open incident has a span of this stage already."""
         return self.current is not None and any(item.get("stage") == stage for item in self.current.get("timing") or [])
@@ -225,11 +251,12 @@ class IncidentLog:
         if self.store is not None and self.store.available:
             record = next((item for item in self.store.incidents(200) if item["incident_id"] == incident_id), None)
             if record is not None:
-                return {**self._ordered(record), "timeline": self.store.incident_events(incident_id)}
+                return {**self._ordered(record), "timeline": self.store.incident_events(incident_id),
+                        "steps": self.store.incident_steps(incident_id)}
         cached = self._memory.get(incident_id)
         if cached is None:
             return None
-        return {**self._ordered(cached[0]), "timeline": list(cached[1])}
+        return {**self._ordered(cached[0]), "timeline": list(cached[1]), "steps": self.steps(incident_id)}
 
     # ----- plumbing -----
 

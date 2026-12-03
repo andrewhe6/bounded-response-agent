@@ -78,6 +78,12 @@ MIGRATIONS = {
                                         kind TEXT NOT NULL, record_digest TEXT NOT NULL, prev TEXT NOT NULL,
                                         digest TEXT NOT NULL)""",
     ],
+    # DASH-2 (D70): each agent's steps as trusted code records them, kept with their incident and bounded
+    9: [
+        """CREATE TABLE IF NOT EXISTS incident_steps (id INTEGER PRIMARY KEY AUTOINCREMENT, incident_id TEXT NOT NULL,
+                                                      at TEXT NOT NULL, record TEXT NOT NULL)""",
+        "CREATE INDEX IF NOT EXISTS incident_steps_by_incident ON incident_steps (incident_id, id)",
+    ],
 }
 
 

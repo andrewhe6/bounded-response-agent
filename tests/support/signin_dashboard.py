@@ -50,7 +50,7 @@ def scripted(env: SimpleNamespace, journal: RuntimeJournal, monkeypatch) -> tupl
         calls.append("investigation")
         cited = [client.evidence.data["events"][-1]["event_id"]]
         report = final_report(event_ids=cited, reference_ids=["BASE-SIGNIN"], risk_level="needs_review",
-                              response_review=True)
+                              response_review=True, **{key: choice[key] for key in ("assessment",) if key in choice})
         result = await InvestigationRunner(FakeModel(report), client, investigation.capped(
             replace(settings(), max_api_rounds=8)), progress).run(run_id=run_id, minutes=minutes)
         if choice.get("ambient_between"):  # an ordinary sign-in lands between Investigation and Response

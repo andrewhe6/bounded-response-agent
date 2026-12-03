@@ -100,6 +100,12 @@ class WatchSettle(WatchState):
             self._incident("analysis_started", "automatic analysis started: Investigation, then Response",
                            open_as="activity", title="Analysis of flagged activity")
             self._time("settled", flagged_at or now, now, "again" if again else f"{count} flag(s)")
+            if self.incidents is not None:
+                try:
+                    self.incidents.step("detection", f"settled: {count} flag(s) go to one analysis, Investigation "
+                                                     "then Response")
+                except Exception:
+                    pass
             self._set("analyzing", "Automatic analysis running.")
         elif isinstance(started, str):
             # e.g. missing model settings, or a failed evidence capture: say so once, keep the flags,

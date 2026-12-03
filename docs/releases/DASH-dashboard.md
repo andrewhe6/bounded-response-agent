@@ -20,3 +20,17 @@ Python: one package (`playwright==1.65.3`, which needs only `greenlet`) and a br
 `requirements.txt` and the `test` extra beside mypy and coverage.py, never in the wheel or the release's lock, and
 optional as Node is: without it or its browser, `tests/browser/` is skipped. `dev/release_check.py --browser`
 requires it.
+
+## The agents' steps, live (DASH-2, 2026-12-02)
+
+A panel on the incident, "What the agents are doing", lists each agent's steps as trusted code records them
+(`product/steps.py`): the Detection agent's flag and its settling; for the Investigation and Response agents the
+skills they were given, each model round and how long it took, what trusted code read for them (the tool, its bounded
+arguments and how many events came back), a reply refused and why, the correction asked for, trusted code's answer
+when a reply can't be used, and their accepted words (the assessment, up to three facts, the explanations, the
+rationale), quoted; the Policy Gate's outcome and the automatic checks; the Execution agent's journal entry, its
+dispatch under the writer lease and its verification, the control's effect and the mission apart; and the
+follow-up's finding. They are kept with their incident in the store (`incident_steps`, schema 9, the newest 160),
+pruned with their incident, so a closed incident shows them too (`/api/incidents/{id}`), and `follow <system>
+--steps` prints the same lines. Everything is written as text; a model's words are quoted; no prompt, skill text,
+token or grant is in a step, and showing them calls no model.

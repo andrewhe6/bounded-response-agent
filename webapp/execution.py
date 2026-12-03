@@ -30,6 +30,20 @@ NOT_RECORDED = ("The operation could not be recorded before it was sent, or an e
                 "nothing changed.")
 
 
+def verification_words(result: Any) -> str:
+    """DASH-2: what the Execution agent's checks found, in words: the control's effect and the mission, apart."""
+    found = result if type(result) is dict else {}
+    parts = [f"outcome {found.get('status') or 'unknown'}"]
+    for key, words in (("control_took_effect", "the control took effect"), ("mission_requirements_met", "the mission holds")):
+        if type(found.get(key)) is bool:
+            parts.append(f"{words}: {'yes' if found[key] else 'no'}")
+    if found.get("control_event_id"):
+        parts.append(f"read back as {str(found['control_event_id'])[:40]}")
+    if found.get("reason"):
+        parts.append(str(found["reason"])[:80])
+    return "verification: " + "; ".join(parts)
+
+
 class Execution(Stage):
     """`/api/executor` and its start; the control-tool handlers bound to the MCP desk."""
 
@@ -106,6 +120,8 @@ class Execution(Stage):
         if operation is None:
             return denied(NOT_RECORDED)
         began, incident_id = timing.now_utc(), self.incidents.current_id()
+        self.step("executor", f"journal entry {operation}: {kind} {action} -> {target or 'none'}, written before "
+                              "anything is sent", incident_id)
         sent: list[datetime] = []
         dispatch = self.operations.dispatcher(operation)
 
@@ -113,6 +129,7 @@ class Execution(Stage):
             dispatched = dispatch(write, sequence)
             if dispatched and not sent:
                 sent.append(timing.now_utc())  # SPEED-1: when the first write went
+                self.step("executor", f"marked dispatched under the writer lease, then sent: {write}", incident_id)
             return dispatched
         setattr(before_write, "operation_id", getattr(dispatch, "operation_id", None))
         executor = self.connector.executor(self.grants, deps.RuntimeJournal(), before_write=before_write)
@@ -122,6 +139,7 @@ class Execution(Stage):
             self.reconcile_pending = True
             self.watch.mark_own(None)
             raise
+        self.step("executor", verification_words(result), incident_id)
         if sent:
             note = action if kind == "control" else f"{kind} {action}"
             self.time_stage("applied", began, sent[0], note, incident_id)
