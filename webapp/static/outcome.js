@@ -72,11 +72,8 @@ export function renderRestore(overview, act) {
       h('p', { class: 'target' }, 'Target ', h('code', null, proposal.target)),
       h('p', null, repair ? `A service has failed. Bounded Response proposes ${actionLabel(proposal.action).toLowerCase()}; no control changes.`
         : `It undoes ${actionLabel(proposal.reverses)}${proposal.origin === 'outside' ? ', applied outside Bounded Response' : ''}.`),
-      h('div', { class: 'actions' },
-        h('button', { type: 'button', id: 'restore-approve', onclick: () => act.restore(proposal, 'approve') },
-          `Approve: ${actionLabel(proposal.action)}`),
-        h('button', { type: 'button', class: 'ghost', id: 'restore-reject', onclick: () => act.restore(proposal, 'reject') }, 'Reject')),
-      h('p', { class: 'muted' }, 'Expires in ', countdownSpan(proposal.expires_at)),
+      h('p', { class: 'notice' }, h('a', { href: '#your-turn-panel' }, 'Your turn'), ': approve or reject it there. Expires in ',
+        countdownSpan(proposal.expires_at)),
       h('details', null, h('summary', null, 'Proposal details'),
         h('dl', { class: 'facts' },
           h('dt', null, 'Proposed by'), h('dd', null, proposal.proposed_by === 'agent' ? 'Bounded Response' : 'you'),

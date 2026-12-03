@@ -38,7 +38,8 @@ def test_the_page_is_the_console_shell_with_a_strict_csp(review):
                    'id="mode-group"', 'data-mode="observe_only"', 'id="write-state"', 'id="explain-toggle"',
                    'id="now-line"', 'id="analyze-now"', 'id="tab-system"', 'id="system"', 'id="map-legend"',
                    'id="evidence-anomalies"',
-                   'id="review-action"', 'id="incident-steps"',
+                   'id="review-action"', 'id="your-turn"', 'id="your-turn-panel"', 'id="theme-toggle"',
+                   'id="agent-steps"', 'data-fold="map"', 'data-fold="details"',
                    'id="pipeline"', 'id="map"', 'id="map-summary"', 'id="effect-toggle"', 'id="response-body"',
                    'id="outcome-body"', 'id="restore-body"', 'id="tab-activity"', 'id="tab-incidents"',
                    'id="tab-evidence"', 'id="tab-audit"', 'id="tab-model"', 'id="confirm-dialog"',
@@ -88,9 +89,9 @@ def test_the_console_uses_the_routes_it_needs_and_no_removed_one():
                  "demo.py attack", "8767", "console-token", "autonomy-switch", "mode: 'warehouse'"):
         assert gone not in script, gone
     # An approval names the exact proposal, action and target, after an in-page confirmation.
-    response = (STATIC / "response.js").read_text(encoding="utf-8")
+    turn = (STATIC / "yourturn.js").read_text(encoding="utf-8")  # DASH-4: the page's only answer buttons
     app = (STATIC / "app.js").read_text(encoding="utf-8")
-    assert "Approve and execute: " in response and "confirmDialog" in app and "execute: true" in app
+    assert "act.approve(item.source)" in turn and "confirmDialog" in app and "execute: true" in app
     assert "proposal_id: proposal.proposal_id, action: proposal.action" in app
 
 

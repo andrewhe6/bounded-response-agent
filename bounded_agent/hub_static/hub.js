@@ -153,4 +153,24 @@ async function refresh() {
 }
 
 refresh();
+// DASH-4: the dashboard's theme switch: auto (the computer's), light or dark, kept in this browser only.
+const THEMES = ['auto', 'light', 'dark'];
+function stored() {
+  try { return window.localStorage.getItem('bra.theme'); } catch { return null; }
+}
+function applyTheme(theme) {
+  if (theme === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+  const button = document.getElementById('theme-toggle');
+  button.textContent = theme === 'auto' ? 'Theme: auto' : `Theme: ${theme}`;
+  button.setAttribute('aria-label', theme === 'auto' ? 'Theme: follows this computer' : `Theme: ${theme}`);
+}
+let theme = THEMES.includes(stored()) ? stored() : 'auto';
+applyTheme(theme);
+document.getElementById('theme-toggle').addEventListener('click', () => {
+  theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
+  try { window.localStorage.setItem('bra.theme', theme); } catch { /* kept nowhere */ }
+  applyTheme(theme);
+});
+
 setInterval(refresh, 2000);

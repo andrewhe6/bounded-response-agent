@@ -37,11 +37,11 @@ export function reviewDestination(overview) {
   if (overview.activity?.kind !== 'wait') return null;
   const response = overview.response || {};
   if (response.status === 'completed' && response.proposal?.approval_required && !response.operator_choice) {
-    return { id: 'response-panel', label: 'Review proposal' };
+    return { id: 'your-turn-panel', label: 'Your turn: the proposal' };
   }
   const restore = overview.restore || {};
   if (restore.status === 'proposed' && restore.proposal) {
-    return { id: 'restore-panel', label: restore.proposal.kind === 'repair' ? 'Review repair' : 'Review undo' };
+    return { id: 'your-turn-panel', label: restore.proposal.kind === 'repair' ? 'Your turn: the repair' : 'Your turn: the undo' };
   }
   return null;
 }
@@ -98,9 +98,7 @@ export function renderHeader(overview, now = new Date()) {
     link.href = `#${destination.id}`;
     link.textContent = destination.label;
   }
-  for (const id of ['response-panel', 'restore-panel']) {
-    byId(id).classList.toggle('needs-attention', destination?.id === id);
-  }
+  byId('your-turn-panel').classList.toggle('needs-attention', Boolean(destination));
   const watch = overview.watch || {};
   const waiting = (system.status === 'blocked' && watch.pending_alerts > 0) || Boolean(watch.gave_up);
   show(byId('analyze-now'), waiting && !(overview.analysis && overview.analysis.running));

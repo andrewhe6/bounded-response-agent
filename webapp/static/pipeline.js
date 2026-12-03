@@ -32,7 +32,7 @@ const NEXT = {
 
 // Pure: one plain sentence for the operator, from the incident and what the instance is doing.
 export function nextStep(incident, activity = {}) {
-  if (activity.kind === 'wait') return 'Your turn: approve or reject below.';
+  if (activity.kind === 'wait') return 'Your turn: approve or reject it under Your turn, above.';
   if (['down', 'off', 'busy'].includes(activity.kind)) return activity.text || 'Check the status above.';
   if (!incident) return 'Nothing needs a response. Bounded Response keeps watching.';
   if (incident.status !== 'open') return `Closed: ${humanize(incident.outcome).toLowerCase()}. Bounded Response keeps watching.`;

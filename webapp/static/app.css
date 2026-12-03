@@ -27,8 +27,9 @@
   color-scheme: light;
 }
 
+/* DASH-4: one set of tokens. The dark theme follows the computer's, and the header's switch can fix either. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #0f1216;
     --panel: #171b21;
     --ink: #e6e9ee;
@@ -50,6 +51,41 @@
     --shadow: none;
     color-scheme: dark;
   }
+}
+
+:root[data-theme="dark"] {
+  --bg: #0f1216;
+  --panel: #171b21;
+  --ink: #e6e9ee;
+  --muted: #9aa4b2;
+  --line: #2a313b;
+  --soft: #1e242c;
+  --accent: #6d9bff;
+  --accent-ink: #0b0f14;
+  --ok: #4cc38a;
+  --ok-soft: #13291f;
+  --warn: #f0b45a;
+  --warn-soft: #2d2213;
+  --bad: #ff7b6e;
+  --bad-soft: #33191a;
+  --flag: #ff9a5c;
+  --preview: #b794ff;
+  --preview-soft: #251c3a;
+  --term-bg: #0a0c10;
+  --shadow: none;
+  color-scheme: dark;
+}
+
+/* A spacing and type scale: the page's new parts use them. */
+:root {
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --text-sm: 0.85rem;
+  --text-md: 1rem;
+  --text-lg: 1.15rem;
 }
 
 * { box-sizing: border-box; }
@@ -348,3 +384,18 @@ ul.inbox .actions { display: flex; gap: 0.5rem; }
 .agent-steps .chip { justify-self: start; }
 .agent-steps .step-text { overflow-wrap: anywhere; }
 .notice.deciding { font-style: italic; }
+
+/* ----- Your turn, folds and the timeline (DASH-4) ----- */
+.your-turn { border-left: 4px solid var(--line); }
+.your-turn.waiting { border-left-color: var(--warn); }
+.turns { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; gap: var(--space-3); }
+.turn { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-3) var(--space-4); background: var(--panel); }
+.turn.held { opacity: 0.75; }
+.turn-head { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; font-size: var(--text-md); }
+.turn p { margin: var(--space-1) 0; }
+details.fold > summary { cursor: pointer; list-style: none; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary h2::before { content: "▸ "; color: var(--muted); }
+details.fold[open] > summary h2::before { content: "▾ "; }
+details.fold:not([open]) { padding-bottom: var(--space-3); }
+.pipeline.timeline { margin-top: var(--space-3); }

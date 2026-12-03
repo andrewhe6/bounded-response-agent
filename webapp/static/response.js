@@ -1,4 +1,4 @@
-// The proposal card: what the Response agent proposes and the operator's buttons first, then why and what it
+// The proposal card: what the Response agent proposes (its answer is under Your turn, DASH-4), then why and what it
 // costs; Investigation's assessment, the comparison with every other option and the cited events fold away
 // under "Evidence and all options". Approval goes through an in-page confirmation that names the exact action
 // and target; the server then holds the one-use grant.
@@ -291,11 +291,9 @@ export function renderResponse(overview, act) {
     proposal.plan_next ? h('p', { class: 'notice info' }, `Step 1 of 2. Once this is verified, Bounded Response analyzes again and proposes ${actionLabel(proposal.plan_next)}, which the system's own rules allow only after this step.`) : null,
     (proposal.less_disruptive_eligible || []).length ? h('p', { class: 'notice warn' },
       `A less disruptive option would also stop the activity: ${proposal.less_disruptive_eligible.map(actionLabel).join(', ')}.`) : null,
-    awaiting && !monitoring && response.deciding ? h('p', { class: 'notice info deciding' }, decidingWords(response.deciding)) : null,
-    awaiting && !monitoring ? h('div', { class: 'actions' },
-      h('button', { type: 'button', id: 'response-approve', disabled: Boolean(response.deciding), onclick: () => act.approve(proposal) }, `Approve and execute: ${actionLabel(proposal.action)}`),
-      h('button', { type: 'button', class: 'ghost', id: 'response-reject', disabled: Boolean(response.deciding), onclick: () => act.reject(proposal) }, 'Reject'),
-      h('span', { class: 'muted' }, 'Expires in ', countdownSpan(proposal.expires_at))) : null,
+    awaiting && !monitoring ? h('p', { class: 'notice' }, h('a', { href: '#your-turn-panel' }, 'Your turn'),
+      response.deciding ? `: ${decidingWords(response.deciding)}` : ': approve or reject it there. Expires in ',
+      response.deciding ? null : countdownSpan(proposal.expires_at)) : null,
     h('h3', null, 'Why'), whyView(proposal, act),
     h('h3', null, 'Impact'), h('p', null, proposal.mission_impact),
     monitoring ? null : h('p', { class: 'muted' }, `Business cost: ${functions(candidate)}.`),

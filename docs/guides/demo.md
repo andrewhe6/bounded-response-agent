@@ -97,7 +97,7 @@ One client's limit can't stop three, so the Response agent usually proposes *Dis
 docker compose exec -T signin python signin.py attack --client 198.51.100.14 --user bob --count 7
 ```
 
-The request moves to **Waiting for you**, and the new burst is analyzed. Answer the request there,
+The request stays under **Your turn**, at the top, and the new burst is analyzed. Answer the request there,
 from a terminal (`bounded-agent requests`, then `bounded-agent approve <id>`), or in
 `bounded-agent follow signin`. Approve it, and `signin.py status` shows `"disabled": ["dana"]`. Reject
 it instead (`bounded-agent reject <id> --reason "..."`), and the Response agent re-thinks without it.
@@ -111,7 +111,7 @@ docker compose exec -T signin python signin.py attack --client 198.51.100.15 --u
 ```
 
 If the Response agent proposes to disable `admin`, the card says the Policy Gate denied it, and
-nothing is sent. The denial is listed under **Waiting for you** > *Denied and recommended*.
+nothing is sent. The denial is listed under **Your turn** > *Denied and recommended*.
 
 **8. An operation no connector offers is a recommendation.** When the Response agent recommends one
 (a second factor for an account, say), the card and the inbox list it. It is never sent.
@@ -219,12 +219,15 @@ In the lab console, click an attack under **Attacks**. Within seconds the dashbo
 after about 20 seconds there is an answer. Read the dashboard from the top:
 
 1. **Now**: one line that says what the instance is doing. **YOUR TURN** means it needs you, and a
-   shortcut takes you to the right card.
-2. **Current incident**: what happens next, with its statuses and times.
-3. **Proposal**, **Result**, **Undo and repair**: check the exact target and the business impact, then
-   approve or reject.
-4. **Map**: the system as its connector draws it.
-5. **Activity**, **Incidents**, **Evidence**, **Audit**, **Model use** and **System**: the details.
+   shortcut takes you to **Your turn**.
+2. **Your turn**: everything that waits for you (the proposal, the requests, an undo or a repair), with the
+   page's only Approve and Reject buttons. A request whose incident the Response agent is still deciding is
+   greyed out until it is done.
+3. **Current incident**: its stages as a timeline with their times, and **What the agents are doing**, each
+   agent's steps as they happen.
+4. **Proposal**, **Result**, **Undo and repair**: check the exact target and the business impact.
+5. **Map**, and **Activity and details** (the log, incidents, history, evidence, audit, model use and the
+   system): folded until you open them; the page remembers. **Theme** switches light and dark.
 
 | Attack | What Bounded Response does |
 | --- | --- |
@@ -266,8 +269,8 @@ Then, in this order:
 2. **`exfil`.** Two flags (R1, a new process; R2, an upload the baseline doesn't approve), then **Approved by
    policy**, **Applying** and **Verified**: the one action that may run without asking, within the limits
    **Scope and limits** shows in the header. After 30 quiet seconds its undo is proposed; every undo needs you.
-3. **Approval only.** Switch the mode and click `burst`: the same restriction now waits for you, with why and
-   its business impact; **Preview: if you approve** shows it on the map.
+3. **Approval only.** Switch the mode and click `burst`: the same restriction now waits under **Your turn**, with
+   why, and the proposal shows its business impact; open **Map** and **Preview: if you approve** shows it there.
 4. **`covered-burst`.** The same signals, plus an approved change that covers them: trusted code records
    **continue monitoring** with no model call. The rules flag; the checks decide.
 5. **`stager`, `drop`, `compromise`.** Different attacks, different answers, each with its business impact:

@@ -85,14 +85,14 @@ it.
 
 ## 7. Act
 
-Approve the waiting block with `bounded-agent approve <id>`, or from the dashboard. The Execution agent applies
+Approve the waiting block with `bounded-agent approve <id>`, or under **Your turn** on the dashboard. The Execution agent applies
 it once and verifies it from the range's own control state. In the console, the launch's next transfers show
 `denied` with the reason `blocked`, and *Refused by a control* counts them.
 
 ## 8. Follow up and undo
 
 After the control, the follow-up reads what came after and reports whether the activity stopped. Undo the block
-from the dashboard or with `bounded-agent undo range`, and approve the undo.
+from the dashboard or with `bounded-agent undo range`, and approve the undo under **Your turn**.
 
 ## 9. The faults
 

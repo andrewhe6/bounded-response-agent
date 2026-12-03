@@ -13,6 +13,8 @@ import { pageTitle, waitingCount } from '../../webapp/static/inbox.js';
 import { mapModel } from '../../webapp/static/map.js';
 import { nextStep, pipelineSteps, stepSeconds, timingLine } from '../../webapp/static/pipeline.js';
 import { stepRows } from '../../webapp/static/steps.js';
+import { turnItems } from '../../webapp/static/yourturn.js';
+import { nextTheme, themeLabel } from '../../webapp/static/view.js';
 import { decisionModel } from '../../webapp/static/tabs/history.js';
 import { hourly } from '../../webapp/static/tabs/model.js';
 import { flowmapModel, historyModel, systemModel } from '../../webapp/static/tabs/system.js';
@@ -87,7 +89,7 @@ test('one line says what happens next', () => {
   assert.equal(nextStep(null), 'Nothing needs a response. Bounded Response keeps watching.');
   assert.match(nextStep({ status: 'open', stages: { detected: 'x' } }), /^Next: once the activity settles/);
   assert.equal(nextStep({ status: 'open', stages: { detected: 'x', assessed: 'y', proposed: 'z' } }, { kind: 'wait' }),
-    'Your turn: approve or reject below.');
+    'Your turn: approve or reject it under Your turn, above.');
   assert.match(nextStep({ status: 'open', stages: { detected: 'x', verified: 'y' } }), /^Done: the control holds/);
   assert.equal(nextStep({ status: 'closed', outcome: 'contained', stages: { detected: 'x' } }),
     'Closed: contained. Bounded Response keeps watching.');
@@ -114,7 +116,7 @@ test('the model use tab names the hourly cap the instance has (D64), never that 
 test('the incident summary follows the current activity even without an open incident', () => {
   const closed = { status: 'closed', outcome: 'contained', stages: {} };
   for (const incident of [null, closed]) {
-    assert.equal(nextStep(incident, { kind: 'wait' }), 'Your turn: approve or reject below.');
+    assert.equal(nextStep(incident, { kind: 'wait' }), 'Your turn: approve or reject it under Your turn, above.');
     for (const kind of ['down', 'off', 'busy']) {
       assert.equal(nextStep(incident, { kind, text: 'Current status' }), 'Current status');
     }
@@ -125,14 +127,14 @@ test('the review shortcut follows the pending response, undo or repair and disap
   const response = { status: 'completed', proposal: { approval_required: true }, operator_choice: null };
   const restore = { status: 'proposed', proposal: { kind: 'undo' } };
   const waiting = { activity: { kind: 'wait' }, response, restore };
-  assert.deepEqual(reviewDestination(waiting), { id: 'response-panel', label: 'Review proposal' });
+  assert.deepEqual(reviewDestination(waiting), { id: 'your-turn-panel', label: 'Your turn: the proposal' });
   for (const done of [{ ...response, operator_choice: 'approve' }, { ...response, operator_choice: 'policy' },
     { ...response, status: 'stale_evidence' }, { ...response, proposal: { approval_required: false } }]) {
-    assert.deepEqual(reviewDestination({ ...waiting, response: done }), { id: 'restore-panel', label: 'Review undo' });
+    assert.deepEqual(reviewDestination({ ...waiting, response: done }), { id: 'your-turn-panel', label: 'Your turn: the undo' });
     assert.equal(reviewDestination({ ...waiting, response: done, restore: {} }), null);
   }
   assert.deepEqual(reviewDestination({ activity: { kind: 'wait' }, restore: {
-    status: 'proposed', proposal: { kind: 'repair' } } }), { id: 'restore-panel', label: 'Review repair' });
+    status: 'proposed', proposal: { kind: 'repair' } } }), { id: 'your-turn-panel', label: 'Your turn: the repair' });
   for (const kind of ['scan', 'down', 'busy', 'off']) {
     assert.equal(reviewDestination({ ...waiting, activity: { kind } }), null);
   }
@@ -391,4 +393,23 @@ test('DASH-2: the agents’ steps, as rows of plain text', () => {
     { at: '2026-12-02T12:00:02+00:00', agent: 'gate', text: 42 }] });
   assert.deepEqual(rows.map((row) => [row.agent, row.text]), [['Detection', 'flagged by rule S1'], ['Bounded Response', '<b>x</b>']]);
   assert.deepEqual(stepRows(null), []);
+});
+
+test('DASH-4: everything that waits, in one place, and the theme switch', () => {
+  const proposal = { action_id: 'OP-1', proposal_id: 'DEC-1', action: 'disable_account', target: 'dana', approval_required: true,
+    expires_at: '2099-01-01T00:00:00Z' };
+  const items = turnItems({
+    response: { status: 'completed', proposal, operator_choice: null, deciding: 'the Response agent' },
+    inbox: { waiting: [{ action_id: 'OP-2', action: 'block_client', target: '198.51.100.7', why: ['it always needs approval'] }],
+      approving: 'OP-2' },
+    restore: { status: 'proposed', proposal: { rollback_id: 'RBK-1', action: 'allow_client', target: '198.51.100.7', kind: 'undo',
+      reverses: 'block_client' } } });
+  assert.deepEqual(items.map((item) => [item.kind, item.id]), [['card', 'OP-1'], ['inbox', 'OP-2'], ['undo', 'RBK-1']]);
+  assert.equal(items[0].deciding, 'the Response agent');
+  assert.equal(items[1].approving, true);
+  assert.deepEqual(turnItems({ response: { status: 'completed', proposal: { ...proposal, action: 'continue_monitoring' } } }), []);
+  assert.deepEqual(turnItems({ response: { status: 'completed', proposal, operator_choice: 'approve' } }), []);
+  assert.deepEqual(turnItems({}), []);
+  assert.deepEqual(['auto', 'light', 'dark', 'odd'].map(nextTheme), ['light', 'dark', 'auto', 'auto']);
+  assert.equal(themeLabel('auto'), 'Theme: auto');
 });

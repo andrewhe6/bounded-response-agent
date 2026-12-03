@@ -46,3 +46,20 @@ incident gets the time back, so its lifetime didn't run. Requests of other incid
 among them waits for the running stage (FIX-10), now its next boundary (SPEED-4). Tests:
 `tests/webapp/test_deciding.py` (the routes, the views, the terminal and the hub) and `tests/browser/` (no button
 decides while the Response agent works). MCP has no answer tool: approving is a person's.
+
+## Your turn, in one place, on a cleaner page (DASH-4, 2026-12-02)
+
+- **Your turn**, first on the page, holds everything that waits for you (the Response agent's proposal, the
+  inbox's requests, an undo or a repair) with the page's only Approve and Reject buttons, and the requests that
+  expired unanswered and those the gate denied or kept as recommendations. The proposal card and the undo panel
+  keep what they explain and point to it; the inbox panel is gone.
+- **The incident** reads as a timeline of its stages with their times (SPEED-1), always shown, with the agents'
+  steps (DASH-2) under it.
+- **The map and the details** start folded; each viewer's choice is kept in their browser (`localStorage`), and a
+  link to a tab opens its fold.
+- **One set of tokens**: the dark theme follows the computer's, and a **Theme** button fixes light or dark; a
+  spacing and type scale for the page's new parts. The hub uses the same tokens, buttons, chips and theme switch.
+- The presenter's scripts ([demo.md](../guides/demo.md), [range.md](../guides/range.md)) follow the new page.
+
+Screenshots, before and after, with a request waiting: [before](DASH-screens/dashboard-before-light.png),
+[after](DASH-screens/dashboard-after-light.png), [after, dark](DASH-screens/dashboard-after-dark.png).

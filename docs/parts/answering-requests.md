@@ -59,7 +59,7 @@ same evidence, records `selected_by: operator`, and it needs the same approval.
 
 | Where | How |
 | --- | --- |
-| **Dashboard**, one system | The Proposal card, *Waiting for you*, and *Undo and repair* |
+| **Dashboard**, one system | *Your turn*, at the top: the proposal, the inbox's requests, an undo or a repair (DASH-4) |
 | **Terminal** | `bounded-agent requests [--dismiss ID]`, `approve <id>`, `reject <id> [--reason TEXT]`, `undo <id>`, `choose <system>`, `follow <system>`; and `mode`, `analyze`, `map`, `watch` and `relearn` |
 | **Hub**, every system | `bounded-agent dashboard`: what waits in each system, Approve, Reject, Choose, Dismiss, Undo, Analyze now, Map again, the mode, Disable and Enable |
 

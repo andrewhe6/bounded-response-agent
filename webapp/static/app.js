@@ -6,7 +6,9 @@ import { byId, h, show } from './dom.js';
 import { approvalBody, renderResponse } from './response.js';
 import { confirmDialog } from './dialog.js';
 import { setupExplain } from './explain.js';
-import { pageTitle, renderInbox, requestWords } from './inbox.js';
+import { pageTitle, requestWords } from './inbox.js';
+import { renderYourTurn } from './yourturn.js';
+import { setupFolds, setupTheme } from './view.js';
 import { actionLabel, countdown, setLabels, zoneLabel } from './format.js';
 import { MODES, renderHeader } from './header.js';
 import { renderMap } from './map.js';
@@ -191,7 +193,7 @@ function render() {
     () => renderResponse(overview, actions));
   once('outcome', overview.execution, () => renderOutcome(overview));
   once('restore', overview.restore, () => renderRestore(overview, actions));
-  once('inbox', overview.inbox, () => renderInbox(overview, actions));
+  once('your-turn', [overview.response, overview.inbox, overview.restore], () => renderYourTurn(overview, actions));
   tickCountdowns();
   addLog(overview);
 }
@@ -288,11 +290,13 @@ function start() {
   const header = document.querySelector('.topbar');
   header.append(h('p', { class: 'banner', id: 'server-banner', role: 'alert', hidden: true }),
     h('p', { class: 'banner', id: 'action-banner', role: 'alert', hidden: true }));
+  setupTheme();
   setupExplain();
   setupActivity();
   setupTabs();
   setupHeader();
   const linked = window.location.hash.slice(1);  // a tab can be linked: /#evidence
+  setupFolds(linked);
   if (Object.hasOwn(TABS, linked) && linked !== activeTab) selectTab(linked);
   poll();
 }

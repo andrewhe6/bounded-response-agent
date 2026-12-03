@@ -71,7 +71,7 @@ def test_no_button_decides_while_the_response_agent_works(dash, page, monkeypatc
     dash.system.failures(ATTACKER, 65, user="erin")  # the same incident goes on, and is decided again
     for _ in range(2):
         dash.run(dash.app.state.watch.tick())
-    inbox = page.locator("#inbox-body")
+    inbox = page.locator("#your-turn")
     expect(inbox).to_contain_text("is still deciding this incident", timeout=15000)
     for name in ("Approve", "Reject"):
         expect(inbox.get_by_role("button", name=name)).to_be_disabled()

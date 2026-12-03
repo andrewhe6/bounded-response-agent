@@ -70,7 +70,9 @@ def test_choice_audited_and_only_block_approval_gets_grant(review, action, choic
     assert set(reads.paths) == {"/events?limit=100&after=0", "/health", "/rules", "/controls"}
     card = browser.get("/static/response.js").text  # the console's response card
     assert "This approval applies only to this action and target" in card
-    assert "Approve and execute: " in card and "less_disruptive_eligible" in card
+    assert "less_disruptive_eligible" in card and "your-turn-panel" in card  # DASH-4: its answer is under Your turn
+    turn = browser.get("/static/yourturn.js").text
+    assert "act.approve(item.source)" in turn and "'Approve'" in turn
 
 
 def current_grant_evidence(review):
