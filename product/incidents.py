@@ -41,6 +41,7 @@ MEMORY_INCIDENTS = 50  # kept in memory when the store is unavailable
 # SPEED-4: the incident an analysis beside the primary one belongs to, set for its task; None: the open incident.
 ACTIVE: ContextVar[str | None] = ContextVar("active_incident", default=None)
 MAX_STEPS = 160        # DASH-2: an incident's agent steps, the newest kept (the store keeps as many)
+MAX_CHANGES = 12       # DASH-12: the changes an incident applied, the newest kept
 
 
 def now_utc() -> datetime:
@@ -189,6 +190,17 @@ class IncidentLog:
                 listener(incident)
             except Exception:  # noqa: BLE001 - a listener never stops a close
                 pass
+
+    def changed(self, action: str) -> None:
+        """DASH-12: a change the system took, applied and verified, or a repair that restored it, on this task's
+        incident; the page marks one with no undo. It records only."""
+        here = self._here()
+        if here is None or type(action) is not str:
+            return
+        changes = here.setdefault("changes", [])
+        changes.append(action[:60])
+        del changes[:-MAX_CHANGES]
+        self._save(here)
 
     def time(self, stage: str, began: Any, ended: Any = None, *, note: str = "",
              incident_id: str | None = None) -> dict[str, Any] | None:

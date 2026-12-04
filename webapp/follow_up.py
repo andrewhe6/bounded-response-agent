@@ -246,7 +246,8 @@ class FollowUp(Stage):
             if entry.get("control_event_id") and entry["kind"] == "control":
                 async with self.review_lock:
                     status, error = await self.propose_rollback("agent", entry["control_event_id"])
-                self.watch.note("agent", f"the undo of {entry['action']} is proposed for your approval" if error is None
+                self.watch.note("wait" if error is None else "agent",
+                                f"the undo of {entry['action']} is proposed for your approval" if error is None
                                 else f"the undo of {entry['action']} couldn't be proposed: {error}")
             return False
         return True

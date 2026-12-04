@@ -607,6 +607,9 @@ def test_a_failed_order_service_is_repaired_after_approval(lab, watched):
     assert not any(text.startswith("rollback: restored: Order service") for text in log(browser, "agent"))
     events = [e["event_type"] for e in lab.journal.tail("audit", 30)]
     assert {"warehouse_repair_proposed", "warehouse_repair_rejected", "warehouse_rollback_approved"} <= set(events)
+    # DASH-12: the repair has no undo, so its incident is marked as having made a permanent change
+    repaired = next(item for item in browser.get("/api/incidents").json()["incidents"] if item["outcome"] == "restored")
+    assert "restart_order_service" in repaired["changes"] and repaired["permanent"] is True
 
 
 def test_a_repair_grant_runs_nothing_else(lab, watched):

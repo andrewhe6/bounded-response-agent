@@ -11,12 +11,16 @@ import { candidateWords } from '../../webapp/static/outcome.js';
 import { pageTitle, waitingCount } from '../../webapp/static/inbox.js';
 import { mapModel } from '../../webapp/static/map.js';
 import { nextStep, pipelineSteps, stepSeconds, timingLine } from '../../webapp/static/pipeline.js';
-import { stepRows, stepsShown } from '../../webapp/static/steps.js';
+import { followsNewest, stepRows, stepsShown } from '../../webapp/static/steps.js';
 import { VIEW_NAMES, viewFor } from '../../webapp/static/views.js';
 import { answeredWords, turnItems } from '../../webapp/static/yourturn.js';
 import { nextTheme, themeLabel } from '../../webapp/static/view.js';
 import { decisionModel } from '../../webapp/static/tabs/history.js';
 import { hourly } from '../../webapp/static/tabs/model.js';
+import { elapsed, isPermanent, mentionsPermanent, setPermanent } from '../../webapp/static/format.js';
+import { foldLines, foldWords } from '../../webapp/static/tabs/activity.js';
+import { boardModel, incidentRow, stageWords, waitingByIncident } from '../../webapp/static/board.js';
+import { historyRows } from '../../webapp/static/tabs/history.js';
 import { flowmapModel, historyModel, systemModel } from '../../webapp/static/tabs/system.js';
 
 // A connector's map as the overview carries it (N9): the topology, and the state now and after.
@@ -89,7 +93,7 @@ test('one line says what happens next', () => {
   assert.equal(nextStep(null), 'Nothing needs a response. Bounded Response keeps watching.');
   assert.match(nextStep({ status: 'open', stages: { detected: 'x' } }), /^Next: once the activity settles/);
   assert.equal(nextStep({ status: 'open', stages: { detected: 'x', assessed: 'y', proposed: 'z' } }, { kind: 'wait' }),
-    'Your turn: approve or reject it under Your turn, above.');
+    'Your turn: approve or reject it under Needs your decision.');
   assert.match(nextStep({ status: 'open', stages: { detected: 'x', verified: 'y' } }), /^Done: the control holds/);
   assert.equal(nextStep({ status: 'closed', outcome: 'contained', stages: { detected: 'x' } }),
     'Closed: contained. Bounded Response keeps watching.');
@@ -116,7 +120,7 @@ test('the model use tab names the hourly cap the instance has (D64), never that 
 test('the incident summary follows the current activity even without an open incident', () => {
   const closed = { status: 'closed', outcome: 'contained', stages: {} };
   for (const incident of [null, closed]) {
-    assert.equal(nextStep(incident, { kind: 'wait' }), 'Your turn: approve or reject it under Your turn, above.');
+    assert.equal(nextStep(incident, { kind: 'wait' }), 'Your turn: approve or reject it under Needs your decision.');
     for (const kind of ['down', 'off', 'busy']) {
       assert.equal(nextStep(incident, { kind, text: 'Current status' }), 'Current status');
     }
@@ -411,14 +415,165 @@ test('DASH-10: the address names a view, and an old tab or a panel goes to its v
   assert.deepEqual(viewFor(''), { view: 'now', part: null });
   assert.deepEqual(viewFor('#your-turn-panel'), { view: 'now', part: 'your-turn-panel' });
   assert.deepEqual(viewFor('#system'), { view: 'controls', part: null });
-  assert.deepEqual(viewFor('#map-panel'), { view: 'map', part: 'map-panel' });
+  assert.deepEqual(viewFor('#map-panel'), { view: 'now', part: 'map-panel' });
+  // DASH-12: the old Incidents and Activity log views lead where their content went
+  assert.deepEqual(viewFor('#incidents'), { view: 'history', part: null });
+  assert.deepEqual(viewFor('#activity'), { view: 'now', part: 'terminal-panel' });
+  assert.deepEqual(viewFor('#history'), { view: 'history', part: null });
   assert.deepEqual(viewFor('#nothing-here'), { view: 'now', part: null });
   assert.equal(new Set(VIEW_NAMES).size, VIEW_NAMES.length);
 });
 
-test("DASH-10: the Now view shows an open incident's steps, and points to the last one's otherwise", () => {
+test("DASH-10: the System panel shows an open incident's steps, and points to the last one's otherwise", () => {
   const view = { incident_id: 'INC-1', items: [] };
   assert.deepEqual(stepsShown(view, { incident_id: 'INC-1', status: 'open' }), { show: true, last: null });
   assert.deepEqual(stepsShown(view, null), { show: false, last: 'INC-1' });
   assert.deepEqual(stepsShown(null, null), { show: false, last: null });
+});
+
+
+// ----- DASH-12: the console -----
+
+const tick = (seq, time, base, extra = {}) => ({ seq, time, kind: 'scan', text: `${base} · 1 new event`,
+  tick: { base, new: 1, flagged: 0 }, ...extra });
+
+test('DASH-12: a stretch of scans folds into one line that counts its time, and freezes when something happens', () => {
+  const rows = foldLines([
+    tick(1, '2026-12-03T10:00:00Z', 'lab healthy'),
+    tick(2, '2026-12-03T10:00:02Z', 'lab healthy'),
+    tick(3, '2026-12-03T10:01:44Z', 'lab healthy'),
+    { seq: 4, time: '2026-12-03T10:01:45Z', kind: 'alert', text: 'flagged: an upload', incident: 'INC-AAAA0001' },
+    tick(5, '2026-12-03T10:01:46Z', 'lab healthy'),
+  ]);
+  assert.equal(rows.length, 3);
+  assert.equal(rows[0].fold, true);
+  assert.equal(rows[0].count, 3);
+  assert.equal(rows[0].events, 3);
+  assert.equal(rows[0].live, undefined);
+  assert.equal(foldWords(rows[0]), 'lasted 1m 44s · 3 checks · 3 new events');
+  assert.equal(rows[1].fold, false);
+  assert.equal(rows[1].incident, 'INC-AAAA0001');
+  assert.equal(rows[2].live, true);
+  assert.equal(foldWords(rows[2], new Date('2026-12-03T10:02:28Z')), 'running for 42 s · 1 check · 1 new event');
+});
+
+test('DASH-12: a wait goes on counting through the flags that come during it, as one line below them', () => {
+  const wait = (seq, time) => ({ ...tick(seq, time, 'Your turn: approve'), kind: 'wait', incident: 'INC-AAAA0001' });
+  const rows = foldLines([
+    wait(1, '2026-12-03T10:00:00Z'),
+    { seq: 2, time: '2026-12-03T10:00:01Z', kind: 'alert', text: 'flagged: rng-000002', incident: 'INC-AAAA0001' },
+    wait(3, '2026-12-03T10:00:02Z'),
+    { seq: 4, time: '2026-12-03T10:00:03Z', kind: 'alert', text: 'flagged: rng-000004', incident: 'INC-AAAA0001' },
+    wait(5, '2026-12-03T10:01:00Z'),
+  ]);
+  assert.deepEqual(rows.map((row) => [row.fold, row.count || null]), [[false, null], [false, null], [true, 3]]);
+  assert.equal(rows[2].live, true);
+  assert.equal(foldWords(rows[2], new Date('2026-12-03T10:01:30Z')), 'running for 1m 30s · 3 checks · 3 new events');
+});
+
+test('DASH-12: a line that repeats soon after is one line that counts the times, at its latest place', () => {
+  const join = (seq) => ({ seq, time: `2026-12-03T10:00:0${seq}Z`, kind: 'agent', text: '1 flagged event(s) join the request',
+    incident: 'INC-AAAA0001' });
+  const flag = (seq) => ({ seq, time: `2026-12-03T10:00:0${seq}Z`, kind: 'alert', text: `flagged: rng-00000${seq}` });
+  const rows = foldLines([join(1), flag(2), join(3), flag(4), join(5)]);
+  assert.deepEqual(rows.map((row) => [row.text, row.times || 1]), [
+    ['flagged: rng-000002', 1], ['flagged: rng-000004', 1], ['1 flagged event(s) join the request', 3]]);
+  assert.equal(rows[2].time, '2026-12-03T10:00:05Z');
+});
+
+test('DASH-12: a change of status, kind or incident starts a new fold', () => {
+  const rows = foldLines([
+    tick(1, '2026-12-03T10:00:00Z', 'lab healthy'),
+    tick(2, '2026-12-03T10:00:02Z', 'lab healthy · controls: Block'),
+    { ...tick(3, '2026-12-03T10:00:04Z', 'Your turn: approve'), kind: 'wait', incident: 'INC-AAAA0001' },
+    { ...tick(4, '2026-12-03T10:00:06Z', 'Your turn: approve'), kind: 'wait', incident: 'INC-AAAA0002' },
+  ]);
+  assert.deepEqual(rows.map((row) => row.count), [1, 1, 1, 1]);
+});
+
+test('DASH-12: elapsed time reads as seconds, minutes or hours', () => {
+  const from = '2026-12-03T10:00:00Z';
+  assert.equal(elapsed(from, new Date('2026-12-03T10:00:09Z')), '9 s');
+  assert.equal(elapsed(from, new Date('2026-12-03T10:01:42Z')), '1m 42s');
+  assert.equal(elapsed(from, new Date('2026-12-03T11:05:00Z')), '1h 05m');
+  assert.equal(elapsed('not a time'), '');
+});
+
+test('DASH-12: the overview names the actions with no undo, and a log line about one is marked', () => {
+  setLabels({ actions: { restart_order_service: 'Restart the order service' } });
+  setPermanent(['restart_order_service']);
+  assert.equal(isPermanent('restart_order_service'), true);
+  assert.equal(isPermanent('block_one_destination'), false);
+  assert.equal(mentionsPermanent('operator approved the repair: Restart the order service'), true);
+  assert.equal(mentionsPermanent('restart_order_service -> order-service waits'), true);
+  assert.equal(mentionsPermanent('block_one_destination applied'), false);
+  setPermanent('not a list');
+  assert.equal(isPermanent('restart_order_service'), true);
+  setPermanent([]);
+});
+
+const closed = (id, outcome, extra = {}) => ({ incident_id: id, title: `Incident ${id}`, status: 'closed', outcome,
+  opened_at: '2026-12-03T09:00:00Z', stages: { detected: '2026-12-03T09:00:00Z' }, decisions: [], ...extra });
+
+test('DASH-12: an incident row says its stage, its outcome, and when its change has no undo or lost its undo', () => {
+  setPermanent(['restart_order_service']);
+  const open = incidentRow({ incident_id: 'INC-1', status: 'open', stages: { detected: 'a', assessed: 'b', proposed: 'c' } });
+  assert.equal(open.state, 'open');
+  assert.equal(open.stage, 'Proposed');
+  assert.equal(stageWords({ stages: { authorized: 'x', detected: 'y' } }), 'Approved by policy');
+  const repaired = incidentRow(closed('INC-2', 'restored', { action: 'restrict_network_flow', changes: ['restart_order_service'] }));
+  assert.equal(repaired.permanent, true);  // the repair it applied has no undo
+  assert.equal(incidentRow(closed('INC-5', 'repair_rejected', { action: 'restart_order_service' })).permanent, false);
+  assert.equal(repaired.outcome, 'Restored');
+  const lost = incidentRow(closed('INC-3', 'contained', { decisions: [{ action: 'block_one_destination', undo_lost: 'changed since' }] }));
+  assert.equal(lost.undoLost, 'changed since');
+  assert.equal(lost.permanent, false);
+  const rejected = incidentRow(closed('INC-4', 'stood_down', { decisions: [{ action: 'restart_order_service', permanent: true, state: 'rejected' }] }));
+  assert.equal(rejected.permanent, false);  // rejected: nothing was changed
+  const applied = incidentRow(closed('INC-6', 'contained', { decisions: [{ action: 'restart_order_service', permanent: true, state: 'applied' }] }));
+  assert.equal(applied.permanent, true);
+  setPermanent([]);
+});
+
+test('DASH-12: what waits for you goes first, then the other open incidents', () => {
+  const overview = {
+    incident: { incident_id: 'INC-OPEN', status: 'open', title: 'Open', stages: { detected: 'a' } },
+    analysis: { running: false, beside: [{ incident_id: 'INC-SIDE', title: 'Beside', agent: 'investigation' }] },
+    response: { status: 'completed', proposal: { proposal_id: 'P1', action: 'block_one_destination', approval_required: true,
+      incident_id: 'INC-OPEN' } },
+    inbox: { waiting: [] }, restore: {},
+  };
+  assert.deepEqual([...waitingByIncident(overview)], [['INC-OPEN', 1]]);
+  const listed = [closed('INC-OLD', 'contained'), { incident_id: 'INC-SIDE', title: 'Beside', status: 'open', stages: {}, decisions: [] }];
+  const model = boardModel(overview, listed);
+  assert.deepEqual(model.needs.map((row) => row.id), ['INC-OPEN']);
+  assert.deepEqual(model.active.map((row) => [row.id, row.state]), [['INC-SIDE', 'working']]);
+  assert.deepEqual(Object.keys(model), ['needs', 'active']);  // closed ones are in History
+});
+
+test('DASH-12: History filters incidents by what came of them and by action', () => {
+  setPermanent(['restart_order_service']);
+  const incidents = [
+    closed('INC-A', 'restored', { permanent: true }),
+    closed('INC-B', 'contained', { action: 'block_one_destination', decisions: [{ action: 'block_one_destination', result: 'verified', undo_lost: 'changed since' }] }),
+    closed('INC-C', 'monitoring'),
+    { ...closed('INC-D', null), status: 'open' },
+  ];
+  assert.deepEqual(historyRows(incidents).map((row) => row.id), ['INC-A', 'INC-B', 'INC-C', 'INC-D']);
+  assert.deepEqual(historyRows(incidents, { which: 'permanent' }).map((row) => row.id), ['INC-A']);
+  assert.deepEqual(historyRows(incidents, { which: 'lost' }).map((row) => row.id), ['INC-B']);
+  assert.deepEqual(historyRows(incidents, { which: 'open' }).map((row) => row.id), ['INC-D']);
+  assert.deepEqual(historyRows(incidents, { which: 'none' }).map((row) => row.id), ['INC-A', 'INC-C']);
+  assert.deepEqual(historyRows(incidents, { actionName: 'block_one_destination' }).map((row) => row.id), ['INC-B']);
+  setPermanent([]);
+});
+
+test('DASH-12: the steps follow the newest unless the viewer scrolled up, and start at the newest for another incident', () => {
+  const list = { dataset: {}, scrollHeight: 1000, clientHeight: 300, scrollTop: 0 };
+  assert.equal(followsNewest(list, 'INC-1'), true);  // a new incident: at the newest
+  list.scrollTop = 700;
+  assert.equal(followsNewest(list, 'INC-1'), true);  // at the bottom: it follows
+  list.scrollTop = 200;
+  assert.equal(followsNewest(list, 'INC-1'), false);  // scrolled up to read: it stays
+  assert.equal(followsNewest(list, 'INC-2'), true);  // another incident
 });

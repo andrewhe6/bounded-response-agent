@@ -150,7 +150,7 @@ The [attach guide](docs/guides/attach.md) walks through each step.
 | `bounded-agent check <system>` | Check its setup; it says how to fix each problem and prints no secret |
 | `bounded-agent detach <system>` | Stop its instance and, after asking, remove its settings |
 
-In the dashboard, **Stage** names the stage of the loop, **Now** says what the instance is doing, and **YOUR
+In the dashboard, **Stage** names the stage of the loop, the bar at the top says what the instance is doing, and **YOUR
 TURN** marks what needs you. **Mode** is **Bounded autonomy**, **Approval only** or **Observe only**; switch
 at any time. [commands.md](docs/reference/commands.md) lists every command.
 

@@ -76,7 +76,7 @@ export function renderRestore(overview, act) {
       h('div', { class: 'actions' }, h('button', { type: 'button', class: 'ghost', disabled: (source.needed_by || []).length > 0,
         onclick: () => act.requestRestore(source) }, `Propose: ${actionLabel(source.action)}`)))),
     restore.status === 'proposed' && restore.proposal
-      ? h('p', { class: 'muted' }, 'Its undo waits for you under ', h('a', { href: '#your-turn-panel' }, 'Your turn'), '.') : null,
+      ? h('p', { class: 'muted' }, 'Its undo waits for you under ', h('a', { href: '#your-turn-panel' }, 'Needs your decision'), '.') : null,
     result ? h('details', null, h('summary', null, `The last undo or repair: ${humanize(result.status)}`),
       h('p', null, result.message),
       h('dl', { class: 'facts' },

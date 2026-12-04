@@ -115,7 +115,7 @@ The operations journal makes a crash safe.
 
 ## Where to see it
 
-- The dashboard's **Result** under the incident, **In effect** and **Your turn** for an undo, and the Connection view's operations.
+- The dashboard's **Result** in the incident's drawer, **In effect** and **Needs your decision** for an undo, and the Connection view's operations.
 - `bounded-agent approve <id>` waits for the real outcome and prints it.
 
 ## Code and tests

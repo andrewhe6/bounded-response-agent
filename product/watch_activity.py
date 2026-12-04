@@ -50,9 +50,24 @@ class WatchActivity(WatchState):
         now = now or self.clock()
         return self.last_seen is not None and now - self.last_seen <= DASHBOARD_TIMEOUT
 
-    def note(self, kind: str, text: str) -> None:
+    def note(self, kind: str, text: str, *, tick: dict[str, Any] | None = None, tagged: bool = True) -> None:
+        """One log line. DASH-12: a line says which incident it belongs to (the analysis's own, beside the open one,
+        or the open one), unless `tagged` is off; a scan's own line carries `tick` ({"base", "new", "flagged"}) so a
+        page can fold a stretch of them into one line that counts the time."""
         self.log_seq += 1
-        self.log.append({"seq": self.log_seq, "time": self.clock().isoformat(), "kind": kind, "text": text[:300]})
+        entry: dict[str, Any] = {"seq": self.log_seq, "time": self.clock().isoformat(), "kind": kind, "text": text[:300]}
+        incident = None
+        if tagged and self.incidents is not None:
+            try:
+                incident = self.incidents.current_id()
+            except Exception:
+                incident = None
+        if incident:
+            entry["incident"] = incident
+        if tick is not None:
+            entry["tick"] = {"base": str(tick.get("base", ""))[:200], "new": int(tick.get("new") or 0),
+                             "flagged": int(tick.get("flagged") or 0)}
+        self.log.append(entry)
 
     def view(self) -> dict[str, Any]:
         now = self.clock()

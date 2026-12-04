@@ -64,3 +64,24 @@ export function setupFolds(linked = '') {
     fold.addEventListener('toggle', () => keep(key, fold.open ? 'open' : 'closed'));
   }
 }
+
+// DASH-12: the sidebar folds to a slim rail (its button, the health dot and what waits) and opens again; the choice is
+// remembered for this viewer.
+export function setupSidebar() {
+  const button = document.getElementById('side-toggle');
+  if (!button) return;
+  const apply = (folded) => {
+    document.body.classList.toggle('side-collapsed', folded);
+    button.setAttribute('aria-expanded', folded ? 'false' : 'true');
+    const words = folded ? 'Open the sidebar' : 'Collapse the sidebar';
+    button.setAttribute('aria-label', words);
+    button.title = words;
+    button.firstElementChild.textContent = folded ? '\u00bb' : '\u00ab';
+  };
+  apply(stored('bra.sidebar') === 'folded');
+  button.addEventListener('click', () => {
+    const folded = !document.body.classList.contains('side-collapsed');
+    keep('bra.sidebar', folded ? 'folded' : 'open');
+    apply(folded);
+  });
+}

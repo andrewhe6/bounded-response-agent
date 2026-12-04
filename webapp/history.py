@@ -22,6 +22,7 @@ from product import autonomy, decision_history, techniques
 from product.detection.rules import lookup
 from product.integration import served_system
 from product.precedents import TOOL, views
+from webapp import permanence
 from webapp.state import Stage
 
 NO_STORE = {"Cache-Control": "no-store"}
@@ -249,12 +250,14 @@ class DecisionHistory(Stage):
             change["caution"] = {"kind": kind, "at": now}
         self.settle_decision(decision["decision_id"], change, {"proposal_id": decision["decision_id"]})
 
-    def history_undo_outcome(self, rollback: dict[str, Any], status: str) -> None:
+    def history_undo_outcome(self, rollback: dict[str, Any], status: str, reason: Any = None) -> None:
         decision = self.store.decision(rollback["source_proposal_id"]) if rollback.get("source_proposal_id") else None
         if decision is not None and (decision.get("undo") or {}).get("rollback_id") == rollback["rollback_id"]:
             self.settle_decision(decision["decision_id"], {"undo": {
                 **decision["undo"], "status": "restored" if status in (
-                    "restored", "path_restored_mission_not_restored") else status}})
+                    "restored", "path_restored_mission_not_restored") else status,
+                # DASH-12: why an undo was refused, so the page can say when it no longer can be
+                **({"reason": str(reason)[:60]} if reason and status not in ("restored",) else {})}})
 
     # ----- reading -----
 
@@ -332,7 +335,10 @@ class DecisionHistory(Stage):
         return {**{key: item.get(key) for key in ("decision_id", "created_at", "incident_id", "action", "target", "state",
                                                   "selected_by", "caution", "acts_on")},
                 "label": self.connector.catalog.label(item.get("action")),
-                "result": decision_history.outcome_words(item, now), "came_back": decision_history.came_back(item, now)}
+                "result": decision_history.outcome_words(item, now), "came_back": decision_history.came_back(item, now),
+                # DASH-12: a change with no undo, and one whose undo the system no longer allows
+                "permanent": permanence.permanent(self.connector.catalog, item.get("action")),
+                "undo_lost": permanence.undo_lost(item)}
 
     async def history_export(self, request: Request) -> Any:
         """D71 (DASH-6a): `history --export` as a download: every decision as one JSONL line, oldest first, the record's

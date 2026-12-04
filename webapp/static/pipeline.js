@@ -3,7 +3,7 @@
 // that says what happens next.
 
 import { byId, fill, h, show } from './dom.js';
-import { actionLabel, humanize, localTime, seconds } from './format.js';
+import { actionLabel, humanize, localTime, readable, seconds } from './format.js';
 
 export const STEPS = [
   { keys: ['detected'], label: 'Flagged' },
@@ -16,6 +16,20 @@ export const STEPS = [
   { keys: ['restored'], label: 'Undone' },
 ];
 
+// DASH-12: what each stage means, in plain words, for its tooltip.
+const HINTS = {
+  Flagged: 'The Detection agent saw unusual activity. A flag asks for a look; it is never proof.',
+  Analyzed: 'The Investigation agent read the evidence and said what it shows.',
+  Proposed: 'The Response agent, or trusted code, picked the least disruptive option that stops it.',
+  Approved: 'You approved it, or the policy let it run by itself within its limits.',
+  Applying: 'The Execution agent is sending exactly that control, once.',
+  Verified: 'A fresh read shows the control took effect and the business still works.',
+  'Undo offered': 'After a quiet period, Bounded Response offers to undo its own control.',
+  Undone: 'The undo or repair brought the system back.',
+  'Rolled back': 'The control didn’t hold, or it hurt the business, so it was taken back at once.',
+  'Approved by policy': 'The pinned policy let it run without you, within its automatic limits.',
+};
+
 // What each last-reached status means for the operator. `wait` is "your turn".
 const NEXT = {
   detected: 'Next: once the activity settles, the Investigation agent reads the evidence and the Response agent picks an option.',
@@ -26,13 +40,13 @@ const NEXT = {
   executing: 'Now: the Execution agent is applying the control and verifying it.',
   verified: 'Done: the control holds and the mission still holds. After a quiet period Bounded Response offers to undo it.',
   rolled_back: 'The control did not hold, so it was rolled back at once. See its Result below.',
-  undo_proposed: 'Next: your answer to the undo, under Your turn.',
+  undo_proposed: 'Next: your answer to the undo, under Needs your decision.',
   restored: 'Back to normal.',
 };
 
 // Pure: one plain sentence for the operator, from the incident and what the instance is doing.
 export function nextStep(incident, activity = {}) {
-  if (activity.kind === 'wait') return 'Your turn: approve or reject it under Your turn, above.';
+  if (activity.kind === 'wait') return 'Your turn: approve or reject it under Needs your decision.';
   if (['down', 'off', 'busy'].includes(activity.kind)) return activity.text || 'Check the status above.';
   if (!incident) return 'Nothing needs a response. Bounded Response keeps watching.';
   if (incident.status !== 'open') return `Closed: ${humanize(incident.outcome).toLowerCase()}. Bounded Response keeps watching.`;
@@ -102,7 +116,7 @@ export function renderPipeline(incident, activity) {
     const took = step.reached ? stepSeconds(incident, step.key) : '';
     return h('li', {
       class: [step.reached && 'reached', step.current && 'current', step.failed && 'failed', step.skipped && 'skipped'],
-      'aria-current': step.current ? 'step' : null,
+      'aria-current': step.current ? 'step' : null, title: HINTS[step.label] || null,
     }, h('strong', null, step.label), h('span', null, step.reached ? localTime(step.at) : step.skipped ? 'skipped' : '–'),
     took ? h('span', { class: 'took', title: 'How long this step took' }, took) : null);
   }));
@@ -116,7 +130,7 @@ export function renderPipeline(incident, activity) {
     title.textContent = '';
     return;
   }
-  const parts = [incident.title];
+  const parts = [readable(incident.title)];
   if (incident.action) parts.push(actionLabel(incident.action));
   if (incident.status !== 'open') parts.push(`closed: ${humanize(incident.outcome)}`);
   title.textContent = parts.filter(Boolean).join(' · ');

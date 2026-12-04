@@ -36,6 +36,7 @@ The examples are for Windows PowerShell; on bash use `.venv/bin/python`.
 | The `bounded-agent` command in the clone | `.venv\Scripts\python.exe -m pip install -e .`, then `bounded-agent ...` |
 | Setup check from a clone, without or with the lab | `.venv\Scripts\python.exe dev\check_setup.py --no-lab` |
 | Warehouse lab and an instance together | `.venv\Scripts\python.exe dev\demo.py up`, then `status` and `down`; `up --fresh` gives the instance a new runtime folder, so no earlier run's decisions carry over |
+| The dashboard preview, for working on the page (DASH-12): the vendored warehouse lab in process, scripted agents, no Docker or model | `.venv\Scripts\python.exe dev\preview.py` (the page on 8790, its lab console on 8791; a static change shows on reload, a Python one needs a restart), `... stop` |
 | Attach, then let it act | `bounded-agent attach --yes`, `bounded-agent review <system>` |
 | Build the release wheel, from a copy of the tree | as `tests/program/test_install.py` does: `setuptools.build_meta.build_wheel` in the copy (it writes beside its sources); `powershell -ExecutionPolicy ByPass -File install\install.ps1 <wheel>` installs it with uv, and with no wheel named it builds and installs this clone; `uv tool uninstall bounded-response-agent` removes it |
 | A vendored copy of the contract kit | `.venv\Scripts\python.exe dev\vendor_kit.py --check <folder>` |

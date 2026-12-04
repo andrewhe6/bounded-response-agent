@@ -1,6 +1,7 @@
 // The dashboard: one /api/overview poll per second. A sidebar moves between views (DASH-10); a view loads when opened
-// and refreshes while open. Every change to the system goes through the server's exact-approval routes; the page holds
-// no grant.
+// and refreshes while open. DASH-12: the System panel is a console of the incidents, the map and the terminal, an incident
+// opens in a drawer, and a request bar says what waits for you on every view. Every change to the system goes through
+// the server's exact-approval routes; the page holds no grant.
 
 import { get, post } from './api.js';
 import { byId, fill, h, show } from './dom.js';
@@ -8,21 +9,22 @@ import { approvalBody, renderResponse } from './response.js';
 import { confirmDialog } from './dialog.js';
 import { setupExplain } from './explain.js';
 import { pageTitle, requestWords, waitingCount } from './inbox.js';
-import { renderYourTurn } from './yourturn.js';
-import { setupFolds, setupTheme } from './view.js';
+import { renderYourTurn, turnItems } from './yourturn.js';
+import { loadBoard, renderBoard, setupBoard } from './board.js';
+import { chosenIncident, openDecision, openIncident, renderDrawer, setupDrawer } from './drawer.js';
+import { setupFolds, setupSidebar, setupTheme } from './view.js';
 import { addNotice, outcomeNotices, setupNotices } from './notices.js';
 import { setupKeys } from './yourturn.js';
-import { actionLabel, countdown, setLabels, zoneLabel } from './format.js';
+import { actionLabel, countdown, isPermanent, setLabels, setPermanent, zoneLabel } from './format.js';
 import { MODES, renderHeader } from './header.js';
 import { renderMap } from './map.js';
 import { renderOutcome, renderRestore } from './outcome.js';
 import { renderPipeline } from './pipeline.js';
 import { renderSteps } from './steps.js';
-import { addLog, logCursor, setupActivity } from './tabs/activity.js';
+import { addLog, logCursor, setupActivity, tickTerminal } from './tabs/activity.js';
 import { loadAudit } from './tabs/audit.js';
 import { highlight, loadEvidence } from './tabs/evidence.js';
-import { chooseDecision, loadHistory } from './tabs/history.js';
-import { loadIncidents } from './tabs/incidents.js';
+import { loadHistory, setupHistory } from './tabs/history.js';
 import { loadModelUse } from './tabs/model.js';
 import { loadSystem } from './tabs/system.js';
 import { VIEW_NAMES, viewFor } from './views.js';
@@ -30,10 +32,12 @@ import { VIEW_NAMES, viewFor } from './views.js';
 // Q26a: a rejection may carry the operator's reason, at most 300 characters; Bounded Response hands it to
 // the Response agent as the operator's note, data and never an instruction.
 function reasonBox() {
-  const box = h('textarea', { id: 'reject-reason', maxlength: '300', rows: '3' });
+  const box = h('textarea', { id: 'reject-reason', maxlength: '300', rows: '3', 'aria-describedby': 'reject-reason-hint',
+    placeholder: 'For example: too disruptive during business hours' });
   return {
-    parts: [h('label', { for: 'reject-reason' }, 'Why? (optional; the Response agent reads it as your note, never as an instruction)'),
-      box],
+    parts: [h('div', { class: 'field' },
+      h('label', { for: 'reject-reason' }, 'Why? ', h('span', { class: 'muted' }, '(optional)')), box,
+      h('p', { class: 'hint', id: 'reject-reason-hint' }, 'The Response agent reads it as your note, never as an instruction. At most 300 characters.'))],
     value: () => (box.value.trim() ? { reason: box.value.trim().slice(0, 300) } : {}),
   };
 }
@@ -57,11 +61,16 @@ function answerNotes(view) {
 
 const POLL_MS = 1000;
 const VIEW_REFRESH_MS = 5000;
-// What each view loads when it opens, and again every few seconds while it is open; the Now view and the activity
+// What each view loads when it opens, and again every few seconds while it is open; the System panel and the activity
 // log follow the poll itself.
 const system = (data) => loadSystem(data, actions);
-const VIEWS = { now: null, incidents: loadIncidents, history: loadHistory, evidence: loadEvidence, activity: null,
-  audit: loadAudit, controls: system, policy: system, map: system, model: loadModelUse, connection: system };
+const now = async (data) => {  // DASH-12: the incident list, and an incident beside the open one, every few seconds
+  await loadBoard();
+  renderBoard(data, chosenIncident());
+  renderDrawer(data, { refresh: true });
+};
+const VIEWS = { now, history: loadHistory, evidence: loadEvidence, audit: loadAudit, controls: system, policy: system,
+  map: system, model: loadModelUse, connection: system };
 let overview = null;
 let activeView = 'now';
 let viewLoaded = 0;
@@ -72,13 +81,14 @@ function flash(message) {
   banner.textContent = message;
   show(banner, true);
   window.clearTimeout(flash.timer);
-  flash.timer = window.setTimeout(() => show(banner, false), 9000);
+  flash.timer = window.setTimeout(() => show(banner, false), 5000);  // DASH-12: as long as a notice
 }
 
 async function act(work) {
   try {
     const done = await work();
-    if (typeof done === 'string') addNotice('ok', done);  // DASH-5: what was answered, until you dismiss it
+    // DASH-5: what was answered; DASH-12: as a toast that fades, a rejection in the neutral tone
+    if (typeof done === 'string') addNotice(/^Rejected/.test(done) ? 'info' : 'ok', done);
   } catch (error) {
     flash(error.message || 'The request failed.');
     addNotice('bad', `Refused: ${error.message || 'the request failed'}`);
@@ -86,10 +96,14 @@ async function act(work) {
   poll();
 }
 
+// DASH-12: a change with no undo asks for one more tick in its confirmation.
+const ACKNOWLEDGE = "I understand this change can't be undone.";
+const lasting = (action) => (isPermanent(action) ? ACKNOWLEDGE : null);
+
 const actions = {
   approve: (proposal) => act(async () => {
     const ok = await confirmDialog({ title: 'Approve and execute?', body: approvalBody(proposal),
-      confirm: `Approve: ${actionLabel(proposal.action)}` });
+      confirm: `Approve: ${actionLabel(proposal.action)}`, acknowledge: lasting(proposal.action) });
     if (!ok) return;
     const reply = await post('/api/response/review', { proposal_id: proposal.proposal_id, action: proposal.action,
       target: proposal.target, choice: 'approve', execute: true });
@@ -110,7 +124,7 @@ const actions = {
     const approve = choice === 'approve';
     const note = reasonBox();
     const ok = await confirmDialog({ title: approve ? 'Approve and execute?' : 'Reject this request?', danger: !approve,
-      confirm: approve ? 'Approve' : 'Reject',
+      confirm: approve ? 'Approve' : 'Reject', acknowledge: approve ? lasting(item.action) : null,
       body: [h('p', { class: 'lead' }, requestWords(item)), h('p', { class: 'muted' }, approve
         ? 'It is checked again first; the Execution agent then applies exactly this, once.' : 'Nothing changes in the system.'),
         ...(approve ? [] : note.parts)] });
@@ -136,6 +150,7 @@ const actions = {
     const approve = choice === 'approve';
     const ok = await confirmDialog({
       title: approve ? 'Approve this undo or repair?' : 'Reject it?', danger: !approve, confirm: approve ? 'Approve' : 'Reject',
+      acknowledge: approve ? lasting(proposal.action) : null,
       body: [h('p', { class: 'lead' }, actionLabel(proposal.action)), h('p', null, 'Target ', h('code', null, proposal.target)),
         h('p', { class: 'muted' }, approve ? 'The Execution agent applies it and verifies the path and the mission separately.'
           : 'Nothing changes; you can ask for it again later.')] });
@@ -151,10 +166,8 @@ const actions = {
     highlight(ids);
     go('evidence');
   },
-  showDecision: (id) => {
-    chooseDecision(id);
-    go('history');
-  },
+  showDecision: (id) => openDecision(id, overview),
+  openIncident: (id) => openIncident(id, overview),
   analyze: () => act(async () => {  // `analyze <system>`
     await post('/api/analysis/start', { minutes: ((overview && overview.watch) || {}).window_minutes || 60,
       mode: (overview && overview.connector && overview.connector.id) || '' });
@@ -215,15 +228,40 @@ function tickCountdowns(now = new Date()) {
   }
 }
 
+// DASH-12: the bar that says, on every view, what waits for you and for which incident.
+function renderAttention() {
+  const items = turnItems(overview);
+  const bar = byId('attention');
+  show(bar, items.length > 0);
+  show(byId('review-action'), false);  // the bar says it instead
+  const current = (overview.incident || {}).incident_id || null;
+  once('attention', items.map((item) => [item.id, item.incident, item.words, item.expires]), () => {
+    if (!items.length) return;
+    const first = items[0];
+    const incidents = [...new Set(items.map((item) => item.incident || current).filter(Boolean))];
+    fill(byId('attention-text'), items.length === 1
+      ? [first.incident || current ? `${first.incident || current} · ` : '', first.words,
+        isPermanent(first.action) ? ' · permanent, no undo' : '',
+        first.expires ? h('span', { class: 'muted', 'data-countdown': first.expires, 'data-prefix': ' · expires in ' }) : null]
+      : `${items.length} requests wait for you${incidents.length ? ` (${incidents.join(', ')})` : ''}`);
+    bar.classList.toggle('permanent', items.some((item) => isPermanent(item.action)));
+  });
+}
+
 function render() {
   const connector = overview.connector || {};
   setLabels(connector.labels);
+  setPermanent(overview.permanent_actions);
   if (connector.mission) byId('glossary-mission').textContent = connector.mission;
   renderHeader(overview);
   document.title = pageTitle(overview);  // Z1d: the tab counts what waits
-  const waiting = waitingCount(overview);  // DASH-10: and so does the sidebar's Now
+  const waiting = waitingCount(overview);  // DASH-10: and so does the sidebar's System panel
   show(byId('nav-waiting'), waiting > 0);
   once('nav-waiting', waiting, () => fill(byId('nav-waiting'), String(waiting), h('span', { class: 'sr-only' }, ' waiting')));
+  // DASH-12: the folded sidebar's rail shows the health and what waits
+  show(byId('rail-waiting'), waiting > 0);
+  once('rail-waiting', waiting, () => fill(byId('rail-waiting'), String(waiting), h('span', { class: 'sr-only' }, ' waiting for you')));
+  byId('rail-dot').className = `${byId('health-dot').className} rail-dot`;
   byId('system-name').textContent = connector.title || 'The connected system';
   once('modes', overview.autonomy || {}, () => renderModeNotes((overview.autonomy || {}).eligible_actions || []));
   once('pipeline', [overview.incident, overview.activity],
@@ -234,7 +272,18 @@ function render() {
   const previewable = Boolean(overview.map && overview.map.after);
   show(byId('effect-toggle-label'), previewable);
   const preview = previewable && byId('effect-toggle').checked;
-  once('map', [overview.map, preview], () => renderMap(overview, preview));
+  // DASH-12: a system whose connector draws no more than itself has no map to show; the terminal takes the room
+  const mapped = Object.keys(((overview.map || {}).topology || {}).nodes || {}).length > 1;
+  show(byId('map-panel'), mapped);
+  byId('map-panel').parentElement.classList.toggle('no-map', !mapped);
+  const lastingPreview = preview && isPermanent(response.proposal && response.proposal.action);
+  once('map', [overview.map, preview, lastingPreview], () => {
+    renderMap(overview, preview);
+    // DASH-12: what approving a change with no undo would leave, in the permanent style
+    for (const node of document.querySelectorAll('#map .badge.preview, #map .edge.preview, #map .node.preview')) {
+      node.classList.toggle('permanent', lastingPreview);
+    }
+  });
   once('response', [response, overview.analysis && overview.analysis.investigation && overview.analysis.investigation.report],
     () => renderResponse(overview, actions));
   once('outcome', overview.execution, () => renderOutcome(overview));
@@ -242,8 +291,12 @@ function render() {
   once('your-turn', [overview.response, overview.inbox, overview.restore,
     overview.analysis && overview.analysis.investigation && overview.analysis.investigation.report],
   () => renderYourTurn(overview, actions));
+  renderAttention();
+  renderBoard(overview, chosenIncident());
+  renderDrawer(overview);
   tickCountdowns();
   addLog(overview);
+  tickTerminal();
 }
 
 async function poll() {
@@ -361,10 +414,14 @@ function start() {
   header.append(h('p', { class: 'banner', id: 'server-banner', role: 'alert', hidden: true }),
     h('p', { class: 'banner', id: 'action-banner', role: 'alert', hidden: true }));
   setupTheme();
+  setupSidebar();
   setupNotices();
-  setupKeys(actions, () => activeView === 'now');  // the keys answer only what the Now view shows
+  setupKeys(actions, () => activeView === 'now');  // the keys answer only what the System panel shows
   setupExplain();
-  setupActivity();
+  setupActivity(actions.openIncident);
+  setupBoard(actions.openIncident);
+  setupHistory(actions.openIncident);
+  setupDrawer();
   setupViews();
   setupHeader();
   setupFolds();

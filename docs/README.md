@@ -72,6 +72,7 @@ line for each decision in force.
 - [0007](decisions/0007-revision-16.md): faster and clearer: fewer areas, a decision only once the Response agent
   is done, the agents' steps on the page, and every action in both places
 - [0008](decisions/0008-tier-2.md): tier 2's build: agent contract 1.4.0, events as they arrive, and contain first
+- [0009](decisions/0009-permanent-changes.md): proposed: changes with no undo, never automatic, ranked last
 
 [CHECKLIST.md](../CHECKLIST.md) is the plan: open work only, by priority.
 

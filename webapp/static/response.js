@@ -5,7 +5,7 @@
 
 import { decidingWords } from './inbox.js';
 import { byId, fill, h, show } from './dom.js';
-import { FUNCTIONS, actionLabel, humanize, localTime, preconditionLabel, shortFlow, shortId } from './format.js';
+import { FUNCTIONS, actionLabel, humanize, isPermanent, localTime, preconditionLabel, shortFlow, shortId } from './format.js';
 
 const STOPPED = {
   stale_evidence: 'This proposal expired, or the system changed under it, so it no longer applies.',
@@ -342,7 +342,7 @@ export function renderResponse(overview, act) {
   else chip(monitoring ? 'Monitoring' : humanize(response.status), null);
   if (awaiting && !monitoring) {
     fill(body, h('p', null, h('strong', null, actionLabel(proposal.action)), proposal.target ? ` · ${proposal.target}` : '',
-      ': it waits for you under ', h('a', { href: '#your-turn-panel' }, 'Your turn'),
+      ': it waits for you under ', h('a', { href: '#your-turn-panel' }, 'Needs your decision'),
       response.deciding ? `, once it can be answered. ${decidingWords(response.deciding)}` : ', where its card shows why and every option.'));
     return;
   }
@@ -356,5 +356,7 @@ export function approvalBody(proposal) {
     h('p', { class: 'lead' }, actionLabel(proposal.action)),
     h('p', null, 'Target ', h('code', null, proposal.target)),
     h('p', { class: 'muted' }, proposal.mission_impact),
-    h('p', { class: 'muted' }, 'This approval applies only to this action and target. You can request an undo later; it also needs your approval.')];
+    isPermanent(proposal.action)
+      ? h('p', { class: 'notice perm' }, 'This approval applies only to this action and target. This change has no undo: once applied, it stays.')
+      : h('p', { class: 'muted' }, 'This approval applies only to this action and target. You can request an undo later; it also needs your approval.')];
 }

@@ -226,3 +226,33 @@ def test_no_analysis_acts_automatically_on_a_target_another_running_one_proposes
     finally:
         SLOT.reset(token)
         s.app.state.analysis_task = None
+
+
+def test_a_sweep_while_the_analysis_beside_captures_its_evidence_leaves_its_incident_open(s, monkeypatch):
+    """DASH-12 found it with several attacks at once: the incident beside the running analysis was closed as answered
+    by a sweep that ran while its evidence was still being captured, before its analysis had a task."""
+    gate, started = hold_the_primary(s, monkeypatch), started_beside(s)
+    dashboard = s.app.state.dashboard
+    primary = primary_running(s)
+    capturing, real = threading.Event(), dashboard.connector.capture
+    swept: list[str] = []
+
+    async def capture(*args, **kwargs):
+        capturing.set()
+        for incident_id, incident in list(s.app.state.incidents.side.items()):
+            dashboard.sweep_side()  # the watch's sweep, while the capture is awaited
+            swept.append(incident_id if incident_id in s.app.state.incidents.side else "")
+        return await real(*args, **kwargs)
+    monkeypatch.setattr(dashboard.connector, "capture", capture)
+    s.choice.update(action="disable_account", target="carol")
+    s.system.failures(OTHER, 6, user="carol")
+    scan(s)
+    scan(s)
+    assert capturing.is_set() and len(started) == 1
+    side_incident = started[0].analysis_incident
+    assert swept == [side_incident]  # still open after the sweep
+    s.browser.portal.call(lambda: started[0].task)
+    assert s.browser.get(f"/api/incidents/{side_incident}").json()["status"] == "open"
+    waiting = s.browser.get("/api/inbox").json()["waiting"]
+    assert [(item["action"], item["incident_id"]) for item in waiting] == [("disable_account", side_incident)]
+    finish(s, gate, primary)

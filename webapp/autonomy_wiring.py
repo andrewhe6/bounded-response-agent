@@ -556,7 +556,7 @@ class AutonomyWiring(Stage):
         self.history_automatic(proposal, result)
         # Worth a line only when autonomy could have acted: an eligible action with the switch on.
         if proposal["action"] in autonomy.eligible_actions(policy, self.connector.catalog) and self.autonomy_on():
-            self.watch.note("agent", f"not automatic: {proposal['action']}: {result['reason']}; "
+            self.watch.note("wait", f"not automatic: {proposal['action']}: {result['reason']}; "
                                      "it waits for your approval")
             self.incident("autonomy_declined", f"not automatic: {proposal['action']}: {result['reason']}",
                           refs={"proposals": [proposal["proposal_id"]]})

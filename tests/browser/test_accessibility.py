@@ -54,17 +54,26 @@ def test_the_dashboard_has_no_accessibility_violation(dash, audited):
     expect(audited.locator("#your-turn")).to_contain_text("Disable one account")
     audited.locator("#your-turn li.turn").get_by_text("Details: why, what it costs, every option").click()
     # DASH-10: every view, in both themes
-    for view in ("now", "incidents", "history", "evidence", "activity", "audit", "controls", "policy", "map", "model",
-                 "connection"):
+    for view in ("now", "history", "evidence", "audit", "controls", "policy", "map", "model", "connection"):
         audited.locator(f'.side-nav a[data-view="{view}"]').click()
         expect(audited.locator(f"#view-{view}")).to_be_visible()
         for scheme in ("light", "dark"):
             audited.emulate_media(color_scheme=scheme)
             found = violations(audited)
             assert found == [], (view, scheme, json.dumps(found, indent=1))
+    # DASH-12: the incident drawer, open over the page
+    audited.locator('.side-nav a[data-view="now"]').click()
+    audited.locator("#your-turn li.turn button.inc").click()
+    expect(audited.locator("#incident-drawer")).to_be_visible()
+    for scheme in ("light", "dark"):
+        audited.emulate_media(color_scheme=scheme)
+        found = violations(audited)
+        assert found == [], ("drawer", scheme, json.dumps(found, indent=1))
 
 
-def test_the_keys_answer_through_the_confirmation_and_a_notice_stays_until_read(dash, page):
+def test_the_keys_answer_through_the_confirmation_and_a_notice_fades_away(dash, page):
+    """DASH-5's keys and notices; DASH-12: a notice is a toast that fades after about five seconds, waits while the
+    pointer is on it, and goes at once with its Dismiss button."""
     page.goto(dash.url)
     page.wait_for_timeout(1200)  # the page's first look: nothing is new yet
     waiting_disable(dash)
@@ -75,12 +84,17 @@ def test_the_keys_answer_through_the_confirmation_and_a_notice_stays_until_read(
     expect(dialog).to_be_visible()  # the key asks first, as the button does
     dialog.get_by_role("button", name="Approve").click()
     notice = page.locator("#notices")
-    expect(notice).to_contain_text("Approved: Disable one account on dana")
+    approved = notice.locator(".toast", has_text="Approved: Disable one account on dana")
+    expect(approved).to_have_count(1)
     expect(notice).to_contain_text("Applied and verified", timeout=15000)
-    page.wait_for_timeout(2500)  # several polls later, still there
-    expect(notice).to_contain_text("Approved: Disable one account on dana")
-    notice.get_by_role("button", name="Dismiss: Approved: Disable one account on dana; the Execution agent applies it.").click()
-    expect(notice).not_to_contain_text("Approved: Disable one account")
+    expect(approved).to_have_count(0, timeout=8000)  # faded on its own
+    verified = notice.locator(".toast", has_text="Applied and verified")
+    if verified.count():
+        verified.hover()  # it waits while the pointer is on it
+        page.wait_for_timeout(5500)
+        expect(verified).to_have_count(1)
+        verified.get_by_role("button", name="Dismiss: Applied and verified: Disable one account on dana.").click()
+        expect(verified).to_have_count(0)
     assert dash.system.disabled == {"dana"} and page.problems == []
 
 
