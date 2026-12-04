@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from typing import Any, Callable
 
 from product import skills
+from product.model_calls import MAX_RETRY_AFTER
 from product.watch_state import NO_SKILLS, PAUSES, RETRY_REFUSED, UNREACHABLE, UNREACHED
 from product.watch_state import WatchState
 
@@ -25,10 +26,16 @@ class WatchRetries(WatchState):
         if not self.pending:
             return
         pause = PAUSES[min(self.tries, len(PAUSES) - 1)]
+        # RUN-6: a rate limit's provider may ask for a longer wait; it never makes the next try come sooner
+        asked = (stopped or {}).get("retry_after")
+        asked = asked if type(asked) is int and 0 < asked <= MAX_RETRY_AFTER else None
+        if asked is not None and timedelta(seconds=asked) > pause:
+            pause = timedelta(seconds=asked)
         self.tries += 1
         self.retry_at = now + pause
         line = (f"{self.kept_why}, so nothing is proposed: {len(self.pending)} flagged event(s) are kept and "
-                f"tried again in {int(pause.total_seconds())} seconds (try {self.tries + 1})")
+                f"tried again in {int(pause.total_seconds())} seconds (try {self.tries + 1})"
+                + (f"; the model's provider asked to wait {asked} seconds" if asked is not None else ""))
         self.note("warn", line)
         if self.tries == 1:
             self._incident("analysis_kept", line)

@@ -25,7 +25,7 @@ from product import aliases, paths, skills, techniques
 # A model call's bounds are in product/model_calls.py (CODE-4); what this module and its callers use of them is
 # imported here, as before.
 from product.model_calls import (BUDGET_MESSAGE, MAX_TOOL_RESULT_BYTES, MODEL_TIMEOUT_SECONDS,
-                                 RUN_BUDGET, TOOL_TIMEOUT_SECONDS, _tool, capped, model_error_retryable,
+                                 RUN_BUDGET, TOOL_TIMEOUT_SECONDS, _tool, capped, model_error_retryable, model_retry_after,
                                  model_refused)
 from product.model_calls import (MAX_MODEL_JSON_BYTES as MAX_MODEL_JSON_BYTES, ROUND_CAP as ROUND_CAP,
                                  RUN_CALLS as RUN_CALLS, RunBudget as RunBudget, _json_object as _json_object)
@@ -216,11 +216,12 @@ class InvestigationRunner:
 
     def _result(self, status: str, message: str, *, report: dict[str, Any] | None = None,
                 api_rounds: int = 0, model_tool_calls: int = 0,
-                retryable: bool | None = None) -> dict[str, Any]:
+                retryable: bool | None = None, retry_after: int | None = None) -> dict[str, Any]:
         return {"status": status, "message": message, "report": report, "trace": list(self.trace),
                 "retryable": status in {"model_unavailable", "model_output_invalid"} if retryable is None else retryable,
                 "model": self.settings.model, "api_rounds": api_rounds,
-                "model_tool_calls": model_tool_calls}
+                "model_tool_calls": model_tool_calls,
+                **({"retry_after": retry_after} if retry_after is not None else {})}  # RUN-6: the provider's wait
 
     async def _call(self, name: str, args: dict[str, Any], selected_by: str) -> dict[str, Any]:
         began = time.monotonic()
@@ -364,7 +365,7 @@ class InvestigationRunner:
                                   "seconds": round(time.monotonic() - asked, 3)})
                 except (OpenAIError, TimeoutError) as error:
                     return self._result("model_unavailable", "The model request failed or timed out.",
-                                        retryable=model_error_retryable(error),
+                                        retryable=model_error_retryable(error), retry_after=model_retry_after(error),
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                 finally:
                     if budget is not None:

@@ -68,7 +68,8 @@ class WatchWiring(Stage):
                 "investigation": {"status": self.investigation_state["status"], "message": self.investigation_state.get("message", ""),
                             "risk_level": report.get("risk_level"),
                             "api_rounds": self.investigation_state.get("api_rounds", 0),
-                            "retryable": bool(self.investigation_state.get("retryable"))},
+                            "retryable": bool(self.investigation_state.get("retryable")),
+                            "retry_after": self.investigation_state.get("retry_after")},
                 "response": {"status": self.response_state["status"], "message": self.response_state.get("message", ""),
                              "action": proposal.get("action"), "target": proposal.get("target"),
                              "proposal_id": proposal.get("proposal_id"),
@@ -76,6 +77,7 @@ class WatchWiring(Stage):
                              "fixed_order": (proposal.get("fixed_order") or {}).get("why"),
                              "api_rounds": self.response_state.get("api_rounds", 0),
                              "retryable": bool(self.response_state.get("retryable")),
+                             "retry_after": self.response_state.get("retry_after"),
                              "stale_reason": self.response_state.get("stale_reason"),
                              "expires_at": proposal.get("expires_at"),
                              # Bounded autonomy (D11) authorized it: no operator decision is awaited.

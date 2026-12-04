@@ -73,10 +73,14 @@ Every flag ends in an analysis, a proposal, or a line that says why there is non
 
 | What failed | What happens |
 | --- | --- |
-| The model can't be reached | The flags are kept. It is tried again after 30 seconds, then 1, 2, 4, 8 and 15 minutes, until the flags leave the evidence window |
-| The model answered badly, or its budget was spent | One more analysis, after 30 seconds |
+| The model can't be reached: a timeout, a server error, a rate limit | The flags are kept. It is tried again after 30 seconds, then 1, 2, 4, 8 and 15 minutes, until the flags leave the evidence window. A rate limit's `retry-after` (at most an hour) only lengthens the wait, and the line says so (RUN-6) |
+| The model answered badly: a reply cut off at its output cap, not JSON, or past the size cap | No report from it; one more analysis, after 30 seconds |
+| Its budget was spent | One more analysis, after 30 seconds |
 | The system changed meanwhile | One more analysis, after 30 seconds |
 | No model is set up, or the capture failed | Tried every 30 seconds, until the flags leave the window |
+
+Every call counts against the analysis's budget whatever came of it (decision 0002): the tokens the provider
+reports, or 25,000 as an accounting gap when it reports none, as for a reply that came after the timeout.
 
 `status`, the hub and the dashboard say how many flags are kept and when the next try is. When Bounded
 Response stops trying, they say so, and *Analyze now* or `bounded-agent analyze` starts one. A follow-up that

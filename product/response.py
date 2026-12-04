@@ -24,6 +24,7 @@ from openai import AsyncOpenAI, OpenAIError
 from product.investigation import (BUDGET_MESSAGE, MAX_TOOL_RESULT_BYTES,
                      MODEL_TIMEOUT_SECONDS, INVESTIGATION_TOOLS, RUN_BUDGET, TOOL_TIMEOUT_SECONDS, InvestigationSettings,
                      _tool, capped, load_api_key, load_settings, model_error_retryable,
+                     model_retry_after,
                      model_refused)
 from product import aliases
 from product import countermeasures, skills, techniques
@@ -88,11 +89,12 @@ class ResponseRunner:
 
     def _result(self, status: str, message: str, *, proposal: dict[str, Any] | None = None,
                 api_rounds: int = 0, model_tool_calls: int = 0,
-                retryable: bool | None = None) -> dict[str, Any]:
+                retryable: bool | None = None, retry_after: int | None = None) -> dict[str, Any]:
         return {"status": status, "message": message, "proposal": proposal, "trace": list(self.trace),
                 "retryable": status in {"model_unavailable", "model_output_invalid"} if retryable is None else retryable,
                 "model": self.settings.model, "api_rounds": api_rounds,
-                "model_tool_calls": model_tool_calls}
+                "model_tool_calls": model_tool_calls,
+                **({"retry_after": retry_after} if retry_after is not None else {})}  # RUN-6: the provider's wait
 
     async def _call(self, name: str, args: dict[str, Any], selected_by: str) -> dict[str, Any]:
         began = time.monotonic()
@@ -459,7 +461,7 @@ class ResponseRunner:
                                   "seconds": round(time.monotonic() - asked, 3)})
                 except (OpenAIError, TimeoutError) as error:
                     return self._result("model_unavailable", "The Response model request failed or timed out.",
-                                        retryable=model_error_retryable(error),
+                                        retryable=model_error_retryable(error), retry_after=model_retry_after(error),
                                         api_rounds=api_rounds, model_tool_calls=model_tool_calls)
                 finally:
                     if budget is not None:

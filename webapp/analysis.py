@@ -127,6 +127,7 @@ class Analysis(Stage):
             self.investigation_state.update({key: result[key] for key in ("status", "message", "report",
                                                         "trace", "api_rounds", "model_tool_calls", "model")})
             self.investigation_state["retryable"] = result.get("retryable", False)
+            self.investigation_state["retry_after"] = result.get("retry_after")  # RUN-6: the provider's wait
         except ValueError as error:
             self.investigation_state.update({"status": "unavailable", "message": str(error), "report": None,
                                        "retryable": False})
@@ -568,6 +569,7 @@ class Analysis(Stage):
             self.response_state.update({key: result[key] for key in (
                 "status", "message", "proposal", "trace", "api_rounds", "model_tool_calls", "model")})
             self.response_state["retryable"] = result.get("retryable", False)
+            self.response_state["retry_after"] = result.get("retry_after")
         except Exception:
             self.response_state.update({"status": "unavailable",
                                         "retryable": False,
