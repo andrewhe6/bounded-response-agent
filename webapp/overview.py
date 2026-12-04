@@ -23,7 +23,7 @@ from starlette.responses import JSONResponse
 
 from product import policy_draft, techniques
 from product.integration import served_system
-from webapp import deps
+from webapp import deps, permanence
 from webapp.state import Stage
 
 NO_STORE = {"Cache-Control": "no-store"}
@@ -141,6 +141,7 @@ class Overview(Stage):
             "autonomy": self.autonomy_view(),
             "detection": self.detection_view(),
             "map": self.map_model(),
+            "permanent_actions": permanence.permanent_actions(self.connector.catalog),  # DASH-12
             "flowmap": self.flowmap_view(),
             "operations": self.operations_view(),
             "history": self.history_view(),
@@ -299,8 +300,19 @@ class Overview(Stage):
     async def incidents_list(self, request: Request) -> Any:
         if not self.authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
-        return JSONResponse({"incidents": self.incidents.list(50),
-                             "open": (self.incidents.current or {}).get("incident_id")}, headers=NO_STORE)
+        found = self.incidents.list(50)
+        # DASH-12: each incident with its decisions and what came of them, so one History shows both
+        records = self.store.decisions() or []
+        now = datetime.now(timezone.utc)
+        rows: dict[str, list[dict[str, Any]]] = {}
+        for item in records:
+            if item.get("incident_id"):
+                rows.setdefault(item["incident_id"], []).append(self.history_row(item, now))
+        return JSONResponse({"incidents": [{**incident, "decisions": rows.get(incident["incident_id"], [])[:6],
+                                            "permanent": permanence.applied(self.connector.catalog, incident)}
+                                           for incident in found],
+                             "open": (self.incidents.current or {}).get("incident_id"),
+                             "beside": sorted(self.incidents.side)}, headers=NO_STORE)
 
     async def incident_detail(self, request: Request) -> Any:
         if not self.authorized(request):
@@ -308,7 +320,12 @@ class Overview(Stage):
         incident = self.incidents.get(request.path_params.get("incident_id", ""))
         if incident is None:
             return JSONResponse({"error": "Unknown incident."}, status_code=404)
-        return JSONResponse(incident, headers=NO_STORE)
+        now = datetime.now(timezone.utc)  # DASH-12: its decisions and what came of them
+        decisions = [self.history_row(item, now) for item in self.store.decisions() or []
+                     if item.get("incident_id") == incident["incident_id"]]
+        return JSONResponse({**incident, "decisions": decisions,
+                             "permanent": permanence.applied(self.connector.catalog, incident)},
+                            headers=NO_STORE)
 
     async def audit(self, request: Request) -> Any:
         """The newest audit entries, newest first: all, or one proposal's, or one incident's."""

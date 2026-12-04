@@ -217,7 +217,7 @@ class Restore(Stage):
         self.rollback_state.update({"status": result["status"], "message": result["message"], "result": result})
         self.record_finished("rollback", self.rollback_state, self.control_runs["rollback"])
         self.note_restore_outcome("undo", result)
-        self.history_undo_outcome(rollback, result["status"])
+        self.history_undo_outcome(rollback, result["status"], result.get("reason"))
         if result["status"] in {"restored", "path_restored_mission_not_restored"}:
             # The path is restored: no longer in effect, on this target for a targeted control (Z4).
             record = self.agent_controls.get(rollback["reverses"]) or {}
@@ -247,6 +247,8 @@ class Restore(Stage):
             self.grants.clear()
         self.rollback_state.update({"status": result["status"], "message": result["message"], "result": result})
         self.record_finished("rollback", self.rollback_state, self.control_runs["rollback"])
+        if result["status"] == "restored":
+            self.incident_changed(repair["action"])  # DASH-12: before the restore closes its incident
         self.note_restore_outcome("repair", result)
         if result["status"] != "denied":
             self.investigation_state.update({"status": "stale_evidence",

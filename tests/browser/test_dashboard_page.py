@@ -18,14 +18,13 @@ def test_the_page_loads_with_no_error(dash, page):
     assert page.problems == []
 
 
-VIEWS = {"incidents": "Incidents", "history": "Decision history", "evidence": "Evidence", "activity": "Activity log",
-         "audit": "Audit", "controls": "Controls", "policy": "Policy", "map": "Map", "model": "Model use",
-         "connection": "Connection", "now": "Now"}
+VIEWS = {"history": "History", "evidence": "Evidence", "audit": "Audit", "controls": "Controls", "policy": "Policy",
+         "map": "Flows and business functions", "model": "Model use", "connection": "Connection", "now": "System panel"}
 
 
 def test_the_sidebar_shows_one_view_at_a_time_and_the_address_names_it(dash, page):
     """DASH-10: each link of the sidebar shows its view alone and marks it; the address names it, so Back returns to
-    the view before and a view can be linked; the Now link counts what waits for you."""
+    the view before and a view can be linked; the System panel's link counts what waits for you."""
     page.goto(dash.url)
     for view, title in VIEWS.items():
         page.locator(f'.side-nav a[data-view="{view}"]').click()
@@ -50,7 +49,7 @@ def test_the_sidebar_shows_one_view_at_a_time_and_the_address_names_it(dash, pag
     expect(card).to_contain_text("Business cost")  # what it stops and costs, on the card itself
     card.get_by_text("Details: why, what it costs, every option").click()
     expect(card).to_contain_text("All options")  # its comparison, in its Details
-    expect(page.locator("#response-body")).to_contain_text("it waits for you under Your turn")
+    expect(page.locator("#response-body")).to_contain_text("it waits for you under Needs your decision")
     assert page.problems == []
 
 
@@ -122,7 +121,7 @@ def test_no_button_decides_while_the_response_agent_works(dash, page, monkeypatc
 
 
 def test_the_terminals_commands_have_their_places_on_the_page(dash, page):
-    """D71 (DASH-6): the watch's switch and the system check under System, Controls, the four commands that stay in the
+    """D71 (DASH-6): the watch's switch and the system check under Settings, Controls, the four commands that stay in the
     terminal shown as text with why (never as a button), and the history's download."""
     page.goto(dash.url)
     page.get_by_role("link", name="Controls").click()
@@ -136,8 +135,156 @@ def test_the_terminals_commands_have_their_places_on_the_page(dash, page):
     assert dash.app.state.watch.enabled is False
     page.get_by_role("button", name="Check the system").click()
     expect(page.locator("#system-check-result")).to_contain_text("[OK]", timeout=15000)
-    page.get_by_role("link", name="Decision history").click()
+    page.get_by_role("link", name="History", exact=True).click()
     with page.expect_download() as saved:
         page.get_by_role("button", name="Download the decisions (JSONL)").click()
     assert saved.value.suggested_filename == "signin-decisions.jsonl"
+    assert page.problems == []
+
+
+def test_the_console_names_each_incident_folds_the_scans_and_opens_an_incident(dash, page):
+    """DASH-12: the System panel's terminal folds a stretch of quiet scans into one line that counts its time, a flag's line
+    names its incident, the bar on every view says what waits and for which incident, the waiting incident's card
+    opens its drawer, and History lists it with its decision once it closes."""
+    page.goto(dash.url)
+    for _ in range(3):
+        dash.tick()
+    live = page.locator("#log li.fold.live")
+    expect(live).to_have_count(1)
+    expect(live).to_contain_text("running for")
+    expect(live).to_contain_text("3 checks")
+    dash.choice.update(action="disable_account", target="dana")
+    dash.system.failures(ATTACKER, 6)
+    dash.tick()
+    dash.tick()
+    incident = dash.app.state.incidents.current_id()
+    expect(page.locator("#log li.k-alert button.inc").first).to_have_text(incident)
+    bar = page.locator("#attention")
+    expect(bar).to_be_visible(timeout=15000)
+    expect(bar).to_contain_text(incident)
+    page.locator('.side-nav a[data-view="evidence"]').click()
+    expect(bar).to_be_visible()  # on every view
+    bar.click()
+    expect(page.locator("#view-now")).to_be_visible()
+    page.locator("#your-turn li.turn button.inc").click()
+    drawer = page.locator("#incident-drawer")
+    expect(drawer).to_be_visible()
+    expect(page.locator("#drawer-title")).to_have_text(incident)
+    expect(page.locator("#drawer-live")).to_be_visible()
+    expect(page.locator("#agent-steps")).to_contain_text("flagged by rule S1")
+    page.keyboard.press("Escape")
+    expect(drawer).to_be_hidden()
+    page.locator("#your-turn button[data-answer=reject]").click()
+    page.get_by_role("dialog").get_by_role("button", name="Reject").click()
+    page.locator('.side-nav a[data-view="history"]').click()
+    row = page.locator("#history-list li.inc-row", has_text=incident)
+    expect(row).to_have_count(1, timeout=15000)
+    row.locator("button").click()
+    expect(drawer).to_be_visible()
+    expect(page.locator("#drawer-title")).to_have_text(incident)
+    assert page.problems == []
+
+
+def test_a_change_with_no_undo_asks_for_one_more_tick(dash, page):
+    """DASH-12: the confirmation of a change with no undo can't be confirmed until its box is ticked."""
+    page.goto(dash.url)
+    expect(page.locator("#system-health")).not_to_have_text("Connecting…")
+    page.evaluate("""() => { import('/static/dialog.js').then(({ confirmDialog }) => {
+      window.answered = null;
+      confirmDialog({ title: 'Approve?', body: [], confirm: 'Approve', acknowledge: "I understand this change can't be undone." })
+        .then((ok) => { window.answered = ok; });
+    }); }""")
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_be_visible()
+    approve = dialog.get_by_role("button", name="Approve")
+    expect(approve).to_be_disabled()
+    dialog.get_by_label("I understand this change can't be undone.").check()
+    expect(approve).to_be_enabled()
+    approve.click()
+    page.wait_for_function("() => window.answered === true")
+    assert page.problems == []
+
+
+def test_two_attacks_at_once_each_get_an_incident_and_are_answered_from_the_page(dash, page, monkeypatch):
+    """DASH-12, several attacks at once: while the first client's analysis runs, a second client's burst gets an
+    analysis beside it in an incident of its own (SPEED-4). Both requests wait under Needs your decision, each naming
+    its incident, the bar counts both, and each is answered from the page: one approved, one rejected with a reason."""
+    import asyncio
+    import threading
+
+    from product import incidents
+    from webapp import deps
+
+    gate, original = threading.Event(), deps.run_live_investigation
+
+    async def held(*args):  # the first analysis waits on its model until the second has started beside it
+        while incidents.ACTIVE.get() is None and not gate.is_set():
+            await asyncio.sleep(0.02)
+        return await original(*args)
+    monkeypatch.setattr(deps, "run_live_investigation", held)
+    page.goto(dash.url)
+    watch = dash.app.state.watch
+    dash.run(watch.tick())
+    dash.choice.update(action="block_client", target=ATTACKER)
+    dash.system.failures(ATTACKER, 6)
+    dash.run(watch.tick())  # flagged
+    dash.run(watch.tick())  # settled: the first analysis starts, and waits
+    first = dash.app.state.analysis_task
+    assert first is not None and not first.done()
+    dash.choice.update(action="disable_account", target="carol")
+    dash.system.failures("203.0.113.9", 6, user="carol")
+    dash.run(watch.tick())
+    dash.run(watch.tick())  # another client: separate activity, analyzed beside the first
+    slots = list(dash.app.state.dashboard.side_slots.values())
+    assert len(slots) == 1
+    dash.run(asyncio.wait({slots[0].task}))
+    side = slots[0].analysis_incident
+    dash.choice.update(action="block_client", target=ATTACKER)
+    gate.set()
+    dash.run(asyncio.wait({first}))
+    main = dash.app.state.incidents.current_id()
+    assert side and main and side != main
+
+    cards = page.locator("#your-turn li.turn")
+    expect(cards).to_have_count(2, timeout=15000)
+    expect(page.locator("#attention")).to_contain_text("2 requests wait for you")
+    expect(page.locator("#nav-waiting")).to_have_text("2 waiting")
+    for incident in (main, side):
+        expect(cards.filter(has=page.locator("button.inc", has_text=incident))).to_have_count(1)
+    expect(page.locator("#log button.inc", has_text=side).first).to_be_visible()
+
+    cards.filter(has_text="carol").get_by_role("button", name="Approve").click()
+    page.get_by_role("dialog").get_by_role("button", name="Approve").click()
+    expect(cards).to_have_count(1, timeout=15000)
+    cards.first.get_by_role("button", name="Reject").click()
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_label("Why?").fill("Watch this client a little longer first.")
+    dialog.get_by_role("button", name="Reject").click()
+    expect(cards).to_have_count(0, timeout=15000)
+    expect(page.locator("#attention")).to_be_hidden()
+    for _ in range(40):
+        if dash.system.disabled == {"carol"}:
+            break
+        dash.run(asyncio.sleep(0.1))
+    assert dash.system.disabled == {"carol"} and dash.system.blocked == set()
+    page.locator('.side-nav a[data-view="history"]').click()
+    for incident in (main, side):
+        expect(page.locator("#history-list li.inc-row", has_text=incident)).to_have_count(1, timeout=15000)
+    assert page.problems == []
+
+
+def test_the_sidebar_folds_to_a_rail_and_stays_folded(dash, page):
+    """DASH-12: the sidebar's button folds it to a rail (the button, the health dot and what waits) and opens it again;
+    the choice is remembered across a reload."""
+    page.goto(dash.url)
+    toggle = page.locator("#side-toggle")
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    toggle.click()
+    expect(toggle).to_have_attribute("aria-expanded", "false")
+    expect(page.locator("#side-body")).to_be_hidden()
+    expect(page.locator("#rail-dot")).to_be_visible()
+    page.reload()
+    expect(page.locator("#side-toggle")).to_have_attribute("aria-expanded", "false")
+    page.locator("#side-toggle").click()
+    expect(page.locator(".side-nav a[data-view=\"history\"]")).to_be_visible()
     assert page.problems == []

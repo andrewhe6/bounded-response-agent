@@ -31,6 +31,7 @@ outcome, and an undo asked for are `terminal_requests.py` (CODE-4).
 from __future__ import annotations
 
 import time
+from datetime import datetime
 from typing import Any, Callable
 
 from bounded_agent import agents, systems
@@ -480,6 +481,58 @@ def connect_terminal(record: Attached) -> Agent | None:
 
 # ----- following one instance's loop (Q20c) -----
 
+class Folded:
+    """DASH-12: the log's lines as `follow` prints them, as the dashboard's terminal folds them: a line names its
+    incident; of a stretch of the watch's per-scan lines with one kind, status and incident, the first prints, and
+    once the stretch ends, how long it ran and how many checks it held. A quiet stretch ends at any other line; a wait
+    or a stage goes on through the lines that happen during it."""
+
+    def __init__(self) -> None:
+        self.key: tuple[Any, ...] | None = None
+        self.first = ""
+        self.last = ""
+        self.count = 0
+
+    @staticmethod
+    def line(entry: dict[str, Any]) -> str:
+        incident = entry.get("incident")
+        return f"{str(entry.get('time', ''))[11:19]}  {f'{incident}  ' if incident else ''}{entry.get('text', '')}"
+
+    def close(self) -> list[str]:
+        done = self.count > 1
+        out = [f"{self.last[11:19]}  ... {self.count} checks, {span(self.first, self.last)}"] if done else []
+        self.key, self.count = None, 0
+        return out
+
+    def add(self, entries: list[dict[str, Any]]) -> list[str]:
+        out: list[str] = []
+        for entry in entries:
+            tick = entry.get("tick")
+            key = (entry.get("kind"), tick.get("base"), entry.get("incident")) if isinstance(tick, dict) else None
+            if key is not None and key == self.key:
+                self.count += 1
+                self.last = str(entry.get("time", ""))
+                continue
+            if key is None and self.key is not None and self.key[0] != "scan":
+                out.append(self.line(entry))  # a wait or a stage goes on through what happens during it
+                continue
+            out += self.close()
+            out.append(self.line(entry))
+            if key is not None:
+                self.key, self.count = key, 1
+                self.first = self.last = str(entry.get("time", ""))
+        return out
+
+
+def span(first: str, last: str) -> str:
+    """The seconds from one log time to another, in the page's words (`1m 42s`)."""
+    try:
+        seconds = max(0, round((datetime.fromisoformat(last) - datetime.fromisoformat(first)).total_seconds()))
+    except ValueError:
+        return "?"
+    return f"{seconds} s" if seconds < 60 else f"{seconds // 60}m {seconds % 60:02d}s"
+
+
 def follow(system: str, asker: Asker, say: Callable[[str], None] = print, *, ask: bool = True,
            agent: Agent | None = None, polls: int | None = None, sleep: Callable[[float], None] = time.sleep,
            steps: bool = False) -> int:
@@ -503,6 +556,7 @@ def follow(system: str, asker: Asker, say: Callable[[str], None] = print, *, ask
     execution: tuple[Any, Any] | None = None
     timed: tuple[Any, ...] | None = None
     shown: dict[str, set[tuple[Any, ...]]] = {}  # DASH-2: each incident's steps already printed
+    fold = Folded()  # DASH-12: a stretch of the watch's own scans prints once, and its length when it ends
     try:
         while polls is None or polls > 0:
             polls = None if polls is None else polls - 1
@@ -512,8 +566,8 @@ def follow(system: str, asker: Asker, say: Callable[[str], None] = print, *, ask
                 say(str(problem))
                 return 1
             if after is not None:
-                for entry in data.get("log") or []:
-                    say(f"{str(entry.get('time', ''))[11:19]}  {entry.get('text', '')}")
+                for line in fold.add(data.get("log") or []):
+                    say(line)
             after = data.get("log_next", after)
             if data.get("paused") != was_paused:
                 if data.get("paused"):

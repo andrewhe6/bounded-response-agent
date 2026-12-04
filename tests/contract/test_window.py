@@ -67,7 +67,7 @@ def test_an_analysis_shorter_than_the_window_never_acts_by_itself(s):
     response = s.browser.get("/api/response").json()
     assert response["autonomy"]["reason"] == "the analysis compared less than the 60 minutes set as the window"
     assert response["operator_choice"] is None and s.system.limits == {}
-    assert any("it waits for your approval" in line for line in log(s.browser, "agent"))
+    assert any("it waits for your approval" in line for line in log(s.browser, "wait"))  # DASH-12: a YOUR TURN line
 
 
 def test_the_shorter_window_shows_in_status_and_on_the_hub(short, monkeypatch, capsys):

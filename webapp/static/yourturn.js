@@ -6,7 +6,7 @@
 // a request read again because the activity went on says why, and comes back to be approved once more.
 
 import { byId, fill, h, show } from './dom.js';
-import { actionLabel, localTime } from './format.js';
+import { actionLabel, isPermanent, localTime } from './format.js';
 import { requestWords } from './inbox.js';
 import { cardSummary, countdownSpan, proposalDetails } from './response.js';
 
@@ -23,12 +23,14 @@ export function allTurns(overview) {
     const id = proposal.action_id || proposal.proposal_id;
     items.push({ kind: 'card', id, words: requestWords(proposal),
       why: 'the policy asks your approval for it', expires: proposal.expires_at, renewed: proposal.renewed || null,
-      deciding: response.deciding || null, answered: answered(id), source: proposal });
+      deciding: response.deciding || null, answered: answered(id), source: proposal, incident: proposal.incident_id || null,
+      action: proposal.action });
   }
   for (const item of inbox.waiting || []) {
     items.push({ kind: 'inbox', id: item.action_id, words: requestWords(item), why: (item.why || []).join('; '),
       expires: item.expires_at, renewed: item.renewed || null, deciding: item.deciding || null,
-      answered: answered(item.action_id), source: item, past: item.past || [], techniques: item.techniques || [] });
+      answered: answered(item.action_id), source: item, past: item.past || [], techniques: item.techniques || [],
+      incident: item.incident_id || null, action: item.action });
   }
   const restore = overview.restore || {};
   if (restore.status === 'proposed' && restore.proposal) {
@@ -36,7 +38,8 @@ export function allTurns(overview) {
     items.push({ kind: 'undo', id: undo.rollback_id, words: `${actionLabel(undo.action)} · ${undo.target}`,
       why: undo.kind === 'repair' ? 'a service has failed: every repair needs your approval'
         : `it undoes ${actionLabel(undo.reverses)}: every undo needs your approval`,
-      expires: undo.expires_at, renewed: null, deciding: null, answered: answered(undo.rollback_id), source: undo });
+      expires: undo.expires_at, renewed: null, deciding: null, answered: answered(undo.rollback_id), source: undo,
+      incident: undo.incident_id || null, action: undo.action });
   }
   return items;
 }
@@ -115,11 +118,18 @@ function details(item, overview, act) {
 }
 
 function card(item, overview, act, selectedId) {
+  // DASH-12: the incident it belongs to, and a mark when it can't be undone
+  const incident = item.incident || (overview.incident || {}).incident_id || null;
+  const permanent = isPermanent(item.action);
   return h('li', {
-    class: ['turn', item.deciding && 'held', item.id === selectedId && 'selected'], tabindex: '-1', 'data-turn': item.id,
-    'aria-label': `${KIND[item.kind]}: ${item.words}` },
-  h('div', { class: 'turn-head' }, h('span', { class: 'chip' }, KIND[item.kind]), h('strong', null, item.words),
+    class: ['turn', item.deciding && 'held', item.id === selectedId && 'selected', permanent && 'permanent'], tabindex: '-1',
+    'data-turn': item.id, 'aria-label': `${KIND[item.kind]}${incident ? ` for ${incident}` : ''}: ${item.words}` },
+  h('div', { class: 'turn-head' },
+    incident ? h('button', { type: 'button', class: 'inc', title: `Open ${incident}`, onclick: () => act.openIncident(incident) }, incident) : null,
+    h('span', { class: 'chip' }, KIND[item.kind]), h('strong', null, item.words),
+    permanent ? h('span', { class: 'chip perm' }, 'Permanent · no undo') : null,
     item.expires ? h('span', { class: 'muted' }, ' expires in ', countdownSpan(item.expires)) : null),
+  permanent ? h('p', { class: 'notice perm' }, 'This change has no undo: once applied, Bounded Response can’t take it back.') : null,
   item.renewed ? h('p', { class: 'notice info' }, item.renewed) : null,
   item.kind === 'card' ? cardSummary(overview) : null,
   item.why ? h('p', { class: 'muted' }, `Why you: ${item.why}.`) : null,
@@ -151,7 +161,7 @@ export function renderYourTurn(overview, act) {
     ...renewing.map((item) => h('p', { class: 'notice info' }, `Being read again: ${actionLabel(item.action)} · ${item.target}. `
       + 'The activity went on after you approved, so it comes back here on newer evidence for you to approve once more.')),
     held ? h('p', { class: 'muted' }, `${held === 1 ? 'A request shows' : `${held} requests show`} here once the Response `
-      + 'agent is done deciding its incident (its steps are under Current incident).') : null];
+      + 'agent is done deciding its incident (open the incident to see its steps).') : null];
   const lapsed = inbox.expired || [];
   const expired = lapsed.length ? h('details', { class: 'notice' }, h('summary', null, `Expired unanswered (${lapsed.length})`),
     h('p', null, h('button', { type: 'button', class: 'ghost small', onclick: () => act.dismissAll() }, 'Dismiss all')),

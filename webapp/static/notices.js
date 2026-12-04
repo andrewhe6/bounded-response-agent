@@ -1,32 +1,16 @@
-// Outcome notices (DASH-5): approved, applied and verified, rolled back, failed, refused. Each stays until you
-// dismiss it, in this tab of this browser (sessionStorage), and is announced once to a screen reader.
+// Outcome notices (DASH-5): approved, applied and verified, rolled back, failed, refused. DASH-12: each shows as a
+// toast in the corner that fades away after about five seconds (longer while the pointer or the keyboard is on it),
+// or at once with its Dismiss button, and is announced once to a screen reader. What happened stays in the terminal,
+// the incident and History.
 
-import { byId, fill, h } from './dom.js';
+import { byId, h } from './dom.js';
 import { actionLabel } from './format.js';
 
-const KEY = 'bra.notices';
-const MAX = 8;
+export const SHOWN_MS = 5000;
+const FADE_MS = 400;
+const MAX = 4;
 const DONE = { verified: ['ok', 'Applied and verified'], rolled_back: ['bad', 'Rolled back'], failed: ['bad', 'Failed'],
   denied: ['bad', 'Refused'] };
-
-function load() {
-  try {
-    const found = JSON.parse(window.sessionStorage.getItem(KEY) || '[]');
-    return Array.isArray(found) ? found : [];
-  } catch {
-    return [];
-  }
-}
-
-function save(items) {
-  try {
-    window.sessionStorage.setItem(KEY, JSON.stringify(items.slice(-MAX)));
-  } catch {
-    // kept for this page only
-  }
-}
-
-let notices = [];
 
 // Pure: the notices one poll brings, from the Execution agent's state before and after (a control's or an undo's).
 export function outcomeNotices(before, after) {
@@ -46,25 +30,37 @@ export function outcomeNotices(before, after) {
   return found;
 }
 
-export function addNotice(tone, text) {
-  notices.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, tone, text });
-  notices = notices.slice(-MAX);
-  save(notices);
-  render();
+function remove(node) {
+  if (!node.isConnected || node.classList.contains('leaving')) return;
+  node.classList.add('leaving');
+  window.setTimeout(() => node.remove(), FADE_MS);
 }
 
-function render() {
+// One toast: it leaves after SHOWN_MS, counted again from when the pointer or the focus leaves it.
+export function addNotice(tone, text) {
   const box = byId('notices');
   if (!box) return;
-  fill(box, notices.map((item) => h('p', { class: `notice ${item.tone}` }, item.text, ' ',
-    h('button', { type: 'button', class: 'ghost small', 'aria-label': `Dismiss: ${item.text}`, onclick: () => {
-      notices = notices.filter((other) => other.id !== item.id);
-      save(notices);
-      render();
-    } }, 'Dismiss'))));
+  let timer = null;
+  const node = h('p', { class: `notice toast ${tone}` }, h('span', null, text), ' ');
+  const later = () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => remove(node), SHOWN_MS);
+  };
+  node.append(h('button', { type: 'button', class: 'ghost small', 'aria-label': `Dismiss: ${text}`,
+    onclick: () => remove(node) }, 'Dismiss'));
+  node.addEventListener('mouseenter', () => window.clearTimeout(timer));
+  node.addEventListener('mouseleave', later);
+  node.addEventListener('focusin', () => window.clearTimeout(timer));
+  node.addEventListener('focusout', later);
+  box.append(node);
+  while (box.children.length > MAX) box.firstElementChild.remove();
+  later();
 }
 
 export function setupNotices() {
-  notices = load();
-  render();
+  try {
+    window.sessionStorage.removeItem('bra.notices');  // the kept notices of DASH-5's design
+  } catch {
+    // nothing kept
+  }
 }

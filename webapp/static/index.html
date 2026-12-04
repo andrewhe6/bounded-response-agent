@@ -10,30 +10,35 @@
   <script type="module" src="/static/app.js"></script>
 </head>
 <body>
-  <a class="skip" href="#your-turn-panel">Skip to your turn</a>
+  <a class="skip" href="#your-turn-panel">Skip to what needs your decision</a>
   <div class="shell">
     <nav class="sidebar" aria-label="Dashboard">
+      <div class="side-rail">
+        <button type="button" class="side-toggle" id="side-toggle" aria-expanded="true" aria-controls="side-body"
+          aria-label="Collapse the sidebar" title="Collapse the sidebar"><span aria-hidden="true">&laquo;</span></button>
+        <span class="dot rail-dot" id="rail-dot" aria-hidden="true"></span>
+        <a class="count rail-count" id="rail-waiting" href="#your-turn-panel" hidden></a>
+      </div>
+      <div class="side-body" id="side-body">
       <div class="side-brand">
         <h1>Bounded Response</h1>
         <p class="side-system" id="system-name">Connecting…</p>
         <p class="side-health"><span class="dot" id="health-dot"></span><span id="system-health">Connecting…</span></p>
       </div>
       <ul class="side-nav">
-        <li><a href="#now" data-view="now">Now <span class="count" id="nav-waiting" hidden></span></a></li>
+        <li><a href="#now" data-view="now">System panel <span class="count" id="nav-waiting" hidden></span></a></li>
       </ul>
       <p class="side-group" id="nav-records">Records</p>
       <ul class="side-nav" aria-labelledby="nav-records">
-        <li><a href="#incidents" data-view="incidents">Incidents</a></li>
-        <li><a href="#history" data-view="history">Decision history</a></li>
+        <li><a href="#history" data-view="history">History</a></li>
         <li><a href="#evidence" data-view="evidence">Evidence</a></li>
-        <li><a href="#activity" data-view="activity">Activity log</a></li>
         <li><a href="#audit" data-view="audit">Audit</a></li>
       </ul>
-      <p class="side-group" id="nav-system">System</p>
+      <p class="side-group" id="nav-system">Settings</p>
       <ul class="side-nav" aria-labelledby="nav-system">
         <li><a href="#controls" data-view="controls">Controls</a></li>
         <li><a href="#policy" data-view="policy">Policy</a></li>
-        <li><a href="#map" data-view="map">Map</a></li>
+        <li><a href="#map" data-view="map">Flows</a></li>
         <li><a href="#model" data-view="model">Model use</a></li>
         <li><a href="#connection" data-view="connection">Connection</a></li>
       </ul>
@@ -42,6 +47,7 @@
         <button type="button" class="ghost small" id="glossary-open">Glossary</button>
         <button type="button" class="ghost small" id="theme-toggle" aria-label="Theme: auto, follows this computer">Theme: auto</button>
         <p class="zone" id="zone-label">Times in your local zone</p>
+      </div>
       </div>
     </nav>
 
@@ -62,6 +68,9 @@
           </div>
         </div>
         <p class="banner" id="system-banner" role="alert" hidden></p>
+        <a class="attention" id="attention" href="#your-turn-panel" hidden>
+          <span class="attention-tag">Needs your decision</span><span id="attention-text"></span>
+          <span class="attention-go">Review</span></a>
       </header>
 
       <main id="content">
@@ -69,89 +78,91 @@
         <p class="sr-only" id="announcer" aria-live="assertive"></p>
 
         <section class="view" id="view-now" aria-labelledby="view-now-title">
-          <h2 class="view-title" id="view-now-title" tabindex="-1">Now</h2>
+          <h2 class="view-title sr-only" id="view-now-title" tabindex="-1">System panel</h2>
           <dl class="glance" aria-label="The system at a glance">
             <div><dt id="business-label">Business work per minute</dt><dd id="business-rate">–</dd></div>
-            <div><dt>Active controls</dt><dd id="system-controls">–</dd></div>
-            <div><dt>Stage</dt><dd id="loop-stage">–</dd></div>
-            <div><dt>Writes</dt><dd id="write-state">–</dd></div>
-            <div><dt>Automatic actions</dt><dd id="autonomy-budget">–</dd></div>
+            <div title="Controls that hold in the system now, Bounded Response's or anyone's"><dt>Active controls</dt><dd id="system-controls">–</dd></div>
+            <div title="What Bounded Response is doing right now"><dt>Stage</dt><dd id="loop-stage">–</dd></div>
+            <div title="Whether this instance may send controls: one instance per system holds the writer lease"><dt>Writes</dt><dd id="write-state">–</dd></div>
+            <div title="What may run without your approval in this mode, and how much of its budget is used"><dt>Automatic actions</dt><dd id="autonomy-budget">–</dd></div>
           </dl>
           <p class="explain">The Detection agent scans the system every few seconds without a model, whether or not this page
             is open; it flags rule matches and unusual counts. Flagged activity gets an analysis while this page is open
             (or always, with analyze_headless). Every control waits for you, except what the policy lets run
             automatically in Bounded autonomy; Observe only stops every control.</p>
 
-          <section class="panel your-turn" id="your-turn-panel" aria-labelledby="your-turn-title" tabindex="-1">
-            <div class="panel-head"><h3 id="your-turn-title">Your turn</h3><span class="chip warn" id="your-turn-chip" hidden></span></div>
-            <div id="your-turn" aria-live="polite"><p class="muted">Nothing waits for you.</p></div>
-            <p class="keys muted" id="your-turn-keys" hidden>Keys: <kbd>N</kbd> next request, <kbd>A</kbd> approve it,
-              <kbd>R</kbd> reject it, each through its confirmation.</p>
-            <p class="explain">Everything that waits for you: a proposal, a request, an undo or a repair. Approving checks it
-              again, then the Execution agent applies exactly that, once.</p>
-          </section>
+          <div class="console">
+            <div class="console-side">
+              <section class="panel board" id="board-panel" aria-labelledby="board-title" tabindex="-1">
+                <div class="panel-head"><h3 id="board-title">Incidents</h3><span class="panel-note" id="board-count"></span></div>
+                <p class="hint panel-hint">Click one to see its stages, its decision, its result and what each agent did.</p>
 
-          <section class="panel" id="pipeline-panel" aria-labelledby="pipeline-title">
-            <div class="panel-head">
-              <h3 id="pipeline-title">Current incident</h3>
-              <p class="panel-note" id="incident-title">None.</p>
-            </div>
-            <p class="next" id="incident-next" aria-live="polite"></p>
-            <ol class="pipeline timeline" id="pipeline" aria-label="The incident's stages and their times"></ol>
-            <div class="block" id="response-panel" hidden>
-              <div class="block-head"><h4 id="response-title">Decision</h4><span class="chip" id="response-chip" hidden></span></div>
-              <div id="response-body"></div>
-              <p class="explain">The Response agent compares the options and proposes the least disruptive one that stops
-                the activity. Approving lets the Execution agent apply exactly that, once.</p>
-            </div>
-            <div class="block" id="outcome-panel" hidden>
-              <div class="block-head"><h4 id="outcome-title">Result</h4><span class="chip" id="outcome-chip" hidden></span></div>
-              <div id="outcome-body"></div>
-              <p class="explain">Two separate checks after a control: did it take effect, and does the mission still hold?
-                A control that fails either is rolled back at once.</p>
-            </div>
-            <p class="muted" id="last-incident" hidden></p>
-            <details class="steps-box" id="agent-steps-box" data-fold="steps" open>
-              <summary id="agent-steps-summary">What the agents are doing</summary>
-              <ol class="agent-steps" id="agent-steps" tabindex="0" aria-labelledby="agent-steps-summary"></ol>
-            </details>
-            <p class="explain">Flagged activity opens an incident. Its stages show what happened and when, and its steps what
-              each agent did, as trusted code recorded it: no model is asked to explain itself.</p>
-          </section>
+                <section class="needs" id="your-turn-panel" aria-labelledby="your-turn-title" tabindex="-1">
+                  <div class="panel-head"><h4 id="your-turn-title">Needs your decision</h4><span class="chip warn" id="your-turn-chip" hidden></span></div>
+                  <div id="your-turn" aria-live="polite"><p class="muted">Nothing waits for you.</p></div>
+                  <p class="keys muted" id="your-turn-keys" hidden>Keys: <kbd>N</kbd> next request, <kbd>A</kbd> approve it,
+                    <kbd>R</kbd> reject it, each through its confirmation.</p>
+                  <p class="explain">Everything that waits for you: a proposal, a request, an undo or a repair. Approving checks it
+                    again, then the Execution agent applies exactly that, once.</p>
+                </section>
 
-          <section class="panel" id="restore-panel" aria-labelledby="restore-title" tabindex="-1" hidden>
-            <div class="panel-head"><h3 id="restore-title">In effect</h3><span class="chip" id="restore-chip" hidden></span></div>
-            <div id="restore-body"></div>
-            <p class="explain">Controls that hold now. After a quiet period Bounded Response offers to undo its own control;
-              you can ask for an undo sooner here. Every undo and repair needs your approval, under Your turn.</p>
-          </section>
-        </section>
+                <h4 class="board-group" id="board-active-title">Open</h4>
+                <ol class="inc-list" id="board-active" aria-labelledby="board-active-title"></ol>
+                <p class="board-more"><a href="#history">Closed incidents and their outcomes are in History</a></p>
+                <p class="explain">Each flagged incident has its own ID, which the terminal names too. Open one to see its
+                  stages, its decision, its result and what each agent did.</p>
+              </section>
 
-        <section class="view" id="view-incidents" aria-labelledby="view-incidents-title" hidden>
-          <h2 class="view-title" id="view-incidents-title" tabindex="-1">Incidents</h2>
-          <div class="panel">
-            <div class="split">
-              <ol class="list" id="incident-list"></ol>
-              <div id="incident-detail"><p class="muted">Choose an incident to see its timeline.</p></div>
+              <section class="panel" id="restore-panel" aria-labelledby="restore-title" tabindex="-1" hidden>
+                <div class="panel-head"><h3 id="restore-title">In effect</h3><span class="chip" id="restore-chip" hidden></span></div>
+                <div id="restore-body"></div>
+                <p class="explain">Controls that hold now. After a quiet period Bounded Response offers to undo its own control;
+                  you can ask for an undo sooner here. Every undo and repair needs your approval.</p>
+              </section>
             </div>
-            <p class="explain">Each incident keeps its timeline and the records it came from: events, reports, proposals
-              and audit entries.</p>
+
+            <div class="console-main">
+              <section class="panel" id="map-panel" aria-labelledby="map-title" tabindex="-1">
+                <div class="panel-head">
+                  <h3 id="map-title">The system now</h3>
+                  <label class="check" id="effect-toggle-label" hidden>
+                    <input type="checkbox" id="effect-toggle"> Preview: if you approve</label>
+                </div>
+                <p class="map-summary" id="map-summary" aria-live="polite"></p>
+                <div class="map" id="map" role="img" aria-labelledby="map-summary"></div>
+                <ul class="legend" id="map-legend"></ul>
+                <p class="explain">The system as its connector draws it: its parts and the paths between them, with live
+                  counts. The preview shows what approving would change; it changes nothing.</p>
+              </section>
+
+              <section class="panel terminal-panel" id="terminal-panel" aria-labelledby="terminal-title" tabindex="-1">
+                <div class="panel-head">
+                  <h3 id="terminal-title">Terminal</h3>
+                  <details class="log-filter"><summary>Filter</summary>
+                    <div class="filters" id="log-filters" aria-label="Show these log lines"></div></details>
+                </div>
+                <p class="hint panel-hint">Click an incident ID to open it. While nothing changes, the scans fold into
+                  one line that counts the time.</p>
+                <ol class="terminal" id="log" tabindex="0" aria-labelledby="terminal-title"></ol>
+                <p class="explain">One line per stage, naming its incident. While nothing changes, the scans fold into one line
+                  that counts how long it has run; it stays, with its length, once something happens.</p>
+              </section>
+            </div>
           </div>
         </section>
 
         <section class="view" id="view-history" aria-labelledby="view-history-title" hidden>
-          <h2 class="view-title" id="view-history-title" tabindex="-1">Decision history</h2>
+          <h2 class="view-title" id="view-history-title" tabindex="-1">History</h2>
           <div class="panel">
-            <div class="filters"><label>Action <select id="history-action"></select></label>
+            <div class="filters">
+              <label>Show <select id="history-shown"></select></label>
+              <label>Action <select id="history-action"></select></label>
               <span class="muted" id="history-note"></span></div>
+            <ol class="inc-list history-list" id="history-list"></ol>
             <div id="history-export"></div>
-            <div class="split">
-              <div><ol class="list" id="history-list"></ol>
-                <p><button type="button" class="ghost" id="history-more" hidden>Older decisions</button></p></div>
-              <div id="history-detail"><p class="muted">Choose a decision to see its record.</p></div>
-            </div>
-            <p class="explain">Every decision and what came of it. It is evidence for the next one, never an approval: an
-              option that was rejected, failed or was undone as wrong for the same unit waits for you.</p>
+            <p class="explain">Every incident and what came of it, with each decision's record. It is evidence for the next
+              one, never an approval: an option that was rejected, failed or was undone as wrong for the same unit waits
+              for you.</p>
           </div>
         </section>
 
@@ -167,15 +178,6 @@
             <div class="table-wrap"><table class="table" id="evidence-table"></table></div>
             <p class="explain">The run's anomalies in the system's counters, and its events as the watch last read them. A
               rule ID says why something was flagged; a flag means worth an analysis, never proof of intent.</p>
-          </div>
-        </section>
-
-        <section class="view" id="view-activity" aria-labelledby="view-activity-title" hidden>
-          <h2 class="view-title" id="view-activity-title" tabindex="-1">Activity log</h2>
-          <div class="panel">
-            <div class="filters" id="log-filters" aria-label="Show these log lines"></div>
-            <ol class="terminal" id="log"></ol>
-            <p class="explain">One line per scan and one per stage. Scan lines are hidden until you tick SCAN.</p>
           </div>
         </section>
 
@@ -220,25 +222,13 @@
         </section>
 
         <section class="view" id="view-map" aria-labelledby="view-map-title" hidden>
-          <h2 class="view-title" id="view-map-title" tabindex="-1">Map</h2>
-          <section class="panel" id="map-panel" aria-labelledby="map-title">
-            <div class="panel-head">
-              <h3 id="map-title">The system now</h3>
-              <label class="check" id="effect-toggle-label" hidden>
-                <input type="checkbox" id="effect-toggle"> Preview: if you approve</label>
-            </div>
-            <p class="map-summary" id="map-summary" aria-live="polite"></p>
-            <div class="map" id="map" role="img" aria-labelledby="map-summary"></div>
-            <ul class="legend" id="map-legend"></ul>
-            <p class="explain">The system as its connector draws it: its parts and the paths between them, with live
-              counts. The preview shows what approving would change; it changes nothing.</p>
-          </section>
-          <section class="panel" aria-labelledby="flowmap-title">
-            <h3 id="flowmap-title">Flows and business functions</h3>
+          <h2 class="view-title" id="view-map-title" tabindex="-1">Flows and business functions</h2>
+          <p class="view-note">The system's map is on the System panel. Here: the flows the watch has seen and what each serves.</p>
+          <div class="panel">
             <div id="flowmap"></div>
             <p class="explain">The flows the watch has seen and the pinned map of what each serves. A map the Mapper agent
               drafted counts only once you review and pin it.</p>
-          </section>
+          </div>
         </section>
 
         <section class="view" id="view-model" aria-labelledby="view-model-title" hidden>
@@ -259,6 +249,44 @@
       </main>
     </div>
   </div>
+
+  <aside class="drawer" id="incident-drawer" aria-labelledby="drawer-title" hidden>
+    <div class="drawer-head">
+      <h2 id="drawer-title" tabindex="-1">Incident</h2>
+      <span class="drawer-chips" id="drawer-chips"></span>
+      <button type="button" class="ghost small" id="drawer-close" aria-label="Close the incident">Close</button>
+    </div>
+    <div class="drawer-body">
+      <section id="drawer-live" aria-labelledby="pipeline-title">
+        <div id="pipeline-panel">
+          <div class="panel-head">
+            <h3 id="pipeline-title" class="sr-only">The open incident</h3>
+            <p class="lead" id="incident-title">None.</p>
+          </div>
+          <p class="next" id="incident-next" aria-live="polite"></p>
+          <ol class="pipeline timeline" id="pipeline" aria-label="The incident's stages and their times"></ol>
+          <div class="block" id="response-panel" hidden>
+            <div class="block-head"><h4 id="response-title">Decision</h4><span class="chip" id="response-chip" hidden></span></div>
+            <div id="response-body"></div>
+            <p class="explain">The Response agent compares the options and proposes the least disruptive one that stops
+              the activity. Approving lets the Execution agent apply exactly that, once.</p>
+          </div>
+          <div class="block" id="outcome-panel" hidden>
+            <div class="block-head"><h4 id="outcome-title">Result</h4><span class="chip" id="outcome-chip" hidden></span></div>
+            <div id="outcome-body"></div>
+            <p class="explain">Two separate checks after a control: did it take effect, and does the mission still hold?
+              A control that fails either is rolled back at once.</p>
+          </div>
+          <p class="muted" id="last-incident" hidden></p>
+          <details class="steps-box" id="agent-steps-box" data-fold="steps" open>
+            <summary id="agent-steps-summary">What the agents are doing</summary>
+            <ol class="agent-steps" id="agent-steps" tabindex="0" aria-labelledby="agent-steps-summary"></ol>
+          </details>
+        </div>
+      </section>
+      <section id="drawer-record" aria-label="The incident's record" hidden></section>
+    </div>
+  </aside>
 
   <dialog id="confirm-dialog" aria-labelledby="confirm-title">
     <form method="dialog" class="dialog">

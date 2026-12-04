@@ -80,7 +80,7 @@ class Inbox(Stage):
         self.proposal_evidence = None
         self.clear_response(f"{len(self.inbox)} request(s) wait for your approval in the inbox; Bounded Response goes on "
                             "watching and answering new activity.")
-        self.watch.note("agent", f"{proposal['action']} -> {proposal['target']} waits for your approval in the inbox; "
+        self.watch.note("wait", f"{proposal['action']} -> {proposal['target']} waits for your approval in the inbox; "
                                  "Bounded Response goes on")
         self.incident("waiting", f"{proposal['action']} -> {proposal['target']} waits for your approval in the inbox",
                       refs={"proposals": [proposal["proposal_id"]]})

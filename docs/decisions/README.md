@@ -130,4 +130,12 @@ Full text: [0008](0008-tier-2.md).
   the kinds the code and the policy list as eligible; the analysis that follows keeps it, undoes it or proposes
   more.
 
+## Proposed (2026-12-03)
+
+Full text: [0009](0009-permanent-changes.md).
+
+- *Proposed:* **D74. Permanent actions.** Amends D31 and agent contract 1.5.0: a forward action may have no reversal,
+  with its reason; it is never automatic, ranks last, needs a reversible step in effect first and one more
+  acknowledgement from the person. Task OPT-7 builds it once accepted.
+
 [rev7-decisions]: https://github.com/andrewhe6/bounded-response-agent/blob/053760a535d6e67d204eb9e0458b2e7701b3d830/CHECKLIST.md#decisions-already-made-2026-11-09

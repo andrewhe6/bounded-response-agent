@@ -208,12 +208,15 @@ class WatchScan(WatchState):
         health = words.health(scan)
         doing = self.activity(snap)
         if doing["kind"] in {"busy", "wait"}:
-            self.note(doing["kind"], f"{doing['text']} · {health}")
+            self.note(doing["kind"], f"{doing['text']} · {health}",
+                      tick={"base": f"{doing['text']} · {health}", "new": len(new), "flagged": alerts})
         else:
+            status = words.status_line(scan, [self.label(name) for name in applied])
+            # DASH-12: a quiet scan belongs to no incident, even while one stays open
             self.note("scan" if scan["healthy"] else "down",
-                      f"{words.status_line(scan, [self.label(name) for name in applied])} · "
-                      f"{len(new)} new event{'' if len(new) == 1 else 's'}"
-                      + (f", {alerts} flagged" if alerts else ""))
+                      f"{status} · {len(new)} new event{'' if len(new) == 1 else 's'}"
+                      + (f", {alerts} flagged" if alerts else ""),
+                      tick={"base": status, "new": len(new), "flagged": alerts}, tagged=not scan["healthy"])
         if alerts:
             self.quiet_since = now
         self.unflagged_scans = 0 if alerts else self.unflagged_scans + 1

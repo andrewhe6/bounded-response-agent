@@ -130,8 +130,8 @@ A refused analysis is retried every 30 seconds, and one that failed as
 
 ## Where to see it
 
-- The dashboard's Activity log (FLAG lines, and SCAN lines when you tick SCAN), its Evidence (each event
-  with its rule, each anomaly), and its Controls (the detector's state, and *Learn the rates again*).
+- The dashboard's terminal on the System panel (FLAG lines naming their incident, the scans folded into one line), its
+  Evidence (each event with its rule, each anomaly), and its Controls (the detector's state, *Learn the rates again*).
 - `bounded-agent follow <system>`; `watch <system>` switches it, and `relearn <system>` learns the rates again.
 
 ## Code and tests

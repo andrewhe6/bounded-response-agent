@@ -285,3 +285,72 @@ stage runs; a card approval while a control runs; an approval the system moved o
 approved again), the inbox's tests rewritten for answers taken at once (including the one between an analysis's
 stages, now run by nobody sending it again), the terminal's, the deciding tests (the request hidden in each place),
 and the browser check that no button decides while the Response agent works. No live model call.
+
+## A console that shows every incident (DASH-12, 2026-12-03)
+
+Asked by Person A on 2026-12-03, after trying the page by hand, and refined twice the same day from the running page.
+
+What changed:
+
+- **One console.** The Now view holds the incidents on the left (what waits for a decision first, then the open ones
+  with the stage each reached, then the latest closed with their outcome), the map top right and the terminal under
+  it. A system whose connector draws no map gives the terminal the room. An incident opens in a drawer: live when it
+  is the open one, its record otherwise (its decisions, the same option proposed again shown once with how many
+  times, its timeline and its steps). History lists every incident with its decisions and outcome, by outcome and by
+  action; the Incidents, Decision history and Activity log views folded into it and into the terminal.
+- **The terminal names each incident and stops filling up.** Each line about an incident carries its ID, which opens
+  it. A stretch of quiet scans is one line that counts its time ("running for 1m 42s · 21 checks") and keeps its
+  length once something happens. A wait or a stage goes on counting through the flags that come during it, as one
+  line under them. A line that repeats soon after (a flag that joins a waiting request) is one line with its count.
+  `follow` prints the same folds.
+- **What waits for you, everywhere.** A bar on every view names the incident and the countdown; the tab's title and
+  the sidebar count what waits; the waiting incident's cards come first in the incident list, highlighted.
+- **Changes with no undo.** A forward action or a repair without a reversal is *Permanent · no undo* on its card, the
+  map's preview and the terminal's lines, and an incident that applied one is marked in the list, the drawer and
+  History. Approving one asks for one more tick. A control whose undo the system then refused because it changed is
+  *Undo no longer possible*. Display only: no tier, check or grant reads it. Offering new permanent actions waits for
+  [D74](../decisions/0009-permanent-changes.md) (task OPT-7).
+- **Easier to use.** Primary buttons solid, secondary ones outlined, both with a hover and a press; incident rows lift
+  and say *Open ›*; folds show their arrow; one spacing scale for panels, cards and dialogs; the rejection's dialog
+  has a labelled reason with its hint; the incident list, the terminal, the stages, the chips and the glance say what
+  they mean in a tooltip or a line.
+- **`dev/preview.py`** serves the page over the vendored warehouse lab, or `range`, in process with scripted agents and
+  a lab console of its own (several activities or launches at once, a fault), for working on the page with no model.
+
+Third pass, the same day: the sidebar folds to a slim rail (its button, the health dot and what waits) and stays as
+the viewer left it; a faint line between the terminal's rows, the timeline's and the record's; notices are toasts in
+the corner that fade after about five seconds (they wait while the pointer is on them, and a Dismiss button removes
+one at once); the incident list holds only what is open, with closed incidents in History; and an incident's steps
+follow the newest as they come, unless the viewer scrolled up to read.
+
+Found and fixed while testing several attacks at once:
+
+- **An incident beside the running analysis closed as soon as it opened** (SPEED-4). The sweep that closes a side
+  incident with nothing running or waiting ran while the new analysis was still capturing its evidence, before it had
+  a task, so the incident closed as *answered* and its analysis then wrote to no incident. The slot is now kept before
+  the capture's wait, and the sweep leaves an incident whose analysis has no task yet. Test:
+  `tests/webapp/test_side_by_side.py`.
+- An overview could list an analysis beside the running one with no incident; the page skips it.
+
+Checks: the offline suite, ruff and mypy; the browser checks (`tests/browser/`), with a new one where two clients'
+bursts at once each get an incident and are answered from the page, one approved, one rejected with a reason, and
+axe-core's rules on the drawer in both themes; the page's pure functions in `tests/js/`. In the preview, by hand
+through Playwright: the warehouse's helper, stager and drop at once; a rejection with a reason; a fault, then the
+repair approved with its extra tick and its incident marked permanent; on the range, three launches at once, a second
+set while an analysis ran (a second incident beside it, each with its own request), approvals and rejections.
+
+### Measured live (2026-12-03)
+
+The range on Docker (`range-v1.1.0`, project `range-demo` with its identities), its instance from this branch in
+Bounded autonomy, the live model of the private settings, within a cap of 40 calls Person A set. Launches came from
+the range's own CLI; no request was answered in the live run (answering is the person's).
+
+| Launch | What the page showed |
+| --- | --- |
+| Startup | An analysis of flags left from before; the Response agent's reply was refused and nothing was eligible to propose instead (2 calls) |
+| `T1110`, `T1567` and `T1505.003` together | One incident for the three (they were flagged in the same scan); a second analysis started beside it for later flags, each in progress on the list; then *Put one file out of reach · status.php* waited, with its incident's ID on the card, the bar and the terminal |
+| `T1528` and `T1046` while an analysis ran | A third incident beside it; *Block one destination · paste.example.test* waited on its own incident; the bar said "2 requests wait for you" with both IDs |
+| After the launches ended | The range's own sign-ins kept flagging for some minutes (S2's 600-second window), so analyses went on; the watch was switched off at 20 calls, and the analyses already running finished |
+
+At the end four requests waited across three incidents, each answerable from the page. Live model calls: 26 of the
+40.

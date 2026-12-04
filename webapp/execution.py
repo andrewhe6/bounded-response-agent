@@ -305,6 +305,7 @@ class Execution(Stage):
         if status == "verified":
             self.incident("verified", f"{proposal['action']} verified: the control {effect}; the mission "
                                       f"requirement is {mission}", stage="verified", refs=refs)
+            self.incident_changed(proposal["action"])
             self.schedule_follow_up("control", proposal["action"], proposal["target"], proposal, result)  # Q27
         elif status == "rolled_back":
             self.incident("rolled_back", f"{proposal['action']} was rolled back ({result.get('reason') or 'failed'}): "

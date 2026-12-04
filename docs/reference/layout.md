@@ -112,6 +112,7 @@ missing. Two rules shape the layout:
 | `watch_wiring.py` | What the watch may read and ask for |
 | `history.py` | The decision history's records, and its read routes |
 | `overview.py` | The page's read routes |
+| `permanence.py` | Which changes have no undo, and which undo the system no longer allows, for the page to mark (DASH-12) |
 | `mcp_tools.py` | The MCP server |
 
 ## `bounded_agent/`: the command
@@ -209,6 +210,7 @@ missing. Two rules shape the layout:
 | `dev/release_check.py` | The release gate (D62): the suite and its coverage (CODE-2), ruff, the types (CODE-1), the lock, its audit, the wheel installed in a scratch folder, and each lab's checks |
 | `dev/resilience.py` | An instance with one fault, for live runs |
 | `dev/timing.py` | Each stage's time on the vendored labs in process, with scripted or live models (SPEED-1) |
+| `dev/preview.py` | The dashboard over the vendored warehouse lab in process, with scripted agents and a lab console of its own, for working on the page (DASH-12) |
 
 ## `tests/`
 

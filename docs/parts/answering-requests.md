@@ -25,7 +25,7 @@ flowchart LR
   the loop goes on.
 - Every answer records where it came from: the dashboard, the terminal or the hub.
 - A request says what came of the same option on the same unit before ("approved twice, verified twice; rejected
-  once"), with the reasons people gave. The dashboard's Decision history has every decision.
+  once"), with the reasons people gave. The dashboard's History has every incident and decision.
 
 ## How it works, step by step
 
@@ -62,7 +62,7 @@ same evidence, records `selected_by: operator`, and it needs the same approval.
 
 | Where | How |
 | --- | --- |
-| **Dashboard**, one system | *Your turn*, on *Now*: the proposal, the inbox's requests, an undo or a repair (DASH-4) |
+| **Dashboard**, one system | *Needs your decision*, on the *System panel*: the proposal, the inbox's requests, an undo or a repair (DASH-4) |
 | **Terminal** | `bounded-agent requests [--dismiss ID]`, `approve <id>`, `reject <id> [--reason TEXT]`, `undo <id>`, `choose <system>`, `follow <system>`; and `mode`, `analyze`, `map`, `watch` and `relearn` |
 | **Hub**, one system at a time | `bounded-agent dashboard`: what waits in the system you pick, Approve, Reject, Choose, Dismiss, Undo, Analyze now, Map again, the mode, Disable and Enable |
 

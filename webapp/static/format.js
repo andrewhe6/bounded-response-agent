@@ -110,3 +110,56 @@ export function seconds(value) {
   const whole = Math.round(value);
   return `${Math.floor(whole / 60)} min ${String(whole % 60).padStart(2, '0')} s`;
 }
+
+// DASH-12: the actions with no undo, as the overview names them (a forward action or a repair with no reversal).
+const PERMANENT = new Set();
+
+export function setPermanent(names) {
+  if (!Array.isArray(names)) return;
+  PERMANENT.clear();
+  for (const name of names) if (typeof name === 'string' && name) PERMANENT.add(name);
+}
+
+export function isPermanent(action) {
+  return typeof action === 'string' && PERMANENT.has(action);
+}
+
+// Pure: whether a log line speaks of a permanent action, by its name or its label.
+export function mentionsPermanent(text) {
+  const line = String(text || '');
+  for (const name of PERMANENT) {
+    if (line.includes(name) || (ACTIONS[name] && line.includes(ACTIONS[name]))) return true;
+  }
+  return false;
+}
+
+// DASH-12 (pure): how long something has run, for the terminal's folded lines: 8 s, 1m 42s, 1h 05m.
+export function elapsed(fromIso, toDate = new Date()) {
+  const from = parse(fromIso);
+  if (!from) return '';
+  const total = Math.max(0, Math.round((toDate.getTime() - from.getTime()) / 1000));
+  if (total < 60) return `${total} s`;
+  const minutes = Math.floor(total / 60);
+  if (minutes < 60) return `${minutes}m ${String(total % 60).padStart(2, '0')}s`;
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`;
+}
+
+// DASH-12 (pure): a server's words with each action's name (snake_case) replaced by the label its connector gives it.
+export function readable(text) {
+  return String(text || '').replace(/\b[a-z]+(?:_[a-z]+)+\b/g, (name) => ACTIONS[name] || name);
+}
+
+// DASH-12: what the page's marks mean, in plain words, for their tooltips.
+export const MEANING = {
+  needs: 'Bounded Response waits for your approval or rejection before it changes anything.',
+  working: 'An agent is reading the evidence or choosing an option for it right now.',
+  permanent: 'This change has no undo: once applied, Bounded Response can\u2019t take it back.',
+  lost: 'The system changed this control since, so Bounded Response can no longer undo it.',
+  contained: 'A control Bounded Response applied and verified stopped the activity.',
+  restored: 'An undo or a repair brought the system back to how it was.',
+  monitoring: 'Nothing needed a control: Bounded Response kept watching.',
+  stood_down: 'You rejected the control, and Bounded Response stopped proposing.',
+  undo_rejected: 'You kept the control in place when its undo was offered.',
+  denied: 'The Policy Gate refused it: nothing was sent.',
+  closed: 'It ended without a control, for the reason in its timeline.',
+};

@@ -83,7 +83,7 @@ analysis of its own, and so does all of it when the follow-up gave no report.
 
 ## Where to see it
 
-- The dashboard's **Stage** says *following up its last action*; the Incidents view shows the finding.
+- The dashboard's **Stage** says *following up its last action*; the incident's drawer, from the System panel or History, shows the finding.
 - `bounded-agent follow <system>`.
 
 ## Code and tests

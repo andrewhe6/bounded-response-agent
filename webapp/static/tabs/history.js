@@ -1,10 +1,12 @@
-// History (section U): the decisions, newest first, and one decision's record. `decisionModel` is pure
-// (Node tests import it); it says in words what the record holds.
+// History (section U, DASH-12): every incident, newest first, each with its decisions and what came of them; a row
+// opens the incident's drawer. `decisionModel` is pure (Node tests import it); it says in words what a decision's
+// record holds, and the drawer shows it.
 
 import { get } from '../api.js';
-import { byId, fill, h, show } from '../dom.js';
+import { byId, fill, h } from '../dom.js';
 import { actionLabel, humanize, localTime } from '../format.js';
 import { exportButtons } from '../places.js';
+import { incidentRow, rowNode } from '../board.js';
 
 const COUNTS = {
   rejected: 'you rejected it', failed: 'it failed its verification', rolled_back: 'it was rolled back',
@@ -13,12 +15,30 @@ const COUNTS = {
 };
 const CAME_BACK = { yes: 'yes', no: 'no, not within an hour', pending: 'too early to say', not_applicable: '–' };
 
-let chosen = null;
-let action = '';
-let loaded = [];
+// The outcome filter: what each choice keeps.
+export const SHOWN = {
+  all: ['Every incident', () => true],
+  open: ['Open', (row) => row.state !== 'closed'],
+  acted: ['A control was applied', (row) => row.decisions.some((item) => /verified|in effect|applied|undone/i.test(item.result || ''))],
+  permanent: ['Permanent changes', (row) => row.permanent],
+  lost: ['Undo no longer possible', (row) => Boolean(row.undoLost)],
+  rejected: ['You rejected', (row) => row.decisions.some((item) => item.state === 'rejected')],
+  none: ['No action', (row) => row.state === 'closed' && !row.decisions.length],
+};
 
-export function chooseDecision(id) {
-  chosen = id;
+let shown = 'all';
+let action = '';
+let opener = () => {};
+
+export function setupHistory(open) {
+  opener = open;
+}
+
+// Pure: the rows History lists, after its filters.
+export function historyRows(incidents, { which = 'all', actionName = '' } = {}) {
+  const keep = (SHOWN[which] || SHOWN.all)[1];
+  return incidents.map((item) => incidentRow(item)).filter(keep)
+    .filter((row) => !actionName || row.action === actionName || row.decisions.some((item) => item.action === actionName));
 }
 
 function units(list) {
@@ -50,56 +70,26 @@ export function decisionModel(item) {
 
 export async function loadHistory() {
   fill(byId('history-export'), exportButtons());
+  const data = await get('/api/incidents');
+  const incidents = data.incidents || [];
+  const filter = byId('history-shown');
+  if (!filter.options.length) {
+    fill(filter, Object.entries(SHOWN).map(([key, [words]]) => h('option', { value: key }, words)));
+    filter.onchange = () => { shown = filter.value; loadHistory(); };
+  }
+  const actions = [...new Set(incidents.flatMap((item) => [item.action, ...(item.decisions || []).map((one) => one.action)])
+    .filter((name) => name && name !== 'continue_monitoring'))].sort();
   const select = byId('history-action');
-  select.onchange = () => { action = select.value; loaded = []; loadHistory(); };
-  byId('history-more').onclick = () => loadPage(loaded.length ? loaded[loaded.length - 1].decision_id : null);
-  if (loaded.length > 50) {  // older pages are open: only the chosen decision refreshes
-    if (chosen) await loadDetail(chosen);
-    return;
-  }
-  loaded = [];
-  await loadPage(null);
+  select.onchange = () => { action = select.value; loadHistory(); };
+  fill(select, h('option', { value: '' }, 'Any action'), actions.map((name) => h('option', {
+    value: name, selected: name === action ? 'selected' : null }, actionLabel(name))));
+  const rows = historyRows(incidents, { which: shown, actionName: action });
+  byId('history-note').textContent = `${rows.length} of ${incidents.length} shown${incidents.length >= 50 ? ' (the latest 50)' : ''}`;
+  fill(byId('history-list'), rows.length ? rows.map((row) => rowNode(row, opener))
+    : h('li', { class: 'muted empty' }, incidents.length ? 'No incident matches.' : 'No incident yet.'));
 }
 
-async function loadPage(before) {
-  const query = new URLSearchParams({ ...(action ? { action } : {}), ...(before ? { before } : {}) }).toString();
-  const data = await get(`/api/history${query ? `?${query}` : ''}`);
-  const list = byId('history-list');
-  byId('history-note').textContent = data.status === 'ok' ? `${data.total} kept` : data.problem || 'unavailable';
-  fill(byId('history-action'), h('option', { value: '' }, 'All'), (data.actions || []).map((item) => h('option', {
-    value: item.action, selected: item.action === action ? 'selected' : null }, actionLabel(item.action))));
-  loaded = loaded.concat(data.decisions);
-  show(byId('history-more'), Boolean(data.more));
-  if (!loaded.length) {
-    fill(list, h('li', { class: 'muted' }, 'No decision yet.'));
-    return;
-  }
-  if (!chosen) chosen = loaded[0].decision_id;
-  draw(list);
-  await loadDetail(chosen);
-}
-
-function draw(list) {
-  fill(list, loaded.map((item) => h('li', null, h('button', {
-    type: 'button', 'aria-current': item.decision_id === chosen ? 'true' : 'false',
-    onclick: () => { chosen = item.decision_id; draw(list); loadDetail(chosen); },
-  }, h('strong', null, actionLabel(item.action)), h('small', null, `${item.decision_id} · ${localTime(item.created_at)} · ${item.result}`),
-  item.caution ? h('small', { class: 'caution' }, ` · counts against it: ${COUNTS[item.caution.kind] || ''}`) : null))));
-}
-
-async function loadDetail(id) {
-  const box = byId('history-detail');
-  try {
-    const item = await get(`/api/history/${encodeURIComponent(id)}`);
-    fill(box, h('h3', null, actionLabel(item.action)), h('p', { class: 'muted mono' }, item.decision_id),
-      h('dl', { class: 'facts' }, decisionModel(item).map(([name, words]) => [h('dt', null, name), h('dd', null, words)])),
-      item.reason ? h('p', null, item.reason) : null,
-      (item.options || []).length ? h('details', null, h('summary', null, 'Every option then'),
-        h('ul', null, item.options.map((option) => h('li', null, `${actionLabel(option.action)} ${option.target || ''}: `,
-          option.preconditions_hold ? option.would_stop_observed_activity ? 'eligible, would stop it' : 'eligible' : `not eligible (${option.failed_preconditions.join(', ')})`)))) : null,
-      h('p', { class: 'muted' }, item.has_capture ? 'Its capture is kept.' : 'Its capture is not kept.',
-        item.incident_id ? ` Incident ${item.incident_id}.` : ''));
-  } catch (error) {
-    fill(box, h('p', { class: 'muted' }, error.message));
-  }
+// Kept for the words a decision's record uses elsewhere.
+export function decisionTitle(item) {
+  return `${actionLabel(item.action)} · ${humanize(item.state)} · ${localTime(item.created_at)}`;
 }

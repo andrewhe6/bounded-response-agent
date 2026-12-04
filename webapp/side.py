@@ -54,6 +54,8 @@ class SideBySide(Stage):
                      "trace": [], "proposal": None, "operator_choice": None, "approval_request": None, "api_rounds": 0,
                      "model_tool_calls": 0, "model": settings.model}, side=True)
         slot.analysis_incident, slot.flags = incident["incident_id"], list(flags)
+        # Kept before the capture's await: a sweep meanwhile must see the incident's analysis, never close it as answered
+        self.side_slots[incident["incident_id"]] = slot
         token, active, own = SLOT.set(slot), incidents.ACTIVE.set(incident["incident_id"]), OWN.set(slot.desk)
         try:
             ids = [item["id"] for item in flags if not str(item["id"]).startswith("ANOM-")]
@@ -73,13 +75,13 @@ class SideBySide(Stage):
                 investigation.ROUND_CAP.reset(cap)
                 investigation.RUN_BUDGET.reset(budget)
         except (ValueError, OSError, KeyError, TypeError):
+            self.side_slots.pop(incident["incident_id"], None)
             self.close_incident("closed", "its evidence couldn't be captured; its flags wait for the next analysis")
             return False
         finally:
             OWN.reset(own)
             incidents.ACTIVE.reset(active)
             SLOT.reset(token)
-        self.side_slots[incident["incident_id"]] = slot
         self.watch.note("agent", f"a second analysis started beside the running one, for {len(flags)} flagged "
                                  f"event(s) of separate activity, in {incident['incident_id']}")
         return True
@@ -103,7 +105,7 @@ class SideBySide(Stage):
         busy = self.executor_state["status"] in {"running", "ready"} or self.rollback_state["status"] == "running"
         for incident_id, incident in list(self.incidents.side.items()):
             slot = self.side_slots.get(incident_id)
-            if (slot is not None and slot.task is not None and not slot.task.done()) or incident_id in waiting or busy:
+            if (slot is not None and (slot.task is None or not slot.task.done())) or incident_id in waiting or busy:
                 continue
             kinds = {entry.get("kind") for entry in (self.incidents.get(incident_id) or {}).get("timeline") or []}
             outcome = "contained" if "verified" in incident.get("stages", {}) else "stood_down" if "rejected" in kinds \

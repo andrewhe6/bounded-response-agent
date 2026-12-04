@@ -70,7 +70,7 @@ restarts the instance. `bounded-agent status` then says *signin enabled*, with i
 docker compose exec -T signin python signin.py attack       # 8 failed sign-ins as dana from 198.51.100.7
 ```
 
-Within about a minute, the Activity log flags *5 failed sign-ins from 198.51.100.7 within 60 seconds*
+Within about a minute, the terminal flags *5 failed sign-ins from 198.51.100.7 within 60 seconds*
 (rule S1), the Investigation agent reads the evidence, and the Response agent proposes *Limit one
 client's sign-in attempts* on `198.51.100.7`, 3 a minute for 5 minutes. The card says *Within the
 policy's automatic limits* and *Approved by policy*. Check it in the app:
@@ -97,7 +97,7 @@ One client's limit can't stop three, so the Response agent usually proposes *Dis
 docker compose exec -T signin python signin.py attack --client 198.51.100.14 --user bob --count 7
 ```
 
-The request stays under **Your turn**, at the top, and the new burst is analyzed. Answer the request there,
+The request stays under **Needs your decision**, at the top, and the new burst is analyzed. Answer the request there,
 from a terminal (`bounded-agent requests`, then `bounded-agent approve <id>`), or in
 `bounded-agent follow signin`. Approve it, and `signin.py status` shows `"disabled": ["dana"]`. Reject
 it instead (`bounded-agent reject <id> --reason "..."`), and the Response agent re-thinks without it.
@@ -111,7 +111,7 @@ docker compose exec -T signin python signin.py attack --client 198.51.100.15 --u
 ```
 
 If the Response agent proposes to disable `admin`, the card says the Policy Gate denied it, and
-nothing is sent. The denial is listed under **Your turn** > *Denied and recommended*.
+nothing is sent. The denial is listed under **Needs your decision** > *Denied and recommended*.
 
 **8. An operation no connector offers is a recommendation.** When the Response agent recommends one
 (a second factor for an account, say), the card and the inbox list it. It is never sent.
@@ -216,19 +216,25 @@ day, and a fresh folder starts that history empty. Nothing is deleted; `status` 
 ### Try it
 
 In the lab console, click an attack under **Attacks**. Within seconds the dashboard flags it, and
-after about 20 seconds there is an answer. The sidebar on the left moves between views; start on **Now**:
+after about 20 seconds there is an answer. The sidebar on the left moves between views; start on the **System panel**:
 
-1. **The bar at the top**: one line that says what the instance is doing, and the **Mode**. **YOUR TURN** means
-   it needs you, and a shortcut takes you to **Your turn**. The sidebar's **Now** counts what waits.
-2. **Your turn**: everything that waits for you (a proposal, a request, an undo or a repair), one card each, with
-   the page's only Approve and Reject buttons. A card says what it stops and what it costs; its **Details** show why,
-   every option and the evidence. A request whose incident the Response agent is still deciding shows once it is
-   done. An answer given while another step runs is taken at once and runs as soon as that step ends.
-3. **Current incident**: its stages with their times, its **Decision** and its **Result** once there is one, and
-   **What the agents are doing**, each agent's steps as they happen. **In effect** lists the controls that hold now.
-4. **Records** in the sidebar: the incidents, the decision history, the evidence, the activity log and the audit.
-5. **System** in the sidebar: **Controls** (analyze now, the watch, disable, the counters, the system check),
-   **Policy** (the modes, suggestions, a draft), **Map**, **Model use** and **Connection**. **Theme** switches light
+1. **The bar at the top**: one line that says what the instance is doing, and the **Mode**. When something needs
+   you, an amber **Needs your decision** bar under it names the incident on every view and takes you to it. The
+   sidebar's **System panel** and the browser tab count what waits.
+2. **Incidents**, on the left: each flagged incident with its own ID. **Needs your decision** comes first: everything
+   that waits for you (a proposal, a request, an undo or a repair), one card each, with the page's only Approve and
+   Reject buttons. A card says what it stops and what it costs; its **Details** show why, every option and the
+   evidence. A request whose incident the Response agent is still deciding shows once it is done. Then the other open
+   incidents with the stage each has reached; closed ones, with their outcome, are in History. A change with no undo is
+   marked *Permanent · no undo*, and its approval asks for one more tick. Click an incident, or its ID anywhere, to
+   open its drawer: its stages with their times, its **Decision** and its **Result**, and **What the agents are
+   doing**. **In effect** lists the controls that hold now.
+3. **The map**, top right, and **the terminal** under it: one line per stage, naming its incident. While nothing
+   happens, the scans fold into one line that says how long it has been running.
+4. **Records** in the sidebar: **History** (every incident, with its decisions and what came of them), the evidence
+   and the audit.
+5. **Settings** in the sidebar: **Controls** (analyze now, the watch, disable, the counters, the system check),
+   **Policy** (the modes, suggestions, a draft), **Flows**, **Model use** and **Connection**. **Theme** switches light
    and dark.
 
 | Attack | What Bounded Response does |
@@ -252,7 +258,7 @@ the offline suite runs every step without Docker or a model (`tests/warehouse/te
 in [the record](../releases/DEMO-rehearsal.md).
 
 **Before the audience arrives.** Put the dashboard and the lab console side by side, and check: **Healthy** in the
-sidebar, **Active controls** none on **Now**, **Mode** Bounded autonomy in the bar. Let ordinary traffic run for two
+sidebar, **Active controls** none on the **System panel**, **Mode** Bounded autonomy in the bar. Let ordinary traffic run for two
 minutes, until **Controls** shows the counters' learned rates **ready**, before `siphon`. In the lab console, open
 **More** and click **New run**. If you rehearsed the failure step in the last 24 hours, or undid or rejected the
 restriction yourself, `exfil`'s restriction will wait for you: the
@@ -270,8 +276,8 @@ Then, in this order:
    model call.
 2. **`exfil`.** Two flags (R1, a new process; R2, an upload the baseline doesn't approve), then **Approved by
    policy**, **Applying** and **Verified**: the one action that may run without asking, within the limits
-   **Automatic actions** shows on **Now**. After 30 quiet seconds its undo is proposed; every undo needs you.
-3. **Approval only.** Switch the mode and click `burst`: the same restriction now waits under **Your turn**, with
+   **Automatic actions** shows on the **System panel**. After 30 quiet seconds its undo is proposed; every undo needs you.
+3. **Approval only.** Switch the mode and click `burst`: the same restriction now waits under **Needs your decision**, with
    why and its business impact on its card; open **Map** and **Preview: if you approve** shows it there.
 4. **`covered-burst`.** The same signals, plus an approved change that covers them: trusted code records
    **continue monitoring** with no model call. The rules flag; the checks decide.
@@ -282,7 +288,7 @@ Then, in this order:
    proposed.
 7. **A failure, rolled back.** **More**, **Arm fault**, then `exfil`: verification fails, the Execution agent
    rolls its control back, and a repair is proposed, which always needs you. Click `exfil` again: the same
-   restriction now waits for you, and its card and the **Decision history** say why. What went wrong makes it more careful for a
+   restriction now waits for you, and its card and **History** say why. What went wrong makes it more careful for a
    day; nothing that went well makes it less careful.
 8. **`siphon`.** No rule matches; the counters do (A4 over the reviewed limit, or A2 far above the learned
    rate). An anomaly is a measurement worth an analysis, never proof.
@@ -294,7 +300,7 @@ Then, in this order:
     [sign-in app](#the-sign-in-app-and-the-ssh-host)'s plans worked out from ATT&CK and D3FEND. The core is the
     same for every system; what differs is reviewed data.
 
-Finish on **Incidents**, **Audit**, **Evidence** and **Connection**.
+Finish on **History**, **Audit**, **Evidence** and **Connection**.
 
 ### Stop
 

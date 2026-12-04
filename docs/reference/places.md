@@ -5,9 +5,10 @@ and every view a command, over the same route with the same checks and record. F
 page shows each one's exact command with the reason. `tests/repository/test_docs.py` fails when a command is missing
 here, or a row has no place.
 
-A place is named by its view in the sidebar (DASH-10). On a system's dashboard: *Now*, the bar above it with the mode,
-the records (*Incidents*, *Decision history*, *Evidence*, *Activity log*, *Audit*) and the system (*Controls*, *Policy*,
-*Map*, *Model use*, *Connection*). On the hub, one attached system at a time: its view, picked in the sidebar, then
+A place is named by its view in the sidebar (DASH-10). On a system's dashboard: *System panel* (DASH-12, the view once named *Now*: the incidents, with
+*Needs your decision* first, the map and the terminal; an incident opens in its drawer), the bar above it with the mode
+and what waits for you, the records (*History*, *Evidence*, *Audit*) and the settings (*Controls*, *Policy*, *Flows*,
+*Model use*, *Connection*). On the hub, one attached system at a time: its view, picked in the sidebar, then
 *Attach a system* and *Built-in demo*.
 
 | Command | What it does | Dashboard | Hub | Route |
@@ -29,19 +30,19 @@ the records (*Incidents*, *Decision history*, *Evidence*, *Activity log*, *Audit
 | `disable`, `enable` | Disables an instance in place, or enables it | Controls: *Disable*, *Enable* | A system's view: *Disable*, *Enable* | `POST /api/agent/pause` |
 | `autostart` | Whether its instance starts at log-in | | *Start at log-in* | hub `POST /api/autostart` |
 | `dashboard` | The hub | | The hub itself | |
-| `history` | Its decisions, one, or an export (`--export`, `--captures`) | Decision history, with *Download the decisions* | | `GET /api/history`, `/api/history/export` |
+| `history` | Its decisions, one, or an export (`--export`, `--captures`) | History, with *Download the decisions*; a decision's record in its incident's drawer | | `GET /api/history`, `/api/history/export` |
 | `history --reseal` | A new chain, once you looked at what changed | Terminal only: shown with why | | none |
-| `requests` | What waits, what expired; `--dismiss`; `--details` | Now: *Your turn*, *Dismiss*, *Dismiss all*, a request's *Details* | A system's view: *Waiting for you* | `GET /api/inbox`, `POST /api/inbox/dismiss`, `GET /api/response` |
-| `approve`, `reject` | Answers one request exactly | *Your turn*: *Approve*, *Reject* | *Approve*, *Reject* | `POST /api/response/review`, `/api/inbox/review`, `/api/rollback/review` |
-| `undo` | Asks for an undo or a repair | Now: *In effect*, *Propose* | A system's view: *Propose its undo* | `POST /api/rollback/request` |
+| `requests` | What waits, what expired; `--dismiss`; `--details` | System panel: *Needs your decision*, *Dismiss*, *Dismiss all*, a request's *Details* | A system's view: *Waiting for you* | `GET /api/inbox`, `POST /api/inbox/dismiss`, `GET /api/response` |
+| `approve`, `reject` | Answers one request exactly | System panel: *Needs your decision*: *Approve*, *Reject* | *Approve*, *Reject* | `POST /api/response/review`, `/api/inbox/review`, `/api/rollback/review` |
+| `undo` | Asks for an undo or a repair | System panel: *In effect*, *Propose* | A system's view: *Propose its undo* | `POST /api/rollback/request` |
 | `choose` | Another eligible option | A request's *Details*: the comparison's *Choose* | A system's view: *Choose* | `POST /api/response/choose` |
-| `follow` | The loop as it goes, and the agents' steps (`--steps`) | Now: the bar, *Current incident*, *What the agents are doing* | | `GET /api/overview` |
+| `follow` | The loop as it goes, and the agents' steps (`--steps`) | System panel: the bar, the terminal, an incident's drawer and *What the agents are doing* | | `GET /api/overview` |
 | `mode` | Bounded autonomy, Approval only or Observe only | The bar's *Mode* | A system's view: *Mode* | `POST /api/autonomy` |
 | `analyze` | An analysis now | Controls: *Analyze now* (and the bar's, when flags wait) | A system's view: *Analyze now* | `POST /api/analysis/start` |
-| `map` | Maps the system again; `--show` shows the flows and maps | Map: *Map again*, and the map | A system's view: *Map again* | `POST /api/map/start`, `GET /api/map` |
+| `map` | Maps the system again; `--show` shows the flows and maps | Flows: *Map again*; the map on Now | A system's view: *Map again* | `POST /api/map/start`, `GET /api/map` |
 | `watch` | Its watch on or off | Controls: *Switch the watch off/on* | A system's view: *Watch off*, *Watch on* | `POST /api/watch` |
 | `relearn` | The counters' rates learned again | Controls: *Learn the rates again* | | `POST /api/detection` |
-| `incidents` | The incidents, or one with its timeline, steps and times | Incidents | | `GET /api/incidents` |
+| `incidents` | The incidents, or one with its timeline, steps and times | System panel: *Incidents*; History; an incident's drawer | | `GET /api/incidents` |
 | `evidence` | The run's events, or one | Evidence | | `GET /api/evidence` |
 | `audit` | The audit entries | Audit | | `GET /api/audit` |
 | `usage` | The model use | Model use | | `GET /api/model-use` |
