@@ -438,7 +438,19 @@ def status(say: Callable[[str], None] = print, *, connect: Callable[[Attached], 
         kept = records_line(record)
         if kept:
             say(f"  {kept}")
+        stored = storage_line(record)
+        if stored:
+            say(f"  {stored}")
     return 0
+
+
+def storage_line(record: Attached) -> str | None:
+    """RUN-1: what the instance keeps in its runtime folder, by part; none before it first ran."""
+    from product import integration_settings, storage
+    folder = agents.runtime(record.system)
+    if not (folder / storage.STORE).exists():
+        return None
+    return "storage: " + storage.usage_line(storage.usage(folder, integration_settings.storage_settings(record.folder)))
 
 
 STEP_AGENTS = {"detection": "Detection", "investigation": "Investigation", "response": "Response",

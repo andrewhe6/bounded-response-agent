@@ -9,6 +9,7 @@ import pytest
 
 from product import agent_store, store_rows
 from product.agent_store import AgentStore
+from product.integration_settings import StorageSettings
 
 NOW = datetime(2026, 11, 15, 12, 0, tzinfo=timezone.utc)
 
@@ -66,9 +67,9 @@ def test_the_autonomy_ledger_keeps_a_week():
 
 
 def test_incidents_and_their_timelines_are_bounded(monkeypatch):
-    monkeypatch.setattr(agent_store, "MAX_INCIDENTS", 3)
     monkeypatch.setattr(agent_store, "MAX_INCIDENT_EVENTS", 2)
     store = AgentStore.in_memory()
+    store.limits = StorageSettings(incidents_kept=3, incident_days=3650)  # RUN-1: a setting now
     for index in range(5):
         incident = {"incident_id": f"INC-{index}", "run_id": "a" * 24, "status": "closed",
                     "opened_at": (NOW + timedelta(minutes=index)).isoformat(), "closed_at": None}

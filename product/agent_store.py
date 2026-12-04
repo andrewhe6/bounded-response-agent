@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any
 
 from product import chain, decision_history, paths
+from product.integration_settings import StorageSettings
 # The tables and a row's values, the operations journal with what the watch keeps, and the decision history's chain
 # are each in a module of their own (CODE-4); the store is all of them.
 from product.store_chain import StoreChain
@@ -49,11 +50,10 @@ from product.store_rows import MIGRATIONS, _dump, _load, _now, _short
 DEFAULT_PATH = paths.runtime_dir() / "agent.sqlite3"  # BRA_RUNTIME_DIR, else the clone's runtime/ (O2a)
 SCHEMA_VERSION = 9
 MAX_GRAPHS = 4                 # the newest runs' flow graphs kept
-MAX_INCIDENTS = 200            # newest kept; older ones and their timelines are pruned
+MAX_INCIDENTS = 200            # the most a listing returns by default; RUN-1's `incidents_kept` prunes
 MAX_INCIDENT_EVENTS = 200      # per incident
 MAX_INCIDENT_STEPS = 160       # DASH-2: per incident, the newest kept
 
-MAX_ACTION_REQUESTS = 500      # kept, newest first
 MAX_DECISIONS, MAX_MONITORING = 1000, 200   # decisions kept, newest first; of continued monitoring, fewer
 DECISION_LIMIT = 5000          # with every record that still counts: past it no new one is taken (and no
                                # automatic action runs without its record)
@@ -63,6 +63,8 @@ MAX_CAPTURE_BYTES = 256 * 1024  # one capture, compressed
 MAX_CAPTURE_TEXT = 8 * 1024 * 1024  # and as text
 REQUEST_STATES = ("requested", "automatic", "approval", "denied", "recommendation", "waiting", "approved",
                   "rejected", "expired", "applied", "failed", "cleared")
+# RUN-1: the states a request ends in; only such a request is ever pruned.
+SETTLED_REQUEST_STATES = ("denied", "recommendation", "rejected", "expired", "applied", "failed", "cleared")
 
 
 
@@ -72,6 +74,7 @@ class AgentStore(StoreOperations, StoreChain):
     def __init__(self, path: Path | str | None = DEFAULT_PATH) -> None:
         self.path = None if path is None else str(path)
         self.problem: str | None = None
+        self.limits = StorageSettings()  # RUN-1: the server sets the [storage] settings in force
         # H4: the key that seals the decision history's head, from the private folder; none for a test's store.
         self._seal = None if self.path in (None, ":memory:") else chain.key()
         self._lock = threading.Lock()
@@ -327,8 +330,7 @@ class AgentStore(StoreOperations, StoreChain):
                            "VALUES (?, ?, ?, ?, ?, ?)",
                            (record["action_id"], _now(), state, _dump({**record, "state": state}),
                             _short(record.get("source")), _short(record.get("reason"))))
-            db.execute("DELETE FROM action_requests WHERE action_id NOT IN (SELECT action_id FROM action_requests "
-                       "ORDER BY created_at DESC LIMIT ?)", (MAX_ACTION_REQUESTS,))
+            self._prune_requests(db, datetime.now(timezone.utc))
             return True
         return self._run(False, work) is True
 
@@ -406,14 +408,48 @@ class AgentStore(StoreOperations, StoreChain):
                        "record = excluded.record",
                        (incident["incident_id"], incident.get("run_id"), incident["opened_at"],
                         incident.get("closed_at"), incident["status"], _dump(incident)))
-            stale = db.execute("SELECT incident_id FROM incidents ORDER BY opened_at DESC LIMIT -1 OFFSET ?",
-                               (MAX_INCIDENTS,)).fetchall()
-            for (identifier,) in stale:
-                db.execute("DELETE FROM incident_steps WHERE incident_id = ?", (identifier,))
-                db.execute("DELETE FROM incident_events WHERE incident_id = ?", (identifier,))
-                db.execute("DELETE FROM incidents WHERE incident_id = ?", (identifier,))
+            self._prune_incidents(db, datetime.now(timezone.utc))
             return True
         return self._run(False, work)
+
+    def _prune_incidents(self, db: sqlite3.Connection, now: datetime) -> int:
+        """RUN-1: past the newest `incidents_kept`, or older than `incident_days`, a closed incident goes with its
+        timeline and steps; an open one never does."""
+        cutoff = (now - timedelta(days=self.limits.incident_days)).isoformat()
+        stale = db.execute("SELECT incident_id FROM incidents WHERE status != 'open' AND (COALESCE(closed_at, opened_at) "
+                           "< ? OR incident_id IN (SELECT incident_id FROM incidents ORDER BY opened_at DESC LIMIT -1 "
+                           "OFFSET ?))", (cutoff, self.limits.incidents_kept)).fetchall()
+        for (identifier,) in stale:
+            db.execute("DELETE FROM incident_steps WHERE incident_id = ?", (identifier,))
+            db.execute("DELETE FROM incident_events WHERE incident_id = ?", (identifier,))
+            db.execute("DELETE FROM incidents WHERE incident_id = ?", (identifier,))
+        return len(stale)
+
+    def _prune_requests(self, db: sqlite3.Connection, now: datetime) -> int:
+        """RUN-1: past the newest `requests_kept`, or older than `request_days`, a settled request goes; one that still
+        waits, or was approved and not yet settled, never does."""
+        marks = ",".join("?" * len(SETTLED_REQUEST_STATES))
+        cutoff = (now - timedelta(days=self.limits.request_days)).isoformat()
+        return db.execute(f"DELETE FROM action_requests WHERE state IN ({marks}) AND (created_at < ? OR action_id NOT IN "
+                          "(SELECT action_id FROM action_requests ORDER BY created_at DESC LIMIT ?))",
+                          (*SETTLED_REQUEST_STATES, cutoff, self.limits.requests_kept)).rowcount
+
+    def prune(self, now: datetime | None = None) -> dict[str, int]:
+        """RUN-1: what the limits allow no longer, pruned now (at start, and as records are saved): how many of each."""
+        moment = now or datetime.now(timezone.utc)
+
+        def work(db: sqlite3.Connection) -> dict[str, int]:
+            return {"incidents": self._prune_incidents(db, moment), "requests": self._prune_requests(db, moment)}
+        return self._run({"incidents": 0, "requests": 0}, work)
+
+    def counts(self) -> dict[str, int]:
+        """RUN-1: how many rows the store keeps of what grows."""
+        tables = ("incidents", "incident_events", "incident_steps", "action_requests", "decisions", "decision_captures",
+                  "operations")
+
+        def work(db: sqlite3.Connection) -> dict[str, int]:
+            return {table: int(db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]) for table in tables}
+        return self._run({}, work)
 
     def add_incident_step(self, incident_id: str, step: dict[str, Any]) -> bool:
         """DASH-2: one agent step on an incident; past MAX_INCIDENT_STEPS the oldest go."""
@@ -442,7 +478,8 @@ class AgentStore(StoreOperations, StoreChain):
 
     def incidents(self, limit: int = 50) -> list[dict[str, Any]]:
         rows = self._run([], lambda db: db.execute(
-            "SELECT record FROM incidents ORDER BY opened_at DESC LIMIT ?", (max(1, min(limit, MAX_INCIDENTS)),)
+            "SELECT record FROM incidents ORDER BY opened_at DESC LIMIT ?",
+            (max(1, min(limit, max(MAX_INCIDENTS, self.limits.incidents_kept))),)
         ).fetchall())
         return [record for record in (_load(row[0]) for row in rows) if type(record) is dict]
 

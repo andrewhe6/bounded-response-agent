@@ -130,7 +130,8 @@ def test_the_commands_page_names_every_command_and_option():
 
 def test_the_settings_page_names_every_key_and_its_default():
     page = text("docs/reference/settings.md")
-    for limits in (integration_settings.WATCH_LIMITS, integration_settings.DETECTION_LIMITS):
+    for limits in (integration_settings.WATCH_LIMITS, integration_settings.DETECTION_LIMITS,
+                   integration_settings.STORAGE_LIMITS):
         for key, (default, _, _) in limits.items():
             row = next(line for line in page.splitlines() if line.startswith(f"| `{key}`"))
             assert f"| {default} |" in row, key

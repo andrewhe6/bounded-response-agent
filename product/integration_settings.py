@@ -4,8 +4,9 @@
 `~/.bounded-response-conf`; product/paths.py), or in an attached system's folder of it
 (`systems/<system>/`, when `BRA_SYSTEM` names one), holds exactly one connector table, named for the
 connector it configures (O1a), an optional `[watch]` table (the automatic watch's limits, and
-whether it may start an analysis with no dashboard open) and an optional `[detection]` table (the
-anomaly detector's warm-up and thresholds, N5c). The core reads only its own two tables and which
+whether it may start an analysis with no dashboard open), an optional `[detection]` table (the
+anomaly detector's warm-up and thresholds, N5c) and an optional `[storage]` table (what the runtime folder
+keeps, RUN-1). The core reads only its own tables and which
 connector the file names; the connector table's keys are that connector's to validate
 (`ConnectorSetup.settings`). Unknown tables or keys, wrong types and out-of-range values are
 refused, never guessed at. The standard library alone loads this module, so the setup checker and
@@ -25,7 +26,7 @@ from product.detection.anomaly import DetectionSettings
 
 INTEGRATIONS_PATH = paths.settings_dir() / "integrations.toml"  # an attached system's own folder (Q2)
 # The core's own tables; every other table names a connector.
-CORE_TABLES = frozenset({"watch", "detection"})
+CORE_TABLES = frozenset({"watch", "detection", "storage"})
 CONNECTOR_NAME = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 # The watch's limits: (default, lowest, highest).
 WATCH_LIMITS = {"scan_seconds": (2, 2, 30), "undo_quiet_seconds": (30, 10, 600),
@@ -47,6 +48,14 @@ RETIRED_WATCH_KEYS = {"hourly_model_calls"}
 # The anomaly detector's settings: (default, lowest, highest). The warm-up is whole seconds.
 DETECTION_LIMITS = {"warmup_seconds": (120, 30, 3600), "spike_sigma": (4.0, 2.0, 10.0),
                     "spike_ratio": (3.0, 1.5, 20.0)}
+# RUN-1: how much an instance keeps in its runtime folder, (default, lowest, highest). Incidents and requests are
+# pruned by count and age (an open incident, a request still waiting and a decision that still counts never are);
+# the journals and agent.log rotate by size, keeping the newest files.
+STORAGE_LIMITS = {"incidents_kept": (200, 20, 2000), "incident_days": (90, 1, 3650),
+                  "requests_kept": (500, 50, 5000), "request_days": (90, 1, 3650),
+                  "seen_events_kept": (5000, 500, 100000),
+                  "journal_megabytes": (10, 1, 1024), "journal_files": (5, 1, 100),
+                  "log_megabytes": (5, 1, 1024), "log_files": (3, 1, 100)}
 MAX_SETTINGS_BYTES = 16 * 1024
 
 
@@ -77,6 +86,22 @@ class WatchSettings:
     analyze_headless: bool = WATCH_FLAGS["analyze_headless"]
 
 
+@dataclass(frozen=True)
+class StorageSettings:
+    """RUN-1: what an instance keeps. Incidents and requests by count and by days; the watch's own events and the
+    undos it offered of one run by count; `reports.jsonl`, `audit.jsonl` and `agent.log` by size, in files of
+    `*_megabytes` and the newest `*_files` rotated ones beside the current one."""
+    incidents_kept: int = STORAGE_LIMITS["incidents_kept"][0]
+    incident_days: int = STORAGE_LIMITS["incident_days"][0]
+    requests_kept: int = STORAGE_LIMITS["requests_kept"][0]
+    request_days: int = STORAGE_LIMITS["request_days"][0]
+    seen_events_kept: int = STORAGE_LIMITS["seen_events_kept"][0]
+    journal_megabytes: int = STORAGE_LIMITS["journal_megabytes"][0]
+    journal_files: int = STORAGE_LIMITS["journal_files"][0]
+    log_megabytes: int = STORAGE_LIMITS["log_megabytes"][0]
+    log_files: int = STORAGE_LIMITS["log_files"][0]
+
+
 def _load(path: Path) -> dict[str, Any] | None:
     """The validated tables of the file, or None when it doesn't exist."""
     try:
@@ -96,13 +121,27 @@ def _load(path: Path) -> dict[str, Any] | None:
     if (len(connectors) != 1 or not CONNECTOR_NAME.fullmatch(next(iter(connectors)))
             or type(data[next(iter(connectors))]) is not dict):
         raise ValueError("integrations.toml must hold exactly one connector table, named for its connector, "
-                         "and at most one [watch] and one [detection] table.")
+                         "and at most one [watch], one [detection] and one [storage] table.")
     for table in CORE_TABLES:
         if table in data and type(data[table]) is not dict:
             raise ValueError(f"[{table}] must be a table.")
-    _watch(data.get("watch", {}))  # a bad [watch] or [detection] table makes the whole file invalid
+    _watch(data.get("watch", {}))  # a bad [watch], [detection] or [storage] table makes the whole file invalid
     _detection(data.get("detection", {}))
+    _storage(data.get("storage", {}))
     return data
+
+
+def _storage(table: dict[str, Any]) -> StorageSettings:
+    unknown = set(table) - set(STORAGE_LIMITS)
+    if unknown:
+        raise ValueError(f"[storage] has unknown keys: {', '.join(sorted(unknown))}.")
+    values: dict[str, Any] = {}
+    for key, (default, lowest, highest) in STORAGE_LIMITS.items():
+        value = table.get(key, default)
+        if type(value) is not int or not lowest <= value <= highest:
+            raise ValueError(f"[storage] {key} must be a whole number from {lowest} to {highest}.")
+        values[key] = value
+    return StorageSettings(**values)
 
 
 def _detection(table: dict[str, Any]) -> DetectionSettings:
@@ -159,3 +198,32 @@ def load_watch_settings(path: Path | None = None) -> WatchSettings:
     """The [watch] limits; the defaults when the file or the table is missing."""
     data = _load(Path(path or INTEGRATIONS_PATH))
     return _watch((data or {}).get("watch", {}))
+
+
+def load_storage_settings(path: Path | None = None) -> StorageSettings:
+    """RUN-1: the [storage] limits; the defaults when the file or the table is missing."""
+    data = _load(Path(path or INTEGRATIONS_PATH))
+    return _storage((data or {}).get("storage", {}))
+
+
+_cached_storage: tuple[Any, StorageSettings] | None = None
+
+
+def storage_settings(folder: Path | None = None) -> StorageSettings:
+    """The [storage] limits now in force (this instance's settings folder, or an attached system's `folder`), read
+    again only when the settings file changes; the defaults when it is missing or invalid (a scan reports an invalid
+    file)."""
+    global _cached_storage
+    path = Path(folder or paths.settings_dir()) / "integrations.toml"
+    try:
+        stamp: Any = (str(path), path.stat().st_mtime_ns)
+    except OSError:
+        stamp = (str(path), None)
+    if _cached_storage is not None and _cached_storage[0] == stamp:
+        return _cached_storage[1]
+    try:
+        found = load_storage_settings(path) if stamp[1] is not None else StorageSettings()
+    except ValueError:
+        found = StorageSettings()
+    _cached_storage = (stamp, found)
+    return found

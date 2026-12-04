@@ -24,7 +24,7 @@ from typing import Callable
 
 from bounded_agent import systems
 from bounded_agent.systems import Attached
-from product import localhost, paths
+from product import integration_settings, localhost, paths, storage
 
 PORTS = range(8001, 8100)
 STATE, LOG, STOP = "agent.json", "agent.log", "stop"
@@ -116,12 +116,14 @@ def start(record: Attached, *, port: int | None = None, wait: float = 30.0,
     folder = runtime(record.system)
     folder.mkdir(parents=True, exist_ok=True)
     (folder / STOP).unlink(missing_ok=True)
-    options: dict = {"stdin": subprocess.DEVNULL, "close_fds": True, "env": environment(record),
-                     "cwd": str(folder)}
+    env = environment(record)
+    env[storage.LOG_ENV] = str((folder / LOG).resolve())  # RUN-1: the instance keeps its log bounded while it runs
+    options: dict = {"stdin": subprocess.DEVNULL, "close_fds": True, "env": env, "cwd": str(folder)}
     if os.name == "nt":
         options["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
     else:
         options["start_new_session"] = True
+    storage.rotate_log(folder / LOG, integration_settings.storage_settings(record.folder))  # a stopped one's too
     with (folder / LOG).open("ab") as log:
         log.write(f"\n--- started {datetime.now(timezone.utc).isoformat(timespec='seconds')} on port {port}\n".encode())
         log.flush()

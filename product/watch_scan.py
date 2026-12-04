@@ -11,9 +11,15 @@ from typing import Any
 from product.events import common
 from product.flowgraph import FlowGraph
 from product.integration import served_system
-from product import techniques
+from product import integration_settings, techniques
 from product.watch_state import GRAPH_SAVE, _after
 from product.watch_state import WatchState
+
+
+def _sequence(event_id: str) -> tuple[int, str]:
+    """An event ID's place in its run (`prefix-000123`), for keeping the newest."""
+    tail = event_id.rsplit("-", 1)[-1]
+    return (int(tail) if tail.isdigit() else -1, event_id)
 
 
 class WatchScan(WatchState):
@@ -172,6 +178,9 @@ class WatchScan(WatchState):
                                   f"{len(left)} control and probe event(s) are left out, and the "
                                   f"{len(new) - len(left)} other event(s) since are read")
             self.skipped.update(event["event_id"] for event in left)  # the evidence view says so
+            kept = integration_settings.storage_settings().seen_events_kept
+            if len(self.skipped) > kept:  # RUN-1: a run that lasts weeks keeps only the newest of its own events
+                self.skipped = set(sorted(self.skipped, key=_sequence)[-kept:])
             new = [event for event in new if event not in left]
             self.detector.rebaseline(scan["run_id"], scan.get("metrics"), now)
             rebased = True

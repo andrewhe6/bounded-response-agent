@@ -84,6 +84,26 @@ It holds exactly one connector table, and two optional tables of the core.
 | `spike_sigma` | A spike's deviations above the mean | 4.0 | 2–10 |
 | `spike_ratio` | A spike's multiple of the mean | 3.0 | 1.5–20 |
 
+### `[storage]`
+
+What an instance keeps in its runtime folder (RUN-1). `bounded-agent status` and the dashboard's Connection view
+show each part's size.
+
+| Key | Meaning | Default | Range |
+| --- | --- | --- | --- |
+| `incidents_kept` | Incidents kept, with their timelines and steps; an open one is never pruned | 200 | 20–2000 |
+| `incident_days` | Days a closed incident is kept | 90 | 1–3650 |
+| `requests_kept` | Action requests kept; one that still waits, or was approved and isn't settled, is never pruned | 500 | 50–5000 |
+| `request_days` | Days a settled request is kept | 90 | 1–3650 |
+| `seen_events_kept` | Of one run, the newest of Bounded Response's own control and probe events, and of the undos it offered | 5000 | 500–100000 |
+| `journal_megabytes` | `reports.jsonl` and `audit.jsonl` rotate at this size: the next file's chain begins where the last one ends | 10 | 1–1024 |
+| `journal_files` | Rotated journal files kept; older ones are removed, and the head says how many | 5 | 1–100 |
+| `log_megabytes` | `agent.log` rotates at this size, while the instance runs and at its start | 5 | 1–1024 |
+| `log_files` | Rotated logs kept (`agent.1.log` the newest) | 3 | 1–100 |
+
+The decision history keeps its own limits ([storage](../parts/storage.md#settings-and-limits)): a record that still
+counts against its option (D49) is never pruned.
+
 ## Environment variables
 
 | Variable | Meaning |
@@ -94,6 +114,7 @@ It holds exactly one connector table, and two optional tables of the core.
 | `BRA_SYSTEM` | The attached system an instance runs for; `bounded-agent serve <system>` sets it |
 | `BRA_LOGIN_HOME` | Another home for the login entry |
 | `BRA_IN_CONTAINER` | Set in the container image: every Docker command is refused |
+| `BRA_AGENT_LOG` | Set by `bounded-agent start`: the instance writes `agent.log` itself and keeps it within `[storage]` |
 | `BRA_WHEEL`, `BRA_NO_SETUP` | The installer's: a wheel to install; skip setup |
 
 ## Folders

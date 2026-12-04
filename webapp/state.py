@@ -109,6 +109,8 @@ class State:
         self.store = deps.open_store()
         if not self.store.bind_connector(served_system(connector)):
             raise ValueError(self.store.problem)
+        self.store.limits = deps.storage_settings()  # RUN-1: what it keeps, pruned now and as records are saved
+        self.store.prune()
         app.state.store = self.store
         # Each episode of flagged activity or restore need, with its timeline (M1d).
         self.incidents = IncidentLog(self.store)

@@ -66,8 +66,10 @@ def key(*, create: bool = True, folder: Path | None = None) -> bytes | None:
 def seal(secret: bytes | None, label: str, head: dict[str, Any]) -> str | None:
     if secret is None:
         return None
-    body = f"{label}\n{head['base']}\n{head['head']}\n{head['count']}\n{head.get('unchained', 0)}".encode("utf-8")
-    return hmac.new(secret, body, hashlib.sha256).hexdigest()
+    text = f"{label}\n{head['base']}\n{head['head']}\n{head['count']}\n{head.get('unchained', 0)}"
+    if head.get("generation"):  # RUN-1: a journal that rotated seals which file it is and the oldest one kept
+        text += f"\n{head['generation']}\n{head.get('first', 0)}"
+    return hmac.new(secret, text.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def sealed(secret: bytes | None, label: str, head: dict[str, Any]) -> bool | None:
@@ -137,12 +139,113 @@ def commit(path: Path, line: bytes, label: str, secret: bytes | None) -> None:
         with path.open("rb") as source:
             unchained = sum(1 for each in source if each.strip()) - 1
         head = {"base": GENESIS, "head": GENESIS, "count": 0, "unchained": max(0, unchained)}
+    moved: dict[str, Any] = {name: head[name] for name in ("generation", "first") if name in head}  # RUN-1
     write_head(path, {"base": head["base"], "head": link(head["head"], line), "count": head["count"] + 1,
-                      "unchained": head.get("unchained", 0)}, label, secret)
+                      "unchained": head.get("unchained", 0), **moved}, label, secret)
+
+
+def rotated_path(path: Path, generation: int) -> Path:
+    """RUN-1: where a journal's file of one generation goes once it rotates (`audit.000003.jsonl`, `audit.000003.head`)."""
+    return path.with_name(f"{path.stem}.{generation:06d}{path.suffix}")
+
+
+def rotated_files(path: Path) -> list[tuple[int, Path]]:
+    """The journal's rotated files there are, oldest first."""
+    pattern = re.compile(re.escape(path.stem) + r"\.([0-9]{6})" + re.escape(path.suffix))
+    found = []
+    try:
+        for each in path.parent.iterdir():
+            match = pattern.fullmatch(each.name)
+            if match:
+                found.append((int(match.group(1)), each))
+    except OSError:
+        return []
+    return sorted(found)
+
+
+def _head_ok(head: dict[str, Any] | None) -> bool:
+    return (head is not None and not head.get("invalid") and {"base", "head", "count"} <= set(head)
+            and type(head.get("generation", 0)) is int and type(head.get("first", 0)) is int)
+
+
+def rotate(path: Path, label: str, secret: bytes | None, keep: int) -> None:
+    """RUN-1: the journal's file and head move aside as its next generation; a new, empty file begins where the old one
+    ends (its head's `base` is the old one's last digest), and only the newest `keep` rotated files stay. The new head
+    seals its generation and the oldest one kept, so a rotated file removed by hand is a break, not a rotation."""
+    head = read_head(path)
+    valid = _head_ok(head)
+    generation = head.get("generation", 0) if valid and head is not None else 0
+    target = rotated_path(path, generation)
+    os.replace(path, target)
+    if head_path(path).exists():
+        os.replace(head_path(path), head_path(target))
+    first = max(head.get("first", 0) if valid and head is not None else 0, generation + 1 - max(1, keep))
+    for older, each in rotated_files(path):
+        if older < first:
+            for name in (each, head_path(each)):
+                try:
+                    name.unlink(missing_ok=True)
+                except OSError:
+                    pass  # one left behind is outside the chain's range: never read, never a break
+    base = head["head"] if valid and head is not None else GENESIS
+    path.touch()
+    write_head(path, {"base": base, "head": base, "count": 0, "unchained": 0, "generation": generation + 1,
+                      "first": first}, label, secret)
+
+
+_checked: dict[str, tuple[tuple[Any, ...], Verdict]] = {}
+
+
+def _verify_rotated(path: Path, label: str, secret: bytes | None) -> Verdict:
+    """A rotated file never changes once written: its verdict is kept while its size, time and head stay the same."""
+    try:
+        stat = path.stat()
+        stamp: tuple[Any, ...] = (stat.st_size, stat.st_mtime_ns, head_path(path).read_bytes(), secret)
+    except OSError:
+        return verify_file(path, label, secret)
+    cached = _checked.get(str(path))
+    if cached is not None and cached[0] == stamp:
+        return cached[1]
+    verdict = verify_file(path, label, secret)
+    if len(_checked) > 256:
+        _checked.clear()
+    _checked[str(path)] = (stamp, verdict)
+    return verdict
 
 
 def verify_journal(path: Path, label: str, secret: bytes | None) -> Verdict:
-    """The journal's chain from its first chained line to its head."""
+    """The journal's chain from its first chained line to its head, across the rotated files its head keeps (RUN-1):
+    each one must be there, intact, and end where the next one begins."""
+    verdict = verify_file(path, label, secret)
+    head = read_head(path)
+    if verdict.broken or verdict.status == "absent" or not _head_ok(head) or head is None:
+        return verdict
+    generation, first = head.get("generation", 0), head.get("first", 0)
+    if not generation:
+        return verdict
+    total, begins = verdict.count, head["base"]
+    for older in range(generation - 1, first - 1, -1):
+        name = rotated_path(path, older)
+        if not name.exists():
+            return Verdict("broken", total, name.name, "a rotated file the head keeps is gone")
+        found = _verify_rotated(name, label, secret)
+        if found.broken:
+            return Verdict("broken", total + found.count, f"{name.name}, {found.where}", found.detail)
+        older_head = read_head(name)
+        ends = older_head["head"] if _head_ok(older_head) and older_head is not None else GENESIS
+        if ends != begins or (older_head is not None and older_head.get("generation", 0) != older):
+            return Verdict("broken", total, f"between {name.name} and the file after it",
+                           "a file doesn't begin where the one before it ends: one was replaced or renamed")
+        begins = older_head["base"] if older_head is not None and _head_ok(older_head) else GENESIS
+        total += found.count
+    kept = generation - first
+    detail = f"{kept} rotated file{'s' if kept != 1 else ''} kept" + (
+        f"; {first} older one{'s were' if first != 1 else ' was'} removed by rotation" if first else "")
+    return Verdict(verdict.status, total, "", "; ".join(filter(None, [verdict.detail, detail])))
+
+
+def verify_file(path: Path, label: str, secret: bytes | None) -> Verdict:
+    """One file's chain from its first chained line to its head."""
     head = read_head(path)
     if not path.exists():
         return Verdict("absent") if head is None else Verdict("broken", 0, "the whole file",
