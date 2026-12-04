@@ -74,6 +74,15 @@ def compatible(manifest: Manifest, capabilities: Mapping[str, Any]) -> bool:
     return set(manifest.data["probes"]) <= {item["name"] for item in capabilities["probes"]}
 
 
+def waits_for_events(version: Any) -> bool:
+    """SPEED-2: whether a system's contract version (1.4.0 or a later 1.x) lets a read of /events wait."""
+    try:
+        major, minor = (int(part) for part in str(version).split(".")[:2])
+    except ValueError:
+        return False
+    return major == 1 and minor >= 4
+
+
 class Scanner:
     """An incremental reader of one contract system."""
 
@@ -85,6 +94,7 @@ class Scanner:
         self.sequence = 0
         self.events: list[dict[str, Any]] = []
         self.checked_run: str | None = None
+        self.waits = False  # SPEED-2: the system serves contract 1.4.0, whose /events may wait for new events
 
     def scan(self, reader: Callable[[str], dict[str, Any]] | ContractClient) -> dict[str, Any]:
         client = reader if isinstance(reader, ContractClient) else None
@@ -95,6 +105,7 @@ class Scanner:
         run = ready["run_id"]
         if run is None:
             raise ContractProblem("no_run", "The system has no active run.")
+        self.waits = waits_for_events(ready["contract_version"])
         if self.checked_run != run:
             if not compatible(self.manifest, read("/capabilities")):
                 raise ContractProblem("incompatible", "The system's actions differ from its pinned manifest.")
@@ -133,6 +144,15 @@ class Scanner:
                 "service_down_event": self.service_down(health), "components": None,
                 "metrics": {"run_id": run, "series": series} if series is not None else None,
                 "runtime": runtime}
+
+    def wait(self, reader: Callable[[str], dict[str, Any]] | ContractClient, seconds: float) -> bool:
+        """SPEED-2: wait up to `seconds` for an event after the last one scanned, on a system that serves contract
+        1.4.0; True once it waited (an event came, or the time was up), False when it can't (the watch then sleeps).
+        Nothing read here is kept: the scan that follows reads the events."""
+        if not self.waits or not isinstance(reader, ContractClient) or self.run_id is None:
+            return False
+        reader.wait_for_events(self.sequence, seconds)
+        return True
 
     def control_events(self, controls: Mapping[str, Any]) -> dict[str, str | None]:
         """Each forward control's last change this run: the event that applied it, or None once a

@@ -23,6 +23,7 @@ from integrations.contract.settings import ContractSettings, read_token
 
 MAX_ANSWER = 256 * 1024
 MAX_PAGES = 11              # 1,100 events per scan; more waits for the next scan
+MAX_WAIT = 3                # SPEED-2: the longest a read of /events waits (contract 1.4.0), within the 5-s timeout
 SCHEMAS = {"/ready": "ready", "/capabilities": "capabilities", "/health": "health", "/controls": "controls",
            "/metrics": "metrics"}
 # The HTTP status a control program's error answer stands for; any other error is the system unavailable.
@@ -125,6 +126,12 @@ class ContractClient:
             after = page["events"][-1]["sequence"]
         assert merged is not None  # the first page always is read
         return merged
+
+    def wait_for_events(self, after: int, seconds: float) -> None:
+        """SPEED-2 (contract 1.4.0): one read of /events that the system answers as soon as an event after `after`
+        is recorded, or after `seconds` (whole, at most MAX_WAIT, so the read stays within its timeout)."""
+        wait = max(1, min(MAX_WAIT, int(seconds)))
+        self.read(f"/events?after={int(after)}&limit=1&wait={wait}")
 
     def held_events(self, run_id: str) -> dict[str, Any]:
         """The events of `run_id` that the system still holds: one merged page. A log longer than

@@ -61,6 +61,7 @@ class RunBudget:
     def __init__(self, calls: int = RUN_CALLS, tokens: int = RUN_TOKENS) -> None:
         self.call_limit, self.token_limit = calls, tokens
         self.calls = self.tokens = self.gaps = 0
+        self.cached = 0  # SPEED-3b: input tokens the provider's prompt cache served
         self.last_input: int | None = None
 
     def reserve(self, max_output_tokens: int) -> bool:
@@ -77,6 +78,9 @@ class RunBudget:
         if type(given) is int and given >= 0 and type(taken) is int and taken >= 0:
             self.tokens += given + taken
             self.last_input = given
+            served = getattr(getattr(usage, "input_tokens_details", None), "cached_tokens", None)
+            if type(served) is int and 0 <= served <= given:
+                self.cached += served
         else:
             self.tokens += UNKNOWN_USAGE
             self.gaps += 1
@@ -84,7 +88,7 @@ class RunBudget:
 
     def view(self) -> dict[str, int]:
         return {"calls": self.calls, "call_limit": self.call_limit, "tokens": self.tokens,
-                "token_limit": self.token_limit, "accounting_gaps": self.gaps}
+                "token_limit": self.token_limit, "accounting_gaps": self.gaps, "cached_tokens": self.cached}
 
 
 # The budget of the analysis run this task belongs to; None outside an analysis.

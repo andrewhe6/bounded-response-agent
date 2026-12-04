@@ -32,8 +32,8 @@ just finished reported.
 Everything that knows the system comes from the connector (product/integration.py): the scan, the
 rules, the echo, the problems a read can have, and the watch's own sentences about the system
 (`connector.wording`). Flagged activity has settled at a scan with no new event or, on a system
-whose routine events never stop (health checks, a traffic generator), after `SETTLE_SCANS` scans in
-a row with no new flag (Q7). The watch scans whenever the server runs, while it is switched on and the
+whose routine events never stop (health checks, a traffic generator), once no new flag came for `[watch]
+settle_seconds` (SPEED-2; three quiet scans before it). The watch scans whenever the server runs, while it is switched on and the
 system answers (N8). It starts a model analysis only while a dashboard is open (it polled
 recently), unless the operator set `[watch] analyze_headless`; flagged activity otherwise waits,
 and says so. A model that can't be reached keeps the flags, which are tried again after a growing
@@ -62,12 +62,23 @@ from product.watch_scan import WatchScan
 from product.watch_settle import WatchSettle
 from product.watch_state import WatchState
 from product.watch_state import (AUTO_MINUTES as AUTO_MINUTES, AUTO_ROUNDS as AUTO_ROUNDS, LOG_LIMIT as LOG_LIMIT,
-                                 SETTLE_SCANS as SETTLE_SCANS, UNDO_QUIET as UNDO_QUIET, text as text)
+                                 UNDO_QUIET as UNDO_QUIET, text as text)
 
 
 class Watch(WatchScan, WatchSettle, WatchActivity, WatchRetries, WatchState):
     """The tick logic over one connector. The server supplies the stage snapshot and the starters. Each tick reads
     one scan (WatchScan), then settles what it flagged (WatchSettle); the parts keep their state in WatchState."""
+
+    async def wait_for_events(self, seconds: float) -> bool:
+        """SPEED-2: wait up to `seconds` for the system's next event, where its scanner can (contract 1.4.0); True
+        once it waited, False when it can't or the read failed (the loop then sleeps, as before)."""
+        wait = getattr(self.scanner, "wait", None)
+        if wait is None or seconds < 1 or not self.enabled:
+            return False
+        try:
+            return bool(await asyncio.to_thread(wait, self.reader, seconds))
+        except Exception:  # the next scan reads the system and says what is wrong
+            return False
 
     async def tick(self) -> None:
         try:
@@ -102,8 +113,13 @@ class Watch(WatchScan, WatchSettle, WatchActivity, WatchRetries, WatchState):
         await self._settle(scan, snap, new, view, now)
 
 
+MIN_GAP = 0.25  # SPEED-2: the shortest time between two scans' starts, however fast events arrive
+
+
 async def run_forever(watch: Watch, interval: float | None = None) -> None:
-    """Space tick starts by the interval (the watch's scan_seconds), with at most one tick in flight."""
+    """Space tick starts by the interval (the watch's scan_seconds), with at most one tick in flight. On a system
+    whose reads may wait for new events (contract 1.4.0, SPEED-2), the time between scans is a wait for the next
+    event instead: the scan runs as soon as one arrives, at most every MIN_GAP seconds."""
     interval = interval or watch.scan_seconds
     while True:
         started = monotonic()
@@ -111,4 +127,7 @@ async def run_forever(watch: Watch, interval: float | None = None) -> None:
             await watch.tick()
         except Exception:  # never relay exception text into the dashboard
             watch.note("warn", "scan failed; retrying")
-        await asyncio.sleep(max(0, interval - (monotonic() - started)))
+        left = max(0, interval - (monotonic() - started))
+        if await watch.wait_for_events(left):
+            left = max(0, MIN_GAP - (monotonic() - started))
+        await asyncio.sleep(left)

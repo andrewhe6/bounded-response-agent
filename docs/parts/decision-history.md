@@ -64,7 +64,7 @@ it last.
 ## Policy suggestions
 
 When people approved the same action at least five times, in at least three incidents, and each was verified, with
-nothing against it in 30 days, the System tab suggests a policy change: listing it as eligible to run
+nothing against it in 30 days, the dashboard's Policy view suggests a policy change: listing it as eligible to run
 automatically, with the decisions it rests on. An action whose kind the code doesn't let run automatically (D23) is
 shown as needing a decision. Only a person's approval counts, so activity alone can't build a suggestion, and
 nothing changes until a person edits the policy, reviews it and pins it.

@@ -62,8 +62,8 @@ def analysis(monkeypatch, tmp_path):
             await control.gate.wait()
         outcomes = control.outcomes.get(stage, [])
         outcome = outcomes.pop(0) if outcomes else "success"
-        if outcome == "invalid":
-            return FakeModel(final({}))
+        if outcome == "invalid":  # SPEED-3d: a Response reply gets one correction, invalid too
+            return FakeModel(final({}), final({}))
         return success_model if outcome == "success" else FailingModel(outcome)
 
     async def investigation(client, run_id, minutes, progress):
@@ -173,8 +173,12 @@ def test_combined_analysis_keeps_stages_audit_and_manual_approval(analysis, kind
     ("between_events", "stale_evidence", False), ("between_policy", "stale_evidence", False),
     ("capture_failure", "stale_evidence", False), ("response_exception", "unavailable", True),
     ("during_response", "stale_evidence", True)])
-def test_analysis_stops_on_failure_and_clears_previous_results(analysis, fault, status, response_called):
+def test_analysis_stops_on_failure_and_clears_previous_results(analysis, fault, status, response_called, monkeypatch):
     browser, app, reads, journal, control = analysis
+
+    async def not_early(evidence, minutes):  # the faults happen on Response's capture, after the Investigation agent
+        return None
+    monkeypatch.setattr(app.state.dashboard, "prepare_response", not_early)
     # Start with an approved proposal, so the failed rerun must revoke its grant too.
     source = DockerReads("suspicious")
     reads.events, reads.health = source.events, source.health

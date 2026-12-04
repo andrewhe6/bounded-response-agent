@@ -24,6 +24,9 @@ names every route.
 | `GET /api/overview` | One picture of everything the page shows: the stage, the mode, the proposal, the inbox, the log |
 | `GET /api/controls` | The controls this instance applied that are still in effect |
 | `GET /api/history`, `/api/history/{decision_id}` | The decisions, newest first (`?action=`, `?before=ID`, `?limit=`, at most 50), and one with its whole record |
+| `GET /api/history/export` | Every decision as JSONL, oldest first, as a download (`?captures=1` adds each kept capture) |
+| `GET /api/system-check` | The connector's live system check, read-only: each check's status, detail and fix |
+| `GET /api/policy`, `POST /api/policy` | The pinned policy's editable values and its draft; a new draft, checked against the code's limits (DASH-8). Only a review pins it |
 | `GET /api/incidents`, `/api/incidents/{incident_id}` | The incidents, and one with its timeline |
 | `GET /api/evidence` | The run's events with their rules, and the anomalies |
 | `GET /api/audit` | The audit journal |
@@ -52,6 +55,14 @@ names every route.
 | `POST /api/analyze`, `/api/map` | Start an analysis; map again |
 | `POST /api/mode` | Switch one instance's mode |
 | `POST /api/pause` | Disable or enable one instance |
+| `POST /api/watch` | Switch one instance's watch on or off |
+| `POST /api/lifecycle` | Start or stop one instance in the background (`start`, `stop`) |
+| `POST /api/autostart` | Whether one instance starts at log-in |
+| `POST /api/detach` | Detach one system, with the page's answers to detach's two questions |
+| `POST /api/demo` | Start or stop the built-in demo |
+| `POST /api/check` | The system check, read-only: its lines as the terminal prints them |
+| `POST /api/attach` | `attach`, with the page's answers; it returns what attach said and the next question it needs (DASH-7) |
+| `POST /api/review` | `review <system>`, with the page's answers: its five parts, and with `act` the one confirmation that pins it |
 
 The hub has its own token, and reaches each instance with that instance's token, which never comes to the
 page. Each request is one fixed request to that instance's own route, with the same checks and record.

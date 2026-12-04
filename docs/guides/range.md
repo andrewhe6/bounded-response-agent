@@ -50,7 +50,7 @@ no flow yet to name. Give ordinary work a minute, then map again (at most four m
 bounded-agent map range
 ```
 
-The dashboard's System tab shows the draft: the transfers out through the gateway (the updates, the reports to the
+The dashboard's Map view shows the draft: the transfers out through the gateway (the updates, the reports to the
 partner, the backups) and the business functions each serves. A draft changes nothing. The range uses a manifest
 this build ships, so its map is pinned the same way, in a pull request that adds `manifests/range/map.json`; on a
 system attached by its label (step 2's other way), `bounded-agent review range` pins it.
@@ -85,14 +85,14 @@ it.
 
 ## 7. Act
 
-Approve the waiting block with `bounded-agent approve <id>`, or from the dashboard. The Execution agent applies
+Approve the waiting block with `bounded-agent approve <id>`, or under **Your turn** on the dashboard. The Execution agent applies
 it once and verifies it from the range's own control state. In the console, the launch's next transfers show
 `denied` with the reason `blocked`, and *Refused by a control* counts them.
 
 ## 8. Follow up and undo
 
 After the control, the follow-up reads what came after and reports whether the activity stopped. Undo the block
-from the dashboard or with `bounded-agent undo range`, and approve the undo.
+from the dashboard or with `bounded-agent undo range`, and approve the undo under **Your turn**.
 
 ## 9. The faults
 
@@ -155,7 +155,7 @@ The model's wording varies from run to run; trusted code's checks don't. These s
    without the option you rejected; if the follow-up finds the activity contained first, there is nothing left to
    re-think.
 
-Finish on the dashboard's **History** tab: every decision, who answered it, from where, and what came of it.
+Finish on the dashboard's **Decision history**: every decision, who answered it, from where, and what came of it.
 
 ## Clean up
 

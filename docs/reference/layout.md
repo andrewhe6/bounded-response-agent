@@ -73,6 +73,7 @@ missing. Two rules shape the layout:
 | `response_check.py` | The check of a reply: its fields, citations, and an own option's steps |
 | `gate.py` | The Policy Gate |
 | `autonomy.py` | The modes and the automatic checks |
+| `contain.py` | Contain first (D73): the record trusted code holds when a reviewed rule's flag contains first, before any model |
 | `approvals.py` | Approval requests, and the control desk |
 | `grants.py` | One-use grants |
 | `operations.py` | The operations journal, the writer lease and the system lock |
@@ -84,6 +85,9 @@ missing. Two rules shape the layout:
 | `chain.py` | The hash chains over the journals and the decision history, and their seals |
 | `aliases.py` | Aliases for client addresses, account names and document names, in what a model reads |
 | `reference_store.py` | Reads a reviewed reference |
+| `policy_draft.py` | The policy editor's draft: what can change, the code's limits, the difference (DASH-8) |
+| `steps.py` | The agents' steps in words, from what trusted code records (DASH-2, D70) |
+| `timing.py` | Stage times: each incident's spans, what they add up to, and their words (SPEED-1) |
 | `timeutil.py` | Timestamps |
 
 ## `webapp/`: the dashboard and its API
@@ -96,7 +100,10 @@ missing. Two rules shape the layout:
 | `analysis.py` | Runs an analysis |
 | `review.py` | Approve, reject, choose another option, re-think |
 | `inbox.py` | The inbox |
+| `answers.py` | Answers taken at once (DASH-11): one given while a step runs runs as soon as it ends; a request the system moved on from is read again |
 | `autonomy_wiring.py` | The mode, the automatic checks and the policy grant |
+| `contain.py` | Contain first (D73): a named rule's flag answered at once with trusted code's pick, under the automatic checks |
+| `side.py` | Analyses side by side (SPEED-4): separate activity, flagged while an analysis runs, analyzed beside it in an incident of its own |
 | `execution.py` | Runs an approved control |
 | `restore.py` | Undo and repair |
 | `follow_up.py` | Follow-ups |
@@ -132,6 +139,7 @@ missing. Two rules shape the layout:
 | `pausing.py` | `disable` and `enable` |
 | `terminal.py` | `requests`, `approve`, `reject`, `undo`, `follow`, `status` |
 | `terminal_client.py` | Reaches one instance on loopback with its local API token |
+| `terminal_views.py` | `incidents`, `evidence`, `audit`, `usage`, `suggestions`, `map --show`, `requests --details` (D71) |
 | `terminal_requests.py` | What waits in an instance, an answer sent and its real outcome, and an undo asked for |
 | `hub.py` | `dashboard`: the hub |
 | `systems.py` | An attached system's folder and record |
@@ -200,6 +208,7 @@ missing. Two rules shape the layout:
 | `dev/branch_coverage.py` | The suite's branch coverage by area, and every branch of the trusted code that decides run or explained (CODE-2) |
 | `dev/release_check.py` | The release gate (D62): the suite and its coverage (CODE-2), ruff, the types (CODE-1), the lock, its audit, the wheel installed in a scratch folder, and each lab's checks |
 | `dev/resilience.py` | An instance with one fault, for live runs |
+| `dev/timing.py` | Each stage's time on the vendored labs in process, with scripted or live models (SPEED-1) |
 
 ## `tests/`
 
@@ -214,6 +223,7 @@ missing. Two rules shape the layout:
 | `tests/repository/` | Rules of the repository: words, docs, layout, the core's boundary, the type checker's configuration |
 | `tests/support/` | Shared helpers: systems run in process, fake model replies, dashboards |
 | `tests/js/` | The dashboard's pure functions, with Node when it is installed |
+| `tests/browser/` | The dashboard and the hub in Chromium, with Playwright when it is installed (DASH-1) |
 | `tests/fixtures/` | Vendored lab code and test manifests, pinned by `SOURCE.json` or a lock |
 | `tests/warehouse_evidence/` | The recorded warehouse evidence (W01 to W09) that tests and replays read, under neutral labels, kept apart from the answer keys |
 | `tests/warehouse_evaluation/`, `tests/portal_evaluation/`, `tests/signin_evaluation/`, `tests/range_evaluation/` | Answer keys, which nothing a model sees may read |

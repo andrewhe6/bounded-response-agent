@@ -40,9 +40,9 @@ from product.paths import SYSTEM_NAME
 # Reaching an instance, and what waits in it with its answers, are in modules of their own (CODE-4); what this module
 # and its callers use of them is imported here, as before. `connect` stays here, where the tests replace it.
 from bounded_agent.terminal_client import SOURCE, Agent, Unreachable, http_transport, token_of
-from bounded_agent.terminal_requests import (MONITORING, _find, _values, answer, dismiss_expired, refusal,
-                                             request_undo, show, undo_key, undoable, waiting, waiting_in)
-from bounded_agent.terminal_requests import send_when_free as send_when_free
+from bounded_agent.terminal_requests import (MONITORING, _find, _values, answer, answerable, dismiss_expired,
+                                             refusal, request_undo, show, undo_key, undoable, waiting, waiting_in)
+from bounded_agent.terminal_requests import send as send
 
 POLL_SECONDS = 2.0
 ANALYSIS_SECONDS = 600       # how long analyze and map wait for theirs
@@ -97,10 +97,13 @@ def requests(system: str | None, say: Callable[[str], None] = print, *, found: l
             expired += [(agent.system, item) for item in agent.get("/api/inbox").get("expired") or []]
         except Unreachable as problem:
             say(str(problem))
-    for row in rows:
+    ready = answerable(rows)
+    for row in ready:
         show(row, say)
         say(f"  answer: bounded-agent approve {row['id']}  |  bounded-agent reject {row['id']}"
             + (" [--reason TEXT]" if row["where"] != "undo" else ""))
+    if len(rows) > len(ready):  # D69: it shows once the Response agent is done deciding its incident
+        say(f"{len(rows) - len(ready)} more request(s) show here once the Response agent is done deciding their incident.")
     if found and not rows:
         say("Nothing waits for you.")
     for name, item in expired:
@@ -428,10 +431,40 @@ def status(say: Callable[[str], None] = print, *, connect: Callable[[Attached], 
         say("  ".join(parts))
         if row["notice"]:
             say(f"  {row['notice']}")
+        timed = timing_line(row.get("timing"))
+        if timed:
+            say(f"  {timed}")
         kept = records_line(record)
         if kept:
             say(f"  {kept}")
     return 0
+
+
+STEP_AGENTS = {"detection": "Detection", "investigation": "Investigation", "response": "Response",
+               "gate": "Policy Gate", "executor": "Execution"}
+
+
+def step_lines(view: Any, shown: dict[str, set[tuple[Any, ...]]]) -> list[str]:
+    """DASH-2 (D70): the incident's steps not printed yet, one line each: its time, its agent and its words."""
+    incident = view.get("incident_id")
+    if not incident:
+        return []
+    seen = shown.setdefault(incident, set())
+    lines = []
+    for item in view.get("items") or []:
+        key = (item.get("at"), item.get("agent"), item.get("text")) if type(item) is dict else None
+        if key is None or key in seen:
+            continue
+        seen.add(key)
+        lines.append(f"{str(item.get('at', ''))[11:19]}  {STEP_AGENTS.get(item.get('agent'), 'Bounded Response')}: "
+                     f"{item.get('text', '')}")
+    return lines
+
+
+def timing_line(timed: Any) -> str | None:
+    """SPEED-1: the newest incident's totals, in one line (the overview's words)."""
+    lines = [line for line in (timed or {}).get("lines") or [] if line.startswith("flag to ")]
+    return f"{timed['incident_id']}: {'; '.join(lines)}" if lines and timed.get("incident_id") else None
 
 
 def records_line(record: Attached) -> str | None:
@@ -448,7 +481,8 @@ def connect_terminal(record: Attached) -> Agent | None:
 # ----- following one instance's loop (Q20c) -----
 
 def follow(system: str, asker: Asker, say: Callable[[str], None] = print, *, ask: bool = True,
-           agent: Agent | None = None, polls: int | None = None, sleep: Callable[[float], None] = time.sleep) -> int:
+           agent: Agent | None = None, polls: int | None = None, sleep: Callable[[float], None] = time.sleep,
+           steps: bool = False) -> int:
     """One line for each new step of Bounded Response's loop; when a request starts waiting, it shows it and
     asks "approve, reject or leave it [a/r/L]" (`ask=False`: only prints). Ctrl+C leaves."""
     if agent is None:
@@ -467,6 +501,8 @@ def follow(system: str, asker: Asker, say: Callable[[str], None] = print, *, ask
     proposals: set[str] = set()
     asked: set[str] = set()
     execution: tuple[Any, Any] | None = None
+    timed: tuple[Any, ...] | None = None
+    shown: dict[str, set[tuple[Any, ...]]] = {}  # DASH-2: each incident's steps already printed
     try:
         while polls is None or polls > 0:
             polls = None if polls is None else polls - 1
@@ -496,11 +532,22 @@ def follow(system: str, asker: Asker, say: Callable[[str], None] = print, *, ask
                 judged = proposal.get("gate") or {}
                 say(f"proposal: {proposal.get('action')} -> {proposal.get('target')}"
                     + (f"; the gate: {judged.get('outcome')} ({judged.get('reason')})" if judged else ""))
+            if steps:
+                for line in step_lines(data.get("steps") or {}, shown):
+                    say(line)
+            times = data.get("timing") or {}
+            totals = (times.get("incident_id"), (times.get("summary") or {}).get("to_decision"),
+                      (times.get("summary") or {}).get("to_verified"))
+            if timed is None:  # the first poll: an incident's times already there aren't new
+                timed = totals
+            elif totals != timed and any(value is not None for value in totals[1:]):
+                say(f"times: {'; '.join(times.get('lines') or [])}")  # SPEED-1: at a decision, and at a verified control
+                timed = totals
             ran = data.get("execution") or {}
             if ran.get("status") not in (None, "idle") and (ran.get("status"), ran.get("message")) != execution:
                 execution = (ran.get("status"), ran.get("message"))
                 say(f"control: {ran.get('status')}: {ran.get('message', '')}")
-            for row in waiting(agent.system, response, data.get("inbox") or {}, data.get("restore") or {}):
+            for row in answerable(waiting(agent.system, response, data.get("inbox") or {}, data.get("restore") or {})):
                 if row["id"] in asked:
                     continue
                 asked.add(row["id"])

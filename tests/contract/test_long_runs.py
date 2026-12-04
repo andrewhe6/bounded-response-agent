@@ -275,7 +275,8 @@ def test_a_flood_that_replaces_the_whole_capture_leaves_the_request_stale(s):
         s.system.sign_in(*ALICE)
     exact = {key: proposal[key] for key in ("proposal_id", "action", "target")}
     reply = s.browser.post("/api/response/review", json={**exact, "choice": "approve", "execute": True})
-    assert reply.status_code == 409 and s.system.limits == {}
+    # stale: nothing applied, and (DASH-11) the request is read again for a new approval instead of refused
+    assert reply.status_code == 202 and reply.json()["renewing"] is True and s.system.limits == {}
 
 
 def disabled_account(s) -> str:

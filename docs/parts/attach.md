@@ -78,7 +78,7 @@ flowchart LR
 ## Where to see it
 
 - `bounded-agent list` and `status`: each system, its instance and which lock pins it.
-- The dashboard's System tab: the connection, the pin and the watch.
+- The dashboard's Connection and Controls: the connection, the pin and the watch.
 
 ## Code and tests
 

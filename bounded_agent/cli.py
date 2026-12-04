@@ -173,6 +173,7 @@ def parser() -> argparse.ArgumentParser:
     asking = commands.add_parser("requests", help="what waits for you in each running instance")
     asking.add_argument("system", nargs="?")
     asking.add_argument("--dismiss", metavar="ID", help="take one expired request off the list, or all of them")
+    asking.add_argument("--details", action="store_true", help="the waiting proposal's whole comparison (with a system)")
     folder_options(asking, runtime=False)
     for verb, text in (("approve", "approve one waiting request exactly, then wait for its real outcome"),
                        ("reject", "reject one waiting request"),
@@ -201,9 +202,26 @@ def parser() -> argparse.ArgumentParser:
                        ("relearn", "learn the counters' rates again")):
         command = commands.add_parser(verb, help=text)
         command.add_argument("system")
+        if verb == "map":
+            command.add_argument("--show", action="store_true", help="only show its flows, functions and maps (D71)")
         command.add_argument("--yes", action="store_true", help="answer without asking to confirm (for scripts)")
         answers_option(command)
         folder_options(command, runtime=False)
+    # D71 (DASH-6b): what only the page showed, read-only, from the same routes
+    for verb, text, extra in (("incidents", "the incidents, or one with its timeline, steps and times", "incident"),
+                              ("evidence", "the run's events as the watch last read them, or one", "event_id"),
+                              ("audit", "the newest audit entries", None), ("usage", "the model use", None),
+                              ("suggestions", "the policy suggestions from the decision history", None)):
+        viewing = commands.add_parser(verb, help=text)
+        viewing.add_argument("system")
+        if extra:
+            viewing.add_argument(extra, nargs="?")
+        folder_options(viewing, runtime=False)
+    drafting = commands.add_parser("policy", help="its policy's editable values, or a draft of them (review pins it)")
+    drafting.add_argument("system")
+    drafting.add_argument("--set", action="append", default=[], metavar="FIELD=VALUE",
+                          help="a change for the draft, such as max_per_window=3 or protected.client=127.0.0.1")
+    folder_options(drafting, runtime=False)
     moding = commands.add_parser("mode", help="an instance's mode, or switch it")
     moding.add_argument("system")
     moding.add_argument("mode", nargs="?", choices=["bounded", "approval", "observe"],
@@ -234,6 +252,7 @@ def parser() -> argparse.ArgumentParser:
     following = commands.add_parser("follow", help="follow one instance's loop, and answer what waits")
     following.add_argument("system")
     following.add_argument("--no-ask", action="store_true", help="only print; never ask")
+    following.add_argument("--steps", action="store_true", help="also each agent's steps, as trusted code records them")
     folder_options(following, runtime=False)
 
     checking = commands.add_parser("check", help="check this computer's setup; prints no secret")
@@ -356,6 +375,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if command in {"requests", "approve", "reject", "undo", "follow"}:
         from bounded_agent import terminal
         if command == "requests":
+            if args.details and args.system:
+                from bounded_agent import terminal_views
+                return terminal_views.details(args.system)
             return terminal.requests(args.system, dismiss=args.dismiss)
         if command == "approve":
             return terminal.approve(args.action_id, asker_for(args))
@@ -364,7 +386,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         if command == "undo":
             return terminal.undo(args.action_id, key=args.key)
         from bounded_agent.ask import Asker
-        return terminal.follow(args.system, Asker(), ask=not args.no_ask)
+        return terminal.follow(args.system, Asker(), ask=not args.no_ask, steps=args.steps)
+    if command == "policy":
+        from bounded_agent import terminal_views
+        return terminal_views.policy(args.system, args.set)
+    if command in {"incidents", "evidence", "audit", "usage", "suggestions"} or (command == "map" and args.show):
+        from bounded_agent import terminal_views
+        if command == "incidents":
+            return terminal_views.incidents(args.system, args.incident)
+        if command == "evidence":
+            return terminal_views.evidence(args.system, args.event_id)
+        return {"audit": terminal_views.audit, "usage": terminal_views.usage, "suggestions": terminal_views.suggestions,
+                "map": terminal_views.map_show}[command](args.system)
     if command in {"mode", "choose", "analyze", "map", "watch", "relearn"}:
         from bounded_agent import terminal
         try:

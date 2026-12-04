@@ -18,12 +18,10 @@ Every move is saved on the request's record (`waiting`, `approved`, `rejected`, 
 `cleared`). A request or an undo that expired unanswered is listed (Z1d) until a person dismisses it,
 at most 24 hours; the list is in the store, so it survives a restart.
 
-An approval given while another stage runs is answered `busy`, and the terminal, the hub and the dashboard send
-it again (FIX-10). Until it goes, the watch starts no new analysis or follow-up (`approval_held`): found live with
-the range, flags kept coming and each analysis began within a scan of the last one's end, so the approval found a
-stage running at every try until its minute ran out. The hold lasts only while the approval is being sent again,
-and never longer than that wait. That wait covers a whole analysis (one took nearly two minutes live), and the
-inbox says which request is being approved, so no page offers to answer it again meanwhile.
+An answer given while another step runs is taken at once and runs as soon as that step ends (DASH-11,
+webapp/answers.py); until then the watch starts no new analysis or follow-up, and the inbox says which requests are
+answered (`answering`), so no page offers to answer them again. An approval that finds the system changed under its
+request has that request read again, and it comes back under the same ID on newer evidence (`renewing`).
 """
 
 from __future__ import annotations
@@ -31,42 +29,26 @@ from __future__ import annotations
 import json
 import secrets
 from datetime import datetime, timedelta, timezone
-from time import monotonic
 from typing import Any
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from product import autonomy, countermeasures, gate
+from product import autonomy, countermeasures, gate, incidents
 from product.approvals import approvals
 from product.timeutil import timestamp
 from webapp import deps
-from webapp.review import clean_reason
+from webapp.review import RENEWING, clean_reason
 from webapp.state import Stage
 
 MAX_WAITING = 5
 EXPIRED_FOR = timedelta(hours=24)  # Z1d: how long an undismissed expired request is listed
 BY_A_PERSON = {"paused"}           # expired because a person disabled the instance: they know
 SUMMARY_KEYS = ("action_id", "proposal_id", "action", "target", "parameters", "duration_seconds", "expires_at",
-                "event_ids", "reason")
-HOLD_GAP_SECONDS = 10   # the hold lapses this long after the approval's last try (the senders try every 2 s)
-HOLD_MAX_SECONDS = 315  # and lasts at most this long in all: the senders give up after five minutes
+                "event_ids", "reason", "incident_id", "renewed")
 
 
 class Inbox(Stage):
-    def hold_for_approval(self, action_id: str) -> None:
-        """An approval was answered `busy`: the watch starts nothing new while it is being sent again. Tries
-        that keep coming don't stretch the hold past HOLD_MAX_SECONDS; a new one starts after a pause."""
-        now, hold = monotonic(), self.approval_hold
-        if hold is None or hold["action_id"] != action_id or now >= hold["last"] + HOLD_GAP_SECONDS:
-            hold = self.approval_hold = {"action_id": action_id, "since": now}
-        hold["last"] = now
-
-    def approval_held(self) -> bool:
-        """An approval waits for the running stage, and goes before the watch's next analysis or follow-up."""
-        hold = self.approval_hold
-        return hold is not None and monotonic() < min(hold["last"] + HOLD_GAP_SECONDS, hold["since"] + HOLD_MAX_SECONDS)
-
     def waiting_now(self) -> bool:
         """The slot holds a proposal that waits for the operator."""
         proposal = self.response_state.get("proposal")
@@ -188,6 +170,7 @@ class Inbox(Stage):
                      if (entry["proposal"]["action"], entry["proposal"]["target"], entry["proposal"].get("parameters"))
                      == (proposal["action"], proposal["target"], proposal.get("parameters"))), None)
         if same is None or not same["proposal"].get("action_id"):
+            self.take_renewal(proposal)  # DASH-11: a request read again after its approval keeps its ID
             return
         proposal["action_id"] = same["proposal"]["action_id"]
         self.inbox.remove(same)
@@ -232,14 +215,16 @@ class Inbox(Stage):
                             "why": gate.why_waiting(proposal, entry["autonomy"]),
                             "past": self.past_lines(proposal),
                             "techniques": countermeasures.lines(proposal),
-                            "parked_at": entry["parked_at"]})
+                            "parked_at": entry["parked_at"],
+                            "deciding": self.deciding_for(proposal)})
         decided = [{key: item.get(key) for key in ("action_id", "operation", "target", "state", "proposal_id")}
                    | {"reason": (item.get("gate") or {}).get("reason") or item.get("reason")}
                    for item in self.store.requests(("denied", "recommendation"), limit=10)]
-        hold = self.approval_hold
-        approving = hold["action_id"] if hold is not None and self.approval_held() else None
+        answering = self.answering_view()
+        approving = next((item["id"] for item in answering if item["choice"] == "approve"), None)
         return {"waiting": waiting, "limit": MAX_WAITING, "decided": decided, "expired": self.expired_view(),
-                "approving": approving}
+                "approving": approving, "answering": answering, "renewing": self.renewing_view(),
+                "notes": list(self.answer_notes)}
 
     def expired_view(self) -> list[dict[str, Any]]:
         """Z1d: what expired unanswered in the last day and nobody dismissed yet, newest first."""
@@ -337,10 +322,13 @@ class Inbox(Stage):
                     or set(data) - {"action_id", "choice", "reason"} or type(data["action_id"]) is not str
                     or data["choice"] not in {"approve", "reject"} or ("reason" in data and data["choice"] != "reject")):
                 raise ValueError
-            reason = clean_reason(data.get("reason"))
+            data["reason"] = clean_reason(data.get("reason"))
         except (ValueError, TypeError, UnicodeError):
             return JSONResponse({"error": "Supply the waiting request's action_id and a choice."}, status_code=400)
-        source = self.source_of(request)
+        return await self.answer_inbox(data, self.source_of(request))
+
+    async def answer_inbox(self, data: dict[str, Any], source: str) -> Any:
+        """One answer to one waiting request, from a route or from the queue of answers (DASH-11)."""
         where = "" if source == "dashboard" else f" from the {source}"
         self.expire_inbox()
         entry = next((item for item in self.inbox if item["proposal"].get("action_id") == data["action_id"]), None)
@@ -348,6 +336,28 @@ class Inbox(Stage):
             return JSONResponse({"error": "No waiting request has that ID: it was answered, replaced or expired."},
                                 status_code=409)
         proposal = entry["proposal"]
+        if data.get("proposal_id") not in (None, proposal["proposal_id"]):
+            # queued for an earlier proposal of this request: the newer one waits for the person to see it
+            return JSONResponse({"error": "The request changed before your answer could run: it waits for you again, "
+                                          "on newer evidence.", "changed": True}, status_code=409)
+        # SPEED-4: a request of an analysis beside the page's is answered on its own incident
+        side = proposal.get("incident_id") in self.incidents.side
+        token = incidents.ACTIVE.set(proposal["incident_id"]) if side else None
+        try:
+            return await self.answer_waiting(entry, proposal, data, data.get("reason"), source, where)
+        finally:
+            if token is not None:
+                incidents.ACTIVE.reset(token)
+
+    async def answer_waiting(self, entry: dict[str, Any], proposal: dict[str, Any], data: dict[str, Any],
+                             reason: str | None, source: str, where: str) -> Any:
+        deciding = self.refuse_deciding(proposal)  # D69: not while its incident is being decided
+        if deciding is not None:
+            return deciding
+        if self.answer_busy("inbox"):  # DASH-11: taken now, run as soon as the step that runs ends
+            return self.queue_answer("inbox", data["action_id"], data["choice"],
+                                     {**data, "proposal_id": proposal["proposal_id"]}, source,
+                                     f"{proposal['action']} -> {proposal['target']}")
         if data["choice"] == "reject":
             rethought = await self.rethink_from_inbox(entry, reason, source)
             if rethought is True:
@@ -361,18 +371,13 @@ class Inbox(Stage):
                                       f"{where}{noted}; nothing is re-thought: {rethought}",
                           refs={"proposals": [proposal["proposal_id"]]}, source=source)
             return JSONResponse(self.inbox_view(), headers={"Cache-Control": "no-store"})
-        if (self.analysis_running() or self.executor_state["status"] in {"running", "ready"}
-                or self.rollback_state["status"] == "running"):
-            # FIX-10: `busy` lets the terminal, the hub and the dashboard wait for the stage and send it again;
-            # meanwhile the watch starts nothing new, so the stage that runs is the last one before it.
-            self.hold_for_approval(data["action_id"])
-            return JSONResponse({"error": "Bounded Response is busy with another stage; approve it again in a moment.",
-                                 "busy": True}, status_code=409)
-        self.approval_hold = None
         self.inbox.remove(entry)  # out of the inbox first: the card's proposal may be the same request
         if self.waiting_now():
             self.park_waiting()  # the card's waiting proposal joins the inbox (found live, Q16)
-        evidence = entry["evidence"]
+        return await self.approve_from_inbox(entry, proposal, entry["evidence"], source)
+
+    async def approve_from_inbox(self, entry: dict[str, Any], proposal: dict[str, Any], evidence: Any,
+                                 source: str) -> Any:
         result = self.judge_now(proposal, evidence)
         if result["outcome"] not in {"automatic", "approval"}:
             self.note_request({**proposal, "gate": result}, result["outcome"])
@@ -390,8 +395,15 @@ class Inbox(Stage):
         if reply.status_code == 200:
             self.note_request(proposal, "approved", source=source)
         else:
-            self.note_request(proposal, "expired", reason=json.loads(reply.body).get("error", "")[:200],
+            refused = json.loads(reply.body)
+            self.note_request(proposal, "expired", reason=str(refused.get("error", ""))[:200],
                               dismissed_at=datetime.now(timezone.utc).isoformat())  # a person just saw it
-            if self.response_state.get("proposal") is proposal and self.response_state["status"] == "completed":
-                self.clear_response("The waiting request no longer applies.")
+            if self.response_state.get("proposal") is proposal and self.response_state["status"] in {"completed",
+                                                                                                    "stale_evidence"}:
+                self.clear_response("The request is read again on newer evidence." if refused.get("changed")
+                                    else "The waiting request no longer applies.")
+            if refused.get("changed"):  # DASH-11: the activity went on; read it again, and ask once more
+                self.renew(proposal, "its evidence changed")
+                return JSONResponse({"renewing": True, "id": proposal.get("action_id"), "message": RENEWING},
+                                    status_code=202)
         return reply

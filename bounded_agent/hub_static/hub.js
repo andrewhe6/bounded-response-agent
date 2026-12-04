@@ -1,6 +1,8 @@
 // The hub (Q22a): every attached system's instance on one page. It reads /api/systems every two seconds and
 // sends only Approve, Reject (with an optional reason), Dismiss, Choose, Undo, Analyze now, Map again, the mode and
 // Disable or Enable; the hub reaches each instance with that instance's own token, which never comes to this page.
+// DASH-10: one attached system at a time. The sidebar lists them, each with what waits there; picking one shows it
+// alone. Attaching and the demo have views of their own.
 
 const TOKEN = document.querySelector('meta[name="hub-token"]').content;
 const HEADERS = { 'X-Hub-Token': TOKEN, 'Content-Type': 'application/json' };
@@ -51,32 +53,39 @@ function request(system, item) {
       + `Expires ${item.expires_at || 'with its evidence'}.`),
     (item.past || []).length ? h('ul', { class: 'muted' }, item.past.map((line) => h('li', null, line))) : null,
     (item.techniques || []).length ? h('ul', { class: 'muted' }, item.techniques.map((line) => h('li', null, line))) : null,
-    h('p', null,
-      h('button', { type: 'button', onclick: () => post('/api/answer', { system, id: item.id, choice: 'approve' }) },
-        'Approve'),
-      h('button', { type: 'button', class: 'ghost', onclick: async () => {
-        const reason = await askReason(item);
-        if (reason === null) return;
-        await post('/api/answer', { system, id: item.id, choice: 'reject', ...(reason ? { reason } : {}) });
-      } }, 'Reject')));
+    item.renewed ? h('p', { class: 'notice' }, item.renewed) : null,
+    item.answered ? h('p', { class: 'notice' }, item.answered === 'approve'  // DASH-11: taken, it runs after this step
+      ? 'Approved: it runs as soon as the current step ends.' : 'Rejected: Bounded Response takes it as soon as the current step ends.')
+      : h('p', null,
+        h('button', { type: 'button', onclick: () => post('/api/answer', { system, id: item.id, choice: 'approve' }) }, 'Approve'),
+        h('button', { type: 'button', class: 'ghost', onclick: async () => {
+          const reason = await askReason(item);
+          if (reason === null) return;
+          await post('/api/answer', { system, id: item.id, choice: 'reject', ...(reason ? { reason } : {}) });
+        } }, 'Reject')));
 }
 
 // Z1d: what expired unanswered, until it is dismissed (at most a day).
 function expired(system, item) {
-  return h('div', { class: 'request' },
-    h('p', null, h('span', { class: 'what' }, `${item.action} → ${item.target}`), ' expired unanswered ',
-      h('span', { class: 'mono' }, item.action_id)),
-    h('p', { class: 'muted' }, `${new Date(item.ended_at).toLocaleString()}: ${item.reason}.`),
-    h('p', null, h('button', { type: 'button', class: 'ghost',
-      onclick: () => post('/api/dismiss', { system, id: item.action_id }) }, 'Dismiss')));
+  return h('li', null,
+    h('span', { class: 'what' }, `${item.action} → ${item.target}`), ' ', h('span', { class: 'mono muted' }, item.action_id), ' ',
+    h('button', { type: 'button', class: 'ghost small', onclick: () => post('/api/dismiss', { system, id: item.action_id }) }, 'Dismiss'),
+    h('br'), h('span', { class: 'muted' }, `${new Date(item.ended_at).toLocaleString()}: ${item.reason}.`));
+}
+
+// DASH-10: what lapsed is a record to clear, folded under what still waits.
+function lapsed(row) {
+  const items = row.expired || [];
+  return folded(`${row.system} expired`, 'Expired unanswered', items.length
+    ? [h('ul', { class: 'lapsed' }, items.map((item) => expired(row.system, item)))] : [], items.length);
 }
 
 // Z2: what the system's own dashboard offers too. The page is drawn again every two seconds, so an open list stays open.
 const open = new Set();
 
-function folded(key, title, children) {
+function folded(key, title, children, count = null) {
   if (!children.length) return null;
-  const node = h('details', open.has(key) ? { open: '' } : null, h('summary', null, `${title} (${children.length})`), ...children);
+  const node = h('details', open.has(key) ? { open: '' } : null, h('summary', null, `${title} (${count ?? children.length})`), ...children);
   node.addEventListener('toggle', () => (node.open ? open.add(key) : open.delete(key)));
   return node;
 }
@@ -118,38 +127,243 @@ function steer(row) {
         ? post('/api/map', { system: row.system }) : null) }, row.mapping ? 'Mapping…' : 'Map again'));
 }
 
-function system(row) {
+// D71 (DASH-6a): what the terminal does for one system: start and stop its instance, its watch, starting at log-in,
+// the system check (read-only) and detach, each with the terminal's own confirmation.
+function lifecycle(row, running) {
+  const name = row.system;
+  return h('p', { class: 'lifecycle' },
+    running
+      ? h('button', { type: 'button', class: 'ghost', onclick: () => (window.confirm(`Stop ${name}'s instance? Nothing is watched or answered until it starts again.`)
+        ? post('/api/lifecycle', { system: name, act: 'stop' }) : null) }, 'Stop its instance')
+      : h('button', { type: 'button', onclick: () => post('/api/lifecycle', { system: name, act: 'start' }) }, 'Start its instance'),
+    running ? h('button', { type: 'button', class: 'ghost', onclick: () => (window.confirm(row.watch ? `Switch ${name}'s watch off? Nothing is scanned until you switch it on.` : `Switch ${name}'s watch on?`)
+      ? post('/api/watch', { system: name, enabled: !row.watch }) : null) }, row.watch ? 'Watch off' : 'Watch on') : null,
+    h('button', { type: 'button', class: 'ghost', onclick: () => post('/api/autostart', { system: name, on: !row.autostart }) },
+      row.autostart ? 'Don\u2019t start at log-in' : 'Start at log-in'),
+    h('button', { type: 'button', class: 'ghost', onclick: () => check(name) }, 'Check'),
+    keptNode(`check-${name}`, () => h('pre', { class: 'check', hidden: '' })));
+}
+
+function detach(row) {
+  const name = row.system;
+  return [h('p', { class: 'muted' }, 'Its instance stops, and its folders (settings, tokens, manifest, store) are removed.'),
+    h('p', null, h('button', { type: 'button', class: 'ghost', onclick: () => {
+      if (!window.confirm(`Detach ${name}? Its instance stops, and its folders (settings, tokens, manifest, store) are removed.`)) return null;
+      const keep = window.confirm('Keep a copy of its decisions first? (OK keeps one; Cancel removes them with the rest.)');
+      return post('/api/detach', { system: name, keep_copy: keep });
+    } }, 'Detach'))];
+}
+
+async function check(name) {
+  const reply = await fetch('/api/check', { method: 'POST', headers: HEADERS, body: JSON.stringify({ system: name }) });
+  const data = await reply.json().catch(() => ({}));
+  const box = kept.get(`check-${name}`);
+  if (!box) return;
+  box.textContent = reply.ok ? (data.lines || []).join('\n') : data.error || 'The check couldn\u2019t run.';
+  box.hidden = false;
+}
+
+// Kept across the redraws every two seconds: each system's check lines, review flow and restart box.
+const kept = new Map();
+function keptNode(key, make) {
+  if (!kept.has(key)) kept.set(key, make());
+  return kept.get(key);
+}
+
+function group(title, ...children) {
+  return h('section', { class: 'panel' }, h('h3', null, title), ...children);
+}
+
+function stateWords(row) {
+  return row.state === 'paused' ? 'disabled' : row.state;
+}
+
+function modeWords(mode) {
+  return (MODES[mode] || [mode.replace(/_/g, ' ')])[0];
+}
+
+function waitingFor(row, running) {
+  const held = row.deciding || 0;
+  return [row.waiting.length ? row.waiting.map((item) => request(row.system, item))
+    : h('p', { class: 'muted' }, !running ? `Start it: bounded-agent start ${row.system}`
+      : held || (row.renewing || []).length ? 'Nothing to answer just now.' : 'Nothing waits for you.'),
+  (row.renewing || []).map((item) => h('p', { class: 'notice' }, `Being read again: ${item.action} → ${item.target}. The `
+    + 'activity went on after you approved, so it comes back here on newer evidence for you to approve once more.')),
+  held ? h('p', { class: 'muted' }, `${held === 1 ? 'A request shows' : `${held} requests show`} here once the Response `
+    + 'agent is done deciding its incident.') : null,
+  lapsed(row)];
+}
+
+// One system's own view: what waits, its mode, its analyses, its instance, its review and detaching it.
+function systemView(row) {
   const running = row.state === 'watching' || row.state === 'paused';
-  return h('section', { class: 'system' },
-    h('header', null, h('h2', null, row.system), h('span', { class: `state ${row.state === 'paused' ? 'paused' : ''}` },
-      row.state === 'paused' ? 'disabled' : row.state), row.mode ? h('span', { class: 'muted' }, `mode: ${(row.mode.charAt(0).toUpperCase() + row.mode.slice(1)).replace(/_/g, ' ')}`) : null,
-      row.stage ? h('span', { class: 'muted' }, `stage: ${row.stage === 'paused' ? 'disabled' : row.stage.replace(/_/g, ' ')}`) : null,
-      row.link ? h('a', { href: row.link, target: '_blank', rel: 'noopener noreferrer' }, 'its dashboard') : null),
+  const watching = row.state === 'watching';
+  return [
+    h('h2', { class: 'view-title', id: 'system-title', tabindex: '-1' }, row.system),
+    h('p', { class: 'view-note' }, h('span', { class: `state ${row.state === 'paused' ? 'paused' : ''}` }, stateWords(row)),
+      row.mode ? ` · mode: ${modeWords(row.mode)}` : '',
+      row.stage ? ` · stage: ${row.stage === 'paused' ? 'disabled' : row.stage.replace(/_/g, ' ')}` : ''),
+    row.link ? h('p', null, h('a', { class: 'button-link', href: row.link, target: '_blank', rel: 'noopener noreferrer' },
+      'Open its dashboard'), h('span', { class: 'muted' }, ' its incidents, records, map and controls')) : null,
     row.problem ? h('p', { class: 'problem' }, row.problem) : null,
     row.notice ? h('p', { class: 'problem' }, row.notice) : null,
-    running ? h('p', null, h('button', { type: 'button', class: 'ghost', onclick: () => post('/api/pause',
-      { system: row.system, paused: row.state !== 'paused' }) }, row.state === 'paused' ? 'Enable' : 'Disable')) : null,
-    row.state === 'watching' ? [modes(row), steer(row)] : null,
-    row.waiting.length ? row.waiting.map((item) => request(row.system, item))
-      : h('p', { class: 'muted' }, running ? 'Nothing waits for you.' : `Start it: bounded-agent start ${row.system}`),
-    folded(`${row.system} options`, 'Other options', (row.options || []).map((item) => option(row, item))),
-    folded(`${row.system} undo`, 'Undo and repair', (row.undo || []).map((item) => undo(row, item))),
-    (row.expired || []).map((item) => expired(row.system, item)));
+    h('div', { class: 'groups' },
+      group('Waiting for you', ...waitingFor(row, running)),
+      watching ? group('Mode', modes(row)) : null,
+      group('Analyses', watching ? steer(row) : h('p', { class: 'muted' }, 'Its instance watches nothing now.'),
+        folded(`${row.system} options`, 'Other options', (row.options || []).map((item) => option(row, item))),
+        folded(`${row.system} undo`, 'Undo and repair', (row.undo || []).map((item) => undo(row, item)))),
+      group('Its instance',
+        running ? h('p', null, h('button', { type: 'button', class: 'ghost', onclick: () => post('/api/pause',
+          { system: row.system, paused: row.state !== 'paused' }) }, row.state === 'paused' ? 'Enable' : 'Disable')) : null,
+        lifecycle(row, running)),
+      group('Review and pin', reviewing(row)),
+      group('Detach', ...detach(row))),
+  ];
+}
+
+let rows = [];
+const drawn = {};
+
+// Redrawn only when what it shows changed, so a button keeps its focus and an open list stays open.
+function once(name, data, draw) {
+  const key = JSON.stringify(data);
+  if (drawn[name] === key) return;
+  drawn[name] = key;
+  draw();
+}
+
+// The address names the view: #system/<name>, #attach or #demo.
+function route() {
+  const hash = decodeURIComponent(window.location.hash.replace(/^#/, ''));
+  if (hash.startsWith('system/')) return { view: 'system', system: hash.slice('system/'.length) };
+  return { view: ['attach', 'demo'].includes(hash) ? hash : 'system', system: null };
+}
+
+// The system the hub opens on: one with something waiting, else the first; none: attach one.
+function first() {
+  const pick = rows.find((row) => row.waiting.length) || rows[0];
+  return pick ? `#system/${encodeURIComponent(pick.system)}` : '#attach';
+}
+
+function renderNav() {
+  const at = route();
+  once('nav', [rows.map((row) => [row.system, row.state, row.waiting.length]), at], () => {
+    document.getElementById('nav-system-list').replaceChildren(...rows.map((row) => h('li', null,
+      h('a', { href: `#system/${encodeURIComponent(row.system)}`, 'aria-current': at.system === row.system ? 'page' : null },
+        h('span', { class: 'nav-name' }, h('span', { class: `dot ${row.state === 'watching' ? 'ok' : row.state === 'paused' ? 'wait' : ''}` }),
+          row.system),
+        row.waiting.length ? h('span', { class: 'count' }, String(row.waiting.length), h('span', { class: 'sr-only' }, ' waiting')) : null))));
+  });
+  for (const link of document.querySelectorAll('.side-nav a[data-view]')) {
+    if (link.dataset.view === at.view) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+}
+
+function render() {
+  if (route().view === 'system' && !route().system) window.history.replaceState(null, '', first());  // the address keeps it
+  const at = route();
+  for (const view of ['system', 'attach', 'demo']) document.getElementById(`view-${view}`).hidden = view !== at.view;
+  renderNav();
+  if (at.view === 'system') {
+    const row = rows.find((item) => item.system === at.system);
+    once('system', [at.system, row || null], () => document.getElementById('system-view').replaceChildren(
+      ...(row ? systemView(row).filter(Boolean) : [h('h2', { class: 'view-title', id: 'system-title', tabindex: '-1' }, at.system),
+        h('p', { class: 'muted' }, 'No attached system has this name.')])));
+  }
 }
 
 async function refresh() {
   try {
     const reply = await fetch('/api/systems', { headers: HEADERS });
     const data = await reply.json();
-    const waiting = data.systems.reduce((total, row) => total + row.waiting.length, 0);
+    rows = data.systems;
+    const waiting = rows.reduce((total, row) => total + row.waiting.length, 0);
     document.title = `${waiting ? `(${waiting}) ` : ''}Bounded Response: all systems`;  // Z1d
-    const list = document.getElementById('systems');
-    list.replaceChildren(...(data.systems.length ? data.systems.map(system)
-      : [h('p', { class: 'muted' }, 'No system is attached yet: bounded-agent attach.')]));
+    render();
+    document.getElementById('version').textContent = (data.version || []).join(' \u00b7 ');
   } catch (error) {
     say('The hub stopped answering.');
   }
 }
 
+window.addEventListener('hashchange', () => {
+  drawn.system = null;
+  render();
+  const title = document.querySelector('main .view:not([hidden]) .view-title');
+  if (title) title.focus({ preventScroll: true });
+  window.scrollTo({ top: 0 });
+});
+
 refresh();
+document.getElementById('demo-stop').addEventListener('click', () => (window.confirm('Stop the built-in demo and its instance?')
+  ? post('/api/demo', { act: 'stop' }) : null));
+document.getElementById('demo-start').addEventListener('click', () => (window.confirm('Start the built-in demo? It runs a synthetic sign-in app on loopback and attaches an instance to it.')
+  ? post('/api/demo', { act: 'start' }) : null));
+
+// DASH-7: attach and review from this page, through the terminal's own flows. The page shows what the flow says; when
+// it needs an answer, it asks that question here and runs the flow again with it.
+async function flow(path, body, box, answers = {}) {
+  box.replaceChildren(h('p', { class: 'muted' }, 'Running…'));
+  const reply = await fetch(path, { method: 'POST', headers: HEADERS, body: JSON.stringify({ ...body, answers }) });
+  const data = await reply.json().catch(() => ({}));
+  if (!reply.ok) {
+    box.replaceChildren(h('p', { class: 'problem' }, data.error || 'The hub refused it.'));
+    return data;
+  }
+  const parts = [h('pre', { class: 'check' }, (data.lines || []).join('\n') || '(nothing said)')];
+  if (data.needs) {
+    const id = `answer-${data.needs.key.replace(/[^a-z0-9]/gi, '-')}`;
+    const field = h('input', { id, maxlength: '300', autocomplete: 'off' });
+    parts.push(h('p', null, h('label', { for: id }, data.needs.question), ' ', field, ' ',
+      h('button', { type: 'button', onclick: () => flow(path, body, box, { ...answers, [data.needs.key]: field.value }) },
+        'Answer and go on')));
+  }
+  box.replaceChildren(...parts);
+  await refresh();
+  return data;
+}
+
+document.getElementById('attach-go').addEventListener('click', () => {
+  const location = document.getElementById('attach-location').value.trim();
+  const up = document.getElementById('attach-up').checked;
+  if (up && !window.confirm('Run the docker compose command attach shows? It starts the project with Bounded Response’s override on this computer.')) return;
+  flow('/api/attach', location ? { location } : {}, document.getElementById('attach-flow'), { run_up: up });
+});
+
+function reviewing(row) {
+  const name = row.system;
+  const box = keptNode(`review-${name}`, () => h('div', { class: 'review-flow' }));
+  const restart = keptNode(`restart-${name}`, () => h('input', { type: 'checkbox', id: `restart-${name}` }));
+  return h('div', null,
+    h('p', null,
+      h('button', { type: 'button', class: 'ghost', onclick: () => flow('/api/review', { system: name }, box, { act: false }) },
+        'Review: show its five parts'),
+      h('button', { type: 'button', onclick: () => (window.confirm(`Pin ${name}'s reviewed manifest and let Bounded Response act on it?`)
+        ? flow('/api/review', { system: name }, box, { act: true, restart: restart.checked }) : null) }, 'Pin and let it act'),
+      h('label', { for: `restart-${name}` }, restart, ' restart its project with its tokens if the review asks')),
+    box);
+}
+
+// DASH-4: the dashboard's theme switch: auto (the computer's), light or dark, kept in this browser only.
+const THEMES = ['auto', 'light', 'dark'];
+function stored() {
+  try { return window.localStorage.getItem('bra.theme'); } catch { return null; }
+}
+function applyTheme(theme) {
+  if (theme === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+  const button = document.getElementById('theme-toggle');
+  button.textContent = theme === 'auto' ? 'Theme: auto' : `Theme: ${theme}`;
+  button.setAttribute('aria-label', theme === 'auto' ? 'Theme: auto, follows this computer' : `Theme: ${theme}`);
+}
+let theme = THEMES.includes(stored()) ? stored() : 'auto';
+applyTheme(theme);
+document.getElementById('theme-toggle').addEventListener('click', () => {
+  theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
+  try { window.localStorage.setItem('bra.theme', theme); } catch { /* kept nowhere */ }
+  applyTheme(theme);
+});
+
 setInterval(refresh, 2000);

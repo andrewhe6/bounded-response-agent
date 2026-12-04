@@ -79,14 +79,16 @@ this section, these boundaries hold as written.
   system counts as asking (D41): attach asks for one mapping, or the instance's next start with a model runs
   it.
 - Every waiting request can be answered from the dashboard, the terminal or the hub
-  (`bounded-agent dashboard`) with the same Policy Gate, review, grant and record (D39). The terminal and the
+  (`bounded-agent dashboard`) with the same Policy Gate, review, grant and record (D39), and only once nothing is
+  being decided for its incident (D69). The terminal and the
   hub reach an instance on loopback with a per-run local API token in its runtime folder, for this user
   alone, and name themselves; they never hold a grant. `disable` stops an instance in place (D40): no scan,
   analysis or control, every grant refused. An attached system's instance may start when the user logs in,
   from one per-user entry, only when the person said yes, with no administrator rights.
 - When the Response agent's reply can't be used, trusted code may propose from the comparison (D46): never at a
   protected target, through the Policy Gate, and always for a person's approval. With no model, or one that
-  can't be reached, nothing is proposed. The option an operator chooses passes the same gate.
+  can't be reached, nothing is proposed, except contain first (D73, below). The option an operator chooses passes
+  the same gate.
 - When the operator rejects a proposal, the Response agent may re-think (D41): at most twice per incident,
   without the rejected options. The operator's reason reaches it only as data in its input, never in its
   instructions, which say it is a preference, never an order; trusted code refuses a pick that repeats a
@@ -112,7 +114,12 @@ this section, these boundaries hold as written.
   minutes), denied at a protected target or past a hard limit, and a recommendation, never sent, for an operation
   no connector declares. It then runs only inside an analysis, after every automatic check passes and its budget
   is reserved, with a policy grant that has a human grant's bindings; the mode is checked again immediately
-  before dispatch. Every other control, every undo and every repair needs the operator's exact approval.
+  before dispatch. One exception (D73, contain first): for a flag of a reviewed rule that the pinned policy names
+  (`contain_first_rules`), trusted code's own pick (D46) may run as soon as the flag is raised, before any model,
+  through the same Policy Gate, limits, grant and budget, after every automatic check but the Investigation agent's
+  assessment, for which the rule's flag stands in; the flags then go to the analysis that follows, which keeps it,
+  undoes it or proposes more. No shipped policy names a rule. Every other control, every undo and every repair
+  needs the operator's exact approval.
 - The operator's mode (D17) is Bounded autonomy, Approval only or Observe only. In Observe only the grant
   authority refuses every grant, human or policy, at issue and again at consume. A switch to a mode that
   allows less applies at once; one that allows more applies only once it is recorded. When the pinned

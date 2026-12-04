@@ -35,7 +35,6 @@ SETTLED = {"completed", "reviewed", "denied", "recommended"}  # Response ended w
 SECOND_LOOK = ("retry-", "lapsed-", "plan-")  # Bounded Response's own second look, not a new flag
 # Flagged activity has settled at a scan with no new event, or, on a system whose routine traffic
 # never stops (health checks, a traffic generator), once this many scans in a row brought no new flag.
-SETTLE_SCANS = 3
 UNDO_QUIET = timedelta(seconds=30)         # [watch] undo_quiet_seconds: quiet this long, propose the undo
 RATE_WINDOW = timedelta(minutes=1)         # the dashboard's business rate per minute
 GRAPH_SAVE = timedelta(seconds=30)         # S1: the flow graph is stored at most this often
@@ -78,8 +77,12 @@ class WatchState:
                  detection: DetectionSettings | None = None,
                  prepare: Callable[[], Awaitable[None]] | None = None,
                  follow_up: Callable[[datetime], Awaitable[bool | str]] | None = None,
-                 joins: Callable[[list[dict[str, Any]]], list[tuple[dict[str, Any], str]]] | None = None) -> None:
+                 joins: Callable[[list[dict[str, Any]]], list[tuple[dict[str, Any], str]]] | None = None,
+                 contain: Callable[[list[dict[str, Any]]], Awaitable[bool]] | None = None,
+                 start_side: Callable[[list[dict[str, Any]]], Awaitable[bool]] | None = None) -> None:
         self.connector, self.words = connector, connector.wording
+        self.contain = contain  # D73 (SPEED-5): the server's contain first, for a reviewed rule's flag the policy names
+        self.start_side = start_side  # SPEED-4: an analysis of separate activity, beside the running one
         self.follow_up = follow_up  # Q27: the server's follow-up of its last action, started from a scan
         # FIX-7: which waiting flags join what is already answered (a request that waits for a person),
         # each with what it joins; they start no analysis.
@@ -90,6 +93,7 @@ class WatchState:
         self.settings = settings or WatchSettings()
         self.scan_seconds = self.settings.scan_seconds
         self.undo_quiet = timedelta(seconds=self.settings.undo_quiet_seconds)
+        self.settle = timedelta(seconds=self.settings.settle_seconds)  # SPEED-2: quiet this long, it has settled
         self.incidents = incidents             # an incidents.IncidentLog, or None
         self.store = store                     # an agent_store.AgentStore, or None: nothing persists
         self.propose_undo = propose_undo      # asks the server for an undo proposal; None, or why not
@@ -119,9 +123,11 @@ class WatchState:
         self.rate_samples: deque[tuple[datetime, int]] = deque()  # the business count over the last minute
         # Flagged activity not yet analyzed: {"id", "event"}; an unhealthy-mission flag has no event.
         self.pending: list[dict[str, Any]] = []
-        self.unflagged_scans = 0              # scans in a row with no new flag (SETTLE_SCANS)
+        self.unflagged_scans = 0              # scans in a row with no new flag
+        self.last_flagged: datetime | None = None  # SPEED-2: when the last new flag came (settle_seconds)
         self.analyzed: list[dict[str, Any]] = []  # the flags the running analysis covers, for the map
         self.agent_controls: dict[str, dict[str, Any]] = {}  # from the server: its verified controls
+        self.sided: list[dict[str, Any]] = []  # SPEED-4: the flags analyses beside the running one cover
         self.handed: list[dict[str, Any]] = []  # every flag the latest analysis covers, to keep if it fails (Z1b)
         self.tries = 0                        # tries in a row that couldn't reach the model
         self.kept_why = UNREACHED              # why they couldn't: the model, or its skills (D66)
@@ -215,6 +221,8 @@ class WatchState:
         # WatchActivity
         def _close_incident(self, outcome: str, text: str) -> None: ...
         def _incident(self, kind: str, text: str, **fields: Any) -> None: ...
+        def _time(self, stage: str, began: Any, ended: Any = None, note: str = "") -> None: ...
+        def _step_flag(self, rule: str, summary: str) -> None: ...
         def _sample_rate(self, now: datetime, scan: dict[str, Any]) -> None: ...
         def _set(self, status: str, message: str) -> None: ...
         def activity(self, snap: dict[str, Any]) -> dict[str, Any]: ...

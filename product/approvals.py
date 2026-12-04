@@ -1,7 +1,8 @@
 """Approval requests and the control desk: how a proposal reaches the operator, and how an approved
 control reaches trusted code. Neither ever creates, holds or returns a grant.
 
-`approvals` keeps the server's one current proposal and its approval state. Trusted server code
+`approvals` keeps the server's one current proposal and its approval state; an analysis that runs beside the
+page's (SPEED-4) keeps its own, which `OWN` names for the code it runs, so neither replaces the other's. Trusted server code
 offers each new proposal, with the journal its audit entries go to, and resolves it on the
 operator's choice; the connector's `request_operator_approval` MCP tool (C6a) can only move an
 offered proposal to `pending`, once.
@@ -14,9 +15,10 @@ runs the connector's executor. An unbound desk denies everything.
 from __future__ import annotations
 
 import secrets
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from threading import Lock
-from typing import Any, Awaitable, Callable
+from typing import Any, Awaitable, Callable, cast
 
 from product.timeutil import timestamp
 
@@ -128,4 +130,18 @@ class ApprovalRequests:
             return view
 
 
-approvals = ApprovalRequests()
+# SPEED-4: the approval requests of the analysis beside the page's that this code runs for; None for the server's.
+OWN: ContextVar[ApprovalRequests | None] = ContextVar("own_approval_requests", default=None)
+
+
+class _Current:
+    """The server's approval requests, or, in an analysis beside the page's, that analysis's own."""
+
+    def __init__(self) -> None:
+        self.server = ApprovalRequests()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(OWN.get() or self.server, name)
+
+
+approvals = cast(ApprovalRequests, _Current())

@@ -1,5 +1,6 @@
-// The header: the system's health, live business rate, active controls, what the instance is doing
-// now, its mode (Bounded autonomy, Approval only or Observe only) and whether it may write.
+// The bar and the glance (DASH-10): the system's health in the sidebar; what the instance is doing now and its mode
+// (Bounded autonomy, Approval only or Observe only) in the bar; the live business rate, active controls, the stage,
+// whether it may write and the automatic actions' budget at the top of the Now view.
 
 import { byId, show } from './dom.js';
 import { actionLabel, countdown, localTime, rate } from './format.js';
@@ -37,11 +38,11 @@ export function reviewDestination(overview) {
   if (overview.activity?.kind !== 'wait') return null;
   const response = overview.response || {};
   if (response.status === 'completed' && response.proposal?.approval_required && !response.operator_choice) {
-    return { id: 'response-panel', label: 'Review proposal' };
+    return { id: 'your-turn-panel', label: 'Your turn: the proposal' };
   }
   const restore = overview.restore || {};
   if (restore.status === 'proposed' && restore.proposal) {
-    return { id: 'restore-panel', label: restore.proposal.kind === 'repair' ? 'Review repair' : 'Review undo' };
+    return { id: 'your-turn-panel', label: restore.proposal.kind === 'repair' ? 'Your turn: the repair' : 'Your turn: the undo' };
   }
   return null;
 }
@@ -55,6 +56,13 @@ const STAGES = {
 
 export function stageText(stage) {
   return STAGES[stage] || 'Detection watching';
+}
+
+// SPEED-4: the analyses running beside the page's, each for separate activity in an incident of its own.
+export function besideText(beside = []) {
+  if (!beside || !beside.length) return '';
+  const each = beside.map((item) => `${item.incident_id} (the ${item.agent === 'response' ? 'Response' : 'Investigation'} agent)`);
+  return `Also analyzing, beside it: ${each.join('; ')}`;
 }
 
 export function renderHeader(overview, now = new Date()) {
@@ -76,6 +84,7 @@ export function renderHeader(overview, now = new Date()) {
     health.title = `Run ${scan.run_id || ''}`;
     health.className = scan.healthy ? 'health-ok' : 'health-bad';
   }
+  byId('health-dot').className = `dot ${{ 'health-ok': 'ok', 'health-bad': 'bad', 'health-wait': 'wait' }[health.className] || ''}`;
   const traffic = system.traffic;
   const business = connector.business || {};
   byId('business-label').textContent = business.label || 'Business work per minute';
@@ -90,7 +99,9 @@ export function renderHeader(overview, now = new Date()) {
   bar.className = `now kind-${activity.kind}`;
   byId('now-tag').textContent = TAGS[activity.kind] || '…';
   const left = activity.expires_at ? countdown(activity.expires_at, now) : null;
-  byId('now-line').textContent = `${activity.text}${left && left !== 'expired' ? ` (expires in ${left})` : ''}`;
+  const also = besideText(overview.analysis && overview.analysis.beside);
+  byId('now-line').textContent = `${activity.text}${left && left !== 'expired' ? ` (expires in ${left})` : ''}`
+    + (also ? `. ${also}.` : '');
   const destination = reviewDestination(overview);
   const link = byId('review-action');
   show(link, Boolean(destination));
@@ -98,9 +109,7 @@ export function renderHeader(overview, now = new Date()) {
     link.href = `#${destination.id}`;
     link.textContent = destination.label;
   }
-  for (const id of ['response-panel', 'restore-panel']) {
-    byId(id).classList.toggle('needs-attention', destination?.id === id);
-  }
+  byId('your-turn-panel').classList.toggle('needs-attention', Boolean(destination));
   const watch = overview.watch || {};
   const waiting = (system.status === 'blocked' && watch.pending_alerts > 0) || Boolean(watch.gave_up);
   show(byId('analyze-now'), waiting && !(overview.analysis && overview.analysis.running));

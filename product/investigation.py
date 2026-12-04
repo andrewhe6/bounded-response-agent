@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 import secrets
 import tomllib
 from contextvars import ContextVar
@@ -222,6 +223,7 @@ class InvestigationRunner:
                 "model_tool_calls": model_tool_calls}
 
     async def _call(self, name: str, args: dict[str, Any], selected_by: str) -> dict[str, Any]:
+        began = time.monotonic()
         response = await asyncio.wait_for(self.mcp_client.call_tool(name, args), TOOL_TIMEOUT_SECONDS)
         if response.is_error or type(response.structured_content) is not dict:
             raise ValueError("An Investigation evidence tool returned an error.")
@@ -232,7 +234,8 @@ class InvestigationRunner:
         if len(json.dumps(result, ensure_ascii=False).encode("utf-8")) > MAX_TOOL_RESULT_BYTES:
             raise ValueError("An Investigation evidence result exceeded its size limit.")
         self._record({"stage": "tool_result", "selected_by": selected_by,
-                      "tool": name, "arguments": args, "result": result})
+                      "tool": name, "arguments": args, "result": result,
+                      "seconds": round(time.monotonic() - began, 3)})
         return result
 
     def _techniques_seen(self, profile: Any, records: list[dict[str, Any]],
@@ -291,11 +294,9 @@ class InvestigationRunner:
             window_args = {"minutes": minutes, "limit": 100}
             # Every reviewed reference record and the environment are read up front, without a model
             # round, so the model can usually report in its first call.
-            context: dict[str, Any] = {"task": "Assess this synthetic replay without a scenario answer key."
-                                               + (" Then say what the action under follow_up did." if follow_up
-                                                  else ""),
-                                       "run_id": run_id, "events": events_result, "reference_catalog": catalog,
-                                       **({"follow_up": follow_up} if follow_up else {})}
+            # SPEED-3b: what doesn't change between calls goes first, in a fixed order, and the run's evidence last
+            # (ordered below), so the provider's prompt cache can serve the prefix.
+            context: dict[str, Any] = {"reference_catalog": catalog}
             records = []
             for name, category in REFERENCE_TOOL_CATEGORIES.items():
                 argument = next(iter(INVESTIGATION_TOOLS[name]["parameters"]["properties"]))
@@ -307,12 +308,15 @@ class InvestigationRunner:
             environment = await self._call("get_it_environment", {}, "investigation_preflight")
             if environment.get("run_id") not in {None, run_id}:
                 return self._result("stale_run", "The simulation changed before monitoring began.")
-            context.update({"reference_records": records, "environment": environment})
             # T3 (D50): what the reviewed rules tagged the flagged activity as consistent with, and every
             # technique a hypothesis may name. Trusted code reads them from the vetted subset; no model chose them.
             seen = self._techniques_seen(profile, records, environment)
-            context.update({"techniques": {"note": techniques.NOTE, "seen": techniques.view(seen)},
-                            "vetted_techniques": techniques.catalog()})
+            context.update({"reference_records": records, "vetted_techniques": techniques.catalog(),
+                            "task": "Assess this synthetic replay without a scenario answer key."
+                                    + (" Then say what the action under follow_up did." if follow_up else ""),
+                            "run_id": run_id, "environment": environment,
+                            "techniques": {"note": techniques.NOTE, "seen": techniques.view(seen)},
+                            "events": events_result, **({"follow_up": follow_up} if follow_up else {})})
             # The anomalies the capture froze (N5c), which the report may cite.
             anomaly_ids = {item["anomaly_id"] for item in environment.get("anomalies") or []
                            if type(item) is dict and type(item.get("anomaly_id")) is str}
@@ -350,10 +354,14 @@ class InvestigationRunner:
                 api_rounds += 1
                 self._record({"stage": "model_request", "round": api_rounds, "model": self.settings.model})
                 response = None
+                asked = time.monotonic()
                 try:
                     outgoing = aliases.hide_request(request, hidden)
                     response = await asyncio.wait_for(self.model_client.responses.create(**outgoing),
                                                       MODEL_TIMEOUT_SECONDS)
+                    # SPEED-1: how long the round took, for the incident's stage times
+                    self._record({"stage": "model_reply", "round": api_rounds,
+                                  "seconds": round(time.monotonic() - asked, 3)})
                 except (OpenAIError, TimeoutError) as error:
                     return self._result("model_unavailable", "The model request failed or timed out.",
                                         retryable=model_error_retryable(error),

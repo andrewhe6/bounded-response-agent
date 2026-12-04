@@ -8,9 +8,16 @@ from __future__ import annotations
 
 import asyncio
 import secrets
-from typing import TYPE_CHECKING, Any
+from collections import deque
+from contextlib import contextmanager
+from contextvars import ContextVar
+from datetime import datetime, timedelta
+from time import monotonic
+from typing import TYPE_CHECKING, Any, Iterator
 
-from product.approvals import approvals
+from product import steps as agent_steps
+from product import timing
+from product.approvals import ApprovalRequests, approvals
 from product.incidents import IncidentLog
 from product.integration import served_system
 from product.operations import Lease, OperationLog, lease_name
@@ -28,6 +35,40 @@ ANSWERED_SETTING = "answered"  # the store's setting that keeps them (Z5f)
 EXECUTION_KEYS = ("proposal_id", "run_id", "action", "target", "reversal", "control_event_id")
 
 
+class Slot:
+    """One analysis's own state (SPEED-4): its Investigation and Response states, its captures, its incident and its
+    budget. The page's analysis is the primary slot; an analysis that runs beside it, for another incident, has a
+    slot of its own, which every stage it runs reads through SLOT."""
+
+    def __init__(self, investigation_state: dict[str, Any], response_state: dict[str, Any], *, side: bool = False) -> None:
+        self.investigation_state, self.response_state, self.side = investigation_state, response_state, side
+        self.proposal_evidence: Any = None
+        self.analysis_evidence: Any = None
+        self.analysis_incident: str | None = None
+        self.response_ready: dict[str, Any] | None = None
+        self.at_boundary = False
+        self.analysis_anomalies: list[dict[str, Any]] = []
+        self.analysis_carried: dict[str, Any] = {}
+        self.response_task: Any = None
+        self.budget: Any = None
+        self.task: Any = None
+        self.flags: list[dict[str, Any]] = []
+        self.desk: ApprovalRequests | None = ApprovalRequests() if side else None  # its own approval request
+
+
+# SPEED-4: the slot of the analysis this task belongs to; None outside any (a route, the watch): the primary slot.
+SLOT: ContextVar[Slot | None] = ContextVar("analysis_slot", default=None)
+
+
+def _in_slot(name: str) -> Any:
+    def read(self: Any) -> Any:
+        return getattr(SLOT.get() or self.primary, name)
+
+    def write(self: Any, value: Any) -> None:
+        setattr(SLOT.get() or self.primary, name, value)
+    return property(read, write)
+
+
 class State:
     """The state every stage of one dashboard app shares; the other modules' classes add behavior.
 
@@ -40,9 +81,26 @@ class State:
     autonomy_mode: str  # AutonomyWiring
     paused: bool  # Pause
     last_follow_up: dict[str, Any] | None  # FollowUp
+    # SPEED-4: what one analysis holds, its own in a slot (the page's is the primary one)
+    investigation_state = _in_slot("investigation_state")
+    response_state = _in_slot("response_state")
+    proposal_evidence = _in_slot("proposal_evidence")  # the capture the waiting proposal is bound to
+    analysis_evidence = _in_slot("analysis_evidence")  # the capture the analysis's Investigation read (Q16)
+    analysis_incident = _in_slot("analysis_incident")  # SPEED-1: the incident the analysis's times go to
+    response_ready = _in_slot("response_ready")  # SPEED-3c: Response's input, worked out early
+    at_boundary = _in_slot("at_boundary")  # SPEED-4: the analysis holds between its stages while an approval goes
+    analysis_anomalies = _in_slot("analysis_anomalies")  # frozen into the analysis (N5c)
+    analysis_carried = _in_slot("analysis_carried")  # and what was carried over from earlier in the run (D48)
 
     def __init__(self, app: Any, port: int, watch_loop: bool, connector: Any, mcp: Any) -> None:
         self.app, self.port, self.watch_loop = app, port, watch_loop
+        self.primary = Slot({"status": "idle",
+                             "message": "The watch starts the Investigation agent when something is flagged.",
+                             "trace": [], "report": None, "api_rounds": 0, "model_tool_calls": 0, "model": None},
+                            {"status": "idle", "message": "Run the Investigation agent before the Response agent.",
+                             "trace": [], "proposal": None, "operator_choice": None, "approval_request": None,
+                             "api_rounds": 0, "model_tool_calls": 0, "model": None})
+        self.side_slots: dict[str, Slot] = {}  # SPEED-4: analyses beside the primary one, by incident
         # The connected system (D15): everything this app does with it goes through the connector.
         self.connector, self.mcp = connector, mcp
         app.state.connector = connector
@@ -70,13 +128,12 @@ class State:
         self.reconcile_pending = bool(self.operations.unsettled())
         self.grants = deps.grant_authority(connector)
         self.grant: str | None = None
-        self.proposal_evidence = None  # the capture the waiting proposal is bound to
-        self.analysis_evidence = None  # the capture the current analysis's Investigation read (Q16)
+        self.deciding: dict[str, dict[str, Any]] = {}  # D69 (DASH-3): incident -> what decides it, since when
         self.inbox: list[dict[str, Any]] = []  # Q12: requests parked to wait for the operator
-        self.approval_hold: dict[str, Any] | None = None  # an approval being sent again goes first (Inbox)
+        self.queued_answers: list[dict[str, Any]] = []  # DASH-11: answers that run as soon as the step that runs ends
+        self.renewing: dict[str, dict[str, Any]] = {}     # DASH-11: requests read again after their approval
+        self.answer_notes: deque[dict[str, Any]] = deque(maxlen=5)  # what came of a queued answer that couldn't run
         self.plan_progress: dict[str, Any] | None = None  # Q13: an approved plan's next step, if any
-        self.analysis_anomalies: list[dict[str, Any]] = []  # frozen into the running analysis (N5c)
-        self.analysis_carried: dict[str, Any] = {}  # and what was carried over from earlier in the run (D48)
         # Z5f: verified controls whose follow-up found their unit contained; a new run starts without any.
         kept = self.store.get_setting(ANSWERED_SETTING, [])
         self.answered: list[dict[str, Any]] = [item for item in kept if type(item) is dict] if type(kept) is list else []
@@ -92,16 +149,8 @@ class State:
         self.allowed_origins = {f"http://{host}" for host in self.allowed_hosts}
         app.state.grants = self.grants
         app.state.dashboard_token = self.token
-        self.investigation_state: dict[str, Any] = {"status": "idle",
-                                              "message": "The watch starts the Investigation agent when something is flagged.",
-                                              "trace": [], "report": None, "api_rounds": 0,
-                                              "model_tool_calls": 0, "model": None}
-        app.state.investigation_state = self.investigation_state
-        self.response_state: dict[str, Any] = {"status": "idle", "message": "Run the Investigation agent before the Response agent.",
-                                               "trace": [], "proposal": None, "operator_choice": None,
-                                               "approval_request": None,
-                                               "api_rounds": 0, "model_tool_calls": 0, "model": None}
-        app.state.response_state = self.response_state
+        app.state.investigation_state = self.primary.investigation_state
+        app.state.response_state = self.primary.response_state
         self.executor_state: dict[str, Any] = {"status": "idle", "message": "Approve a Response proposal first.",
                                                "trace": [], "result": None}
         app.state.executor_state = self.executor_state
@@ -140,12 +189,22 @@ class State:
         task = getattr(self.app.state, "analysis_task", None)
         return task is not None and not task.done()
 
+    def slot(self) -> Slot:
+        """The analysis this code runs for (SPEED-4): a side analysis's slot, or the primary one."""
+        return SLOT.get() or self.primary
+
+    def side_running(self) -> list[Slot]:
+        """SPEED-4: the analyses running beside the primary one."""
+        return [slot for slot in self.side_slots.values() if slot.task is not None and not slot.task.done()]
+
     def clear_response(self, message: str) -> None:
-        self.grant = None
-        self.grants.clear()
-        approvals.clear()
-        self.executor_state.update({"status": "idle", "message": "Approve a Response proposal first.",
-                                    "trace": [], "result": None})
+        approvals.clear()  # this analysis's own request (SPEED-4: one beside the page's has its own)
+        running = self.executor_state["status"] == "running" or self.rollback_state["status"] == "running"
+        if not self.slot().side and not running:  # the grants and the Execution agent are the server's, one at a time
+            self.grant = None
+            self.grants.clear()
+            self.executor_state.update({"status": "idle", "message": "Approve a Response proposal first.",
+                                        "trace": [], "result": None})
         self.response_state.update({"status": "idle", "message": message, "trace": [],
                                     "retryable": False, "stale_reason": None, "stale_awaiting": False,
                                     "proposal": None, "operator_choice": None, "approval_request": None,
@@ -184,6 +243,81 @@ class State:
         except Exception:
             pass
 
+    def time_stage(self, stage: str, began: Any, ended: Any = None, note: str = "",
+                   incident_id: str | None = None) -> None:
+        """SPEED-1: one stage's span on the analysis's incident (product/timing.py); never stops the stage."""
+        try:
+            self.incidents.time(stage, began, ended, note=note,
+                                incident_id=incident_id or getattr(self, "analysis_incident", None))
+        except Exception:
+            pass
+
+    def step(self, agent: str, text: str, incident_id: str | None = None) -> None:
+        """DASH-2 (D70): one agent step on the analysis's incident (or the open one); never stops the stage."""
+        try:
+            self.incidents.step(agent, text, incident_id=incident_id or getattr(self, "analysis_incident", None)
+                                or self.incidents.current_id())
+        except Exception:
+            pass
+
+    def trace_steps(self, agent: str, entry: dict[str, Any]) -> None:
+        for words in agent_steps.trace_words(agent, entry):
+            self.step(agent, words)
+
+    @contextmanager
+    def deciding_incident(self, incident_id: str | None, what: str) -> Iterator[None]:
+        """D69 (DASH-3): while `what` decides `incident_id` (a Response agent round, a correction or a re-think,
+        trusted code's answer, the gate), none of that incident's requests can be answered, and their lifetimes
+        don't run: on the way out each waiting request of it gets the time back."""
+        if not incident_id or incident_id in self.deciding:
+            yield
+            return
+        self.deciding[incident_id] = {"what": what, "since": monotonic()}
+        try:
+            yield
+        finally:
+            held = monotonic() - self.deciding.pop(incident_id)["since"]
+            for proposal in self.proposals_of(incident_id):
+                try:
+                    proposal["expires_at"] = (datetime.fromisoformat(proposal["expires_at"])
+                                              + timedelta(seconds=held)).isoformat()
+                except (KeyError, TypeError, ValueError):
+                    pass
+
+    def proposals_of(self, incident_id: str) -> list[dict[str, Any]]:
+        """The waiting proposals of one incident: the inbox's and the card's."""
+        found = [entry["proposal"] for entry in getattr(self, "inbox", []) if entry["proposal"].get("incident_id") == incident_id]
+        card = self.response_state.get("proposal")
+        if card and card.get("incident_id") == incident_id and card not in found:
+            found.append(card)
+        return found
+
+    def deciding_for(self, proposal: dict[str, Any] | None) -> str | None:
+        """D69: what still decides this request's incident, or None when it can be answered."""
+        found = self.deciding.get((proposal or {}).get("incident_id") or "")
+        return found["what"] if found else None
+
+    def refuse_deciding(self, proposal: dict[str, Any] | None) -> Any:
+        """D69: the answer a route gives while its request's incident is being decided, or None."""
+        what = self.deciding_for(proposal)
+        if what is None:
+            return None
+        from starlette.responses import JSONResponse
+        return JSONResponse({"error": f"{what} is still deciding this incident: answer it once it is done.",
+                             "deciding": what}, status_code=409)
+
+    def time_trace(self, agent: str, entry: dict[str, Any]) -> None:
+        """SPEED-1: a model round, a tool call or a correction, from an agent's trace entry as it arrives."""
+        now, seconds = timing.now_utc(), entry.get("seconds")
+        took = (now - timedelta(seconds=float(seconds))
+                if isinstance(seconds, (int, float)) and not isinstance(seconds, bool) and seconds >= 0 else None)
+        if entry.get("stage") == "model_reply" and took is not None:
+            self.time_stage(f"{agent}_round", took, now, f"round {entry.get('round')}")
+        elif entry.get("stage") == "tool_result" and took is not None:
+            self.time_stage(f"{agent}_tool", took, now, str(entry.get("tool") or ""))
+        elif entry.get("stage") in {"report_rejected", "proposal_rejected"} and entry.get("retrying"):
+            self.time_stage("correction", now, None, f"{agent}: {entry.get('reason') or ''}")
+
     def close_incident(self, outcome: str, text: str, **fields: Any) -> None:
         try:
             self.incidents.close(outcome, text, **fields)
@@ -193,6 +327,9 @@ class State:
     if TYPE_CHECKING:
         # Analysis
         def reviewed_map(self) -> dict[str, Any] | None: ...
+        def flow_review(self, evidence: Any) -> Any: ...
+        def carried(self) -> dict[str, Any]: ...
+        def takes_carried(self, capture: Any) -> dict[str, Any]: ...
         async def proposal_is_current(self) -> bool: ...
         def stale_reason(self, proposal: dict[str, Any] | None) -> str: ...
         def note_response_outcome(self) -> None: ...
@@ -228,7 +365,7 @@ class State:
         def judge_request(self, proposal: dict[str, Any]) -> dict[str, Any]: ...
         def judge_proposal(self) -> bool: ...
         def plan_view(self) -> dict[str, Any] | None: ...
-        async def try_autonomy(self) -> bool: ...
+        async def try_autonomy(self, contain_rule: str | None = None) -> bool: ...
         # Mapping
         def run_graph(self) -> dict[str, Any] | None: ...
         def flowmap_view(self) -> dict[str, Any]: ...
@@ -238,6 +375,26 @@ class State:
         def mark_stale(self, proposal: dict[str, Any]) -> None: ...
         # Inbox
         def approval_held(self) -> bool: ...
+        async def watch_contain(self, flags: list[dict[str, Any]]) -> bool: ...
+        async def watch_start_side(self, flags: list[dict[str, Any]]) -> bool: ...
+        def sweep_side(self) -> None: ...
+        def side_view(self) -> list[dict[str, Any]]: ...
+        async def run_analysis_worker(self, run_id: str, minutes: int, evidence: Any) -> None: ...
+        def waiting_now(self) -> bool: ...
+        def queue_answer(self, kind: str, key: str, choice: str, body: dict[str, Any], source: str,
+                         what: str) -> Any: ...
+        def answer_busy(self, kind: str) -> bool: ...
+        def answering_view(self) -> list[dict[str, Any]]: ...
+        def renewing_view(self) -> list[dict[str, Any]]: ...
+        def drop_answers(self) -> int: ...
+        async def drain_answers(self) -> None: ...
+        def renew(self, proposal: dict[str, Any], why: str) -> None: ...
+        def take_renewal(self, proposal: dict[str, Any]) -> bool: ...
+        async def answer_inbox(self, data: dict[str, Any], source: str) -> Any: ...
+        async def answer_card(self, data: dict[str, Any], source: str) -> Any: ...
+        async def answer_rollback(self, data: dict[str, Any], source: str) -> Any: ...
+        def rollback_busy(self) -> bool: ...
+        def analysis_between(self) -> bool: ...
         def park_waiting(self) -> None: ...
         def expire_after_restart(self) -> None: ...
         def remember_answered(self) -> None: ...
@@ -259,6 +416,7 @@ class State:
         def record_decision(self, proposal: dict[str, Any], evidence: Any = None) -> bool: ...
         def history_request(self, proposal: dict[str, Any], state: str, fields: dict[str, Any]) -> None: ...
         def history_automatic(self, proposal: dict[str, Any], result: dict[str, Any]) -> None: ...
+        def history_follow_up(self, entry: dict[str, Any], finding: str, flagged: list[str]) -> None: ...
         def history_outcome(self, proposal: dict[str, Any], status: str, result: dict[str, Any]) -> None: ...
         def history_reconciled(self, operation: dict[str, Any], verdict: str) -> None: ...
         def history_undo_approved(self, rollback: dict[str, Any], source: str) -> None: ...

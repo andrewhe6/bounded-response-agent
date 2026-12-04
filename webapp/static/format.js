@@ -101,3 +101,12 @@ export function shortId(eventId) {
   // "abc-000042" -> "abc-42": a prefixed, zero-padded event ID, shortened for the page.
   return typeof eventId === 'string' ? eventId.replace(/^([A-Za-z]+-)0+(?=\d)/, '$1') : '';
 }
+
+// SPEED-1: seconds as the page and the terminal say them (product/timing.py's `words`): 0.4 s, 12 s, 2 min 05 s.
+export function seconds(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return '';
+  if (value < 10) return `${value.toFixed(1)} s`;
+  if (value < 120) return `${Math.round(value)} s`;
+  const whole = Math.round(value);
+  return `${Math.floor(whole / 60)} min ${String(whole % 60).padStart(2, '0')} s`;
+}

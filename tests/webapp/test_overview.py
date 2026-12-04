@@ -31,7 +31,7 @@ def test_the_overview_is_one_snapshot_with_new_log_lines_only(lab, watched):
     browser, app, _, _ = watched
     first = browser.get("/api/overview").json()
     assert set(first) == {"server_time", "paused", "stage", "connector", "system", "activity", "watch", "budgets", "incident", "analysis",
-                          "response", "execution", "restore", "inbox", "autonomy", "detection", "operations", "map", "flowmap", "history", "store",
+                          "response", "execution", "restore", "inbox", "autonomy", "detection", "operations", "map", "flowmap", "history", "store", "timing", "steps", "served_system",
                           "log", "log_next"}
     assert first["store"]["available"] is True and first["watch"]["interval_seconds"] == 2
     assert first["connector"]["id"] == "warehouse" and first["connector"]["compatible"] is True
@@ -61,11 +61,11 @@ def test_currency_is_checked_once_per_scan_and_approval_still_rechecks(lab, watc
         assert state["current"] is True and state["proposal"]["proposal_id"] == proposal["proposal_id"]
     assert len(checks) == 1  # five polls, one lab read
     # The lab changes. Until the next scan the overview still reports its cached answer, but an
-    # approval rechecks against a fresh read and is refused.
+    # approval rechecks against a fresh read: no grant, and the request is read again for a new approval (DASH-11).
     lab.orders.operator("/operator/step", {"run_id": lab.run, "activity": "orders"})
     assert browser.get("/api/overview").json()["response"]["current"] is True
     response = browser.post("/api/response/review", json={**exact(proposal), "choice": "approve"})
-    assert response.status_code == 409 and len(checks) == 2
+    assert response.status_code == 202 and response.json()["renewing"] is True and len(checks) == 2
     assert app.state.grants._grants == {}  # no grant was issued
 
 

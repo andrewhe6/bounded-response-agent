@@ -17,12 +17,13 @@ from typing import Any
 from contract_kit.validate import check_schema, validate
 
 CONTRACT = "agent-contract"
-CONTRACT_VERSION = "1.3.0"
+CONTRACT_VERSION = "1.4.0"
+MAX_EVENTS_WAIT = 5  # 1.4.0: the longest `wait`, in seconds, a read of /events may ask for
 SCHEMAS = Path(__file__).resolve().parent / "schemas"
 ROUTES = ("ready", "capabilities", "events", "health", "controls", "metrics", "operation",
           "control-request", "control-result", "probe-request", "probe-result", "error")
 
-__all__ = ["CONTRACT", "CONTRACT_VERSION", "ROUTES", "SCHEMAS", "STANDARD_EVENTS", "check", "schema",
+__all__ = ["CONTRACT", "CONTRACT_VERSION", "MAX_EVENTS_WAIT", "ROUTES", "SCHEMAS", "STANDARD_EVENTS", "check", "schema",
            "standard_problem"]
 # The helper (O13a): `from contract_kit.system import ContractSystem, Action, Probe, Health, Refused`
 # and `from contract_kit.listener import serve`. They import this module, so they aren't imported here.

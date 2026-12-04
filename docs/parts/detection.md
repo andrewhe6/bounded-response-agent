@@ -39,10 +39,10 @@ flowchart LR
    warm-up, then judged. A series first seen after the warm-up is learned for as long, then judged too.
 5. **Skip echoes, and join what waits.** An echo (an attempt a verified control already stopped), or a flag on
    the target of a request that waits, by a rule and techniques its analysis covered, starts no analysis.
-6. **Let it settle.** An analysis starts at the first scan with no new event, or, on a system whose routine
-   events never stop, after three scans with no new flag.
-7. **Start one analysis**, with the flags and their anomalies. While the mission is down, flags wait, and
-   the repair of the failed service is proposed instead.
+6. **Let it settle.** At the first scan with no new event, or once no flag came for `[watch] settle_seconds`; a
+   rule the manifest lists in `analyze_at_once` doesn't wait. Contract 1.4.0's waiting read flags within a second (D72).
+7. **Start one analysis** with the flags and their anomalies; separate activity flagged while one runs gets its own
+   beside it (SPEED-4). While the mission is down, flags wait, and the failed service's repair is proposed instead.
 
 ## The rules
 
@@ -82,7 +82,7 @@ Without a readable baseline nothing counts as approved, so more is flagged, not 
 ### Techniques are evidence
 
 A tag says what was flagged is consistent with a technique: never proof of intent, and never authority. It
-changes no flag, action, tier or grant. The log, the incident, the Evidence tab and the decision record carry
+changes no flag, action, tier or grant. The log, the incident, the Evidence view and the decision record carry
 it. [Technique coverage](../systems/coverage.md) shows what each shipped system's rules can see.
 
 ## The anomaly detector
@@ -130,8 +130,8 @@ A refused analysis is retried every 30 seconds, and one that failed as
 
 ## Where to see it
 
-- The dashboard's Activity tab (FLAG lines, and SCAN lines when you tick SCAN), the Evidence tab (each event
-  with its rule, each anomaly), and the System tab (the detector's state, and *Learn the rates again*).
+- The dashboard's Activity log (FLAG lines, and SCAN lines when you tick SCAN), its Evidence (each event
+  with its rule, each anomaly), and its Controls (the detector's state, and *Learn the rates again*).
 - `bounded-agent follow <system>`; `watch <system>` switches it, and `relearn <system>` learns the rates again.
 
 ## Code and tests

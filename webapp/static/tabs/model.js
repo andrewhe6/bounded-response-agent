@@ -26,7 +26,8 @@ export async function loadModelUse() {
   const autonomy = data.autonomy;
   fill(byId('model-use'), h('div', { class: 'cards' },
     h('div', { class: 'card' }, h('h3', null, 'This analysis'),
-      usage ? [h('p', null, `${usage.calls} of ${usage.call_limit} model calls · ${usage.tokens} of ${usage.token_limit} tokens`),
+      usage ? [h('p', null, `${usage.calls} of ${usage.call_limit} model calls · ${usage.tokens} of ${usage.token_limit} tokens`
+        + (usage.cached_tokens ? ` · ${usage.cached_tokens} input tokens from the prompt cache` : '')),
         meter(usage.calls, usage.call_limit),
         h('p', { class: 'muted' }, `Investigation ${data.analysis.investigation_rounds} round(s), Response ${data.analysis.response_rounds} round(s)`
           + (data.analysis.model ? ` · ${data.analysis.model}` : ''))]

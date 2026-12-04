@@ -6,7 +6,9 @@ description: How the Response agent compares the options and writes its proposal
 
 1. Read the Investigation report's facts and explanations, then the comparison: for each option, what it would stop
    and leave open, what it costs the system's work, and whether its preconditions hold now. Read the flow review
-   beside it.
+   beside it, and `gate_outcomes` when the input holds it: what the Policy Gate would say of each option now
+   (`automatic`, `approval`, `denied` or `recommendation`), with its reason. A denied option can't be the pick. It
+   replaces nothing you write: `other_options` still names every other action.
 2. Find the options whose preconditions hold that stop the activity the facts show. Prefer the least disruptive
    that stops it; when none stops all of it, the least disruptive that stops the most. When the report finds routine
    activity and no option stops anything the facts show, continued monitoring is the answer.

@@ -30,11 +30,16 @@ contract = "3"
 scan_seconds = 2
 # Seconds with nothing flagged before Bounded Response proposes the undo of its control (10-600).
 undo_quiet_seconds = 30
+# Seconds with no new flag before flagged activity has settled and its analysis starts (0-60).
+settle_seconds = 3
 # Seconds a verified control or undo settles before Bounded Response's follow-up analysis of it (10-600).
 follow_up_seconds = 30
 # Minutes of the run an analysis compares, and an automatic action needs whole (5-60). A busy system whose
 # log holds less than an hour can act automatically on a shorter window that its log covers.
 window_minutes = 60
+# How many analyses may run at once (1-3). Separate activity flagged while one runs gets one of its own,
+# in an incident of its own; 1 keeps one at a time.
+parallel_analyses = 2
 # The scan runs whenever the server runs. A model analysis of flagged activity starts with no
 # dashboard open only when this is true; bounded autonomy can then act with no one watching.
 analyze_headless = false

@@ -6,19 +6,26 @@ import { byId, fill, h, show } from './dom.js';
 import { actionLabel, humanize, localTime } from './format.js';
 
 // Pure: one waiting request's words, for the list and the confirmation.
+// D69 (DASH-3): why a request can't be answered yet, in one line.
+export function decidingWords(what) {
+  return what ? `${what[0].toUpperCase()}${what.slice(1)} is still deciding this incident: you can answer once it is done (its steps show under Current incident).` : '';
+}
+
 export function requestWords(item) {
   const parameters = Object.entries(item.parameters || {}).map(([name, value]) => `${humanize(name)} ${value}`);
   const minutes = item.duration_seconds ? `for ${Math.round(item.duration_seconds / 60)} min` : null;
   return [actionLabel(item.action), item.target, ...parameters, minutes].filter(Boolean).join(' · ');
 }
 
-// Z1d (pure): how many things wait for a person, for the page's title: the card, the inbox and an undo or repair.
+// Z1d (pure): how many things a person can answer now, for the page's title and the sidebar: the card, the inbox
+// and an undo or repair (DASH-11: not one whose incident is still being decided, D69).
 export function waitingCount(overview) {
   const response = overview.response || {};
   const proposal = response.proposal || {};
-  const card = response.status === 'completed' && proposal.approval_required === true && !response.operator_choice ? 1 : 0;
+  const card = response.status === 'completed' && proposal.approval_required === true && !response.operator_choice
+    && proposal.action !== 'continue_monitoring' && !response.deciding ? 1 : 0;
   const restore = overview.restore && overview.restore.status === 'proposed' ? 1 : 0;
-  return card + restore + ((overview.inbox && overview.inbox.waiting) || []).length;
+  return card + restore + ((overview.inbox && overview.inbox.waiting) || []).filter((item) => !item.deciding).length;
 }
 
 export function pageTitle(overview) {
@@ -36,11 +43,12 @@ export function renderInbox(overview, act) {
     (item.why || []).length ? h('p', { class: 'muted' }, item.why.join('; ')) : null,
     (item.past || []).length ? h('ul', { class: 'muted' }, item.past.map((line) => h('li', null, line))) : null,
     (item.techniques || []).length ? h('ul', { class: 'muted' }, item.techniques.map((line) => h('li', null, line))) : null,
+    item.deciding ? h('p', { class: 'notice info deciding' }, decidingWords(item.deciding)) : null,
     item.action_id === inbox.approving
       ? h('p', { class: 'notice' }, 'Approved: it goes as soon as the stage that runs now ends.')
       : h('div', { class: 'actions' },
-        h('button', { type: 'button', onclick: () => act.inbox(item, 'approve') }, 'Approve'),
-        h('button', { type: 'button', class: 'ghost', onclick: () => act.inbox(item, 'reject') }, 'Reject')))))
+        h('button', { type: 'button', disabled: Boolean(item.deciding), onclick: () => act.inbox(item, 'approve') }, 'Approve'),
+        h('button', { type: 'button', class: 'ghost', disabled: Boolean(item.deciding), onclick: () => act.inbox(item, 'reject') }, 'Reject')))))
     : h('p', { class: 'muted' }, 'Nothing waits for you.');
   const decided = (inbox.decided || []).length ? h('details', null, h('summary', null, 'Denied and recommended'),
     h('ul', null, inbox.decided.map((item) => h('li', null,

@@ -234,6 +234,8 @@ class AutonomyWiring(Stage):
         withdrawn: list[str] = []
         if self.clear_inbox(reason):
             withdrawn.append("the waiting requests")
+        if self.drop_answers():
+            withdrawn.append("the answers that waited to run")
         if self.grant is not None:
             withdrawn.append("the held grant")
         self.grant = None
@@ -308,6 +310,8 @@ class AutonomyWiring(Stage):
         the option the operator chose and the fixed order's answer all come here (Z1a)."""
         if not proposal.get("action_id"):
             proposal["action_id"] = "OP-" + secrets.token_hex(6).upper()
+        # D69: the incident it answers, which a request can't be answered for while it is being decided
+        proposal.setdefault("incident_id", self.analysis_incident or self.incidents.current_id())
         self.record_decision(proposal)  # U1: every decision has a record before it is judged
         self.store.save_request(gate.request(proposal, served_system(self.connector)), "requested")
         proposal["gate"] = self.judge_now(proposal)
@@ -445,7 +449,18 @@ class AutonomyWiring(Stage):
         if following["when"] == "after":
             self.watch.continue_plan(proposal["proposal_id"], following["operation"])
 
-    async def try_autonomy(self) -> bool:
+    def rival_proposal(self, proposal: dict[str, Any]) -> dict[str, Any] | None:
+        """SPEED-4: a proposal of another running analysis (the primary one, or one beside it) on the same target."""
+        mine = self.slot()
+        for slot in (self.primary, *self.side_running()):
+            other = slot.response_state.get("proposal") if slot is not mine else None
+            running = slot is self.primary and self.analysis_running() or slot is not self.primary
+            if (other and running and other is not proposal and other.get("target") and other.get("target") == proposal.get("target")
+                    and other.get("action") != self.connector.catalog.MONITORING):
+                return other
+        return None
+
+    async def try_autonomy(self, contain_rule: str | None = None) -> bool:
         """After Response: run the proposal under a policy grant if every gate check passes.
 
         Returns True when the Execution agent started. Otherwise the proposal waits for the operator, and
@@ -467,10 +482,18 @@ class AutonomyWiring(Stage):
                 policy_pinned=policy is not None, proposal=proposal, report=report, current=current,
                 executing=self.executor_state["status"] == "running" or self.rollback_state["status"] == "running",
                 ledger=self.autonomy_ledger(now, policy), now=now, catalog=self.connector.catalog,
-                window_minutes=self.watch.settings.window_minutes, history=self.history_check(proposal, policy))
+                window_minutes=self.watch.settings.window_minutes, history=self.history_check(proposal, policy),
+                contain_rule=contain_rule)
             refusal = self.write_refusal()
             if result["authorized"] and refusal is not None:
                 result = {**result, "authorized": False, "reason": refusal}
+            rival = self.rival_proposal(proposal)  # SPEED-4: two analyses, one target
+            if result["authorized"] and rival is not None:
+                result = {**result, "authorized": False, "reason": f"another analysis proposes {rival['action']} on the "
+                                                                   f"same target, {proposal['target']}: it waits for you"}
+            passed = sum(1 for item in result["checks"] if item["passed"])
+            self.step("gate", f"automatic checks: {passed} of {len(result['checks'])} passed"
+                      + ("" if result["authorized"] else f"; it waits for a person: {str(result['reason'])[:140]}"))
             if not result["authorized"]:
                 self.decline_autonomy(proposal, result, policy)
                 return False

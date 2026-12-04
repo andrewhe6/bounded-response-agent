@@ -22,6 +22,14 @@ class WatchActivity(WatchState):
             except Exception:
                 pass
 
+    def _time(self, stage: str, began: Any, ended: Any = None, note: str = "") -> None:
+        """SPEED-1: one stage's span on the open incident; recording never stops the scan."""
+        if self.incidents is not None:
+            try:
+                self.incidents.time(stage, began, ended, note=note)
+            except Exception:
+                pass
+
     def _close_incident(self, outcome: str, text: str) -> None:
         if self.incidents is not None:
             try:

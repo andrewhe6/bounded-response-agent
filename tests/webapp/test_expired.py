@@ -95,8 +95,11 @@ def test_an_approval_that_no_longer_applies_isnt_unseen(s):
     analyze(s)  # the request moves to the inbox
     entry = s.app.state.dashboard.inbox[0]
     s.system.contract.new_run()  # and nothing it rests on holds any more
-    assert s.browser.post("/api/inbox/review", json={"action_id": made, "choice": "approve"}).status_code == 409
+    reply = s.browser.post("/api/inbox/review", json={"action_id": made, "choice": "approve"})
+    # DASH-11: not an error: it is read again, to come back under its ID for a new approval
+    assert reply.status_code == 202 and reply.json()["renewing"] is True, reply.text
     assert entry["proposal"]["action_id"] == made and listed(s) == []
+    assert [item["id"] for item in s.browser.get("/api/inbox").json()["renewing"]] == [made]
 
 
 def test_an_undo_nobody_answered_expires_and_can_be_asked_for_again(s):

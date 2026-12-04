@@ -2,8 +2,8 @@
 // Verified or Rolled back → Undo offered → Undone, each with the time it was reached, and one line
 // that says what happens next.
 
-import { byId, fill, h } from './dom.js';
-import { actionLabel, humanize, localTime } from './format.js';
+import { byId, fill, h, show } from './dom.js';
+import { actionLabel, humanize, localTime, seconds } from './format.js';
 
 export const STEPS = [
   { keys: ['detected'], label: 'Flagged' },
@@ -25,14 +25,14 @@ const NEXT = {
   authorized: 'Next: the Execution agent applies the control and verifies it.',
   executing: 'Now: the Execution agent is applying the control and verifying it.',
   verified: 'Done: the control holds and the mission still holds. After a quiet period Bounded Response offers to undo it.',
-  rolled_back: 'The control did not hold, so it was rolled back at once. See Result.',
-  undo_proposed: 'Next: your answer to the undo, under Undo and repair.',
+  rolled_back: 'The control did not hold, so it was rolled back at once. See its Result below.',
+  undo_proposed: 'Next: your answer to the undo, under Your turn.',
   restored: 'Back to normal.',
 };
 
 // Pure: one plain sentence for the operator, from the incident and what the instance is doing.
 export function nextStep(incident, activity = {}) {
-  if (activity.kind === 'wait') return 'Your turn: approve or reject below.';
+  if (activity.kind === 'wait') return 'Your turn: approve or reject it under Your turn, above.';
   if (['down', 'off', 'busy'].includes(activity.kind)) return activity.text || 'Check the status above.';
   if (!incident) return 'Nothing needs a response. Bounded Response keeps watching.';
   if (incident.status !== 'open') return `Closed: ${humanize(incident.outcome).toLowerCase()}. Bounded Response keeps watching.`;
@@ -72,17 +72,48 @@ export function pipelineSteps(incident) {
   return steps;
 }
 
+// SPEED-1: which recorded stages (product/timing.py) each step's time adds up, in the loop's order.
+const TIMED = {
+  detected: ['flagged'], assessed: ['settled', 'investigation'], proposed: ['response', 'gate'],
+  approved: ['waited'], authorized: ['automatic'], executing: ['applied'], verified: ['verified'],
+  rolled_back: ['verified'], restored: ['applied', 'verified'],
+};
+
+// Pure: how long each step took, from the incident's stage times, in words ('' when none was recorded).
+export function stepSeconds(incident, key) {
+  const totals = (incident && incident.timing_summary && incident.timing_summary.stages) || {};
+  const parts = (TIMED[key] || []).filter((stage) => typeof totals[stage] === 'number');
+  return parts.length ? seconds(parts.reduce((sum, stage) => sum + totals[stage], 0)) : '';
+}
+
+// Pure: the incident's totals in one line: from the first flag to a decision, and to a verified control.
+export function timingLine(incident) {
+  const summary = (incident && incident.timing_summary) || {};
+  const parts = [];
+  if (typeof summary.to_decision === 'number') parts.push(`flag to a decision in ${seconds(summary.to_decision)}`);
+  if (typeof summary.to_verified === 'number') parts.push(`to a verified control in ${seconds(summary.to_verified)}`);
+  return parts.length ? `Timing: ${parts.join(', ')}.` : '';
+}
+
 export function renderPipeline(incident, activity) {
   const steps = pipelineSteps(incident);
-  fill(byId('pipeline'), steps.map((step) => h('li', {
-    class: [step.reached && 'reached', step.current && 'current', step.failed && 'failed', step.skipped && 'skipped'],
-    'aria-current': step.current ? 'step' : null,
-  }, h('strong', null, step.label), h('span', null, step.reached ? localTime(step.at) : step.skipped ? 'skipped' : '–'))));
-  byId('incident-next').textContent = nextStep(incident, activity);
+  show(byId('pipeline'), Boolean(incident));  // DASH-10: no empty stages when nothing is open
+  fill(byId('pipeline'), steps.map((step) => {
+    const took = step.reached ? stepSeconds(incident, step.key) : '';
+    return h('li', {
+      class: [step.reached && 'reached', step.current && 'current', step.failed && 'failed', step.skipped && 'skipped'],
+      'aria-current': step.current ? 'step' : null,
+    }, h('strong', null, step.label), h('span', null, step.reached ? localTime(step.at) : step.skipped ? 'skipped' : '–'),
+    took ? h('span', { class: 'took', title: 'How long this step took' }, took) : null);
+  }));
+  const next = nextStep(incident, activity);
+  const timed = timingLine(incident);
+  byId('incident-next').textContent = timed ? `${next} ${timed}` : next;
   const title = byId('incident-title');
   title.title = incident?.incident_id || '';
+  show(title, Boolean(incident));
   if (!incident) {
-    title.textContent = 'None.';
+    title.textContent = '';
     return;
   }
   const parts = [incident.title];

@@ -1,4 +1,4 @@
-"""Serve the agent contract 1.3.0 from a Python system (O13a, Q9, Q17a, T9): its state, and one request handler.
+"""Serve the agent contract 1.4.0 from a Python system (O13a, Q9, Q17a, T9, SPEED-2): its state, and one request handler.
 
 A system describes itself once (its actions with their targets and reversals, its probes, its
 counters, its business functions) and then, while it runs, records events and counts work. The
@@ -14,7 +14,8 @@ and the kit lifts the control when the time is up, as the system's own act, with
 (`sweep`, which every request also runs; a system with its own clock calls it too). A targeted
 action may also declare the targets it always refuses (`protected_targets`, 1.2.0): the kit refuses
 them before the system's `eligible` check, and `/capabilities` lists them, so an agent's draft
-protects them without a person typing them.
+protects them without a person typing them. A read of `/events` may wait for new events (`wait`, 1.4.0): the
+kit answers as soon as one is recorded, or once the seconds asked for (at most `MAX_EVENTS_WAIT`) are up.
 
 What the kit guarantees, whatever the system does:
 
@@ -44,7 +45,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlsplit
 
-from contract_kit import CONTRACT, CONTRACT_VERSION, check, standard_problem
+from contract_kit import CONTRACT, CONTRACT_VERSION, MAX_EVENTS_WAIT, check, standard_problem
 
 NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 OPERATION = re.compile(r"^OP-[0-9A-F]{12}$")
@@ -196,6 +197,7 @@ class ContractSystem:
         if self.read_token is not None and hmac.compare_digest(self.read_token, self.control_token):
             raise ValueError("The read and control identities must differ.")
         self._lock = threading.RLock()
+        self._arrived = threading.Condition(self._lock)  # 1.4.0: a read that waits is woken by a new event
         self._actions: dict[str, Action | TargetedAction] = {}
         self._reversals: dict[str, str] = {}   # reversal name -> forward name
         self._probes: dict[str, Probe] = {}
@@ -265,6 +267,7 @@ class ContractSystem:
             self._applied_by.clear()
             for held in self._held.values():
                 held.clear()
+            self._arrived.notify_all()
             return self.run_id
 
     def sweep(self) -> list[dict[str, Any]]:
@@ -373,6 +376,7 @@ class ContractSystem:
             while len(self._events) > self.retained_events:
                 self._events.popleft()
                 self._evicted += 1
+            self._arrived.notify_all()
             return event
 
     def count(self, series: str, value: int = 1, **labels: str) -> None:
@@ -506,15 +510,23 @@ class ContractSystem:
                 "limits": {"events_page": 100, "retained_events": self.retained_events, "series": MAX_SERIES}}
 
     def _events_page(self, query: dict[str, list[str]]) -> tuple[int, dict, str]:
-        if set(query) - {"after", "limit"} or any(len(values) != 1 for values in query.values()):
-            return (*_error(400, "invalid_request", "Only after and limit are accepted."), "error")
+        if set(query) - {"after", "limit", "wait"} or any(len(values) != 1 for values in query.values()):
+            return (*_error(400, "invalid_request", "Only after, limit and wait are accepted."), "error")
         try:
             after = int(query.get("after", ["0"])[0])
             limit = int(query.get("limit", ["100"])[0])
+            wait = int(query.get("wait", ["0"])[0])
         except ValueError:
-            return (*_error(400, "invalid_request", "after and limit are integers."), "error")
-        if not 0 <= after <= 10**12 or not 1 <= limit <= 100:
-            return (*_error(400, "invalid_request", "after is 0 or more, and limit 1-100."), "error")
+            return (*_error(400, "invalid_request", "after, limit and wait are integers."), "error")
+        if not 0 <= after <= 10**12 or not 1 <= limit <= 100 or not 0 <= wait <= MAX_EVENTS_WAIT:
+            return (*_error(400, "invalid_request",
+                            f"after is 0 or more, limit 1-100, and wait 0-{MAX_EVENTS_WAIT} seconds."), "error")
+        if wait and self._sequence <= after:
+            # 1.4.0: wait for the next event (or a new run), releasing the lock meanwhile; never past `wait`
+            run = self.run_id
+            self._arrived.wait_for(lambda: self._sequence > after or self.run_id != run, timeout=wait)
+            if self.run_id is None:
+                return (*_error(503, "no_run", "No run is active."), "error")
         newer = [event for event in self._events if event["sequence"] > after]
         return 200, self._bound({
             "latest_sequence": self._sequence,

@@ -47,10 +47,11 @@ from product.store_operations import StoreOperations
 from product.store_rows import MIGRATIONS, _dump, _load, _now, _short
 
 DEFAULT_PATH = paths.runtime_dir() / "agent.sqlite3"  # BRA_RUNTIME_DIR, else the clone's runtime/ (O2a)
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 MAX_GRAPHS = 4                 # the newest runs' flow graphs kept
 MAX_INCIDENTS = 200            # newest kept; older ones and their timelines are pruned
 MAX_INCIDENT_EVENTS = 200      # per incident
+MAX_INCIDENT_STEPS = 160       # DASH-2: per incident, the newest kept
 
 MAX_ACTION_REQUESTS = 500      # kept, newest first
 MAX_DECISIONS, MAX_MONITORING = 1000, 200   # decisions kept, newest first; of continued monitoring, fewer
@@ -408,10 +409,26 @@ class AgentStore(StoreOperations, StoreChain):
             stale = db.execute("SELECT incident_id FROM incidents ORDER BY opened_at DESC LIMIT -1 OFFSET ?",
                                (MAX_INCIDENTS,)).fetchall()
             for (identifier,) in stale:
+                db.execute("DELETE FROM incident_steps WHERE incident_id = ?", (identifier,))
                 db.execute("DELETE FROM incident_events WHERE incident_id = ?", (identifier,))
                 db.execute("DELETE FROM incidents WHERE incident_id = ?", (identifier,))
             return True
         return self._run(False, work)
+
+    def add_incident_step(self, incident_id: str, step: dict[str, Any]) -> bool:
+        """DASH-2: one agent step on an incident; past MAX_INCIDENT_STEPS the oldest go."""
+        def work(db: sqlite3.Connection) -> bool:
+            db.execute("INSERT INTO incident_steps (incident_id, at, record) VALUES (?, ?, ?)",
+                       (incident_id, step["at"], _dump(step)))
+            db.execute("DELETE FROM incident_steps WHERE incident_id = ? AND id NOT IN "
+                       "(SELECT id FROM incident_steps WHERE incident_id = ? ORDER BY id DESC LIMIT ?)",
+                       (incident_id, incident_id, MAX_INCIDENT_STEPS))
+            return True
+        return self._run(False, work) is True
+
+    def incident_steps(self, incident_id: str) -> list[dict[str, Any]]:
+        return self._run([], lambda db: [_load(row[0]) for row in db.execute(
+            "SELECT record FROM incident_steps WHERE incident_id = ? ORDER BY id", (incident_id,)).fetchall()])
 
     def add_incident_event(self, incident_id: str, event: dict[str, Any]) -> bool:
         def work(db):

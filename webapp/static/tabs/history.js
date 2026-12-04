@@ -4,6 +4,7 @@
 import { get } from '../api.js';
 import { byId, fill, h, show } from '../dom.js';
 import { actionLabel, humanize, localTime } from '../format.js';
+import { exportButtons } from '../places.js';
 
 const COUNTS = {
   rejected: 'you rejected it', failed: 'it failed its verification', rolled_back: 'it was rolled back',
@@ -48,6 +49,7 @@ export function decisionModel(item) {
 }
 
 export async function loadHistory() {
+  fill(byId('history-export'), exportButtons());
   const select = byId('history-action');
   select.onchange = () => { action = select.value; loaded = []; loadHistory(); };
   byId('history-more').onclick = () => loadPage(loaded.length ? loaded[loaded.length - 1].decision_id : null);

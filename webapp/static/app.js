@@ -1,17 +1,23 @@
-// The dashboard: one /api/overview poll per second; tabs load when opened and refresh while
-// open. Every change to the system goes through the server's exact-approval routes; the page holds no grant.
+// The dashboard: one /api/overview poll per second. A sidebar moves between views (DASH-10); a view loads when opened
+// and refreshes while open. Every change to the system goes through the server's exact-approval routes; the page holds
+// no grant.
 
-import { BUSY_SECONDS, get, post, postWhenFree } from './api.js';
-import { byId, h, show } from './dom.js';
+import { get, post } from './api.js';
+import { byId, fill, h, show } from './dom.js';
 import { approvalBody, renderResponse } from './response.js';
 import { confirmDialog } from './dialog.js';
 import { setupExplain } from './explain.js';
-import { pageTitle, renderInbox, requestWords } from './inbox.js';
+import { pageTitle, requestWords, waitingCount } from './inbox.js';
+import { renderYourTurn } from './yourturn.js';
+import { setupFolds, setupTheme } from './view.js';
+import { addNotice, outcomeNotices, setupNotices } from './notices.js';
+import { setupKeys } from './yourturn.js';
 import { actionLabel, countdown, setLabels, zoneLabel } from './format.js';
 import { MODES, renderHeader } from './header.js';
 import { renderMap } from './map.js';
 import { renderOutcome, renderRestore } from './outcome.js';
 import { renderPipeline } from './pipeline.js';
+import { renderSteps } from './steps.js';
 import { addLog, logCursor, setupActivity } from './tabs/activity.js';
 import { loadAudit } from './tabs/audit.js';
 import { highlight, loadEvidence } from './tabs/evidence.js';
@@ -19,6 +25,7 @@ import { chooseDecision, loadHistory } from './tabs/history.js';
 import { loadIncidents } from './tabs/incidents.js';
 import { loadModelUse } from './tabs/model.js';
 import { loadSystem } from './tabs/system.js';
+import { VIEW_NAMES, viewFor } from './views.js';
 
 // Q26a: a rejection may carry the operator's reason, at most 300 characters; Bounded Response hands it to
 // the Response agent as the operator's note, data and never an instruction.
@@ -31,13 +38,33 @@ function reasonBox() {
   };
 }
 
+// DASH-11: what Bounded Response says it does with an answer it took while a step ran, or with a request it reads
+// again because the activity went on; an answer never comes back as "busy".
+function said(reply) {
+  return reply && (reply.queued || reply.renewing) && typeof reply.message === 'string' ? reply.message : null;
+}
+
+// DASH-11: what came of an answer that waited for a step, said once, as a notice.
+const noted = new Set();
+function answerNotes(view) {
+  for (const item of ((view && view.inbox) || {}).notes || []) {
+    const key = `${item.id} ${item.at}`;
+    if (noted.has(key)) continue;
+    noted.add(key);
+    addNotice('info', item.text);
+  }
+}
+
 const POLL_MS = 1000;
-const TAB_REFRESH_MS = 5000;
-const TABS = { activity: null, incidents: loadIncidents, history: loadHistory, evidence: loadEvidence, audit: loadAudit, model: loadModelUse,
-  system: (data) => loadSystem(data, actions) };
+const VIEW_REFRESH_MS = 5000;
+// What each view loads when it opens, and again every few seconds while it is open; the Now view and the activity
+// log follow the poll itself.
+const system = (data) => loadSystem(data, actions);
+const VIEWS = { now: null, incidents: loadIncidents, history: loadHistory, evidence: loadEvidence, activity: null,
+  audit: loadAudit, controls: system, policy: system, map: system, model: loadModelUse, connection: system };
 let overview = null;
-let activeTab = 'activity';
-let tabLoaded = 0;
+let activeView = 'now';
+let viewLoaded = 0;
 let timer = null;
 
 function flash(message) {
@@ -50,9 +77,11 @@ function flash(message) {
 
 async function act(work) {
   try {
-    await work();
+    const done = await work();
+    if (typeof done === 'string') addNotice('ok', done);  // DASH-5: what was answered, until you dismiss it
   } catch (error) {
     flash(error.message || 'The request failed.');
+    addNotice('bad', `Refused: ${error.message || 'the request failed'}`);
   }
   poll();
 }
@@ -62,8 +91,9 @@ const actions = {
     const ok = await confirmDialog({ title: 'Approve and execute?', body: approvalBody(proposal),
       confirm: `Approve: ${actionLabel(proposal.action)}` });
     if (!ok) return;
-    await post('/api/response/review', { proposal_id: proposal.proposal_id, action: proposal.action,
+    const reply = await post('/api/response/review', { proposal_id: proposal.proposal_id, action: proposal.action,
       target: proposal.target, choice: 'approve', execute: true });
+    return said(reply) || `Approved: ${actionLabel(proposal.action)} on ${proposal.target}; the Execution agent applies it.`;
   }),
   reject: (proposal) => act(async () => {
     const note = reasonBox();
@@ -72,8 +102,9 @@ const actions = {
         + 'offers the next less disruptive option, or stops proposing.'),
         h('p', { class: 'lead' }, actionLabel(proposal.action)), ...note.parts] });
     if (!ok) return;
-    await post('/api/response/review', { proposal_id: proposal.proposal_id, action: proposal.action,
+    const reply = await post('/api/response/review', { proposal_id: proposal.proposal_id, action: proposal.action,
       target: proposal.target, choice: 'reject', ...note.value() });
+    return said(reply) || `Rejected: ${actionLabel(proposal.action)} on ${proposal.target}.`;
   }),
   inbox: (item, choice) => act(async () => {
     const approve = choice === 'approve';
@@ -84,9 +115,16 @@ const actions = {
         ? 'It is checked again first; the Execution agent then applies exactly this, once.' : 'Nothing changes in the system.'),
         ...(approve ? [] : note.parts)] });
     if (!ok) return;
-    await postWhenFree('/api/inbox/review', { action_id: item.action_id, choice, ...(approve ? {} : note.value()) },
-      { onWait: () => flash('Bounded Response is busy with another stage: the approval waits for it, at most '
-        + `${BUSY_SECONDS / 60} minutes, and goes as soon as it ends.`) });
+    const reply = await post('/api/inbox/review', { action_id: item.action_id, choice, ...(approve ? {} : note.value()) });
+    return said(reply) || (approve ? `Approved: ${actionLabel(item.action)} on ${item.target}.`
+      : `Rejected: ${actionLabel(item.action)} on ${item.target}.`);
+  }),
+  watch: (enabled) => act(async () => {  // D71: `watch <system> on|off`
+    await post('/api/watch', { enabled });
+    return enabled ? 'The watch is on.' : 'The watch is off: nothing is scanned.';
+  }),
+  dismissAll: () => act(async () => {  // D71: `requests --dismiss all`
+    await post('/api/inbox/dismiss', { action_id: 'all' });
   }),
   dismiss: (id) => act(async () => {
     await post('/api/inbox/dismiss', { action_id: id });
@@ -102,19 +140,26 @@ const actions = {
         h('p', { class: 'muted' }, approve ? 'The Execution agent applies it and verifies the path and the mission separately.'
           : 'Nothing changes; you can ask for it again later.')] });
     if (!ok) return;
-    await post('/api/rollback/review', { rollback_id: proposal.rollback_id, action: proposal.action, target: proposal.target, choice });
+    const reply = await post('/api/rollback/review', { rollback_id: proposal.rollback_id, action: proposal.action,
+      target: proposal.target, choice });
+    return said(reply) || `${approve ? 'Approved' : 'Rejected'}: ${actionLabel(proposal.action)} on ${proposal.target}.`;
   }),
   requestRestore: (source) => act(async () => {
     await post('/api/rollback/request', { key: source.key, action: source.action, target: source.target });
   }),
   showEvents: (ids) => {
     highlight(ids);
-    selectTab('evidence');
+    go('evidence');
   },
   showDecision: (id) => {
     chooseDecision(id);
-    selectTab('history');
+    go('history');
   },
+  analyze: () => act(async () => {  // `analyze <system>`
+    await post('/api/analysis/start', { minutes: ((overview && overview.watch) || {}).window_minutes || 60,
+      mode: (overview && overview.connector && overview.connector.id) || '' });
+    return 'An analysis starts now.';
+  }),
   relearn: () => act(async () => {
     const ok = await confirmDialog({ title: 'Learn the rates again?', confirm: 'Learn again',
       body: [h('p', null, 'The detector forgets the rates it learned and learns them again from the next scans. '
@@ -176,8 +221,15 @@ function render() {
   if (connector.mission) byId('glossary-mission').textContent = connector.mission;
   renderHeader(overview);
   document.title = pageTitle(overview);  // Z1d: the tab counts what waits
+  const waiting = waitingCount(overview);  // DASH-10: and so does the sidebar's Now
+  show(byId('nav-waiting'), waiting > 0);
+  once('nav-waiting', waiting, () => fill(byId('nav-waiting'), String(waiting), h('span', { class: 'sr-only' }, ' waiting')));
+  byId('system-name').textContent = connector.title || 'The connected system';
+  once('modes', overview.autonomy || {}, () => renderModeNotes((overview.autonomy || {}).eligible_actions || []));
   once('pipeline', [overview.incident, overview.activity],
     () => renderPipeline(overview.incident, overview.activity));
+  once('steps', [overview.steps, overview.incident && overview.incident.incident_id],
+    () => renderSteps(overview.steps, overview.incident));
   const response = overview.response || {};
   const previewable = Boolean(overview.map && overview.map.after);
   show(byId('effect-toggle-label'), previewable);
@@ -187,7 +239,9 @@ function render() {
     () => renderResponse(overview, actions));
   once('outcome', overview.execution, () => renderOutcome(overview));
   once('restore', overview.restore, () => renderRestore(overview, actions));
-  once('inbox', overview.inbox, () => renderInbox(overview, actions));
+  once('your-turn', [overview.response, overview.inbox, overview.restore,
+    overview.analysis && overview.analysis.investigation && overview.analysis.investigation.report],
+  () => renderYourTurn(overview, actions));
   tickCountdowns();
   addLog(overview);
 }
@@ -196,10 +250,14 @@ async function poll() {
   window.clearTimeout(timer);
   try {
     const cursor = logCursor();
+    const before = overview;
     overview = await get(`/api/overview${cursor === null ? '' : `?log_after=${cursor}`}`);
+    if (before) for (const item of outcomeNotices(before, overview)) addNotice(item.tone, item.text);
+    if (!before) for (const item of (overview.inbox || {}).notes || []) noted.add(`${item.id} ${item.at}`);  // old ones
+    answerNotes(overview);
     show(byId('server-banner'), false);
     render();
-    if (TABS[activeTab] && Date.now() - tabLoaded > TAB_REFRESH_MS) refreshTab();
+    if (VIEWS[activeView] && Date.now() - viewLoaded > VIEW_REFRESH_MS) refreshView();
   } catch (error) {
     const banner = byId('server-banner');
     banner.textContent = error.status === 403
@@ -210,63 +268,81 @@ async function poll() {
   timer = window.setTimeout(poll, POLL_MS);
 }
 
-async function refreshTab() {
-  const load = TABS[activeTab];
+// The modes, as the Policy view explains them; the bar above switches them.
+function renderModeNotes(eligible) {
+  fill(byId('mode-notes'), MODES.map((item) => [h('dt', null, item.label),
+    h('dd', null, typeof MODE_NOTES[item.mode] === 'function' ? MODE_NOTES[item.mode](eligible) : MODE_NOTES[item.mode])]));
+}
+
+async function refreshView() {
+  const load = VIEWS[activeView];
   if (!load || !overview) {
-    tabLoaded = 0;  // loaded by the first poll instead
+    viewLoaded = 0;  // loaded by the first poll instead
     return;
   }
-  tabLoaded = Date.now();
+  viewLoaded = Date.now();
+  const pane = byId(`view-${activeView}`);
+  const view = activeView;
+  pane.setAttribute('aria-busy', 'true');
   try {
     await load(overview);
+    byId(`view-error-${view}`)?.remove();
   } catch (error) {
-    flash(error.message || 'This tab could not load.');
+    // DASH-5: a view that couldn't load says so, and the next refresh tries again
+    if (!byId(`view-error-${view}`)) {
+      byId(`view-${view}-title`).after(h('p', { class: 'notice warn', id: `view-error-${view}` },
+        `This view couldn't load (${error.message || 'no answer'}); it tries again in ${VIEW_REFRESH_MS / 1000} s.`));
+    }
+  } finally {
+    pane.removeAttribute('aria-busy');
   }
 }
 
-function selectTab(name) {
-  activeTab = name;
-  for (const tab of Object.keys(TABS)) {
-    const button = byId(`tab-${tab}`);
-    const selected = tab === name;
-    button.setAttribute('aria-selected', selected ? 'true' : 'false');
-    button.tabIndex = selected ? 0 : -1;
-    show(byId(`pane-${tab}`), selected);
+// DASH-10: show one view, mark it in the sidebar and load it. The address names it, so Back returns to the last one.
+function selectView(name, { part = null, focus = true } = {}) {
+  activeView = VIEW_NAMES.includes(name) ? name : 'now';
+  for (const view of VIEW_NAMES) show(byId(`view-${view}`), view === activeView);
+  for (const link of document.querySelectorAll('.side-nav a[data-view]')) {
+    if (link.dataset.view === activeView) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
   }
-  byId(`tab-${name}`).focus();
-  if (window.location.hash !== `#${name}`) window.history.replaceState(null, '', `#${name}`);
-  tabLoaded = 0;
-  refreshTab();
+  if (focus) {
+    const target = (part && byId(part)) || byId(`view-${activeView}-title`);
+    target.focus({ preventScroll: true });
+    if (part) target.scrollIntoView({ block: 'start' });
+    else window.scrollTo({ top: 0 });  // a new view starts at its top
+  }
+  viewLoaded = 0;
+  refreshView();
 }
 
-function setupTabs() {
-  const names = Object.keys(TABS);
-  names.forEach((name, index) => {
-    const button = byId(`tab-${name}`);
-    button.addEventListener('click', () => selectTab(name));
-    button.addEventListener('keydown', (event) => {
-      const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
-      if (step) selectTab(names[(index + step + names.length) % names.length]);
-    });
+// A link or a key that leads to a view: the address changes, and the view follows it.
+function go(name) {
+  if (window.location.hash === `#${name}`) selectView(name);
+  else window.location.hash = name;
+}
+
+function setupViews() {
+  window.addEventListener('hashchange', () => {
+    const found = viewFor(window.location.hash);
+    selectView(found.view, { part: found.part });
   });
-  for (const input of document.querySelectorAll('#pane-evidence input, input[name="audit-filter"]')) {
-    input.addEventListener('change', () => { tabLoaded = 0; refreshTab(); });
+  document.addEventListener('click', (event) => {  // a link to where the address already is: no hashchange comes
+    const link = event.target.closest?.('a[href^="#"]');
+    if (!link || link.getAttribute('href') !== window.location.hash) return;
+    event.preventDefault();
+    const found = viewFor(link.getAttribute('href'));
+    selectView(found.view, { part: found.part });
+  });
+  for (const input of document.querySelectorAll('#view-evidence input, input[name="audit-filter"]')) {
+    input.addEventListener('change', () => { viewLoaded = 0; refreshView(); });
   }
 }
 
 function setupHeader() {
   byId('zone-label').textContent = `Times in ${zoneLabel()}`;
   byId('effect-toggle').addEventListener('change', () => overview && render());
-  byId('review-action').addEventListener('click', (event) => {
-    event.preventDefault();
-    const panel = byId(event.currentTarget.getAttribute('href').slice(1));
-    panel.focus({ preventScroll: true });
-    panel.scrollIntoView({ block: 'start' });
-  });
-
-  byId('analyze-now').addEventListener('click', () => act(async () => {
-    await post('/api/analysis/start', { minutes: ((overview && overview.watch) || {}).window_minutes || 60, mode: (overview && overview.connector && overview.connector.id) || '' });
-  }));
+  byId('analyze-now').addEventListener('click', () => actions.analyze());
   for (const item of MODES) {
     const button = document.querySelector(`#mode-group [data-mode="${item.mode}"]`);
     button.addEventListener('click', () => act(async () => {
@@ -284,12 +360,16 @@ function start() {
   const header = document.querySelector('.topbar');
   header.append(h('p', { class: 'banner', id: 'server-banner', role: 'alert', hidden: true }),
     h('p', { class: 'banner', id: 'action-banner', role: 'alert', hidden: true }));
+  setupTheme();
+  setupNotices();
+  setupKeys(actions, () => activeView === 'now');  // the keys answer only what the Now view shows
   setupExplain();
   setupActivity();
-  setupTabs();
+  setupViews();
   setupHeader();
-  const linked = window.location.hash.slice(1);  // a tab can be linked: /#evidence
-  if (Object.hasOwn(TABS, linked) && linked !== activeTab) selectTab(linked);
+  setupFolds();
+  const linked = viewFor(window.location.hash);  // a view can be linked: /#evidence
+  selectView(linked.view, { part: linked.part, focus: Boolean(linked.part) });
   poll();
 }
 

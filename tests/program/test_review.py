@@ -363,3 +363,24 @@ def test_the_short_screen_never_hides_an_action_allowed_without_approval(home):
     said = []
     assert review.review("notes", Asker({"act": True}, interactive=False), said.append, reviewer=" ") == 1
     assert said == ["--reviewer: A name of up to 80 characters."]
+
+
+def test_a_policy_draft_is_pinned_only_by_the_review(home):
+    """DASH-8: the policy editor's draft, beside the reference, is shown by the review and pinned only with its one
+    confirmation; then it is part of the reference, and the draft is gone."""
+    record = attached(home)
+    reference_path = record.folder / "reference.json"
+    reference = json.loads(reference_path.read_text(encoding="utf-8"))
+    policy = next(item for item in reference["response_policies"] if item["id"] == "POL-NOTES-RESPONSE")
+    drafted = json.loads(json.dumps(policy))
+    drafted["autonomy"]["max_per_window"] = 1
+    (record.folder / review.DRAFT).write_text(json.dumps(drafted), encoding="utf-8")
+    before = reference_path.read_bytes()
+    said = []
+    assert pinned(record, said, act=False) == 1
+    assert "Policy draft (from the policy editor)" in "\n".join(said) and any("max_per_window: 2 -> 1" in line for line in said)
+    assert reference_path.read_bytes() == before and (record.folder / review.DRAFT).is_file()
+    assert pinned(record) == 0
+    kept = json.loads(reference_path.read_text(encoding="utf-8"))
+    assert next(item for item in kept["response_policies"] if item["id"] == "POL-NOTES-RESPONSE")["autonomy"]["max_per_window"] == 1
+    assert not (record.folder / review.DRAFT).exists()

@@ -1,7 +1,7 @@
-// The outcome card (what the Execution agent verified) and the undo and repair card.
+// The incident's Result (what the Execution agent verified), and what is in effect now, with an undo to ask for
+// (DASH-10: each shows only when it has something to say; an undo or a repair that waits is a card under Your turn).
 
 import { byId, fill, h, show } from './dom.js';
-import { countdownSpan } from './response.js';
 import { EXECUTION, actionLabel, humanize, localTime } from './format.js';
 
 function chip(id, text, tone) {
@@ -25,6 +25,7 @@ export function renderOutcome(overview) {
   const body = byId('outcome-body');
   chip('outcome-chip', execution.status && execution.status !== 'idle' ? EXECUTION[execution.status] || humanize(execution.status) : null,
     TONE[execution.status]);
+  show(byId('outcome-panel'), execution.status === 'running' || execution.status === 'ready' || Boolean(result));
   if (execution.status === 'running') {
     fill(body, h('p', null, execution.message || 'The Execution agent is applying the control and verifying it.'),
       h('p', { class: 'muted' }, execution.authorized_by === 'policy' ? 'Approved automatically, by policy.' : 'Approved by you.'));
@@ -62,42 +63,23 @@ export function candidateWords(source) {
 
 export function renderRestore(overview, act) {
   const restore = overview.restore || {};
-  const proposal = restore.proposal;
   const body = byId('restore-body');
-  chip('restore-chip', restore.status && !['idle', 'available'].includes(restore.status) ? humanize(restore.status) : null, TONE[restore.status]);
-  if (proposal && restore.status === 'proposed') {
-    const repair = proposal.kind === 'repair';
-    fill(body,
-      h('p', { class: 'lead' }, actionLabel(proposal.action)),
-      h('p', { class: 'target' }, 'Target ', h('code', null, proposal.target)),
-      h('p', null, repair ? `A service has failed. Bounded Response proposes ${actionLabel(proposal.action).toLowerCase()}; no control changes.`
-        : `It undoes ${actionLabel(proposal.reverses)}${proposal.origin === 'outside' ? ', applied outside Bounded Response' : ''}.`),
-      h('div', { class: 'actions' },
-        h('button', { type: 'button', id: 'restore-approve', onclick: () => act.restore(proposal, 'approve') },
-          `Approve: ${actionLabel(proposal.action)}`),
-        h('button', { type: 'button', class: 'ghost', id: 'restore-reject', onclick: () => act.restore(proposal, 'reject') }, 'Reject')),
-      h('p', { class: 'muted' }, 'Expires in ', countdownSpan(proposal.expires_at)),
-      h('details', null, h('summary', null, 'Proposal details'),
-        h('dl', { class: 'facts' },
-          h('dt', null, 'Proposed by'), h('dd', null, proposal.proposed_by === 'agent' ? 'Bounded Response' : 'you'),
-          h('dt', null, 'Expires'), h('dd', null, localTime(proposal.expires_at)),
-          h('dt', null, 'Proposal'), h('dd', { class: 'mono' }, proposal.rollback_id))));
-    return;
-  }
-  if (restore.status === 'running') {
-    fill(body, h('p', null, restore.message || 'The Execution agent is applying it.'));
-    return;
-  }
   const candidates = restore.candidates || [];
   const result = restore.result;
+  const running = restore.status === 'running';
+  show(byId('restore-panel'), running || Boolean(result) || candidates.length > 0);
+  chip('restore-chip', running ? humanize(restore.status) : null, TONE[restore.status]);
   fill(body,
-    result ? h('div', null, h('p', { class: 'lead' }, humanize(result.status)), h('p', null, result.message),
-      h('dl', { class: 'facts' },
-        h('dt', null, 'Path restored'), h('dd', null, answer(result.path_restored, 'yes', 'no')),
-        h('dt', null, 'Mission still holds'), h('dd', null, answer(result.mission_requirements_met, 'yes', 'no')))) : null,
-    !result && !candidates.length ? h('p', { class: 'muted' }, restore.message || 'Nothing to undo or repair.') : null,
+    running ? h('p', null, restore.message || 'The Execution agent is applying it.') : null,
     candidates.map((source) => h('div', { class: 'candidate' },
       h('p', null, candidateWords(source)),
       h('div', { class: 'actions' }, h('button', { type: 'button', class: 'ghost', disabled: (source.needed_by || []).length > 0,
-        onclick: () => act.requestRestore(source) }, `Propose: ${actionLabel(source.action)}`)))));
+        onclick: () => act.requestRestore(source) }, `Propose: ${actionLabel(source.action)}`)))),
+    restore.status === 'proposed' && restore.proposal
+      ? h('p', { class: 'muted' }, 'Its undo waits for you under ', h('a', { href: '#your-turn-panel' }, 'Your turn'), '.') : null,
+    result ? h('details', null, h('summary', null, `The last undo or repair: ${humanize(result.status)}`),
+      h('p', null, result.message),
+      h('dl', { class: 'facts' },
+        h('dt', null, 'Path restored'), h('dd', null, answer(result.path_restored, 'yes', 'no')),
+        h('dt', null, 'Mission still holds'), h('dd', null, answer(result.mission_requirements_met, 'yes', 'no')))) : null);
 }

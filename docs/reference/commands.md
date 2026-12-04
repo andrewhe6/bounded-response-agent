@@ -37,7 +37,7 @@ Attach's steps, each a command of its own:
 | --- | --- |
 | `list` | The attached systems, their instances and their pin state |
 | `history <system> [<DEC-ID>]` | Its decisions and what came of each, newest first; with an ID, that decision's whole record. Reads the store, whether or not the instance runs. Options: `--limit N`, `--export FILE` (every record as JSONL), `--captures` (with `--export`: the kept captures too, which hold the system's own events); the export says whether the history's chain holds. `--reseal` (after you looked at a broken chain: a new chain begins with the records as they are; `--yes` asks nothing) |
-| `status` | One line for each attached system: enabled, disabled or not running, its mode, what waits, what expired unanswered, and its stage; and when a failed analysis is tried again |
+| `status` | One line for each attached system: enabled, disabled or not running, its mode, what waits, what expired unanswered, and its stage; when a failed analysis is tried again; and the newest incident's times, from its flag to a decision and to a verified control |
 | `start <system>`, `stop <system>` | Starts or stops one instance in the background. `start --port N`; `stop --all` stops every one; `start --again` starts the same ones again; `start --at-login` starts those that start when you log in |
 | `serve [<system>]` | Runs an instance in this terminal. Options: `--port N`, `--runtime-dir DIR` |
 | `disable <system>`, `enable <system>` | Disables an instance in place (offering to undo what it left), or enables it. Option of `disable`: `--answers FILE` |
@@ -48,13 +48,28 @@ Attach's steps, each a command of its own:
 
 | Command | What it does |
 | --- | --- |
-| `requests [<system>]` | What waits for you, and what expired unanswered. `--dismiss ID` takes one expired request off the list, or `all` of them |
+| `requests [<system>]` | What waits for you, and what expired unanswered. `--dismiss ID` takes one expired request off the list, or `all` of them; with a system, `--details` shows the waiting proposal's whole comparison |
 | `approve <id>` | Approves one request exactly, and waits for its real outcome. Options: `--yes`, `--answers FILE` |
 | `reject <id>` | Rejects one. Options: `--reason TEXT` (at most 300 characters), `--yes`, `--answers FILE` |
 | `undo <id>` | Asks for the undo of a control in effect, a temporary one early included; it then waits for your approval |
 | `undo <system> [<event-id>]` | What can be undone or repaired there, whoever applied it, or asks for one of them |
 | `choose <system> [<action>]` | The other eligible options of the proposal that waits, or chooses one; it then waits for your approval. Option: `--target TARGET` |
-| `follow <system>` | One line for each stage of its loop; it asks when a request starts to wait. Option: `--no-ask` |
+| `follow <system>` | One line for each stage of its loop, and an incident's stage times once it reaches a decision and a verified control; it asks when a request starts to wait. Options: `--no-ask`; `--steps`, each agent's steps as trusted code records them (D70) |
+
+## Read what the page shows (D71)
+
+Each reads the route its dashboard tab reads; nothing changes.
+
+| Command | What it shows |
+| --- | --- |
+| `incidents <system> [<incident>]` | The incidents, newest first, or one with its timeline, each agent's steps and its times |
+| `evidence <system> [<event-id>]` | The run's events as the watch last read them, flagged ones marked, or one in full |
+| `audit <system>` | The newest audit entries |
+| `usage <system>` | The model use: this analysis, the last hour, the automatic actions |
+| `suggestions <system>` | The policy suggestions from the decision history; a person reviews each |
+| `policy <system>` | Its policy's editable values (the automatic limits, the protected targets, which eligible kinds may run automatically, the rules that may contain first) and the draft beside it; `--set FIELD=VALUE` writes a new draft, checked against the code's limits. Only `review` pins it (DASH-8) |
+
+[Every action in both places](places.md) lists where each command's control is.
 
 ## Steer an instance
 
@@ -64,7 +79,7 @@ Each does what the dashboard's button does, over the same route, with the same c
 | --- | --- |
 | `mode <system> [bounded\|approval\|observe]` | Its mode, or switches it to **Bounded autonomy**, **Approval only** or **Observe only**. Options: `--yes`, `--answers FILE` |
 | `analyze <system>` | Starts an analysis (*Analyze now*) and waits for how it ends. Option: `--no-wait` |
-| `map <system>` | Maps the system again, and waits for the draft. Options: `--yes`, `--answers FILE` |
+| `map <system>` | Maps the system again, and waits for the draft. Options: `--yes`, `--answers FILE`; `--show` only shows its flows, business functions and maps |
 | `watch <system> [on\|off]` | Whether its watch is on, or switches it |
 | `relearn <system>` | The detector learns the counters' rates again. Options: `--yes`, `--answers FILE` |
 

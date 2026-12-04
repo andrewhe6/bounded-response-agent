@@ -274,4 +274,30 @@ def test_an_observe_only_system_declares_no_actions():
     assert capabilities["actions"] == [] and contract.handle("GET", "/controls", {})[1]["controls"] == {}
     body = json.dumps({"operation_id": "OP-000000000001", "target": "x", "run_id": contract.run_id}).encode()
     assert contract.handle("POST", "/controls/anything", CONTROL, body)[1]["error"] == "unknown_action"
-    assert contract.handle("GET", "/ready", {})[1]["contract_version"] == "1.3.0"
+    assert contract.handle("GET", "/ready", {})[1]["contract_version"] == "1.4.0"
+
+
+def test_a_read_of_events_may_wait_for_the_next_one():
+    """SPEED-2 (contract 1.4.0): `/events?wait=S` answers as soon as an event after `after` is recorded, or after S
+    seconds; at once when one is already there; and never waits longer than MAX_EVENTS_WAIT."""
+    import threading
+    import time
+
+    notes = NotesSystem()
+    notes.read("key-staff")  # two events
+    began = time.monotonic()
+    status, page = get(notes, "/events?after=0&limit=100&wait=5")
+    assert status == 200 and len(page["events"]) == 2 and time.monotonic() - began < 0.5  # one was there: at once
+    began = time.monotonic()
+    status, page = get(notes, "/events?after=2&wait=1")
+    assert status == 200 and page["events"] == [] and 0.9 <= time.monotonic() - began < 2  # none came: its wait
+    later = threading.Timer(0.3, lambda: notes.read("key-staff"))
+    later.start()
+    began = time.monotonic()
+    status, page = get(notes, "/events?after=2&wait=5")
+    later.join()
+    assert status == 200 and [event["sequence"] for event in page["events"]] == [3, 4]
+    assert time.monotonic() - began < 2  # woken by the event, not at the end of its wait
+    for bad in ("/events?wait=6", "/events?wait=-1", "/events?wait=x", "/events?wait=1&wait=2"):
+        assert get(notes, bad)[0] == 400, bad
+    assert get(notes, "/ready")[1]["contract_version"] == contract_kit.CONTRACT_VERSION == "1.4.0"

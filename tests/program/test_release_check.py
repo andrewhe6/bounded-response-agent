@@ -190,3 +190,11 @@ def test_a_failure_on_linux_fails_the_gate(no_wheel, capsys):
                                           "1 failed, 2599 passed in 99.00s\n"), *GOOD])
     assert gate.main(["--linux"], runner=fake) == 1
     assert "[FAIL] suite on Linux" in capsys.readouterr().out
+
+
+def test_with_browser_the_browser_checks_must_run(no_wheel, capsys):
+    """DASH-1: --browser runs tests/browser/ on its own, and a skip there (no Playwright, no Chromium) fails it."""
+    assert gate.main(["--browser"], runner=Fake([(("browser",), 0, "3 passed in 5.00s"), *GOOD])) == 0
+    assert "[ OK ] browser checks: 3 passed" in capsys.readouterr().out
+    assert gate.main(["--browser"], runner=Fake([(("browser",), 0, "3 skipped in 0.10s"), *GOOD])) == 1
+    assert "[FAIL] browser checks" in capsys.readouterr().out

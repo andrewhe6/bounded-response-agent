@@ -79,7 +79,7 @@ flowchart LR
 
 ## Where to see it
 
-- The dashboard's System tab: the flow graph, the pinned map, the drift, and a button to map again.
+- The dashboard's Map view: the flow graph, the pinned map, the drift, and a button to map again.
 - `bounded-agent review <system>`: the draft, and what the Mapper agent wasn't sure of.
 - The Mode strip's **Stage** says *Mapper mapping* while it runs.
 

@@ -243,6 +243,8 @@ class Connector(Protocol):
     problem_kinds: frozenset[str]       # every `kind` read_problem may give
     transient_problems: frozenset[str]  # kinds worth one quiet retry
     repair_rules: frozenset[str]        # rules answered by a repair proposal, never by an analysis
+    # SPEED-2: reviewed rules whose flag starts an analysis without settling; a connector without it settles them all
+    analyze_at_once: frozenset[str]
     wording: Any                        # the watch's sentences about the system (see product/watch.py)
 
     # ----- evidence and analysis

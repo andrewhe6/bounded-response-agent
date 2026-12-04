@@ -235,6 +235,35 @@ def _policy(manifest: dict[str, Any], reference: dict[str, Any]) -> dict[str, An
     return next(item for item in reference["response_policies"] if item["id"] == manifest["reference"]["policy_id"])
 
 
+DRAFT = "policy.draft.json"  # DASH-8: the policy editor's draft, beside the reference; only a review pins it
+
+
+def with_draft(manifest: dict[str, Any], reference: dict[str, Any], folder: Path,
+               say: Callable[[str], None]) -> dict[str, Any]:
+    """The reference with the policy editor's draft in place of its policy, saying what it changes; the reference as
+    it is when there is no draft. The review's own questions and its one confirmation still decide what is pinned."""
+    path = folder / DRAFT
+    if not path.is_file():
+        return reference
+    from product import policy_draft
+    try:
+        drafted = json.loads(path.read_text(encoding="utf-8"))
+        current = _policy(manifest, reference)
+        if type(drafted) is not dict or drafted.get("id") != current.get("id"):
+            raise ValueError("it is for another policy")
+    except (OSError, ValueError) as error:
+        say(f"The policy draft in {path} can't be read ({str(error)[:120]}): it is left out of this review.")
+        return reference
+    changes = policy_draft.difference(current, drafted)
+    say("Policy draft (from the policy editor), pinned with this review if you confirm it:")
+    for line in changes or ["no change"]:
+        say(f"  {line}")
+    copied = json.loads(json.dumps(reference))
+    copied["response_policies"] = [drafted if item.get("id") == drafted.get("id") else item
+                                   for item in copied.get("response_policies") or []]
+    return copied
+
+
 def _targets(value: str, target_format: str) -> list[str]:
     """A comma-separated list of targets, each in its target format."""
     from contract_kit.system import FORMATS
@@ -533,7 +562,8 @@ def review(system: str, asker: Asker, say: Callable[[str], None] = print, *, par
             show_map(drafted[0], say)
             return pin_map_only(record, drafted[1], asker, say, now, agent, reviewer)
     try:
-        manifest, reference = offers(found["manifest"].data, found["reference"], asker, say)
+        policy_drafted = with_draft(found["manifest"].data, found["reference"], folder, say)  # DASH-8
+        manifest, reference = offers(found["manifest"].data, policy_drafted, asker, say)
         from integrations.contract.manifest import validate
         from product.reference_store import validate_envelope
 
@@ -590,6 +620,8 @@ def review(system: str, asker: Asker, say: Callable[[str], None] = print, *, par
         scripted=not asker.interactive or asker.has("act") or any(asker.has(f"confirm_{part}") for part in local_lock.PARTS))
     say(f"Pinned {system} in the local lock, reviewed by {reviewer}: Bounded Response may now propose its controls, each "
         "applied only after your approval, or on its own where its policy allows it.")
+    if (folder / DRAFT).is_file():  # DASH-8: the draft is pinned now, as part of the reference
+        (folder / DRAFT).unlink()
     if not identities_for(record, asker, say, runner=runner, visible=visible):
         return 1
     restart_agent(record, say, agent=agent)

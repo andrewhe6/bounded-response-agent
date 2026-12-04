@@ -54,6 +54,27 @@ class WatchScan(WatchState):
         """Flagged activity, or Bounded Response's own second look, waits for an analysis."""
         self.pending.append({"id": identifier, "event": event, "at": self.clock().isoformat(), **fields})
 
+    def look_again(self, identifier: str, words: str) -> None:
+        """DASH-11: Bounded Response's own second look, asked by the server (a request whose approval found the system
+        changed under it); once for each request."""
+        if not any(item["id"] == identifier for item in self.pending):
+            self._flag(identifier)
+            self.note("agent", words)
+
+    def _step_flag(self, rule: str, summary: str) -> None:
+        """DASH-2: the Detection agent's flag, as a step on its incident."""
+        if self.incidents is not None:
+            try:
+                self.incidents.step("detection", f"flagged by rule {rule}: {summary}; it waits for the activity to "
+                                                 "settle")
+            except Exception:
+                pass
+
+    def _time_flag(self, happened: Any, now: datetime, rule: str) -> None:
+        """SPEED-1: from the incident's first flagged event to its flag, once per incident."""
+        if self.incidents is not None and not self.incidents.timed("flagged"):
+            self._time("flagged", happened or now, now, rule)
+
     def mark_resync(self) -> None:
         """Bounded Response is about to write to the system: its probe events are its own, even across a restart."""
         self.resync = True
@@ -196,6 +217,8 @@ class WatchScan(WatchState):
         if alerts:
             self.quiet_since = now
         self.unflagged_scans = 0 if alerts else self.unflagged_scans + 1
+        if alerts:
+            self.last_flagged = now
         for event, match in matches:
             if match is None:
                 continue
@@ -210,6 +233,8 @@ class WatchScan(WatchState):
                 self._incident("flagged", line, stage="detected", run_id=scan["run_id"],
                                open_as="activity", title=f"Flagged: {summary}",
                                refs={"events": [event["event_id"]], "rules": [rule], "techniques": tagged})
+                self._time_flag(event.get("timestamp"), now, rule)
+                self._step_flag(rule, summary)
         for anomaly in anomalies:
             # An anomaly in the counters (N5c): an alert waits for an analysis like a flagged event;
             # a note (a drop) is only logged.
@@ -224,6 +249,8 @@ class WatchScan(WatchState):
                                open_as="activity", title=f"Flagged: {anomaly['summary']}",
                                refs={"anomalies": [anomaly["anomaly_id"]], "rules": [anomaly["rule"]],
                                      "techniques": tagged})
+                self._time_flag(anomaly.get("at") or anomaly.get("timestamp") or now, now, anomaly["rule"])
+                self._step_flag(anomaly["rule"], anomaly["summary"])
         if self.healthy is not False and scan["healthy"] is False:
             # Not analyzed: with the mission down no control is eligible. The restore below answers it.
             self.note("alert", words.mission_unhealthy)

@@ -1,4 +1,4 @@
-# Agent contract 1.3.0
+# Agent contract 1.4.0
 
 What a Docker system serves so that Bounded Response can watch it and, where the pinned policy allows,
 control it. This repository owns the contract. A system serves it natively (the document portal does, through `contract_kit`) or through an
@@ -12,7 +12,7 @@ system.
 
 ## Versions
 
-`contract_version` is `MAJOR.MINOR.PATCH`. This document is 1.3.0. A MINOR release adds optional
+`contract_version` is `MAJOR.MINOR.PATCH`. This document is 1.4.0. A MINOR release adds optional
 fields or routes; Bounded Response ignores neither, so it refuses a system whose MAJOR differs from the
 one its connector speaks, and reads a newer MINOR only for the fields it knows (every schema here
 refuses unknown fields, so a newer MINOR means a newer build).
@@ -50,6 +50,17 @@ targeted action with a reversal, that always need a person's approval (decision 
 - *A control the system ends by its own act*: when a person does what a control asked (sets a new password),
   the system lifts it and records a `control_changed` event with `in_effect` false, the operation that applied
   it and a short `reason` (`contract_kit`'s `end`), as an expiry does with `"reason": "expired"`.
+
+**What 1.4.0 adds**, optional too, so a 1.3.0 answer is still a valid 1.4.0 answer (decision D72):
+
+- *A read of `/events` that waits.* `GET /events?after=N&wait=S` (S a whole number of seconds, 0 to 5) answers as
+  soon as the system records an event after `N`, or after S seconds with none, so Bounded Response reads new
+  events within a second instead of at its next scan. `wait=0`, or no `wait`, answers at once, as before. The
+  answer is the same page as without it. Bounded Response sends `wait` only to a system whose `/ready` says 1.4.0
+  or a later 1.x, asks for 3 seconds at most, and between those reads still scans every route at its own pace;
+  an older system is scanned as before. `contract_kit` (1.4.0) waits on its own event log and releases its lock
+  meanwhile; a system with its own `/events` may instead check for new events a few times a second until its
+  wait is up.
 
 ## Listeners, identities and limits
 
@@ -91,7 +102,7 @@ targeted action with a reversal, that always need a person's approval (decision 
 | --- | --- | --- |
 | `GET /ready` | `ready` | The contract version, the system, the deployment, the current run (or `null` before the first), whether it is ready, and the read identity |
 | `GET /capabilities` | `capabilities` | The actions with their exact targets, kinds, reversals and disruption; the probes; the event types; the counters; the business functions; the limits |
-| `GET /events?after=N&limit=M` | `events` | Events with `sequence > N`, oldest first, at most `M` (1–100, default 100), with retention and gap fields |
+| `GET /events?after=N&limit=M&wait=S` | `events` | Events with `sequence > N`, oldest first, at most `M` (1–100, default 100), with retention and gap fields; with `wait` (1.4.0, 0–5 s), once one exists or S seconds are up |
 | `GET /health` | `health` | Whether the mission requirement is met, each service's availability, the business count, the telemetry's own health |
 | `GET /controls` | `controls` | Each control action's state: its exact target, whether it is in effect, and the event that last changed it |
 | `GET /metrics` | `metrics` | Labeled cumulative counters, at most 64 series |

@@ -38,6 +38,7 @@ Start with the [README](../README.md). Every word used here is in the
 | --- | --- |
 | [Glossary](reference/glossary.md) | Every term, and the words that are retired |
 | [Commands](reference/commands.md) | Every `bounded-agent` command |
+| [Every action in both places](reference/places.md) | Each command's dashboard or hub control, and its route (D71) |
 | [Settings](reference/settings.md) | Every setting, file, folder and port |
 | [API](reference/api.md) | The dashboard's local API and the MCP tools |
 | [Layout](reference/layout.md) | Every module in the repository |
@@ -70,6 +71,7 @@ line for each decision in force.
   the release
 - [0007](decisions/0007-revision-16.md): faster and clearer: fewer areas, a decision only once the Response agent
   is done, the agents' steps on the page, and every action in both places
+- [0008](decisions/0008-tier-2.md): tier 2's build: agent contract 1.4.0, events as they arrive, and contain first
 
 [CHECKLIST.md](../CHECKLIST.md) is the plan: open work only, by priority.
 
@@ -87,5 +89,7 @@ each old task ID went.
   [SHIP: the v5.0.0 release](releases/SHIP-v5.md), [LIVE: the live milestone](releases/LIVE-milestone.md),
   [FIX: the live checks](releases/FIX-checks.md), [SKILL: skills, measured live](releases/SKILL-skills.md),
   [DEMO: the 10-minute demo, rehearsed live](releases/DEMO-rehearsal.md),
-  [CODE: checks that find mistakes first](releases/CODE-health.md)
+  [CODE: checks that find mistakes first](releases/CODE-health.md),
+  [SPEED: stage times, before and after](releases/SPEED-timing.md),
+  [DASH: a dashboard that shows its work](releases/DASH-dashboard.md)
 - [The scorecard](evaluation/scorecard.md): decisions with and without precedents, and prompt injection

@@ -12,6 +12,7 @@ import inspect
 import json
 import secrets
 from copy import deepcopy
+from time import monotonic
 from datetime import datetime, timezone
 from typing import Any
 
@@ -19,11 +20,15 @@ from mcp import Client
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from product import autonomy, response, flowgraph, flowmap, investigation
+from product import autonomy, response, flowgraph, flowmap, investigation, timing
+from product import steps as agent_steps
 from product import watch as watch_loop
 from product.approvals import approvals
 from webapp import deps
 from webapp.state import Stage
+
+
+BOUNDARY_SECONDS = 5  # SPEED-4: how long an analysis holds at its boundary for an approval to be sent again
 
 
 class Analysis(Stage):
@@ -99,6 +104,8 @@ class Analysis(Stage):
     async def run_investigation_worker(self, run_id: str, minutes: int, evidence) -> None:
         def on_progress(entry: dict[str, Any]) -> None:
             self.investigation_state["trace"].append(entry)
+            self.time_trace("investigation", entry)
+            self.trace_steps("investigation", entry)
             if entry.get("stage") == "model_request":
                 self.investigation_state["api_rounds"] = entry["round"]
                 self.investigation_state["message"] = f"Model round {entry['round']} is assessing evidence."
@@ -142,7 +149,15 @@ class Analysis(Stage):
         self.investigation_state.update({"status": "running", "trace": [], "api_rounds": 0, "model_tool_calls": 0,
                                    "message": "The Investigation agent is reading evidence."})
         following = self.last_follow_up if investigation.FOLLOW_UP.get() is not None else None
+        self.analysis_incident = self.incidents.current_id()  # SPEED-1: the incident this analysis's times go to
+        # SPEED-3c: the Response agent's input, worked out while the Investigation agent runs
+        self.response_ready = None
+        early = None if following is not None else asyncio.create_task(self.prepare_response(evidence, minutes))
+        began = timing.now_utc()
         await self.run_investigation_worker(run_id, minutes, evidence)
+        self.time_stage("investigation", began, timing.now_utc(), str(self.investigation_state["status"]))
+        for words in agent_steps.report_words(self.investigation_state.get("report") or {}):
+            self.step("investigation", words)
         self.note_investigation_outcome()
         if self.investigation_state["status"] != "completed" or self.investigation_state["report"] is None:
             self.no_retry(self.investigation_state)
@@ -152,23 +167,41 @@ class Analysis(Stage):
                 await self.decide_follow_up(following, None, "the analysis's model budget was spent"
                                             if self.investigation_state["status"] == "budget_exhausted"
                                             else f"the Investigation agent ended {self.investigation_state['status']}")
+                self.time_follow_up(began)
             return
         if following is not None and not await self.decide_follow_up(following, self.investigation_state["report"]):
+            self.time_follow_up(began)
             # Contained, or a side effect answered by the undo's proposal. A contained finding is about the
             # action's target alone, so what was flagged elsewhere gets an analysis of its own (Z1).
             if (self.last_follow_up or {}).get("finding") == "contained":
                 self.watch.give_back(lambda item: self.flagged_elsewhere(following, item))
             return
+        if following is not None:
+            self.time_follow_up(began)
+        if early is not None:
+            self.response_ready = await early
+        if not await self.boundary(evidence):
+            return
+        with self.deciding_incident(self.analysis_incident, "the Response agent"):
+            await self.respond_and_decide()
+
+    async def respond_and_decide(self) -> None:
+        """The Response agent, then the Policy Gate, bounded autonomy and the request: what decides the incident."""
+        began = timing.now_utc()
         try:
             reply = await self.begin_response()
             if reply.status_code == 202:
-                await self.app.state.response_task
+                await self.slot().response_task  # SPEED-4: this analysis's own Response task
             elif self.response_state["status"] == "idle":
                 self.response_state.update({"status": "unavailable", "message": json.loads(reply.body)["error"]})
         except Exception:
             self.response_state.update({"status": "unavailable", "proposal": None,
                                         "message": "Analysis could not start Response. Analyze the current run again."})
             return
+        self.time_stage("response", began, timing.now_utc(), str(self.response_state["status"]))
+        if self.response_state["status"] == "completed" and self.response_state.get("proposal"):
+            for words in agent_steps.proposal_words(self.response_state["proposal"]):
+                self.step("response", words)
         self.no_retry(self.response_state)
         self.note_response_outcome()
         # FIX-7: what it answers, for the flags that follow; nothing asked for a control that holds there now; and a
@@ -178,12 +211,128 @@ class Analysis(Stage):
             return
         self.keep_waiting_id()
         # Q11 (D34): one policy gate judges the request first; a denied one or a recommendation stops here.
-        if not self.judge_proposal():
+        began = timing.now_utc()
+        judged = self.judge_proposal()
+        self.time_stage("gate", began, timing.now_utc(), str((self.response_state.get("gate") or {}).get("outcome") or ""))
+        verdict = (self.response_state.get("proposal") or {}).get("gate") or self.response_state.get("gate") or {}
+        if verdict.get("outcome"):
+            self.step("gate", f"the Policy Gate judged it {verdict['outcome']}: {str(verdict.get('reason') or '')[:160]}")
+        if not judged:
             return
         # Bounded autonomy (D11) acts only here, inside an analysis; otherwise the operator decides.
+        began = timing.now_utc()
         if await self.try_autonomy():
+            self.time_stage("automatic", began, timing.now_utc(), str((self.response_state.get("proposal") or {}).get("action")))
             return
         await self.request_approval()
+
+    async def prepare_response(self, evidence: Any, minutes: int) -> dict[str, Any] | None:
+        """SPEED-3c: Response's view of the capture the Investigation agent reads, and its preflight on it (the reads,
+        the comparison, the flow review, the precedents and the Policy Gate's outcome for each option), while the
+        Investigation agent runs; None when it can't be worked out (Response then reads it itself)."""
+        began = timing.now_utc()
+        try:
+            capture = self.connector.response_capture
+            end = getattr(evidence, "end", None)
+            if end is None or not hasattr(end, "isoformat"):
+                return None
+            base = {"base": evidence} if "base" in inspect.signature(capture).parameters else {}
+            seen = await capture(minutes, end=end.isoformat(), anomalies=self.analysis_anomalies, **base,
+                                 **self.takes_carried(capture))
+            settings = deps.load_settings()
+            async with Client(self.mcp) as mcp_client:
+                client = self.connector.evidence_client(mcp_client, seen)
+                tokens = (response.FLOW_REVIEW.set(self.flow_review(seen)), response.GATE_VIEW.set(self.gate_view(seen)),
+                          response.PRECEDENTS.set(self.precedents_reader(mcp_client, seen)))
+                try:
+                    bundle = await response.ResponseRunner(None, client, settings).prepare(minutes=minutes)
+                finally:
+                    response.PRECEDENTS.reset(tokens[2])
+                    response.GATE_VIEW.reset(tokens[1])
+                    response.FLOW_REVIEW.reset(tokens[0])
+        except Exception:  # noqa: BLE001 - Response reads it itself, as before
+            return None
+        if "failed" in bundle:
+            return None
+        self.time_stage("response_ready", began, timing.now_utc(), "worked out beside the Investigation agent")
+        return {"evidence": seen, "bundle": bundle}
+
+    def gate_view(self, evidence: Any) -> Any:
+        """SPEED-3c: the Policy Gate's outcome for each option of a comparison, on this capture's pinned policy, for
+        the Response agent to read as data; the proposal it makes is judged again, as always."""
+        def judged(comparison: dict[str, Any]) -> dict[str, Any]:
+            found: dict[str, Any] = {}
+            for item in comparison.get("candidates") or []:
+                action = item.get("action")
+                if type(action) is not str or action == self.connector.catalog.MONITORING:
+                    continue
+                target = item.get("target") or next(iter(item.get("targets") or []), "")
+                verdict = self.judge_now({"action": action, "target": target, "parameters": item.get("parameters") or {},
+                                          "duration_seconds": item.get("duration_seconds")}, evidence)
+                found[action] = {"target": target, "outcome": verdict.get("outcome"),
+                                 "reason": str(verdict.get("reason") or "")[:200]}
+            return found
+        return judged
+
+    async def boundary(self, evidence: Any) -> bool:
+        """SPEED-4: between the Investigation and the Response agents, an approval that waits for this analysis goes
+        first (FIX-10's hold, the clients sending it again every 2 s), and a control another analysis runs ends first.
+        This analysis's state is kept aside meanwhile and put back after; when a control changed the system under its
+        capture, the analysis stops as stale, and the watch reads again. False when it stopped. An analysis beside the
+        page's never holds an approval up."""
+        side = self.slot().side
+
+        def controlling() -> bool:
+            return self.executor_state["status"] in {"running", "ready"} or self.rollback_state["status"] == "running"
+
+        def holding() -> bool:
+            return not side and self.approval_held()
+        if not holding() and not controlling():
+            return True
+        approved = holding()
+        began, runs = timing.now_utc(), dict(self.control_runs)
+        kept = (deepcopy(self.investigation_state), deepcopy(self.response_state), self.proposal_evidence)
+        self.at_boundary = True
+        try:
+            deadline = monotonic() + BOUNDARY_SECONDS
+            while monotonic() < deadline or controlling():
+                if not side:
+                    await self.drain_answers()  # DASH-11: the answers that waited for this boundary go now
+                if not holding() and not controlling():
+                    break
+                await asyncio.sleep(0.2)
+        finally:
+            self.at_boundary = False
+        for state, saved in zip((self.investigation_state, self.response_state), kept[:2]):
+            state.clear()
+            state.update(saved)
+        self.proposal_evidence = kept[2]
+        if self.control_runs == runs:
+            return True
+        which = "an approved control" if approved else "a control"
+        self.time_stage("waited", began, timing.now_utc(), f"the analysis, while {which} ran")
+        try:
+            current = await evidence.is_current()
+        except Exception:
+            current = False
+        if current:
+            return True
+        self.investigation_state.update({"status": "stale_run", "report": None,
+                                         "message": f"{which.capitalize()} changed the system during this analysis; "
+                                                    "it is read again."})
+        self.response_state["message"] = f"Analysis stopped: {which} changed the system under it."
+        self.incident("investigation_stopped", f"the analysis stopped after {which} changed the system under it; the "
+                                               "watch reads it again")
+        return False  # the watch tries a stale analysis once more (watch_state.STALE)
+
+    def time_follow_up(self, began: Any) -> None:
+        """SPEED-1: a follow-up, from its analysis's start to its finding (and DASH-2's step)."""
+        found = self.last_follow_up or {}
+        if found.get("finding"):
+            self.step("investigation", f"follow-up of {found.get('action')} on {found.get('target')}: "
+                                       f"{found['finding']}" + (f": {agent_steps.quoted(found['summary'])}"
+                                                               if found.get("summary") else ""))
+        self.time_stage("follow_up", began, timing.now_utc(), str((self.last_follow_up or {}).get("finding") or ""))
 
     def note_investigation_outcome(self) -> None:
         """Add Investigation's outcome to the open incident."""
@@ -241,6 +390,8 @@ class Analysis(Stage):
                       "limitations": ["The approval request could not be recorded."]}
         if self.response_state["proposal"] is proposal:
             self.response_state["approval_request"] = result
+        if result.get("status") != "unavailable":
+            self.time_stage("request", timing.now_utc(), None, proposal["action"])
 
     async def analysis_start(self, request: Request) -> Any:
         """Analyze now: Investigation, then Response, on the operator's click. The watch logs it."""
@@ -355,11 +506,14 @@ class Analysis(Stage):
         # the proposal that was checked may be marked stale, never its successor (mark_stale checks).
         if self.response_state["status"] == "completed" and not await self.proposal_is_current():
             self.mark_stale(proposal)
-        return JSONResponse(deepcopy(self.response_state), headers={"Cache-Control": "no-store"})
+        return JSONResponse({**deepcopy(self.response_state), "deciding": self.deciding_for(self.response_state.get("proposal"))},
+                            headers={"Cache-Control": "no-store"})
 
     async def run_response_worker(self, report: dict[str, Any], digest: str, evidence) -> None:
         def on_progress(entry: dict[str, Any]) -> None:
             self.response_state["trace"].append(entry)
+            self.time_trace("response", entry)
+            self.trace_steps("response", entry)
             if entry.get("stage") == "model_request":
                 self.response_state["api_rounds"] = entry["round"]
                 self.response_state["message"] = f"Response model round {entry['round']} is comparing actions."
@@ -369,6 +523,9 @@ class Analysis(Stage):
 
         try:
             review = response.FLOW_REVIEW.set(self.flow_review(evidence))
+            ready = getattr(self, "response_ready", None)
+            early = response.PREPARED.set(ready["bundle"] if ready is not None and ready["evidence"] is evidence else None)
+            gated = response.GATE_VIEW.set(self.gate_view(evidence))
             plan = response.APPROVED_PLAN.set(self.plan_view())  # Q13: an approved plan's next step
             try:
                 async with Client(self.mcp) as mcp_client:
@@ -380,6 +537,8 @@ class Analysis(Stage):
                         response.PRECEDENTS.reset(past)
             finally:
                 response.APPROVED_PLAN.reset(plan)
+                response.GATE_VIEW.reset(gated)
+                response.PREPARED.reset(early)
                 response.FLOW_REVIEW.reset(review)
             if result.get("fixed"):  # Z1a: its reply couldn't be used, so trusted code's pick is offered
                 result = {**result, "status": "completed", "proposal": result["fixed"], "retryable": False,
@@ -450,11 +609,18 @@ class Analysis(Stage):
         self.response_state.update({"status": "running", "model": settings.model})
         try:
             capture = self.connector.response_capture
-            # Q16: Response reads the capture Investigation read, where the connector can hand it on.
-            base = ({"base": self.analysis_evidence}
-                    if "base" in inspect.signature(capture).parameters else {})
-            evidence = await capture(report["window_minutes"], end=report["window_end"],
-                                     anomalies=self.analysis_anomalies, **base, **self.takes_carried(capture))
+            ready = getattr(self, "response_ready", None)
+            if (ready is not None and ready["evidence"].digest() == report.get("evidence_digest")
+                    and ready["evidence"].run_id == report["run_id"] and ready["bundle"]["minutes"] == report["window_minutes"]
+                    and ready["bundle"]["events_result"]["window_end"] == report["window_end"]):
+                evidence = ready["evidence"]  # SPEED-3c: Response's view, read while the Investigation agent ran
+            else:
+                self.response_ready = None
+                # Q16: Response reads the capture Investigation read, where the connector can hand it on.
+                base = ({"base": self.analysis_evidence}
+                        if "base" in inspect.signature(capture).parameters else {})
+                evidence = await capture(report["window_minutes"], end=report["window_end"],
+                                         anomalies=self.analysis_anomalies, **base, **self.takes_carried(capture))
             digest = evidence.digest()
             if (report.get("evidence_digest") != digest
                     or report["run_id"] != evidence.run_id):
@@ -465,9 +631,12 @@ class Analysis(Stage):
             return JSONResponse(deepcopy(self.response_state), status_code=409)
         self.proposal_evidence = evidence
         # Response spends from the budget of the Investigation run whose report it reviews.
-        budget_token = investigation.RUN_BUDGET.set(self.app.state.analysis_budget)
+        slot = self.slot()  # SPEED-4: an analysis beside the primary one spends its own budget
+        budget_token = investigation.RUN_BUDGET.set(slot.budget if slot.side else self.app.state.analysis_budget)
         try:
-            self.app.state.response_task = asyncio.create_task(self.run_response_worker(report, digest, evidence))
+            slot.response_task = asyncio.create_task(self.run_response_worker(report, digest, evidence))
+            if not slot.side:
+                self.app.state.response_task = slot.response_task
         finally:
             investigation.RUN_BUDGET.reset(budget_token)
         return JSONResponse(deepcopy(self.response_state), status_code=202,

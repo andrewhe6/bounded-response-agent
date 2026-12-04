@@ -19,7 +19,9 @@ force.
   being decided for its incident: no Response agent round, correction or re-think, no answer of trusted code's
   (D46) and no gate check is running for it. Until then each place shows the request, not answerable, with what the
   agents are doing, and its lifetime doesn't run. Requests of other incidents stay answerable, and an approval among
-  them waits for the running stage, as it has since FIX-10.
+  them waits for the running stage, as it has since FIX-10. *Amended by Person A on 2026-12-03 (DASH-11):* no place
+  offers such a request until it can be answered, and each says that one more will show; an answer given while
+  another step runs is taken at once and runs as soon as that step ends, instead of being sent again.
 - **D70. The agents' steps on the page.** The dashboard, the hub and the terminal show each agent's steps as trusted
   code records them: model rounds, what was read, the skills given, a reply refused and why, a correction, trusted
   code's answer, the gate's outcome for each option, and the Execution agent's journal entry, dispatch and checks.
@@ -37,8 +39,8 @@ force.
 
 ## Proposed: contain first
 
-Not in force, and not numbered until Person A accepts it. Task SPEED-5 writes it out in full before anything is
-built.
+*2026-12-02: accepted as D73 ([0008](0008-tier-2.md)) and built by task SPEED-5.* The text below is the proposal
+as it was written.
 
 For a flag from a reviewed rule that the policy names, on a kind that both the code registry (`AUTONOMY_ELIGIBLE`)
 and the pinned policy list as eligible, trusted code would send the automatic action through the Policy Gate as soon

@@ -41,17 +41,16 @@ def connect(tmp_path: Path, system: SignInSystem | None = None) -> SimpleNamespa
                                                                       manifests=MANIFESTS))
 
 
-@pytest.fixture
-def s(tmp_path, monkeypatch):
-    env = connect(tmp_path)
-    journal = RuntimeJournal(tmp_path / "journal")
+def scripted(env: SimpleNamespace, journal: RuntimeJournal, monkeypatch) -> tuple[list, dict]:
+    """The dashboard's agents with scripted models over `env`'s sign-in app: the calls made, and the choice the
+    Response agent's model makes (a test sets `action`, `target` and the rest)."""
     calls, choice = [], {}
 
     async def fake_investigation(client, run_id, minutes, progress):
         calls.append("investigation")
         cited = [client.evidence.data["events"][-1]["event_id"]]
         report = final_report(event_ids=cited, reference_ids=["BASE-SIGNIN"], risk_level="needs_review",
-                              response_review=True)
+                              response_review=True, **{key: choice[key] for key in ("assessment",) if key in choice})
         result = await InvestigationRunner(FakeModel(report), client, investigation.capped(
             replace(settings(), max_api_rounds=8)), progress).run(run_id=run_id, minutes=minutes)
         if choice.get("ambient_between"):  # an ordinary sign-in lands between Investigation and Response
@@ -86,6 +85,13 @@ def s(tmp_path, monkeypatch):
     monkeypatch.setattr(deps, "run_live_response", fake_response)
     monkeypatch.setattr(deps, "load_settings", settings)
     monkeypatch.setattr(deps, "RuntimeJournal", lambda: journal)
+    return calls, choice
+
+
+@pytest.fixture
+def s(tmp_path, monkeypatch):
+    env = connect(tmp_path)
+    calls, choice = scripted(env, RuntimeJournal(tmp_path / "journal"), monkeypatch)
     app = create_app(watch_loop=False, connector=env.connector)
     app.state.watch.reader = env.connector.reader()
     contract_tools.captures._captures.clear()

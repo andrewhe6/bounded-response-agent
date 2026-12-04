@@ -23,7 +23,7 @@ NEW = ("block_client", "end_sessions", "reset_credential", "quarantine_file")
 
 
 def test_the_kit_the_schema_and_the_manifest_format_take_the_new_kinds():
-    assert contract_kit.CONTRACT_VERSION == "1.3.0"
+    assert contract_kit.CONTRACT_VERSION == "1.4.0"
     enum = json.dumps(contract_kit.schema("capabilities"))
     for kind in NEW:
         assert kind in KINDS and f'"{kind}"' in enum and kind in FORWARD_KINDS and kind not in AUTONOMY_KINDS

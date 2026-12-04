@@ -4,14 +4,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { BUSY_SECONDS, postWhenFree } from '../../webapp/static/api.js';
-import { actionLabel, countdown, localTime, preconditionLabel, rate, RULES, setLabels, shortId, zoneLabel } from '../../webapp/static/format.js';
-import { modeView, reviewDestination, stageText, writeState } from '../../webapp/static/header.js';
+import { actionLabel, countdown, localTime, preconditionLabel, rate, RULES, seconds, setLabels, shortId, zoneLabel } from '../../webapp/static/format.js';
+import { besideText, modeView, reviewDestination, stageText, writeState } from '../../webapp/static/header.js';
 import { answeredNotice, choices, counters, evidenceNotice, listed, past, techniquesSeen, unreviewed, windowNotice } from '../../webapp/static/response.js';
 import { candidateWords } from '../../webapp/static/outcome.js';
 import { pageTitle, waitingCount } from '../../webapp/static/inbox.js';
 import { mapModel } from '../../webapp/static/map.js';
-import { nextStep, pipelineSteps } from '../../webapp/static/pipeline.js';
+import { nextStep, pipelineSteps, stepSeconds, timingLine } from '../../webapp/static/pipeline.js';
+import { stepRows, stepsShown } from '../../webapp/static/steps.js';
+import { VIEW_NAMES, viewFor } from '../../webapp/static/views.js';
+import { answeredWords, turnItems } from '../../webapp/static/yourturn.js';
+import { nextTheme, themeLabel } from '../../webapp/static/view.js';
 import { decisionModel } from '../../webapp/static/tabs/history.js';
 import { hourly } from '../../webapp/static/tabs/model.js';
 import { flowmapModel, historyModel, systemModel } from '../../webapp/static/tabs/system.js';
@@ -86,7 +89,7 @@ test('one line says what happens next', () => {
   assert.equal(nextStep(null), 'Nothing needs a response. Bounded Response keeps watching.');
   assert.match(nextStep({ status: 'open', stages: { detected: 'x' } }), /^Next: once the activity settles/);
   assert.equal(nextStep({ status: 'open', stages: { detected: 'x', assessed: 'y', proposed: 'z' } }, { kind: 'wait' }),
-    'Your turn: approve or reject below.');
+    'Your turn: approve or reject it under Your turn, above.');
   assert.match(nextStep({ status: 'open', stages: { detected: 'x', verified: 'y' } }), /^Done: the control holds/);
   assert.equal(nextStep({ status: 'closed', outcome: 'contained', stages: { detected: 'x' } }),
     'Closed: contained. Bounded Response keeps watching.');
@@ -113,7 +116,7 @@ test('the model use tab names the hourly cap the instance has (D64), never that 
 test('the incident summary follows the current activity even without an open incident', () => {
   const closed = { status: 'closed', outcome: 'contained', stages: {} };
   for (const incident of [null, closed]) {
-    assert.equal(nextStep(incident, { kind: 'wait' }), 'Your turn: approve or reject below.');
+    assert.equal(nextStep(incident, { kind: 'wait' }), 'Your turn: approve or reject it under Your turn, above.');
     for (const kind of ['down', 'off', 'busy']) {
       assert.equal(nextStep(incident, { kind, text: 'Current status' }), 'Current status');
     }
@@ -124,14 +127,14 @@ test('the review shortcut follows the pending response, undo or repair and disap
   const response = { status: 'completed', proposal: { approval_required: true }, operator_choice: null };
   const restore = { status: 'proposed', proposal: { kind: 'undo' } };
   const waiting = { activity: { kind: 'wait' }, response, restore };
-  assert.deepEqual(reviewDestination(waiting), { id: 'response-panel', label: 'Review proposal' });
+  assert.deepEqual(reviewDestination(waiting), { id: 'your-turn-panel', label: 'Your turn: the proposal' });
   for (const done of [{ ...response, operator_choice: 'approve' }, { ...response, operator_choice: 'policy' },
     { ...response, status: 'stale_evidence' }, { ...response, proposal: { approval_required: false } }]) {
-    assert.deepEqual(reviewDestination({ ...waiting, response: done }), { id: 'restore-panel', label: 'Review undo' });
+    assert.deepEqual(reviewDestination({ ...waiting, response: done }), { id: 'your-turn-panel', label: 'Your turn: the undo' });
     assert.equal(reviewDestination({ ...waiting, response: done, restore: {} }), null);
   }
   assert.deepEqual(reviewDestination({ activity: { kind: 'wait' }, restore: {
-    status: 'proposed', proposal: { kind: 'repair' } } }), { id: 'restore-panel', label: 'Review repair' });
+    status: 'proposed', proposal: { kind: 'repair' } } }), { id: 'your-turn-panel', label: 'Your turn: the repair' });
   for (const kind of ['scan', 'down', 'busy', 'off']) {
     assert.equal(reviewDestination({ ...waiting, activity: { kind } }), null);
   }
@@ -184,6 +187,13 @@ test('the header names the step of the loop', () => {
   assert.equal(stageText('waiting'), 'waiting for you');
   assert.equal(stageText('following_up'), 'following up its last action');
   assert.equal(stageText(undefined), 'Detection watching');
+});
+
+test("the Now line names the analyses running beside the page's (SPEED-4)", () => {
+  assert.equal(besideText([]), '');
+  assert.equal(besideText(undefined), '');
+  assert.equal(besideText([{ incident_id: 'INC-1', agent: 'investigation' }, { incident_id: 'INC-2', agent: 'response' }]),
+    'Also analyzing, beside it: INC-1 (the Investigation agent); INC-2 (the Response agent)');
 });
 
 test('the system tab reads the connector, the watch, detection and the operations', () => {
@@ -346,23 +356,69 @@ test('the card says what each option counters, from D3FEND, and that a technique
   assert.deepEqual(techniquesSeen({}), []);
 });
 
-test('an approval given while another stage runs waits for it, then is sent again (FIX-10)', async () => {
-  globalThis.document = { querySelector: () => null };
-  const answers = [{ ok: false, status: 409, body: { error: 'busy', busy: true } }, { ok: true, status: 200, body: { done: true } }];
-  let calls = 0;
-  globalThis.fetch = async () => {
-    const answer = answers[Math.min(calls, answers.length - 1)];
-    calls += 1;
-    return { ok: answer.ok, status: answer.status, json: async () => answer.body };
-  };
-  const told = [];
-  const reply = await postWhenFree('/api/inbox/review', { action_id: 'OP-1', choice: 'approve' },
-    { onWait: () => told.push('waiting'), pause: async () => {} });
-  assert.deepEqual(reply, { done: true });
-  assert.equal(calls, 2);
-  assert.deepEqual(told, ['waiting']);
-  calls = 0;
-  answers.splice(1);
-  await assert.rejects(postWhenFree('/api/inbox/review', {}, { pause: async () => {} }), /still busy/);
-  assert.equal(calls, BUSY_SECONDS / 2 + 1);
+test('SPEED-1: each step says how long it took, and the incident its totals', () => {
+  assert.equal(seconds(0.42), '0.4 s');
+  assert.equal(seconds(12.4), '12 s');
+  assert.equal(seconds(125), '2 min 05 s');
+  assert.equal(seconds(undefined), '');
+  const incident = { timing_summary: { stages: { flagged: 1.2, settled: 6, investigation: 9.5, response: 7, gate: 0.01 },
+    to_decision: 24.2, to_verified: 27 } };
+  assert.equal(stepSeconds(incident, 'detected'), '1.2 s');
+  assert.equal(stepSeconds(incident, 'assessed'), '16 s');
+  assert.equal(stepSeconds(incident, 'proposed'), '7.0 s');
+  assert.equal(stepSeconds(incident, 'executing'), '');
+  assert.equal(stepSeconds({}, 'detected'), '');
+  assert.equal(timingLine(incident), 'Timing: flag to a decision in 24 s, to a verified control in 27 s.');
+  assert.equal(timingLine({}), '');
+});
+
+test('DASH-2: the agents’ steps, as rows of plain text', () => {
+  const rows = stepRows({ incident_id: 'INC-1', items: [
+    { at: '2026-12-02T12:00:00+00:00', agent: 'detection', text: 'flagged by rule S1' },
+    { at: '2026-12-02T12:00:01+00:00', agent: 'nobody', text: '<b>x</b>' },
+    { at: '2026-12-02T12:00:02+00:00', agent: 'gate', text: 42 }] });
+  assert.deepEqual(rows.map((row) => [row.agent, row.text]), [['Detection', 'flagged by rule S1'], ['Bounded Response', '<b>x</b>']]);
+  assert.deepEqual(stepRows(null), []);
+});
+
+test('DASH-4: everything that waits, in one place, and the theme switch', () => {
+  const proposal = { action_id: 'OP-1', proposal_id: 'DEC-1', action: 'disable_account', target: 'dana', approval_required: true,
+    expires_at: '2099-01-01T00:00:00Z' };
+  const items = turnItems({
+    response: { status: 'completed', proposal, operator_choice: null, deciding: 'the Response agent' },
+    inbox: { waiting: [{ action_id: 'OP-2', action: 'block_client', target: '198.51.100.7', why: ['it always needs approval'] }],
+      answering: [{ id: 'OP-2', choice: 'approve' }] },
+    restore: { status: 'proposed', proposal: { rollback_id: 'RBK-1', action: 'allow_client', target: '198.51.100.7', kind: 'undo',
+      reverses: 'block_client' } } });
+  // DASH-11: the card's proposal, still being decided, shows once it can be answered; an answer taken while a step
+  // ran says so instead of its buttons
+  assert.deepEqual(items.map((item) => [item.kind, item.id]), [['inbox', 'OP-2'], ['undo', 'RBK-1']]);
+  assert.equal(items[0].answered, 'approve');
+  assert.equal(items[1].answered, null);
+  assert.equal(answeredWords('approve'), 'Approved: it runs as soon as the current step ends.');
+  assert.match(answeredWords('reject'), /^Rejected: Bounded Response takes it as soon as the current step ends/);
+  assert.equal(waitingCount({ response: { status: 'completed', proposal, deciding: 'the Response agent' } }), 0);
+  assert.equal(waitingCount({ response: { status: 'completed', proposal } }), 1);
+  assert.deepEqual(turnItems({ response: { status: 'completed', proposal: { ...proposal, action: 'continue_monitoring' } } }), []);
+  assert.deepEqual(turnItems({ response: { status: 'completed', proposal, operator_choice: 'approve' } }), []);
+  assert.deepEqual(turnItems({}), []);
+  assert.deepEqual(['auto', 'light', 'dark', 'odd'].map(nextTheme), ['light', 'dark', 'auto', 'auto']);
+  assert.equal(themeLabel('auto'), 'Theme: auto');
+});
+
+test('DASH-10: the address names a view, and an old tab or a panel goes to its view', () => {
+  assert.deepEqual(viewFor('#evidence'), { view: 'evidence', part: null });
+  assert.deepEqual(viewFor(''), { view: 'now', part: null });
+  assert.deepEqual(viewFor('#your-turn-panel'), { view: 'now', part: 'your-turn-panel' });
+  assert.deepEqual(viewFor('#system'), { view: 'controls', part: null });
+  assert.deepEqual(viewFor('#map-panel'), { view: 'map', part: 'map-panel' });
+  assert.deepEqual(viewFor('#nothing-here'), { view: 'now', part: null });
+  assert.equal(new Set(VIEW_NAMES).size, VIEW_NAMES.length);
+});
+
+test("DASH-10: the Now view shows an open incident's steps, and points to the last one's otherwise", () => {
+  const view = { incident_id: 'INC-1', items: [] };
+  assert.deepEqual(stepsShown(view, { incident_id: 'INC-1', status: 'open' }), { show: true, last: null });
+  assert.deepEqual(stepsShown(view, null), { show: false, last: 'INC-1' });
+  assert.deepEqual(stepsShown(null, null), { show: false, last: null });
 });
