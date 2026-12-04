@@ -34,11 +34,13 @@ import json
 import sqlite3
 import threading
 import zlib
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from product import chain, decision_history, paths
+from product import __version__, chain, decision_history, paths
+from product.integration_settings import StorageSettings
 # The tables and a row's values, the operations journal with what the watch keeps, and the decision history's chain
 # are each in a module of their own (CODE-4); the store is all of them.
 from product.store_chain import StoreChain
@@ -49,11 +51,10 @@ from product.store_rows import MIGRATIONS, _dump, _load, _now, _short
 DEFAULT_PATH = paths.runtime_dir() / "agent.sqlite3"  # BRA_RUNTIME_DIR, else the clone's runtime/ (O2a)
 SCHEMA_VERSION = 9
 MAX_GRAPHS = 4                 # the newest runs' flow graphs kept
-MAX_INCIDENTS = 200            # newest kept; older ones and their timelines are pruned
+MAX_INCIDENTS = 200            # the most a listing returns by default; RUN-1's `incidents_kept` prunes
 MAX_INCIDENT_EVENTS = 200      # per incident
 MAX_INCIDENT_STEPS = 160       # DASH-2: per incident, the newest kept
 
-MAX_ACTION_REQUESTS = 500      # kept, newest first
 MAX_DECISIONS, MAX_MONITORING = 1000, 200   # decisions kept, newest first; of continued monitoring, fewer
 DECISION_LIMIT = 5000          # with every record that still counts: past it no new one is taken (and no
                                # automatic action runs without its record)
@@ -63,7 +64,94 @@ MAX_CAPTURE_BYTES = 256 * 1024  # one capture, compressed
 MAX_CAPTURE_TEXT = 8 * 1024 * 1024  # and as text
 REQUEST_STATES = ("requested", "automatic", "approval", "denied", "recommendation", "waiting", "approved",
                   "rejected", "expired", "applied", "failed", "cleared")
+# RUN-1: the states a request ends in; only such a request is ever pruned.
+SETTLED_REQUEST_STATES = ("denied", "recommendation", "rejected", "expired", "applied", "failed", "cleared")
 
+
+
+LOCK_WAIT = 5.0  # RUN-5: seconds a call waits for a database another program holds, before it is refused
+HELD = ("Another program holds Bounded Response's database, so what it was writing wasn't kept and nothing that "
+        "needed it was sent; it is tried again at the next write. Close what holds agent.sqlite3 (a database browser, "
+        "a backup or sync tool).")
+
+
+def held_elsewhere(error: sqlite3.OperationalError) -> bool:
+    """RUN-5: the database is locked or busy because another connection holds it, which passes."""
+    return getattr(error, "sqlite_errorcode", None) in {5, 6} or any(
+        words in str(error).lower() for words in ("database is locked", "database table is locked", "busy"))
+
+
+PROGRAM = "program"  # RUN-2: the settings key naming the version that last wrote the store
+MAX_BACKUPS = 3        # RUN-2: the newest backups an upgrade made, kept beside the store
+
+
+class UpgradeProblem(ValueError):
+    """RUN-2: a store this version can't open as it is: one a newer version wrote, or one whose backup failed."""
+
+    def __init__(self, words: str, *, newer: bool = False) -> None:
+        super().__init__(words)
+        self.newer = newer
+
+
+def written_by(db: sqlite3.Connection) -> str | None:
+    """The version that last wrote this store, when it recorded one (5.1.0 and later)."""
+    try:
+        row = db.execute("SELECT value FROM settings WHERE key = ?", (PROGRAM,)).fetchone()
+    except sqlite3.Error:
+        return None
+    found = _load(row[0], {}) if row else {}
+    version = found.get("version") if type(found) is dict else None
+    return version if type(version) is str and len(version) <= 40 else None
+
+
+def newer_words(version: str | None, schema: int) -> str:
+    """What `start`, `list`, `check` and the instance say of a store a newer version wrote."""
+    writer = f"Bounded Response {version}" if version else "a newer Bounded Response"
+    return (f"This runtime folder's store was written by {writer} (schema {schema}); this is {__version__} (schema "
+            f"{SCHEMA_VERSION}), which can't read it, so it is left as it is. Install {version or 'that version'} or "
+            "later again, or give this instance a new runtime folder.")
+
+
+def backup(db: sqlite3.Connection, path: Path, schema: int) -> Path:
+    """RUN-2: the store as it is, copied beside it before an upgrade migrates it (`agent.sqlite3.schema-7.bak`); only
+    the newest MAX_BACKUPS stay. A backup that fails stops the upgrade, and the store is left as it was."""
+    target = path.with_name(f"{path.name}.schema-{schema}.bak")
+    try:
+        with closing(sqlite3.connect(target)) as copy:
+            db.backup(copy)
+    except (sqlite3.Error, OSError) as error:
+        try:
+            target.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise UpgradeProblem(f"The store couldn't be backed up before its upgrade to schema {SCHEMA_VERSION} "
+                             f"({type(error).__name__}), so it is left as it was: free some space or check the runtime "
+                             "folder, then start the instance again.") from None
+    def number(each: Path) -> int:
+        middle = each.name[len(path.name) + len(".schema-"):-len(".bak")]
+        return int(middle) if middle.isdigit() else -1
+    kept = sorted(path.parent.glob(f"{path.name}.schema-*.bak"), key=number)
+    for older in kept[:-MAX_BACKUPS]:
+        try:
+            older.unlink()
+        except OSError:
+            pass
+    return target
+
+
+def inspect(path: Path | str) -> dict[str, Any] | None:
+    """RUN-2: a store's schema and the version that last wrote it, read without changing it; None when there is no
+    store. `newer` when this version can't read it."""
+    path = Path(path)
+    if not path.is_file():
+        return None
+    try:
+        with closing(sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, timeout=2)) as db:
+            schema = int(db.execute("PRAGMA user_version").fetchone()[0])
+            version = written_by(db)
+    except sqlite3.Error:
+        return {"schema": None, "version": None, "newer": False, "readable": False}
+    return {"schema": schema, "version": version, "newer": schema > SCHEMA_VERSION, "readable": True}
 
 
 class AgentStore(StoreOperations, StoreChain):
@@ -72,6 +160,7 @@ class AgentStore(StoreOperations, StoreChain):
     def __init__(self, path: Path | str | None = DEFAULT_PATH) -> None:
         self.path = None if path is None else str(path)
         self.problem: str | None = None
+        self.limits = StorageSettings()  # RUN-1: the server sets the [storage] settings in force
         # H4: the key that seals the decision history's head, from the private folder; none for a test's store.
         self._seal = None if self.path in (None, ":memory:") else chain.key()
         self._lock = threading.Lock()
@@ -79,19 +168,26 @@ class AgentStore(StoreOperations, StoreChain):
         if self.path is None:
             self.problem = "Persistence is off for this server."
             return
+        self.newer = False  # RUN-2: a store a newer version wrote, left as it is
+        db = None
         try:
             if self.path != ":memory:":
                 Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-            db = sqlite3.connect(self.path, timeout=5, check_same_thread=False, isolation_level=None)
-            if self.path != ":memory:":
-                db.execute("PRAGMA journal_mode=WAL")
+            db = sqlite3.connect(self.path, timeout=LOCK_WAIT, check_same_thread=False, isolation_level=None)
+            self._migrate(db, None if self.path == ":memory:" else Path(self.path))
             db.execute("PRAGMA foreign_keys=ON")
-            self._migrate(db)
             db.execute("BEGIN IMMEDIATE")  # fails on a read-only database: no persistence then
             db.execute("ROLLBACK")
+            self._stamp(db)
             self._db = db
+        except UpgradeProblem as error:
+            self.problem, self.newer = str(error), error.newer
+            if db is not None:
+                db.close()
         except (sqlite3.Error, OSError, ValueError) as error:
             self.problem = f"Bounded Response's database is unavailable ({type(error).__name__}); state won't survive a restart."
+            if db is not None:
+                db.close()
 
     @classmethod
     def in_memory(cls) -> "AgentStore":
@@ -115,10 +211,23 @@ class AgentStore(StoreOperations, StoreChain):
     # ----- plumbing -----
 
     @staticmethod
-    def _migrate(db: sqlite3.Connection) -> None:
+    def _stamp(db: sqlite3.Connection) -> None:
+        """RUN-2: which version of Bounded Response last opened the store for writing, and its schema. Written at
+        every start, so a store that can't be written (a read-only runtime folder, RUN-5) is found here, not at
+        the first record it can't keep."""
+        value = _dump({"version": __version__, "schema": SCHEMA_VERSION})
+        db.execute("INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET "
+                   "value = excluded.value, updated_at = excluded.updated_at", (PROGRAM, value, _now()))
+
+    @staticmethod
+    def _migrate(db: sqlite3.Connection, path: Path | None = None) -> None:
         version = db.execute("PRAGMA user_version").fetchone()[0]
         if version > SCHEMA_VERSION:
-            raise ValueError("The store is newer than this build.")
+            raise UpgradeProblem(newer_words(written_by(db), version), newer=True)  # left as it is: nothing written
+        if path is not None:
+            db.execute("PRAGMA journal_mode=WAL")
+        if 0 < version < SCHEMA_VERSION and path is not None:
+            backup(db, path, version)
         for target in range(version + 1, SCHEMA_VERSION + 1):
             db.execute("BEGIN")
             try:
@@ -134,7 +243,8 @@ class AgentStore(StoreOperations, StoreChain):
         """Run `work(db)` in one transaction.
 
         A value that can't be stored (too large, not JSON) is refused and nothing changes. A
-        database failure disables the store for the rest of this server's life, and says so.
+        database another program holds past the wait refuses this one call, and says so (RUN-5); any
+        other database failure disables the store for the rest of this server's life, and says so.
         """
         with self._lock:
             if self._db is None:
@@ -144,13 +254,21 @@ class AgentStore(StoreOperations, StoreChain):
                 try:
                     result = work(self._db)
                     self._db.execute("COMMIT")
-                    return result
                 except BaseException:
-                    self._db.execute("ROLLBACK")
+                    if self._db.in_transaction:
+                        self._db.execute("ROLLBACK")
                     raise
+                if self.problem == HELD:
+                    self.problem = None  # the other program let go
+                return result
             except (ValueError, TypeError):
                 return default
             except sqlite3.Error as error:
+                if isinstance(error, sqlite3.OperationalError) and held_elsewhere(error):
+                    # nothing of this call is kept (a control's journal entry, and so the control, with it), and the
+                    # next call tries again
+                    self.problem = HELD
+                    return default
                 self.problem = (f"Bounded Response's database failed ({type(error).__name__}); state won't survive "
                                 "a restart.")
                 try:
@@ -327,8 +445,7 @@ class AgentStore(StoreOperations, StoreChain):
                            "VALUES (?, ?, ?, ?, ?, ?)",
                            (record["action_id"], _now(), state, _dump({**record, "state": state}),
                             _short(record.get("source")), _short(record.get("reason"))))
-            db.execute("DELETE FROM action_requests WHERE action_id NOT IN (SELECT action_id FROM action_requests "
-                       "ORDER BY created_at DESC LIMIT ?)", (MAX_ACTION_REQUESTS,))
+            self._prune_requests(db, datetime.now(timezone.utc))
             return True
         return self._run(False, work) is True
 
@@ -406,14 +523,48 @@ class AgentStore(StoreOperations, StoreChain):
                        "record = excluded.record",
                        (incident["incident_id"], incident.get("run_id"), incident["opened_at"],
                         incident.get("closed_at"), incident["status"], _dump(incident)))
-            stale = db.execute("SELECT incident_id FROM incidents ORDER BY opened_at DESC LIMIT -1 OFFSET ?",
-                               (MAX_INCIDENTS,)).fetchall()
-            for (identifier,) in stale:
-                db.execute("DELETE FROM incident_steps WHERE incident_id = ?", (identifier,))
-                db.execute("DELETE FROM incident_events WHERE incident_id = ?", (identifier,))
-                db.execute("DELETE FROM incidents WHERE incident_id = ?", (identifier,))
+            self._prune_incidents(db, datetime.now(timezone.utc))
             return True
         return self._run(False, work)
+
+    def _prune_incidents(self, db: sqlite3.Connection, now: datetime) -> int:
+        """RUN-1: past the newest `incidents_kept`, or older than `incident_days`, a closed incident goes with its
+        timeline and steps; an open one never does."""
+        cutoff = (now - timedelta(days=self.limits.incident_days)).isoformat()
+        stale = db.execute("SELECT incident_id FROM incidents WHERE status != 'open' AND (COALESCE(closed_at, opened_at) "
+                           "< ? OR incident_id IN (SELECT incident_id FROM incidents ORDER BY opened_at DESC LIMIT -1 "
+                           "OFFSET ?))", (cutoff, self.limits.incidents_kept)).fetchall()
+        for (identifier,) in stale:
+            db.execute("DELETE FROM incident_steps WHERE incident_id = ?", (identifier,))
+            db.execute("DELETE FROM incident_events WHERE incident_id = ?", (identifier,))
+            db.execute("DELETE FROM incidents WHERE incident_id = ?", (identifier,))
+        return len(stale)
+
+    def _prune_requests(self, db: sqlite3.Connection, now: datetime) -> int:
+        """RUN-1: past the newest `requests_kept`, or older than `request_days`, a settled request goes; one that still
+        waits, or was approved and not yet settled, never does."""
+        marks = ",".join("?" * len(SETTLED_REQUEST_STATES))
+        cutoff = (now - timedelta(days=self.limits.request_days)).isoformat()
+        return db.execute(f"DELETE FROM action_requests WHERE state IN ({marks}) AND (created_at < ? OR action_id NOT IN "
+                          "(SELECT action_id FROM action_requests ORDER BY created_at DESC LIMIT ?))",
+                          (*SETTLED_REQUEST_STATES, cutoff, self.limits.requests_kept)).rowcount
+
+    def prune(self, now: datetime | None = None) -> dict[str, int]:
+        """RUN-1: what the limits allow no longer, pruned now (at start, and as records are saved): how many of each."""
+        moment = now or datetime.now(timezone.utc)
+
+        def work(db: sqlite3.Connection) -> dict[str, int]:
+            return {"incidents": self._prune_incidents(db, moment), "requests": self._prune_requests(db, moment)}
+        return self._run({"incidents": 0, "requests": 0}, work)
+
+    def counts(self) -> dict[str, int]:
+        """RUN-1: how many rows the store keeps of what grows."""
+        tables = ("incidents", "incident_events", "incident_steps", "action_requests", "decisions", "decision_captures",
+                  "operations")
+
+        def work(db: sqlite3.Connection) -> dict[str, int]:
+            return {table: int(db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]) for table in tables}
+        return self._run({}, work)
 
     def add_incident_step(self, incident_id: str, step: dict[str, Any]) -> bool:
         """DASH-2: one agent step on an incident; past MAX_INCIDENT_STEPS the oldest go."""
@@ -442,7 +593,8 @@ class AgentStore(StoreOperations, StoreChain):
 
     def incidents(self, limit: int = 50) -> list[dict[str, Any]]:
         rows = self._run([], lambda db: db.execute(
-            "SELECT record FROM incidents ORDER BY opened_at DESC LIMIT ?", (max(1, min(limit, MAX_INCIDENTS)),)
+            "SELECT record FROM incidents ORDER BY opened_at DESC LIMIT ?",
+            (max(1, min(limit, max(MAX_INCIDENTS, self.limits.incidents_kept))),)
         ).fetchall())
         return [record for record in (_load(row[0]) for row in rows) if type(record) is dict]
 

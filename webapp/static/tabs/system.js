@@ -80,6 +80,30 @@ export function historyModel(history = {}) {
   };
 }
 
+const PART_NAMES = { store: 'Store', reports: 'Reports journal', audit: 'Audit journal', log: 'Instance log' };
+
+function bytes(size = 0) {
+  for (const [unit, scale] of [['GB', 2 ** 30], ['MB', 2 ** 20], ['KB', 2 ** 10]]) {
+    if (size >= scale) return `${(size / scale).toFixed(1)} ${unit}`;
+  }
+  return `${size} B`;
+}
+
+// RUN-1: each part of the runtime folder, its size and the limits in force.
+export function storageRows(usage) {
+  if (!usage || !usage.parts) return [['Storage', 'not measured yet']];
+  const rows = Object.entries(usage.parts).map(([name, part]) => [PART_NAMES[name] || name,
+    `${bytes(part.bytes)}${part.files > 1 ? ` in ${part.files} files` : ''}`]);
+  const kept = usage.rows || {};
+  if (kept.incidents !== undefined) {
+    rows.push(['Kept', `${kept.incidents} incidents, ${kept.action_requests} requests, ${kept.decisions} decisions`]);
+  }
+  const limits = usage.limits || {};
+  rows.push(['Limits', `incidents ${limits.incidents}; requests ${limits.requests}; journals ${limits.journal}; `
+    + `log ${limits.log}`]);
+  return rows;
+}
+
 // Pure: the tab's sections.
 export function systemModel(overview) {
   const connector = overview.connector || {};
@@ -113,6 +137,7 @@ export function systemModel(overview) {
       id: item.anomaly_id, rule: `${item.rule} ${RULE_NAMES[item.rule] || ''}`.trim(), summary: item.summary })),
     flowmap: flowmapModel(overview.flowmap || {}),
     history: historyModel(overview.history || {}),
+    storage: storageRows((overview.store || {}).usage),
     lease: leaseText(operations.lease),
     reconciling: Boolean(operations.reconcile_pending),
     operations: (operations.recent || []).map((item) => ({
@@ -194,5 +219,7 @@ export function loadSystem(overview, actions) {
       model.operations.length ? table(['Operation', 'Started', 'What', 'Authorized by', 'Outcome', 'Event', 'Detail'],
         model.operations, (item) => [h('span', { class: 'mono' }, item.id), item.when, item.what, item.by, item.outcome,
           item.event, item.detail])
-        : h('p', { class: 'muted' }, 'No control, undo or repair has been sent yet.')));
+        : h('p', { class: 'muted' }, 'No control, undo or repair has been sent yet.')),
+    group('Storage', h('p', { class: 'group-note' }, 'What this instance keeps in its runtime folder. The limits are '
+      + 'the [storage] settings.'), rows(model.storage), h('p', null, command(`bounded-agent status`))));
 }

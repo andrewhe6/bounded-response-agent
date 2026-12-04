@@ -141,6 +141,9 @@ class StoreOperations(StoreParts):
             db.execute("DELETE FROM restore_offered WHERE run_id != ?", (run_id,))
             db.execute("INSERT OR IGNORE INTO restore_offered (run_id, key, offered_at) VALUES (?, ?, ?)",
                        (run_id, key, _now()))
+            # RUN-1: a run that lasts weeks keeps only the newest it offered
+            db.execute("DELETE FROM restore_offered WHERE run_id = ? AND key NOT IN (SELECT key FROM restore_offered "
+                       "WHERE run_id = ? ORDER BY offered_at DESC LIMIT ?)", (run_id, run_id, self.limits.seen_events_kept))
             return True
         return self._run(False, work)
 

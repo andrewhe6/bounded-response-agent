@@ -46,8 +46,22 @@ def rows() -> list[dict[str, str]]:
         if paused(record):
             agent += ", disabled"
         found.append({"system": record.system, "where": where, "instance": agent,
-                      "manifest": f"{record.manifest}, {pin_state(record)}"})
+                      "version": instance_version(record), "manifest": f"{record.manifest}, {pin_state(record)}"})
     return found
+
+
+def instance_version(record: Attached) -> str:
+    """RUN-2: the version of Bounded Response that last ran the system's instance, from its store."""
+    from product import __version__, agent_store
+
+    found = agent_store.inspect(agents.runtime(record.system) / agents.STORE)
+    if found is None:
+        return "not run yet"
+    if not found["readable"]:
+        return "its store doesn't open"
+    if found["newer"]:
+        return f"{found['version'] or 'newer'}, newer than this {__version__}"
+    return found["version"] or f"5.0.0 or older (schema {found['schema']})"
 
 
 def show(say: Callable[[str], None] = print) -> int:

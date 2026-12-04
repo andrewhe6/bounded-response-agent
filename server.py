@@ -49,6 +49,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     from webapp.routes import remove_api_token, write_api_token
 
     folder = Path(paths.runtime_dir())
+    keep_log_bounded(folder, server)
     write_api_token(folder, app.state.api_token)
     try:
         server.run()
@@ -57,6 +58,18 @@ def main(argv: Sequence[str] | None = None) -> None:
 
 
 STOP_FILE = "stop"
+
+
+def keep_log_bounded(folder: Path, server) -> bool:
+    """RUN-1: an instance `bounded-agent start` began writes `agent.log` through a handle of its own and keeps it
+    within `[storage] log_megabytes`, rotating it while it runs. One run in a terminal writes no log."""
+    from product import integration_settings, storage
+
+    log = (folder / storage.LOG).resolve()
+    if os.environ.get(storage.LOG_ENV) != str(log) or not storage.adopt_log(log):
+        return False
+    storage.keep_log_bounded(log, integration_settings.storage_settings, lambda: bool(server.should_exit))
+    return True
 
 
 def watch_stop_request(server, interval: float = 1.0) -> None:

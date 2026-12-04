@@ -97,6 +97,31 @@ def history_complete(captured: dict[str, Any], context: dict[str, Any], events_r
                 or telemetry["retained_events"] < len(events))
 
 
+CHANGE_EVENT = re.compile(r"^[a-z][a-z0-9]{1,7}-[0-9]{6,12}$")
+
+
+def controls_agree(captured: Mapping[str, Any], controls: Mapping[str, Any]) -> bool:
+    """RUN-4: every change `/controls` names (a control's last change, or a target's) that falls among the events
+    captured is a `control_changed` event there. One that left a long run's log (D45), or came after the capture's
+    newest event, is no disagreement; any other is evidence that doesn't hold together, and no control runs on it."""
+    events = captured["events"]
+    if not events:
+        return True
+    first, held = events[0]["sequence"], {event["event_id"]: event for event in events}
+    for entry in (controls.get("controls") or {}).values():
+        if type(entry) is not dict:
+            continue
+        named = [entry.get("changed_event"), *(item.get("changed_event") for item in entry.get("targets") or []
+                                               if type(item) is dict)]
+        for changed in (item for item in named if type(item) is str and CHANGE_EVENT.fullmatch(item)):
+            if not first <= int(changed.rsplit("-", 1)[1]) <= captured["latest_sequence"]:
+                continue
+            event = held.get(changed)
+            if event is None or event["event_type"] != "control_changed":
+                return False
+    return True
+
+
 def history(captured: Mapping[str, Any], start: datetime, end: datetime) -> str:
     """What a capture without a gap covers of its window (D45; product/comparison.py names the
     values): the whole run, the whole window (the run has older events), or part of the window (the

@@ -52,3 +52,20 @@ warmup_seconds = 120
 spike_sigma = 4.0
 # ... and at least this many times the learned rate (1.5-20.0).
 spike_ratio = 3.0
+
+# Optional: what the instance keeps in its runtime folder. Leave it out for the defaults.
+[storage]
+# Incidents kept (20-2000), and days a closed one is kept (1-3650); an open one is never pruned.
+incidents_kept = 200
+incident_days = 90
+# Action requests kept (50-5000), and days a settled one is kept (1-3650); one that waits is never pruned.
+requests_kept = 500
+request_days = 90
+# Of one run, the newest of Bounded Response's own events and of the undos it offered (500-100000).
+seen_events_kept = 5000
+# reports.jsonl and audit.jsonl rotate at this size (1-1024 MB), keeping this many rotated files (1-100).
+journal_megabytes = 10
+journal_files = 5
+# agent.log rotates at this size (1-1024 MB), keeping this many rotated files (1-100).
+log_megabytes = 5
+log_files = 3

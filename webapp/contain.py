@@ -114,12 +114,17 @@ class Contain(Stage):
         self.response_state.update({"status": "completed", "proposal": proposal, "operator_choice": None,
                                     "trace": result.get("trace") or [], "api_rounds": 0, "model_tool_calls": 0,
                                     "message": "Contain first: trusted code's pick, before any model."})
+        try:  # RUN-5: recorded first; a journal that can't be written (a full disk) contains nothing
+            deps.RuntimeJournal().append("audit", {
+                "audit_id": "AUD-" + secrets.token_hex(6).upper(), "created_at": datetime.now(timezone.utc).isoformat(),
+                "event_type": "response_proposed", "subject_id": proposal["proposal_id"],
+                "details": f"{proposal['action']} target={proposal['target'] or 'none'} report={report['report_id']} "
+                           f"selected_by=application contain_first={rule}"})
+        except (OSError, ValueError):
+            self.response_state.update({"status": "unavailable", "proposal": None, "retryable": False,
+                                        "message": "Contain first couldn't record its proposal, so nothing was sent."})
+            return False
         approvals.offer(proposal, deps.RuntimeJournal())
-        deps.RuntimeJournal().append("audit", {
-            "audit_id": "AUD-" + secrets.token_hex(6).upper(), "created_at": datetime.now(timezone.utc).isoformat(),
-            "event_type": "response_proposed", "subject_id": proposal["proposal_id"],
-            "details": f"{proposal['action']} target={proposal['target'] or 'none'} report={report['report_id']} "
-                       f"selected_by=application contain_first={rule}"})
         if not self.judge_proposal():
             return False  # denied or a recommendation: recorded and closed by the gate, never sent
         if await self.try_autonomy(contain_rule=rule):

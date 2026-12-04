@@ -127,6 +127,7 @@ class Analysis(Stage):
             self.investigation_state.update({key: result[key] for key in ("status", "message", "report",
                                                         "trace", "api_rounds", "model_tool_calls", "model")})
             self.investigation_state["retryable"] = result.get("retryable", False)
+            self.investigation_state["retry_after"] = result.get("retry_after")  # RUN-6: the provider's wait
         except ValueError as error:
             self.investigation_state.update({"status": "unavailable", "message": str(error), "report": None,
                                        "retryable": False})
@@ -556,7 +557,7 @@ class Analysis(Stage):
                               "message": "The replay or policy changed during Response review."}
                 else:
                     proposal = result["proposal"]
-                    approvals.offer(proposal, deps.RuntimeJournal())
+                    # RUN-5: recorded first; a journal that can't be written (a full disk) offers nothing
                     deps.RuntimeJournal().append("audit", {
                         "audit_id": "AUD-" + secrets.token_hex(6).upper(),
                         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -565,9 +566,11 @@ class Analysis(Stage):
                                    f"report={report['report_id']}"
                                    + (" selected_by=application"
                                       if proposal.get("selected_by") == "application" else "")})
+                    approvals.offer(proposal, deps.RuntimeJournal())
             self.response_state.update({key: result[key] for key in (
                 "status", "message", "proposal", "trace", "api_rounds", "model_tool_calls", "model")})
             self.response_state["retryable"] = result.get("retryable", False)
+            self.response_state["retry_after"] = result.get("retry_after")
         except Exception:
             self.response_state.update({"status": "unavailable",
                                         "retryable": False,

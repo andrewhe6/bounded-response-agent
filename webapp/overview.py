@@ -145,7 +145,7 @@ class Overview(Stage):
             "flowmap": self.flowmap_view(),
             "operations": self.operations_view(),
             "history": self.history_view(),
-            "store": {**self.store.status(), "records": self.records_view()},
+            "store": {**self.store.status(), "records": self.records_view(), "usage": self.usage_view()},
             "log": deepcopy(log), "log_next": watch.log_seq,
         }, headers=NO_STORE)
 
@@ -163,6 +163,18 @@ class Overview(Stage):
                 "broken": [f"{name} ({verdict['where'] or 'see bounded-agent check'})"
                            for name, verdict in verdicts.items() if verdict["status"] == "broken"]}
         self._records_checked = (clock.monotonic(), view)
+        return view
+
+    def usage_view(self) -> dict[str, Any]:
+        """RUN-1: each part of the runtime folder's size, what the store keeps and the limits; at most every 30 s."""
+        import time as clock
+        from product import storage
+        cached = getattr(self, "_usage_checked", None)
+        if cached is not None and clock.monotonic() - cached[0] < 30:
+            return cached[1]
+        found = storage.usage(deps.RuntimeJournal().directory, self.store.limits)
+        view = {**found, "line": storage.usage_line(found), "rows": self.store.counts()}
+        self._usage_checked = (clock.monotonic(), view)
         return view
 
     def loop_stage(self) -> str:

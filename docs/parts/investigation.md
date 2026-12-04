@@ -55,7 +55,7 @@ decides what may follow:
 | --- | --- |
 | The whole run, or the whole window of a longer one | Everything the policy allows |
 | Part of the window: the system no longer holds its oldest events | A proposal that says so, and only with your approval |
-| Too little to say: a gap, an event the system couldn't record, unhealthy telemetry | No control. The analysis says the evidence is incomplete |
+| Too little to say: a gap, an event the system couldn't record, unhealthy telemetry, or a `/controls` that names a change the events don't show (RUN-4) | No control. The analysis says the evidence is incomplete |
 
 An analysis that compared less than the window you set never acts by itself. A busy system whose log holds
 less than an hour can act on a shorter window, which the card, `status` and the hub then name.
@@ -73,8 +73,8 @@ Every flag ends in an analysis, a proposal, or a line that says why there is non
 
 | What failed | What happens |
 | --- | --- |
-| The model can't be reached | The flags are kept. It is tried again after 30 seconds, then 1, 2, 4, 8 and 15 minutes, until the flags leave the evidence window |
-| The model answered badly, or its budget was spent | One more analysis, after 30 seconds |
+| The model can't be reached: a timeout, a server error, a rate limit | The flags are kept. It is tried again after 30 seconds, then 1, 2, 4, 8 and 15 minutes, until the flags leave the evidence window. A rate limit's `retry-after` (at most an hour) only lengthens the wait, and the line says so (RUN-6) |
+| The model answered badly (a reply cut off, not JSON, past the size cap), or its budget was spent | No report from it; one more analysis, after 30 seconds. Every call counts against the budget whatever came of it: the tokens the provider reports, or 25,000 as an accounting gap (decision 0002) |
 | The system changed meanwhile | One more analysis, after 30 seconds |
 | No model is set up, or the capture failed | Tried every 30 seconds, until the flags leave the window |
 

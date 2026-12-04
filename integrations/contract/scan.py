@@ -2,20 +2,24 @@
 
 Each scan reads `/ready` (the contract, the system and its run), the new events since the last
 scan, `/controls`, `/health` and `/metrics`, each checked against its schema and the run, and
-returns the scan the generic watch reads (product/watch.py). Once per run it also checks that the
-system's `/capabilities` still offer every action of the pinned manifest, with the same kind,
-target and reversal: a system that changed under its manifest is incompatible until reviewed.
+returns the scan the generic watch reads (product/watch.py). Once per run, deployment and contract
+version it also checks that the system's `/capabilities` still offer every action of the pinned
+manifest, with the same kind, target and reversal: a system that changed under its manifest is
+incompatible until reviewed. Every answer of a scan must name the deployment and the run `/ready`
+named, and a `/controls` that names a change the events don't show leaves the scan incomplete (RUN-4).
 """
 
 from __future__ import annotations
 
+import re
 from typing import Any, Callable, Mapping, Sequence
 
 from integrations.contract.client import ContractClient, ContractProblem, unrecorded
 from integrations.contract.manifest import Manifest
 
 MAX_EVENTS = 1024
-DOWN = frozenset({"unreachable", "unauthorized", "invalid", "incompatible", "no_run", "between_runs", "settings",
+EVENT_ID = re.compile(r"^[a-z][a-z0-9]{1,7}-[0-9]{6,12}$")
+DOWN =frozenset({"unreachable", "unauthorized", "invalid", "incompatible", "no_run", "between_runs", "settings",
                   "retrying"})
 TRANSIENT = frozenset({"unreachable", "between_runs", "invalid"})
 FIXES = {
@@ -91,9 +95,10 @@ class Scanner:
         self.forward = {action["name"]: action for action in manifest.actions}
         self.reversals = {action["reversal"]: action["name"] for action in manifest.actions if action["reversal"]}
         self.run_id: str | None = None
+        self.deployment: str | None = None  # RUN-4: a new deployment is read as a new system, even on the same run
         self.sequence = 0
         self.events: list[dict[str, Any]] = []
-        self.checked_run: str | None = None
+        self.checked_run: tuple[str, str, str] | None = None
         self.waits = False  # SPEED-2: the system serves contract 1.4.0, whose /events may wait for new events
 
     def scan(self, reader: Callable[[str], dict[str, Any]] | ContractClient) -> dict[str, Any]:
@@ -102,15 +107,19 @@ class Scanner:
         ready = read("/ready")
         if ready["system"] != self.manifest.system or not ready["contract_version"].startswith("1."):
             raise ContractProblem("incompatible", "The system isn't the one its manifest describes.")
-        run = ready["run_id"]
+        run, deployment = ready["run_id"], ready["deployment_id"]
         if run is None:
             raise ContractProblem("no_run", "The system has no active run.")
         self.waits = waits_for_events(ready["contract_version"])
-        if self.checked_run != run:
+        # RUN-4: the actions are checked again for each run, each deployment and each contract version the system
+        # names, so a contract or a deployment that changes during a run is checked before anything is read of it.
+        checked = (deployment, run, ready["contract_version"])
+        if self.checked_run != checked:
             if not compatible(self.manifest, read("/capabilities")):
                 raise ContractProblem("incompatible", "The system's actions differ from its pinned manifest.")
-            self.checked_run = run
-        changed = run != self.run_id
+            self.checked_run = checked
+        # a cursor resumed after a restart names its run, not its deployment: that one is learned here
+        changed = run != self.run_id or (self.deployment is not None and deployment != self.deployment)
         after = 0 if changed else self.sequence
         page = (client.events_after(after, run) if client is not None
                 else read(f"/events?after={after}&limit=100"))
@@ -122,6 +131,9 @@ class Scanner:
         for answer in (page, controls, health, metrics):
             if answer is not None and answer["run_id"] != run:
                 raise ContractProblem("between_runs", "The system started a new run while it was read.")
+            if answer is not None and answer["deployment_id"] != deployment:
+                raise ContractProblem("between_runs", "The system's answers name two deployments: it was deployed "
+                                                      "again while it was read.")
         if changed:
             self.events = []
         new = [event for event in page["events"] if event["sequence"] > after]
@@ -129,9 +141,13 @@ class Scanner:
         lost = max(0, page["first_retained"] - after - 1) if gap and not changed else 0
         self.events = (self.events + new)[-MAX_EVENTS:]
         self.run_id, self.sequence = run, max([after, *(event["sequence"] for event in new)])
+        self.deployment = deployment
         telemetry = health["telemetry"]
-        # Events that only left a long run's log are no loss (D45); a gap since the last scan is one.
-        complete = not gap and not page["truncated"] and not unrecorded(page) and telemetry["healthy"]
+        disagreements = self.disagreements(controls["controls"])
+        # Events that only left a long run's log are no loss (D45); a gap since the last scan is one, and so is a
+        # control /controls names that the events held don't show (RUN-4).
+        complete = (not gap and not page["truncated"] and not unrecorded(page) and telemetry["healthy"]
+                    and not disagreements)
         series = list(metrics["series"]) if metrics is not None else None
         runtime = self.runtime.read() if self.runtime is not None else None
         if runtime is not None:  # O10: the opted-in project's container counters, after the system's own
@@ -141,6 +157,7 @@ class Scanner:
                 "lost": lost,
                 "events": list(self.events), "controls": {"run_id": run, **controls["controls"]},
                 "complete": complete, "control_events": self.control_events(controls["controls"]), "health": health,
+                "disagreements": disagreements,
                 "service_down_event": self.service_down(health), "components": None,
                 "metrics": {"run_id": run, "series": series} if series is not None else None,
                 "runtime": runtime}
@@ -153,6 +170,25 @@ class Scanner:
             return False
         reader.wait_for_events(self.sequence, seconds)
         return True
+
+    def disagreements(self, controls: Mapping[str, Any]) -> list[str]:
+        """RUN-4: the forward controls whose last change, as `/controls` names it, isn't a `control_changed` event
+        among the events held. A change whose event left a long run's log (D45), or came after the events were read,
+        is no disagreement."""
+        first = self.events[0]["sequence"] if self.events else self.sequence + 1
+        held = {event["event_id"]: event for event in self.events}
+        found = []
+        for name in self.forward:
+            entry = controls.get(name) or {}
+            named = [entry.get("changed_event"), *(item.get("changed_event") for item in entry.get("targets") or [])]
+            for changed in (item for item in named if type(item) is str and EVENT_ID.fullmatch(item)):
+                if not first <= sequence(changed) <= self.sequence:
+                    continue  # it left the log, and /controls alone names it; or it came after the events were read
+                event = held.get(changed)
+                if event is None or event["event_type"] != "control_changed":
+                    found.append(name)
+                    break
+        return found
 
     def control_events(self, controls: Mapping[str, Any]) -> dict[str, str | None]:
         """Each forward control's last change this run: the event that applied it, or None once a

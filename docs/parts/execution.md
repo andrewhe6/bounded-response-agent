@@ -101,7 +101,7 @@ The operations journal makes a crash safe.
 | What | Value |
 | --- | --- |
 | Writes at once | One, under the writer lease |
-| Grant | One use, 5 minutes, held by the server only |
+| Grant | One use, 5 minutes by the wall clock and by the monotonic clock since it was issued, so a clock set back or forward never lengthens it (RUN-5); held by the server only |
 | Writer lease | 30 seconds, renewed every 5 |
 | Operations kept | The newest 500 |
 | Rollbacks | At most one per control |

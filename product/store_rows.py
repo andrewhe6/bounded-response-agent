@@ -116,6 +116,7 @@ class StoreParts:
     declared for the type checker, and defined by `AgentStore` (product/agent_store.py). Nothing here runs."""
 
     _seal: bytes | None
+    limits: Any  # RUN-1: the [storage] settings (product/integration_settings.py)
 
     if TYPE_CHECKING:
         def _run(self, default: Any, work: Any) -> Any: ...

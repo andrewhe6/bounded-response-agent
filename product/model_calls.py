@@ -5,8 +5,12 @@ schema, and a reply's JSON read strictly."""
 from __future__ import annotations
 
 import json
+import math
+import re
 from contextvars import ContextVar
 from dataclasses import replace
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -23,6 +27,38 @@ MODEL_TIMEOUT_SECONDS = 90
 def model_error_retryable(error: Exception) -> bool:
     status = getattr(error, "status_code", None)
     return isinstance(error, TimeoutError) or status is None or status in {408, 409, 429} or status >= 500
+
+
+MAX_RETRY_AFTER = 3600  # RUN-6: the longest wait a provider's rate limit may ask for, in seconds
+
+
+def model_retry_after(error: Exception) -> int | None:
+    """RUN-6: how long the provider asked to wait before the next call (`retry-after-ms`, or `retry-after` in seconds
+    or as an HTTP date), in whole seconds from 1 to MAX_RETRY_AFTER; None when it said nothing this can read. It only
+    ever lengthens the watch's pause: nothing it says makes a call come sooner."""
+    headers = getattr(getattr(error, "response", None), "headers", None)
+    if headers is None:
+        return None
+    try:
+        given = headers.get("retry-after-ms")
+        if given is not None:
+            seconds = float(given) / 1000 if re.fullmatch(r"\d{1,9}(\.\d+)?", given.strip()) else -1.0
+        else:
+            given = headers.get("retry-after")
+            if given is None:
+                return None
+            given = given.strip()
+            if re.fullmatch(r"\d{1,9}(\.\d+)?", given):
+                seconds = float(given)
+            else:
+                when = parsedate_to_datetime(given)
+                when = when if when.tzinfo is not None else when.replace(tzinfo=timezone.utc)
+                seconds = (when - datetime.now(timezone.utc)).total_seconds()
+    except (AttributeError, TypeError, ValueError, IndexError, OverflowError):
+        return None
+    if not seconds >= 0:
+        return None
+    return max(1, min(MAX_RETRY_AFTER, math.ceil(seconds)))
 
 
 def model_refused(response: Any) -> bool:

@@ -24,6 +24,7 @@ from integrations.contract.settings import ContractSettings, read_token
 MAX_ANSWER = 256 * 1024
 MAX_PAGES = 11              # 1,100 events per scan; more waits for the next scan
 MAX_WAIT = 3                # SPEED-2: the longest a read of /events waits (contract 1.4.0), within the 5-s timeout
+TIMEOUT = 5                 # seconds an answer may take; past it the system is unreachable for that read
 SCHEMAS = {"/ready": "ready", "/capabilities": "capabilities", "/health": "health", "/controls": "controls",
            "/metrics": "metrics"}
 # The HTTP status a control program's error answer stands for; any other error is the system unavailable.
@@ -62,7 +63,7 @@ def http_transport(method: str, url: str, headers: dict[str, str], body: bytes) 
     request = urllib.request.Request(url, data=body or None, method=method,
                                      headers={**headers, **({"Content-Type": "application/json"} if body else {})})
     try:
-        with opener.open(request, timeout=5) as response:
+        with opener.open(request, timeout=TIMEOUT) as response:
             status, raw = response.status, response.read(MAX_ANSWER + 1)
     except urllib.error.HTTPError as error:
         status, raw = error.code, error.read(MAX_ANSWER + 1)
@@ -114,6 +115,8 @@ class ContractClient:
             page = self.read(f"/events?after={after}&limit=100")
             if page["run_id"] != run_id:
                 raise ContractProblem("between_runs", "The system started a new run while it was read.")
+            if merged is not None and page["deployment_id"] != merged["deployment_id"]:  # RUN-4
+                raise ContractProblem("between_runs", "The system was deployed again while it was read.")
             if merged is None:
                 merged = {**page, "events": list(page["events"])}
             else:

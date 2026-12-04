@@ -1,0 +1,7 @@
+{
+  "version": "4.0.0",
+  "commit": "8c4de2c081f6e8be4083f07e670e96a0f00efee2",
+  "schema": 7,
+  "written_by": "tests/fixtures/upgrade/write.py",
+  "note": "Synthetic records written by that commit's own code; the keys were made for this fixture."
+}

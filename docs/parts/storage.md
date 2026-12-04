@@ -26,13 +26,19 @@ flowchart LR
 ## How it works, step by step
 
 1. **Open.** The store is SQLite, with migrations. A runtime folder belongs to one connector and one system;
-   another one refuses to start on it. A store newer than the build is refused.
+   another one refuses to start on it. Before a migration the store is copied beside itself
+   (`agent.sqlite3.schema-<n>.bak`, the newest three kept), and a copy that fails leaves it as it was (RUN-2). The
+   store records which version last wrote it: a store from a newer version is refused calmly, naming that version,
+   and left as it is.
 2. **Write.** Incidents, the cursor, the ledgers and the operations are written as they happen. A control is
    recorded before it is sent.
 3. **Recover.** At start, unsettled operations are reconciled ([execution](execution.md#after-a-crash)), the
    cursor continues, and its verified controls count again only once the system confirms them.
-4. **Fail safe.** If the store can't be opened or written, the instance runs without persistence, says so,
-   and sends nothing.
+4. **Fail safe.** If the store can't be opened or written (a full disk, a read-only runtime folder), the instance
+   runs without persistence, says so, and sends nothing. A store another program holds (a database browser, a
+   backup or sync tool) refuses only the call that met it, past a five-second wait: what it was writing isn't
+   kept, nothing that needed it is sent, the instance says so, and the next write tries again (RUN-5). A journal
+   that can't be written stops the analysis or the control that needed it, before anything is offered or sent.
 
 ## What it reads and what it produces
 
@@ -51,10 +57,17 @@ flowchart LR
 
 ## Settings and limits
 
+Each limit RUN-1 made a setting is in `[storage]` ([settings](../reference/settings.md#storage)); `bounded-agent
+status` and the dashboard's Connection view show each part's size.
+
 | What | Limit |
 | --- | --- |
-| Incidents kept | 200, each with 200 timeline entries |
-| Settled operations; action requests | 500; 500 |
+| Incidents kept | 200 and 90 days once closed (`[storage]`), each with 200 timeline entries and 160 steps; an open one is never pruned |
+| Action requests | 500 and 90 days once settled (`[storage]`); one that still waits is never pruned |
+| Settled operations | 500 |
+| Of one run: Bounded Response's own events, the undos it offered | The newest 5,000 (`[storage]`) |
+| `reports.jsonl`, `audit.jsonl` | Rotated at 10 MB, the newest 5 rotated files kept (`[storage]`): see [below](#records-that-show-an-edit) |
+| `agent.log` | Rotated at 5 MB, while the instance runs and at its start; `agent.1.log` to `agent.3.log` kept (`[storage]`) |
 | Model ledger; automatic-action ledger | 2 days; 7 days |
 | Flow graphs | The newest 4 runs |
 | Decisions | 1,000 (200 of continued monitoring), at most 180 days; never one that still counts against its option |
@@ -88,6 +101,10 @@ So a line or a record that is edited, added or removed shows, and where:
   they are, and the audit records it.
 - Lines written before the chain began are counted, never a break. Without the private folder (a test), the chain
   is kept and said to be unsigned.
+- **A journal rotates by size** (RUN-1): `audit.jsonl` moves aside as `audit.000001.jsonl` with its head, and the
+  new file's chain begins with the last digest of the one before. Only the newest rotated files stay; the sealed
+  head says which file it is and the oldest one kept, so the check reads every kept file, finds one removed or
+  replaced by hand, and says how many older ones rotation removed.
 
 The limit, said plainly: someone who can write both the runtime folder and the private folder can rewrite a chain
 and seal it again.
@@ -117,6 +134,7 @@ and seal it again.
 | The store | `product/agent_store.py` |
 | Operations, lease, lock | `product/operations.py` |
 | Journals | `product/runtime_store.py` |
+| Sizes, the log's rotation | `product/storage.py` |
 | Chains and seals | `product/chain.py` |
 | Folders | `product/paths.py` |
 | The reviewed reference | `product/reference_store.py` |

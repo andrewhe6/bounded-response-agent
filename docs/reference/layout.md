@@ -81,8 +81,9 @@ missing. Two rules shape the layout:
 | `store_rows.py` | The store's tables (their migrations) and how a row's values are written and read |
 | `store_operations.py` | In the store: the writer lease, the operations journal, and what the watch keeps across a restart |
 | `store_chain.py` | In the store: the decision history's chain, its sealed head and its check |
-| `runtime_store.py` | The JSONL journals |
-| `chain.py` | The hash chains over the journals and the decision history, and their seals |
+| `runtime_store.py` | The JSONL journals, rotated by size (RUN-1) |
+| `chain.py` | The hash chains over the journals and the decision history, and their seals; a journal's rotation |
+| `storage.py` | What the runtime folder keeps and how much; `agent.log`'s rotation (RUN-1) |
 | `aliases.py` | Aliases for client addresses, account names and document names, in what a model reads |
 | `reference_store.py` | Reads a reviewed reference |
 | `policy_draft.py` | The policy editor's draft: what can change, the code's limits, the difference (DASH-8) |

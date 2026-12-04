@@ -1,0 +1,20 @@
+{
+  "lock_version": 1,
+  "kind": "local",
+  "systems": {
+    "upgrade_demo": {
+      "manifest": "99d35512273e0bf7ceb7a67b0ec97805a5c6cfb2b30a8852e5c452c6cf6a108f",
+      "reference": "262805c9e3b8b3b83a07227c6be1d6144f172d8a99f18428aba2200d0de10642",
+      "reviewer": "Synthetic Reviewer",
+      "reviewed_at": "2026-11-20T10:00:00+00:00",
+      "parts": [
+        "wording",
+        "detection",
+        "comparison",
+        "reference",
+        "policy"
+      ],
+      "signature": "dfff72b6fd6c3a261d46dea72193dd34773550bc16c6fbf8eedcff2ab8e6998c"
+    }
+  }
+}

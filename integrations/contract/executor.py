@@ -28,8 +28,8 @@ from datetime import datetime, timezone
 from typing import Any, Mapping
 
 from integrations.contract.client import ContractProblem
-from integrations.contract.evidence import (EVENT_KEYS, dependencies, extends, focused, history_complete, same_health,
-                                            state_of, steady)
+from integrations.contract.evidence import (EVENT_KEYS, controls_agree, dependencies, extends, focused, history_complete,
+                                            same_health, state_of, steady)
 from integrations.contract.scan import sequence
 from product.comparison import INCOMPLETE
 from product.runtime_store import RuntimeJournal
@@ -147,12 +147,15 @@ class ContractExecutor:
             again = self.client.held_events(run)
             if health["run_id"] != run or controls["run_id"] != run:
                 raise Stopped("inconclusive_run_changed")
+            # RUN-4: one deployment throughout; a system deployed again on the same run is another system
+            if any(answer["deployment_id"] != ready["deployment_id"] for answer in (page, health, controls, again)):
+                raise Stopped("inconclusive_run_changed")
             data = {key: page[key] for key in EVENT_KEYS}
-            if not history_complete(data, {"health": health}, {}):
-                raise Stopped("inconclusive_evidence_incomplete")
+            if not history_complete(data, {"health": health}, {}) or not controls_agree(data, controls):
+                raise Stopped("inconclusive_evidence_incomplete")  # RUN-4: /controls must agree with the events
             if not extends(page, again):
                 raise Stopped("inconclusive_evidence_changed")
-            return {"data": data, "health": health, "controls": controls}
+            return {"data": data, "health": health, "controls": controls, "deployment": ready["deployment_id"]}
         try:
             return await asyncio.to_thread(read)
         except ContractProblem as problem:
@@ -228,6 +231,8 @@ class ContractExecutor:
                    ) -> tuple[dict[str, Any], str]:
         """Apply one control once, under the journal's dispatch record; a lost answer is looked up."""
         fresh = await self.snapshot(record["run_id"])
+        if fresh.get("deployment") != before.get("deployment"):  # RUN-4: deployed again since the first read
+            raise Stopped("inconclusive_run_changed")
         if not unchanged(before, fresh):
             raise Stopped("inconclusive_evidence_changed")
         before = fresh
@@ -598,7 +603,8 @@ class ContractGrantChecks:
                     or proposal["window_end"] != report["window_end"]
                     or proposal["window_end"] != evidence.end.isoformat()
                     or report["window_minutes"] != evidence.minutes
-                    or not history_complete(evidence.data, {"health": evidence.health}, {})):
+                    or not history_complete(evidence.data, {"health": evidence.health}, {})
+                    or not controls_agree(evidence.data, evidence.controls)):
                 return False
             events = [item for item in evidence.data["events"]
                       if timestamp(proposal["window_start"]) <= timestamp(item["timestamp"]) <= evidence.end]

@@ -2,16 +2,19 @@
 
 Each line carries the digest of the line before it, and the journal's sealed head says how many there are
 (section H, H4: product/chain.py), so an edited, added or removed line shows. `tail` returns the records without
-their link; `verify` checks the chain."""
+their link; `verify` checks the chain. A journal rotates by size (RUN-1, `[storage]`): the next file's chain begins
+where the last one ends, and only the newest rotated files stay."""
 
 from __future__ import annotations
 
 import json
 import re
+import threading
 from pathlib import Path
 from typing import Any
 
-from product import chain, paths
+from product import chain, integration_settings, paths
+from product.integration_settings import StorageSettings
 
 
 RUNTIME_DIR = paths.runtime_dir()  # BRA_RUNTIME_DIR, else the clone's runtime/ (O2a)
@@ -19,6 +22,7 @@ RUNTIME_DIR = paths.runtime_dir()  # BRA_RUNTIME_DIR, else the clone's runtime/ 
 MAX_RECORD_BYTES = 16 * 1024
 # An audit entry's JSON details; an approval naming the flow target with every binding needs ~520.
 MAX_DETAILS_CHARS = 1000
+MEGABYTE = 1024 * 1024  # RUN-1: the unit of `[storage] journal_megabytes`
 SCHEMAS = {
     "reports": ({"report_id", "created_at", "run_id", "window_minutes", "window_start",
                  "window_end", "reference_version", "reference_sha256", "model",
@@ -29,9 +33,13 @@ SCHEMAS = {
 }
 
 
+_WRITING = threading.Lock()  # one append (and its rotation) at a time in this process
+
+
 class RuntimeJournal:
-    def __init__(self, directory: Path = RUNTIME_DIR) -> None:
+    def __init__(self, directory: Path = RUNTIME_DIR, limits: StorageSettings | None = None) -> None:
         self.directory = Path(directory)
+        self.limits = limits  # RUN-1: None reads the [storage] settings in force at each append
 
     def append(self, kind: str, record: dict[str, Any]) -> None:
         """Called by trusted application code only; this is not an MCP tool."""
@@ -81,11 +89,35 @@ class RuntimeJournal:
             raise ValueError("Journal record exceeds size limit.")
         self.directory.mkdir(parents=True, exist_ok=True)
         path = self.directory / f"{kind}.jsonl"
-        secret = chain.key()
-        line = chain.next_line(path, record, kind, secret)  # H4: the record with the digest of the line before
-        with path.open("ab") as destination:
-            destination.write(line + b"\n")
-        chain.commit(path, line, kind, secret)
+        limits = self.limits or integration_settings.storage_settings()
+        with _WRITING:
+            secret = chain.key()
+            try:
+                full = path.stat().st_size + len(encoded) + 100 > limits.journal_megabytes * MEGABYTE
+            except FileNotFoundError:
+                full = False
+            if full:  # RUN-1: the next file begins where this one ends
+                chain.rotate(path, kind, secret, limits.journal_files)
+            line = chain.next_line(path, record, kind, secret)  # H4: the record with the digest of the line before
+            with path.open("ab") as destination:
+                destination.write(line + b"\n")
+            chain.commit(path, line, kind, secret)
+
+    def sizes(self) -> dict[str, dict[str, int]]:
+        """RUN-1: each journal's bytes and files, the rotated ones with the current one."""
+        found = {}
+        for kind in SCHEMAS:
+            path = self.directory / f"{kind}.jsonl"
+            files = [path] if path.exists() else []
+            files += [each for _generation, each in chain.rotated_files(path)]
+            total = 0
+            for each in files:
+                try:
+                    total += each.stat().st_size
+                except OSError:
+                    pass
+            found[kind] = {"bytes": total, "files": len(files)}
+        return found
 
     def verify(self, kind: str) -> chain.Verdict:
         """Whether the journal's lines are the ones its sealed head chains (H4)."""
@@ -98,26 +130,29 @@ class RuntimeJournal:
         if kind not in SCHEMAS or type(limit) is not int or not 1 <= limit <= 100:
             raise ValueError("Invalid journal read.")
         path = self.directory / f"{kind}.jsonl"
-        try:
-            with path.open("rb") as source:
-                source.seek(0, 2)
-                size = source.tell()
-                source.seek(max(0, size - 256 * 1024))
-                raw = source.read()
-        except FileNotFoundError:
-            return []
-        lines = raw.split(b"\n")
-        if size > 256 * 1024:
-            lines = lines[1:]  # the first line may be cut off
         fields, _ = SCHEMAS[kind]
         records: list[dict[str, Any]] = []
-        for line in reversed(lines):
-            if len(records) == limit:
-                break
+        # RUN-1: a file that just rotated holds few lines; the newest ones before it are in the rotated files.
+        rotated = chain.rotated_files(path)
+        for source_path in [path, *(each for _generation, each in reversed(rotated))]:
             try:
-                record = json.loads(line)
-            except (ValueError, UnicodeError):
+                with source_path.open("rb") as source:
+                    source.seek(0, 2)
+                    size = source.tell()
+                    source.seek(max(0, size - 256 * 1024))
+                    raw = source.read()
+            except FileNotFoundError:
                 continue
-            if type(record) is dict and fields <= set(record) and len(line) <= MAX_RECORD_BYTES + 100:
-                records.append(chain.strip(record))
+            lines = raw.split(b"\n")
+            if size > 256 * 1024:
+                lines = lines[1:]  # the first line may be cut off
+            for line in reversed(lines):
+                if len(records) == limit:
+                    return records
+                try:
+                    record = json.loads(line)
+                except (ValueError, UnicodeError):
+                    continue
+                if type(record) is dict and fields <= set(record) and len(line) <= MAX_RECORD_BYTES + 100:
+                    records.append(chain.strip(record))
         return records

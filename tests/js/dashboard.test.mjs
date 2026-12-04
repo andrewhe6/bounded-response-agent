@@ -21,7 +21,7 @@ import { elapsed, isPermanent, mentionsPermanent, setPermanent } from '../../web
 import { foldLines, foldWords } from '../../webapp/static/tabs/activity.js';
 import { boardModel, incidentRow, stageWords, waitingByIncident } from '../../webapp/static/board.js';
 import { historyRows } from '../../webapp/static/tabs/history.js';
-import { flowmapModel, historyModel, systemModel } from '../../webapp/static/tabs/system.js';
+import { flowmapModel, historyModel, storageRows, systemModel } from '../../webapp/static/tabs/system.js';
 
 // A connector's map as the overview carries it (N9): the topology, and the state now and after.
 const TOPOLOGY = {
@@ -234,6 +234,20 @@ test('the system tab reads the connector, the watch, detection and the operation
   assert.deepEqual([model.operations[0].what, model.operations[0].outcome, model.operations[0].event],
     ['control: Restrict network flow', 'reconciled after a restart: not applied', '–']);
   assert.equal(systemModel({}).detection[0][1].startsWith('learning'), true);
+});
+
+test('the system tab shows what the runtime folder keeps, by part, and the limits (RUN-1)', () => {
+  assert.deepEqual(storageRows(undefined), [['Storage', 'not measured yet']]);
+  const rows = storageRows({
+    parts: { store: { bytes: 2 * 1024 * 1024, files: 1 }, reports: { bytes: 512, files: 1 },
+      audit: { bytes: 3 * 1024 * 1024 + 1, files: 3 }, log: { bytes: 0, files: 0 } },
+    rows: { incidents: 12, action_requests: 30, decisions: 7 },
+    limits: { incidents: '200 kept', requests: '500 kept', journal: '10 MB a file', log: '5 MB a file' } });
+  assert.deepEqual(rows.slice(0, 4), [['Store', '2.0 MB'], ['Reports journal', '512 B'],
+    ['Audit journal', '3.0 MB in 3 files'], ['Instance log', '0 B']]);
+  assert.deepEqual(rows[4], ['Kept', '12 incidents, 30 requests, 7 decisions']);
+  assert.match(rows[5][1], /^incidents 200 kept; requests 500 kept; journals 10 MB a file; log 5 MB a file$/);
+  assert.equal(systemModel({ store: {} }).storage[0][0], 'Storage');
 });
 
 test('an option that may cut an unreviewed flow says so, and one that cuts none says nothing', () => {
