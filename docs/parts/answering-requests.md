@@ -33,12 +33,15 @@ flowchart LR
 2. **New activity comes.** The request moves to the inbox with everything its approval needs.
 3. **You approve.** The gate runs again: the policy, the target, the limits and the repeats. The evidence
    must still be current. A human grant, bound to that exact request, goes to the Execution agent. If another
-   stage is running, your approval waits for it, at most five minutes (enough for a whole analysis), and is
-   then sent again; past that, nothing is approved and you are told so. While it waits, the watch starts no new
-   analysis or follow-up, so it goes as soon as that stage ends, and the request shows it as approved instead of
-   offering Approve and Reject again. A refusal says what it means: nothing was sent, and why.
-4. **Or you reject**, with an optional reason. The Response agent [re-thinks](response.md#after-you-reject-a-proposal);
-   when it can't (another stage runs, the system changed, no model call is left), the incident says why.
+   step is running (an analysis, a control, an undo), your answer is taken at once and runs as soon as that step
+   ends (DASH-11): nobody sends it again, and the request says *Approved: it runs as soon as the current step ends*
+   instead of offering its buttons. Meanwhile the watch starts no new analysis or follow-up, and a running analysis
+   takes it at its next boundary between stages.
+   If the system changed under the request since it was proposed, your approval grants nothing: the request is read
+   again at once and comes back under the same ID, on the latest evidence, saying why, for you to approve once more.
+4. **Or you reject**, with an optional reason, taken at once the same way. The Response agent
+   [re-thinks](response.md#after-you-reject-a-proposal); when it can't (no model call is left), the incident says
+   why.
 5. **Or it expires**: after its 15 minutes, when the system changes under it, when the reference changes, on a
    restart, when you switch to **Observe only**, when you disable the instance, or when its incident closes (the
    follow-up found the activity contained, say): what it answered is over.
@@ -59,9 +62,9 @@ same evidence, records `selected_by: operator`, and it needs the same approval.
 
 | Where | How |
 | --- | --- |
-| **Dashboard**, one system | *Your turn*, at the top: the proposal, the inbox's requests, an undo or a repair (DASH-4) |
+| **Dashboard**, one system | *Your turn*, on *Now*: the proposal, the inbox's requests, an undo or a repair (DASH-4) |
 | **Terminal** | `bounded-agent requests [--dismiss ID]`, `approve <id>`, `reject <id> [--reason TEXT]`, `undo <id>`, `choose <system>`, `follow <system>`; and `mode`, `analyze`, `map`, `watch` and `relearn` |
-| **Hub**, every system | `bounded-agent dashboard`: what waits in each system, Approve, Reject, Choose, Dismiss, Undo, Analyze now, Map again, the mode, Disable and Enable |
+| **Hub**, one system at a time | `bounded-agent dashboard`: what waits in the system you pick, Approve, Reject, Choose, Dismiss, Undo, Analyze now, Map again, the mode, Disable and Enable |
 
 The terminal and the hub reach an instance on loopback with its local API token (a new one at each start, in
 the runtime folder, for your user alone). They name themselves, and they never hold a grant.
@@ -83,9 +86,10 @@ the runtime folder, for your user alone). They name themselves, and they never h
 | Request lifetime | 15 minutes, with its proposal |
 | A rejection's reason | At most 300 characters |
 | Answers | One at a time, each by its exact ID |
-| A request whose incident is being decided | Can't be answered from any place while the Response agent decides its incident (a round, a correction or a re-think, trusted code's answer, the gate): each place shows it greyed out with why, the routes answer `deciding`, and its lifetime doesn't run meanwhile (D69). Other incidents' requests stay answerable |
+| A request whose incident is being decided | Can't be answered from any place while the Response agent decides its incident (a round, a correction or a re-think, trusted code's answer, the gate): no place offers it until it can be answered, each says one more will show, the routes answer `deciding`, and its lifetime doesn't run meanwhile (D69, DASH-11). Other incidents' requests stay answerable |
 | A request of an analysis beside the running one | Separate activity (another rule, client, account or host) flagged while an analysis runs gets one of its own beside it, in an incident of its own, up to `[watch] parallel_analyses` (SPEED-4). Its request joins Your turn with its own approval request and is answered on its incident; it never holds up an approval of another |
-| An approval while another stage runs | Waits for it, at most 5 minutes; meanwhile no new analysis or follow-up starts. A running analysis holds after its Investigation stage for it, and an undo or a repair too (SPEED-4): the approval goes there, and the analysis then reads the system again if the control changed it |
+| An answer while another step runs | Taken at once, never `busy`, and run as soon as the step ends, through the same checks (DASH-11); meanwhile no new analysis or follow-up starts, for at most about 5 minutes. A running analysis takes it after its Investigation stage, for a request, an undo or a repair (SPEED-4), and then reads the system again if the control changed it. An answer queued for a proposal that was replaced meanwhile never applies to the newer one, which waits for you |
+| An approval the system moved on from | Grants nothing; the request is read again at once and comes back under the same ID, on the latest evidence, for a new approval |
 
 ## What it never does
 

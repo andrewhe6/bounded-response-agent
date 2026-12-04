@@ -197,7 +197,9 @@ def test_stale_incomplete_unavailable_and_cross_mode_reviews_denied(review, monk
     elif fault == "investigation_unaccepted": app.state.investigation_state["status"] = "unavailable"
     elif fault == "policy_digest": p["policy_sha256"] = "f" * 64
     elif fault == "policy_version": p["policy_version"] = "other"
-    assert browser.post("/api/response/review", json=request).status_code == 409
+    reply = browser.post("/api/response/review", json=request)
+    # refused, or (DASH-11) read again to come back for a new approval: either way no choice, no grant, no audit
+    assert reply.status_code == 409 or (reply.status_code == 202 and reply.json()["renewing"] is True), reply.text
     assert app.state.response_state["operator_choice"] is None
     assert len(audit(journal)) == 1
     assert app.state.grants._grants == {}
@@ -244,7 +246,11 @@ def test_approve_execute_rejects_invalid_or_unauthorized_requests(review, fault)
         headers, status = {"Origin": "https://foreign.example"}, 403
     else:
         headers, status = {"X-Dashboard-Token": "wrong"}, 403
-    assert browser.post("/api/response/review", json=request, headers=headers).status_code == status
+    reply = browser.post("/api/response/review", json=request, headers=headers)
+    if fault in {"stale", "policy"}:  # DASH-11: read again, to come back for a new approval; nothing granted
+        assert reply.status_code == 202 and reply.json()["renewing"] is True, reply.text
+    else:
+        assert reply.status_code == status, reply.text
     assert app.state.grants._grants == {}
     assert not hasattr(app.state, "executor_task")
     assert len(audit(journal)) == 1
@@ -263,8 +269,9 @@ def test_final_check_after_asynchronous_reads(review, monkeypatch, fault):
             app.state.investigation_state["report"] = dict(app.state.investigation_state["report"])
         return result
     monkeypatch.setattr(WarehouseResponseEvidence, "is_current", changed)
-    assert browser.post("/api/response/review", json=request).status_code == 409
-    assert len(audit(journal)) == 1
+    reply = browser.post("/api/response/review", json=request)
+    assert reply.status_code == 409 or (reply.status_code == 202 and reply.json()["renewing"] is True), reply.text
+    assert len(audit(journal)) == 1 and app.state.grants._grants == {}
 
 
 def test_simultaneous_reviews_are_one_use(review, monkeypatch):

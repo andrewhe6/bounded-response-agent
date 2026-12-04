@@ -148,37 +148,53 @@ def test_follow_prints_the_loop_and_answers_what_waits(s):
 
 
 class Answers:
-    """An instance that answers each request in turn (FIX-10)."""
+    """An instance that answers each request in turn, and lists the answers it took while a step ran (DASH-11)."""
     system = "signin"
 
-    def __init__(self, answers):
-        self.answers, self.calls = list(answers), 0
+    def __init__(self, answers, answering=()):
+        self.answers, self.calls, self.answering = list(answers), 0, list(answering)
 
     def call(self, method, path, body=None):
         self.calls += 1
         return self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
 
+    def get(self, path):
+        if path == "/api/inbox":
+            return {"answering": [{"id": item, "choice": "approve"} for item in self.answering[:1]]}
+        if path == "/api/executor":
+            return {"status": "verified", "message": "the control took effect"}
+        return {}
+
 
 ROW = {"where": "inbox", "id": "OP-00000000F100", "proposal": {}}
-BUSY = (409, {"error": "Bounded Response is busy with another stage; approve it again in a moment.", "busy": True})
+QUEUED = (202, {"queued": True, "id": ROW["id"], "choice": "approve",
+                "message": "Approved: disable_account -> dana runs as soon as the current step ends."})
 
 
-def test_an_approval_waits_for_a_running_stage_then_is_sent_again():
-    agent, said, slept = Answers([BUSY, BUSY, (200, {"status": "ok"})]), [], []
-    assert terminal.send_when_free(agent, ROW, "approve", say=said.append, sleep=slept.append) == (200, {"status": "ok"})
-    assert agent.calls == 3 and slept == [2, 2]
-    assert len(said) == 1 and "busy with another stage" in said[0] and "5 minutes" in said[0]
+def test_an_answer_given_while_a_step_runs_is_sent_once_and_its_outcome_follows():
+    """DASH-11: never `busy`, never sent again: taken at once, it runs as soon as the step ends, then its outcome."""
+    agent, said, slept = Answers([QUEUED], answering=[ROW["id"], ROW["id"]]), [], []
+
+    def sleep(seconds):
+        slept.append(seconds)
+        if agent.answering:
+            agent.answering.pop(0)
+    assert terminal.answer(agent, ROW, "approve", said.append, sleep=sleep) == 0
+    assert agent.calls == 1 and said[0] == QUEUED[1]["message"]
+    assert said[-1].startswith("Applied and verified") and not any("busy" in line for line in said)
 
 
-def test_an_approval_still_busy_after_five_minutes_approves_nothing():
-    """Five minutes covers a whole analysis: found live with the range, one took nearly two."""
-    agent = Answers([BUSY])
-    status, reply = terminal.send_when_free(agent, ROW, "approve", sleep=lambda seconds: None)
-    assert status == 409 and "nothing was approved" in reply["error"] and "after 5 minutes" in reply["error"]
-    assert agent.calls == 151  # at 0, 2, ... 300 seconds
+def test_an_approval_the_system_moved_on_from_says_it_comes_back():
+    renewing = (202, {"renewing": True, "id": ROW["id"], "message": "Your approval couldn't be confirmed against the "
+                      "system as it is now, so Bounded Response reads it again."})
+    agent, said = Answers([renewing]), []
+    assert terminal.answer(agent, ROW, "approve", said.append, sleep=lambda seconds: None) == 0
+    assert agent.calls == 1 and said == [renewing[1]["message"]]
 
 
-def test_a_refusal_that_isnt_busy_is_answered_at_once():
-    agent = Answers([(409, {"error": "No waiting request has that ID: it was answered, replaced or expired."})])
-    status, reply = terminal.send_when_free(agent, ROW, "approve", sleep=lambda seconds: None)
-    assert status == 409 and agent.calls == 1 and "replaced" in reply["error"]
+def test_a_refusal_is_answered_at_once():
+    agent, said = Answers([(409, {"error": "No waiting request has that ID: it was answered, replaced or expired."})]), []
+    assert terminal.answer(agent, ROW, "approve", said.append, sleep=lambda seconds: None) == 1
+    assert agent.calls == 1 and "replaced" in said[0]
+
+

@@ -100,6 +100,7 @@ missing. Two rules shape the layout:
 | `analysis.py` | Runs an analysis |
 | `review.py` | Approve, reject, choose another option, re-think |
 | `inbox.py` | The inbox |
+| `answers.py` | Answers taken at once (DASH-11): one given while a step runs runs as soon as it ends; a request the system moved on from is read again |
 | `autonomy_wiring.py` | The mode, the automatic checks and the policy grant |
 | `contain.py` | Contain first (D73): a named rule's flag answered at once with trusted code's pick, under the automatic checks |
 | `side.py` | Analyses side by side (SPEED-4): separate activity, flagged while an analysis runs, analyzed beside it in an incident of its own |

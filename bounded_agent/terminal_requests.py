@@ -14,8 +14,7 @@ from bounded_agent.terminal_client import Agent, Unreachable
 
 
 OUTCOME_SECONDS = 90         # how long approve waits for the control's verified outcome
-BUSY_SECONDS = 300           # FIX-10: how long an approval waits for a stage that is running (a whole analysis)
-BUSY_POLL_SECONDS = 2
+TURN_SECONDS = 600           # DASH-11: how long approve waits for an answer taken while a step ran to run
 MONITORING = "continue_monitoring"
 
 
@@ -62,6 +61,12 @@ def waiting_in(agent: Agent) -> list[dict[str, Any]]:
     return waiting(agent.system, agent.get("/api/response"), agent.get("/api/inbox"), agent.get("/api/rollback"))
 
 
+def answerable(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """DASH-11: what a person can answer now; a request whose incident is still being decided (D69) shows once it is
+    done."""
+    return [row for row in rows if not row.get("deciding")]
+
+
 def show(row: dict[str, Any], say: Callable[[str], None]) -> None:
     say(f"{row['system']}  {row['id']}  {row['action']} -> {row['target']}  ({row['values']})")
     say(f"  why you: {row['why']}")
@@ -70,8 +75,8 @@ def show(row: dict[str, Any], say: Callable[[str], None]) -> None:
     for line in row.get("techniques") or []:  # T8: what it counters, from D3FEND
         say(f"  {line}")
     say(f"  evidence: {', '.join(row['events']) or 'none named'}; expires {row['expires_at'] or 'with its evidence'}")
-    if row.get("deciding"):  # D69: not answerable yet
-        say(f"  not yet: {row['deciding']} is still deciding this incident; answer it once it is done")
+    if (row.get("proposal") or {}).get("renewed"):  # DASH-11: read again after its approval
+        say(f"  note: {row['proposal']['renewed']}")
 
 
 def dismiss_expired(action_id: str, found: list[Agent], say: Callable[[str], None]) -> int:
@@ -96,6 +101,10 @@ def _find(action_id: str, found: list[Agent], say: Callable[[str], None]) -> tup
         except Unreachable as problem:
             say(str(problem))
             continue
+        if row is not None and row.get("deciding"):  # D69: it shows once the Response agent is done
+            say(f"{action_id[:40]} isn't ready yet: {row['deciding']} is still deciding its incident. It shows in "
+                "bounded-agent requests once you can answer it.")
+            return None
         if row is not None:
             return agent, row
     if found:
@@ -118,24 +127,15 @@ def send(agent: Agent, row: dict[str, Any], choice: str, reason: str | None = No
                                                         "target": item["target"], "choice": choice})
 
 
-def send_when_free(agent: Agent, row: dict[str, Any], choice: str, reason: str | None = None, *,
-                   sleep: Callable[[float], None] = time.sleep, say: Callable[[str], None] | None = None,
-                   seconds: int = BUSY_SECONDS) -> tuple[int, Any]:
-    """`send`, and while Bounded Response is busy with another stage (FIX-10), wait for it and send it again,
-    for at most `seconds`; past that, nothing is approved and the answer says so."""
-    waited = 0
-    while True:
-        status, reply = send(agent, row, choice, reason)
-        if not (status == 409 and type(reply) is dict and reply.get("busy") is True):
-            return status, reply
-        if waited >= seconds:
-            return status, {**reply, "error": f"Bounded Response was still busy with another stage after {seconds // 60} "
-                                              "minutes, so nothing was approved: approve it again when that stage ends."}
-        if say is not None and waited == 0:
-            say(f"Bounded Response is busy with another stage: the approval waits for it, at most {seconds // 60} "
-                "minutes, and goes as soon as it ends ...")
-        sleep(BUSY_POLL_SECONDS)
-        waited += BUSY_POLL_SECONDS
+def wait_for_turn(agent: Agent, action_id: str, *, sleep: Callable[[float], None],
+                  seconds: float = TURN_SECONDS) -> bool:
+    """DASH-11: an answer taken while a step ran runs as soon as it ends; True once it has run."""
+    deadline = time.monotonic() + seconds
+    while any(item.get("id") == action_id for item in agent.get("/api/inbox").get("answering") or []):
+        if time.monotonic() > deadline:
+            return False
+        sleep(1.0)
+    return True
 
 
 def outcome(agent: Agent, row: dict[str, Any], say: Callable[[str], None], *, sleep: Callable[[float], None],
@@ -161,10 +161,20 @@ def outcome(agent: Agent, row: dict[str, Any], say: Callable[[str], None], *, sl
 
 def answer(agent: Agent, row: dict[str, Any], choice: str, say: Callable[[str], None], *,
            reason: str | None = None, sleep: Callable[[float], None] = time.sleep) -> int:
-    status, reply = send_when_free(agent, row, choice, reason, sleep=sleep, say=say)
+    status, reply = send(agent, row, choice, reason)
     if status not in (200, 202):
         say(f"Refused: {(reply or {}).get('error', 'Bounded Response refused it') if type(reply) is dict else 'no answer'}")
         return 1
+    if type(reply) is dict and reply.get("renewing"):  # DASH-11: the activity went on; it comes back to approve again
+        say(reply.get("message", ""))
+        return 0
+    if type(reply) is dict and reply.get("queued"):  # DASH-11: taken now, run as soon as the current step ends
+        say(reply.get("message", ""))
+        if not wait_for_turn(agent, row["id"], sleep=sleep):
+            say(f"It still waits for the current step: bounded-agent follow {agent.system} shows what comes of it.")
+            return 0
+        if choice != "approve":
+            return 0
     if choice == "approve":
         return outcome(agent, row, say, sleep=sleep)
     say("Rejected: nothing changes." if row["where"] != "undo" else "Rejected: the control stays in effect.")

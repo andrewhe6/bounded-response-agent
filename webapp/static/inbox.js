@@ -17,13 +17,15 @@ export function requestWords(item) {
   return [actionLabel(item.action), item.target, ...parameters, minutes].filter(Boolean).join(' · ');
 }
 
-// Z1d (pure): how many things wait for a person, for the page's title: the card, the inbox and an undo or repair.
+// Z1d (pure): how many things a person can answer now, for the page's title and the sidebar: the card, the inbox
+// and an undo or repair (DASH-11: not one whose incident is still being decided, D69).
 export function waitingCount(overview) {
   const response = overview.response || {};
   const proposal = response.proposal || {};
-  const card = response.status === 'completed' && proposal.approval_required === true && !response.operator_choice ? 1 : 0;
+  const card = response.status === 'completed' && proposal.approval_required === true && !response.operator_choice
+    && proposal.action !== 'continue_monitoring' && !response.deciding ? 1 : 0;
   const restore = overview.restore && overview.restore.status === 'proposed' ? 1 : 0;
-  return card + restore + ((overview.inbox && overview.inbox.waiting) || []).length;
+  return card + restore + ((overview.inbox && overview.inbox.waiting) || []).filter((item) => !item.deciding).length;
 }
 
 export function pageTitle(overview) {

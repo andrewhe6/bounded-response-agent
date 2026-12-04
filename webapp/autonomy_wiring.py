@@ -234,6 +234,8 @@ class AutonomyWiring(Stage):
         withdrawn: list[str] = []
         if self.clear_inbox(reason):
             withdrawn.append("the waiting requests")
+        if self.drop_answers():
+            withdrawn.append("the answers that waited to run")
         if self.grant is not None:
             withdrawn.append("the held grant")
         self.grant = None

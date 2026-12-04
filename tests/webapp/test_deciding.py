@@ -65,13 +65,16 @@ def test_a_request_cant_be_answered_while_its_incident_is_being_decided(s, monke
     for choice in ("approve", "reject"):
         reply = s.browser.post("/api/inbox/review", json={"action_id": made["action_id"], "choice": choice})
         assert reply.status_code == 409 and reply.json()["deciding"] == "the Response agent", reply.text
-    # the terminal and the hub see it too
+    # DASH-11: the terminal and the hub don't offer it until it can be answered, and say that it will show
     rows = terminal.waiting("signin", s.browser.get("/api/response").json(), s.browser.get("/api/inbox").json(), {})
+    assert made["action_id"] in [row["id"] for row in rows]
+    assert made["action_id"] not in [row["id"] for row in terminal.answerable(rows)]
     said = []
-    terminal.show(next(row for row in rows if row["id"] == made["action_id"]), said.append)
-    assert said[-1].startswith("  not yet: the Response agent is still deciding this incident")
+    assert terminal.requests(None, said.append, found=[agent_for(s)]) == 0
+    assert any("once the Response agent is done deciding" in line for line in said), said
+    assert not any(made["action_id"] in line for line in said)
     row = hub.describe(agent_for(s).record, agent_for(s))
-    assert any(item["deciding"] == "the Response agent" for item in row["waiting"])
+    assert made["action_id"] not in [item["id"] for item in row["waiting"]] and row["deciding"] == 1
     time.sleep(0.3)
     gate.set()
     s.browser.portal.call(lambda: task)

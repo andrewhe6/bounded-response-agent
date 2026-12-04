@@ -4,7 +4,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { BUSY_SECONDS, postWhenFree } from '../../webapp/static/api.js';
 import { actionLabel, countdown, localTime, preconditionLabel, rate, RULES, seconds, setLabels, shortId, zoneLabel } from '../../webapp/static/format.js';
 import { besideText, modeView, reviewDestination, stageText, writeState } from '../../webapp/static/header.js';
 import { answeredNotice, choices, counters, evidenceNotice, listed, past, techniquesSeen, unreviewed, windowNotice } from '../../webapp/static/response.js';
@@ -14,7 +13,7 @@ import { mapModel } from '../../webapp/static/map.js';
 import { nextStep, pipelineSteps, stepSeconds, timingLine } from '../../webapp/static/pipeline.js';
 import { stepRows, stepsShown } from '../../webapp/static/steps.js';
 import { VIEW_NAMES, viewFor } from '../../webapp/static/views.js';
-import { turnItems } from '../../webapp/static/yourturn.js';
+import { answeredWords, turnItems } from '../../webapp/static/yourturn.js';
 import { nextTheme, themeLabel } from '../../webapp/static/view.js';
 import { decisionModel } from '../../webapp/static/tabs/history.js';
 import { hourly } from '../../webapp/static/tabs/model.js';
@@ -357,27 +356,6 @@ test('the card says what each option counters, from D3FEND, and that a technique
   assert.deepEqual(techniquesSeen({}), []);
 });
 
-test('an approval given while another stage runs waits for it, then is sent again (FIX-10)', async () => {
-  globalThis.document = { querySelector: () => null };
-  const answers = [{ ok: false, status: 409, body: { error: 'busy', busy: true } }, { ok: true, status: 200, body: { done: true } }];
-  let calls = 0;
-  globalThis.fetch = async () => {
-    const answer = answers[Math.min(calls, answers.length - 1)];
-    calls += 1;
-    return { ok: answer.ok, status: answer.status, json: async () => answer.body };
-  };
-  const told = [];
-  const reply = await postWhenFree('/api/inbox/review', { action_id: 'OP-1', choice: 'approve' },
-    { onWait: () => told.push('waiting'), pause: async () => {} });
-  assert.deepEqual(reply, { done: true });
-  assert.equal(calls, 2);
-  assert.deepEqual(told, ['waiting']);
-  calls = 0;
-  answers.splice(1);
-  await assert.rejects(postWhenFree('/api/inbox/review', {}, { pause: async () => {} }), /still busy/);
-  assert.equal(calls, BUSY_SECONDS / 2 + 1);
-});
-
 test('SPEED-1: each step says how long it took, and the incident its totals', () => {
   assert.equal(seconds(0.42), '0.4 s');
   assert.equal(seconds(12.4), '12 s');
@@ -409,12 +387,18 @@ test('DASH-4: everything that waits, in one place, and the theme switch', () => 
   const items = turnItems({
     response: { status: 'completed', proposal, operator_choice: null, deciding: 'the Response agent' },
     inbox: { waiting: [{ action_id: 'OP-2', action: 'block_client', target: '198.51.100.7', why: ['it always needs approval'] }],
-      approving: 'OP-2' },
+      answering: [{ id: 'OP-2', choice: 'approve' }] },
     restore: { status: 'proposed', proposal: { rollback_id: 'RBK-1', action: 'allow_client', target: '198.51.100.7', kind: 'undo',
       reverses: 'block_client' } } });
-  assert.deepEqual(items.map((item) => [item.kind, item.id]), [['card', 'OP-1'], ['inbox', 'OP-2'], ['undo', 'RBK-1']]);
-  assert.equal(items[0].deciding, 'the Response agent');
-  assert.equal(items[1].approving, true);
+  // DASH-11: the card's proposal, still being decided, shows once it can be answered; an answer taken while a step
+  // ran says so instead of its buttons
+  assert.deepEqual(items.map((item) => [item.kind, item.id]), [['inbox', 'OP-2'], ['undo', 'RBK-1']]);
+  assert.equal(items[0].answered, 'approve');
+  assert.equal(items[1].answered, null);
+  assert.equal(answeredWords('approve'), 'Approved: it runs as soon as the current step ends.');
+  assert.match(answeredWords('reject'), /^Rejected: Bounded Response takes it as soon as the current step ends/);
+  assert.equal(waitingCount({ response: { status: 'completed', proposal, deciding: 'the Response agent' } }), 0);
+  assert.equal(waitingCount({ response: { status: 'completed', proposal } }), 1);
   assert.deepEqual(turnItems({ response: { status: 'completed', proposal: { ...proposal, action: 'continue_monitoring' } } }), []);
   assert.deepEqual(turnItems({ response: { status: 'completed', proposal, operator_choice: 'approve' } }), []);
   assert.deepEqual(turnItems({}), []);

@@ -53,15 +53,16 @@ function request(system, item) {
       + `Expires ${item.expires_at || 'with its evidence'}.`),
     (item.past || []).length ? h('ul', { class: 'muted' }, item.past.map((line) => h('li', null, line))) : null,
     (item.techniques || []).length ? h('ul', { class: 'muted' }, item.techniques.map((line) => h('li', null, line))) : null,
-    item.deciding ? h('p', { class: 'notice deciding' }, `${item.deciding} is still deciding this incident: you can answer once it is done.`) : null,
-    h('p', null,
-      h('button', { type: 'button', disabled: Boolean(item.deciding), onclick: () => post('/api/answer', { system, id: item.id, choice: 'approve' }) },
-        'Approve'),
-      h('button', { type: 'button', class: 'ghost', disabled: Boolean(item.deciding), onclick: async () => {
-        const reason = await askReason(item);
-        if (reason === null) return;
-        await post('/api/answer', { system, id: item.id, choice: 'reject', ...(reason ? { reason } : {}) });
-      } }, 'Reject')));
+    item.renewed ? h('p', { class: 'notice' }, item.renewed) : null,
+    item.answered ? h('p', { class: 'notice' }, item.answered === 'approve'  // DASH-11: taken, it runs after this step
+      ? 'Approved: it runs as soon as the current step ends.' : 'Rejected: Bounded Response takes it as soon as the current step ends.')
+      : h('p', null,
+        h('button', { type: 'button', onclick: () => post('/api/answer', { system, id: item.id, choice: 'approve' }) }, 'Approve'),
+        h('button', { type: 'button', class: 'ghost', onclick: async () => {
+          const reason = await askReason(item);
+          if (reason === null) return;
+          await post('/api/answer', { system, id: item.id, choice: 'reject', ...(reason ? { reason } : {}) });
+        } }, 'Reject')));
 }
 
 // Z1d: what expired unanswered, until it is dismissed (at most a day).
@@ -182,8 +183,14 @@ function modeWords(mode) {
 }
 
 function waitingFor(row, running) {
+  const held = row.deciding || 0;
   return [row.waiting.length ? row.waiting.map((item) => request(row.system, item))
-    : h('p', { class: 'muted' }, running ? 'Nothing waits for you.' : `Start it: bounded-agent start ${row.system}`),
+    : h('p', { class: 'muted' }, !running ? `Start it: bounded-agent start ${row.system}`
+      : held || (row.renewing || []).length ? 'Nothing to answer just now.' : 'Nothing waits for you.'),
+  (row.renewing || []).map((item) => h('p', { class: 'notice' }, `Being read again: ${item.action} → ${item.target}. The `
+    + 'activity went on after you approved, so it comes back here on newer evidence for you to approve once more.')),
+  held ? h('p', { class: 'muted' }, `${held === 1 ? 'A request shows' : `${held} requests show`} here once the Response `
+    + 'agent is done deciding its incident.') : null,
   lapsed(row)];
 }
 

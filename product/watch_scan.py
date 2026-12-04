@@ -54,6 +54,13 @@ class WatchScan(WatchState):
         """Flagged activity, or Bounded Response's own second look, waits for an analysis."""
         self.pending.append({"id": identifier, "event": event, "at": self.clock().isoformat(), **fields})
 
+    def look_again(self, identifier: str, words: str) -> None:
+        """DASH-11: Bounded Response's own second look, asked by the server (a request whose approval found the system
+        changed under it); once for each request."""
+        if not any(item["id"] == identifier for item in self.pending):
+            self._flag(identifier)
+            self.note("agent", words)
+
     def _step_flag(self, rule: str, summary: str) -> None:
         """DASH-2: the Detection agent's flag, as a step on its incident."""
         if self.incidents is not None:

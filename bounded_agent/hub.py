@@ -90,8 +90,17 @@ def describe(record: systems.Attached, agent: terminal.Agent | None) -> dict[str
     row["timing"] = {"incident_id": timed.get("incident_id"), "lines": list(timed.get("lines") or [])[:20]} if timed else None
     waiting = terminal.waiting(record.system, overview.get("response") or {}, overview.get("inbox") or {},
                                overview.get("restore") or {})
-    row["waiting"] = [{key: item.get(key) for key in ("id", "where", "action", "target", "values", "why", "past",
-                                                      "techniques", "events", "expires_at", "deciding")} for item in waiting]
+    # DASH-11: what can be answered now, an answer taken while a step ran, a request read again, and how many more
+    # show once the Response agent is done deciding their incident (D69)
+    inbox = overview.get("inbox") or {}
+    answered = {item.get("id"): item.get("choice") for item in inbox.get("answering") or []}
+    ready = terminal.answerable(waiting)
+    row["waiting"] = [{**{key: item.get(key) for key in ("id", "where", "action", "target", "values", "why", "past",
+                                                         "techniques", "events", "expires_at")},
+                       "renewed": (item.get("proposal") or {}).get("renewed"), "answered": answered.get(item["id"])}
+                      for item in ready]
+    row["deciding"] = len(waiting) - len(ready)
+    row["renewing"] = [{key: item.get(key) for key in ("id", "action", "target")} for item in inbox.get("renewing") or []]
     return row
 
 
@@ -140,13 +149,16 @@ class Hub:
             return 502, {"error": str(problem)}
         if row is None:
             return 409, {"error": "Nothing waits with that ID: it was answered, replaced or expired."}
-        status, reply = terminal.send_when_free(agent, row, data["choice"], reason, sleep=self.sleep)
+        if row.get("deciding"):  # D69: it shows once the Response agent is done deciding its incident
+            return 409, {"error": "The Response agent is still deciding this incident: answer it once it shows again."}
+        status, reply = terminal.send(agent, row, data["choice"], reason)
         if status not in (200, 202):
             return 409, {"error": (reply or {}).get("error", "Bounded Response refused it.") if type(reply) is dict
                          else "Bounded Response didn't answer."}
+        said = reply.get("message") if type(reply) is dict and (reply.get("queued") or reply.get("renewing")) else None
         return 200, {"answered": data["choice"], "system": agent.system, "id": row["id"],
-                     "message": "Approved: Bounded Response applies and verifies it." if data["choice"] == "approve"
-                     else "Rejected: nothing changes."}
+                     "message": said or ("Approved: Bounded Response applies and verifies it." if data["choice"] == "approve"
+                                         else "Rejected: nothing changes.")}
 
     def dismiss(self, data: Any) -> tuple[int, dict[str, Any]]:
         """Z1d: one expired request of one listed system has been seen."""

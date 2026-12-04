@@ -87,7 +87,8 @@ def test_the_agents_steps_show_as_they_happen_and_a_models_text_stays_text(dash,
 
 
 def test_no_button_decides_while_the_response_agent_works(dash, page, monkeypatch):
-    """DASH-3 (D69): a request of the incident the Response agent is deciding shows greyed out, with why."""
+    """DASH-3 (D69): a request of the incident the Response agent is deciding can't be answered; DASH-11: it isn't
+    offered at all until it can be, and one line says it will show."""
     import asyncio
     import threading
 
@@ -111,9 +112,10 @@ def test_no_button_decides_while_the_response_agent_works(dash, page, monkeypatc
     for _ in range(2):
         dash.run(dash.app.state.watch.tick())
     inbox = page.locator("#your-turn")
-    expect(inbox).to_contain_text("is still deciding this incident", timeout=15000)
+    expect(inbox).to_contain_text("once the Response agent is done deciding its incident", timeout=15000)
     for name in ("Approve", "Reject"):
-        expect(inbox.get_by_role("button", name=name)).to_be_disabled()
+        expect(inbox.get_by_role("button", name=name)).to_have_count(0)
+    expect(page.locator("#nav-waiting")).to_be_hidden()  # nothing to answer yet
     gate.set()
     expect(inbox.get_by_role("button", name="Approve")).to_be_enabled(timeout=15000)
     assert page.problems == []

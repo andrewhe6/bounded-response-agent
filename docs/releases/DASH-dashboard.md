@@ -244,3 +244,44 @@ it, the address names it, Back returns, the Now link counts what waits, a card's
 shows the hub opening on the system that has something waiting, alone), with axe-core's rules on every view in both
 themes and on the hub; the Node tests (32) for the address-to-view mapping and when the steps show. No live model
 call.
+
+## Answers taken at once (DASH-11, 2026-12-03)
+
+Trying the range by hand, Person A approved an undo while an analysis ran and got *"Bounded Response is busy with
+another stage: the undo waits for its next boundary, at most 5 minutes."* They asked that it never appear: each
+answer should stand on its own, the operator shouldn't be asked anything while an agent is still at work on it, and an
+approval or a rejection should simply lead to the Execution agent acting or the Response agent proposing again. Their
+answers before it was built: an answer is taken at once and done after; when the system changed under an approval, the
+request comes back to be approved once more (no approval carries over); a request still being decided is hidden until
+it can be answered; committed to pull request #37.
+
+What changed:
+
+- **Taken at once.** An approval or a rejection of a request, an undo or a repair, given while an analysis, a control
+  or an undo runs, is no longer answered `busy` and sent again by every client (FIX-10's design). The server takes it
+  (202, with what happens next) and runs it itself as soon as that step ends: before the watch's next scan, or at a
+  running analysis's boundary between stages (SPEED-4). Its card says *Approved: it runs as soon as the current step
+  ends* instead of offering its buttons. Until it runs, the watch starts no new analysis or follow-up, for at most
+  about five minutes. A rejection is taken the same way, so its re-think runs once the step ends instead of being
+  skipped. Observe only, a reference change and disabling the instance drop what is queued.
+- **The same checks.** A queued answer runs through its own route's checks: the gate, the review and a grant bound to
+  the request's evidence as it is then. It names the proposal it was given for, and never applies to a newer proposal
+  of the same request, which waits for the person.
+- **Read again, not refused.** An approval that finds the system changed under its request (the attack went on, a new
+  run) grants nothing, as before, but is no longer an error: Bounded Response reads it again at once (its own second
+  look), and the same request comes back under the same ID on the latest evidence, saying so, for the person to
+  approve once more. Meanwhile *Your turn* says it is being read again.
+- **Only what can be answered.** A request whose incident the Response agent is still deciding (D69) isn't offered on
+  the page, in the hub or by `requests` and `follow`; each says that one more will show. The Now link and the page's
+  title count only what can be answered.
+- The terminal and the hub send an answer once, and print or show what Bounded Response says it does; `approve` waits
+  for a queued approval to run, then reports its real outcome.
+
+Recorded: D69 amended (no place offers a request while it is being decided), threat-model T59 (an answer that runs
+after the person gave it), [answering-requests.md](../parts/answering-requests.md).
+
+Checks: `tests/webapp/test_answers.py` (an undo approved during an analysis runs after it; a rejection taken while a
+stage runs; a card approval while a control runs; an approval the system moved on from comes back under its ID and is
+approved again), the inbox's tests rewritten for answers taken at once (including the one between an analysis's
+stages, now run by nobody sending it again), the terminal's, the deciding tests (the request hidden in each place),
+and the browser check that no button decides while the Response agent works. No live model call.

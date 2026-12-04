@@ -296,6 +296,8 @@ class Analysis(Stage):
         try:
             deadline = monotonic() + BOUNDARY_SECONDS
             while monotonic() < deadline or controlling():
+                if not side:
+                    await self.drain_answers()  # DASH-11: the answers that waited for this boundary go now
                 if not holding() and not controlling():
                     break
                 await asyncio.sleep(0.2)

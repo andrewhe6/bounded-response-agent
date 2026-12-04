@@ -257,29 +257,29 @@ class Restore(Stage):
         """P2.6b: an exact operator approval issues a one-use rollback grant and runs it."""
         if not self.authorized(request):
             return JSONResponse({"error": "Local dashboard token required."}, status_code=403)
+        try:
+            data = await self.read_body(request)
+            if (type(data) is not dict or set(data) != {"rollback_id", "action", "target", "choice"}
+                    or any(type(value) is not str for value in data.values())
+                    or data["choice"] not in {"approve", "reject"}):
+                raise ValueError
+        except (ValueError, TypeError, UnicodeError):
+            return JSONResponse({"error": "Invalid rollback review."}, status_code=400)
+        return await self.answer_rollback(data, self.source_of(request))
+
+    async def answer_rollback(self, data: dict[str, Any], source: str) -> Any:
+        """The operator's answer to the waiting undo or repair, from a route or from the queue of answers (DASH-11):
+        taken now while another step runs, and run as soon as it ends."""
         async with self.review_lock:
-            try:
-                data = await self.read_body(request)
-                if (type(data) is not dict or set(data) != {"rollback_id", "action", "target", "choice"}
-                        or any(type(value) is not str for value in data.values())
-                        or data["choice"] not in {"approve", "reject"}):
-                    raise ValueError
-            except (ValueError, TypeError, UnicodeError):
-                return JSONResponse({"error": "Invalid rollback review."}, status_code=400)
             rollback = self.rollback_state["proposal"]
             matching = (rollback is not None and self.rollback_state["status"] == "proposed"
                         and all(data[key] == rollback[key] for key in ("rollback_id", "action", "target")))
-            if (matching and data["choice"] == "approve" and self.analysis_between()
-                    and self.executor_state["status"] != "running" and self.rollback_state["status"] != "running"):
-                # SPEED-4, as FIX-10 for a request: `busy`, sent again by every client, and the analysis holds at
-                # its next boundary between stages for it
-                self.hold_for_approval(data["rollback_id"])
-                return JSONResponse({"error": "Bounded Response is busy with another stage; approve it again in a "
-                                              "moment.", "busy": True}, status_code=409)
-            if not matching or self.rollback_busy():
+            if matching and self.answer_busy("undo"):
+                return self.queue_answer("undo", data["rollback_id"], data["choice"], data, source,
+                                         f"{rollback['action']} -> {rollback['target']}")
+            if not matching:
                 return JSONResponse({"error": "No matching rollback proposal is pending."}, status_code=409)
             repair = rollback["kind"] == "repair"
-            source = self.source_of(request)
             refusal = self.write_refusal() if data["choice"] == "approve" else None
             if refusal is not None:
                 return JSONResponse({"error": refusal}, status_code=409)

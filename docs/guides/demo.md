@@ -222,8 +222,8 @@ after about 20 seconds there is an answer. The sidebar on the left moves between
    it needs you, and a shortcut takes you to **Your turn**. The sidebar's **Now** counts what waits.
 2. **Your turn**: everything that waits for you (a proposal, a request, an undo or a repair), one card each, with
    the page's only Approve and Reject buttons. A card says what it stops and what it costs; its **Details** show why,
-   every option and the evidence. A request whose incident the Response agent is still deciding is greyed out until
-   it is done.
+   every option and the evidence. A request whose incident the Response agent is still deciding shows once it is
+   done. An answer given while another step runs is taken at once and runs as soon as that step ends.
 3. **Current incident**: its stages with their times, its **Decision** and its **Result** once there is one, and
    **What the agents are doing**, each agent's steps as they happen. **In effect** lists the controls that hold now.
 4. **Records** in the sidebar: the incidents, the decision history, the evidence, the activity log and the audit.

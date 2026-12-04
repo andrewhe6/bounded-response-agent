@@ -1,29 +1,34 @@
 // Your turn (DASH-4): everything that waits for you, in one place at the top, with the page's only Approve and Reject
 // buttons: the Response agent's proposal, the requests waiting in the inbox, and an undo or a repair. Each is one card
 // (DASH-10): what it is, what it stops and costs, the buttons, and a Details fold with why and every option. Each is
-// checked again before anything runs; a request whose incident is still being decided shows greyed out, with why (D69).
+// checked again before anything runs. DASH-11: a request shows only once it can be answered (D69: not while the
+// Response agent decides its incident); an answer given while a step runs is taken at once and says so on its card;
+// a request read again because the activity went on says why, and comes back to be approved once more.
 
 import { byId, fill, h, show } from './dom.js';
 import { actionLabel, localTime } from './format.js';
-import { decidingWords, requestWords } from './inbox.js';
+import { requestWords } from './inbox.js';
 import { cardSummary, countdownSpan, proposalDetails } from './response.js';
 
-// Pure: what waits for you, oldest kind first: the card's proposal, the inbox, then an undo or a repair.
-export function turnItems(overview) {
+// Pure: everything that waits for you, oldest kind first: the card's proposal, the inbox, then an undo or a repair;
+// one whose incident the Response agent still decides is marked, and `turnItems` leaves it out.
+export function allTurns(overview) {
   const items = [];
   const response = overview.response || {};
   const proposal = response.proposal || null;
+  const inbox = overview.inbox || {};
+  const answered = (id) => ((inbox.answering || []).find((item) => item.id === id) || {}).choice || null;
   if (proposal && response.status === 'completed' && proposal.approval_required === true && !response.operator_choice
       && proposal.action !== 'continue_monitoring') {
-    items.push({ kind: 'card', id: proposal.action_id || proposal.proposal_id, words: requestWords(proposal),
-      why: 'the policy asks your approval for it', expires: proposal.expires_at,
-      deciding: response.deciding || null, approving: false, source: proposal });
+    const id = proposal.action_id || proposal.proposal_id;
+    items.push({ kind: 'card', id, words: requestWords(proposal),
+      why: 'the policy asks your approval for it', expires: proposal.expires_at, renewed: proposal.renewed || null,
+      deciding: response.deciding || null, answered: answered(id), source: proposal });
   }
-  const inbox = overview.inbox || {};
   for (const item of inbox.waiting || []) {
     items.push({ kind: 'inbox', id: item.action_id, words: requestWords(item), why: (item.why || []).join('; '),
-      expires: item.expires_at, deciding: item.deciding || null, approving: item.action_id === inbox.approving,
-      source: item, past: item.past || [], techniques: item.techniques || [] });
+      expires: item.expires_at, renewed: item.renewed || null, deciding: item.deciding || null,
+      answered: answered(item.action_id), source: item, past: item.past || [], techniques: item.techniques || [] });
   }
   const restore = overview.restore || {};
   if (restore.status === 'proposed' && restore.proposal) {
@@ -31,9 +36,20 @@ export function turnItems(overview) {
     items.push({ kind: 'undo', id: undo.rollback_id, words: `${actionLabel(undo.action)} · ${undo.target}`,
       why: undo.kind === 'repair' ? 'a service has failed: every repair needs your approval'
         : `it undoes ${actionLabel(undo.reverses)}: every undo needs your approval`,
-      expires: undo.expires_at, deciding: null, approving: false, source: undo });
+      expires: undo.expires_at, renewed: null, deciding: null, answered: answered(undo.rollback_id), source: undo });
   }
   return items;
+}
+
+// Pure: what you can answer now (DASH-11): a request whose incident is still being decided shows once it is done.
+export function turnItems(overview) {
+  return allTurns(overview).filter((item) => !item.deciding);
+}
+
+// Pure: what an answer taken while a step ran says on its card until it runs.
+export function answeredWords(choice) {
+  return choice === 'approve' ? 'Approved: it runs as soon as the current step ends.'
+    : 'Rejected: Bounded Response takes it as soon as the current step ends.';
 }
 
 const KIND = { card: 'Proposal', inbox: 'Request', undo: 'Undo or repair' };
@@ -71,7 +87,7 @@ export function setupKeys(act, when = () => true) {
       return;
     }
     const item = state.items[selectedIndex()];
-    if (!item.deciding && !item.approving) answer(item, state.act, key === 'a' ? 'approve' : 'reject');
+    if (!item.answered) answer(item, state.act, key === 'a' ? 'approve' : 'reject');
   });
 }
 
@@ -104,15 +120,14 @@ function card(item, overview, act, selectedId) {
     'aria-label': `${KIND[item.kind]}: ${item.words}` },
   h('div', { class: 'turn-head' }, h('span', { class: 'chip' }, KIND[item.kind]), h('strong', null, item.words),
     item.expires ? h('span', { class: 'muted' }, ' expires in ', countdownSpan(item.expires)) : null),
+  item.renewed ? h('p', { class: 'notice info' }, item.renewed) : null,
   item.kind === 'card' ? cardSummary(overview) : null,
   item.why ? h('p', { class: 'muted' }, `Why you: ${item.why}.`) : null,
-  item.deciding ? h('p', { class: 'notice info deciding' }, decidingWords(item.deciding)) : null,
-  item.approving ? h('p', { class: 'notice' }, 'Approved: it goes as soon as the stage that runs now ends.')
+  item.answered ? h('p', { class: 'notice ok' }, answeredWords(item.answered))
     : h('div', { class: 'actions' },
-      h('button', { type: 'button', disabled: Boolean(item.deciding), 'data-answer': 'approve',
-        onclick: () => answer(item, act, 'approve') }, 'Approve'),
-      h('button', { type: 'button', class: 'ghost', disabled: Boolean(item.deciding), 'data-answer': 'reject',
-        onclick: () => answer(item, act, 'reject') }, 'Reject')),
+      h('button', { type: 'button', 'data-answer': 'approve', onclick: () => answer(item, act, 'approve') }, 'Approve'),
+      h('button', { type: 'button', class: 'ghost', 'data-answer': 'reject', onclick: () => answer(item, act, 'reject') },
+        'Reject')),
   details(item, overview, act));
 }
 
@@ -127,8 +142,16 @@ export function renderYourTurn(overview, act) {
   fill(chipNode, `${items.length} waiting`);
   show(byId('your-turn-keys'), items.length > 0);
   byId('your-turn-panel').classList.toggle('waiting', items.length > 0);
+  const held = allTurns(overview).length - items.length;
+  const renewing = inbox.renewing || [];
   const list = items.length ? h('ul', { class: 'turns' }, items.map((item) => card(item, overview, act, selectedId)))
-    : h('p', { class: 'muted' }, 'Nothing waits for you. Bounded Response keeps watching.');
+    : h('p', { class: 'muted' }, held || renewing.length ? 'Nothing to answer just now.'
+      : 'Nothing waits for you. Bounded Response keeps watching.');
+  const coming = [
+    ...renewing.map((item) => h('p', { class: 'notice info' }, `Being read again: ${actionLabel(item.action)} · ${item.target}. `
+      + 'The activity went on after you approved, so it comes back here on newer evidence for you to approve once more.')),
+    held ? h('p', { class: 'muted' }, `${held === 1 ? 'A request shows' : `${held} requests show`} here once the Response `
+      + 'agent is done deciding its incident (its steps are under Current incident).') : null];
   const lapsed = inbox.expired || [];
   const expired = lapsed.length ? h('details', { class: 'notice' }, h('summary', null, `Expired unanswered (${lapsed.length})`),
     h('p', null, h('button', { type: 'button', class: 'ghost small', onclick: () => act.dismissAll() }, 'Dismiss all')),
@@ -139,5 +162,5 @@ export function renderYourTurn(overview, act) {
     h('ul', null, inbox.decided.map((item) => h('li', null,
       h('strong', null, item.state === 'denied' ? 'Denied: ' : 'Recommendation: '),
       `${actionLabel(item.operation)} ${item.target || ''} — ${item.reason || ''}`)))) : null;
-  fill(byId('your-turn'), list, expired, decided);
+  fill(byId('your-turn'), list, coming, expired, decided);
 }

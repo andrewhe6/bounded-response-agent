@@ -14,7 +14,6 @@ from datetime import datetime, timedelta, timezone
 from dashboard import tick
 from signin_dashboard import analyze, ATTACKER
 from signin_dashboard import s  # noqa: F401 - a fixture
-from webapp import inbox
 
 
 def waiting(s):
@@ -185,18 +184,22 @@ class Running:
         return False
 
 
-def test_an_approval_that_waits_for_a_stage_goes_before_the_next_analysis(s):
-    """Found live with the range: flags kept coming and each analysis began within a scan of the last one's end,
-    so an approval sent again every 2 s (FIX-10) found a stage running at every try until its minute ran out."""
+def test_an_approval_given_while_a_stage_runs_is_taken_at_once_and_runs_after_it(s):
+    """DASH-11: never `busy`. An approval given while an analysis runs is taken at once (202, saying what happens) and
+    runs before the watch's next scan once the analysis ended; meanwhile no new analysis or follow-up starts (found
+    live with the range: flags kept coming, and each analysis began within a scan of the last one's end)."""
     made = propose_a_disable(s)
     keep_failing(s)  # it moves to the inbox; a rate limit answers the new flag, and its follow-up is due later
     dashboard = s.app.state.dashboard
     body = {"action_id": made["action_id"], "choice": "approve"}
     s.app.state.analysis_task = Running()
     reply = s.browser.post("/api/inbox/review", json=body)
-    assert reply.status_code == 409 and reply.json()["busy"] is True
-    assert s.browser.get("/api/inbox").json()["approving"] == made["action_id"]  # no page offers to answer it again
-    s.app.state.analysis_task = None  # that analysis ends: the next scan would start another, but the approval waits
+    assert reply.status_code == 202 and reply.json()["queued"] is True, reply.text
+    assert reply.json()["message"].endswith("runs as soon as the current step ends.")
+    view = s.browser.get("/api/inbox").json()
+    assert view["approving"] == made["action_id"]  # no page offers to answer it again
+    assert view["answering"] == [{"id": made["action_id"], "choice": "approve"}]
+    s.app.state.analysis_task = None  # that analysis ends: the next scan would start another, but the approval goes first
     calls = list(s.calls)
     assert dashboard.approval_held()
     assert s.browser.portal.call(dashboard.watch_start_analysis) is False
@@ -204,31 +207,33 @@ def test_an_approval_that_waits_for_a_stage_goes_before_the_next_analysis(s):
     later = datetime.now(timezone.utc) + timedelta(hours=1)
     assert s.browser.portal.call(dashboard.watch_follow_up, later) is False
     assert s.calls == calls  # no model was called
-    reply = s.browser.post("/api/inbox/review", json=body)  # sent again: it goes now
-    assert reply.status_code == 200, reply.text
+    s.browser.portal.call(s.app.state.watch.tick)  # before the next scan, the approval runs: nobody sends it again
     s.browser.portal.call(lambda: s.app.state.executor_task)
     assert s.system.disabled == {"dana"} and not dashboard.approval_held()
-    assert s.browser.get("/api/inbox").json()["approving"] is None
+    assert s.browser.get("/api/inbox").json()["answering"] == []
 
 
-def test_a_hold_lapses_once_its_approval_stops_trying_and_never_outlasts_the_wait(monkeypatch):
+def test_a_queued_answer_holds_the_watch_a_while_at_most_and_observe_only_drops_it(s, monkeypatch):
+    from webapp import answers
+
     clock = [1000.0]
-    monkeypatch.setattr(inbox, "monotonic", lambda: clock[0])
-
-    class Holder(inbox.Inbox):
-        approval_hold = None
-
-    holder = Holder()
-    holder.hold_for_approval("OP-1")
-    clock[0] += inbox.HOLD_GAP_SECONDS - 1
-    assert holder.approval_held()
+    monkeypatch.setattr(answers, "monotonic", lambda: clock[0])
+    made = propose_a_disable(s)
+    keep_failing(s)
+    dashboard = s.app.state.dashboard
+    s.app.state.analysis_task = Running()
+    reply = s.browser.post("/api/inbox/review", json={"action_id": made["action_id"], "choice": "approve"})
+    assert reply.status_code == 202, reply.text
+    clock[0] += answers.HOLD_MAX_SECONDS - 1
+    assert dashboard.approval_held()
     clock[0] += 1
-    assert not holder.approval_held()  # no try since: nothing is being sent again
-    holder.hold_for_approval("OP-1")  # tried again later: a new hold
-    for second in range(2, 401, 2):  # tries every 2 s, past the senders' five minutes: they never stretch it
-        clock[0] += 2
-        holder.hold_for_approval("OP-1")
-        assert holder.approval_held() is (second < inbox.HOLD_MAX_SECONDS), second
+    assert not dashboard.approval_held()  # new activity is analyzed again; the answer still waits for its step
+    assert s.browser.get("/api/inbox").json()["answering"] == [{"id": made["action_id"], "choice": "approve"}]
+    assert s.browser.post("/api/autonomy", json={"mode": "observe_only"}).status_code == 200
+    assert s.browser.get("/api/inbox").json()["answering"] == []  # withdrawn with every pending authority
+    s.app.state.analysis_task = None
+    s.browser.portal.call(dashboard.drain_answers)
+    assert s.system.disabled == set()
 
 
 def test_a_rejection_with_no_rethink_says_why_on_the_incident(s):
@@ -245,11 +250,10 @@ def test_a_rejection_with_no_rethink_says_why_on_the_incident(s):
 
 
 def test_an_approval_goes_between_the_stages_of_a_running_analysis(s, monkeypatch):
-    """SPEED-4: an approval sent while an analysis runs goes once its Investigation stage ends, before its Response
+    """SPEED-4: an approval given while an analysis runs goes once its Investigation stage ends, before its Response
     stage, instead of after the whole analysis; the analysis then finds that the control changed the system under
     its capture, stops as stale, and the watch reads again."""
     import threading
-    import time
 
     from webapp import deps
 
@@ -270,15 +274,9 @@ def test_an_approval_goes_between_the_stages_of_a_running_analysis(s, monkeypatc
     task = s.app.state.analysis_task
     assert task is not None and not task.done(), s.calls
     body = {"action_id": made["action_id"], "choice": "approve"}
-    assert s.browser.post("/api/inbox/review", json=body).json()["busy"] is True  # held for the next boundary
-    gate.set()
-    for _ in range(100):
-        if dashboard.at_boundary:
-            break
-        time.sleep(0.05)
-    assert dashboard.at_boundary  # the Investigation stage ended; Response waits
-    reply = s.browser.post("/api/inbox/review", json=body)  # sent again, as every client does: it goes now
-    assert reply.status_code == 200, reply.text
+    reply = s.browser.post("/api/inbox/review", json=body)
+    assert reply.status_code == 202 and reply.json()["queued"] is True, reply.text  # DASH-11: taken now
+    gate.set()  # the Investigation stage ends: at its boundary the approval goes, sent by nobody again
     s.browser.portal.call(lambda: task)
     assert s.system.disabled == {"dana"} and not dashboard.at_boundary
     assert s.calls[-1] == "investigation"  # its Response stage never ran on the stale capture

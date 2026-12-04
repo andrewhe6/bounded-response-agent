@@ -45,11 +45,16 @@ class WatchWiring(Stage):
                                       start_analysis=self.watch_start_analysis,
                                       propose_undo=self.watch_propose_undo, incidents=self.incidents,
                                       store=self.store, settings=settings, detection=detection,
-                                      prepare=self.reconcile_operations, follow_up=self.watch_follow_up,
+                                      prepare=self.before_scan, follow_up=self.watch_follow_up,
                                       joins=self.joins_answered, contain=self.watch_contain,
                                       start_side=self.watch_start_side)
         self.app.state.watch = self.watch
         self.app.state.watch_task = None
+
+    async def before_scan(self) -> None:
+        """Before each scan: settle what a stopped server left (N7), then run the answers whose step ended (DASH-11)."""
+        await self.reconcile_operations()
+        await self.drain_answers()
 
     def watch_stages(self) -> dict[str, Any]:
         self.check_authority()  # N6: a reference change revokes pending authority before anything reads it

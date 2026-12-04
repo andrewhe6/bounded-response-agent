@@ -2,7 +2,7 @@
 // and refreshes while open. Every change to the system goes through the server's exact-approval routes; the page holds
 // no grant.
 
-import { BUSY_SECONDS, get, post, postWhenFree } from './api.js';
+import { get, post } from './api.js';
 import { byId, fill, h, show } from './dom.js';
 import { approvalBody, renderResponse } from './response.js';
 import { confirmDialog } from './dialog.js';
@@ -36,6 +36,23 @@ function reasonBox() {
       box],
     value: () => (box.value.trim() ? { reason: box.value.trim().slice(0, 300) } : {}),
   };
+}
+
+// DASH-11: what Bounded Response says it does with an answer it took while a step ran, or with a request it reads
+// again because the activity went on; an answer never comes back as "busy".
+function said(reply) {
+  return reply && (reply.queued || reply.renewing) && typeof reply.message === 'string' ? reply.message : null;
+}
+
+// DASH-11: what came of an answer that waited for a step, said once, as a notice.
+const noted = new Set();
+function answerNotes(view) {
+  for (const item of ((view && view.inbox) || {}).notes || []) {
+    const key = `${item.id} ${item.at}`;
+    if (noted.has(key)) continue;
+    noted.add(key);
+    addNotice('info', item.text);
+  }
 }
 
 const POLL_MS = 1000;
@@ -74,9 +91,9 @@ const actions = {
     const ok = await confirmDialog({ title: 'Approve and execute?', body: approvalBody(proposal),
       confirm: `Approve: ${actionLabel(proposal.action)}` });
     if (!ok) return;
-    await post('/api/response/review', { proposal_id: proposal.proposal_id, action: proposal.action,
+    const reply = await post('/api/response/review', { proposal_id: proposal.proposal_id, action: proposal.action,
       target: proposal.target, choice: 'approve', execute: true });
-    return `Approved: ${actionLabel(proposal.action)} on ${proposal.target}; the Execution agent applies it.`;
+    return said(reply) || `Approved: ${actionLabel(proposal.action)} on ${proposal.target}; the Execution agent applies it.`;
   }),
   reject: (proposal) => act(async () => {
     const note = reasonBox();
@@ -85,9 +102,9 @@ const actions = {
         + 'offers the next less disruptive option, or stops proposing.'),
         h('p', { class: 'lead' }, actionLabel(proposal.action)), ...note.parts] });
     if (!ok) return;
-    await post('/api/response/review', { proposal_id: proposal.proposal_id, action: proposal.action,
+    const reply = await post('/api/response/review', { proposal_id: proposal.proposal_id, action: proposal.action,
       target: proposal.target, choice: 'reject', ...note.value() });
-    return `Rejected: ${actionLabel(proposal.action)} on ${proposal.target}.`;
+    return said(reply) || `Rejected: ${actionLabel(proposal.action)} on ${proposal.target}.`;
   }),
   inbox: (item, choice) => act(async () => {
     const approve = choice === 'approve';
@@ -98,10 +115,9 @@ const actions = {
         ? 'It is checked again first; the Execution agent then applies exactly this, once.' : 'Nothing changes in the system.'),
         ...(approve ? [] : note.parts)] });
     if (!ok) return;
-    await postWhenFree('/api/inbox/review', { action_id: item.action_id, choice, ...(approve ? {} : note.value()) },
-      { onWait: () => flash('Bounded Response is busy with another stage: the approval waits for it, at most '
-        + `${BUSY_SECONDS / 60} minutes, and goes as soon as it ends.`) });
-    return approve ? `Approved: ${actionLabel(item.action)} on ${item.target}.` : `Rejected: ${actionLabel(item.action)} on ${item.target}.`;
+    const reply = await post('/api/inbox/review', { action_id: item.action_id, choice, ...(approve ? {} : note.value()) });
+    return said(reply) || (approve ? `Approved: ${actionLabel(item.action)} on ${item.target}.`
+      : `Rejected: ${actionLabel(item.action)} on ${item.target}.`);
   }),
   watch: (enabled) => act(async () => {  // D71: `watch <system> on|off`
     await post('/api/watch', { enabled });
@@ -124,10 +140,9 @@ const actions = {
         h('p', { class: 'muted' }, approve ? 'The Execution agent applies it and verifies the path and the mission separately.'
           : 'Nothing changes; you can ask for it again later.')] });
     if (!ok) return;
-    await postWhenFree('/api/rollback/review', { rollback_id: proposal.rollback_id, action: proposal.action, target: proposal.target, choice },
-      { onWait: () => flash('Bounded Response is busy with another stage: the undo waits for its next boundary, at most '
-        + `${BUSY_SECONDS / 60} minutes.`) });
-    return `${approve ? 'Approved' : 'Rejected'}: ${actionLabel(proposal.action)} on ${proposal.target}.`;
+    const reply = await post('/api/rollback/review', { rollback_id: proposal.rollback_id, action: proposal.action,
+      target: proposal.target, choice });
+    return said(reply) || `${approve ? 'Approved' : 'Rejected'}: ${actionLabel(proposal.action)} on ${proposal.target}.`;
   }),
   requestRestore: (source) => act(async () => {
     await post('/api/rollback/request', { key: source.key, action: source.action, target: source.target });
@@ -238,6 +253,8 @@ async function poll() {
     const before = overview;
     overview = await get(`/api/overview${cursor === null ? '' : `?log_after=${cursor}`}`);
     if (before) for (const item of outcomeNotices(before, overview)) addNotice(item.tone, item.text);
+    if (!before) for (const item of (overview.inbox || {}).notes || []) noted.add(`${item.id} ${item.at}`);  // old ones
+    answerNotes(overview);
     show(byId('server-banner'), false);
     render();
     if (VIEWS[activeView] && Date.now() - viewLoaded > VIEW_REFRESH_MS) refreshView();
